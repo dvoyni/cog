@@ -1,0 +1,237 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// shippedFile is a file cogship lays beside the test game: the file of a
+// test plugin's tree it copies, and the mode it gives it.
+type shippedFile struct {
+	source string
+	mode   fs.FileMode
+}
+
+func TestAGameIsBuiltForEachSystemWithEveryFileInItsPlaceAndMode(t *testing.T) {
+	everySystem := map[string]shippedFile{
+		"licenses/first.txt": {"firstplugin/redist/all/res/licenses/first.txt", 0o644},
+		"secondtool":         {"secondplugin/redist/all/bin/secondtool", 0o755},
+	}
+	for _, target := range []struct {
+		goos, goarch, executable, library string
+		files                             map[string]shippedFile
+	}{
+		{"windows", "amd64", "game.exe", "first.dll", map[string]shippedFile{
+			"first.dll":           {"firstplugin/redist/windows/lib/first.dll", 0o644},
+			"second/platform.txt": {"secondplugin/redist/windows_amd64/res/second/platform.txt", 0o644},
+		}},
+		{"linux", "amd64", "game", "libfirst.so", map[string]shippedFile{
+			"libfirst.so":         {"firstplugin/redist/linux/lib/libfirst.so", 0o644},
+			"second/platform.txt": {"secondplugin/redist/linux_amd64/res/second/platform.txt", 0o644},
+		}},
+		{"darwin", "arm64", "game", "libfirst.dylib", map[string]shippedFile{
+			"libfirst.dylib":      {"firstplugin/redist/darwin/lib/libfirst.dylib", 0o644},
+			"second/platform.txt": {"secondplugin/redist/darwin_arm64/res/second/platform.txt", 0o644},
+		}},
+	} {
+		t.Run(target.goos+"_"+target.goarch, func(t *testing.T) {
+			t.Setenv("GOOS", target.goos)
+			t.Setenv("GOARCH", target.goarch)
+			output := t.TempDir()
+			err := run([]string{"-o", output, "./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := maps.Clone(everySystem)
+			maps.Copy(want, target.files)
+			checkShippedFiles(t, output, []string{target.executable}, want)
+			if target.goos == runtime.GOOS && target.goarch == runtime.GOARCH {
+				checkGamePrints(t, filepath.Join(output, target.executable), output,
+					[]string{"licenses/first.txt", target.library, "secondtool", "second/platform.txt"})
+			}
+		})
+	}
+}
+
+func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
+	t.Setenv("GOOS", "darwin")
+	t.Setenv("GOARCH", "arm64")
+	output := t.TempDir()
+	err := run([]string{"-o", output, "-app", "Game & Co", "-id", "com.example.gameandco", "./testdata/game", "--", "-tags=extra", "-ldflags=-X main.linkedValue=linked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const contents = "Game & Co.app/Contents/"
+	checkShippedFiles(t, output, []string{contents + "MacOS/Game & Co", contents + "Info.plist"}, map[string]shippedFile{
+		contents + "Frameworks/libfirst.dylib":     {"firstplugin/redist/darwin/lib/libfirst.dylib", 0o644},
+		contents + "Resources/licenses/first.txt":  {"firstplugin/redist/all/res/licenses/first.txt", 0o644},
+		contents + "Resources/second/platform.txt": {"secondplugin/redist/darwin_arm64/res/second/platform.txt", 0o644},
+		contents + "MacOS/secondtool":              {"secondplugin/redist/all/bin/secondtool", 0o755},
+	})
+	infoPlist := filepath.Join(output, filepath.FromSlash(contents+"Info.plist"))
+	written, err := os.ReadFile(infoPlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfoPlist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Game &amp; Co</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.gameandco</string>
+	<key>CFBundleName</key>
+	<string>Game &amp; Co</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+`
+	if string(written) != wantInfoPlist {
+		t.Errorf("Info.plist holds\n%s\nwant\n%s", written, wantInfoPlist)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		return
+	}
+	if printed, err := exec.Command("plutil", "-lint", infoPlist).CombinedOutput(); err != nil {
+		t.Errorf("plutil -lint: %v\n%s", err, printed)
+	}
+	checkGamePrints(t, filepath.Join(output, filepath.FromSlash(contents+"MacOS/Game & Co")), output, []string{
+		contents + "Resources/licenses/first.txt",
+		contents + "Frameworks/libfirst.dylib",
+		contents + "MacOS/secondtool",
+		contents + "Resources/second/platform.txt",
+	})
+}
+
+func TestAnAppForAnotherSystemNamedByNoFileNameOrWithoutAnIdentifierFailsWithNothingBuilt(t *testing.T) {
+	for _, test := range []struct{ goos, app, identifier, wantNamed string }{
+		{"windows", "Game", "com.example.game", "windows"},
+		{"darwin", "Games/Game", "com.example.game", "Games/Game"},
+		{"darwin", "..", "com.example.game", ".."},
+		{"darwin", "Game", "", "-id"},
+		{"darwin", "", "com.example.game", "-app"},
+		{"darwin", "Game", "game", `"game"`},
+		{"darwin", "Game", "com.example.game-co", "game-co"},
+		{"darwin", "Game", "com.example.game_co", "game_co"},
+		{"darwin", "Game", "com.example.2game", "2game"},
+		{"darwin", "Game", "com..game", "com..game"},
+	} {
+		t.Run(test.goos+" "+test.app+" "+test.identifier, func(t *testing.T) {
+			t.Setenv("GOOS", test.goos)
+			t.Setenv("GOARCH", "amd64")
+			output := filepath.Join(t.TempDir(), "dist")
+			err := run([]string{"-o", output, "-app", test.app, "-id", test.identifier, "./testdata/game"})
+			if err == nil || !strings.Contains(err.Error(), test.wantNamed) {
+				t.Errorf("answered %v, want an error naming %s", err, test.wantNamed)
+			}
+			if _, statErr := os.Stat(output); !errors.Is(statErr, fs.ErrNotExist) {
+				t.Errorf("the output folder %s was made (%v), want nothing built", output, statErr)
+			}
+		})
+	}
+}
+
+func TestWithoutAFolderOrAPackageItAnswersItsUsage(t *testing.T) {
+	for _, arguments := range [][]string{
+		{"./testdata/game"},
+		{"-o", t.TempDir()},
+		{"-o", t.TempDir(), "./testdata/game", "-trimpath"},
+	} {
+		if err := run(arguments); err == nil || !strings.Contains(err.Error(), usage) {
+			t.Errorf("%q answered %v, want the usage", arguments, err)
+		}
+	}
+}
+
+// checkShippedFiles checks that output holds builtFiles, the files cogship
+// writes itself, and the files of want alone, each a copy of its source under
+// testdata, at its mode where this system shows modes. Each path is
+// slash-separated, under output.
+func checkShippedFiles(t *testing.T, output string, builtFiles []string, want map[string]shippedFile) {
+	t.Helper()
+	got := map[string]fs.FileMode{}
+	err := filepath.WalkDir(output, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(output, file)
+		got[filepath.ToSlash(relative)] = info.Mode()
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, built := range builtFiles {
+		if _, ok := got[built]; !ok {
+			t.Errorf("no %s in %s", built, output)
+		}
+		delete(got, built)
+	}
+	for path, file := range want {
+		mode, ok := got[path]
+		if !ok {
+			t.Errorf("no %s in %s", path, output)
+			continue
+		}
+		delete(got, path)
+		copied, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := os.ReadFile(filepath.Join("testdata", filepath.FromSlash(file.source)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(copied, source) {
+			t.Errorf("%s holds %q, want a copy of %s, %q", path, copied, file.source, source)
+		}
+		// Windows shows only whether a file is read-only, not its mode.
+		if runtime.GOOS != "windows" && mode.Perm() != file.mode {
+			t.Errorf("%s has mode %v, want %v", path, mode.Perm(), file.mode)
+		}
+	}
+	for path := range got {
+		t.Errorf("%s in %s, which the build takes from no tree", path, output)
+	}
+}
+
+// checkGamePrints runs the test game's executable and checks that it printed
+// the files of want, slash-separated paths under output, as plugin found
+// them, then the tag extra and the linked value.
+func checkGamePrints(t *testing.T, executable, output string, want []string) {
+	t.Helper()
+	printed, err := exec.Command(executable).Output()
+	if err != nil {
+		t.Fatalf("running the game: %v", err)
+	}
+	folder, err := filepath.EvalSymlinks(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantLines []string
+	for _, path := range want {
+		wantLines = append(wantLines, filepath.Join(folder, filepath.FromSlash(path)))
+	}
+	wantPrinted := strings.Join(append(wantLines, "true", "linked"), "\n")
+	if got := strings.TrimSpace(strings.ReplaceAll(string(printed), "\r\n", "\n")); got != wantPrinted {
+		t.Errorf("the game printed\n%s\nwant\n%s", got, wantPrinted)
+	}
+}

@@ -2,12 +2,26 @@
 
 package steamworkshop
 
-import "github.com/dvoyni/cog/redist/steam"
+import (
+	"runtime"
 
-// openSteamLibrary opens Steam's library by the absolute path steam.Find
-// answers, looking in libraryDir first, never by name.
-func openSteamLibrary(libraryDir string) (uintptr, error) {
-	path, err := steam.Find(libraryDir)
+	"github.com/dvoyni/cog/libs/plugin"
+)
+
+// libraryFile is Steam's library for this system, SDK 1.65's, under the lib
+// folder of the plugin's redist tree: steam_api64.dll in windows_amd64,
+// libsteam_api.so in linux_amd64 and the universal libsteam_api.dylib in
+// darwin.
+var libraryFile = map[string]string{
+	"windows": "steam_api64.dll",
+	"linux":   "libsteam_api.so",
+	"darwin":  "libsteam_api.dylib",
+}[runtime.GOOS]
+
+// openSteamLibrary opens Steam's library by the absolute path plugin.Library
+// answers for p, never by name.
+func openSteamLibrary(p *Plugin) (uintptr, error) {
+	path, err := plugin.Library(p, libraryFile)
 	if err != nil {
 		return 0, err
 	}

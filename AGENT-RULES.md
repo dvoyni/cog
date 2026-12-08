@@ -16,6 +16,9 @@
 - A resource type, and the writing side `resources.go` pairs with it, is a private type in a file named after it, and `resources.go` names it with a public alias beside the other resources: `type Timeline[M any, D comparable] = timeline[M, D]`, its methods in `timeline.go`, not `Timeline` declared with its methods in `resources.go` and `timelineSide` in `timeline.go`.
 - A plugin's own type implements `kernel.Plugin` alone, and holds the state its sockets share. Each socket it binds is implemented by a private type of its own, in its own file, which keeps its methods and a back reference to the plugin, bound in `Init`, so no one holding the plugin reaches a socket's methods: wgpunative binds `instance{plugin: p}` (`instance.go`), and host on Windows binds `win32Windows{plugin: p}` (`win32windows_windows.go`) and `win32Input{plugin: p}` (`win32input_windows.go`), not `BindSocket(kernel.Fill[I](p))`. It narrows "What it offers others is an interface it implements".
 - Code that implements a socket is a plugin, listed by the game and configured by its `Config`, which binds itself in its `Init` to every socket it implements, a headless double included. A game's plugin binds only what it implements itself, such as its own `embed.FS` of assets, and for now the filesystems it chooses from `platform/filesystems`; never another implementation a package constructs for it: steamworkshop is a plugin that binds storefront's backend and wraps platform's on-screen keyboard and URL opener, not a `NewBackend` the game's plugin calls and binds. (kernel/docs/design.md, *Plugins*; kernel ADR 0008)
+- What a plugin carries as files beside the game is in its own folder, `plugins/<plugin>/redist/`, in plain files: in `all/` for every system, `<GOOS>/` for one system, and `<GOOS>_<GOARCH>/` for one system and architecture, each holding `lib/` for libraries, `res/` for any other file and `bin/` for programs. What it carries there and what it embeds is the plugin's choice. cogship guarantees the tree reaches the executable, and a plugin finds each file with `plugin.Library`, `plugin.Resource` or `plugin.Program`, never by a path of its own. (libs/plugin/docs/design.md, *The rule*)
+- A convention for what plugins carry says where the files go and what the tooling guarantees of them, and leaves what goes there to each plugin: a plugin chooses which files it carries in its `redist` tree and which it embeds, and cogship guarantees only that the tree reaches the executable.
+- A plugin a command or a test harness keeps to itself follows the plugin rules as any plugin does: it is a package of its own beside `main`, built with `NewPlugin()` and configured with a `Config` under its `PluginName`, with a README giving its Kernel surface, so only `main` is left at the command's root: `plugins/steamworkshop/cmd/steamcheck/plugin`, not a plugin struct literal in package `main`.
 
 ## Upstream forks
 
@@ -32,3 +35,7 @@
 ## Design
 
 - Before a design accepts that something cannot work, it looks at how v1 achieved the same thing, under `_legacy/` at the `v1-final` tag (`git show v1-final:_legacy/<path>`, or `git worktree add ../cog_v1 v1-final` for the whole tree): v1 drew the frame being captured offscreen and then onto the window, so its screenshots worked on DX12, where copying the back buffer does not.
+
+## Work
+
+- A change for cog is committed on its branch for the maintainer, who merges it into main without a pull request: the work ends with an offer to commit, never one to draft or open a PR.

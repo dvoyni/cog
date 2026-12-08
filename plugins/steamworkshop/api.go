@@ -77,10 +77,10 @@ func newAPI(library uintptr) (*api, error) {
 	return steam, nil
 }
 
-// loadAPI opens Steam's library, looking in libraryDir first, and binds api
+// loadAPI opens Steam's library, the one in p's redist tree, and binds api
 // from it.
-func loadAPI(libraryDir string) (*api, error) {
-	library, err := openSteamLibrary(libraryDir)
+func loadAPI(p *Plugin) (*api, error) {
+	library, err := openSteamLibrary(p)
 	if err != nil {
 		return nil, err
 	}

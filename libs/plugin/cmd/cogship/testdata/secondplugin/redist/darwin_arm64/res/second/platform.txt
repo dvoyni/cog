@@ -1,0 +1,1 @@
+secondplugin darwin_arm64/res

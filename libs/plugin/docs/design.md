@@ -2,23 +2,25 @@
 
 `github.com/dvoyni/cog/libs/plugin` lets a plugin find the files it carries
 in its `redist` tree, and `cmd/cogship` builds a game with every such tree
-laid beside its executable. Together they replace the nested module
-`github.com/dvoyni/cog/redist`, its loader and each plugin's
-`Config.LibraryDir`.
+laid beside its executable.
 
-Status: a spec, nothing built. steamworkshop's part, once blocked by
-steamworkshop becoming a plugin, as the root `AGENT-RULES.md` asks of all code
-that implements a socket, is unblocked: it is one
-([#1337](https://github.com/dvoyni/cog/issues/1337)).
+Status: `Library`, `Resource` and `Program` are built
+([#1338](https://github.com/dvoyni/cog/issues/1338)), cogship builds a
+game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)),
+wgpunative carries wgpu-native in its own tree
+([#1339](https://github.com/dvoyni/cog/issues/1339)), steamworkshop
+carries Steam's library in its own tree
+([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
+became a plugin, as the root `AGENT-RULES.md` asks of all code that
+implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
+and cogship builds a macOS `.app`
+([#1343](https://github.com/dvoyni/cog/issues/1343)).
 
 ## Problem
 
 - A plugin over a native library needs that library as a real file at run
   time, and may need other real files: a licence notice a player must be
   able to read, a helper program it starts.
-- Today those files live apart from the plugins, in the nested module
-  `redist`, gzipped, with its own tags, a `replace` until the first tag, and a
-  loader that searches four places in turn.
 - A game should get its plugins' files beside its executable with no script
   of its own, and `go run`, `go test` and the debugger should work with no
   step at all.
@@ -102,6 +104,8 @@ it is, in the plugin's own folder: in the module cache, or in a checkout that
   bit. `Program` copies it once to
   `os.UserCacheDir()/cog/bin-<hash>/<path>`, the hash the first 12 hex digits
   of the SHA-256 of its bytes, marks it executable and answers that copy.
+  The copy stands alone, so a program finds nothing by its own folder: its
+  caller runs it in the working directory it needs.
 - **What it cannot do,** each answered by an error that says so:
   - a build made with `-trimpath`, whose file names hold no folder;
   - an executable run where its source is not, such as one copied to another
@@ -115,7 +119,7 @@ A command, `libs/plugin/cmd/cogship`, which a game takes through go.mod's
 ```
 go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 go tool cogship -o dist ./mygame
-go tool cogship -o dist -app "My Game" ./mygame
+go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 ```
 
 1. **The plugins:** `go list -deps -tags cogship` of the package, for the
@@ -124,34 +128,26 @@ go tool cogship -o dist -app "My Game" ./mygame
    tree, whether it is cog's or another module's.
 2. **The executable:** `go build -tags cogship`, with any flags after `--`
    passed on, such as `-ldflags=-H=windowsgui`, into the folder `-o` names.
+   The same flags go to the `go list` of step 1, so that it lists what the
+   build imports, and a `-tags` among them is joined with `cogship` into one.
    With `-app` on macOS, it goes into `<-o>/<name>.app/Contents/MacOS/`,
-   beside a minimal `Contents/Info.plist`.
+   named `<name>`, beside a minimal `Contents/Info.plist` naming it, giving
+   the identifier `-id` names, the package type `APPL` and high-resolution
+   drawing. `-app` requires `-id`, which is given only with it: the game's
+   identifier in reverse domain order, two or more words joined by dots,
+   each an ASCII letter followed by ASCII letters and digits, the form macOS,
+   iOS and Android each accept, so that a game's one identifier serves its
+   later packages too. `-app` for another `GOOS`, or with a name that is no
+   file name, and an identifier of another form, are errors.
 3. **The trees:** each package's `all`, `<GOOS>` and `<GOOS>_<GOARCH>`
    folders, copied by kind to the places the table above gives, keeping
-   their paths under the kind.
+   their paths under the kind. The table is one function, in
+   `libs/plugin/internal/redisttree`, that both cogship and the library call.
    - Two files for one place, from two platform folders or two plugins, is
      an error naming both, and nothing is copied.
    - A symbolic link, or two paths differing only in case, is an error.
    - A file from `bin` gets mode `0755`, every other `0644`.
 4. **It never signs.** Signing and notarizing an `.app` are later work.
-
-## Taking redist apart
-
-- **wgpunative:** wgpu-native's files move from `redist/wgpunative/` to
-  `plugins/wgpunative/redist/`, unzipped, with its licence in `all/res/`.
-  `Init` loads `plugin.Library(p, <file>)`. `Config.LibraryDir` goes.
-- **steamworkshop:** Steam's files move from `redist/steam/` to
-  `plugins/steamworkshop/redist/`: `windows_amd64/lib/steam_api64.dll`,
-  `linux_amd64/lib/libsteam_api.so` and `darwin/lib/libsteam_api.dylib`, each
-  byte for byte SDK 1.65's. `Config.LibraryDir` goes.
-  `TestEveryFunctionBoundIsExportedByEachRedistributable` reads all three
-  from the package's own `redist/`.
-- **The nested module goes:** `redist/`, its require and `replace` in
-  `go.mod`, the exception in the root `AGENTS.md`'s Layout, the `nolibraries`
-  and `libraries` tags, and every doc that names them. Nothing was published:
-  `redist/v0.1.0` was never tagged.
-- **The guides:** wgpunative's and steamworkshop's shipping sections become
-  `go tool cogship`.
 
 ## Testing
 
@@ -173,14 +169,10 @@ go tool cogship -o dist -app "My Game" ./mygame
 
 1. libs/plugin: `Library`, `Resource` and `Program`, for any build and under
    the `cogship` tag, with the rule in the root `AGENT-RULES.md`.
-2. wgpunative carries wgpu-native in its `redist` tree, without
-   `Config.LibraryDir`.
-3. steamworkshop carries Steam's library in its `redist` tree, without
-   `Config.LibraryDir`. Blocked by steamworkshop becoming a plugin.
-4. The nested module `redist` removed, with its tags, the `go.mod` lines, the
-   Layout exception and its docs. Blocked by 2 and 3.
-5. cogship: the executable and the trees beside it, in a folder.
-6. cogship: the `.app`, its `Info.plist` and the trees in its three folders.
+2. wgpunative carries wgpu-native in its `redist` tree.
+3. steamworkshop carries Steam's library in its `redist` tree.
+4. cogship: the executable and the trees beside it, in a folder.
+5. cogship: the `.app`, its `Info.plist` and the trees in its three folders.
 
 ## Out of scope
 

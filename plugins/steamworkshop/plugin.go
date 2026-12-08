@@ -25,13 +25,6 @@ type Config struct {
 	// on the same start. It acts only in the Init that opens Steam, so a
 	// later kernel does not wipe what an earlier one unlocked.
 	ResetStats bool
-	// LibraryDir is a folder holding Steam's library, looked in before any
-	// other place, to which Init joins the library's file name for the
-	// system: steam_api64.dll on Windows, libsteam_api.so on Linux,
-	// libsteam_api.dylib on macOS. Empty means the shipped places alone:
-	// beside the executable, or in a .app's Contents/Frameworks, and then the
-	// copy embedded in the build.
-	LibraryDir string
 }
 
 // Plugin opens Steam and binds storefront's BackendSocket to a backend over
@@ -39,9 +32,9 @@ type Config struct {
 // keyboard and overlay, wrapping what was bound before. It installs no
 // resource, publishes nothing and subscribes to nothing.
 type Plugin struct {
-	// loadSteamAPI loads Steam's library, looking in the folder it is given
-	// first, and binds its functions: loadAPI, or a test's fake Steam.
-	loadSteamAPI func(libraryDir string) (*api, error)
+	// loadSteamAPI loads Steam's library, the one in the plugin's redist
+	// tree, and binds its functions: loadAPI, or a test's fake Steam.
+	loadSteamAPI func() (*api, error)
 	// replacedURLOpener is what platform's URLSocket was bound to before the
 	// plugin's URL opener, which hands it what the overlay does not take:
 	// host's, or nil when nothing was. The kernel sets it, calling the
@@ -50,7 +43,11 @@ type Plugin struct {
 }
 
 // NewPlugin returns the steamworkshop plugin.
-func NewPlugin() *Plugin { return &Plugin{loadSteamAPI: loadAPI} }
+func NewPlugin() *Plugin {
+	p := &Plugin{}
+	p.loadSteamAPI = func() (*api, error) { return loadAPI(p) }
+	return p
+}
 
 // Name returns PluginName.
 func (*Plugin) Name() kernel.PluginName { return PluginName }
@@ -68,19 +65,22 @@ func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 //
 // It loads Steam's library, binds its functions, asks Steam whether it must
 // start the game again, and opens Steam, in that order. It loads the library
-// by its absolute path, never by name, from the first place that holds it:
-// Config.LibraryDir, if set; beside the executable, symlinks resolved, or in
-// Contents/Frameworks when the executable is in a .app; and the copy embedded
-// in the build, written once to os.UserCacheDir()/cog/steam_api-1.65-<hash>/.
-// A build tagged nolibraries embeds no copy. Then:
+// by the absolute path plugin.Library answers, never by name: SDK 1.65's
+// steam_api64.dll on Windows, libsteam_api.so on Linux or libsteam_api.dylib
+// on macOS, from the lib folder of the plugin's redist tree, which a build
+// made with cogship lays beside the executable, or in a .app's
+// Contents/Frameworks, and any other build reads in the plugin's source
+// folder. Then:
 //
 //   - When Steam starts the game again, it answers ErrRelaunching, opens
 //     nothing and binds nothing, and Spawn fails with it.
-//   - When the library is in no place, as a redist.ErrNotFound naming every
-//     folder looked in, or does not load or lacks a function, or Steam does
-//     not open, it binds a backend that accepts everything and sends it
-//     nowhere, as storefront's headless backend does, and answers no error:
-//     that backend's first Update answers ErrUnavailable, and later ones nil.
+//   - When the library is not found, as on Windows or Linux on arm64, which
+//     the tree holds none for, or in a build made with -trimpath, an error
+//     of plugin.Library saying why, or does not load or lacks a function, or
+//     Steam does not open, it binds a backend that accepts everything and
+//     sends it nowhere, as storefront's headless backend does, and answers
+//     no error: that backend's first Update answers ErrUnavailable, and
+//     later ones nil.
 //
 // It binds platform's OnScreenKeyboardSocket to Steam's floating keyboard,
 // dropping what was bound before, and platform's URLSocket to a URL opener

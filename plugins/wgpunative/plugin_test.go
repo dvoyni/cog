@@ -10,7 +10,6 @@ import (
 	"image/color"
 	"math"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,7 +26,6 @@ import (
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/wgpunative"
-	redist "github.com/dvoyni/cog/redist/wgpunative"
 )
 
 // init keeps the main goroutine on the main thread, where TestMain runs what
@@ -715,22 +713,10 @@ func TestTheKernelQuitsCleanlyAndSpawnsAgain(t *testing.T) {
 	again.mustSpawn(nil, nil)
 }
 
-func TestAKernelWithWgpunativeLoadsTheLibraryTheBuildEmbeds(t *testing.T) {
+func TestAKernelWithWgpunativeLoadsTheLibraryOfItsRedistTree(t *testing.T) {
 	h := newHarness(t)
 	if err := h.spawn(nil, nil); err != nil && !errors.Is(err, wgpunative.ErrNoAdapter) {
 		t.Fatalf("Spawn answered %v, want nil, or no adapter once the library loaded", err)
-	}
-}
-
-func TestALibraryDirHoldingNoWgpuNativeFailsTheSpawnNamingTheFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), redist.File)
-	if err := os.WriteFile(path, []byte("no library"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	h := newHarness(t)
-	err := h.spawn(nil, &wgpunative.Config{LibraryDir: filepath.Dir(path)})
-	if err == nil || !strings.Contains(err.Error(), path) {
-		t.Errorf("Spawn answered %v, want an error naming %s", err, path)
 	}
 }
 
