@@ -10,12 +10,36 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
+// isolateDecodedActivity has the test begin as though no activity had told
+// host anything, once the activity's launch has settled, the test binary
+// being the game cogship -test launched: the activity as the pump knows it
+// is blank, and the labels of the input thread's keyboard none, until the
+// test ends, when both are as before it again.
+func isolateDecodedActivity(t *testing.T) {
+	SettleActivity()
+	saved := decodedActivity
+	decodedActivity = decodedActivityState{records: saved.records}
+	keyboardLabels.mutex.Lock()
+	savedLabels := keyboardLabels.labels
+	keyboardLabels.labels = [input.KeyMouseLeft]rune{}
+	keyboardLabels.mutex.Unlock()
+	t.Cleanup(func() {
+		saved.records = decodedActivity.records
+		decodedActivity = saved
+		keyboardLabels.mutex.Lock()
+		keyboardLabels.labels = savedLabels
+		keyboardLabels.mutex.Unlock()
+	})
+}
+
 // openAndroidWindow opens a window in a new plugin's window system, at a
 // scale of 2, pumps it and collects its input source's changes once, as
 // input's first ProcessInput does, and answers the window system, its input
-// source and the window.
+// source and the window, the activity as the pump knows it isolated for the
+// test.
 func openAndroidWindow(t *testing.T) (androidWindows, androidInput, platform.Window) {
 	t.Helper()
+	isolateDecodedActivity(t)
 	p := NewPlugin()
 	windows := androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}
 	source := androidInput{plugin: p}
@@ -102,6 +126,7 @@ func TestBackIsKeyBrowserBack(t *testing.T) {
 }
 
 func TestInputBeforeTheSourceIsAskedIsDropped(t *testing.T) {
+	isolateDecodedActivity(t)
 	p := NewPlugin()
 	windows := androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}
 	var manager platform.WindowManager
@@ -202,13 +227,10 @@ func TestAFocusGainTakesTheModifiersHeldBeforeItFromTheNextKeysMetaState(t *test
 }
 
 func TestAWindowOpenedWhileTheActivityHasTheFocusReportsItsGain(t *testing.T) {
+	isolateDecodedActivity(t)
 	p := NewPlugin()
 	windows := androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}
-	t.Cleanup(func() {
-		receivedRecords.Push(androidRecord{kind: androidRecordFocus})
-		windows.Pump(nil)
-		stopSystem(p)
-	})
+	t.Cleanup(func() { stopSystem(p) })
 	receivedRecords.Push(androidRecord{kind: androidRecordFocus, focused: true})
 	windows.Pump(nil)
 
@@ -244,12 +266,6 @@ func TestTextTypedIsReportedInOrderWithTheKeys(t *testing.T) {
 
 func TestALayoutChangeReportsItAndTheLabelsReadLast(t *testing.T) {
 	windows, source, _ := openAndroidWindow(t)
-	t.Cleanup(func() {
-		keyboardLabels.mutex.Lock()
-		keyboardLabels.labels = [input.KeyMouseLeft]rune{}
-		keyboardLabels.mutex.Unlock()
-		decodedActivity.labels = [input.KeyMouseLeft]rune{}
-	})
 
 	keyboardLabels.mutex.Lock()
 	keyboardLabels.labels[input.KeyY] = 'z'

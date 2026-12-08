@@ -48,6 +48,18 @@
 // icon when no PNG is given. A missing part of the toolchain is an error naming where cogship
 // looked and the sdkmanager package that gives it.
 //
+// With -test, under GOOS android, it builds PACKAGE's test binary in place
+// of a command, go test -c -buildmode=c-shared, into an APK as it builds a
+// game's, in a temporary folder unless -o names one, named PACKAGE.test and
+// identified as com.dvoyni.cog.test.PACKAGE unless -app and -id name it,
+// which host's activity runs, so the tests import host. It installs the APK
+// on the device adb sees, adb the SDK's platform-tools', launches it with the
+// test flags between PACKAGE and -- in the launch intent's cog.args,
+// -test.timeout=10m first unless they give one, streams what the binary
+// prints from logcat, and exits 0 when it prints PASS, 1 when it prints FAIL,
+// and 2, showing logcat's tail since the launch, when its process ends with
+// neither, as at a crash.
+//
 // -id, which -app requires and which is given only with it, is the game's
 // identifier in reverse domain order, com.example.mygame: two or more words
 // joined by dots, each an ASCII letter followed by ASCII letters and digits,
@@ -68,17 +80,23 @@ import (
 	"strings"
 )
 
-// usage is the line errUsage and -h print.
-const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER] [ANDROID FLAGS] PACKAGE [-- BUILD FLAGS]"
+// usage is the lines errUsage and -h print.
+const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER] [ANDROID FLAGS] PACKAGE [-- BUILD FLAGS]\n" +
+	"       cogship -test [-o FOLDER] [-app NAME -id IDENTIFIER] [ANDROID FLAGS] PACKAGE [TEST FLAGS] [-- BUILD FLAGS]"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return
-		}
-		fmt.Fprintln(os.Stderr, err)
+	err := run(os.Args[1:])
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return
+	case errors.Is(err, errTestsFailed):
 		os.Exit(1)
 	}
+	fmt.Fprintln(os.Stderr, err)
+	if errors.Is(err, errNoTestResult) {
+		os.Exit(2)
+	}
+	os.Exit(1)
 }
 
 // run parses cogship's arguments, without the command's name, and ships the
@@ -109,6 +127,7 @@ func run(arguments []string) error {
 		apk.permissions = append(apk.permissions, permission)
 		return nil
 	})
+	flags.BoolVar(&apk.test, recordAndroidFlag("test"), false, "build PACKAGE's tests into an APK and run them on the Android device adb sees, with the test flags after PACKAGE, exiting 0 when they pass, 1 when they fail and 2 when the process ends with neither")
 	flags.Func(recordAndroidFlag("icon"), "a square PNG the APK's launcher icons are made from, an .icns ignored; repeated for each size, cog's icon when none", func(icon string) error {
 		apk.icons = append(apk.icons, icon)
 		return nil
@@ -122,10 +141,19 @@ func run(arguments []string) error {
 		}
 	})
 	afterFlags := flags.Args()
-	if *output == "" || len(afterFlags) == 0 || len(afterFlags) > 1 && afterFlags[1] != "--" {
+	if len(afterFlags) == 0 || *output == "" && !apk.test {
 		return errUsage
 	}
-	return ship(*output, *appName, *identifier, afterFlags[0], afterFlags[min(len(afterFlags), 2):], apk)
+	apk.testArguments = afterFlags[1:]
+	var buildFlags []string
+	if separator := slices.Index(apk.testArguments, "--"); separator >= 0 {
+		buildFlags = apk.testArguments[separator+1:]
+		apk.testArguments = apk.testArguments[:separator]
+	}
+	if len(apk.testArguments) > 0 && !apk.test {
+		return errUsage
+	}
+	return ship(*output, *appName, *identifier, afterFlags[0], buildFlags, apk)
 }
 
 // ship builds the command pattern names, with buildFlags and the tag cogship,
@@ -150,7 +178,7 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, apk 
 	switch {
 	case target[0] != "android" && len(apk.givenFlags) > 0:
 		return fmt.Errorf("cogship: %s are for an Android APK, for GOOS android, not %s", strings.Join(apk.givenFlags, ", "), target[0])
-	case target[0] == "android" && appName == "":
+	case target[0] == "android" && appName == "" && !apk.test:
 		return errors.New("cogship: -app and -id are required for GOOS android, whose game ships in an APK alone")
 	case appName != "" && target[0] != "darwin" && target[0] != "android":
 		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, or an Android APK, for GOOS android, not %s", target[0])
@@ -163,7 +191,7 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, apk 
 	if target[0] == "android" {
 		return shipAPK(output, appName, identifier, pattern, buildFlags, target[1], apk)
 	}
-	_, packages, err := listPackages(nil, pattern, buildFlags)
+	_, packages, err := listPackages(nil, pattern, buildFlags, false)
 	if err != nil {
 		return err
 	}

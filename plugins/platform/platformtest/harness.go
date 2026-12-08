@@ -254,6 +254,14 @@ func (h *harness) takeLogged() []error {
 	return logged
 }
 
+// readCounted answers how many events of input's the recorders counted so
+// far.
+func (h *harness) readCounted() int {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	return h.inputCounted
+}
+
 // quit terminates the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {

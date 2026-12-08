@@ -25,8 +25,9 @@
 //
 // Among the tests are the allocation gates, which fail where a pump, idle or
 // through a burst of keys, pointer events and text the driver makes,
-// allocates at all once warm; a plugin's benchmark reports the same paths'
-// ns/op and allocs/op:
+// allocates at all once warm, the burst leaving out what the driver answers
+// Unsupported for, as a phone's touch makes no hover and no wheel; a
+// plugin's benchmark reports the same paths' ns/op and allocs/op:
 //
 //	func BenchmarkPlatformSuite(b *testing.B) { platformtest.Benchmark(b, &driver{}) }
 package platformtest

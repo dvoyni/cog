@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"cmp"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -42,6 +43,10 @@ type apkOptions struct {
 	version     string
 	permissions []string
 	icons       []string // the files -icon names
+	// test builds the package's test binary in place of a command and runs
+	// it on the device, with testArguments, the flags it is given.
+	test          bool
+	testArguments []string
 	// givenFlags names each Android flag given, which another system
 	// refuses.
 	givenFlags []string
@@ -50,9 +55,12 @@ type apkOptions struct {
 // shipAPK builds the command pattern names, with buildFlags, as a c-shared
 // library for android on goarch, and packs it, with every library and res
 // file of the trees of the packages it imports, into output/appName.apk,
-// identified by identifier and signed with the debug key, as options say. It
-// checks options, the toolchain and the trees first, and builds nothing when
-// they fail.
+// identified by identifier and signed with the debug key, as options say.
+// Where options.test is set it builds the package's test binary instead,
+// into a temporary folder where output is empty, named and identified after
+// the package where appName is empty, and runs it on the device as
+// runDeviceTest does. It checks options, the toolchain and the trees first,
+// and builds nothing when they fail.
 func shipAPK(output, appName, identifier, pattern string, buildFlags []string, goarch string, options apkOptions) error {
 	if goarch != "arm64" {
 		return fmt.Errorf("cogship: an Android APK is built for GOARCH arm64 alone, not %s", goarch)
@@ -85,10 +93,11 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	if os.Getenv("CXX") == "" {
 		environment = append(environment, fmt.Sprintf("CXX='%s' %s", toolchain.clangPlus, compilerTarget))
 	}
-	command, packages, err := listPackages(environment, pattern, buildFlags)
+	command, packages, err := listPackages(environment, pattern, buildFlags, options.test)
 	if err != nil {
 		return err
 	}
+	command = strings.TrimSuffix(command, ".test")
 	libraryName := path.Base(command)
 	if parent := path.Dir(command); majorVersionPattern.MatchString(libraryName) && parent != "." {
 		libraryName = path.Base(parent)
@@ -97,6 +106,10 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	treeFiles, err := planAPKFiles(packages, goarch, library)
 	if err != nil {
 		return err
+	}
+	hasCode := slices.ContainsFunc(treeFiles, func(file fileCopy) bool { return file.folder == redisttree.AndroidCodeFolder })
+	if options.test && !hasCode {
+		return fmt.Errorf("cogship: the tests of %s import no plugin carrying a dex, as host carries the activity that runs them", pattern)
 	}
 	buildFlags, err = addSoname(buildFlags, library.path)
 	if err != nil {
@@ -107,6 +120,13 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		return fmt.Errorf("cogship: %w", err)
 	}
 	defer os.RemoveAll(work)
+	if options.test {
+		output = cmp.Or(output, work)
+		if appName == "" {
+			appName = libraryName + ".test"
+			identifier = "com.dvoyni.cog.test." + makeIdentifierWord(libraryName)
+		}
+	}
 	manifest := filepath.Join(work, "AndroidManifest.xml")
 	written := makeAndroidManifest(androidManifestOptions{
 		identifier:  identifier,
@@ -118,7 +138,7 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		version:     options.version,
 		versionCode: time.Now().Unix() / 60,
 		permissions: options.permissions,
-		hasCode:     slices.ContainsFunc(treeFiles, func(file fileCopy) bool { return file.folder == redisttree.AndroidCodeFolder }),
+		hasCode:     hasCode,
 	})
 	if err := os.WriteFile(manifest, written, 0o644); err != nil {
 		return fmt.Errorf("cogship: %w", err)
@@ -140,7 +160,11 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		return err
 	}
 	library.source = filepath.Join(work, library.path)
-	buildArguments := append([]string{"build", "-buildmode=c-shared"}, buildFlags...)
+	buildArguments := []string{"build"}
+	if options.test {
+		buildArguments = []string{"test", "-c"}
+	}
+	buildArguments = append(append(buildArguments, "-buildmode=c-shared"), buildFlags...)
 	if _, err := runProgram("go", environment, append(buildArguments, "-o", library.source, pattern)...); err != nil {
 		return err
 	}
@@ -155,10 +179,29 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		return fmt.Errorf("cogship: %w", err)
 	}
+	signed := filepath.Join(output, appName+".apk")
 	_, err = runProgram(toolchain.java, nil, "-jar", toolchain.apksigner, "sign",
 		"--ks", keystore, "--ks-pass", "pass:android", "--ks-key-alias", "androiddebugkey", "--key-pass", "pass:android",
-		"--v4-signing-enabled", "false", "--out", filepath.Join(output, appName+".apk"), aligned)
-	return err
+		"--v4-signing-enabled", "false", "--out", signed, aligned)
+	if err != nil || !options.test {
+		return err
+	}
+	return runDeviceTest(toolchain.adb, signed, identifier, options.testArguments)
+}
+
+// makeIdentifierWord answers name as a word of an identifier: its ASCII
+// letters and digits, after a p where it starts with none of the letters.
+func makeIdentifierWord(name string) string {
+	word := strings.Map(func(r rune) rune {
+		if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+			return r
+		}
+		return -1
+	}, name)
+	if word == "" || word[0] < 'A' {
+		word = "p" + word
+	}
+	return word
 }
 
 // planAPKFiles answers the copies that add the files of the trees of

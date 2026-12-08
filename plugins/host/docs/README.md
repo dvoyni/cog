@@ -450,6 +450,10 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   has not released 2 s after Android took its window back, such as one a
   frame longer than that still draws into, is logged and lost as the window
   goes.
+- **Android may lose the last lines before `os.Exit`:** what the game
+  prints just before `os.Exit`, as `log.Fatal` calls it, may not reach
+  logcat, and Android may start the game again where it was in front. A
+  game that ends by returning from `main` loses nothing.
 - **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on

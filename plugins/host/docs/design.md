@@ -1456,6 +1456,14 @@ calls.
 - **Android takes the native window back after 2 s:** a surface not
   released 2 s after Android took its window back is logged and left to
   wgpu as the window goes.
+- **Android's `os.Exit` ends before the last lines reach logcat:** the
+  logs' thread sends what fd 1 and 2 get, and a process ending by
+  `os.Exit`, as `log.Fatal` and a test binary end it, may end before the
+  thread sent its last lines, as Go gives no hook at it; `main.main`'s
+  return and an `onDestroy` send them first. Android may also start an
+  activity in front again once its process ended so, as it did for the
+  test binary on the moto g06 (measured for
+  [#1387](https://github.com/dvoyni/cog/issues/1387)).
 
 ## Testing
 
@@ -1502,6 +1510,23 @@ input publish, never the plugin's own state. The seams, highest first:
      | X11 | `SendEvent` of `WM_DELETE_WINDOW` and of keys, which a hidden window takes from no keyboard, `setxkbmap` and `XkbLatchLockState` for a layout switch, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
      | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`; an input method, its `setMarkedText:` and `insertText:`, or nothing for a key it consumes, sent from `interpretKeyEvents:` of a subclass the content view is made of for the test, which leaves the keys it does not take to the text input system |
+     | Android | none, since a test cannot drive its own activity | records pushed as Java's main thread and the input thread push them: keys with their meta state, a button as the first finger's touch, motion as its move, a leave as its cancel, the focus, a forced close request and typed text |
+
+     On Android the suite runs on a device, the test binary being the game
+     `cogship -test` launches ([#1387](https://github.com/dvoyni/cog/issues/1387)),
+     its activity alive. The driver first waits for what the activity's
+     launch tells, until it has its native window and the focus and no
+     record came for half a second, so a test's pumps decode what it makes
+     alone; it gives the focus back at a test's start where the test before
+     took it, the activity's focus being the process's. It answers
+     unsupported for a minimize, the wheel, a layout switch, the pointer
+     entering or moving with no finger down, a modifier in force whose key
+     it did not press, which host reads from the keys held, and every read
+     of what the system shows but the window system; and it skips, as a
+     `StagedDriver`, the tests needing a second window, a size asked, a
+     monitor, the cursor or a mouse, limits below. host's own Android tests
+     in package `host` run there too, each beginning as though no activity
+     had told anything, and leaving the activity as the pump knew it.
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
@@ -1532,6 +1557,8 @@ input publish, never the plugin's own state. The seams, highest first:
      - The Wayland input gate skips until purego#562 is released, and so
        does the macOS burst, made while a field is edited, where its key and
        its text call the text input client's Go methods.
+     - On Android the burst is what the driver makes of it, the keys, the
+       touch for the click and the text, its 9 events of input's each pump.
    - **What moved into it:** every sdl3 test that asserted only through
      platform's and input's API. Tests about sdl3 itself went with it.
 2. **The Linux start order:** the pure choice function, every case and
@@ -1573,7 +1600,11 @@ through them is checked by hand.
   platform and its filesystems for android/arm64 with cgo, the runner's NDK's
   clang as `CC` and `CXX`; another rebuilds host's `classes.dex` from its
   Java source, failing where it differs from the committed one. No device
-  runs in CI.
+  runs in CI: host's tests, the suite among them, run on the moto g06 by
+  hand before a change to host's Android code is handed over, through
+  cogship built for the machine, `go build -o cogship.exe
+  ./libs/plugin/cmd/cogship`, then `GOOS=android GOARCH=arm64 ./cogship.exe
+  -test ./plugins/host`.
 
 ## Research
 
