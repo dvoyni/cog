@@ -19,9 +19,10 @@ reads a plugin's resource files as one filesystem, for platform's
 resource filesystem ([#1371](https://github.com/dvoyni/cog/issues/1371)),
 and cogship builds a signed Android APK
 ([#1373](https://github.com/dvoyni/cog/issues/1373)) with launcher icons
-from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)), from
-[host's Android spec](../../../plugins/host/docs/spec-android.md), whose
-dex files, assets and `-test` are still to come.
+from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)) and the
+res files in its assets ([#1382](https://github.com/dvoyni/cog/issues/1382)),
+from [host's Android spec](../../../plugins/host/docs/spec-android.md), whose
+dex files and `-test` are still to come.
 
 ## Problem
 
@@ -108,13 +109,14 @@ one file.
 |---|---|---|---|
 | Windows, Linux, or macOS outside an `.app` | its folder | its folder | its folder |
 | macOS, in `<name>.app/Contents/MacOS/` | `Contents/Frameworks/` | `Contents/Resources/` | `Contents/MacOS/` |
-| Android, a library in an APK | the APK's `lib/arm64-v8a/` | none | none |
+| Android, a library in an APK | the APK's `lib/arm64-v8a/` | the APK's `assets/` | none |
 
 The executable's path is `os.Executable`, its symbolic links resolved. On
 Android, where the APK holds the files, `Library` answers the bare file name,
 which the dynamic linker finds among the APK's libraries, and `Resource` and
 `Program` answer an error pointing at platform's
-`filesystems.NewResourceFS`, which reads a resource file there.
+`filesystems.NewResourceFS`, which reads a resource file there from the
+APK's assets, as `ResourceFS` does: no folder holds them.
 
 ### Any other build
 
@@ -193,8 +195,12 @@ and launching stay with adb, in cogship's guide.
   `--target=aarch64-linux-android<min-sdk>`, unless set.
 - **The trees:** every `.so` at the top of a tree's `lib` stored in
   `lib/arm64-v8a/`, beside the game's library; one in a folder under `lib`,
-  which Android loads nothing from, or named as the game's, is an error. Any
-  other file of `lib`, and the `res` and `bin` folders, stay out of the APK.
+  which Android loads nothing from, or named as the game's, is an error.
+  Every file of the trees' `res` folders, merged as beside an executable, is
+  stored in `assets/`, each entry named by cogship with forward slashes,
+  where Android's asset manager reads it in place and platform's
+  `filesystems.NewResourceFS` answers it. Any other file of `lib`, and the
+  `bin` folders, stay out of the APK.
 - **The manifest:** `package` from `-id`, `label` from `-app`;
   `minSdkVersion` from `-android-min-sdk` (29 by default, below refused) and
   `targetSdkVersion` from `-android-target-sdk` (35 by default, below the
@@ -223,7 +229,8 @@ and launching stay with adb, in cogship's guide.
   error, and nothing is built.
 - **Packing:** aapt2 compiles the launcher icons and links them and the
   manifest against the target SDK's `android.jar`; cogship copies its output with `archive/zip` and adds the
-  libraries, stored; `zipalign -P 16` aligns them to 16 KiB pages; and
+  libraries and the assets, stored; `zipalign -P 16` aligns the libraries to
+  16 KiB pages; and
   apksigner, run as `java -jar apksigner.jar`, signs with the debug key,
   `~/.android/debug.keystore`, alias `androiddebugkey`, password `android`,
   made with keytool when missing: the only key.
@@ -251,11 +258,12 @@ and launching stay with adb, in cogship's guide.
   with trees, for each of windows, linux and darwin, and checks every file's
   place and mode; then a collision and a symbolic link, which fail with
   nothing copied. With an Android SDK, which `ANDROID_HOME` names, it ships
-  the test game into an APK and checks its entries, their storage and
-  alignment, its manifest through aapt2, cog's icon at each size and its
+  the test game into an APK and checks its entries, its libraries' and
+  res files' storage and the libraries' alignment, its manifest through aapt2, cog's icon at each size and its
   signature; the launcher icons' choosing and scaling, the manifest's
   writing, the toolchain's lookup and its errors, the refused flags and
-  levels, and the libraries taken from the trees are tested without one.
+  levels, and the libraries and res files taken from the trees are tested
+  without one.
 - **wgpunative and steamworkshop:** their suites pass as now, finding their
   libraries in their own trees.
 

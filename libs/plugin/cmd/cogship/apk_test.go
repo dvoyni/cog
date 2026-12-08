@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t *testing.T) {
+func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryAndResFileStoredAlignedAndSigned(t *testing.T) {
 	sdk := os.Getenv("ANDROID_HOME")
 	if sdk == "" {
 		t.Skip("no Android SDK: ANDROID_HOME names none")
@@ -51,6 +51,9 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t 
 		if !strings.HasPrefix(file.Name, "META-INF/") {
 			names = append(names, file.Name)
 		}
+		if file.Name == "assets/licenses/first.txt" && file.Method != zip.Store {
+			t.Errorf("%s is stored by method %d, want stored", file.Name, file.Method)
+		}
 		if !strings.HasPrefix(file.Name, "lib/") {
 			continue
 		}
@@ -63,7 +66,7 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t 
 		}
 	}
 	slices.Sort(names)
-	want := []string{"AndroidManifest.xml", "lib/arm64-v8a/libfirst.so", "lib/arm64-v8a/libgame.so", "resources.arsc"}
+	want := []string{"AndroidManifest.xml", "assets/licenses/first.txt", "lib/arm64-v8a/libfirst.so", "lib/arm64-v8a/libgame.so", "resources.arsc"}
 	cogIcons, _, err := makeLauncherIcons(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +88,13 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t 
 	}
 	if source, err := os.ReadFile(filepath.FromSlash("testdata/firstplugin/redist/android/lib/libfirst.so")); err != nil || !bytes.Equal(firstLibrary, source) {
 		t.Errorf("libfirst.so holds %q, want a copy of firstplugin's android library (%v)", firstLibrary, err)
+	}
+	firstLicense, err := fs.ReadFile(reader, "assets/licenses/first.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source, err := os.ReadFile(filepath.FromSlash("testdata/firstplugin/redist/all/res/licenses/first.txt")); err != nil || !bytes.Equal(firstLicense, source) {
+		t.Errorf("assets/licenses/first.txt holds %q, want a copy of firstplugin's res file (%v)", firstLicense, err)
 	}
 	toolchain, err := findAndroidToolchain(apkOptions{targetLevel: 35}, os.Getenv, exec.LookPath)
 	if err != nil {
@@ -159,25 +169,31 @@ func TestAndroidFlagsForAnotherSystemAndAnAndroidGameWithoutAnAppFailWithNothing
 	}
 }
 
-func TestAnAPKTakesEveryTopLibraryOfLibAndNothingElse(t *testing.T) {
+func TestAnAPKTakesEveryTopLibraryOfLibAndEveryResFileInItsAssets(t *testing.T) {
 	module := t.TempDir()
 	writeFile(t, filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "first")
 	writeFile(t, filepath.Join(module, "first", "redist", "android", "lib", "classes.dex"), "dex")
 	writeFile(t, filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "notice")
+	writeFile(t, filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "close")
 	writeFile(t, filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "second")
+	writeFile(t, filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "click")
 	writeFile(t, filepath.Join(module, "second", "redist", "all", "bin", "tool"), "tool")
 	writeFile(t, filepath.Join(module, "second", "redist", "linux", "lib", "liblinux.so"), "linux")
+	writeFile(t, filepath.Join(module, "second", "redist", "linux", "res", "linux.txt"), "linux")
 	packages := []listedPackage{{ImportPath: "first", Dir: filepath.Join(module, "first")}, {ImportPath: "second", Dir: filepath.Join(module, "second")}}
-	libraries, err := planAPKLibraries(packages, "arm64", gameLibrary)
+	files, err := planAPKFiles(packages, "arm64", gameLibrary)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []fileCopy{
 		{filepath.Join(module, "first", "redist", "android", "lib", "libfirst.so"), "lib/arm64-v8a", "libfirst.so", 0o644},
+		{filepath.Join(module, "first", "redist", "all", "res", "notice.txt"), "assets", "notice.txt", 0o644},
+		{filepath.Join(module, "first", "redist", "all", "res", "pictures", "icons", "close.png"), "assets", "pictures/icons/close.png", 0o644},
 		{filepath.Join(module, "second", "redist", "android_arm64", "lib", "libsecond.so"), "lib/arm64-v8a", "libsecond.so", 0o644},
+		{filepath.Join(module, "second", "redist", "android", "res", "sounds", "click.ogg"), "assets", "sounds/click.ogg", 0o644},
 	}
-	if !slices.Equal(libraries, want) {
-		t.Errorf("planned %v, want %v", libraries, want)
+	if !slices.Equal(files, want) {
+		t.Errorf("planned %v, want %v", files, want)
 	}
 }
 
@@ -186,7 +202,7 @@ func TestALibraryInAFolderOrNamedAsTheGamesFailsNamingIt(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			module := t.TempDir()
 			writeFile(t, filepath.Join(module, filepath.FromSlash(file)), "library")
-			_, err := planAPKLibraries([]listedPackage{{ImportPath: "first", Dir: filepath.Join(module, "first")}}, "arm64", gameLibrary)
+			_, err := planAPKFiles([]listedPackage{{ImportPath: "first", Dir: filepath.Join(module, "first")}}, "arm64", gameLibrary)
 			if path := filepath.Join(module, filepath.FromSlash(file)); err == nil || !strings.Contains(err.Error(), path) {
 				t.Errorf("answered %v, want an error naming %s", err, path)
 			}

@@ -34,11 +34,10 @@ func TestAMacOSFolderOutsideAnAppIsAFolder(t *testing.T) {
 	}
 }
 
-func TestOnAndroidLibrariesAloneAreInTheAPKsLibraryFolder(t *testing.T) {
-	for kind, wantShipped := range map[KindFolder]bool{KindFolderLibrary: true, KindFolderResource: false, KindFolderProgram: false} {
-		folder, shipped := ShippedFolder("android", "", kind)
-		if shipped != wantShipped || shipped && folder != AndroidLibraryFolder {
-			t.Errorf("%s: %s, %v, want shipped %v in %s", kind, folder, shipped, wantShipped, AndroidLibraryFolder)
+func TestOnAndroidLibrariesAreInTheAPKsLibraryFolderResFilesInItsAssetsAndNoProgram(t *testing.T) {
+	for kind, want := range map[KindFolder]string{KindFolderLibrary: AndroidLibraryFolder, KindFolderResource: AndroidAssetFolder, KindFolderProgram: ""} {
+		if folder, shipped := ShippedFolder("android", "", kind); folder != want || shipped != (want != "") {
+			t.Errorf("%s: %q, shipped %v, want %q", kind, folder, shipped, want)
 		}
 	}
 }

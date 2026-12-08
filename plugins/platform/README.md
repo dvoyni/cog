@@ -86,8 +86,8 @@ removed.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
   `NewWriteFS(folder)` on every system, a folder on disk on the desktop and
-  the `localStorage` key in a browser; Android's data path and assets wait on
-  [the Android map](https://github.com/dvoyni/cog/issues/1215). Without one,
+  a folder under the app's data path on Android, and the `localStorage` key
+  in a browser. Without one,
   every write fails with **`ErrNoWriteFS`**. Any plugin binds read-only
   **`ReadMountSocket`**s, each any `fs.FS` at a priority, such as a
   resource filesystem, `filesystems.NewResourceFS(p)`, which reads the

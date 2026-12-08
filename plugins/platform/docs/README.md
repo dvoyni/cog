@@ -504,6 +504,7 @@ after `Close` fails. What `folder` names is the system's:
 | System | Where the files are |
 |---|---|
 | Desktop | A folder on disk: a relative one against the working directory, an absolute one as it is. |
+| Android | A folder on disk in the app's private data: a relative one against the app's data path, an absolute one refused. |
 | Browser (`js`) | The page's `localStorage`, under the key `folder`. |
 
 ### WriteFS on the desktop
@@ -588,6 +589,8 @@ and every plugin reads `pictures/arrow.png` through the `FS` resource.
 - **In a game shipped by cogship,** it reads the folder cogship merged every
   plugin's resource files into, beside the executable, or an `.app`'s
   `Contents/Resources`: the plugin given names no folder there.
+- **On Android,** it reads the APK's assets, into which cogship merged every
+  plugin's resource files, as [On Android](#on-android) says.
 - **Where it cannot read,** the constructor answers an error saying why and
   never panics: a build from source made with `-trimpath`, an executable run
   where its source is not, and a browser, until
@@ -625,9 +628,23 @@ c.InitResource(memory)
 
 ### On Android
 
-cog has no filesystems for Android, the APK's assets and the app's private
-files directory, until [the Android map](https://github.com/dvoyni/cog/issues/1215)
-builds them: cog runs on no Android until then.
+The same two calls serve an Android game, built into an APK by
+[cogship](../../../libs/plugin/cmd/cogship/README.md#building-an-android-apk),
+through host's Android subpackage, `plugins/host/android`:
+
+- **`NewWriteFS(folder)`** keeps the files in a folder on disk under the
+  app's internal data path, `/data/user/0/<id>/files`, private to the app
+  and kept across its restarts and updates: `"saves"` there is what it is on
+  the desktop and in a browser. An absolute folder is refused. Everything
+  else is as [on the desktop](#writefs-on-the-desktop).
+- **`NewResourceFS(p)`** reads the APK's `assets/`, into which cogship
+  merged every plugin's resource files: the plugin given names no folder
+  there. Its names, sizes and listings come from the APK's zip directory,
+  read once, and a file's bytes through Android's asset manager as it is
+  read; folders list and walk as on disk.
+- **Where no activity started the program**, as when the game's library is
+  loaded otherwise than by the APK's activity, both constructors answer an
+  error saying so.
 
 ### Testing with them
 

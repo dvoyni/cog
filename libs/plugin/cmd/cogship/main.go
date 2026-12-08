@@ -132,8 +132,9 @@ func run(arguments []string) error {
 // into output, or into the .app or .apk named appName and identified by
 // identifier in output when appName is not empty, and copies every tree of
 // the packages it imports beside it, or in the .app's folders, or packs
-// their libraries into the APK as apk says. It checks appName, identifier,
-// apk and the trees first, and builds and copies nothing when they fail.
+// their libraries and res files into the APK as apk says. It checks appName,
+// identifier, apk and the trees first, and builds and copies nothing when
+// they fail.
 func ship(output, appName, identifier, pattern string, buildFlags []string, apk apkOptions) error {
 	printedTarget, err := runProgram("go", nil, "env", "GOOS", "GOARCH")
 	if err != nil {
