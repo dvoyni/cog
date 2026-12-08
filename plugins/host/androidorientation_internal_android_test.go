@@ -10,11 +10,11 @@ import (
 )
 
 // openTurningWindow opens a window in a new plugin's window system, unpumped,
-// with nothing decoded of the activity before it, and answers the window
-// system and the window.
+// with nothing decoded of the activity before it, as isolateDecodedActivity
+// has it, and answers the window system and the window.
 func openTurningWindow(t *testing.T) (androidWindows, platform.Window) {
 	t.Helper()
-	decodedActivity = decodedActivityState{records: decodedActivity.records[:0]}
+	isolateDecodedActivity(t)
 	p := NewPlugin()
 	windows := androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}
 	var manager platform.WindowManager
@@ -22,10 +22,7 @@ func openTurningWindow(t *testing.T) (androidWindows, platform.Window) {
 	if err := windows.Open(window, platform.WindowEntry{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		stopSystem(p)
-		decodedActivity = decodedActivityState{records: decodedActivity.records[:0]}
-	})
+	t.Cleanup(func() { stopSystem(p) })
 	return windows, window
 }
 

@@ -28,15 +28,16 @@ type androidToolchain struct {
 	androidJar string // of the target SDK
 	java       string
 	keytool    string
+	adb        string // the SDK's platform-tools', found for -test alone
 }
 
 // findAndroidToolchain finds the toolchain in the folders options give, else
 // through the variables getenv answers, ANDROID_HOME, ANDROID_NDK_HOME and
 // JAVA_HOME, else, for the NDK, the newest under the SDK's ndk folder, and,
 // for the JDK, java and keytool on PATH through lookPath; the newest
-// build-tools under the SDK, and android.jar of options' target SDK. A
-// missing part is an error naming where it looked and the sdkmanager package
-// that gives it.
+// build-tools under the SDK, android.jar of options' target SDK, and, where
+// options.test is set, the SDK's adb. A missing part is an error naming where
+// it looked and the sdkmanager package that gives it.
 func findAndroidToolchain(options apkOptions, getenv func(string) string, lookPath func(string) (string, error)) (androidToolchain, error) {
 	sdk := cmp.Or(options.sdk, getenv("ANDROID_HOME"))
 	if sdk == "" {
@@ -52,6 +53,12 @@ func findAndroidToolchain(options apkOptions, getenv func(string) string, lookPa
 	}
 	if err := toolchain.findBuildTools(sdk, options.targetLevel); err != nil {
 		problems = append(problems, err)
+	}
+	if options.test {
+		toolchain.adb = filepath.Join(sdk, "platform-tools", "adb"+executableSuffix())
+		if missing, ok := findMissingFile(toolchain.adb); ok {
+			problems = append(problems, fmt.Errorf("cogship: no adb at %s, which -test runs the tests through; sdkmanager %q installs it", missing, "platform-tools"))
+		}
 	}
 	toolchain.androidJar = filepath.Join(sdk, "platforms", "android-"+strconv.Itoa(options.targetLevel), "android.jar")
 	if missing, ok := findMissingFile(toolchain.androidJar); ok {

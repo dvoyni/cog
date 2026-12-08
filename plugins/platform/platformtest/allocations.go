@@ -38,8 +38,9 @@ const gateWarmPumpCount = 8
 // test framework meanwhile, count none.
 const gateMeasuredPumpCount = 100
 
-// burstEventCount is how many events of input's a burst publishes: one for
-// each event made, but the two moves, which input coalesces into one.
+// burstEventCount is how many events of input's a burst the driver makes
+// all of publishes: one for each event made, but the two moves, which input
+// coalesces into one.
 const burstEventCount = 11
 
 // errStalled is what a gate's cycle answers when its pump took over 5s.
@@ -62,7 +63,7 @@ func Benchmark(b *testing.B, driver Driver) {
 			var err error
 			RunOnMainThread(func() {
 				for err == nil && b.Loop() {
-					err = cycle()
+					_, err = cycle()
 				}
 			})
 			h.finishGate(err)
@@ -73,24 +74,40 @@ func Benchmark(b *testing.B, driver Driver) {
 // gate measures how many times a pump on gate's path allocates once warm,
 // failing the test unless none, and skips where the driver says the plugin
 // cannot yet meet it. Under the race detector, whose runtime allocates on
-// its own, it pumps and checks no count.
+// its own, it pumps and checks no count. A burst the driver makes part of,
+// leaving out what it cannot make, is measured as made: each pump publishes
+// as many events of input's as the first did.
 func gate(t *testing.T, driver Driver, gate Gate) {
 	h, cycle := prepareGate(t, driver, gate)
 	var allocations float64
 	var err error
+	complete := true
+	var firstEvents int
 	RunOnMainThread(func() {
 		measured := func() {
 			if err == nil {
-				err = cycle()
+				var made bool
+				made, err = cycle()
+				complete = complete && made
 			}
 		}
-		for range gateWarmPumpCount {
+		measured()
+		firstEvents = h.readCounted()
+		for range gateWarmPumpCount - 1 {
 			measured()
 		}
 		allocations = testing.AllocsPerRun(gateMeasuredPumpCount, measured)
 	})
 	counted := h.finishGate(err)
-	if want := (gateWarmPumpCount + gateMeasuredPumpCount + 1) * burstEvents(gate); counted != want {
+	events := burstEvents(gate)
+	if !complete {
+		t.Logf("the driver cannot make all of the burst: what it made published %d events of input's", firstEvents)
+		events = firstEvents
+		if events == 0 {
+			t.Error("the part of the burst the driver made published no event of input's")
+		}
+	}
+	if want := (gateWarmPumpCount + gateMeasuredPumpCount + 1) * events; counted != want {
 		t.Errorf("the pumps published %d events of input's, want %d", counted, want)
 	}
 	if !raceEnabled && allocations != 0 {
@@ -99,7 +116,7 @@ func gate(t *testing.T, driver Driver, gate Gate) {
 }
 
 // burstEvents answers how many events of input's a pump on gate's path
-// publishes.
+// publishes where the driver makes all of it.
 func burstEvents(gate Gate) int {
 	if gate == GateInputBurst {
 		return burstEventCount
@@ -111,9 +128,9 @@ func burstEvents(gate Gate) int {
 // driver says it cannot yet meet gate, opens a window with a text field
 // edited in it, and answers the harness, counting input's events, and
 // cycle, which runs a pump on gate's path from the main thread, allocating
-// nothing of its own, and answers the error a make of the driver's
-// answered, or errStalled.
-func prepareGate(tb testing.TB, driver Driver, gate Gate) (h *harness, cycle func() error) {
+// nothing of its own, and answers whether the driver made all of what it
+// was asked, and the error a make of the driver's answered, or errStalled.
+func prepareGate(tb testing.TB, driver Driver, gate Gate) (h *harness, cycle func() (bool, error)) {
 	tb.Helper()
 	h = newHarness(tb, driver)
 	h.spawn(nil)
@@ -122,16 +139,18 @@ func prepareGate(tb testing.TB, driver Driver, gate Gate) (h *harness, cycle fun
 	h.editTextFields(func(fields input.WriteEditedTextFields) { fields.SetEdited(window, true) })
 	h.takeInput()
 	h.setCounting(true)
-	return h, func() error {
+	return h, func() (bool, error) {
+		complete := true
 		if gate == GateInputBurst {
-			if err := makeBurst(driver, window); err != nil {
-				return err
+			var err error
+			if complete, err = makeBurst(driver, window); err != nil {
+				return false, err
 			}
 		}
 		if !h.pumpHere() {
-			return errStalled
+			return false, errStalled
 		}
-		return nil
+		return complete, nil
 	}
 }
 
@@ -163,8 +182,12 @@ func (h *harness) setCounting(counting bool) int {
 // pointer entering, moving twice, clicking and scrolling, and leaving, and
 // text committed. F2 types nothing on any system, where a letter would type
 // its character beside the text where the driver's key reaches the system's
-// keymap, as on X11 and Wayland. It answers the first error a make answers.
-func makeBurst(driver Driver, window platform.Window) error {
+// keymap, as on X11 and Wayland. It leaves out each make the driver answers
+// Unsupported for, as a phone's touch makes no hover and no wheel, and
+// answers whether it left out none, and the first other error a make
+// answers.
+func makeBurst(driver Driver, window platform.Window) (bool, error) {
+	complete := true
 	for _, err := range [...]error{
 		driver.Key(window, input.KeyLeftShift, input.ModifierShift, true, false),
 		driver.Key(window, input.KeyF2, input.ModifierShift, true, false),
@@ -179,9 +202,11 @@ func makeBurst(driver Driver, window platform.Window) error {
 		driver.Cross(window, false),
 		driver.Text(window, "é"),
 	} {
-		if err != nil {
-			return err
+		if _, isUnsupported := err.(*unsupported); isUnsupported {
+			complete = false
+		} else if err != nil {
+			return false, err
 		}
 	}
-	return nil
+	return complete, nil
 }

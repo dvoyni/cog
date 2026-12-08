@@ -94,18 +94,21 @@ var modifierKeyModifiers = [...]input.Modifiers{
 	input.ModifierAlt, input.ModifierAlt, input.ModifierSuper, input.ModifierSuper,
 }
 
+// metaModifierFlags is the meta state's flag of each modifier in force.
+var metaModifierFlags = [...]struct {
+	meta     int32
+	modifier input.Modifiers
+}{
+	{metaShiftOn, input.ModifierShift}, {metaControlOn, input.ModifierControl},
+	{metaAltOn, input.ModifierAlt}, {metaMetaOn, input.ModifierSuper},
+	{metaCapsLockOn, input.ModifierCapsLock}, {metaNumLockOn, input.ModifierNumLock},
+}
+
 // readMetaModifiers answers the modifiers metaState, a key event's meta
 // state, holds in force.
 func readMetaModifiers(metaState int32) input.Modifiers {
 	var modifiers input.Modifiers
-	for _, flag := range [...]struct {
-		meta     int32
-		modifier input.Modifiers
-	}{
-		{metaShiftOn, input.ModifierShift}, {metaControlOn, input.ModifierControl},
-		{metaAltOn, input.ModifierAlt}, {metaMetaOn, input.ModifierSuper},
-		{metaCapsLockOn, input.ModifierCapsLock}, {metaNumLockOn, input.ModifierNumLock},
-	} {
+	for _, flag := range metaModifierFlags {
 		if metaState&flag.meta != 0 {
 			modifiers |= flag.modifier
 		}

@@ -62,10 +62,20 @@ func TestTheCoveredAreaIsTheKeyboardsBandOfTheWindowOpen(t *testing.T) {
 	}
 }
 
-func TestShowAnswersFalseWhileNoActivityLives(t *testing.T) {
+// TestShowAnswersWhetherAnActivityLives checks Show where an activity of
+// host's Java class lives, as in the test binary cogship -test launches, and
+// where none does, as in one run from adb's shell.
+func TestShowAnswersWhetherAnActivityLives(t *testing.T) {
 	_, _, window := openAndroidWindow(t)
+	keyboard := androidOnScreenKeyboard{}
+	endingProgram.mutex.Lock()
+	alive := endingProgram.activity != nil
+	endingProgram.mutex.Unlock()
 
-	if (androidOnScreenKeyboard{}).Show(window, platform.Rect{Width: 100, Height: 20}) {
-		t.Error("Show with no activity alive answered true, want false")
+	shown := keyboard.Show(window, platform.Rect{Width: 100, Height: 20})
+	keyboard.Hide(window)
+
+	if shown != alive {
+		t.Errorf("Show with an activity alive %v answered %v, want %v", alive, shown, alive)
 	}
 }

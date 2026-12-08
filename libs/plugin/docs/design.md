@@ -23,8 +23,9 @@ from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)) and the
 res files in its assets ([#1382](https://github.com/dvoyni/cog/issues/1382))
 and the trees' dex files at its root
 ([#1379](https://github.com/dvoyni/cog/issues/1379)), from
-[host's Android spec](../../../plugins/host/docs/spec-android.md), whose
-`-test` is still to come.
+[host's Android spec](../../../plugins/host/docs/spec-android.md), and runs a
+package's tests on an Android device with `-test`
+([#1387](https://github.com/dvoyni/cog/issues/1387)).
 
 ## Problem
 
@@ -187,7 +188,8 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
 Under `GOOS=android`, for `arm64` alone, `-app` and `-id` make
 `<-o>/<name>.apk`, both required, since Android has no folder form; the
 Android flags are refused for any other `GOOS`. It only builds: installing
-and launching stay with adb, in cogship's guide.
+and launching a game stay with adb, in cogship's guide, and `-test` alone
+installs and runs a package's tests, as *Tests on an Android device* says.
 
 - **The library:** the command built `-buildmode=c-shared` with cgo on,
   named `lib<command>.so` after the command's folder, as `go build` names an
@@ -251,6 +253,36 @@ and launching stay with adb, in cogship's guide.
   SDK. A missing part is an error naming where cogship looked and the
   `sdkmanager` package that gives it, and nothing is built.
 
+### Tests on an Android device
+
+`-test`, under `GOOS=android` alone, builds the package's test binary in
+place of a command, `go test -c -buildmode=c-shared`, which Go takes for
+android/arm64 as it takes `go build`'s, the binary exporting `main.main`
+for host's entry point to run. It packs it into an APK as a game's, named
+`<package>.test` and identified as `com.dvoyni.cog.test.<package>` unless
+`-app` and `-id` name it, in a temporary folder unless `-o` names one. The
+tests run in host's activity, so a package whose tests import no plugin
+carrying a dex is an error. It then:
+
+- installs the APK with `adb install -r`, adb the SDK's `platform-tools`',
+  on the device adb sees, `ANDROID_SERIAL` choosing among several;
+- launches host's activity with the flags between the package and `--` in
+  the launch intent's `cog.args`, `-test.timeout=10m` first unless they
+  give one, as `go test` does, so a test that hangs ends in a panic;
+- streams the lines its process logs under `CogLog` from logcat, since the
+  launch and for the package's user ID, keeping the first process's alone,
+  as Android may start the activity again after its process ends;
+- once that process has ended, stops the package and exits 0 when the
+  binary printed `PASS`, 1 when it printed `FAIL`, and 2, showing logcat's
+  last 60 lines since the launch, when it printed neither, as at a crash or
+  a timeout's panic. The test binary ends by `os.Exit`, which may end the
+  process before host has sent its last lines to logcat: where neither
+  line came, Android's record of the process's exit, `dumpsys activity
+  exit-info`, answers for them, its own exit with 0 or 1 being one that
+  printed `PASS` or `FAIL`, as `go test`'s binary exits.
+
+The package stays installed for the next run.
+
 ## Testing
 
 - **libs/plugin, any other build:** a test plugin in `testdata` with a tree
@@ -275,7 +307,9 @@ and launching stay with adb, in cogship's guide.
   choosing and scaling, the manifest's writing, with a dex and without, the
   toolchain's lookup and its errors, the refused flags and levels, and the
   libraries, dex files and res files taken from the trees are tested
-  without one.
+  without one, as are `-test`'s arguments, its reading of logcat's lines,
+  of the package's user ID and of a process's exit, and its default
+  identifier. `-test` itself runs host's tests on the moto g06, by hand.
 - **wgpunative and steamworkshop:** their suites pass as now, finding their
   libraries in their own trees.
 
