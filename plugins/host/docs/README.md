@@ -301,8 +301,10 @@ main thread, as the activity is first made, and once only in the process.
   told nothing: a game saves at its suspend.
 
 - **Low memory:** `platform.LowMemoryEvent` comes as Android warns that it
-  is short of memory, at `onLowMemory`; `onTrimMemory`, which `adb shell am
-  send-trim-memory` sends, is not reported yet, as [Limits](#limits) says.
+  is short of memory: at `onLowMemory`, and at `onTrimMemory` from
+  `TRIM_MEMORY_BACKGROUND`, as `adb shell am send-trim-memory
+  com.example.mygame BACKGROUND` sends it to a game in the background,
+  Android refusing that level for one in front.
 
 - **Touch and back:** the first finger or stylus on the screen drives the
   window's pointer as touch, its `input.PointerKindTouch`: it enters and
@@ -392,9 +394,6 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   pointer kind.
 - **A session end is held for at most `SessionEndTimeout`,** and so is
   Android's swipe from the recent apps, before the process ends.
-- **Android's `onTrimMemory` is not reported yet:** only `onLowMemory`
-  gives `platform.LowMemoryEvent`, until host's Java class forwards
-  `onTrimMemory`, which NativeActivity does not.
 - **Android kills a swiped-away game about 1 s after the swipe:** the
   game's forced close request leaves it well under `SessionEndTimeout`,
   about 0.4 s on a moto g06, before Android kills the process: a game saves
