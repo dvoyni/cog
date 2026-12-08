@@ -36,7 +36,8 @@ type nativeState struct {
 
 // bindSystem binds Android's window system to platform.WindowsSocket and its
 // input source to input.KeyboardMouseSocket, over p, which runs over
-// platform.WindowSystemAndroid, makes the kernel's logger the one a native
+// platform.WindowSystemAndroid, and the on-screen keyboard to
+// platform.OnScreenKeyboardSocket, makes the kernel's logger the one a native
 // window's late release is logged through, and config's SessionEndTimeout
 // how long an activity's finishing the game did not ask for is held. It
 // fails no spawn.
@@ -46,6 +47,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	endingProgram.timeout.Store(int64(config.SessionEndTimeout))
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}))
 	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](androidInput{plugin: p}))
+	configurator.BindSocket(kernel.Fill[platform.OnScreenKeyboardSocket](androidOnScreenKeyboard{}))
 	return nil
 }
 

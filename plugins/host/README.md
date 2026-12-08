@@ -45,7 +45,9 @@ guide's [limits](docs/README.md#limits); the design is in
   `Config.LinuxWindowSystem` or the start order, and a window system forced
   but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
   opener that runs the system's own command, or on Android hands the URL to
-  its Java class's `Intent.ACTION_VIEW`.
+  its Java class's `Intent.ACTION_VIEW`. On Android,
+  `platform.OnScreenKeyboardSocket` too, with the system's on-screen
+  keyboard over its Java class's hidden field.
 
 It names platform as its dependency, and needs input listed, whose socket it
 binds.

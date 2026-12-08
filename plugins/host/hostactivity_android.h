@@ -1,6 +1,11 @@
 // The natives of host's Java class, and host's calls into it, which
 // hostactivity_android.c holds.
 
+#ifndef HOST_HOSTACTIVITY_ANDROID_H
+#define HOST_HOSTACTIVITY_ANDROID_H
+
+#include <stdbool.h>
+
 #include <android/native_activity.h>
 #include <stdint.h>
 
@@ -29,3 +34,11 @@ typedef enum {
 // HostActivity.openURL, on the calling thread, attaching it to Java's VM for
 // the call where it is not. The activity must stay alive through the call.
 hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32_t length);
+// hostSetKeyboardShown calls the activity's HostActivity.showKeyboard, where
+// shown is true, or hideKeyboard, which post to Java's main thread, from any
+// thread, attaching it to the Java VM for the call where it is not, and
+// answers whether it called it: false where the APK holds no such class, its
+// activity the framework's NativeActivity.
+bool hostSetKeyboardShown(ANativeActivity* activity, bool shown);
+
+#endif

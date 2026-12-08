@@ -419,7 +419,8 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
 ```
 
 - **`Show` answers whether a keyboard opened.** It answers false with none
-  bound, as on a desktop, where host binds none.
+  bound, as on a desktop, where host binds none; on Android host binds the
+  phone's, as [its guide](../../host/docs/README.md#on-android) says.
 - **What is typed arrives as ordinary input,** input's `TextEvent`s and
   key presses: the keyboard only shows and hides.
 - **`CoveredArea(window)`**, under the read lock, answers the `Rect` the

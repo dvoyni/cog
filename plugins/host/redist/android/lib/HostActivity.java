@@ -8,14 +8,25 @@ import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.DisplayCutout;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import java.nio.charset.StandardCharsets;
 
 /**
  * The activity of a cog game's APK, which cogship's manifest names: the
  * framework's NativeActivity, which runs the game's library, telling host
- * what covers its window and opening URLs for it. host's entry point
+ * what covers its window, holding the hidden text field the on-screen
+ * keyboard types into, and opening URLs for it. host's entry point
  * registers its natives. Its
  * compiled classes.dex, beside it, is rebuilt by go generate in host's
  * folder; see ../../../docs/design.md, "Android: the Java class".
@@ -35,9 +46,73 @@ public class HostActivity extends NativeActivity {
      */
     private static native void trimMemory(int level);
 
+    /**
+     * Tells host that the on-screen keyboard edited the hidden field: it
+     * deleted that many characters, code points, from the end of what host
+     * was last told, then appended inserted, UTF-8.
+     */
+    private static native void textEdited(int deleted, byte[] inserted);
+
+    /** Nothing appended, for an edit that only deletes. */
+    private static final byte[] NOTHING_INSERTED = new byte[0];
+
+    /**
+     * The hidden field the on-screen keyboard types into: it never draws,
+     * as the game draws the whole window, and is enabled and focusable only
+     * while the keyboard is shown, so a physical key brings no keyboard back
+     * to type into it.
+     */
+    private EditText field;
+
+    /** What host was last told the field holds. */
+    private String toldText = "";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        field = new EditText(this);
+        // No suggestions, so the keyboard retypes less; no extract UI, which
+        // in landscape would cover the window with a field of its own.
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        field.setEnabled(false);
+        field.setFocusable(false);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+                tellEdit(editable.toString());
+            }
+        });
+        // Del in the empty field deletes what the game's own field held
+        // before the keyboard was shown: one character, as a Backspace.
+        field.setOnKeyListener(new View.OnKeyListener() {
+            @Override
+            public boolean onKey(View view, int keyCode, KeyEvent event) {
+                if (keyCode != KeyEvent.KEYCODE_DEL || field.length() != 0) {
+                    return false;
+                }
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    textEdited(1, NOTHING_INSERTED);
+                }
+                return true;
+            }
+        });
+        // The keyboard's action key edits nothing, and leaves the keyboard
+        // shown, which the field's default action would hide.
+        field.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView view, int actionId, KeyEvent event) {
+                return true;
+            }
+        });
+        addContentView(field, new FrameLayout.LayoutParams(1, 1));
         getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
@@ -68,6 +143,67 @@ public class HostActivity extends NativeActivity {
             return true;
         } catch (ActivityNotFoundException e) {
             return false;
+        }
+    }
+
+    /**
+     * Empties, enables and focuses the hidden field and shows the on-screen
+     * keyboard over it, on the activity's main thread. Any thread may call
+     * it: host calls it through JNI.
+     */
+    public void showKeyboard() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                toldText = "";
+                field.setText("");
+                field.setEnabled(true);
+                field.setFocusableInTouchMode(true);
+                field.requestFocus();
+                getSystemService(InputMethodManager.class).showSoftInput(field, 0);
+            }
+        });
+    }
+
+    /**
+     * Hides the on-screen keyboard and disables the hidden field, on the
+     * activity's main thread. Any thread may call it: host calls it through
+     * JNI.
+     */
+    public void hideKeyboard() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+                keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
+                field.setFocusable(false);
+                field.setEnabled(false);
+                keyboard.restartInput(field);
+            }
+        });
+    }
+
+    /**
+     * Tells host how the field's text became text from what it was last
+     * told, if it changed: the code points after the two's common start
+     * deleted, then the rest of text inserted, so host copies bytes and
+     * builds no string.
+     */
+    private void tellEdit(String text) {
+        int common = 0;
+        int shorter = Math.min(toldText.length(), text.length());
+        while (common < shorter && toldText.charAt(common) == text.charAt(common)) {
+            common++;
+        }
+        // A surrogate pair differing in its second half differs whole.
+        if (common > 0 && Character.isHighSurrogate(toldText.charAt(common - 1))) {
+            common--;
+        }
+        int deleted = toldText.codePointCount(common, toldText.length());
+        byte[] inserted = text.substring(common).getBytes(StandardCharsets.UTF_8);
+        toldText = text;
+        if (deleted != 0 || inserted.length != 0) {
+            textEdited(deleted, inserted);
         }
     }
 
