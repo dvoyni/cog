@@ -1,13 +1,18 @@
 // The natives of host's Java class, com.dvoyni.cog.HostActivity,
 // redist/android/lib/HostActivity.java, as docs/design.md's "Android: the
 // Java class" says: each copies what Java hands it into C storage and calls
-// one Go export, on Java's main thread.
+// one Go export, on Java's main thread. Beside them, host's calls into the
+// class, through the method IDs read as the natives are registered.
 
 #include <jni.h>
 #include <stdint.h>
 
 #include "_cgo_export.h"
 #include "hostactivity_android.h"
+
+// openURL is HostActivity.openURL's method ID, NULL when the APK holds no
+// such class. It outlives every activity, as the class does.
+static jmethodID openURL;
 
 // insetsChanged is HostActivity.insetsChanged: what covers the window's
 // edges, in pixels, the display cutout's left, top, right and bottom insets,
@@ -44,10 +49,42 @@ void hostRegisterActivityNatives(ANativeActivity* activity) {
 		(*env)->ExceptionClear(env);
 	} else {
 		(*env)->RegisterNatives(env, hostActivityClass, natives, sizeof(natives) / sizeof(natives[0]));
+		openURL = (*env)->GetMethodID(env, hostActivityClass, "openURL", "(Ljava/lang/String;)Z");
 		(*env)->DeleteLocalRef(env, hostActivityClass);
 	}
 	(*env)->DeleteLocalRef(env, name);
 	(*env)->DeleteLocalRef(env, loaderClass);
 	(*env)->DeleteLocalRef(env, loader);
 	(*env)->DeleteLocalRef(env, activityClass);
+}
+
+hostURLOpening hostOpenURL(ANativeActivity* activity, const uint16_t* url, int32_t length) {
+	if (openURL == NULL) {
+		return hostURLUnsupported;
+	}
+	JavaVM* vm = activity->vm;
+	JNIEnv* env;
+	int attached = 0;
+	if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
+			return hostURLFailed;
+		}
+		attached = 1;
+	}
+	hostURLOpening opening = hostURLFailed;
+	jstring urlString = (*env)->NewString(env, (const jchar*)url, length);
+	if (urlString != NULL) {
+		jboolean opened = (*env)->CallBooleanMethod(env, activity->clazz, openURL, urlString);
+		opening = opened ? hostURLOpened : hostURLNotTaken;
+		(*env)->DeleteLocalRef(env, urlString);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+		opening = hostURLFailed;
+	}
+	if (attached) {
+		(*vm)->DetachCurrentThread(vm);
+	}
+	return opening;
 }
