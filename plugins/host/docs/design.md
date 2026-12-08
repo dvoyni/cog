@@ -910,17 +910,17 @@ gives how.
   in the change where host passed `platformtest` on Windows,
   macOS, X11 and Wayland in CI, with no deprecation, since no release
   carried sdl3. Until then sdl3 ran the suite as the reference. With it went:
-  - `redist/sdl3` and its embedded libraries, before redist's first tag, so
-    `redist/v0.1.0` ships wgpu-native alone;
+  - `redist/sdl3` and its embedded libraries, before the nested `redist`
+    module was ever tagged;
   - `sdl3-linux.yml`;
   - `SDL_VIDEO_DRIVER`.
 - **Docs:**
   - host gets a guide: listing it, its `Config`, that it ships
     nothing, and the Linux system libraries a player needs.
   - wgpunative's guide and readme are rewritten for shipping wgpu-native
-    alone. They keep the `libraries` and `nolibraries` tags and signing and
-    notarizing, and the `.app` packaging carries only wgpu-native's dylib in
-    `Contents/Frameworks`.
+    alone. They keep the build tags that left the embedded libraries out,
+    since removed, and signing and notarizing, and the `.app` packaging
+    carries only wgpu-native's dylib in `Contents/Frameworks`.
   - platform's, input's, steamworkshop's and the root's docs, and
     `libs/desktop/AGENTS.md`, name host where they name sdl3.
   - sdl3's `gogpu-tests.md` became `platformtest`'s

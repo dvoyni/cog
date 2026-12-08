@@ -142,16 +142,6 @@ go mod tidy
 go run .
 ```
 
-Until cog's nested module `github.com/dvoyni/cog/redist`, the native libraries
-its desktop plugins load, has its first tag, `redist/v0.1.0`, a game adds a
-replace to a checkout of cog in its `go.mod`, as cog's own does. The checkout
-must be at the commit of the cog version the game requires: the plugins check
-their libraries' versions exactly, so another commit's may refuse to load.
-
-```
-replace github.com/dvoyni/cog/redist => ../cog/redist
-```
-
 A window opens and says hello. Each frame is an event: `hello` subscribes to it
 and schedules `draw`, a task that takes canvas's command list and so is run
 with the locks it needs.

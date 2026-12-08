@@ -2,29 +2,30 @@
 
 `github.com/dvoyni/cog/libs/plugin` lets a plugin find the files it carries
 in its `redist` tree, and `cmd/cogship` builds a game with every such tree
-laid beside its executable. Together they replace the nested module
-`github.com/dvoyni/cog/redist`, its loader and each plugin's
-`Config.LibraryDir`.
+laid beside its executable. Together they replaced the nested module
+`redist`, its loader and each plugin's `Config.LibraryDir`.
 
 Status: `Library`, `Resource` and `Program` are built
 ([#1338](https://github.com/dvoyni/cog/issues/1338)), cogship builds a
 game into a folder ([#1340](https://github.com/dvoyni/cog/issues/1340)),
 wgpunative carries wgpu-native in its own tree
-([#1339](https://github.com/dvoyni/cog/issues/1339)), and steamworkshop
+([#1339](https://github.com/dvoyni/cog/issues/1339)), steamworkshop
 carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
-implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337));
-cogship's `.app` and removing the nested module `redist` are not.
+implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
+and the nested module `redist` is removed
+([#1342](https://github.com/dvoyni/cog/issues/1342)); cogship's `.app` is
+not built.
 
 ## Problem
 
 - A plugin over a native library needs that library as a real file at run
   time, and may need other real files: a licence notice a player must be
   able to read, a helper program it starts.
-- Today those files live apart from the plugins, in the nested module
-  `redist`, gzipped, with its own tags, a `replace` until the first tag, and a
-  loader that searches four places in turn.
+- Those files lived apart from the plugins, in the nested module `redist`,
+  gzipped, with its own tags, a `replace` until the first tag, and a loader
+  that searched four places in turn.
 - A game should get its plugins' files beside its executable with no script
   of its own, and `go run`, `go test` and the debugger should work with no
   step at all.
@@ -158,8 +159,8 @@ go tool cogship -o dist -app "My Game" ./mygame
   `TestEveryFunctionBoundIsExportedByEachRedistributable` reads all three
   from the package's own `redist/`.
 - **The nested module goes:** `redist/`, its require and `replace` in
-  `go.mod`, the exception in the root `AGENTS.md`'s Layout, the `nolibraries`
-  and `libraries` tags, and every doc that names them. Nothing was published:
+  `go.mod`, the exception in the root `AGENTS.md`'s Layout, its build tags,
+  and every doc that names them. Nothing was published:
   `redist/v0.1.0` was never tagged.
 - **The guides:** wgpunative's and steamworkshop's shipping sections become
   `go tool cogship`.
