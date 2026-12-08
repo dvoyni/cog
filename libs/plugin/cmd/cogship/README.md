@@ -106,8 +106,11 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
   in the APK's `lib/arm64-v8a/`, beside the game's library, where Android's
   dynamic linker finds it by its bare name, which `plugin.Library` answers in
   such a build. A library in a folder under `lib`, or named as the game's, is
-  an error. The other files of `lib`, and the trees' `res` and `bin`, are not
-  in the APK.
+  an error. Every file of the trees' `res` folders is stored in the APK's
+  `assets/`, merged as beside an executable, where platform's
+  `filesystems.NewResourceFS` reads it: `plugin.Resource` answers an error
+  there, as no folder holds it. The other files of `lib`, and the trees'
+  `bin`, are not in the APK.
 - **The manifest:** `package` from `-id`, `label` from `-app`, and its
   activity the framework's `NativeActivity` loading the game's library, the
   APK holding no Java code (`hasCode="false"`): `singleTask`, exported, the
@@ -123,8 +126,8 @@ adb shell am start -n com.example.mygame/android.app.NativeActivity
   file that is no PNG or not square, and two files of one size, are an
   error, and then nothing is built.
 - **Packing:** aapt2 compiles the launcher icons and links them with the
-  manifest, cogship adds the libraries stored,
-  `zipalign -P 16` aligns them to 16 KiB pages, and apksigner signs the APK
+  manifest, cogship adds the libraries and the assets stored,
+  `zipalign -P 16` aligns the libraries to 16 KiB pages, and apksigner signs the APK
   with the debug key, `~/.android/debug.keystore`, alias `androiddebugkey`,
   password `android`, made with keytool when missing, as Android Studio makes
   it: the one key cogship signs with.

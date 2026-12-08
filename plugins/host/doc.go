@@ -17,9 +17,10 @@
 // comment. On Android it holds the entry point of a game's APK, which runs
 // main.main once per process on a thread of its own, sends stdout and stderr
 // to logcat under CogLog, and takes os.Args from the launch intent's cog.args;
-// its window system there is not built yet, so Init fails the spawn. On each
-// system windows open, close, take
-// their title, size, fullscreen and visibility, and report the user's close,
+// its subpackage android holds the APK's assets and the data path, which
+// platform's filesystems read; its window system there is not built yet, so
+// Init fails the spawn. On each system windows open, close, take their
+// title, size, fullscreen and visibility, and report the user's close,
 // focus, resizes, scale, minimize and monitor; each window's cursor takes
 // every shape, hides, is Confined and Locked, and warps; and the input
 // source reports keys, mouse and text, with the layout's labels and changes,

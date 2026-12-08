@@ -3,7 +3,9 @@
 // game's main.main through hostStartProgram, entrypoint_android.go, as
 // docs/design.md's "Android: the entry point and logs" says. Android never
 // unloads the library, so a later call, for an activity the system made
-// again, starts nothing.
+// again, starts nothing. Before main.main starts, it records the activity's
+// state in host's android subpackage, android/activity_android.c, which the
+// subpackage's AssetFS and DataPath answer from.
 
 #include <dlfcn.h>
 #include <jni.h>
@@ -15,6 +17,7 @@
 #include <android/native_activity.h>
 
 #include "_cgo_export.h"
+#include "android/activity_android.h"
 
 // programStarted is set once main.main started: it runs once per process.
 static int programStarted;
@@ -106,6 +109,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	}
 	programStarted = 1;
 	JNIEnv* env = activity->env;
+	hostAndroidRecordActivity(activity);
 	int32_t argumentCount;
 	javaText* arguments = readLaunchArguments(env, activity->clazz, &argumentCount);
 	javaText cacheFolder = readCacheFolder(env, activity->clazz);
