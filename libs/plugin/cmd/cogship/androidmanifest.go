@@ -52,6 +52,7 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
 	}
 	fmt.Fprintf(&manifest, `  <application
       android:label="%s"
+      android:icon="@mipmap/%s"
       android:hasCode="false"
       android:extractNativeLibs="false"
       android:appCategory="game"
@@ -71,7 +72,7 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
     </activity>
   </application>
 </manifest>
-`, escapeAndroidText(options.appName), androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
+`, escapeAndroidText(options.appName), launcherIconName, androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
 	return []byte(manifest.String())
 }
 

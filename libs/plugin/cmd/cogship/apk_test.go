@@ -63,7 +63,20 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t 
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"AndroidManifest.xml", "lib/arm64-v8a/libfirst.so", "lib/arm64-v8a/libgame.so", "resources.arsc"}; !slices.Equal(names, want) {
+	want := []string{"AndroidManifest.xml", "lib/arm64-v8a/libfirst.so", "lib/arm64-v8a/libgame.so", "resources.arsc"}
+	cogIcons, _, err := makeLauncherIcons(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, icon := range cogIcons {
+		name := "res/mipmap-" + icon.density + "-v4/ic_launcher.png"
+		want = append(want, name)
+		if packed, err := fs.ReadFile(reader, name); err == nil {
+			checkLauncherIcons(t, []launcherIcon{{icon.density, icon.size, packed}}, []launcherIcon{icon})
+		}
+	}
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
 		t.Errorf("the APK holds %v beside its signature, want %v", names, want)
 	}
 	firstLibrary, err := fs.ReadFile(reader, "lib/arm64-v8a/libfirst.so")
@@ -84,6 +97,7 @@ func TestAnAPKIsBuiltWithTheGamesAndEveryPluginsLibraryStoredAlignedAndSigned(t 
 	for _, want := range []string{
 		`package="com.example.gameandco"`,
 		`label(0x01010001)="Game & Co"`,
+		`icon(0x01010002)=@`,
 		`versionName(0x0101021c)="@1.2'3 "beta" \ x"`, // aapt2 prints it unescaped
 		`minSdkVersion(0x0101020c)=29`,
 		`targetSdkVersion(0x01010270)=35`,
@@ -134,6 +148,7 @@ func TestAndroidFlagsForAnotherSystemAndAnAndroidGameWithoutAnAppFailWithNothing
 		{"linux", []string{"-permission", "android.permission.INTERNET"}, "-permission"},
 		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-android-min-sdk", "30"}, "-android-min-sdk"},
 		{"windows", []string{"-jdk", "jdk", "-android-sdk", "sdk"}, "-android-sdk, -jdk"},
+		{"darwin", []string{"-icon", "icon.png"}, "-icon"},
 		{"android", nil, "-app"},
 	} {
 		t.Run(test.goos+" "+strings.Join(test.flags, " "), func(t *testing.T) {
