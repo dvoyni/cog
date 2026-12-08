@@ -117,8 +117,8 @@ environment variable overrides any of it.
   saw it, and the input method counts as gone until the next text field.
   Zero is 200 ms.
 - **`SessionEndTimeout`:** on Windows and macOS, how long a logout, restart
-  or shutdown is held for the game's windows to close, as
-  [Quitting](#quitting) says. Zero is 5 s.
+  or shutdown is held for the game to end, as [Quitting](#quitting) says.
+  Zero is 5 s.
 
 wgpunative's `Config` is its own:
 [wgpunative's guide](../../wgpunative/docs/README.md#configuring).
@@ -218,16 +218,19 @@ every system.
 
 A quit the system asks for reaches the game as platform's
 `CloseRequestedEvent`, once on each open window, so the code written for
-the close box handles it.
+the close box handles it. A request no handler cancels closes its window,
+and the last window's close terminates the application, so a game that
+handles none quits.
 
 - **A player's quit can be refused.** On macOS, ⌘Q and the Dock's Quit ask
-  to close every window, and quit nothing themselves: the game quits by
-  closing its windows, or refuses by ignoring the requests.
+  to close every window, unforced, and quit nothing themselves: the game
+  quits as the windows close, or refuses by setting the requests' `Cancel`.
 - **A session end cannot be refused.** On a logout, restart or shutdown, on
-  Windows and macOS, the plugin asks to close every window and holds the
-  session until they have closed or `Config.SessionEndTimeout` has passed,
-  so a game gets a moment to save. Then the session proceeds; on macOS the
-  process ends there.
+  Windows and macOS, the plugin asks to close every window, the requests
+  `Forced`, and holds the session until the windows have closed, as they do
+  when the game terminates, or `Config.SessionEndTimeout` has passed, so a
+  game gets a moment to save: a cancel only delays it. Then the session
+  proceeds; on macOS the process ends there.
 - **X11 and Wayland send no quit:** a session end closes each window, which
   is the user's close of it.
 - Signals are left to Go and the game.

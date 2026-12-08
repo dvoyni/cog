@@ -44,7 +44,7 @@ func main() {
 		host.PluginName: &host.Config{
 			MainWindow: platform.WindowEntry{Title: "uidemo", Size: platform.Size{Width: 960, Height: 640}},
 		},
-		plugin.PluginName: &plugin.Config{Supervisor: supervisor, Screen: *screen},
+		plugin.PluginName: &plugin.Config{Screen: *screen},
 	}
 	if _, err := supervisor.Spawn(configs, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),

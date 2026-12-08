@@ -130,9 +130,11 @@ removed.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
   `SafeAreaEvent`, `OrientationEvent`, `ApplicationSuspendedEvent`,
-  `ApplicationResumedEvent`, `LowMemoryEvent` and `MonitorMetricsEvent`; and
-  from `Stop`, `ReleaseNativeHandlesEvent`, for what plugins made over
-  windows' native handles to be released, and
+  `ApplicationResumedEvent`, `LowMemoryEvent` and `MonitorMetricsEvent`,
+  reading `CloseRequestedEvent` back from its last handler to close the
+  window unless one set `Cancel`, and calling `Kernel.Terminate` as the last
+  window's entry goes; and from `Stop`, `ReleaseNativeHandlesEvent`, for what
+  plugins made over windows' native handles to be released, and
   then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
   system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
@@ -212,8 +214,9 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 
 To open a window, a job calls `Open` under the manager's write lock and
 gets its `Window` at once; the next pump run opens it and publishes
-`WindowOpenedEvent`. `Close` closes it. `CloseRequestedEvent` only asks:
-nothing closes until the application calls `Close`.
+`WindowOpenedEvent`. `Close` closes it. A `CloseRequestedEvent` no handler
+cancels closes its window too, and the last window's close terminates the
+application, so a game that handles nothing quits from its close box.
 
 A job reads files under `kernel.Read[platform.FS]` with the `fs` helpers,
 and writes them under `kernel.Write[platform.FS]` through
