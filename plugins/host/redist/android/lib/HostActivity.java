@@ -25,6 +25,12 @@ public class HostActivity extends NativeActivity {
      */
     private static native void insetsChanged(int[] insets);
 
+    /**
+     * Tells host that Android asked the app to trim its memory, at level,
+     * one of ComponentCallbacks2's TRIM_MEMORY_ levels.
+     */
+    private static native void trimMemory(int level);
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -35,6 +41,16 @@ public class HostActivity extends NativeActivity {
                 return view.onApplyWindowInsets(insets);
             }
         });
+    }
+
+    /**
+     * Hands host the level of every trim of memory Android asks, which
+     * NativeActivity does not forward.
+     */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        trimMemory(level);
     }
 
     /**
