@@ -175,10 +175,11 @@ func hostRecordLowMemory(*C.ANativeActivity) {
 	receivedRecords.Push(androidRecord{kind: androidRecordLowMemory})
 }
 
-// hostRecordTrimMemory is for the activity's onTrimMemory, which
-// NativeActivity does not forward, for host's Java class to call: it records
-// low memory at level TRIM_MEMORY_BACKGROUND and above.
-// TRIM_MEMORY_UI_HIDDEN, below, is the suspend.
+// hostRecordTrimMemory is the activity's onTrimMemory, which NativeActivity
+// does not forward and host's Java class does, through its trimMemory native,
+// hostactivity_android.c: it records low memory at level
+// TRIM_MEMORY_BACKGROUND and above. TRIM_MEMORY_UI_HIDDEN, below, is the
+// suspend.
 //
 //export hostRecordTrimMemory
 func hostRecordTrimMemory(level C.int32_t) {
