@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -93,8 +94,10 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // back; its sizes where they differ from those last reported, zero while the
 // activity is stopped or has no native window; and the application's
 // suspends and resumes; and answers it. A native window Android takes back
-// that it did not report as the window's handle it releases at once. It
-// allocates nothing once changes has room.
+// that it did not report as the window's handle it releases at once. The
+// touch and the keys it decodes into the input source's changes, which its
+// next AppendChanges reports. It allocates nothing once changes, and the
+// input source's, have room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) && !state.openReported {
@@ -133,6 +136,8 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended})
 		case androidRecordResumed:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationResumed})
+		default:
+			reportInput(state, record)
 		}
 	}
 	return changes
@@ -188,13 +193,54 @@ func reportSizes(state *nativeState, changes []platform.WindowChange) []platform
 	})
 }
 
+// reportInput appends to the input source's changes, for state's window
+// once reported open, what record, a touch's or a key's, tells, once the
+// input source was asked for its changes: a touch down as the pointer's
+// enter and KeyMouseLeft's press, its move, its lift as the release and the
+// leave, each as touch, a cancel as the leave alone, and a key's press or
+// release. A touch's position in pixels is in window space at the scale last
+// recorded.
+func reportInput(state *nativeState, record androidRecord) {
+	if !state.openReported || !state.inputCollected {
+		return
+	}
+	scale := decodedActivity.sizes.scale
+	if scale == 0 {
+		scale = 1
+	}
+	position := platform.Point{X: record.position.X / scale, Y: record.position.Y / scale}
+	touch := input.Change{Window: state.window, Key: input.KeyMouseLeft, Position: position, PointerKind: input.PointerKindTouch}
+	switch record.kind {
+	case androidRecordTouchDown:
+		touch.Kind = input.ChangePointerEnter
+		state.inputChanges = append(state.inputChanges, touch)
+		touch.Kind = input.ChangeKey
+		touch.Pressed = true
+		state.inputChanges = append(state.inputChanges, touch)
+	case androidRecordTouchMove:
+		touch.Kind = input.ChangePointerMove
+		state.inputChanges = append(state.inputChanges, touch)
+	case androidRecordTouchUp:
+		touch.Kind = input.ChangeKey
+		state.inputChanges = append(state.inputChanges, touch)
+		touch.Kind = input.ChangePointerLeave
+		state.inputChanges = append(state.inputChanges, touch)
+	case androidRecordTouchCancel:
+		touch.Kind = input.ChangePointerLeave
+		state.inputChanges = append(state.inputChanges, touch)
+	case androidRecordKey:
+		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeKey, Window: state.window, Key: record.key, Pressed: record.pressed})
+	}
+}
+
 // forgetWindow forgets state's window and what the plugin reported of it,
-// releasing the native window whose empty handle it reported.
+// releasing the native window whose empty handle it reported, and the input
+// changes not yet reported, keeping their room.
 func forgetWindow(state *nativeState) {
 	if state.unreleased.window != 0 {
 		releaseNativeWindow(state.unreleased)
 	}
-	*state = nativeState{}
+	*state = nativeState{inputChanges: state.inputChanges[:0], inputCollected: state.inputCollected}
 }
 
 // releaseNativeWindow lets go of the reference host holds to the native

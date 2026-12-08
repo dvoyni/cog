@@ -4,6 +4,7 @@ package host
 
 import (
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -12,23 +13,29 @@ import (
 // reported it open, the native window it last reported as its handle, 0
 // while none or an empty one, the loss of the native window whose empty
 // handle it reported and platform has not released, its window 0 for none,
-// and the sizes it last reported of it.
+// and the sizes it last reported of it; and what the input source's next
+// AppendChanges reports, in the order the pump decoded it, and whether
+// AppendChanges was ever called.
 type nativeState struct {
 	window         platform.Window
 	openReported   bool
 	reportedHandle uintptr
 	unreleased     androidRecord
 	reportedSizes  androidSizes
+	inputChanges   []input.Change
+	inputCollected bool
 }
 
-// bindSystem binds Android's window system to platform.WindowsSocket, over p,
-// which runs over platform.WindowSystemAndroid, and makes the kernel's
-// logger the one a native window's late release is logged through. It binds
-// no input source yet, ignores config, and fails no spawn.
+// bindSystem binds Android's window system to platform.WindowsSocket and its
+// input source to input.KeyboardMouseSocket, over p, which runs over
+// platform.WindowSystemAndroid, and makes the kernel's logger the one a
+// native window's late release is logged through. It ignores config, and
+// fails no spawn.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
 	p.system = platform.WindowSystemAndroid
 	shownWindow.logger.Store(configurator.Logger())
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}))
+	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](androidInput{plugin: p}))
 	return nil
 }
 

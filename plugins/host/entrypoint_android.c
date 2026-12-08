@@ -117,6 +117,8 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	activity->callbacks->onNativeWindowResized = readResizedWindowSizes;
 	activity->callbacks->onContentRectChanged = readContentWindowSizes;
 	activity->callbacks->onConfigurationChanged = hostReadWindowSizes;
+	activity->callbacks->onInputQueueCreated = hostInputQueueCreated;
+	activity->callbacks->onInputQueueDestroyed = hostInputQueueDestroyed;
 	if (programStarted) {
 		return;
 	}
