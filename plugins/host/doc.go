@@ -21,6 +21,7 @@
 // there the game's one window is the activity's, which draws at its size and
 // density, its native handle emptied and given again as the activity goes to
 // the background and back, which suspends and resumes the application, its
+// turns reported as orientations and its orientations asked at run time, its
 // safe area kept clear of the display cutout and the system bars, as its
 // Java class, a NativeActivity subclass carried compiled in its redist tree
 // and rebuilt by go generate, tells it; a swipe from the recent apps is a

@@ -279,6 +279,20 @@ main thread, as the activity is first made, and once only in the process.
   phone is a resize. Its scale is the phone's density over 160, 1.75 at
   280 dpi.
 
+- **Turns:** a turn of the phone is no relaunch. `platform.OrientationEvent`
+  says which way the display faces, once as the window opens and on every
+  turn, before the turn's `platform.ResizeEvent` and
+  `platform.SafeAreaEvent`: a quarter turn gives the three, the sizes
+  swapped, and a half turn, such as landscape to reversed landscape, the
+  orientation with `Reversed` changed and the safe area. The APK's
+  manifest gives the orientations at launch, as cogship's
+  `-android-orientation` sets them, and `SetOrientations` changes them,
+  within the player's rotation lock:
+
+  ```go
+  manager.Get().SetOrientations(window, platform.OrientationFlagLandscape)
+  ```
+
 - **The safe area:** `platform.SafeAreaEvent` gives the part of the window
   clear of the display cutout and the visible system bars, such as a
   phone's notch and its navigation bar, once as the window opens and again
@@ -425,9 +439,15 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's `time.Local` is fixed at launch:** its offset is the phone's
   as the game started, so a game running as summer time begins keeps the
   old offset.
-- **Android's window takes nothing its entry asks:** the game's one window
-  is the activity's, full screen at the phone's size and density, whatever
-  its title, size, fullscreen and hiding; there is no cursor.
+- **Android's window takes nothing its entry asks but its orientations:**
+  the game's one window is the activity's, full screen at the phone's size
+  and density, whatever its title, size, fullscreen and hiding; there is no
+  cursor.
+- **Android's half turn may give its safe area a beat after its
+  orientation:** the `platform.OrientationEvent` comes first, and the
+  `platform.SafeAreaEvent` from the same pump or the next.
+- **Android drops orientations asked while it remakes the activity:** a
+  `SetOrientations` between an activity's end and the next asks nothing.
 - **Android takes touch, back and keyboards alone:** host on Android opens
   the one window, draws in it, survives a trip to the background and takes
   the first finger, back, a keyboard and the on-screen keyboard's typing, as

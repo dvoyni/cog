@@ -3,14 +3,17 @@ package com.dvoyni.cog;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.KeyEvent;
 import android.view.View;
@@ -25,9 +28,10 @@ import java.nio.charset.StandardCharsets;
 /**
  * The activity of a cog game's APK, which cogship's manifest names: the
  * framework's NativeActivity, which runs the game's library, telling host
- * what covers its window, holding the hidden text field the on-screen
- * keyboard types into, and opening URLs for it. host's entry point
- * registers its natives. Its
+ * what covers its window and which way its display is rotated, holding the
+ * hidden text field the on-screen keyboard types into, opening URLs for it
+ * and taking host's requested orientations. host's entry point registers
+ * its natives. Its
  * compiled classes.dex, beside it, is rebuilt by go generate in host's
  * folder; see ../../../docs/design.md, "Android: the Java class".
  */
@@ -67,6 +71,40 @@ public class HostActivity extends NativeActivity {
     /** What host was last told the field holds. */
     private String toldText = "";
 
+    /**
+     * Tells host the display's rotation, one of Surface's ROTATION_ values,
+     * and whether the display is wider than tall at ROTATION_0, its natural
+     * orientation.
+     */
+    private static native void rotationChanged(int rotation, boolean naturalLandscape);
+
+    /** The rotation last told to rotationChanged, -1 before the first. */
+    private int reportedRotation = -1;
+
+    /**
+     * Tells host the display's rotation as the display changes, for a half
+     * turn, which changes no configuration, that changes no inset either.
+     */
+    private final DisplayManager.DisplayListener rotationListener = new DisplayManager.DisplayListener() {
+        @Override
+        public void onDisplayAdded(int displayId) {
+        }
+
+        @Override
+        public void onDisplayRemoved(int displayId) {
+        }
+
+        @Override
+        public void onDisplayChanged(int displayId) {
+            reportRotation();
+        }
+    };
+
+    /**
+     * Sets the insets listener, which tells host the display's rotation
+     * before what covers the window, as a turn changes both, and tells host
+     * the display's rotation, now and as the display changes.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -116,8 +154,42 @@ public class HostActivity extends NativeActivity {
         getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                reportRotation();
                 insetsChanged(readInsets(insets));
                 return view.onApplyWindowInsets(insets);
+            }
+        });
+        reportRotation();
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(rotationListener, null);
+    }
+
+    /** Stops telling host the display's rotation as the display changes. */
+    @Override
+    protected void onDestroy() {
+        ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(rotationListener);
+        super.onDestroy();
+    }
+
+    /**
+     * Tells host the display's rotation, as a quarter turn changes the
+     * configuration, before NativeActivity reads the window's sizes again.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        reportRotation();
+        super.onConfigurationChanged(configuration);
+    }
+
+    /**
+     * Asks Android to turn the activity only to screenOrientation, one of
+     * ActivityInfo's SCREEN_ORIENTATION_ values, on Java's main thread: host
+     * calls it from the kernel's.
+     */
+    public void requestOrientations(final int screenOrientation) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                setRequestedOrientation(screenOrientation);
             }
         });
     }
@@ -205,6 +277,23 @@ public class HostActivity extends NativeActivity {
         if (deleted != 0 || inserted.length != 0) {
             textEdited(deleted, inserted);
         }
+    }
+
+    /**
+     * Tells rotationChanged the display's rotation where it differs from the
+     * one last told. Its mode's physical size is the display's at
+     * ROTATION_0, whichever way it is turned.
+     */
+    @SuppressWarnings("deprecation")
+    private void reportRotation() {
+        Display display = getWindowManager().getDefaultDisplay();
+        int rotation = display.getRotation();
+        if (rotation == reportedRotation) {
+            return;
+        }
+        reportedRotation = rotation;
+        Display.Mode mode = display.getMode();
+        rotationChanged(rotation, mode.getPhysicalWidth() > mode.getPhysicalHeight());
     }
 
     /**
