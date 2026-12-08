@@ -63,7 +63,7 @@ type OnScreenKeyboardSocket interface {
 
 // WriteFSSocket is the writable filesystem, which at most one plugin fills in
 // its Init with configurator.BindSocket(kernel.Fill[platform.WriteFSSocket](...)), made by
-// package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
+// package filesystems: NewWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
 // every write fails with ErrNoWriteFS. It is no resource: jobs write through
 // ElevateFileAccess, so the lock on the FS resource keeps readers from seeing
