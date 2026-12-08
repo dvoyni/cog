@@ -296,6 +296,14 @@ main thread, as the activity is first made, and once only in the process.
   is short of memory, at `onLowMemory`; `onTrimMemory`, which `adb shell am
   send-trim-memory` sends, is not reported yet, as [Limits](#limits) says.
 
+- **Touch and back:** the first finger or stylus on the screen drives the
+  window's pointer as touch, its `input.PointerKindTouch`: it enters and
+  presses `KeyMouseLeft` where it touches, moves, and releases and leaves
+  where it lifts, so a button made for a mouse takes a tap; a system
+  gesture taking it leaves, the press released. Other fingers are dropped.
+  Back is `input.KeyBrowserBack`, and leaves the app open: the game decides
+  what it does. The volume keys and every other key stay the phone's.
+
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
   leaves at `/data/local/tmp`, which an app cannot write, and UTC.
@@ -391,10 +399,12 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's window takes nothing its entry asks:** the game's one window
   is the activity's, full screen at the phone's size and density, whatever
   its title, size, fullscreen and hiding; there is no cursor.
-- **Android draws but takes no input:** host on Android opens the one
-  window, draws in it and survives a trip to the background, as
-  [On Android](#on-android) says, but no input reaches it, until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds it.
+- **Android takes touch and back alone:** host on Android opens the one
+  window, draws in it, survives a trip to the background and takes the
+  first finger and back, as [On Android](#on-android) says, but other
+  fingers, a mouse, a keyboard's keys, typed text and the on-screen
+  keyboard reach no game, until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 - **Android takes the native window back after 2 s:** a surface the game
   has not released 2 s after Android took its window back, such as one a
   frame longer than that still draws into, is logged and lost as the window

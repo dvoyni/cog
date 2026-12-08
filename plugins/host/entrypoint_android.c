@@ -144,6 +144,8 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	activity->callbacks->onLowMemory = hostRecordLowMemory;
 	activity->callbacks->onDestroy = endActivity;
 	hostKeepActivity(activity);
+	activity->callbacks->onInputQueueCreated = hostInputQueueCreated;
+	activity->callbacks->onInputQueueDestroyed = hostInputQueueDestroyed;
 	if (programStarted) {
 		return;
 	}
