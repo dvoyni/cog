@@ -25,9 +25,6 @@ type Handlers struct {
 	// Clear handles render.FrameEvent: it clears the window, so that each
 	// frame presents something for Steam's overlay to draw over.
 	Clear kernel.Sub[render.FrameEvent]
-	// Quit handles platform.CloseRequestedEvent: it terminates
-	// Config.Supervisor, whose kernel closes the window as it stops.
-	Quit kernel.Sub[platform.CloseRequestedEvent]
 }
 
 // checkState is the private resource of the check: the window host

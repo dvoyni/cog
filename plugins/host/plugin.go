@@ -45,11 +45,12 @@ type Config struct {
 	// answer on Linux before it is reported as the IME never saw it. Zero
 	// means 200 ms.
 	InputMethodTimeout time.Duration
-	// SessionEndTimeout is how long a logout, restart or shutdown is held for
-	// the game's windows to close on Windows and macOS, each asked to close
-	// as the user's close asks it. Zero means 5 s. Once they have closed or
-	// it has passed, the session proceeds, and on macOS AppKit ends the
-	// process.
+	// SessionEndTimeout is how long a logout, restart or shutdown is held on
+	// Windows and macOS for the game to end, each of its windows sent a
+	// forced close request, which a game's cancel only delays. Zero means
+	// 5 s. Once its windows have closed, as they do when it terminates, or
+	// the timeout has passed, the session proceeds, and on macOS AppKit ends
+	// the process.
 	SessionEndTimeout time.Duration
 }
 

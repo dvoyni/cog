@@ -19,9 +19,9 @@ import (
 // TestCommandQAsksEveryWindowOpenToCloseAndTheProcessStays drives the
 // window socket as platform does, with a window shown and one hidden, posts
 // ⌘Q as the user's keyboard makes it, and pumps: the application's menu
-// takes it, the delegate cancels the quit, and the pump reports a close
-// request of each window, which stay open, the process running. platform
-// publishes each as a CloseRequestedEvent. The suite has no quit to make:
+// takes it, the delegate cancels the quit, and the pump reports an unforced
+// close request of each window, which stay open, the process running.
+// platform publishes each as a CloseRequestedEvent, which a game may cancel. The suite has no quit to make:
 // macOS alone asks one of the game.
 func TestCommandQAsksEveryWindowOpenToCloseAndTheProcessStays(t *testing.T) {
 	if err := appkit.Load(); err != nil {
@@ -73,7 +73,7 @@ func TestCommandQAsksEveryWindowOpenToCloseAndTheProcessStays(t *testing.T) {
 		{Kind: platform.WindowChangeCloseRequested, Window: second},
 	}
 	if !slices.Equal(requested, want) {
-		t.Errorf("⌘Q reported %v, want a close request of each window open, %v", requested, want)
+		t.Errorf("⌘Q reported %v, want an unforced close request of each window open, %v", requested, want)
 	}
 	if !stillShown {
 		t.Error("the window shown is gone after ⌘Q, want it open and shown until the game closes it")
@@ -94,7 +94,7 @@ const (
 // The lines the game prints, in order.
 const (
 	gameReady          = "ready"
-	gameCloseRequested = "close requested"
+	gameCloseRequested = "forced close requested"
 	gameClosing        = "closing its windows"
 	gameStillRunning   = "still running"
 )
@@ -109,10 +109,10 @@ var gameSessionEndTimeout = map[string]time.Duration{sessionEndClosing: 10 * tim
 // TestASessionEndIsHeldUntilEveryWindowClosesOrTheTimeoutPasses runs this
 // test binary again as a game of two windows, a shown one and a hidden one,
 // and sends it the quit Apple event of a logout, as loginwindow does, from
-// this process. The game receives a close request of each window, and the
-// reply waits until it has closed both, or, where it ignores them, until
-// its SessionEndTimeout passes; then the game's process ends, as AppKit
-// terminates it.
+// this process. The game receives a forced close request of each window,
+// and the reply waits until it has closed both, or, where it ignores them,
+// until its SessionEndTimeout passes; then the game's process ends, as
+// AppKit terminates it.
 func TestASessionEndIsHeldUntilEveryWindowClosesOrTheTimeoutPasses(t *testing.T) {
 	if os.Getenv(sessionEndVariable) != "" {
 		t.Skip("this process is the game whose session ends")
@@ -186,7 +186,7 @@ func TestASessionEndIsHeldUntilEveryWindowClosesOrTheTimeoutPasses(t *testing.T)
 // TestAGameWhoseSessionEnds is the game
 // TestASessionEndIsHeldUntilEveryWindowClosesOrTheTimeoutPasses runs: it
 // drives the window socket as platform does, with a window shown and one
-// hidden, prints each close request, and closes both windows after
+// hidden, prints each forced close request, and closes both windows after
 // closingDelay or ignores them, as sessionEndVariable tells. AppKit ends
 // the process once the session end proceeds; where it does not, the game
 // prints so and fails.
@@ -225,7 +225,7 @@ func TestAGameWhoseSessionEnds(t *testing.T) {
 		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 			changes = windows.Pump(changes[:0])
 			for _, change := range changes {
-				if change.Kind == platform.WindowChangeCloseRequested {
+				if change.Kind == platform.WindowChangeCloseRequested && change.Forced {
 					fmt.Println(gameCloseRequested)
 					if requested++; requested == 2 && answer == sessionEndClosing {
 						closeAt = time.Now().Add(closingDelay)

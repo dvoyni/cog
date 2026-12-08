@@ -56,7 +56,6 @@ func main() {
 		host.PluginName: &host.Config{
 			MainWindow: platform.WindowEntry{Title: "mcpcheck", Size: platform.Size{Width: 640, Height: 360}},
 		},
-		plugin.PluginName: &plugin.Config{Supervisor: supervisor},
 	}
 	if _, err := supervisor.Spawn(configs, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),

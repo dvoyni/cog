@@ -10,10 +10,11 @@ import (
 
 // requestCloses appends to changes a close request of every window open, in
 // the order they opened, which is what a quit the user or the system asks
-// becomes, and answers changes.
-func (state *nativeState) requestCloses(changes []platform.WindowChange) []platform.WindowChange {
+// becomes, forced when the system carries the quit out whatever the game
+// does, as at a session's end, and answers changes.
+func (state *nativeState) requestCloses(changes []platform.WindowChange, forced bool) []platform.WindowChange {
 	for _, open := range state.windows {
-		changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: open.window})
+		changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: open.window, Forced: forced})
 	}
 	return changes
 }

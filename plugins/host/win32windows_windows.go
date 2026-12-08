@@ -168,10 +168,10 @@ func (w win32Windows) Close(window platform.Window) error {
 // thread's, shared by its windows, and as its DPI changes. Until its first
 // AppendChanges, Pump drops what the Pump before it left uncollected there,
 // so a kernel that never runs input's ProcessInput keeps nothing of it. A
-// session end the window procedure held is reported as a close request of
-// every window open, once while it is held, and proceeds at the pump that
-// finds every window closed or SessionEndTimeout passed. Before Windows is
-// started it dispatches nothing.
+// session end the window procedure held is reported as a forced close
+// request of every window open, once while it is held, and proceeds at the
+// pump that finds every window closed or SessionEndTimeout passed. Before
+// Windows is started it dispatches nothing.
 func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if !state.inputCollected {
@@ -190,7 +190,7 @@ func (w win32Windows) Pump(changes []platform.WindowChange) []platform.WindowCha
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: received.window})
 		case received.message == win32.MessageQueryEndSession:
 			if state.sessionEnd.hold() {
-				changes = state.requestCloses(changes)
+				changes = state.requestCloses(changes, true)
 			}
 		case isKeyMessage(received.message):
 			state.reportKey(state.received[index:])

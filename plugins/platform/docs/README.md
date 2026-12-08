@@ -94,13 +94,12 @@ var embedded embed.FS
 // Player is the state the update track moves.
 type Player struct{ X, Y float32 }
 
-// game binds its files, opens its window, moves its player on the update
-// track and quits when its window closes.
+// game binds its files, opens its window and moves its player on the update
+// track. It handles no close request: platform closes the window at its
+// close box, and terminates the application as the last window closes.
 type game struct {
-	supervisor *kernel.Supervisor
-	writable   *filesystems.DiskWriteFS
-	update     *kernel.Task[metronome.UpdateEvent, kernel.NoResult]
-	close      *kernel.Task[platform.Window, kernel.NoResult]
+	writable *filesystems.DiskWriteFS
+	update   *kernel.Task[metronome.UpdateEvent, kernel.NoResult]
 }
 
 func (p *game) Name() kernel.PluginName { return gameName }
@@ -127,18 +126,10 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	inputTasks, _ := c.Resource[input.Tasks]()
 	c.InitResource(Player{})
 	p.update = c.RegisterTask3(update)
-	p.close = c.RegisterTask1(closeWindow)
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, in)
 		input := ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle())
 		return beat, ex.Schedule(p.update, beat, input.Handle()).Handle()
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		return event, ex.Schedule(p.close, event.Window, in).Handle()
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		p.supervisor.Terminate()
-		return event, in
 	})
 	return nil
 }
@@ -164,12 +155,6 @@ func update(k *kernel.Kernel, beat metronome.UpdateEvent, manager kernel.Write[*
 	return kernel.NoResult{}
 }
 
-// closeWindow closes window, which the user asked to close.
-func closeWindow(k *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-	manager.Get().Close(window)
-	return kernel.NoResult{}
-}
-
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -179,7 +164,7 @@ func main() {
 			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60))},
 		},
 	}
-	game := &game{supervisor: s}
+	game := &game{}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
@@ -231,10 +216,23 @@ manager.Close(window)
 - **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`,
   `SetOrientations`) and `Change` answer false for a window that names no
   entry.
-- **`CloseRequestedEvent` closes nothing.** The user asked; the application
-  calls `Close`, or not. The window closes on the next run, which publishes
-  `WindowClosedEvent`. A window the operating system closes by itself
-  publishes it too. Its `Window` names nothing from then on.
+- **A close request nobody cancels closes its window.** The user or the
+  system asked, and platform publishes `CloseRequestedEvent`, reading it
+  back from the last handler: unless one set `Cancel`, it removes the
+  window's entry, and when that leaves none it calls `Kernel.Terminate`, so
+  a game that handles nothing quits from its close box, and the close box of
+  one of several windows closes that one alone. The window closes on the
+  next run, which publishes `WindowClosedEvent`. A window the operating
+  system closes by itself publishes it too. Its `Window` names nothing from
+  then on.
+- **A plugin that cancels takes the close over.** Asking "save before
+  quitting?", it sets `Cancel` in its handler, and later, in a job, since a
+  handler reads no resource, calls `Close` or `Kernel.Terminate`.
+- **A forced request cannot be refused.** `Forced` marks a quit the system
+  carries out whatever the application does, such as the end of the user's
+  session: a cancel only delays it, until the application terminates or the
+  window system's deadline passes, so a game saves at once rather than
+  asking. macOS's ⌘Q is unforced, and a cancel refuses it.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
   `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `Orientation`, `MonitorMetrics`,
@@ -708,7 +706,9 @@ platform's own tests do. The keyboard and mouse are reported through
 - **Nothing of the windows reaches the operating system but in the pump.** A
   job changes the window request; the next run applies it. The on-screen
   keyboard is shown and hidden, and a URL opened, at once.
-- **A close request closes nothing.** The application calls `Close`.
+- **A close request nobody cancels closes its window,** and the last close
+  terminates the application. An implementation reports `Forced` for a
+  quit the system carries out whatever the application does.
 - **Filesystems are adapters.** The application's plugin makes them, binds
   them and closes them; platform's `Config` names no path.
 - **Writes take the write lock.** Only `ElevateFileAccess` gives a `WriteFS`,

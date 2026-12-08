@@ -30,7 +30,8 @@ type appliedWindow struct {
 
 // processEvents is ProcessEvents, the pump task: it applies the request
 // through the bound WindowsSocket, lets it pump, folds the window changes it
-// reports into the window state, then publishes them in order. After them it
+// reports into the window state, then publishes them in order, closing on
+// each close request no handler cancelled. After them it
 // asks the WindowsSocket for the monitor of every window open, in the order
 // the windows opened, and keeps and publishes each one first known or
 // changed. Without a WindowsSocket it does nothing.
@@ -70,7 +71,7 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		case WindowChangeClosed:
 			k.Publish(WindowClosedEvent{Window: event.Window})
 		case WindowChangeCloseRequested:
-			k.Publish(CloseRequestedEvent{Window: event.Window})
+			closeOnRequest(k, manager, event)
 		case WindowChangeFocus:
 			k.Publish(FocusEvent{Window: event.Window, Focused: event.Focused})
 		case WindowChangeResize:
@@ -101,6 +102,20 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		k.Publish(MonitorMetricsEvent{Window: state.window, Metrics: metrics})
 	}
 	return kernel.NoResult{}
+}
+
+// closeOnRequest publishes request's CloseRequestedEvent and reads it back
+// from the last handler: unless one set Cancel, it removes the window's entry,
+// and terminates the application when that leaves none.
+func closeOnRequest(k *kernel.Kernel, manager *WindowManager, request WindowChange) {
+	answered, _ := k.Publish(CloseRequestedEvent{Window: request.Window, Forced: request.Forced})
+	if answered.Cancel || manager.findEntry(request.Window) < 0 {
+		return
+	}
+	manager.Close(request.Window)
+	if len(manager.entries) == 0 {
+		k.Terminate()
+	}
 }
 
 // apply applies what changed in manager's request since the last run
