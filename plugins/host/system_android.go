@@ -13,17 +13,18 @@ import (
 // reported it open, the native window it last reported as its handle, 0
 // while none or an empty one, the loss of the native window whose empty
 // handle it reported and platform has not released, its window 0 for none,
-// and the sizes it last reported of it; and what the input source's next
-// AppendChanges reports, in the order the pump decoded it, and whether
-// AppendChanges was ever called.
+// and the sizes and the safe area it last reported of it; and what the input
+// source's next AppendChanges reports, in the order the pump decoded it, and
+// whether AppendChanges was ever called.
 type nativeState struct {
-	window         platform.Window
-	openReported   bool
-	reportedHandle uintptr
-	unreleased     androidRecord
-	reportedSizes  androidSizes
-	inputChanges   []input.Change
-	inputCollected bool
+	window           platform.Window
+	openReported     bool
+	reportedHandle   uintptr
+	unreleased       androidRecord
+	reportedSizes    androidSizes
+	reportedSafeArea platform.Rect
+	inputChanges     []input.Change
+	inputCollected   bool
 }
 
 // bindSystem binds Android's window system to platform.WindowsSocket and its

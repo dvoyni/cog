@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +118,7 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 		version:     options.version,
 		versionCode: time.Now().Unix() / 60,
 		permissions: options.permissions,
+		hasCode:     slices.ContainsFunc(treeFiles, func(file fileCopy) bool { return file.folder == redisttree.AndroidCodeFolder }),
 	})
 	if err := os.WriteFile(manifest, written, 0o644); err != nil {
 		return fmt.Errorf("cogship: %w", err)
@@ -161,11 +163,12 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 
 // planAPKFiles answers the copies that add the files of the trees of
 // packages for android on goarch to an APK: the libraries, .so files, of
-// lib, and every file of res, merged, in the APK's assets. It answers an
-// error naming each library in a folder under lib, which Android does not
-// load, or claiming the game's own library's place, and every error
-// planCopies answers. Other files of lib, and every file of bin, are left
-// out.
+// lib; its .dex files at the APK's root, redisttree.AndroidCodeFolder, as classes.dex,
+// classes2.dex and on, in the order of packages; and every file of res,
+// merged, in the APK's assets. It answers an error naming each library or
+// dex in a folder under lib, which Android does not load, or a library
+// claiming the game's own library's place, and every error planCopies
+// answers. Other files of lib, and every file of bin, are left out.
 func planAPKFiles(packages []listedPackage, goarch string, library fileCopy) ([]fileCopy, error) {
 	copies, err := planCopies(packages, "android", goarch, "")
 	if err != nil {
@@ -173,13 +176,23 @@ func planAPKFiles(packages []listedPackage, goarch string, library fileCopy) ([]
 	}
 	var files []fileCopy
 	var problems []error
+	dexCount := 0
 	for _, plannedCopy := range copies {
+		isDex := strings.HasSuffix(plannedCopy.path, ".dex")
 		switch {
 		case plannedCopy.folder == redisttree.AndroidAssetFolder:
 			files = append(files, plannedCopy)
-		case !strings.HasSuffix(plannedCopy.path, ".so"):
+		case !strings.HasSuffix(plannedCopy.path, ".so") && !isDex:
 		case strings.Contains(plannedCopy.path, "/"):
-			problems = append(problems, fmt.Errorf("cogship: %s is a library in a folder under lib, which Android loads no library from", plannedCopy.source))
+			problems = append(problems, fmt.Errorf("cogship: %s is in a folder under lib, which Android loads no library or dex from", plannedCopy.source))
+		case isDex:
+			dexCount++
+			plannedCopy.folder = redisttree.AndroidCodeFolder
+			plannedCopy.path = "classes.dex"
+			if dexCount > 1 {
+				plannedCopy.path = fmt.Sprintf("classes%d.dex", dexCount)
+			}
+			files = append(files, plannedCopy)
 		default:
 			files = append(files, plannedCopy)
 		}
@@ -209,9 +222,9 @@ func addSoname(buildFlags []string, soname string) ([]string, error) {
 }
 
 // writeAPK writes the APK unaligned, a copy of the APK linked with each of
-// files added, stored, under its slash-separated folder and path, as Android
-// maps a library out of an APK only when it is stored, and its asset manager
-// reads a stored asset in place.
+// files added, stored, under its slash-separated folder, empty for the root,
+// and path, as Android maps a library out of an APK only when it is stored,
+// and its asset manager reads a stored asset in place.
 func writeAPK(linked, unaligned string, files []fileCopy) error {
 	reader, err := zip.OpenReader(linked)
 	if err != nil {
@@ -230,7 +243,7 @@ func writeAPK(linked, unaligned string, files []fileCopy) error {
 		}
 	}
 	for _, treeFile := range files {
-		if err := addStoredEntry(writer, treeFile.folder+"/"+treeFile.path, treeFile.source); err != nil {
+		if err := addStoredEntry(writer, path.Join(treeFile.folder, treeFile.path), treeFile.source); err != nil {
 			return err
 		}
 	}

@@ -94,11 +94,15 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // back; its sizes where they differ from those last reported, zero while the
 // activity is stopped or has no native window; a forced close request as the
 // activity finishes though the game did not ask it to; the application's
-// suspends and resumes; and the system's low memory; and answers it. A
-// native window Android takes back that it did not report as the window's
-// handle it releases at once. The touch and the keys it decodes into the
-// input source's changes, which its next AppendChanges reports. It allocates
-// nothing once changes, and the input source's, have room.
+// suspends and resumes; and the system's low memory; then its safe area,
+// where it differs from the one last reported and the window has a size; and
+// answers it. The safe area follows every record decoded, and waits for
+// insets that fit the sizes, so that a turn, whose insets Android tells
+// before its sizes, gives one. A native window Android takes back that it did
+// not report as the window's handle it releases at once. The touch and the
+// keys it decodes into the input source's changes, which its next
+// AppendChanges reports. It allocates nothing once changes, and the input
+// source's, have room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) && !state.openReported {
@@ -143,21 +147,34 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			}
 		case androidRecordLowMemory:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeLowMemory})
+		case androidRecordInsets:
+			decodedActivity.insets = record.insets
 		default:
 			reportInput(state, record)
 		}
 	}
-	return changes
+	// Insets wait for the framebuffer of the size they were told for, as
+	// Android tells a turn's insets before its size, unless told for none.
+	insets := decodedActivity.insets
+	framebuffer := decodedActivity.sizes.framebuffer
+	if (insets.width != 0 || insets.height != 0) && (int(insets.width) != framebuffer.Width || int(insets.height) != framebuffer.Height) {
+		return changes
+	}
+	decodedActivity.coveredArea = insets.coveredArea(decodedActivity.sizes)
+	return reportSafeArea(state, changes)
 }
 
 // decodedActivityState is the activity's native window as the pump knows it
 // from the records it decoded: the slice it drains receivedRecords into, kept
-// for its room, the window, 0 while it has none, and the sizes last recorded.
-// It is the kernel's main thread's alone.
+// for its room, the window, 0 while it has none, the sizes and the insets
+// last recorded, and the area the on-screen keyboard covers, in window space,
+// which follows them where they fit. It is the kernel's main thread's alone.
 type decodedActivityState struct {
-	records []androidRecord
-	window  uintptr
-	sizes   androidSizes
+	records     []androidRecord
+	window      uintptr
+	sizes       androidSizes
+	insets      androidInsets
+	coveredArea platform.Rect
 }
 
 // decodedActivity is the activity's native window as the pump knows it: one
@@ -238,6 +255,22 @@ func reportInput(state *nativeState, record androidRecord) {
 	case androidRecordKey:
 		state.inputChanges = append(state.inputChanges, input.Change{Kind: input.ChangeKey, Window: state.window, Key: record.key, Pressed: record.pressed})
 	}
+}
+
+// reportSafeArea appends to changes, for state's window once reported open
+// and while it has a size, the safe area the insets last recorded leave of
+// the sizes last recorded, where it differs from the one last reported, and
+// answers it.
+func reportSafeArea(state *nativeState, changes []platform.WindowChange) []platform.WindowChange {
+	if !state.openReported || decodedActivity.sizes.size == (platform.Size{}) {
+		return changes
+	}
+	area := decodedActivity.insets.safeArea(decodedActivity.sizes)
+	if area == state.reportedSafeArea {
+		return changes
+	}
+	state.reportedSafeArea = area
+	return append(changes, platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: state.window, SafeArea: area})
 }
 
 // forgetWindow forgets state's window and what the plugin reported of it,

@@ -144,7 +144,9 @@ carries nothing for it: its folder or `.app` holds the executable and
 wgpu-native alone, as
 [wgpunative's guide](../../wgpunative/docs/README.md#shipping) lays out. A
 build at `CGO_ENABLED=0` for Windows, Linux or macOS, on amd64 or arm64,
-cross-compiles from any of them.
+cross-compiles from any of them. On Android alone host carries a file of
+its own, its Java class compiled, `classes.dex`, which cogship packs into
+the APK: the game's machine needs no Java compiler for it.
 
 ## What a player's system needs
 
@@ -267,7 +269,7 @@ main thread, as the activity is first made, and once only in the process.
   game's own flags work from `am start`, separated by commas:
 
   ```sh
-  adb shell am start -n com.example.mygame/android.app.NativeActivity --esa cog.args -internal,-mcp
+  adb shell am start -n com.example.mygame/com.dvoyni.cog.HostActivity --esa cog.args -internal,-mcp
   ```
 
 - **The window:** a game has one window, the activity's, full screen. It
@@ -275,6 +277,12 @@ main thread, as the activity is first made, and once only in the process.
   size come as Android gives the activity its window, and every turn of the
   phone is a resize. Its scale is the phone's density over 160, 1.75 at
   280 dpi.
+
+- **The safe area:** `platform.SafeAreaEvent` gives the part of the window
+  clear of the display cutout and the visible system bars, such as a
+  phone's notch and its navigation bar, once as the window opens and again
+  as it changes, such as on a turn, which gives one resize and one safe
+  area.
 
 - **The background:** going home or locking the phone, the game sees its
   window resized to 0x0, its native handle emptied, as gfx releases its
@@ -405,6 +413,9 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   fingers, a mouse, a keyboard's keys, typed text and the on-screen
   keyboard reach no game, until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android 10 may tell a turn's safe area twice:** on API 29 a turn can
+  give a passing `platform.SafeAreaEvent` for the old size before the one
+  for the new size.
 - **Android takes the native window back after 2 s:** a surface the game
   has not released 2 s after Android took its window back, such as one a
   frame longer than that still draws into, is logged and lost as the window
