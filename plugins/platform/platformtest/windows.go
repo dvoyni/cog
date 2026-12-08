@@ -101,7 +101,8 @@ func testWindowsOpenAndCloseThroughTheWindowManager(t *testing.T, driver Driver)
 
 // testAnOpenedWindowsNativeHandleIsItsWindowSystems checks the native handle
 // as platform's NativeHandle has it: of the window system the plugin started
-// on, naming a window, and a display everywhere but macOS, which has none.
+// on, naming a window, and a display everywhere but macOS and Android, which
+// have none.
 func testAnOpenedWindowsNativeHandleIsItsWindowSystems(t *testing.T, driver Driver) {
 	h := newHarness(t, driver)
 	h.spawn(nil)
@@ -114,7 +115,7 @@ func testAnOpenedWindowsNativeHandleIsItsWindowSystems(t *testing.T, driver Driv
 	if native.System != want || native.Window == 0 {
 		t.Fatalf("the opened window's native handle is %+v, want one of window system %v naming a window", native, want)
 	}
-	if hasDisplay := want != platform.WindowSystemMacOS; (native.Display != 0) != hasDisplay {
+	if hasDisplay := want != platform.WindowSystemMacOS && want != platform.WindowSystemAndroid; (native.Display != 0) != hasDisplay {
 		t.Errorf("the opened window's native handle is %+v, want it to name a display %v", native, hasDisplay)
 	}
 }

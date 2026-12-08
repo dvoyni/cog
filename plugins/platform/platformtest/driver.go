@@ -106,7 +106,8 @@ const (
 	GateIdlePump Gate = iota
 	// GateInputBurst measures a pump through a burst of keys, pointer
 	// events and text, made by the driver, and input's ProcessInput over
-	// them.
+	// them: what the driver answers Unsupported for is left out, and the
+	// rest measured.
 	GateInputBurst
 )
 
