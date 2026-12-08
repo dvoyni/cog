@@ -164,6 +164,14 @@ func hostRecordActivityStart(*C.ANativeActivity) {
 	shownWindow.recordSizes()
 }
 
+// hostRecordFocus is NativeActivity's onWindowFocusChanged: it records the
+// window's gain of the focus, or its loss where focused is 0.
+//
+//export hostRecordFocus
+func hostRecordFocus(_ *C.ANativeActivity, focused C.int) {
+	receivedRecords.Push(androidRecord{kind: androidRecordFocus, focused: focused != 0})
+}
+
 // trimMemoryBackground is Android's ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
 // the lowest level of onTrimMemory that is low memory.
 const trimMemoryBackground = 40

@@ -8,9 +8,10 @@ import (
 )
 
 // androidInput is the plugin's input.KeyboardMouseSocket on Android: it
-// reports the touch and the back key the window system's Pump decoded from
-// the input thread's records, inputthread_android.go. input calls it on the
-// main thread alone.
+// reports the touch, the keys, the text typed, the focus and the layout's
+// changes the window system's Pump decoded from the records of the input
+// thread, inputthread_android.go, and of Java's main thread. input calls it
+// on the main thread alone.
 type androidInput struct {
 	// plugin holds what the input source shares with the window system.
 	plugin *Plugin
@@ -27,11 +28,19 @@ func (i androidInput) AppendChanges(changes []input.Change) []input.Change {
 	return changes
 }
 
-// Label answers 0: no key Android reports types a character.
-func (androidInput) Label(input.Key) rune { return 0 }
+// Label answers the character key types, unshifted, in the character map of
+// the last full physical keyboard a key was pressed on, or of Android's
+// virtual keyboard before any, as the Pump decoded it last, or 0.
+func (androidInput) Label(key input.Key) rune {
+	if key >= input.KeyMouseLeft {
+		return 0
+	}
+	return decodedActivity.labels[key]
+}
 
-// SetEdited does nothing: Android reports no typed text.
-func (androidInput) SetEdited(platform.Window, bool) {}
+// SetEdited has a key's press type text while edited is set: Android has
+// one window.
+func (androidInput) SetEdited(_ platform.Window, edited bool) { editedText.Store(edited) }
 
 // SetEditedArea does nothing: Android shows no input method's candidates.
 func (androidInput) SetEditedArea(platform.Window, platform.Rect, int) {}

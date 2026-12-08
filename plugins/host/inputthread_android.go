@@ -4,10 +4,10 @@ package host
 
 /*
 #include <android/input.h>
-#include <android/keycodes.h>
 #include <android/looper.h>
 #include <android/native_activity.h>
 
+#include "keyreading_android.h"
 #include "motionreading_android.h"
 */
 import "C"
@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
@@ -27,9 +26,10 @@ import (
 // onInputQueueCreated and onInputQueueDestroyed, on Java's main thread, hand
 // it the queue, and nil, through handed, and return once it answers on
 // attached: Android may not be told of the queue after. looper is set
-// before the goroutine starts reading; the touch's fields are the thread's
-// alone: whether a finger or stylus drives the pointer, its pointer's ID,
-// and where it was last recorded, in pixels.
+// before the goroutine starts reading; the touch's fields and the keyboard
+// are the thread's alone: whether a finger or stylus drives the pointer, its
+// pointer's ID, and where it was last recorded, in pixels; and what the
+// thread reads keys with.
 type inputThread struct {
 	looper        *C.ALooper
 	handed        chan *C.AInputQueue
@@ -37,6 +37,7 @@ type inputThread struct {
 	touching      bool
 	touchID       C.int32_t
 	touchPosition platform.Point
+	keyboard      androidKeyboard
 }
 
 // processInputThread is host's input thread: one for the process, started
@@ -47,22 +48,24 @@ var processInputThread = inputThread{handed: make(chan *C.AInputQueue, 1), attac
 // inputThreadStart starts processInputThread's goroutine once in the process.
 var inputThreadStart sync.Once
 
-// lastEvent is the event the input thread read last, and lastMotion the
-// motion it read of it, in package storage, as every pointer handed to a cgo
+// lastEvent is the event the input thread read last, and lastMotion and
+// lastKey the motion or key it read of it, in package storage, as every pointer handed to a cgo
 // call is, so that reading one allocates nothing.
 var lastEvent *C.AInputEvent
 
 var lastMotion C.motionReading
 
+var lastKey C.keyReading
+
 // hostInputQueueCreated is NativeActivity's onInputQueueCreated: it starts
-// the input thread at the first queue in the process, hands it queue and
-// waits until it attached it.
+// the input thread at the first queue in the process, attached to activity's
+// VM, hands it queue and waits until it attached it.
 //
 //export hostInputQueueCreated
-func hostInputQueueCreated(_ *C.ANativeActivity, queue *C.AInputQueue) {
+func hostInputQueueCreated(activity *C.ANativeActivity, queue *C.AInputQueue) {
 	inputThreadStart.Do(func() {
 		prepared := make(chan struct{})
-		go processInputThread.run(prepared)
+		go processInputThread.run(prepared, activity.vm)
 		<-prepared
 	})
 	processInputThread.hand(queue)
@@ -84,18 +87,30 @@ func (t *inputThread) hand(queue *C.AInputQueue) {
 	<-t.attached
 }
 
-// run prepares the thread's looper, closes prepared, and reads the queue it
-// was handed. A queue handed meanwhile replaces it, read to its end and the
-// touch cancelled first. It looks for one at every return of the looper,
-// not only at a wake: a wake and the queue's input in one poll answer the
-// input alone.
-func (t *inputThread) run(prepared chan<- struct{}) {
+// run prepares the thread's looper, attaches the thread to vm for its life,
+// reading the labels of Android's virtual keyboard, closes prepared, and
+// reads the queue it was handed. Where it cannot attach, keys have no labels
+// and type no text. A queue handed meanwhile replaces it, read to its end
+// and the touch cancelled first. It looks for one, and for the labels' map
+// gone stale, at every return of the looper, not only at a wake: a wake and
+// the queue's input in one poll answer the input alone. A stale map is
+// loaded again, Android's virtual keyboard's where its device is gone, the
+// labels read anew where it changed.
+func (t *inputThread) run(prepared chan<- struct{}, vm *C.JavaVM) {
 	runtime.LockOSThread()
 	t.looper = C.ALooper_prepare(C.ALOOPER_PREPARE_ALLOW_NON_CALLBACKS)
+	keyboard := &t.keyboard
+	keyboard.attached = C.attachCharacterMaps(vm) == 1
+	if keyboard.attached && C.loadCharacterMap(&keyboard.labelMap, virtualKeyboardID) == 1 {
+		keyboard.readLabels()
+	}
 	close(prepared)
 	var queue *C.AInputQueue
 	for {
 		C.ALooper_pollOnce(-1, nil, nil, nil)
+		if staleLabelMap.Swap(false) && keyboard.attached && C.loadCharacterMap(&keyboard.labelMap, keyboard.labelMap.deviceID) == 1 {
+			keyboard.readLabels()
+		}
 		select {
 		case next := <-t.handed:
 			if queue != nil {
@@ -117,8 +132,8 @@ func (t *inputThread) run(prepared chan<- struct{}) {
 }
 
 // readQueue records and finishes every event queue holds, once the input
-// method saw it: back and every motion handled, any other key the system's,
-// so the volume keys stay the phone's.
+// method saw it: every motion and every key host reports handled, any other
+// key the system's, so the volume keys stay the phone's.
 func (t *inputThread) readQueue(queue *C.AInputQueue) {
 	for C.AInputQueue_getEvent(queue, &lastEvent) >= 0 {
 		if C.AInputQueue_preDispatchEvent(queue, lastEvent) != 0 {
@@ -130,7 +145,8 @@ func (t *inputThread) readQueue(queue *C.AInputQueue) {
 			C.readMotion(lastEvent, &lastMotion)
 			t.recordMotion(&lastMotion)
 		case C.AINPUT_EVENT_TYPE_KEY:
-			if !recordKey(C.AKeyEvent_getAction(lastEvent), C.AKeyEvent_getKeyCode(lastEvent)) {
+			C.readKey(lastEvent, &lastKey)
+			if !t.keyboard.recordKey(&lastKey) {
 				handled = 0
 			}
 		}
@@ -190,23 +206,6 @@ func (t *inputThread) cancelTouch() {
 	}
 	t.touching = false
 	receivedRecords.Push(androidRecord{kind: androidRecordTouchCancel})
-}
-
-// recordKey records the back key's press and release as KeyBrowserBack's,
-// and answers whether the key of keyCode, its action action, was handled:
-// back is, so the system never finishes the activity on its own, and any
-// other key is the system's.
-func recordKey(action, keyCode C.int32_t) bool {
-	if keyCode != C.AKEYCODE_BACK {
-		return false
-	}
-	switch action {
-	case C.AKEY_EVENT_ACTION_DOWN:
-		receivedRecords.Push(androidRecord{kind: androidRecordKey, key: input.KeyBrowserBack, pressed: true})
-	case C.AKEY_EVENT_ACTION_UP:
-		receivedRecords.Push(androidRecord{kind: androidRecordKey, key: input.KeyBrowserBack})
-	}
-	return true
 }
 
 // readPointerPosition reads the position of motion's pointer at index, in
