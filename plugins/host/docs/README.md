@@ -302,7 +302,17 @@ main thread, as the activity is first made, and once only in the process.
   where it lifts, so a button made for a mouse takes a tap; a system
   gesture taking it leaves, the press released. Other fingers are dropped.
   Back is `input.KeyBrowserBack`, and leaves the app open: the game decides
-  what it does. The volume keys and every other key stay the phone's.
+  what it does. The volume keys and every key cog names none for stay the
+  phone's.
+
+- **A keyboard:** a USB or Bluetooth keyboard's keys reach the game by
+  their place, as on the desktop, whatever the layout, with Shift, Control,
+  Alt and Meta as modifiers, and its typed text, dead keys included, while
+  a text field is edited; keys `adb shell input keyevent` sends, which have
+  no place, are taken at their US places. Labels are the layout's of the
+  last keyboard typed on, or Android's virtual keyboard's before any, and
+  `input.LayoutChangedEvent` comes as they change. Pulling down the
+  notifications takes the window's focus, which releases the keys held.
 
 - **The temporary folder and the zone:** `os.TempDir` is the app's cache
   folder, and `time.Local` the phone's time zone at launch, which Go alone
@@ -399,12 +409,15 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android's window takes nothing its entry asks:** the game's one window
   is the activity's, full screen at the phone's size and density, whatever
   its title, size, fullscreen and hiding; there is no cursor.
-- **Android takes touch and back alone:** host on Android opens the one
-  window, draws in it, survives a trip to the background and takes the
-  first finger and back, as [On Android](#on-android) says, but other
-  fingers, a mouse, a keyboard's keys, typed text and the on-screen
-  keyboard reach no game, until
+- **Android takes touch, back and a keyboard alone:** host on Android opens
+  the one window, draws in it, survives a trip to the background and takes
+  the first finger, back and a keyboard, as [On Android](#on-android) says,
+  but other fingers, a mouse and the on-screen keyboard reach no game, until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's labels follow the last keyboard typed on:** with a keyboard
+  attached, the labels are the virtual keyboard's, US, until a key of it is
+  pressed, and a change of its layout in the settings shows at its next
+  key.
 - **Android takes the native window back after 2 s:** a surface the game
   has not released 2 s after Android took its window back, such as one a
   frame longer than that still draws into, is logged and lost as the window

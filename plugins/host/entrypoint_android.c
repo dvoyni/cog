@@ -127,6 +127,15 @@ static jboolean isActivityFinishing(JNIEnv* env, jobject activity) {
 	return finishing;
 }
 
+// changeConfiguration is onConfigurationChanged: the window's sizes are read
+// again, as hostReadWindowSizes reads them, and the keys' labels, as a
+// keyboard may have come or gone, by hostReloadKeyboardLabels,
+// androidkeyboard_android.go.
+static void changeConfiguration(ANativeActivity* activity) {
+	hostReadWindowSizes(activity);
+	hostReloadKeyboardLabels();
+}
+
 // endActivity is onDestroy: hostEndActivity, programend_android.go, is told
 // whether the activity is finishing.
 static void endActivity(ANativeActivity* activity) {
@@ -140,7 +149,8 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity, void* savedSt
 	activity->callbacks->onNativeWindowDestroyed = hostLoseNativeWindow;
 	activity->callbacks->onNativeWindowResized = readResizedWindowSizes;
 	activity->callbacks->onContentRectChanged = readContentWindowSizes;
-	activity->callbacks->onConfigurationChanged = hostReadWindowSizes;
+	activity->callbacks->onConfigurationChanged = changeConfiguration;
+	activity->callbacks->onWindowFocusChanged = hostRecordFocus;
 	activity->callbacks->onLowMemory = hostRecordLowMemory;
 	activity->callbacks->onDestroy = endActivity;
 	hostKeepActivity(activity);
