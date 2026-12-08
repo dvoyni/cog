@@ -3,10 +3,13 @@
 package plugin
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,6 +113,82 @@ func TestNoPluginIsAnError(t *testing.T) {
 	}
 }
 
+func TestResourceFSListsAndReadsTheResFilesOfThisMachinesPlatformFolders(t *testing.T) {
+	skipUnlessTheTreeHoldsThisMachine(t)
+	resources, err := ResourceFS(treeplugin.NewPlugin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := fs.ReadDir(resources, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if want := []string{"architecture.txt", "shared", "system.txt", "twice.txt"}; !slices.Equal(names, want) {
+		t.Errorf("listed %v, want %v", names, want)
+	}
+	for path, want := range map[string]string{
+		"architecture.txt": runtime.GOOS + "_" + runtime.GOARCH + "/res",
+		"system.txt":       runtime.GOOS + "/res",
+		"shared/all.txt":   "all/res",
+	} {
+		content, err := fs.ReadFile(resources, path)
+		if err != nil {
+			t.Fatalf("%q: %v", path, err)
+		}
+		if strings.TrimSpace(string(content)) != want {
+			t.Errorf("%q holds %q, want %q", path, content, want)
+		}
+	}
+}
+
+func TestResourceFSOpeningAPathHeldTwiceIsAnErrorNamingBoth(t *testing.T) {
+	skipUnlessTheTreeHoldsThisMachine(t)
+	resources, err := ResourceFS(treeplugin.NewPlugin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resources.Open("twice.txt")
+	if err == nil {
+		t.Fatal("a path held twice opened")
+	}
+	for _, folder := range []string{"all", runtime.GOOS} {
+		if !strings.Contains(err.Error(), filepath.Join("redist", folder, "res", "twice.txt")) {
+			t.Errorf("%q does not name the file in %s", err, folder)
+		}
+	}
+}
+
+func TestResourceFSOpeningAMissingPathIsNotExistNamingEveryFolderLookedIn(t *testing.T) {
+	resources, err := ResourceFS(treeplugin.NewPlugin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resources.Open("missing.txt")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a missing path answered %v, want fs.ErrNotExist", err)
+	}
+	for _, platformFolder := range []string{runtime.GOOS + "_" + runtime.GOARCH, runtime.GOOS, "all"} {
+		if !strings.Contains(err.Error(), filepath.Join("redist", platformFolder, "res")) {
+			t.Errorf("%q does not name %s's res folder", err, platformFolder)
+		}
+	}
+	for _, path := range []string{"", "../lib/system.txt", "/system.txt", "shared/../system.txt"} {
+		if _, err := resources.Open(path); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("%q answered %v, want fs.ErrInvalid", path, err)
+		}
+	}
+}
+
+func TestResourceFSOfNoPluginIsAnError(t *testing.T) {
+	if _, err := ResourceFS(nil); err == nil {
+		t.Error("answered no error for no plugin")
+	}
+}
+
 func TestABuildMadeWithTrimpathAnswersAnErrorSayingSo(t *testing.T) {
 	goCommand, err := exec.LookPath("go")
 	if err != nil {
@@ -119,8 +198,14 @@ func TestABuildMadeWithTrimpathAnswersAnErrorSayingSo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go run -trimpath: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "-trimpath") {
-		t.Errorf("a build made with -trimpath answered %q, want an error naming -trimpath", output)
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("a build made with -trimpath printed %q, want a line for Library and one for ResourceFS", output)
+	}
+	for i, call := range []string{"Library", "ResourceFS"} {
+		if !strings.Contains(lines[i], "-trimpath") {
+			t.Errorf("%s in a build made with -trimpath answered %q, want an error naming -trimpath", call, lines[i])
+		}
 	}
 }
 

@@ -23,7 +23,7 @@ with [metronome](../../metronome/docs/README.md).
 ```
 window implementation ──┐  WindowsSocket       (host)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewWriteFS)
-read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+read mounts ────────────┤  ReadMountSocket     (a resource filesystem, an embed.FS, an os.Root's FS, a memory mount)
 URL opener ─────────────┘  URLSocket           (host)
                               │
                          platform
@@ -50,7 +50,7 @@ URL opener ─────────────┘  URLSocket           (host
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
-| `filesystems` | The writable filesystem, `NewWriteFS`, and the memory mount, `NewMemoryFS`. |
+| `filesystems` | The writable filesystem, `NewWriteFS`, the resource filesystem, `NewResourceFS`, and the memory mount, `NewMemoryFS`. |
 | `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`. |
 
 platform holds no platform code. The window implementation is another plugin,
@@ -60,7 +60,8 @@ are adapters the application's own plugin binds.
 
 ## Quick start
 
-A game plugin binds its files, schedules the pump and input's `ProcessInput`
+A game plugin binds its files, its own carried in its `redist/all/res` and read
+through the resource filesystem, schedules the pump and input's `ProcessInput`
 after it on every update beat, opens its window on the first, moves a player
 while W or S is held, and quits once its window closes. host, the
 window implementation and the keyboard and mouse, and wgpunative, the GPU,
@@ -70,8 +71,6 @@ are listed after platform and gfx.
 package main
 
 import (
-	"embed"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,9 +86,6 @@ import (
 )
 
 const gameName kernel.PluginName = "game"
-
-//go:embed assets
-var embedded embed.FS
 
 // Player is the state the update track moves.
 type Player struct{ X, Y float32 }
@@ -119,9 +115,12 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	assets, _ := fs.Sub(embedded, "assets")
+	resources, err := filesystems.NewResourceFS(p)
+	if err != nil {
+		return err
+	}
 	c.BindSocket(kernel.Fill[platform.WriteFSSocket](p.writable))
-	c.AttachSocket(platform.ReadMountSocket{FS: assets})
+	c.AttachSocket(platform.ReadMountSocket{FS: resources})
 
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
@@ -429,9 +428,12 @@ adapters, not plugins, so one application mixes them freely:
 // a folder, created when missing; in a browser, the localStorage key
 writable, err := filesystems.NewWriteFS("saves")
 
+resources, err := filesystems.NewResourceFS(p) // p's redist/…/res, in Init
+
 c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
-c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
-c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
+c.AttachSocket(platform.ReadMountSocket{FS: resources, Priority: 0})
+c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 1}) // an embed.FS
+c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 2}) // an *os.Root
 ```
 
 The writable filesystem and an `os.Root` hold their folder open: the plugin
@@ -474,8 +476,9 @@ save := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, filesy
 
 `github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
 filesystem, the `platform.WriteFSSocket` the application's own plugin makes
-in its `Init`, binds, and closes in its `Destroy`, and the memory mount, a
-read mount whose files are put in at run time. Other read mounts need no
+in its `Init`, binds, and closes in its `Destroy`, the resource filesystem, a
+read mount of a plugin's resource files, and the memory mount, a read mount
+whose files are put in at run time. Other read mounts need no
 adapter: any `fs.FS` binds as it is.
 
 `NewWriteFS(folder) (*WriteFS, error)` is one call for every system, so a
@@ -533,6 +536,49 @@ after `Close` fails. What `folder` names is the system's:
   `localStorage`.
 - **`Close` releases nothing**, as nothing is open, but every call after it
   fails all the same, with `fs.ErrClosed`; the files stay under the key.
+
+### ResourceFS
+
+A **resource filesystem** reads a plugin's **resource files**, the files it
+carries in the `res` folders of its redist tree, at their paths under `res`.
+A game carries its own files there, in its plugin's folder, beside its
+`plugin.go`:
+
+```
+mygame/plugin/redist/all/res/pictures/arrow.png
+mygame/plugin/redist/windows/res/keys.json
+```
+
+Its plugin makes the filesystem in `Init`, with itself, and binds it as a
+read mount; an `embed.FS` still binds beside it:
+
+```go
+func (p *game) Init(c *kernel.Configurator, _ any) error {
+	resources, err := filesystems.NewResourceFS(p)
+	if err != nil {
+		return err
+	}
+	c.AttachSocket(platform.ReadMountSocket{FS: resources})
+	// ...
+}
+```
+
+and every plugin reads `pictures/arrow.png` through the `FS` resource.
+
+- **Run from source,** by `go run`, `go test` or the debugger, it reads the
+  plugin's own `redist/<GOOS>_<GOARCH>/res`, `redist/<GOOS>/res` and
+  `redist/all/res`, in the folder of its source, merged, with no step. A
+  folder in several lists what each holds; a path held by two of them is an
+  error when opened, as cogship refuses it.
+- **In a game shipped by cogship,** it reads the folder cogship merged every
+  plugin's resource files into, beside the executable, or an `.app`'s
+  `Contents/Resources`: the plugin given names no folder there.
+- **Where it cannot read,** the constructor answers an error saying why and
+  never panics: a build from source made with `-trimpath`, an executable run
+  where its source is not, and a browser, until
+  [cog in the browser](https://github.com/dvoyni/cog/issues/1217) builds one.
+- **Nothing needs closing.** It reads the disk as each file is opened, so
+  editing a file in the tree shows at the next read.
 
 ### MemoryFS
 

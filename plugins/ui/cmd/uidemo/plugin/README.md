@@ -12,8 +12,8 @@ last wrote in a tree of its own.
 
 Each screen shows one feature and is a function of `ui.Tree` in a file of its own, listed
 in `screen.go`. It is given the demo's own materials and what the player did on it too, which
-its `react` notes. The pictures are painted in
-`pictures.go`, and a material's shader is in `assets/shaders`.
+its `react` notes. The pictures are files in `redist/all/res/pictures`, read through
+`filesystems.NewResourceFS`, and a material's shader is embedded from `assets/shaders`.
 
 ## Kernel surface
 
@@ -38,4 +38,5 @@ its `react` notes. The pictures are painted in
   `platform.WindowOpenedEvent` (`Handlers.BindKeys`), `platform.CloseRequestedEvent`
   (`Handlers.CloseWindow`) and `platform.WindowClosedEvent` (`Handlers.Quit`).
 - **Sockets it declares:** none.
-- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, for its shaders and its pictures.
+- **Sockets it binds:** `platform.ReadMountSocket`, by `AttachSocket`, for its embedded shaders and
+  for its resource files, the pictures.

@@ -61,6 +61,32 @@ func Program(p kernel.Plugin, path string) (string, error) {
 	return copyProgram(p.Name(), file, path, os.UserCacheDir)
 }
 
+// ResourceFS answers p's resource files as one filesystem, every file of the
+// res folder of p's redist tree at its path under the folder, or an error
+// saying why they cannot be read.
+//
+// In a build tagged cogship, it reads the folder cogship lays every plugin's
+// res files in beside the executable, Contents/Resources in a .app. In any
+// other build, it reads the res folders of the platform folders the build
+// takes, <GOOS>_<GOARCH>, <GOOS> and all, in the folder of the source file
+// p's methods were compiled from, merged: a folder held by several lists
+// what each holds, and a path held by two of them is an error when opened.
+// Such a build made with -trimpath, or run where that folder is not, answers
+// an error saying so, as Resource does.
+func ResourceFS(p kernel.Plugin) (fs.FS, error) {
+	if p == nil {
+		return nil, errNoPlugin
+	}
+	treeFolder, err := findTreeFolder(p)
+	if err != nil {
+		return nil, fmt.Errorf("plugin: %s's res files cannot be read: %w", p.Name(), err)
+	}
+	if builtByCogship {
+		return makeShippedResourceFS(treeFolder), nil
+	}
+	return makeSourceResourceFS(p.Name(), treeFolder), nil
+}
+
 // find answers the file at path under the kind folder of p's tree, beside the
 // executable in a build tagged cogship and in p's source folder in any other.
 func find(p kernel.Plugin, kind redisttree.KindFolder, path string) (string, error) {
@@ -70,19 +96,30 @@ func find(p kernel.Plugin, kind redisttree.KindFolder, path string) (string, err
 	if !fs.ValidPath(path) || path == "." {
 		return "", fmt.Errorf("plugin: %s's %s %q is not a slash-separated path under the %s folder", p.Name(), kind, path, kind)
 	}
+	treeFolder, err := findTreeFolder(p)
+	if err != nil {
+		return "", fmt.Errorf("plugin: %s's %s %q cannot be found: %w", p.Name(), kind, path, err)
+	}
+	if builtByCogship {
+		return findShipped(p.Name(), treeFolder, kind, path)
+	}
+	return findInSource(p.Name(), treeFolder, kind, path)
+}
+
+// findTreeFolder answers the folder p's tree is found by: in a build tagged
+// cogship, the executable's, its symbolic links resolved, beside which
+// cogship laid every tree; in any other, p's source folder, which holds
+// redist/. Its error says why there is none.
+func findTreeFolder(p kernel.Plugin) (string, error) {
 	if !builtByCogship {
-		file, ok := methodSourceFile(p)
-		if !ok {
-			return "", fmt.Errorf("plugin: no method of %s's %T was compiled from a source file of its package, to find its %s %q beside", p.Name(), p, kind, path)
-		}
-		return findInSource(p.Name(), file, kind, path)
+		return findSourceFolder(p)
 	}
 	executable, err := os.Executable()
 	if err == nil {
 		executable, err = filepath.EvalSymlinks(executable)
 	}
 	if err != nil {
-		return "", fmt.Errorf("plugin: no executable to find %s's %s %q beside: %w", p.Name(), kind, path, err)
+		return "", fmt.Errorf("no executable to look beside: %w", err)
 	}
-	return findShipped(p.Name(), executable, kind, path)
+	return filepath.Dir(executable), nil
 }

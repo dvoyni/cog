@@ -12,6 +12,7 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/filesystems"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
@@ -45,10 +46,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init installs the screen shown, what the screens are declared with and Handlers, mounts
-// its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
+// its resource files, the pictures, and its embedded shaders, and subscribes to metronome.UpdateEvent, ordered before
 // ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent, platform.WindowOpenedEvent,
 // platform.CloseRequestedEvent and platform.WindowClosedEvent.
-func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
+func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
 	shown, ok := findScreen(demoConfig.Screen)
 	if !ok {
@@ -68,11 +69,11 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	configurator.AttachSocket(platform.ReadMountSocket{FS: shaders})
-	pictures, err := makePictures()
+	resources, err := filesystems.NewResourceFS(p)
 	if err != nil {
 		return err
 	}
-	configurator.AttachSocket(platform.ReadMountSocket{FS: pictures})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: resources})
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents
