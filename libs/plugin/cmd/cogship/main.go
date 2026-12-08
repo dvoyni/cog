@@ -22,11 +22,12 @@
 // differing only in case are each an error naming the files, and then nothing
 // is built or copied.
 //
-// With -app, for GOOS darwin, it builds FOLDER/NAME.app instead: the
-// executable, named NAME, in its Contents/MacOS, beside a minimal
-// Contents/Info.plist naming it and giving IDENTIFIER as its bundle
-// identifier, and the files of each tree's lib in Contents/Frameworks, of res
-// in Contents/Resources and of bin in Contents/MacOS. It signs nothing.
+// With -app, for GOOS darwin and GOARCH arm64 alone, Apple silicon being the
+// only Mac cog runs on, it builds FOLDER/NAME.app instead: the executable,
+// named NAME, in its Contents/MacOS, beside a minimal Contents/Info.plist
+// naming it and giving IDENTIFIER as its bundle identifier, and the files of
+// each tree's lib in Contents/Frameworks, of res in Contents/Resources and of
+// bin in Contents/MacOS. It signs nothing.
 //
 // Under GOOS android, for GOARCH arm64 alone, -app and -id are required, and
 // it builds FOLDER/NAME.apk: the command built -buildmode=c-shared with cgo,
@@ -180,8 +181,10 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, apk 
 		return fmt.Errorf("cogship: %s are for an Android APK, for GOOS android, not %s", strings.Join(apk.givenFlags, ", "), target[0])
 	case target[0] == "android" && appName == "" && !apk.test:
 		return errors.New("cogship: -app and -id are required for GOOS android, whose game ships in an APK alone")
+	case appName != "" && target[0] == "darwin" && target[1] != "arm64":
+		return fmt.Errorf("cogship: -app builds a macOS .app for Apple silicon, darwin/arm64, not %s/%s", target[0], target[1])
 	case appName != "" && target[0] != "darwin" && target[0] != "android":
-		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, or an Android APK, for GOOS android, not %s", target[0])
+		return fmt.Errorf("cogship: -app builds a macOS .app, for darwin/arm64, or an Android APK, for GOOS android, not %s", target[0])
 	case (appName == "") != (identifier == ""):
 		return errors.New("cogship: -app and -id are given together, an .app being known by its identifier")
 	case appName != "" && !isIdentifier(identifier):

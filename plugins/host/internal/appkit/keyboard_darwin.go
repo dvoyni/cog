@@ -158,6 +158,7 @@ func loadKeyboard() error {
 		{&propertyInputSourceID, "kTISPropertyInputSourceID"},
 		{&propertyInputSourceIsEnabled, "kTISPropertyInputSourceIsEnabled"},
 		{&inputSourceChanged, "kTISNotifySelectedKeyboardInputSourceChanged"},
+		{&enabledSourcesChanged, "kTISNotifyEnabledKeyboardInputSourcesChanged"},
 	} {
 		address, err := symbol(carbon, data.name)
 		if err != nil {
@@ -192,15 +193,31 @@ var layoutObserver byte
 // TakeLayoutChange.
 var layoutChanged bool
 
+// layoutNotices counts the layout's notifications, which a switch of the
+// layout made for a test waits on.
+var layoutNotices uint64
+
 // observeLayout observes the selected keyboard input source's distributed
 // notification, which arrives through the main run loop as the pump polls
 // for events, delivered while the application is hidden too, once per
 // process, from StartApplication.
 func observeLayout() {
-	callback := purego.NewCallback(func(_, _, _, _, _ uintptr) { layoutChanged = true })
+	addDistributedObserver(&layoutObserver, purego.NewCallback(func(_, _, _, _, _ uintptr) {
+		layoutChanged = true
+		layoutNotices++
+	}), inputSourceChanged)
+}
+
+// addDistributedObserver has callback called for the distributed
+// notification named name, delivered immediately, observer's address the
+// token CFNotificationCenterAddObserver keeps.
+func addDistributedObserver(observer *byte, callback, name uintptr) {
 	words[0] = call(cfNotificationCenterGetDistributed, 0)
-	words[1], words[2], words[3] = uintptr(unsafe.Pointer(&layoutObserver)), callback, inputSourceChanged
-	words[4], words[5] = 0, notificationDeliverImmediately
+	words[1] = uintptr(unsafe.Pointer(observer))
+	words[2] = callback
+	words[3] = name
+	words[4] = 0
+	words[5] = notificationDeliverImmediately
 	call(cfNotificationCenterAddObserver, 6)
 }
 

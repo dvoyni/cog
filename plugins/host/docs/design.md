@@ -1701,12 +1701,28 @@ input publish, never the plugin's own state. The seams, highest first:
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
-     focus is fed, performed on the main thread's run loop with
-     `performSelectorOnMainThread:withObject:waitUntilDone:`, so it falls
-     after the keys posted before it. A restore is `orderFront:`, which
-     restores the window at once, not `deminiaturize:`, whose restore waits on
-     the Dock's animation, which GitHub's macOS runner never finished for a
-     window minimized while hidden. A window restored for real takes the focus
+     focus is fed: the driver posts an application-defined `NSEvent` with
+     `postEvent:atStart:`, which a local monitor of the application's events
+     turns into the delegate's call as the pump hands the event to
+     `sendEvent:`, so it falls after the keys posted before it, as AppKit
+     tells a change of the key window while it handles an event. It is not
+     performed on the main thread's run loop: `nextEventMatchingMask:` runs
+     the run loop before it answers an event posted behind another still
+     pending, such as AppKit's own activation, so a focus loss performed
+     there was told before the key going down posted ahead of it (cog#1354).
+     A switch of the layout returns once the system told the application of
+     it, the run loop run meanwhile: the system serves the input sources in
+     a process of its own, which tells of a change seconds after the call on
+     a busy machine, and selects another layout where it disables the one
+     selected, or had not enabled it yet as it was selected, so the switch
+     enables German, selects it once that was told, and selects it again
+     where the system selected another; switching back selects the layout
+     before, and disables German, each once told (cog#1354).
+
+     A restore is `orderFront:`, which restores the window at once, not
+     `deminiaturize:`, whose restore waits on the Dock's animation, which
+     GitHub's macOS runner never finished for a window minimized while
+     hidden. A window restored for real takes the focus
      where the application is active. A key the driver posts without ⌘ types
      nothing, carrying a function key's character no key binding names, and
      committed text is a key going down of a code no key has, typing the
@@ -1800,8 +1816,6 @@ a German layout's labels and text, a dead key, Shift and Ctrl.
     `cursor-shape`, fractional scale and text-input-v3.
 - **arm64:** `ubuntu-24.04-arm` (Xvfb and weston) and `windows-11-arm` jobs
   run `host`, `platformtest` and wgpunative.
-- **amd64 on macOS:** the same packages run as `GOARCH=amd64` under Rosetta
-  on the macOS runner.
 - **Builds** are checked at `CGO_ENABLED=0` and `1`.
 - **Android:** an ubuntu-latest job builds and vets host, wgpunative,
   platform and its filesystems for android/arm64 with cgo, the runner's NDK's
