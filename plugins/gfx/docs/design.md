@@ -98,7 +98,7 @@ records nothing, for benchmarks and allocation gates. The vocabulary is in [`CON
 | `BackendSocket` | required exclusive socket | The backend seam, wgpu's instance mirrored: `RequestAdapter`, `CreateSurface`, `ReleaseSurface`. A kernel with none panics in `Spawn`. `BackendAdapter` and `BackendDevice` are what it answers. |
 | `Device` | interface resource, `kernel.Read[gfx.Device]` | The GPU as every job shares it: creating, releasing, writing, mapping, recording and submitting. |
 | `ExclusiveDevice` | no resource | `Device` plus what no job may overlap: `WaitIdle`, `RequestSurface`. `ElevateDeviceAccess(kernel.Write[Device])` answers it. |
-| `Handlers` | resource | The `kernel.Sub` of each handler: `Draw` on `RenderEvent`, `CreateSurface`, `ResizeSurface` and `ReleaseSurface` on platform's window events. |
+| `Handlers` | resource | The `kernel.Sub` of each handler: `Draw` on `RenderEvent`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface` and `ChangeSurface` on platform's window events. |
 | `Buffer`, `Texture`, `TextureView`, `Sampler`, `ShaderModule`, `BindGroupLayout`, `BindGroup`, `PipelineLayout`, `RenderPipeline`, `ComputePipeline`, `QuerySet` | handles | Generational, comparable, pointer-free; zero is none. |
 | `CommandEncoder`, `StandaloneCommandEncoder`, `RenderPassEncoder`, `ComputePassEncoder`, `CommandBuffer` | interfaces | Transient recording objects. |
 | `RenderEvent` | event | The render track's beat, `struct{ metronome.Beat }`; the application declares the track. |
@@ -376,7 +376,7 @@ device's release and the recovery among them, for a backend to pin.
   between a beat's time and the display, and the floor keeps a minimized
   application from spinning.
 - **Windows and frames:** `ReleaseSurface` is scheduled after the last
-  present, and the window is marked closing at once, so no acquire still to
+  present, and the window is marked releasing at once, so no acquire still to
   run takes its framebuffer; a window opened mid-frame joins the next frame.
 - **A present never presents a window platform has closed**
   ([NativeHandle](https://github.com/dvoyni/cog/issues/1195)). Platform
@@ -430,6 +430,16 @@ device's release and the recovery among them, for a backend to pin.
   write lock. A creation that fails goes to `LogErr` and leaves the window
   without a surface. A surface is named by its `platform.Window`; there is no
   public surface handle.
+- **Surfaces follow a window's native handle too.** `ChangeSurface` on
+  `platform.NativeHandleEvent` releases the window's surface when the handle
+  goes empty, as Android takes it back in the background, as a close
+  releases one: the window is marked releasing at once and the release follows
+  the last present, so a frame in flight is presented first. It returns the
+  release, so platform tells the window system the handle is let go only
+  after it. A new handle creates a surface from it, as an open does. A window
+  opened with an empty handle creates none, and logs nothing, until its
+  first handle comes; a window given its first handle in the pump that
+  opened it creates one surface, not two.
 - **Configured in the frame chain, between frames.** A surface is marked for
   configuring when it is new, resized (`ResizeSurface` on `ResizeEvent` only
   marks it), reported suboptimal, outdated or lost at an acquire, outdated or

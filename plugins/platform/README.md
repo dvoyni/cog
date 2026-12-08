@@ -28,7 +28,8 @@ removed.
   which gfx makes its surface from: its **`WindowSystem`**,
   `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland` or
   `WindowSystemMacOS`, the zero one naming none, and the `Display` and
-  `Window` that system puts there.
+  `Window` that system puts there; **empty**, its system named and its
+  `Window` 0, while the system has taken it back, as `IsEmpty` tells.
 - **`*WindowManager`** holds every window: what the application wants it to
   be, set whole with `Change` or a field at a time with `SetTitle`,
   `SetSize`, `SetFullscreen`, `SetHidden` and `SetOrientations`, its cursor, a field at a time
@@ -131,10 +132,12 @@ removed.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
-  `SafeAreaEvent`, `OrientationEvent`, `ApplicationSuspendedEvent`,
-  `ApplicationResumedEvent`, `LowMemoryEvent` and `MonitorMetricsEvent`; and
-  from `Stop`, `ReleaseNativeHandlesEvent`, for what plugins made over
-  windows' native handles to be released, and
+  `SafeAreaEvent`, `OrientationEvent`, `NativeHandleEvent`,
+  `ApplicationSuspendedEvent`, `ApplicationResumedEvent`, `LowMemoryEvent`
+  and `MonitorMetricsEvent`, calling the `WindowsSocket`'s
+  `ReleaseNativeHandle` once an empty handle's event's jobs finish; and from
+  `Stop`, `ReleaseNativeHandlesEvent`, for what plugins made over windows'
+  native handles to be released, and
   then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
   system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,

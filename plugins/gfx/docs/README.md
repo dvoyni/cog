@@ -67,7 +67,7 @@ parallel jobs.
 | `SurfaceRequest`, `SurfaceConfiguration` | What every window's surface is asked for, and what one window got. |
 | `BufferMappedEvent`, `CapturedEvent`, `ReadCapture` | Readback and capture, asynchronous, delivered by events. |
 | `DeviceLostEvent`, `DeviceRecoveredEvent` | A device loss, and gfx's recovery from it under the same handles. |
-| `Handlers` | gfx's handlers, `Draw`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface`, for others to order theirs around. |
+| `Handlers` | gfx's handlers, `Draw`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface`, `ChangeSurface`, for others to order theirs around. |
 | `Tasks` | The tasks a backend may need on the main thread, for it to pin. gfx schedules them; no one else may. |
 | `recording` | The recording adapter: the plugin `gfx/recording`, a backend for tests, or a server drawing nothing, that records every call instead of drawing. |
 
@@ -999,6 +999,14 @@ Every window platform opens gets a **surface**, named by its
 `WindowOpenedEvent` from the window's native handle and releases it on
 `WindowClosedEvent`, after the last present. A creation that fails goes to
 `LogErr` and leaves the window without a surface: it is never drawn.
+
+A window's native handle may go and come while the window stays open, as on
+Android in the background. On a `platform.NativeHandleEvent` with an empty
+handle gfx releases the window's surface after the last present, so a frame
+in flight is presented first, and draws the window nothing until a new
+handle comes, on which it creates a surface from it. A window opened with an
+empty handle gets no surface, and nothing is logged, until its first
+handle.
 
 **One surface request** for the whole application, `SurfaceRequest{Format,
 PresentMode}`, from `Config.Surface`. Zero is `TextureFormatBGRA8Unorm`

@@ -17,9 +17,11 @@ import (
 //
 // gfx pins none of them, and schedules them itself; no one else may.
 type Tasks struct {
-	// CreateSurface creates an opened window's surface.
+	// CreateSurface creates the surface of a window opened, or given a new
+	// native handle.
 	CreateSurface *kernel.Task[platform.Window, kernel.NoResult]
-	// ReleaseSurface releases a closed window's surface.
+	// ReleaseSurface releases the surface of a window closed, or whose native
+	// handle went empty.
 	ReleaseSurface *kernel.Task[platform.Window, kernel.NoResult]
 	// ConfigureSurfaces configures the surfaces marked for it, before an
 	// acquire.
@@ -66,7 +68,8 @@ type Handlers struct {
 	// so the window system stops after it.
 	Release kernel.Sub[platform.ReleaseNativeHandlesEvent]
 	// CreateSurface handles platform.WindowOpenedEvent: it schedules the
-	// creation of the window's surface, which marks it for configuring.
+	// creation of the window's surface, which marks it for configuring, and
+	// which a window opened with an empty native handle skips.
 	CreateSurface kernel.Sub[platform.WindowOpenedEvent]
 	// ResizeSurface handles platform.ResizeEvent: it marks the window's
 	// surface for configuring at its new framebuffer size, and schedules
@@ -75,6 +78,12 @@ type Handlers struct {
 	// ReleaseSurface handles platform.WindowClosedEvent: it schedules the
 	// release of the window's surface after the last present.
 	ReleaseSurface kernel.Sub[platform.WindowClosedEvent]
+	// ChangeSurface handles platform.NativeHandleEvent: on an empty handle it
+	// schedules the release of the window's surface after the last present,
+	// so a frame in flight is presented first, and returns it, so platform
+	// lets the handle go after it; on another it schedules the creation of
+	// the window's surface from it.
+	ChangeSurface kernel.Sub[platform.NativeHandleEvent]
 }
 
 // Device is the resource of the GPU as every job shares it, read with
