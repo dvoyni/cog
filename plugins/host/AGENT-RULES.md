@@ -6,7 +6,7 @@
 - A callback the system makes (the `WndProc`, an AppKit delegate or view method, a libwayland dispatcher, libdecor's callbacks) writes what it receives into the plugin's buffers and returns; `Pump` decodes and reports. The one exception is libdecor's configure callback, which also acknowledges the configure with `libdecor_frame_commit` before it returns, since libdecor frees the configure as the callback returns. (`docs/design.md`, *The main thread and the pump*, and *Linux: Wayland*)
 - The pump and the input path allocate nothing: calls through `SyscallN` over a reused package-level argument array, every pointer handed to the system into package storage, selectors and classes cached at start, a float through a reused `NSInvocation` on macOS, never `objc.ID.Send` or `LazyProc.Call` there. An exception is one `docs/design.md`'s *Documented limits* names.
 - A system library is loaded only where `docs/design.md` names it, and nothing is shipped: a library some systems lack has the fallback the design gives.
-- The plugin and its `internal/` packages build without cgo for windows, linux and darwin on amd64 and arm64, and a change is checked with `go vet` for each of the six at `CGO_ENABLED=0`.
+- The plugin and its `internal/` packages build without cgo for windows, linux and darwin on amd64 and arm64, and a change is checked with `go vet` for each of the six at `CGO_ENABLED=0`. They build for android/arm64 with cgo too, the NDK's `clang` and `clang++` with `--target=aarch64-linux-android29` as `CC` and `CXX`, and a change is checked with `go vet` there as well. cgo is in `_android` files alone; Go builds `_linux` files for Android, so a Linux file other than the evdev key table's takes `!android`.
 
 ## Tests
 

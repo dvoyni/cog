@@ -374,8 +374,10 @@ open "$APP"
 - **A vertex buffer gfx calls unused** steps per vertex: wgpu-native does
   not support unused vertex buffers.
 - **A clear of zero bytes records nothing:** wgpu-native aborts on one.
-- **Android, iOS and the browser are their own maps:**
-  [Android](https://github.com/dvoyni/cog/issues/1215),
+- **Android builds but does not draw yet:** wgpunative builds for
+  android/arm64 with cgo, but its tree carries no wgpu-native for it until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) does.
+- **iOS and the browser are their own maps:**
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217); GLES and 32-bit
   targets are out of scope.

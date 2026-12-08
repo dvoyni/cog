@@ -1,4 +1,4 @@
-//go:build (windows || linux || darwin) && (amd64 || arm64)
+//go:build (windows || linux || darwin) && !android && (amd64 || arm64)
 
 package host_test
 
@@ -23,7 +23,8 @@ func TestPlatformSuite(t *testing.T) {
 // of its system's own file, driver_windows_test.go or driver_darwin_test.go,
 // each answering Unsupported until that system makes or reads it. On Linux
 // newDriver wraps it in X11's or Wayland's, by the start order, in
-// driver_linux_test.go.
+// driver_linux_test.go. Android has no driver yet, so the suite does not
+// build there.
 type driver struct {
 	// plugin is the plugin Plugin last answered.
 	plugin *host.Plugin

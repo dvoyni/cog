@@ -106,7 +106,7 @@ environment variable overrides any of it.
   `LinuxWindowSystemWayland` forces that window system on Linux, to test
   either or to work around a broken compositor. The zero value,
   `LinuxWindowSystemAuto`, picks by the start order, as
-  [X11 or Wayland](#x11-or-wayland) says. Windows and macOS ignore it.
+  [X11 or Wayland](#x11-or-wayland) says. Windows, macOS and Android ignore it.
 - **`PlainLinuxDecorations`:** where a Wayland compositor draws no
   decorations, as GNOME's does, libdecor draws the title bar, borders and
   close button, with its GTK plugin by default, in the desktop's own style.
@@ -311,8 +311,11 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **A session end is held for at most `SessionEndTimeout`.**
 - **No desktop suspends or resumes a game,** and there is no on-screen
   keyboard: platform's `OnScreenKeyboard.Show` answers false.
-- **Android, iOS and the browser are not this plugin's:** they are their own
-  maps, [Android](https://github.com/dvoyni/cog/issues/1215),
+- **Android builds but does not run yet:** host builds for android/arm64
+  with cgo, but its window system and input source there are not built, so
+  its `Init` fails the spawn until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on
-  none of them until those are built.
+  neither until those are built.
