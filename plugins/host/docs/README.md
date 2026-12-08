@@ -16,6 +16,7 @@ command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 - [Text fields and the input method](#text-fields-and-the-input-method)
 - [Quitting](#quitting)
 - [Opening a URL](#opening-a-url)
+- [On Android](#on-android)
 - [Limits](#limits)
 
 ## Listing the plugins
@@ -125,8 +126,8 @@ wgpunative's `Config` is its own:
 
 ## Nothing shipped
 
-host is written in Go against each system's own API, with no cgo,
-and every library it loads is the system's:
+host is written in Go against each system's own API, with no cgo on the
+desktop, and every library it loads is the system's:
 
 | System | What it calls | Through |
 |---|---|---|
@@ -134,6 +135,7 @@ and every library it loads is the system's:
 | macOS | AppKit, Foundation, QuartzCore, CoreGraphics, Carbon, CoreServices, CoreFoundation and `libobjc` | purego |
 | Linux, X11 | the X11 wire protocol over its socket, and `libX11.so.6` for wgpu-native's surface alone | Go, and purego |
 | Linux, Wayland | `libwayland-client.so.0`, optionally `libdecor-0.so.0` and `libwayland-cursor.so.0` | purego |
+| Android | `libandroid`, `liblog` and `libdl`, and Java through JNI | cgo |
 
 Keymaps, Compose and the D-Bus client of the Linux input methods are Go
 too. So `go run`, `go test` and CI find nothing for it, and a shipped game
@@ -147,6 +149,8 @@ cross-compiles from any of them.
 
 - **Windows:** Windows 10 or later, Go's floor, with nothing installed.
 - **macOS:** macOS 13 or later, Go's floor, with nothing installed.
+- **Android:** Android 10, API 29, or later on arm64, with nothing
+  installed.
 - **Linux:** an X11 or a Wayland session, and the libraries below, which a
   desktop distribution installs with its session. The Debian and Ubuntu
   packages are named; other distributions name theirs alike.
@@ -242,6 +246,33 @@ A game opens a URL through platform's `URLOpener`, as
 host opening it with the system's own command, `rundll32`, `open`
 or `xdg-open`.
 
+## On Android
+
+A game built into an APK by
+[cogship](../../../libs/plugin/cmd/cogship/README.md#building-an-android-apk)
+starts with host, which runs its `main.main` on a thread of its own, its
+main thread, as the activity is first made, and once only in the process.
+
+- **Logs:** what the game prints reaches logcat under the tag `CogLog`,
+  stdout at INFO and stderr at WARN, Go's panics and the `log` package
+  included. A line over 4000 bytes is cut into pieces of at most 4000:
+
+  ```sh
+  adb logcat -s CogLog
+  ```
+
+- **Launch arguments:** the launch intent's string-array extra `cog.args`
+  follows the process's first argument, `gojni`, in `os.Args`, so the
+  game's own flags work from `am start`, separated by commas:
+
+  ```sh
+  adb shell am start -n com.example.mygame/android.app.NativeActivity --esa cog.args -internal,-mcp
+  ```
+
+- **The temporary folder and the zone:** `os.TempDir` is the app's cache
+  folder, and `time.Local` the phone's time zone at launch, which Go alone
+  leaves at `/data/local/tmp`, which an app cannot write, and UTC.
+
 ## Limits
 
 What host does not do, or does otherwise, on the desktop.
@@ -314,9 +345,13 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **A session end is held for at most `SessionEndTimeout`.**
 - **No desktop suspends or resumes a game,** and there is no on-screen
   keyboard: platform's `OnScreenKeyboard.Show` answers false.
-- **Android builds but does not run yet:** host builds for android/arm64
-  with cgo, but its window system and input source there are not built, so
-  its `Init` fails the spawn until
+- **Android's `time.Local` is fixed at launch:** its offset is the phone's
+  as the game started, so a game running as summer time begins keeps the
+  old offset.
+- **Android starts a game but opens no window yet:** host builds for
+  android/arm64 with cgo and starts the game's `main.main`, as
+  [On Android](#on-android) says, but its window system and input source
+  there are not built, so its `Init` fails the spawn until
   [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 - **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and

@@ -14,8 +14,11 @@
 // Its files are split by system, _windows.go, _darwin.go, _linux.go and
 // _android.go, and build for Windows, Linux and macOS on amd64 and arm64,
 // and for Android on arm64 with cgo, alone; elsewhere the package holds this
-// comment. On Android its window system is not built yet, so Init fails the
-// spawn there. On each system windows open, close, take
+// comment. On Android it holds the entry point of a game's APK, which runs
+// main.main once per process on a thread of its own, sends stdout and stderr
+// to logcat under CogLog, and takes os.Args from the launch intent's cog.args;
+// its window system there is not built yet, so Init fails the spawn. On each
+// system windows open, close, take
 // their title, size, fullscreen and visibility, and report the user's close,
 // focus, resizes, scale, minimize and monitor; each window's cursor takes
 // every shape, hides, is Confined and Locked, and warps; and the input
