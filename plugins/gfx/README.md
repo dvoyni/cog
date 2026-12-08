@@ -108,8 +108,8 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
     adapter and the instance, before any `Destroy`; `RecoverDevice` is what
     `Draw` schedules in place of a frame after a loss, pinned by a backend
     whose device replacement touches main-thread state.
-  - `Handlers`: `Draw`, `Release`, `CreateSurface`, `ResizeSurface` and
-    `ReleaseSurface`, to order handlers around.
+  - `Handlers`: `Draw`, `Release`, `CreateSurface`, `ResizeSurface`,
+    `ReleaseSurface` and `ChangeSurface`, to order handlers around.
 - **Resources it reads from other plugins:** `*platform.WindowManager`, for
   windows' native handles, framebuffer sizes, whether they are hidden, and
   whether they are still open at the present;
@@ -122,8 +122,9 @@ What remains is on the [gfx map](https://github.com/dvoyni/cog/issues/608).
   the frame; `platform.ReleaseNativeHandlesEvent` (`Release`), which
   schedules `Tasks.ReleaseOpenSurfaces` and `Tasks.ReleaseDevice` before the
   window system stops; `platform.WindowOpenedEvent` (`CreateSurface`),
-  `platform.ResizeEvent` (`ResizeSurface`) and `platform.WindowClosedEvent`
-  (`ReleaseSurface`), which keep a surface per window.
+  `platform.ResizeEvent` (`ResizeSurface`), `platform.WindowClosedEvent`
+  (`ReleaseSurface`) and `platform.NativeHandleEvent` (`ChangeSurface`),
+  which keep a surface per window while it has a native handle.
 - **Sockets it declares:** `BackendSocket`, required and exclusive, for the
   backend.
 - **Sockets it binds:** none.

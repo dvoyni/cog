@@ -48,6 +48,10 @@ func (w x11Windows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a window's XID lasts until it closes, so
+// X11 never empties a handle.
+func (x11Windows) ReleaseNativeHandle(platform.Window) {}
+
 // Pump writes the requests buffered and reads what the server sent without
 // waiting, answering the window manager's pings, and appends to changes the
 // windows opened since the last Pump and the changes the events read make:

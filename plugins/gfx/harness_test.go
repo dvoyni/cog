@@ -151,28 +151,52 @@ func (adapter wrappingAdapter) RequestDevice(descriptor gfx.DeviceDescriptor) (g
 
 // numberedWindows are headless windows whose native handles are not zero:
 // each opened window's is its number, counted from 1, so a test tells them
-// apart.
+// apart. Only the main thread reads and writes its fields.
 type numberedWindows struct {
 	// Windows are the headless plugin's, which it hands the harness as the
 	// kernel spawns.
 	*headless.Windows
-	// openedCount is how many windows Pump has reported opened; only the
-	// main thread reads and writes it.
+	// openedCount is how many windows Pump has reported opened.
 	openedCount uintptr
+	// openEmpty, while set, opens each window with emptyHandle instead.
+	openEmpty bool
+	// handleChanges are the native handle changes the next Pump reports,
+	// after the headless windows' changes.
+	handleChanges []platform.WindowChange
+	// released are the windows ReleaseNativeHandle was called for, in order.
+	released []platform.Window
 }
 
+// emptyHandle is an X11 window's native handle while the system has taken it
+// back, and givenHandle the one it gives back.
+var (
+	emptyHandle = platform.NativeHandle{System: platform.WindowSystemX11, Display: 1}
+	givenHandle = platform.NativeHandle{System: platform.WindowSystemX11, Display: 1, Window: 99}
+)
+
 // Pump answers the headless windows' changes, each opened window's with its
-// native handle numbered.
+// native handle numbered, then the handle changes.
 func (w *numberedWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	start := len(changes)
 	changes = w.Windows.Pump(changes)
 	for index := start; index < len(changes); index++ {
 		if changes[index].Kind == platform.WindowChangeOpened {
 			w.openedCount++
-			changes[index].Native = platform.NativeHandle{Display: 1, Window: w.openedCount}
+			if w.openEmpty {
+				changes[index].Native = emptyHandle
+			} else {
+				changes[index].Native = platform.NativeHandle{Display: 1, Window: w.openedCount}
+			}
 		}
 	}
+	changes = append(changes, w.handleChanges...)
+	w.handleChanges = w.handleChanges[:0]
 	return changes
+}
+
+// ReleaseNativeHandle records window as released.
+func (w *numberedWindows) ReleaseNativeHandle(window platform.Window) {
+	w.released = append(w.released, window)
 }
 
 func (*harness) Name() kernel.PluginName { return "test" }
@@ -498,6 +522,13 @@ func (h *harness) openWindowOfSize(size platform.Size) platform.Window {
 	})
 	h.pump()
 	return window
+}
+
+// changeHandle reports native as window's new native handle and pumps.
+func (h *harness) changeHandle(window platform.Window, native platform.NativeHandle) {
+	h.t.Helper()
+	h.windows.handleChanges = append(h.windows.handleChanges, platform.WindowChange{Kind: platform.WindowChangeNativeHandle, Window: window, Native: native})
+	h.pump()
 }
 
 // closeWindow closes window and pumps.

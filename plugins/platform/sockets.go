@@ -33,10 +33,19 @@ type WindowsSocket interface {
 	// Close destroys window's operating-system window. platform publishes its
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
+	// ReleaseNativeHandle tells that nothing uses window's last native
+	// handle any more, after a WindowChangeNativeHandle emptied it, so the
+	// system may take it: ProcessEvents calls it once for each empty handle,
+	// in the first run after every job of its NativeHandleEvent has
+	// finished, or in the next run when nothing scheduled any, and never for
+	// a window closed before then, whose Close lets go of everything. A
+	// window system that never empties a handle, as every desktop one, does
+	// nothing.
+	ReleaseNativeHandle(window Window)
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, the focus changes among them, the
-	// application's suspends and resumes, and the system's warnings of low
-	// memory, in the order they happened, and answers it.
+	// changes they make to changes, the focus and native handle changes among
+	// them, the application's suspends and resumes, and the system's warnings
+	// of low memory, in the order they happened, and answers it.
 	Pump(changes []WindowChange) []WindowChange
 }
 

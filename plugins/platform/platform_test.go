@@ -123,6 +123,10 @@ func (f *fake) Close(window platform.Window) error {
 	return nil
 }
 
+func (f *fake) ReleaseNativeHandle(window platform.Window) {
+	f.calls = append(f.calls, "release native handle")
+}
+
 func (f *fake) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	changes = append(changes, f.windowChanges...)
 	f.windowChanges = f.windowChanges[:0]
@@ -236,6 +240,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
 	subscribeRecord[platform.SafeAreaEvent](c, h)
 	subscribeRecord[platform.OrientationEvent](c, h)
+	subscribeRecord[platform.NativeHandleEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	subscribeRecord[platform.LowMemoryEvent](c, h)

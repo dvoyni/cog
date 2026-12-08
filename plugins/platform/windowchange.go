@@ -6,7 +6,9 @@ type WindowChangeKind uint8
 const (
 	// WindowChangeOpened reports that a window's operating-system window
 	// exists, with its sizes, its scale and its native handle, from the Pump
-	// after Open.
+	// after Open. A window the system has given no handle yet opens with an
+	// empty one and may open with zero sizes, its first handle coming with a
+	// WindowChangeNativeHandle and its sizes with a WindowChangeResize.
 	WindowChangeOpened WindowChangeKind = iota + 1
 	// WindowChangeClosed reports that a window closed by itself, without its
 	// entry being removed.
@@ -37,6 +39,12 @@ const (
 	// WindowChangeLowMemory reports that the system is short of memory and
 	// may end the application. It names no window.
 	WindowChangeLowMemory
+	// WindowChangeNativeHandle reports a window's new native handle: Native,
+	// empty when the system has taken the handle back. The handles of a
+	// window alternate: an empty one follows one that is not, and one that
+	// is not follows an empty one only after ReleaseNativeHandle let that
+	// one go; any other panics.
+	WindowChangeNativeHandle
 )
 
 // WindowChange is one raw change the WindowsSocket reports from its Pump,
@@ -49,7 +57,8 @@ type WindowChange struct {
 	Window Window
 	// Size, FramebufferSize, Scale and Native are the opened window's, for
 	// WindowChangeOpened; the first three are the resized window's, for
-	// WindowChangeResize.
+	// WindowChangeResize, and Native is the window's new handle, for
+	// WindowChangeNativeHandle.
 	Size            Size
 	FramebufferSize Size
 	Scale           float32
