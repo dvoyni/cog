@@ -1069,6 +1069,65 @@ activity alive, set at every `ANativeActivity_onCreate` and cleared at its
   `TRIM_MEMORY_BACKGROUND`, 40, and above; `TRIM_MEMORY_UI_HIDDEN` below it
   is the suspend, and since API 34 only those two come.
 
+## Android: touch and back
+
+([spec-android.md](spec-android.md), *The entry point and the threads*,
+*Input*; the research's
+[input queue](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#the-input-queue))
+
+Android hands a NativeActivity its input through an `AInputQueue`, and holds
+a device's next events until the one before is finished, so host reads it
+on a thread of its own, not at the kernel's beat, where a load would hold
+Android's input dispatch and lag every touch.
+
+- **The input thread** (`inputthread_android.go`) is a goroutine locked to
+  its thread with an `ALooper` of its own, started at the first
+  `onInputQueueCreated` in the process and kept for it.
+  `onInputQueueCreated` and `onInputQueueDestroyed`, `hostInputQueueCreated`
+  and `hostInputQueueDestroyed`, hand it the queue, and nil, through a
+  one-slot channel, wake its looper and wait until it attached or detached
+  it, as Android may not be told of the queue after; it reads the old queue
+  to its end and cancels the touch first. It looks for a queue handed at
+  every return of `ALooper_pollOnce`, which may answer input where a wake
+  came too.
+- **Each event** is offered to the input method,
+  `AInputQueue_preDispatchEvent`, which finishes the ones it takes, then
+  recorded and finished at once, with the handled answer: every motion and
+  back handled, so the system never finishes the activity on back, and any
+  other key the system's, so the volume keys stay the phone's. The keys of a
+  keyboard join the handled ones as host reports them
+  ([cog#1384](https://github.com/dvoyni/cog/issues/1384)); until then a key
+  marked handled would reach no one.
+- **A motion** is read in one C call, `readMotion`
+  (`motionreading_android.c`), into package storage: its action and each of
+  its first 16 pointers' ID, tool type and position in pixels, so the thread
+  crosses into C a fixed number of times per event. The thread applies the
+  first-finger rule, the state it needs its own: `ACTION_DOWN` of a finger
+  or stylus, while none drives the pointer, starts the touch; its pointer's
+  moves, where it moved, and its lift, by `ACTION_UP` or `ACTION_POINTER_UP`,
+  follow it; `ACTION_CANCEL`, as a system gesture takes the touch, cancels
+  it. Other fingers, other tools such as a mouse, hovers and the batched
+  samples of the event's history are dropped.
+- **The records** are pushed to `receivedRecords`, in order with Java's
+  thread's: a touch's down, move, lift and cancel, with its position in
+  pixels, and back's press and release, from `AKEY_EVENT_ACTION_DOWN` and
+  `_UP` of `AKEYCODE_BACK`.
+- **The pump** decodes them for the window open, once input asked for its
+  changes, into the input source's (`androidinput_android.go`), which its
+  next `AppendChanges` reports, allocating nothing once they have room: a
+  touch's down as the pointer's `ChangePointerEnter` and `KeyMouseLeft`'s
+  press, its moves, its lift as the release and `ChangePointerLeave`, each
+  of `PointerKindTouch`, at the position over the scale last recorded; a
+  cancel as the leave alone, input making up the release; and back as
+  `KeyBrowserBack`. A press of back held is a repeat, as input tells from the
+  keys held. `Label` answers 0, and `SetEdited` and `SetEditedArea` do
+  nothing.
+- **Back stays a key** at a target of 35 and above through cogship's
+  manifest, `enableOnBackInvokedCallback="false"`.
+- **Ported from** the gogpu fork's `inputthread_android.go`, its loop as it
+  was, with the motion read in C and the first-finger rule moved onto the
+  thread.
+
 ## Android: assets and the data path
 
 ([spec-android.md](spec-android.md), *Assets and the data path*;
@@ -1218,10 +1277,12 @@ calls.
   offset while the game runs, as summer time begins, is not followed.
 - **Android's window takes nothing its entry asks:** its title, size,
   fullscreen and hiding have no counterpart, nor has the cursor.
-- **Android draws but takes no input:** its one window draws, at the
-  activity's size and density, and survives a trip to the background, but
-  no input source is bound, until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds it.
+- **Android takes touch and back alone:** its one window draws, at the
+  activity's size and density, survives a trip to the background, and takes
+  the first finger or stylus as touch and back as `KeyBrowserBack`; other
+  fingers, a mouse, other keys, typed text and the on-screen keyboard reach
+  no game until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
 - **Android takes the native window back after 2 s:** a surface not
   released 2 s after Android took its window back is logged and left to
   wgpu as the window goes.

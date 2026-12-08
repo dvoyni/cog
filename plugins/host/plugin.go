@@ -76,8 +76,7 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // error naming a window system forced but missing, or saying what is missing
 // where neither exists, and on macOS failing it where AppKit does not load.
 // It binds that system's window system to platform.WindowsSocket, its input
-// source to input.KeyboardMouseSocket, except on Android, which has none yet,
-// and a URL opener to
+// source to input.KeyboardMouseSocket and a URL opener to
 // platform.URLSocket, registers the tasks that start and stop the system,
 // pinned to the main thread, and opens Config.MainWindow in platform's
 // WindowManager, which the first ProcessEvents run applies. A config of
