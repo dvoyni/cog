@@ -15,10 +15,12 @@
 - [UI](./plugins/ui/CONTEXT.md): a game's interface, declared each update as trees of elements that are sized, placed, drawn and given input
 - [Storefront](./plugins/storefront/CONTEXT.md): the service a game ships on, its achievements, stats, player and store page, reached through a backend beneath it
 - [MCP](./plugins/mcp/CONTEXT.md): a running game as an agent sees it, the capabilities its plugins bind, served over the Model Context Protocol by a broker that knows none of them
+- [Plugin files](./libs/plugin/CONTEXT.md): the files a plugin carries beside the game, kept in its redist tree, found where the build put them, and laid beside a shipped game's executable by cogship
 
 ## Relationships
 
 - **Kernel → ECS**: a world, its stores and its command buffers are kernel resources; a system is a kernel task, and its parameters declare its lock set through the kernel's `Access`.
+- **Kernel → Plugin files**: a carried file is found through the `kernel.Plugin` that carries it, whose source folder holds its redist tree in any build but a shipped game's.
 - **Kernel → Metronome**: a beat is a kernel event, and a beat stays in flight until its publication's out dependency finishes.
 - **Kernel → Platform**: windows, the FileSystem and values are kernel resources an implementing plugin installs; the pump is a task pinned to the main thread.
 - **Metronome → Gfx**: gfx's draw chain hangs off a beat of the render track, and the beat stays in flight until the frame is presented.

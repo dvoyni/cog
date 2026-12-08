@@ -59,6 +59,9 @@ func Resource(p kernel.Plugin, path string) (string, error) {
 // module cache, so Program copies it once to
 // os.UserCacheDir()/cog/bin-<hash>/<path>, the hash the first 12 hex digits
 // of the SHA-256 of its bytes, marks the copy executable and answers it.
+// The copy stands alone, with no other carried file beside it, so a
+// program finds nothing by its own folder: its caller runs it in the
+// working directory it needs.
 func Program(p kernel.Plugin, path string) (string, error) {
 	file, err := find(p, kindFolderProgram, path)
 	if err != nil || builtByCogship {
