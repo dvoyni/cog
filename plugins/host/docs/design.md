@@ -1059,7 +1059,9 @@ whenever the APK holds a dex.
   then d8 of build-tools 37.0.0 at a minimum of API 29, both pinned, as d8
   writes its version into the dex; JDK 21 and 25 make the same bytes. CI
   rebuilds it with JDK 21 and fails where it differs from the committed one.
-- **What it holds:** the insets listener, on the decor view, which hands
+- **What it holds:** `onTrimMemory`, which hands `trimMemory` the level,
+  as the app's end and low memory below says; and the insets listener, on
+  the decor view, which hands
   `insetsChanged` the display cutout's, the visible system bars' and the
   keyboard's insets in pixels, from `WindowInsets.getInsets` from API 30,
   with the window's size from its metrics, since the view still has the
@@ -1071,7 +1073,8 @@ whenever the APK holds a dex.
   looks through the system's; an APK with no such class registers nothing.
   Each copies what Java hands it into C storage and calls one Go export,
   which pushes a record: `insetsChanged`'s fourteen ints reach
-  `hostRecordInsets` (`androidinsets_android.go`).
+  `hostRecordInsets` (`androidinsets_android.go`), and `trimMemory`'s level
+  `hostRecordTrimMemory` (`activitywindow_android.go`).
 - **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
   natives, the insets listener as it was, the window's size added.
 
@@ -1116,7 +1119,7 @@ activity alive, set at every `ANativeActivity_onCreate` and cleared at its
 - **Low memory:** `onLowMemory`, `hostRecordLowMemory`, records low memory,
   which the `Pump` reports as `WindowChangeLowMemory`, published as
   `platform.LowMemoryEvent`. `onTrimMemory`, which NativeActivity does not
-  forward, is for host's Java class, not built yet, to hand to
+  forward, host's Java class hands, through its `trimMemory` native, to
   `hostRecordTrimMemory`, which records low memory at
   `TRIM_MEMORY_BACKGROUND`, 40, and above; `TRIM_MEMORY_UI_HIDDEN` below it
   is the suspend, and since API 34 only those two come.
@@ -1319,8 +1322,6 @@ calls.
   pointer kind.
 - **A session end is held for at most `SessionEndTimeout`,** and so is
   Android's finishing the game did not ask for, before the process ends.
-- **Android's `onTrimMemory` is not reported yet:** NativeActivity does not
-  forward it, and host's Java class, which is to, is not built.
 - **Android kills a removed task about 1 s after its removal:** a swipe
   from the recent apps gives the game well under `SessionEndTimeout`, about
   0.4 s after its forced close request on the moto g06, before Android

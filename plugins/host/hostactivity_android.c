@@ -20,9 +20,16 @@ static void insetsChanged(JNIEnv* env, jclass class, jintArray insets) {
 	hostRecordInsets(values);
 }
 
+// trimMemory is HostActivity.trimMemory: the level of a trim of memory
+// Android asked, one of ComponentCallbacks2's TRIM_MEMORY_ levels.
+static void trimMemory(JNIEnv* env, jclass class, jint level) {
+	hostRecordTrimMemory(level);
+}
+
 void hostRegisterActivityNatives(ANativeActivity* activity) {
 	static const JNINativeMethod natives[] = {
 		{"insetsChanged", "([I)V", (void*)insetsChanged},
+		{"trimMemory", "(I)V", (void*)trimMemory},
 	};
 	JNIEnv* env = activity->env;
 	jclass activityClass = (*env)->GetObjectClass(env, activity->clazz);
