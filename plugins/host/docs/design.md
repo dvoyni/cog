@@ -211,6 +211,14 @@ From the map's Notes, as the owner set them on 2026-12-06:
 ([shape](https://github.com/dvoyni/cog/issues/1264),
 [modal loops](https://github.com/dvoyni/cog/issues/1268))
 
+- **The thread is the system's to require.** AppKit wants the main thread,
+  and a Win32 window the thread that made it; host meets that by making its
+  desktop calls on the pinned tasks below, and needs no lock on its
+  bindings' memory. Android requires no thread of the kernel: its callbacks
+  come on Java's main thread, host reads the input queue on a thread of its
+  own, and both hand the pump records through a queue
+  ([Android: the window](#android-the-window),
+  [touch, back and keys](#android-touch-back-and-keys)).
 - **What is pinned.** The plugin pins its own start and stop tasks, which make
   and close the window class on Windows, the application on macOS and the
   connection on Linux. The stop is scheduled on platform's
