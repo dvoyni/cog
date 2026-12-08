@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // shippedFile is a file cogship lays beside the test game: the file of a
@@ -70,7 +73,7 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	const contents = "Game & Co.app/Contents/"
-	checkShippedFiles(t, output, []string{contents + "MacOS/Game & Co", contents + "Info.plist"}, map[string]shippedFile{
+	checkShippedFiles(t, output, []string{contents + "MacOS/Game & Co", contents + "Info.plist", contents + "Resources/AppIcon.icns"}, map[string]shippedFile{
 		contents + "Frameworks/libfirst.dylib":     {"firstplugin/redist/darwin/lib/libfirst.dylib", 0o644},
 		contents + "Resources/licenses/first.txt":  {"firstplugin/redist/all/res/licenses/first.txt", 0o644},
 		contents + "Resources/second/platform.txt": {"secondplugin/redist/darwin_arm64/res/second/platform.txt", 0o644},
@@ -81,27 +84,19 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantInfoPlist := `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleExecutable</key>
-	<string>Game &amp; Co</string>
-	<key>CFBundleIdentifier</key>
-	<string>com.example.gameandco</string>
-	<key>CFBundleName</key>
-	<string>Game &amp; Co</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-</dict>
-</plist>
-`
-	if string(written) != wantInfoPlist {
+	wantInfoPlist, err := makeInfoPlist(infoPlistOptions{executable: "Game & Co", identifier: "com.example.gameandco", displayName: "Game & Co", buildVersion: readBuildVersion(t, written)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(written, wantInfoPlist) {
 		t.Errorf("Info.plist holds\n%s\nwant\n%s", written, wantInfoPlist)
+	}
+	icon, err := os.ReadFile(filepath.Join(output, filepath.FromSlash(contents+"Resources/AppIcon.icns")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cogIcon, _, _, err := makeAppIcon(nil); err != nil || !bytes.Equal(icon, cogIcon) {
+		t.Errorf("AppIcon.icns is not cog's icon (%v)", err)
 	}
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return
@@ -115,6 +110,85 @@ func TestAnAppIsBuiltWithEveryFileInTheFolderOfItsKindAndMode(t *testing.T) {
 		contents + "MacOS/secondtool",
 		contents + "Resources/second/platform.txt",
 	})
+}
+
+func TestAnAppTakesItsIconVersionNameCategoryMinimumAndEntriesFromItsFlags(t *testing.T) {
+	t.Setenv("GOOS", "darwin")
+	t.Setenv("GOARCH", "arm64")
+	output := t.TempDir()
+	icon := writeIcon(t, t.TempDir(), "icon.png", 1024, 1024)
+	before := time.Now().Unix() / 60
+	err := run([]string{"-o", output, "-app", "Game", "-id", "com.example.game", "-icon", icon, "-version", "1.2.3", "-name", "Game & Co",
+		"-category", "puzzle-games", "-macos-min", "14.0", "-macos-plist", "NSHumanReadableCopyright=© Me", "-macos-plist", "Flags=<array/>", "./testdata/game"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(filepath.Join(output, "Game.app", "Contents", "Info.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildVersion := readBuildVersion(t, written)
+	if after := time.Now().Unix() / 60; buildVersion < before || buildVersion > after {
+		t.Errorf("CFBundleVersion is %d, want the build time in minutes, %d to %d", buildVersion, before, after)
+	}
+	want, err := makeInfoPlist(infoPlistOptions{executable: "Game", identifier: "com.example.game", displayName: "Game & Co", version: "1.2.3", buildVersion: buildVersion,
+		category: "puzzle-games", minimumSystem: "14.0", entries: []plistEntry{{key: "NSHumanReadableCopyright", value: "© Me"}, {key: "Flags", value: "<array/>"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(written, want) {
+		t.Errorf("Info.plist holds\n%s\nwant\n%s", written, want)
+	}
+	shipped, err := os.ReadFile(filepath.Join(output, "Game.app", "Contents", "Resources", "AppIcon.icns"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made, _, _, err := makeAppIcon([]string{icon}); err != nil || !bytes.Equal(shipped, made) {
+		t.Errorf("AppIcon.icns is not the icon made from %s (%v)", icon, err)
+	}
+}
+
+func TestAnIconInThePlaceOfAResFileFailsNamingBoth(t *testing.T) {
+	contents := filepath.Join(t.TempDir(), "Game.app", "Contents")
+	given := filepath.Join(t.TempDir(), "game.icns")
+	writeFile(t, given, string(makeTestIcns("ic07", "image")))
+	resFile := fileCopy{source: "plugin/redist/all/res/appicon.icns", folder: filepath.Join(contents, "Resources"), path: "appicon.icns", mode: 0o644}
+	for _, test := range []struct {
+		icons     []string
+		iconNamed string
+	}{
+		{nil, madeAppIconSource},
+		{[]string{given}, given},
+	} {
+		_, err := planAppFiles(filepath.Join(contents, "MacOS"), "Game", "com.example.game", packagingOptions{icons: test.icons}, appOptions{}, []fileCopy{resFile})
+		for _, named := range []string{resFile.source, test.iconNamed, "AppIcon.icns", "differ only in case"} {
+			if err == nil || !strings.Contains(err.Error(), named) {
+				t.Errorf("%q answered %v, want an error naming %s", test.icons, err, named)
+			}
+		}
+	}
+}
+
+func TestFlagsOfAnAppOrAPackageWhereTheyDoNotApplyFailWithNothingBuilt(t *testing.T) {
+	for _, test := range []struct {
+		goos      string
+		flags     []string
+		wantNamed []string
+	}{
+		{"windows", []string{"-macos-min", "14.0"}, []string{"-macos-min"}},
+		{"darwin", []string{"-macos-plist", "Key=value"}, []string{"-macos-plist"}},
+		{"android", []string{"-app", "Game", "-id", "com.example.game", "-macos-min", "14.0", "-macos-plist", "Key=value"}, []string{"-macos-min, -macos-plist"}},
+		{"linux", []string{"-name", "Game", "-category", "games"}, []string{"-category, -name"}},
+		{"darwin", []string{"-version", "1.0"}, []string{"not a folder"}},
+		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-category", "game"}, []string{`-category "game"`}},
+		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-macos-min", "12.0", "-icon", "missing.png"}, []string{"-macos-min 12.0", "missing.png"}},
+	} {
+		t.Run(test.goos+" "+strings.Join(test.flags, " "), func(t *testing.T) {
+			t.Setenv("GOOS", test.goos)
+			t.Setenv("GOARCH", "arm64")
+			checkRunFailsNaming(t, append(test.flags, "./testdata/game"), test.wantNamed...)
+		})
+	}
 }
 
 func TestAnAppForAnotherSystemOrArchitectureNamedByNoFileNameOrWithoutAnIdentifierFailsWithNothingBuilt(t *testing.T) {
@@ -156,6 +230,20 @@ func TestWithoutAFolderOrAPackageItAnswersItsUsage(t *testing.T) {
 			t.Errorf("%q answered %v, want the usage", arguments, err)
 		}
 	}
+}
+
+// readBuildVersion answers the CFBundleVersion infoPlist holds.
+func readBuildVersion(t *testing.T, infoPlist []byte) int64 {
+	t.Helper()
+	match := regexp.MustCompile(`<key>CFBundleVersion</key>\s*<string>([0-9]+)</string>`).FindSubmatch(infoPlist)
+	if match == nil {
+		t.Fatalf("Info.plist holds no CFBundleVersion:\n%s", infoPlist)
+	}
+	buildVersion, err := strconv.ParseInt(string(match[1]), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buildVersion
 }
 
 // checkShippedFiles checks that output holds builtFiles, the files cogship

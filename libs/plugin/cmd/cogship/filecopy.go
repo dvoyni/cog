@@ -13,7 +13,8 @@ import (
 )
 
 // fileCopy is a file of a plugin's redist tree and the place cogship copies
-// it to, beside the executable or in an APK.
+// it to, beside the executable or in an APK, or a file cogship makes itself
+// and the place it writes it to.
 type fileCopy struct {
 	source string
 	// folder is the folder its kind is laid in, redisttree.ShippedFolder: a
@@ -23,6 +24,10 @@ type fileCopy struct {
 	// under folder.
 	path string
 	mode fs.FileMode
+	// content is the bytes of a file cogship makes, such as an .app's
+	// Info.plist, written in place of source's, which then names the file;
+	// empty for a file of a tree.
+	content string
 }
 
 // destination answers the path the file is copied to.
@@ -105,11 +110,15 @@ func copyFiles(copies []fileCopy) error {
 // copyFile makes plannedCopy, its folders made as needed, and gives the copy its mode,
 // which a file already there keeps otherwise.
 func copyFile(plannedCopy fileCopy) error {
-	source, err := os.Open(plannedCopy.source)
-	if err != nil {
-		return err
+	var source io.Reader = strings.NewReader(plannedCopy.content)
+	if plannedCopy.content == "" {
+		file, err := os.Open(plannedCopy.source)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		source = file
 	}
-	defer source.Close()
 	if err := os.MkdirAll(filepath.Dir(plannedCopy.destination()), 0o755); err != nil {
 		return err
 	}

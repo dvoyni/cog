@@ -18,6 +18,13 @@ var androidScreenOrientations = map[string]string{
 	"any":       "fullUser",
 }
 
+// defaultAndroidCategory is the appCategory of an APK that -category names
+// none.
+const defaultAndroidCategory = "game"
+
+// androidCategories is every appCategory Android gives an application.
+var androidCategories = []string{"accessibility", "audio", "game", "image", "maps", "news", "productivity", "social", "video"}
+
 // hostActivityName is the class of host's NativeActivity subclass, whose dex
 // host's redist tree carries: the activity of an APK holding a dex.
 const hostActivityName = "com.dvoyni.cog.HostActivity"
@@ -25,7 +32,8 @@ const hostActivityName = "com.dvoyni.cog.HostActivity"
 // androidManifestOptions is what an APK's manifest says of its game.
 type androidManifestOptions struct {
 	identifier  string
-	appName     string
+	label       string // the game's name, as the launcher shows it
+	category    string // one of androidCategories
 	libraryName string // the game's library, without lib and .so
 	minLevel    int
 	targetLevel int
@@ -65,7 +73,7 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
       android:icon="@mipmap/%s"
       android:hasCode="%t"
       android:extractNativeLibs="false"
-      android:appCategory="game"
+      android:appCategory="%s"
       android:enableOnBackInvokedCallback="false"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
     <activity
@@ -82,7 +90,7 @@ func makeAndroidManifest(options androidManifestOptions) []byte {
     </activity>
   </application>
 </manifest>
-`, escapeAndroidText(options.appName), launcherIconName, options.hasCode, activity, androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
+`, escapeAndroidText(options.label), launcherIconName, options.hasCode, options.category, activity, androidScreenOrientations[options.orientation], androidConfigChanges, escapeAndroidText(options.libraryName))
 	return []byte(manifest.String())
 }
 

@@ -5,10 +5,11 @@ import (
 	"testing"
 )
 
-func TestTheManifestNamesTheGameItsLibraryLevelsOrientationVersionAndPermissions(t *testing.T) {
+func TestTheManifestNamesTheGameItsCategoryLibraryLevelsOrientationVersionAndPermissions(t *testing.T) {
 	written := makeAndroidManifest(androidManifestOptions{
 		identifier:  "com.example.gameandco",
-		appName:     "Game & Co",
+		label:       "Game & Co",
+		category:    "audio",
 		libraryName: "game",
 		minLevel:    30,
 		targetLevel: 36,
@@ -30,7 +31,7 @@ func TestTheManifestNamesTheGameItsLibraryLevelsOrientationVersionAndPermissions
       android:icon="@mipmap/ic_launcher"
       android:hasCode="false"
       android:extractNativeLibs="false"
-      android:appCategory="game"
+      android:appCategory="audio"
       android:enableOnBackInvokedCallback="false"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
     <activity
@@ -54,14 +55,14 @@ func TestTheManifestNamesTheGameItsLibraryLevelsOrientationVersionAndPermissions
 }
 
 func TestWithoutAVersionTheManifestHasNoVersionNameAndAnyOrientationIsFullUser(t *testing.T) {
-	written := string(makeAndroidManifest(androidManifestOptions{identifier: "com.example.game", appName: "Game", libraryName: "game", minLevel: 29, targetLevel: 35, orientation: "any", versionCode: 1}))
+	written := string(makeAndroidManifest(androidManifestOptions{identifier: "com.example.game", label: "Game", category: "game", libraryName: "game", minLevel: 29, targetLevel: 35, orientation: "any", versionCode: 1}))
 	if strings.Contains(written, "versionName") || !strings.Contains(written, `android:screenOrientation="fullUser"`) {
 		t.Errorf("the manifest is\n%s\nwant no versionName and the orientation fullUser", written)
 	}
 }
 
 func TestWithADexTheManifestHasCodeAndHostsActivity(t *testing.T) {
-	written := string(makeAndroidManifest(androidManifestOptions{identifier: "com.example.game", appName: "Game", libraryName: "game", minLevel: 29, targetLevel: 35, orientation: "any", versionCode: 1, hasCode: true}))
+	written := string(makeAndroidManifest(androidManifestOptions{identifier: "com.example.game", label: "Game", category: "game", libraryName: "game", minLevel: 29, targetLevel: 35, orientation: "any", versionCode: 1, hasCode: true}))
 	for _, want := range []string{`android:hasCode="true"`, `<activity
         android:name="com.dvoyni.cog.HostActivity"`} {
 		if !strings.Contains(written, want) {
