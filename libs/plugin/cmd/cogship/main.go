@@ -22,11 +22,12 @@
 // differing only in case are each an error naming the files, and then nothing
 // is built or copied.
 //
-// With -app, for GOOS darwin alone, it builds FOLDER/NAME.app instead: the
-// executable, named NAME, in its Contents/MacOS, beside a minimal
-// Contents/Info.plist naming it and giving IDENTIFIER as its bundle
-// identifier, and the files of each tree's lib in Contents/Frameworks, of res
-// in Contents/Resources and of bin in Contents/MacOS. It signs nothing.
+// With -app, for GOOS darwin and GOARCH arm64 alone, Apple silicon being the
+// only Mac cog runs on, it builds FOLDER/NAME.app instead: the executable,
+// named NAME, in its Contents/MacOS, beside a minimal Contents/Info.plist
+// naming it and giving IDENTIFIER as its bundle identifier, and the files of
+// each tree's lib in Contents/Frameworks, of res in Contents/Resources and of
+// bin in Contents/MacOS. It signs nothing.
 //
 // -id, which -app requires and which is given only with it, is the game's
 // identifier in reverse domain order, com.example.mygame: two or more words
@@ -97,8 +98,8 @@ func ship(output, appName, identifier, pattern string, buildFlags []string) erro
 	if strings.ContainsAny(appName, `/\`) || appName == "." || appName == ".." {
 		return fmt.Errorf("cogship: -app %q is no file name, which an .app and its executable are named by", appName)
 	}
-	if appName != "" && target[0] != "darwin" {
-		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, not %s", target[0])
+	if appName != "" && (target[0] != "darwin" || target[1] != "arm64") {
+		return fmt.Errorf("cogship: -app builds a macOS .app for Apple silicon, darwin/arm64, not %s/%s", target[0], target[1])
 	}
 	if (appName == "") != (identifier == "") {
 		return errors.New("cogship: -app and -id are given together, an .app being known by its identifier")
