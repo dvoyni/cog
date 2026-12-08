@@ -1,5 +1,13 @@
 # Cog
 
+[![test](https://github.com/dvoyni/cog/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dvoyni/cog/actions/workflows/test.yml)
+[![codecov](https://codecov.io/gh/dvoyni/cog/branch/main/graph/badge.svg)](https://codecov.io/gh/dvoyni/cog)
+[![Latest release](https://img.shields.io/github/v/release/dvoyni/cog?sort=semver)](https://github.com/dvoyni/cog/releases)
+[![Go Reference](https://pkg.go.dev/badge/github.com/dvoyni/cog.svg)](https://pkg.go.dev/github.com/dvoyni/cog)
+[![Go version](https://img.shields.io/github/go-mod/go-version/dvoyni/cog)](go.mod)
+[![Platforms](https://img.shields.io/badge/platforms-windows%20%7C%20macos%20%7C%20linux%20%7C%20android-blue)](plugins/host/README.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Cog is a Go engine for games, apps and backends, built for performance from
 the ground up. One core runs a game client, its dedicated server, or a plain
 service: you pick the plugins, and Cog runs them.
@@ -28,18 +36,29 @@ service: you pick the plugins, and Cog runs them.
 - **Performance oriented throughout.** A cache-friendly entity component
   system, pinned main-thread work for windows and GPUs, and benchmarks that
   guard the numbers.
-- **AI ready.** Your agent knows how to work with Cog, because what it needs is
-  in the repository beside the code: rules in `AGENT-RULES.md`, each part's terms in
-  `CONTEXT.md`, guides with examples, and designs that say why. It can check
-  its work too: tests run in a real kernel with no window or GPU, and a drawn
-  frame can be captured as a picture or inspected as data. And a game built on
-  Cog has an MCP server out of the box: list the [mcp](plugins/mcp/README.md)
-  plugin, and an agent attaches to the running game over the Model Context
-  Protocol, to look at it and drive it natively.
 
 Cog is written in Go 1.27, and its core depends only on the standard library.
 Some plugins bring dependencies of their own, such as a graphics backend, and
 only an application that uses them pulls them in.
+
+## Ready for AI-era development
+
+- **Your agent knows Cog.** What it needs is in the repository beside the
+  code: rules in `AGENT-RULES.md`, each part's terms in `CONTEXT.md`, guides
+  with examples, and designs that say why.
+- **It checks its own work.** Tests run in a real kernel with no window or
+  GPU, and a drawn frame can be captured as a picture or inspected as data.
+- **Fast compilation, fast iterations.** Go rebuilds what changed in
+  seconds, and on the desktop Cog needs no C compiler, so each round of edit,
+  build and test an agent makes stays short.
+- **Worktrees without overhead.** A fresh checkout has nothing to generate or
+  download: the files plugins ship beside a game are plain files in the
+  repository, and Go's build and module caches are shared between checkouts.
+  Agents work side by side, each in a worktree of its own, from the first
+  build on.
+- **An MCP server out of the box.** List the [mcp](plugins/mcp/README.md)
+  plugin, and an agent attaches to the running game over the Model Context
+  Protocol, to look at it and drive it natively.
 
 ## Hello, world
 
