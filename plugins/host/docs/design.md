@@ -1135,8 +1135,11 @@ whenever the APK holds a dex.
   machine never compiles. `go generate` in host's folder rebuilds it,
   `internal/generate`: `javac --release 11` against `android.jar` of API 35,
   then d8 of build-tools 37.0.0 at a minimum of API 29, both pinned, as d8
-  writes its version into the dex; JDK 21 and 25 make the same bytes. CI
-  rebuilds it with JDK 21 and fails where it differs from the committed one.
+  writes its version into the dex. The JDK is pinned too, at 25, and the
+  generator refuses another: JDK 21's javac stores an anonymous class's
+  captured local before its outer instance, JDK 25's after, so the two make
+  different dexes. CI rebuilds it with JDK 25 and fails where it differs from
+  the committed one.
 - **What it holds:** `onTrimMemory`, which hands `trimMemory` the level,
   as the app's end and low memory below says; the insets listener, on
   the decor view, which hands

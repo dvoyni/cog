@@ -250,7 +250,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
       - run: go generate ./plugins/host
       - run: git diff --exit-code -- plugins/host/redist/android/lib/classes.dex
