@@ -471,6 +471,11 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
 - **Android 10 may tell a turn's safe area twice:** on API 29 a turn can
   give a passing `platform.SafeAreaEvent` for the old size before the one
   for the new size.
+- **Android before 13 labels some keys by their US place:** on Android 12
+  and older, a key a layout moves, as German swaps Y and Z and puts ß on
+  minus, is labelled as on a US keyboard, `y`, `z` and `-`, though it types
+  the layout's character; a key the layout only prints another character
+  on, as German's `ö`, is labelled right.
 - **Android's labels follow the last keyboard typed on:** with a keyboard
   attached, the labels are the virtual keyboard's, US, until a key of it is
   pressed, and a change of its layout in the settings shows at its next
