@@ -1,0 +1,1 @@
+secondplugin windows_amd64/res

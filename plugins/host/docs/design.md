@@ -87,7 +87,7 @@ shipped: every library it loads is the system's own.
 26. As a game developer, I want every limit of the plugin written down, so that I know what freezes, what allocates and where the IME's candidates are misplaced.
 27. As a maintainer, I want one shared suite that every window plugin runs, so that host meets exactly sdl3's bar.
 28. As a maintainer, I want CI to run the plugin on Windows, macOS, X11 with a window manager, weston, and GNOME, on amd64 and arm64, so that no system breaks unseen.
-29. As a maintainer, I want sdl3, redist's `sdl3` package and SDL's Linux build removed once the plugin passes the suite, so that nothing of SDL remains to keep in step.
+29. As a maintainer, I want sdl3 and SDL's Linux build removed once the plugin passes the suite, so that nothing of SDL remains to keep in step.
 
 ## Constraints
 
@@ -910,17 +910,14 @@ gives how.
   in the change where host passed `platformtest` on Windows,
   macOS, X11 and Wayland in CI, with no deprecation, since no release
   carried sdl3. Until then sdl3 ran the suite as the reference. With it went:
-  - `redist/sdl3` and its embedded libraries, before redist's first tag, so
-    `redist/v0.1.0` ships wgpu-native alone;
   - `sdl3-linux.yml`;
   - `SDL_VIDEO_DRIVER`.
 - **Docs:**
   - host gets a guide: listing it, its `Config`, that it ships
     nothing, and the Linux system libraries a player needs.
   - wgpunative's guide and readme are rewritten for shipping wgpu-native
-    alone. They keep the `libraries` and `nolibraries` tags and signing and
-    notarizing, and the `.app` packaging carries only wgpu-native's dylib in
-    `Contents/Frameworks`.
+    alone. They keep signing and notarizing, and the `.app` packaging
+    carries only wgpu-native's dylib in `Contents/Frameworks`.
   - platform's, input's, steamworkshop's and the root's docs, and
     `libs/desktop/AGENTS.md`, name host where they name sdl3.
   - sdl3's `gogpu-tests.md` became `platformtest`'s

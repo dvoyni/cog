@@ -7,9 +7,10 @@ it calls through `ebitengine/purego` v0.11.0, without cgo, on Windows, Linux
 and macOS. Beside it, it wraps [platform](../platform)'s on-screen keyboard
 and URL opener with Steam's floating keyboard and a URL opener over Steam's
 overlay, which falls back to host's. It imports kernel, storefront, platform,
-purego and the nested [`redist`](../../redist) module's `steam` package,
-which holds Steam's library, and neither storefront nor platform imports it
-or purego, so a game on another storefront builds neither. Its words are
+[libs/plugin](../../libs/plugin) and purego, and carries Steam's library in
+its own [`redist`](redist) tree. Neither storefront nor platform imports it
+or purego, so a game on another storefront builds neither and ships no
+library of Steam's. Its words are
 storefront's and platform's, in storefront's
 [CONTEXT.md](../storefront/CONTEXT.md) and platform's
 [CONTEXT.md](../platform/CONTEXT.md).
@@ -62,9 +63,8 @@ storefront's and platform's, in storefront's
 - **`ErrRelaunching`**, **`ErrUnavailable`**, **`ErrInitFailed`**,
   **`ErrAchievementRefused`** and **`ErrStatRefused`** are what it answers,
   under *Reports*.
-- **[`redist/steam`](../../redist/steam)**, in the nested `redist` module,
-  holds Steam's libraries, SDK 1.65's, gzipped, embedded in a build for
-  development, and for a shipped game's build to copy beside its executable.
+- **[`redist`](redist)**, the plugin's tree, holds Steam's libraries, SDK
+  1.65's, in plain files, under *Steam's library*.
 - **[`cmd/steamcheck`](cmd/steamcheck/README.md)** checks by hand, against a
   real Steam, what only it shows: the overlay and its popups, the keyboard, the
   store page, the relaunch and real uploads, in numbered steps for each OS.
@@ -78,7 +78,6 @@ kernel's config.
 |---|---|---|
 | `AppID` | `Init` panics | the game's Steam app id, under which Steam opens and a build started outside Steam is started again |
 | `ResetStats` | nothing is cleared | clears every stat and achievement the Steam account holds for the game as Steam opens, for development, beside wiping the game's own records |
-| `LibraryDir` | the shipped places and the embedded copy alone | a folder holding Steam's library, looked in first, to which `Init` joins the file name for the system, so one value serves every system |
 
 A `Config` given after Steam opened is ruled by *Several kernels*.
 
@@ -130,34 +129,35 @@ storefront. storefront closes the backend, after the last upload.
 
 ## Steam's library
 
-A shipped game carries Steam's library beside the executable, or in its
-`.app`'s `Contents/Frameworks` on macOS, unzipped from
-[`redist/steam`](../../redist/steam):
+The plugin carries Steam's library, SDK 1.65's redistributables byte for
+byte, in its own [`redist`](redist) tree, laid out as the root
+`AGENT-RULES.md` says:
 
 | OS | Library |
 |---|---|
-| Windows | `steam_api64.dll` |
-| Linux | `libsteam_api.so` |
-| macOS | `libsteam_api.dylib` |
+| Windows, amd64 | `redist/windows_amd64/lib/steam_api64.dll` |
+| Linux, amd64 | `redist/linux_amd64/lib/libsteam_api.so` |
+| macOS, arm64 and amd64 | `redist/darwin/lib/libsteam_api.dylib`, one universal file |
 
-The plugin's `Init` loads it by its absolute path, never by name, from the
-first place that holds it:
+The plugin's `Init` loads it by the absolute path
+[`plugin.Library`](../../libs/plugin/docs/design.md#the-library) answers,
+never by name:
 
-1. `Config.LibraryDir`, if set;
-2. beside the executable, symlinks resolved, or `Contents/Frameworks` when the
-   executable is in a `.app`;
-3. the copy embedded in the build, written once to
-   `os.UserCacheDir()/cog/steam_api-1.65-<hash>/`, the hash naming the
-   embedded copy, and loaded from there.
+- **A shipped game** is built with `go tool cogship`, which lays every
+  plugin's tree beside the executable, the library in a `.app`'s
+  `Contents/Frameworks` on macOS, and the plugin finds it there
+  ([cogship](../../libs/plugin/docs/design.md#cogship)). The game copies
+  nothing itself.
+- **Any other build,** `go run`, `go test`, the debugger or a plain
+  `go build`, reads it in the plugin's own folder, in the module cache or a
+  checkout, so it needs nothing. Such a build made with `-trimpath`, or run
+  on a machine without its source, finds no library, its error saying why,
+  and the game runs without Steam, as below.
 
-So `go run` and `go test` need nothing. The `nolibraries` build tag leaves the
-embedded copy out of a shipped executable; a library then found nowhere is a
-`redist.ErrNotFound` naming the file and every folder looked in, and the game
-runs without Steam, as below. A shipped macOS build must carry it in
-`Contents/Frameworks`: the hardened runtime refuses a library written at run
-time without the game's signature. A library older than SDK 1.65 may lack a
-function steamworkshop binds, and is then not loaded: the game runs without
-Steam, its warning naming the function.
+Windows and Linux on arm64 have no library in the tree, and a game runs
+there without Steam. A library older than SDK 1.65 put in the tree's place
+may lack a function steamworkshop binds, and is then not loaded: the game
+runs without Steam, its warning naming the function.
 
 ## Relaunching
 
@@ -185,7 +185,7 @@ steamworkshop never ends the process.
 
 ## Running without Steam
 
-When the library is found nowhere, does not load or lacks a function, or Steam
+When the library is not found, does not load or lacks a function, or Steam
 does not open, as
 when its client is not running, the plugin binds a backend that accepts
 every call and sends it nowhere, as storefront's headless backend does, and
@@ -225,7 +225,7 @@ give.
 | Error | Answered by | When |
 |---|---|---|
 | `ErrRelaunching{AppID}` | the plugin's `Init`, so `Spawn` | Steam starts the game again; not logged, since `main` exits |
-| `ErrUnavailable{Err}` | the first `Update` of a backend Steam was not reached for | the library was found nowhere, a `redist.ErrNotFound`, did not load or lacks a function, or Steam did not open |
+| `ErrUnavailable{Err}` | the first `Update` of a backend Steam was not reached for | the library was not found, `plugin.Library`'s error saying why, did not load or lacks a function, or Steam did not open |
 | `ErrInitFailed{Result, Message}` | inside `ErrUnavailable` | `SteamAPI_InitFlat` failed, with Steam's own result code and message |
 | `ErrAchievementRefused{Name}` | `UnlockAchievement` | the name is not in the app's published Steamworks configuration |
 | `ErrStatRefused{Name}` | `SetStat` | the stat is unknown, not an integer, or not settable by the client |
