@@ -13,8 +13,10 @@ carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
 implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
-and cogship builds a macOS `.app`
-([#1343](https://github.com/dvoyni/cog/issues/1343)).
+cogship builds a macOS `.app`
+([#1343](https://github.com/dvoyni/cog/issues/1343)), and `ResourceFS`
+reads a plugin's resource files as one filesystem, for platform's
+resource filesystem ([#1371](https://github.com/dvoyni/cog/issues/1371)).
 
 ## Problem
 
@@ -75,6 +77,21 @@ of `p`'s tree, `"wgpu_native.dll"` or `"licenses/wgpu-native.txt"`, or an
 error naming the plugin, the kind, the path and every folder looked in. It
 never logs, prints or panics. Where it looks is fixed by how the game was
 built, not searched for.
+
+```go
+func ResourceFS(p kernel.Plugin) (fs.FS, error)
+```
+
+`ResourceFS` answers every file under `p`'s res folders as one `fs.FS`,
+looking where `Resource` looks, for platform's `filesystems.NewResourceFS`,
+through which a game reads its own files. A build tagged `cogship` reads the
+folder the table below gives for `res`. Any other build merges the three res
+folders it takes, through the lookup `Resource` makes: a file held by one is
+opened, a file held by two of them is an error when opened, a folder held by
+several lists what each holds, and a path held by none is `fs.ErrNotExist`,
+naming every folder looked in. Where `Resource` would answer that nothing can be
+found, a `-trimpath` build or a source folder not on this machine,
+`ResourceFS` answers that error itself.
 
 ### Built by cogship
 
@@ -157,7 +174,11 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
   folders looked in, and `Program` answers an executable copy.
 - **libs/plugin, built by cogship:** the placement is a function of the
   executable's path, tested on paths, without moving an executable: a folder,
-  and an `.app`'s `Contents/MacOS`.
+  and an `.app`'s `Contents/MacOS`, for a file and for `ResourceFS`.
+- **`ResourceFS`, any other build:** it lists and reads the test plugin's res
+  files across its platform folders, a path held twice fails to open naming
+  both, and a missing one is `fs.ErrNotExist` naming every folder; a
+  `-trimpath` build answers an error saying so.
 - **cogship:** builds a test game in `testdata` importing two test plugins
   with trees, for each of windows, linux and darwin, and checks every file's
   place and mode; then a collision and a symbolic link, which fail with

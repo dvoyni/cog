@@ -41,30 +41,36 @@ func methodSourceFile(p kernel.Plugin) (string, bool) {
 	return "", false
 }
 
-// findInSource answers the file at path under the kind folder of the tree of
-// the plugin named name, in redist/ beside its source file: under
-// <GOOS>_<GOARCH>, <GOOS> or all, a path held by two of them an error.
-func findInSource(name kernel.PluginName, file string, kind redisttree.KindFolder, path string) (string, error) {
+// findSourceFolder answers the folder of the source file one of p's methods
+// was compiled from, or why there is none on this machine.
+func findSourceFolder(p kernel.Plugin) (string, error) {
+	file, ok := methodSourceFile(p)
+	if !ok {
+		return "", fmt.Errorf("no method of %T was compiled from a source file of its package", p)
+	}
+	return resolveSourceFolder(file)
+}
+
+// resolveSourceFolder answers the folder of file, a plugin's source file, or
+// why there is none on this machine: file names no folder, or the folder is
+// not there.
+func resolveSourceFolder(file string) (string, error) {
 	if !filepath.IsAbs(file) {
-		return "", fmt.Errorf("plugin: %s's source file %s names no folder, as in a build made with -trimpath, so its %s %q cannot be found: a game is shipped through cogship",
-			name, file, kind, path)
+		return "", fmt.Errorf("its source file %s names no folder, as in a build made with -trimpath: a game is shipped through cogship", file)
 	}
 	sourceFolder := filepath.Dir(file)
 	if _, err := os.Stat(sourceFolder); err != nil {
-		return "", fmt.Errorf("plugin: %s's source folder %s is not on this machine, as when an executable runs away from its source, so its %s %q cannot be found: a game is shipped through cogship",
-			name, sourceFolder, kind, path)
+		return "", fmt.Errorf("its source folder %s is not on this machine, as when an executable runs away from its source: a game is shipped through cogship", sourceFolder)
 	}
-	var folders []string
-	for _, platformFolder := range redisttree.PlatformFolders(runtime.GOOS, runtime.GOARCH) {
-		folders = append(folders, filepath.Join(sourceFolder, redisttree.FolderName, platformFolder, string(kind)))
-	}
-	var heldFiles []string
-	for _, folder := range folders {
-		candidate := filepath.Join(folder, filepath.FromSlash(path))
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			heldFiles = append(heldFiles, candidate)
-		}
-	}
+	return sourceFolder, nil
+}
+
+// findInSource answers the file at path under the kind folder of the tree of
+// the plugin named name, in redist/ in sourceFolder: under <GOOS>_<GOARCH>,
+// <GOOS> or all, a path held by two of them an error.
+func findInSource(name kernel.PluginName, sourceFolder string, kind redisttree.KindFolder, path string) (string, error) {
+	folders := listSourceKindFolders(sourceFolder, kind)
+	heldFiles, _ := statInFolders(folders, filepath.FromSlash(path))
 	switch len(heldFiles) {
 	case 0:
 		return "", fmt.Errorf("plugin: %s's %s %q is in none of the folders looked in: %s", name, kind, path, strings.Join(folders, ", "))
@@ -73,6 +79,35 @@ func findInSource(name kernel.PluginName, file string, kind redisttree.KindFolde
 	default:
 		return "", fmt.Errorf("plugin: %s's %s %q is held twice, as %s", name, kind, path, strings.Join(heldFiles, " and "))
 	}
+}
+
+// listSourceKindFolders answers the kind folders of the platform folders this
+// build takes, of the tree in redist/ in sourceFolder, in the order
+// redisttree.PlatformFolders gives.
+func listSourceKindFolders(sourceFolder string, kind redisttree.KindFolder) []string {
+	var folders []string
+	for _, platformFolder := range redisttree.PlatformFolders(runtime.GOOS, runtime.GOARCH) {
+		folders = append(folders, filepath.Join(sourceFolder, redisttree.FolderName, platformFolder, string(kind)))
+	}
+	return folders
+}
+
+// statInFolders answers what each of folders holds at local, a path of the
+// operating system under it, in their order: the files, and the folders. A
+// path that cannot be described counts as not held.
+func statInFolders(folders []string, local string) (heldFiles, heldFolders []string) {
+	for _, folder := range folders {
+		candidate := filepath.Join(folder, local)
+		info, err := os.Stat(candidate)
+		switch {
+		case err != nil:
+		case info.IsDir():
+			heldFolders = append(heldFolders, candidate)
+		default:
+			heldFiles = append(heldFiles, candidate)
+		}
+	}
+	return heldFiles, heldFolders
 }
 
 // copyProgram copies the program at source, found at path under the bin folder
