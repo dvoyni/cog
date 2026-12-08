@@ -176,7 +176,7 @@ func spawn(t testing.TB, f *fake, plugins ...kernel.Plugin) *harness {
 	t.Helper()
 	h := &harness{t: t, fake: f, finished: kernel.NewSignal()}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	configs := map[kernel.PluginName]any{
 		headless.PluginName: &headless.Config{TakeWindows: func(windows *headless.Windows) { f.Windows = windows }},
 	}

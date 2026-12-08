@@ -287,7 +287,7 @@ func spawnWith(t *testing.T, f *fake, configs map[kernel.PluginName]any, plugins
 	t.Helper()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{f, platform.NewPlugin()}, append(plugins, h)...)...)
 	if err != nil {
 		t.Fatal(err)
@@ -1101,7 +1101,7 @@ func TestSpawnPanicsOnASeamBoundWrongly(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := kernel.NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			defer func() {
 				recovered := recover()
 				if recovered == nil || !strings.Contains(fmt.Sprint(recovered), test.want) {
@@ -1117,7 +1117,7 @@ func TestWindowsBoundAfterPlatformOpen(t *testing.T) {
 	f := newFake()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h, f)
 	if err != nil {
 		t.Fatal(err)

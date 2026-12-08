@@ -28,8 +28,8 @@ Supervisor ── lifetime, GetKernel and Broadcast, LogHandler
 
 | Type | What it is |
 |---|---|
-| `Supervisor` | Spawns and destroys kernels, runs main-thread jobs, ends the application. Owns the one `LogHandler`. |
-| `Kernel` | Runtime handle passed to handlers and tasks: `ID`, `Publish`, `Notify`, `Logger`, `Describe`. |
+| `Supervisor` | Spawns and quits kernels, runs main-thread jobs, terminates the application. Owns the one `LogHandler`. |
+| `Kernel` | Runtime handle passed to handlers and tasks: `ID`, `Quit`, `Terminate`, `Publish`, `Notify`, `Logger`, `Describe`. |
 | `Plugin` | Your code: `Init`, `Start`, `Stop`, `Destroy`. |
 | `Configurator` | Handed to `Plugin.Init`: declares resources, sockets, tasks and subscriptions, and binds to other plugins' sockets. |
 | `ExclusiveSocket[T]` / `Socket[T]` | The one handle to a socket a plugin declared: its binding, or its bindings, from `Start` on. |
@@ -73,8 +73,7 @@ type ClockConfig struct {
 
 // ScoreConfig is scorePlugin's part of the kernel's config.
 type ScoreConfig struct {
-	Supervisor *kernel.Supervisor
-	Rounds     int64
+	Rounds int64
 }
 
 // Score is a resource: state the kernel owns and locks.
@@ -157,7 +156,7 @@ func (p *scorePlugin) Init(c *kernel.Configurator, config any) error {
 		return func(k *kernel.Kernel, t Total) kernel.NoResult {
 			k.Logger().LogDebug("score", "points", t.Points)
 			if t.Points >= 5*p.config.Rounds {
-				p.config.Supervisor.Quit()
+				k.Terminate()
 			}
 			return kernel.NoResult{}
 		}
@@ -181,7 +180,7 @@ func main() {
 	s := kernel.NewSupervisor(nil)
 	config := map[kernel.PluginName]any{
 		clockName: &ClockConfig{Period: 10 * time.Millisecond},
-		scoreName: &ScoreConfig{Supervisor: s, Rounds: 3},
+		scoreName: &ScoreConfig{Rounds: 3},
 	}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0), &clockPlugin{}, &scorePlugin{}); err != nil {
 		panic(err)
@@ -230,7 +229,7 @@ type Plugin interface {
   once `Init` returns.
 - **`Start`** runs once every plugin has initialized. The kernel's workers are
   already running, so `Start` may publish.
-- **`Stop`** runs when the kernel is destroyed. Jobs its publications schedule
+- **`Stop`** runs when the kernel quits. Jobs its publications schedule
   still run.
 - **`Destroy`** runs after the kernel's last job, for every plugin whose
   `Init` succeeded, and releases whatever `Init` acquired.
@@ -634,12 +633,12 @@ func main() {
 
 - `TickMainThread` runs every pinned job pending so far and returns at once.
 - `WaitMainThread` blocks until a pinned job may be pending, and answers
-  false once `Quit` has finished.
+  false once `Terminate` has finished.
 - **Kernels pace themselves.** Nothing in `main` drives frames: a plugin with
   a timer runs its own goroutine and publishes its kernel's frame event on
   each tick.
-- Keep ticking until `Done`. A kernel being destroyed waits for its pinned
-  jobs, so stopping early leaves `Destroy` and `Quit` waiting for good.
+- Keep ticking until `Done`. A kernel quitting waits for its pinned jobs, so
+  stopping early leaves `Quit`, `QuitKernel` and `Terminate` waiting for good.
 
 ## Several kernels
 
@@ -655,17 +654,26 @@ serverID, _ := s.Spawn(serverConfig, 1, serverPlugins...) // sequential
   one kernel; `s.Broadcast(event)` into every live kernel in spawn order. The
   target's handlers run on the caller's goroutine and its jobs run in the
   target. There is no reply: a reply is another publish going back.
-- **`Destroy(id)`** never waits, so a kernel can destroy itself from its own
-  job. Its plugins stop, its remaining jobs finish, its plugins are destroyed.
-- **`Quit()`** destroys every kernel, refuses further spawns, and closes
-  `Done` once all are gone. Running out of kernels does not end the
-  application.
+- **Quit stops one kernel; terminate ends the application.** Each is asked
+  from inside a kernel or from the supervisor:
+
+  | | One kernel | The application |
+  |---|---|---|
+  | From the kernel's own job or handler | `k.Quit()` | `k.Terminate()` |
+  | From anywhere holding the supervisor | `s.QuitKernel(id)` | `s.Terminate()` |
+
+  None of them waits, so a kernel's own job may call any of them. A quitting
+  kernel's plugins stop, its remaining jobs finish, its plugins are
+  destroyed, and the supervisor and its other kernels run on. Terminating
+  quits every kernel, refuses further spawns, and closes `Done` once all are
+  gone. Running out of kernels does not end the application: a game may quit
+  its last kernel just to spawn the next.
 - A `KernelID` is never reused, so an ID kept past its kernel names nothing:
-  `GetKernel` answers nil for it. A `*Kernel` kept past its destroy stays
-  safe to call, and publishes nothing.
-- A plugin that needs to spawn or destroy kernels, or to reach another
+  `GetKernel` answers nil for it. A `*Kernel` kept past its quit stays safe
+  to call, and publishes nothing.
+- A plugin that needs to spawn or quit other kernels, or to reach another
   kernel, is given the `*Supervisor` or the `KernelID` in its part of the
-  config.
+  config. One that only quits its own kernel or terminates needs neither.
 
 ```go
 type NetConfig struct {
@@ -759,7 +767,7 @@ type quitOnError struct {
 
 func (l *quitOnError) LogErr(source kernel.KernelID, err error) {
 	l.StdLogger.LogWarn(source, "error", "err", err)
-	l.supervisor.Destroy(source)
+	l.supervisor.QuitKernel(source)
 }
 
 handler := &quitOnError{}
@@ -824,7 +832,7 @@ paths except for the `Once` forms with constant keys.
   surfaces at spawn. Runtime failures go to `LogErr`.
 - **Alloc-free after spawn.** Publishing, scheduling and running jobs
   allocate nothing. Keep events small, since they are copied into and out of
-  each handler. Spawn, destroy, plugin lifecycle, `Describe` and logging
+  each handler. Spawn, quit, plugin lifecycle, `Describe` and logging
   are exempt.
 - **Jobs always complete.** There is no failed job; a panicking body finishes
   with the zero result.

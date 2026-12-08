@@ -57,7 +57,7 @@ func newDevice(t *testing.T) (*device, *loggerPlugin) {
 	}
 	log := &loggerPlugin{}
 	supervisor := kernel.NewSupervisor(log)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	if _, err := supervisor.Spawn(nil, 1, log); err != nil {
 		t.Fatal(err)
 	}

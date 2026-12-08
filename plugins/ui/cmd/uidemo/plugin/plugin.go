@@ -20,7 +20,8 @@ const PluginName kernel.PluginName = "uidemo"
 
 // Config is the plugin's part of the kernel's config, under PluginName.
 type Config struct {
-	// Supervisor is quit once a window has closed; nil quits nothing.
+	// Supervisor is terminated once a window has closed; nil terminates
+	// nothing.
 	Supervisor *kernel.Supervisor
 	// Screen names the screen shown, the first where it is empty. Init fails where
 	// no screen has the name, listing those there are.

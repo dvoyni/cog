@@ -100,8 +100,9 @@ func (l *Logger) first(key string) bool {
 type LogHandler interface {
 	// LogErr is told of err, and is the only place an error goes: the kernel
 	// neither collects nor judges it, and carries on. A failure that should end
-	// kernel source is ended here, by the LogHandler calling Supervisor.Destroy or
-	// Supervisor.Quit; one that should end the process may panic.
+	// kernel source is ended here, by the LogHandler calling
+	// Supervisor.QuitKernel or Supervisor.Terminate; one that should end the
+	// process may panic.
 	//
 	// A job whose body panics is recovered and its panic passed here as err,
 	// with the stack it panicked on, on the goroutine that ran it. That covers

@@ -356,7 +356,7 @@ func TestTheViewHoldsEveryLiveVoiceWithItsPath(t *testing.T) {
 // exclusive and not optional, so Spawn panics naming it.
 func TestASpawnWithNoBackendPanics(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	defer func() {
 		if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "BackendSocket") {
 			t.Fatalf("a spawn with no backend panicked with %v, want a panic naming the BackendSocket", recovered)
@@ -368,7 +368,7 @@ func TestASpawnWithNoBackendPanics(t *testing.T) {
 // A negative cap is a composition error, and panics in Init.
 func TestANegativeMaxVoicesPanics(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	defer func() {
 		if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "MaxVoices") {
 			t.Fatalf("a negative MaxVoices panicked with %v, want a panic naming MaxVoices", recovered)

@@ -70,7 +70,7 @@ func spawnWithConfig(t testing.TB, plugin *Plugin, config any, others ...kernel.
 	plugin.device = &fakeDevice{}
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(func() {
-		supervisor.Quit()
+		supervisor.Terminate()
 		<-supervisor.Done()
 	})
 	if _, err := supervisor.Spawn(map[kernel.PluginName]any{PluginName: config}, 1, append([]kernel.Plugin{platform.NewPlugin(), sfx.NewPlugin(), plugin}, others...)...); err != nil {

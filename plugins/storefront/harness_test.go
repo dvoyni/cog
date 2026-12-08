@@ -157,7 +157,7 @@ func trySpawn(t *testing.T, h *harness, backend *fakeBackend, config *storefront
 	h.timer = time.NewTimer(time.Hour)
 	h.timer.Stop()
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	plugins := slices.Concat(before, []kernel.Plugin{storefront.NewPlugin(), h})
 	id, err := h.supervisor.Spawn(map[kernel.PluginName]any{storefront.PluginName: config}, 2, plugins...)
 	h.kernel = h.supervisor.GetKernel(id)
@@ -208,7 +208,7 @@ func (h *harness) runRound(round roundEvent, read func(resource storefront.Store
 // destroy destroys the kernel, and waits until it is gone.
 func (h *harness) destroy() {
 	h.t.Helper()
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	h.waitFor(h.supervisor.Done(), "the kernel was not destroyed")
 }
 

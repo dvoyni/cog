@@ -39,6 +39,11 @@ nothing but the standard library.
 
 - A **Supervisor** runs one or more **Kernels** in one application. Kernels
   share nothing, and reach each other only by publishing events.
+- A kernel **quits** alone, the supervisor and its other kernels running on,
+  or **terminates** the application, quitting every kernel: from inside, with
+  `Kernel.Quit` and `Kernel.Terminate`; from the supervisor, with
+  `QuitKernel(id)` and `Terminate`. None waits, so a kernel's own job may
+  call any of them.
 - **Plugins** register **resources**, **tasks** and **event handlers** against
   a kernel, and are started and stopped with it. Each has a `Name`, and the
   kernel's config is a `map[PluginName]any` of which each plugin gets only

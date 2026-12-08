@@ -49,7 +49,7 @@ func Example_playAStolenVoiceAgain() {
 	clock := metronome.NewManualClock()
 	game := &retryingGame{clips: clips, kept: map[sfx.Voice]sfx.VoiceEntry{}}
 	supervisor := kernel.NewSupervisor(nil)
-	defer supervisor.Quit()
+	defer supervisor.Terminate()
 	configs := map[kernel.PluginName]any{
 		sfx.PluginName: &sfx.Config{MaxVoices: 1},
 		metronome.PluginName: &metronome.Config{
