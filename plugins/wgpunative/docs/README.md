@@ -163,7 +163,7 @@ windows, keys and mouse, loads only the system's own.
 | Windows, amd64 and arm64 | `wgpu_native.dll`, beside `mygame.exe` | `licenses\wgpu-native.txt`, beside it | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
 | Linux, amd64 and arm64 | `libwgpu_native.so`, beside `mygame` | `licenses/wgpu-native.txt`, beside it | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
 | macOS, one universal build | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib`, one universal file | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
-| Android, arm64 | `lib/arm64-v8a/libwgpu_native.so`, in `mygame.apk` beside the game's library | not yet in the APK: cogship packs no `res` files until [#1382](https://github.com/dvoyni/cog/issues/1382) | Vulkan |
+| Android, arm64 | `lib/arm64-v8a/libwgpu_native.so`, in `mygame.apk` beside the game's library | `assets/licenses/wgpu-native.txt`, in the APK | Vulkan |
 
 cogship signs nothing: signing, and notarizing on macOS, are the steps below.
 A game on Steam ships Steam's library too, where

@@ -3,7 +3,7 @@
 `github.com/dvoyni/cog/plugins/host` is the plugin that implements
 [platform](../../platform/docs/design.md)'s window seam and URL seam and
 [input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
-(X11 and Wayland) and macOS. It is written in Go against each system's own API
+(X11 and Wayland), macOS and Android. It is written in Go against each system's own API
 and ships nothing beside the game but, on Android, its Java class. Its
 partner on the GPU side is
 [wgpunative](../../wgpunative/docs/design.md). It replaced sdl3, the plugin
@@ -13,7 +13,11 @@ over SDL3, removed once this plugin passed the shared suite
 Status: built on Windows, macOS, X11 and Wayland, passing the shared suite,
 `platformtest`, in CI on every system, and sdl3 removed. Every ticket of the
 map [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258)
-is closed. Left out on purpose or still open:
+is closed. Built on Android over NativeActivity and a Java subclass of its
+own, on arm64 from API 29, drawing through Vulkan, by the map
+[cog on Android](https://github.com/dvoyni/cog/issues/1348): its suite and
+its real-event checks run on a phone by hand. Left out on purpose or still
+open:
 - **The composition drawn in the field:** the improvement plans,
   [cog#872](https://github.com/dvoyni/cog/issues/872).
 - **The candidates' place under GNOME on Wayland, checked by hand:**
@@ -54,9 +58,11 @@ over each system's API:
 | macOS | AppKit | the Objective-C runtime, through purego |
 | Linux, X11 | the X11 wire protocol | Go, over its socket, with one Xlib `Display*` for the surface |
 | Linux, Wayland | `libwayland-client` | purego, with the protocols in Go |
+| Android | NativeActivity, and a Java subclass for what it does not tell | cgo, with the JNI calls in C |
 
 A game lists it in place of sdl3 and changes nothing else. Nothing is
-shipped: every library it loads is the system's own.
+shipped but, on Android, the Java class's dex: every library it loads is
+the system's own.
 
 ## User stories
 
@@ -89,6 +95,32 @@ shipped: every library it loads is the system's own.
 27. As a maintainer, I want one shared suite that every window plugin runs, so that host meets exactly sdl3's bar.
 28. As a maintainer, I want CI to run the plugin on Windows, macOS, X11 with a window manager, weston, and GNOME, on amd64 and arm64, so that no system breaks unseen.
 29. As a maintainer, I want sdl3 and SDL's Linux build removed once the plugin passes the suite, so that nothing of SDL remains to keep in step.
+
+On Android ([cog on Android](https://github.com/dvoyni/cog/issues/1348)):
+
+30. As a player, I want the game drawn full screen through Vulkan, so that it looks as it does on the desktop.
+31. As a player, I want the game to survive going home, locking and coming back, so that I never lose a session to the launcher.
+32. As a game developer, I want suspend and resume in order with the window's size and its native handle, so that I pause and save at the right moment.
+33. As a player, I want my first finger to drive the pointer, so that taps and drags work on buttons made for a mouse.
+34. As a player, I want back to reach the game as a key, so that it closes a menu instead of leaving the app.
+35. As a player, I want the volume keys to stay the phone's, so that I can turn the sound down.
+36. As a player, I want to type into a field with the on-screen keyboard, so that I can name my save.
+37. As a player with a hardware keyboard, I want its keys and typed text, dead keys included, in my layout, so that a keyboard works as on the desktop.
+38. As a game developer, I want key labels from the keyboard's layout, so that shortcut hints show the right letters.
+39. As a game developer, I want to open a URL in the browser, so that I can link to my store page.
+40. As a game developer, I want the safe area to keep my interface clear of the cutout and the bars, so that nothing is hidden.
+41. As a game developer, I want the keyboard's covered area, so that the edited field stays visible.
+42. As a game developer, I want the phone's turns reported as orientation events, resizes and safe areas, so that my layout follows.
+43. As a game developer, I want to lock the orientation at run time, so that a match stays landscape.
+44. As a game developer, I want my logs in logcat, so that I can read them with `adb logcat`.
+45. As a game developer, I want launch arguments through the intent, so that my debug flags work from `am start`.
+46. As a game developer, I want a swipe-away to reach me as a forced close request, so that I save before the app ends.
+47. As a game developer, I want low memory reported, so that I can free caches.
+48. As a game developer, I want the app to end when my game ends, so that the next launch starts it afresh.
+49. As a player, I want an activity the system recreates to carry on where it was, so that a settings change never restarts my game.
+50. As a cog maintainer, I want platformtest's suite and its allocation gates to run on the device, so that host on Android meets the desktop's bar.
+51. As a cog maintainer, I want real taps, keys, text, turns and lifecycle changes checked over adb, so that the C and Java paths are tested too.
+52. As a cog maintainer, I want CI to build and vet Android and check host's Java class, so that a desktop change cannot break Android unnoticed.
 
 ## Constraints
 
@@ -901,7 +933,7 @@ gives how.
 
 ## Android: the entry point and logs
 
-([spec-android.md](spec-android.md), *The entry point and the threads*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [testing](https://github.com/dvoyni/cog/issues/1353))
 
 A game's APK loads its library, built `-buildmode=c-shared` by cogship, in
@@ -947,7 +979,7 @@ system's own.
 
 ## Android: the window
 
-([spec-android.md](spec-android.md), *The window and its lifecycle*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [the surface](https://github.com/dvoyni/cog/issues/1350))
 
 Android gives an activity one window, its `ANativeWindow`, which
@@ -1082,7 +1114,7 @@ wgpunative draws into through Vulkan.
 
 ## Android: the Java class
 
-([spec-android.md](spec-android.md), *The Java class*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [shipping](https://github.com/dvoyni/cog/issues/1352))
 
 What NativeActivity does not tell native code, its Java subclass does:
@@ -1148,7 +1180,7 @@ whenever the APK holds a dex.
 
 ## Android: the app's end and low memory
 
-([spec-android.md](spec-android.md), *The window and its lifecycle*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [the app's end](https://github.com/dvoyni/cog/issues/1362))
 
 An activity ends at its `onDestroy`, which `ANativeActivity_onCreate` sets
@@ -1195,8 +1227,7 @@ again](#android-an-activity-made-again) says.
 
 ## Android: touch, back and keys
 
-([spec-android.md](spec-android.md), *The entry point and the threads*,
-*Input*; [the hardware keyboard](https://github.com/dvoyni/cog/issues/1363);
+([cog on Android](https://github.com/dvoyni/cog/issues/1348); [the hardware keyboard](https://github.com/dvoyni/cog/issues/1363);
 the research's
 [input queue](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#the-input-queue))
 
@@ -1291,7 +1322,7 @@ Android's input dispatch and lag every touch.
 
 ## Android: the on-screen keyboard and typing
 
-([spec-android.md](spec-android.md), *Input*; the research's
+([cog on Android](https://github.com/dvoyni/cog/issues/1348); the research's
 [typed text](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#typed-text-the-keyboard-and-the-insets))
 
 NativeActivity's own `ANativeActivity_showSoftInput` types nothing: its
@@ -1342,7 +1373,7 @@ platform's on-screen keyboard socket over it
 
 ## Android: assets and the data path
 
-([spec-android.md](spec-android.md), *Assets and the data path*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [assets and data](https://github.com/dvoyni/cog/issues/1351))
 
 host's public Android-only subpackage, `plugins/host/android`, holds the
@@ -1381,7 +1412,7 @@ calls.
 
 ## Android: an activity made again
 
-([spec-android.md](spec-android.md), *The window and its lifecycle*;
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
 [recreation](https://github.com/dvoyni/cog/issues/1361))
 
 Android never unloads the game's library, so an activity it destroys and
@@ -1422,12 +1453,16 @@ native window, the window never closed and `main.main` not run again.
   on the kernel's main thread, where `showKeyboard` posts to Java's after
   the activity's `onCreate`, which has made the hidden field by then; it
   reports neither.
-- **Checked on the moto g06:** with `always_finish_activities` set through
-  `settings put`, Android 15 stops the activity at home and resumes it on
-  return, destroying nothing, so the device check sees an ordinary trip
-  with one start. The swap is checked by records, a destroy and
-  a create fed as Java's thread pushes them, against an activity that
-  records host's calls.
+- **Checked on the moto g06:** `always_finish_activities` put through
+  `settings` does not reach Android 15's activity manager, which reads it
+  only as it boots, so the device check turns "Don't keep activities" on
+  as the developer option does, by `IActivityManager.setAlwaysFinish`
+  through `service call`. Then going home destroys the activity, and
+  coming back makes another in the same process: the game sees an
+  ordinary trip, its native handle emptied and a new one, and no second
+  start. The swap is also checked by records, a destroy and a create fed as
+  Java's thread pushes them, against an activity that records host's
+  calls.
 
 ## Changes beside the plugin
 
@@ -1687,9 +1722,45 @@ input publish, never the plugin's own state. The seams, highest first:
    logout's quit Apple event sent with `AESendMessage` to the test binary,
    run again as a game, which AppKit terminates.
 
+7. **Real events on Android,** `plugins/host/androidtest`, run on the PC
+   and skipped, saying so, where adb sees no device. It ships its test
+   game, `testdata/game`, which prints a line for each event platform and
+   input publish and acts on a few keys, with cogship, installs it, drives
+   it over adb and reads its lines from logcat, each check launching it
+   afresh:
+   - a tap's enter, press, release and leave, as touch, where it touched;
+   - back as `KeyBrowserBack`, the game kept in front;
+   - home and return: the 0x0 resize, the native handle emptied and the
+     suspend; the resume, a new handle and the size;
+   - `am send-trim-memory` at `BACKGROUND`, in the background, as
+     `LowMemoryEvent`;
+   - `input text` into the hidden field, the on-screen keyboard shown, as
+     typed text;
+   - `input keyevent`'s keys, with no scan code, at their US places, and
+     the volume keys reporting nothing;
+   - a quarter turn through `user_rotation`, auto-rotate off, as one
+     orientation, the resize with the sizes swapped and the safe area, and
+     a half turn as the orientation reversed and the safe area, no resize;
+   - a URL no app takes answered as an error, and an https one opened, an
+     app coming over the game;
+   - "Don't keep activities" and a return, as [Android: an activity made
+     again](#android-an-activity-made-again) says, skipped where the
+     device makes no activity again;
+   - the task removed through `cmd activity stack remove`, as a forced
+     close request, the game's end and its process gone;
+   - the game closing its window and terminating, its process gone, and a
+     launch starting it in a new one.
+
+   It puts back the rotation, "Don't keep activities" and the music volume
+   it changes, and uninstalls the game at its end. Its device is the moto
+   g06: Android 15, a Mali-G52 MC2, 1640×720 at 60 Hz and a density of
+   280.
+
 **What needs a person at the keyboard:** an IME's composition and
 candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing
-through them is checked by hand.
+through them is checked by hand. On Android, by eye on the device: the safe
+area's pixels, no black frame after a return, a hardware keyboard's places,
+a German layout's labels and text, a dead key, Shift and Ctrl.
 
 **CI** (`.github/workflows/test.yml`):
 
@@ -1714,11 +1785,12 @@ through them is checked by hand.
   platform and its filesystems for android/arm64 with cgo, the runner's NDK's
   clang as `CC` and `CXX`; another rebuilds host's `classes.dex` from its
   Java source, failing where it differs from the committed one. No device
-  runs in CI: host's tests, the suite among them, run on the moto g06 by
-  hand before a change to host's Android code is handed over, through
-  cogship built for the machine, `go build -o cogship.exe
-  ./libs/plugin/cmd/cogship`, then `GOOS=android GOARCH=arm64 ./cogship.exe
-  -test ./plugins/host`.
+  runs in CI: host's tests, the suite among them, and androidtest's checks
+  run on the moto g06 by hand before a change to host's Android code is
+  handed over: host's through cogship built for the machine, `go build -o
+  cogship.exe ./libs/plugin/cmd/cogship`, then `GOOS=android GOARCH=arm64
+  ./cogship.exe -test ./plugins/host`, and the checks with `ANDROID_HOME`
+  set, `go test ./plugins/host/androidtest`.
 
 ## Research
 
@@ -1735,11 +1807,15 @@ Each system's calls, measurements and sources:
 
 ## Out of scope
 
-- **Android beyond its build, iOS and the browser:** their own maps
-  ([Android](https://github.com/dvoyni/cog/issues/1348), whose host part
-  is [spec-android.md](spec-android.md),
-  [iOS](https://github.com/dvoyni/cog/issues/1216),
+- **iOS and the browser:** their own maps
+  ([iOS](https://github.com/dvoyni/cog/issues/1216),
   [the browser](https://github.com/dvoyni/cog/issues/1217)).
+- **On Android:** GLES, API 28 and older, and 32-bit devices; a store
+  release, an App Bundle and release signing; gamepad play; IME
+  composition, gestures beyond the first finger and ui's long press;
+  touch latency, [measured once cog draws
+  there](https://github.com/dvoyni/cog/issues/1364); an emulator in CI,
+  [its own issue](https://github.com/dvoyni/cog/issues/1360).
 - **What cog never took from SDL:** clipboard, dialogs, menus beyond what a
   macOS app must have, drag and drop, printing, gamepads.
 - **cgo on the desktop,** GLES and 32-bit targets. **The GPU side:**

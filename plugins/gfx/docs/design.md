@@ -689,7 +689,10 @@ Two seams, through gfx's public interfaces:
   which binds the windows, and metronome paces the render track
   on a `ManualClock`. Tests assert only through the `Recording`, gfx's events
   and what `Device` answers: the frame chain and its order, submit order,
-  encoder errors, surface marks and configures, acquire statuses, maps and
+  encoder errors, surface marks and configures, surfaces following a
+  window's native handle (an empty one mid-frame released after the
+  present, a new one making a surface, a window opened with an empty one
+  making none until its first), acquire statuses, maps and
   captures, device-loss recovery through `AnswerNext`, and `DrawEvent`'s
   durations. As metronome's tests do, they reach the kernel through the
   `Supervisor`.

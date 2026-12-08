@@ -22,8 +22,8 @@ and cogship builds a signed Android APK
 from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)) and the
 res files in its assets ([#1382](https://github.com/dvoyni/cog/issues/1382))
 and the trees' dex files at its root
-([#1379](https://github.com/dvoyni/cog/issues/1379)), from
-[host's Android spec](../../../plugins/host/docs/spec-android.md), and runs a
+([#1379](https://github.com/dvoyni/cog/issues/1379)), for the map
+[cog on Android](https://github.com/dvoyni/cog/issues/1348), and runs a
 package's tests on an Android device with `-test`
 ([#1387](https://github.com/dvoyni/cog/issues/1387)).
 
