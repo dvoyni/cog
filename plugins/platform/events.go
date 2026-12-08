@@ -87,6 +87,11 @@ type ApplicationSuspendedEvent struct{}
 // the background, after an ApplicationSuspendedEvent.
 type ApplicationResumedEvent struct{}
 
+// LowMemoryEvent is published when the system warns that it is short of
+// memory and may end the application, as Android does: what a plugin can
+// rebuild, such as a cache, is its to free. Desktop systems report none.
+type LowMemoryEvent struct{}
+
 // FocusEvent is published when Window gains or loses the keyboard focus.
 type FocusEvent struct {
 	Window Window

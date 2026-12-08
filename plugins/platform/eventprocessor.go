@@ -49,7 +49,8 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 		manager.states[index].cursorMode = windows.EffectiveCursorMode(manager.states[index].window)
 	}
 	for _, change := range processor.changes {
-		if change.Kind == WindowChangeApplicationSuspended || change.Kind == WindowChangeApplicationResumed {
+		switch change.Kind {
+		case WindowChangeApplicationSuspended, WindowChangeApplicationResumed, WindowChangeLowMemory:
 			continue
 		}
 		if manager.findState(change.Window) < 0 {
@@ -82,6 +83,8 @@ func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Writ
 			k.Publish(ApplicationSuspendedEvent{})
 		case WindowChangeApplicationResumed:
 			k.Publish(ApplicationResumedEvent{})
+		case WindowChangeLowMemory:
+			k.Publish(LowMemoryEvent{})
 		}
 	}
 	for index := range manager.states {

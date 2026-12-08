@@ -238,6 +238,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.OrientationEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
+	subscribeRecord[platform.LowMemoryEvent](c, h)
 	return nil
 }
 
@@ -656,6 +657,32 @@ func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(
 	}
 	if got := h.takePublished(); !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+}
+
+func TestLowMemoryIsPublishedOnceInOrderWithTheWindowChanges(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true},
+		platform.WindowChange{Kind: platform.WindowChangeLowMemory},
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window},
+	)
+	h.pump()
+	want := []any{
+		platform.FocusEvent{Window: window, Focused: true},
+		platform.LowMemoryEvent{},
+		platform.FocusEvent{Window: window},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Errorf("the next pump published %v, want nothing", got)
 	}
 }
 
