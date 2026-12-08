@@ -18,8 +18,7 @@ import (
 // checks, against what Windows shows, that a window fullscreen covers its
 // monitor's rect, keeps it at a size asked meanwhile, and leaves fullscreen
 // where it was, at the size asked; and that a window opened fullscreen
-// covers its monitor from the start, reported at its monitor's size: what
-// the suite's test of fullscreen leaves unchecked.
+// covers its monitor from the start, reported at its monitor's size.
 func TestAWindowGoesFullscreenOverItsMonitorAndComesBackAtTheSizeAskedMeanwhile(t *testing.T) {
 	p := NewPlugin()
 	windowSystem := win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p}

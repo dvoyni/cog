@@ -63,8 +63,11 @@ jobs:
       # compositor draws none, and openbox is the X11 window manager.
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers weston mutter libdecor-0-0 libdecor-0-plugin-1-cairo libdecor-0-plugin-1-gtk openbox x11-utils
       # The window and pixel tests skip without a display. X11 is picked, as
-      # DISPLAY is set, on a bare X server with no window manager.
-      - run: xvfb-run -a go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
+      # DISPLAY is set, on a bare X server with no window manager. -noreset
+      # keeps the server up as the last client goes: one resetting refuses
+      # the next test's connection, as a test's connection right after the
+      # one that checked for a window manager.
+      - run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" go test -race -count=1 -timeout 30m ./... 2>&1 | tee go-test.log
       # host once more on X11, under openbox, which minimizes,
       # puts a window fullscreen and moves the focus as the user's window
       # manager does, where bare Xvfb does none of it.

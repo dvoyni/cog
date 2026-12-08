@@ -552,8 +552,11 @@ func TestAPackedImageDrawsItsOwnTexelsAndLinearFilteringNeverReachesItsNeighbour
 }
 
 func TestAMinifiedSpriteNeverMixesANeighboursColourAtAnyMipLevel(t *testing.T) {
-	// The checker of 16 texels alternates red and blue each texel, so each
-	// mip level below the first averages it to purple, as its gutter is;
+	// The checker of 16 texels alternates red and blue each texel, each
+	// with 17 of the other's channel, so each mip level below the first
+	// averages it to purple, as its gutter is: 255 and 17 average, in linear
+	// light, to 188.01 in sRGB, where 255 and 0 would average to 187.51,
+	// which an adapter may store a byte either way, as lavapipe stores 187;
 	// it is packed below the white texel's cell, and the green of 6 below
 	// it, rounded up to the atlas grid of 4. The checkers are drawn at a quarter,
 	// an eighth and a sixteenth of their size, which at 1 to 2 pixels a
@@ -565,9 +568,9 @@ func TestAMinifiedSpriteNeverMixesANeighboursColourAtAnyMipLevel(t *testing.T) {
 	checkers := image.NewNRGBA(image.Rect(0, 0, 16, 16))
 	for y := range 16 {
 		for x := range 16 {
-			checkers.SetNRGBA(x, y, color.NRGBA{R: 255, A: 255})
+			checkers.SetNRGBA(x, y, color.NRGBA{R: 255, B: 17, A: 255})
 			if (x+y)%2 == 1 {
-				checkers.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
+				checkers.SetNRGBA(x, y, color.NRGBA{R: 17, B: 255, A: 255})
 			}
 		}
 	}

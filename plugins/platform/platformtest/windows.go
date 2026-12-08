@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +31,6 @@ var windowTests = []suiteTest{
 	{"ATitleSetIsTheOneTheSystemShows", testATitleSetIsTheOneTheSystemShows},
 	{"AWindowIsShownAndHiddenAsAsked", testAWindowIsShownAndHiddenAsAsked},
 	{"AResizeIsReportedInWindowSpaceForTheWindowResizedAlone", testAResizeIsReportedInWindowSpaceForTheWindowResizedAlone},
-	{"AWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile", testAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile},
 	{"FocusMovesBetweenTwoWindows", testFocusMovesBetweenTwoWindows},
 	{"EachWindowShownAsItOpensIsRaisedAndTakesTheFocus", testEachWindowShownAsItOpensIsRaisedAndTakesTheFocus},
 	{"AWindowsMonitorIsKnownAsItOpens", testAWindowsMonitorIsKnownAsItOpens},
@@ -477,55 +475,6 @@ func resizesIn(changed []any) []platform.ResizeEvent {
 		}
 	}
 	return resizes
-}
-
-// testAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile checks that a
-// window fullscreen covers its monitor, keeps the size asked meanwhile for
-// later, and takes it as it leaves fullscreen. On Linux the window manager
-// applies fullscreen, and the test skips where none does. It skips on
-// Wayland, where a window leaves fullscreen only at its next drawn frame,
-// which this test's never draws: wgpunative's test of the same name, over a
-// window drawing every beat, covers it.
-func testAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile(t *testing.T, driver Driver) {
-	h := newHarness(t, driver)
-	h.spawn(nil)
-	window := h.openWindow(shownWindow)
-	if answer(h, driver.WindowSystem) == platform.WindowSystemWayland {
-		t.Skip("on Wayland a window leaves fullscreen only at its next drawn frame, and this one never draws: wgpunative's test of the same name covers it")
-	}
-
-	h.pump(func(manager *platform.WindowManager) { manager.SetFullscreen(window, true) })
-	var monitor platform.MonitorMetrics
-	var size platform.Size
-	if !h.pumpUntil(func(manager *platform.WindowManager) bool {
-		size = manager.Size(window)
-		monitor, _ = manager.MonitorMetrics(window)
-		return size.Width > shownWindow.Size.Width && size.Height > shownWindow.Size.Height
-	}) {
-		if runtime.GOOS == "linux" {
-			t.Skipf("the window stayed at %v in 5s after it was set fullscreen: no window manager applies it", size)
-		}
-		t.Fatalf("the window stayed at %v in 5s after it was set fullscreen", size)
-	}
-	if monitor.Scale <= 0 || float32(size.Width)*monitor.Scale > float32(monitor.Size.Width)+1 || float32(size.Height)*monitor.Scale > float32(monitor.Size.Height)+1 {
-		t.Errorf("the fullscreen window is %v, beyond its monitor's %v at scale %v", size, monitor.Size, monitor.Scale)
-	}
-
-	asked := platform.Size{Width: 400, Height: 300}
-	h.pump(func(manager *platform.WindowManager) { manager.SetSize(window, asked) })
-	h.pump(func(manager *platform.WindowManager) {
-		if got := manager.Size(window); got != size {
-			t.Errorf("the fullscreen window went from %v to %v at a size asked, want it kept", size, got)
-		}
-		manager.SetFullscreen(window, false)
-	})
-
-	if !h.pumpUntil(func(manager *platform.WindowManager) bool {
-		size = manager.Size(window)
-		return size == asked
-	}) {
-		t.Errorf("the window is %v 5s after it left fullscreen, want the size asked while fullscreen, %v", size, asked)
-	}
 }
 
 func testFocusMovesBetweenTwoWindows(t *testing.T, driver Driver) {

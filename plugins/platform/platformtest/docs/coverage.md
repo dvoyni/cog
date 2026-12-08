@@ -35,12 +35,17 @@ why, where there is none. These need more:
   the background, macOS to a bare binary it keeps behind others, X11 with no
   window manager, which may leave the focus with the pointer, and Wayland to
   a window that has drawn nothing, which it does not show.
-- **Leaving fullscreen:** platformtest's test skips on Wayland, where a window
-  leaves fullscreen only at its next drawn frame, and wgpunative's, whose
-  window draws every beat, runs there alone, over the window system
-  host picks and over Wayland forced. platformtest's also skips on
-  an X server with no window manager, such as a bare Xvfb, since nothing
-  there applies fullscreen.
+- **Leaving fullscreen:** platformtest has no test of it: macOS animates a
+  window out of fullscreen for as long as the machine's load makes it, which
+  no test can wait out (cog#1354), and macOS has no test of it at all. host's
+  own tests check it against Windows,
+  `TestAWindowGoesFullscreenOverItsMonitorAndComesBackAtTheSizeAskedMeanwhile`,
+  and an X server with a window manager,
+  `TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhileOnTheServer`.
+  wgpunative's `TestAWindowGoesFullscreenAndComesBackAtTheSizeAskedMeanwhile`,
+  whose window draws every beat, runs on Wayland alone, where a window leaves
+  fullscreen only at its next drawn frame, over the window system host picks
+  and over Wayland forced.
 - **A minimize:** platformtest's `AMinimizedWindowIsZeroSizedUntilRestored`
   makes a real one on Windows, macOS and an X server with a window manager,
   as CI's openbox step runs, and skips on a bare X server and on Wayland,
