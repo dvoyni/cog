@@ -65,12 +65,14 @@ func hostStartProgram(mainPC C.uintptr_t, arguments *C.javaText, argumentCount C
 
 // runProgram calls the function at pc, the game's main.main, on a goroutine
 // locked to its thread, through a func value: one points at a word holding
-// the code's address.
+// the code's address. As it returns, it finishes the activity, whose
+// onDestroy ends the process.
 func runProgram(pc uintptr) {
 	runtime.LockOSThread()
 	code := &pc
 	program := *(*func())(unsafe.Pointer(&code))
 	program()
+	endingProgram.finishActivity()
 }
 
 // stringFromJavaText answers text's code units as a Go string.

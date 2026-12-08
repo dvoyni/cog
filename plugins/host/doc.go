@@ -19,7 +19,9 @@
 // to logcat under CogLog, and takes os.Args from the launch intent's cog.args;
 // there the game's one window is the activity's, which draws at its size and
 // density, its native handle emptied and given again as the activity goes to
-// the background and back, which suspends and resumes the application, and
+// the background and back, which suspends and resumes the application; a
+// swipe from the recent apps is a forced close request, the process ends as
+// main.main returns, and the system's low memory is reported; and
 // its subpackage android holds the APK's assets and the data path, which
 // platform's filesystems read; input is not built yet. On each desktop system windows open, close, take
 // their title, size, fullscreen and visibility, and report the user's close,

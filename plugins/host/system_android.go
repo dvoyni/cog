@@ -22,12 +22,14 @@ type nativeState struct {
 }
 
 // bindSystem binds Android's window system to platform.WindowsSocket, over p,
-// which runs over platform.WindowSystemAndroid, and makes the kernel's
-// logger the one a native window's late release is logged through. It binds
-// no input source yet, ignores config, and fails no spawn.
-func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
+// which runs over platform.WindowSystemAndroid, makes the kernel's logger the
+// one a native window's late release is logged through, and config's
+// SessionEndTimeout how long an activity's finishing the game did not ask
+// for is held. It binds no input source yet, and fails no spawn.
+func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
 	p.system = platform.WindowSystemAndroid
 	shownWindow.logger.Store(configurator.Logger())
+	endingProgram.timeout.Store(int64(config.SessionEndTimeout))
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}))
 	return nil
 }

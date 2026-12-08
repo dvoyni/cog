@@ -91,10 +91,11 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // window as its handle, when it comes, released before it is reported
 // while the window's last one is not; an empty handle as Android takes it
 // back; its sizes where they differ from those last reported, zero while the
-// activity is stopped or has no native window; and the application's
-// suspends and resumes; and answers it. A native window Android takes back
-// that it did not report as the window's handle it releases at once. It
-// allocates nothing once changes has room.
+// activity is stopped or has no native window; a forced close request as the
+// activity finishes though the game did not ask it to; the application's
+// suspends and resumes; and the system's low memory; and answers it. A
+// native window Android takes back that it did not report as the window's
+// handle it releases at once. It allocates nothing once changes has room.
 func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	state := &w.plugin.native
 	if state.window != (platform.Window{}) && !state.openReported {
@@ -133,6 +134,12 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationSuspended})
 		case androidRecordResumed:
 			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeApplicationResumed})
+		case androidRecordCloseRequested:
+			if state.openReported {
+				changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: state.window, Forced: true})
+			}
+		case androidRecordLowMemory:
+			changes = append(changes, platform.WindowChange{Kind: platform.WindowChangeLowMemory})
 		}
 	}
 	return changes

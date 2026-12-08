@@ -5,6 +5,7 @@
 
 #include <android/log.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -69,6 +70,11 @@ static void takeLogBytes(logStream* stream, const char* bytes, size_t count) {
 	}
 }
 
+// logsRedirected is set once fd 1 and fd 2 go to the pipes, and logsEnded
+// once readLogStreams has read both to their close.
+static int logsRedirected;
+static int logsEnded;
+
 // readLogStreams reads both streams until both close, sending a last line
 // with no newline when its stream closes.
 static void* readLogStreams(void* unused) {
@@ -96,6 +102,7 @@ static void* readLogStreams(void* unused) {
 			}
 		}
 	}
+	__atomic_store_n(&logsEnded, 1, __ATOMIC_RELEASE);
 	return NULL;
 }
 
@@ -115,6 +122,7 @@ __attribute__((constructor(101))) static void redirectStandardStreams(void) {
 				close(ends[i][1]);
 			}
 			setvbuf(stdout, NULL, _IOLBF, 0);
+			logsRedirected = 1;
 			return;
 		}
 	}
@@ -122,5 +130,32 @@ __attribute__((constructor(101))) static void redirectStandardStreams(void) {
 		if (ends[i / 2][i % 2] >= 0) {
 			close(ends[i / 2][i % 2]);
 		}
+	}
+}
+
+// logEndTimeout is how long hostEndLogs waits for the thread, in
+// milliseconds: what a process still running a child that holds fd 1 or 2
+// waits before it ends.
+#define logEndTimeout 1000
+
+// hostEndLogs, as the process ends, points fd 1 and fd 2 at /dev/null,
+// closing the pipes' writing ends, and waits until the thread has sent to
+// logcat what it had not read, or logEndTimeout has passed. Where the
+// streams were never redirected, it does nothing.
+void hostEndLogs(void) {
+	if (!logsRedirected) {
+		return;
+	}
+	fflush(stdout);
+	fflush(stderr);
+	int nullDevice = open("/dev/null", O_WRONLY);
+	if (nullDevice < 0) {
+		return;
+	}
+	dup2(nullDevice, 1);
+	dup2(nullDevice, 2);
+	close(nullDevice);
+	for (int waited = 0; waited < logEndTimeout && !__atomic_load_n(&logsEnded, __ATOMIC_ACQUIRE); waited++) {
+		usleep(1000);
 	}
 }
