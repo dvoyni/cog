@@ -235,6 +235,7 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
 	subscribeRecord[platform.SafeAreaEvent](c, h)
+	subscribeRecord[platform.OrientationEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
 	return nil
@@ -781,6 +782,100 @@ func TestASafeAreaReportedIsPublishedWhenItChangesAndAnswered(t *testing.T) {
 	}
 	if got := h.manager.SafeArea(window); got != turned {
 		t.Errorf("SafeArea = %v, want %v", got, turned)
+	}
+}
+
+func TestSetOrientationsReachesTheWindowsChangeAndZeroAsksNothing(t *testing.T) {
+	h := spawn(t, newFake())
+	opened := platform.WindowEntry{Title: "main"}
+	window := h.open(opened)
+	h.pump()
+	h.change(func(manager *platform.WindowManager) { manager.SetOrientations(window, 0) })
+	h.pump()
+	if got, want := h.fake.calls, []string{"open main"}; !slices.Equal(got, want) {
+		t.Fatalf("zero orientations on a window opened with none called the fake %v, want %v", got, want)
+	}
+
+	h.change(func(manager *platform.WindowManager) {
+		manager.SetOrientations(window, platform.OrientationFlagPortrait)
+	})
+	if entry, _ := h.entry(window); entry.Orientations != platform.OrientationFlagPortrait {
+		t.Fatalf("the entry's orientations are %b after SetOrientations, want portrait", entry.Orientations)
+	}
+	h.pump()
+	portrait := platform.WindowEntry{Title: "main", Orientations: platform.OrientationFlagPortrait}
+	want := []string{"open main", fmt.Sprintf("change %v to %v", opened, portrait)}
+	if got := h.fake.calls; !slices.Equal(got, want) {
+		t.Fatalf("the fake was called %v, want %v", got, want)
+	}
+
+	var answered bool
+	h.change(func(manager *platform.WindowManager) {
+		manager.Close(window)
+		answered = manager.SetOrientations(window, platform.OrientationFlagLandscape)
+	})
+	if answered {
+		t.Error("SetOrientations on a closed window answered true")
+	}
+}
+
+func TestAnOrientationIsPublishedBeforeTheResizeAndSafeAreaOfItsTurnAndAnswered(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 400, Height: 800}})
+	if orientation, reversed := h.manager.Orientation(window); orientation != 0 || reversed {
+		t.Fatalf("Orientation of a window not open = %b, %v, want zero flags", orientation, reversed)
+	}
+	h.pump()
+	if orientation, reversed := h.manager.Orientation(window); orientation != 0 || reversed {
+		t.Fatalf("Orientation of a window none was reported for = %b, %v, want zero flags", orientation, reversed)
+	}
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: platform.OrientationFlagPortrait})
+	h.pump()
+	want := []any{platform.OrientationEvent{Window: window, Orientation: platform.OrientationFlagPortrait}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the first orientation published %v, want %v", got, want)
+	}
+
+	safeArea := platform.Rect{X: 32, Width: 736, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: platform.OrientationFlagLandscape, Reversed: true},
+		platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 800, Height: 400}, FramebufferSize: platform.Size{Width: 1600, Height: 800}, Scale: 2},
+		platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: safeArea},
+	)
+	h.pump()
+	want = []any{
+		platform.OrientationEvent{Window: window, Orientation: platform.OrientationFlagLandscape, Reversed: true},
+		platform.ResizeEvent{Window: window, Size: platform.Size{Width: 800, Height: 400}, FramebufferSize: platform.Size{Width: 1600, Height: 800}, Scale: 2},
+		platform.SafeAreaEvent{Window: window, Area: safeArea},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("a turn published\n%v\nwant\n%v", got, want)
+	}
+	if orientation, reversed := h.manager.Orientation(window); orientation != platform.OrientationFlagLandscape || !reversed {
+		t.Errorf("Orientation = %b, %v, want reversed landscape", orientation, reversed)
+	}
+}
+
+func TestAnOrientationChangeHoldingOtherThanOneFlagPanics(t *testing.T) {
+	for _, orientation := range []platform.OrientationFlags{0, platform.OrientationFlagLandscape | platform.OrientationFlagPortrait} {
+		h := spawn(t, newFake())
+		window := h.open(platform.WindowEntry{Title: "main"})
+		h.pump()
+		h.takePublished()
+
+		h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: orientation})
+		h.pump()
+		h.mutex.Lock()
+		errors := slices.Clone(h.errors)
+		h.mutex.Unlock()
+		if len(errors) != 1 || !strings.Contains(errors[0].Error(), "not exactly one") {
+			t.Fatalf("an orientation change of %b logged %v, want its panic", orientation, errors)
+		}
+		if got := h.takePublished(); len(got) != 0 {
+			t.Fatalf("an orientation change of %b published %v", orientation, got)
+		}
 	}
 }
 

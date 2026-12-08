@@ -24,9 +24,9 @@
 // request through the WindowsSocket, lets it pump, folds the window changes
 // it reports into the manager's window state under the write lock, then
 // publishes WindowOpenedEvent, WindowClosedEvent, CloseRequestedEvent,
-// FocusEvent, ResizeEvent and SafeAreaEvent in the order the changes arrived,
-// then a MonitorMetricsEvent for each window whose monitor is first known or
-// changed, which the window state answers as MonitorMetrics. A close request
+// FocusEvent, ResizeEvent, SafeAreaEvent and OrientationEvent in the order the
+// changes arrived, then a MonitorMetricsEvent for each window whose monitor is
+// first known or changed, which the window state answers as MonitorMetrics. A close request
 // closes nothing: the application calls Close. Beside the entry, SetCursorShape, SetCursorHidden
 // and SetCursorMode request the cursor's shape, visibility and mode;
 // RequestedCursorShape answers the shape last set, the default shape before
@@ -36,7 +36,9 @@
 // AppliedCursorPosition answers the last position applied. Positions are in
 // window space, a window's logical points. SafeArea answers the part of a
 // window the system leaves uncovered, the whole window until the window
-// system reports one, as on desktop.
+// system reports one, as on desktop. SetOrientations requests the
+// orientations the system may turn a window to, and Orientation answers which
+// way its display faces, unknown on desktop.
 //
 // What the user does in the windows with a keyboard and a mouse is package
 // input's, which reads the window state; its ProcessInput is scheduled after
