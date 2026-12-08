@@ -28,13 +28,16 @@ const (
 	WindowChangeApplicationResumed
 	// WindowChangeSafeArea reports a window's safe area: SafeArea.
 	WindowChangeSafeArea
+	// WindowChangeLowMemory reports that the system is short of memory and
+	// may end the application. It names no window.
+	WindowChangeLowMemory
 )
 
 // WindowChange is one raw change the WindowsSocket reports from its Pump,
 // which ProcessEvents folds into the window state and publishes as an event.
-// It is pointer-free. Except the application's suspend and resume, which name
-// none, it names a Window the WindowsSocket was asked to open and has not
-// reported closed; any other panics.
+// It is pointer-free. Except the application's suspend and resume and low
+// memory, which name none, it names a Window the WindowsSocket was asked to
+// open and has not reported closed; any other panics.
 type WindowChange struct {
 	Kind   WindowChangeKind
 	Window Window

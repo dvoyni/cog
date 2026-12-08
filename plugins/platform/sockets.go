@@ -34,9 +34,9 @@ type WindowsSocket interface {
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, the focus changes among them, and the
-	// application's suspends and resumes, in the order they happened, and
-	// answers it.
+	// changes they make to changes, the focus changes among them, the
+	// application's suspends and resumes, and the system's warnings of low
+	// memory, in the order they happened, and answers it.
 	Pump(changes []WindowChange) []WindowChange
 }
 
