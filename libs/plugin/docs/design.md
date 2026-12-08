@@ -104,6 +104,8 @@ it is, in the plugin's own folder: in the module cache, or in a checkout that
   bit. `Program` copies it once to
   `os.UserCacheDir()/cog/bin-<hash>/<path>`, the hash the first 12 hex digits
   of the SHA-256 of its bytes, marks it executable and answers that copy.
+  The copy stands alone, so a program finds nothing by its own folder: its
+  caller runs it in the working directory it needs.
 - **What it cannot do,** each answered by an error that says so:
   - a build made with `-trimpath`, whose file names hold no folder;
   - an executable run where its source is not, such as one copied to another
