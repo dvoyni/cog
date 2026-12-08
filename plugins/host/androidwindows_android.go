@@ -111,7 +111,11 @@ func (w androidWindows) ReleaseNativeHandle(window platform.Window) {
 // orientation, its sizes and its safe area together. A native window Android
 // takes back that it did not report as the window's handle it releases at
 // once. The area the on-screen keyboard covers follows the safe area's
-// insets, for the on-screen keyboard's CoveredArea. The touch, the keys, the
+// insets, for the on-screen keyboard's CoveredArea, and falls to zero as an
+// activity ends that Android makes again, until the next one's insets; an
+// activity Android made again is asked again for the on-screen keyboard and
+// the orientations host asked of the one before, and reports nothing, so
+// the game sees an ordinary trip to the background. The touch, the keys, the
 // text typed, the focus and the layout's changes it decodes into the input
 // source's changes, which its next AppendChanges reports. It allocates
 // nothing once changes, and the input source's, have room.
@@ -174,6 +178,11 @@ func (w androidWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 			}
 		case androidRecordOrientation:
 			decodedActivity.orientation = record.orientation
+		case androidRecordActivityDestroyed:
+			decodedActivity.insets.keyboard = pixelInsets{}
+			keyboardCoveredArea.write(state.window, platform.Rect{})
+		case androidRecordActivityCreated:
+			currentActivity.repeatRequests()
 		default:
 			reportInput(state, record)
 		}

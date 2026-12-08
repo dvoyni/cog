@@ -1061,8 +1061,10 @@ wgpunative draws into through Vulkan.
   each within the player's rotation lock; zero asks nothing. C's
   `hostRequestOrientations` (`hostactivity_android.c`) makes the call on
   the kernel's main thread, attached to the VM for it and detached after,
-  under the mutex `onDestroy` takes, on the activity alive; with none, as
-  between an activity's end and the next, it asks nothing.
+  under the activity's mutex, on the activity alive; the orientations are
+  kept, and asked again of an activity Android makes again, as [Android: an
+  activity made again](#android-an-activity-made-again) says, so one asked
+  while none lives is asked of the next.
 - **No counterpart:** the title, the size asked, fullscreen, hiding and the
   cursor; `Change` does nothing beyond the orientations and `SetCursor`
   nothing, `SetCursorPosition` answers `errors.ErrUnsupported`, and
@@ -1119,10 +1121,12 @@ whenever the APK holds a dex.
   answers false on an `ActivityNotFoundException`. The URL opener
   (`urlopener_android.go`) calls it through `hostOpenURL`, on the calling
   goroutine's thread, which C attaches to Java's VM for the call where it is
-  not, under the mutex the activity alive is kept by, so the activity's
-  `onDestroy` waits for the call. No app taking the URL, another exception,
-  which goes to logcat, and no activity alive each answer an error, and an
-  APK with no Java class `errors.ErrUnsupported`.
+  not, under the activity's mutex, so the activity's `onDestroy` waits for
+  the call. No app taking the URL and another exception, which goes to
+  logcat, each answer an error, and an APK with no Java class
+  `errors.ErrUnsupported`. A URL opened while no activity lives is held for
+  the next, as [Android: an activity made
+  again](#android-an-activity-made-again) says.
 - **Its natives** are C, `hostactivity_android.c`, registered once in the
   process, at the first `ANativeActivity_onCreate`, on the class loaded
   through the activity's class loader, as `FindClass` on Java's main thread
@@ -1135,10 +1139,10 @@ whenever the APK holds a dex.
   `rotationChanged`'s rotation `hostRecordRotation`
   (`androidorientation_android.go`).
 - **host's calls into it** are C too, `hostSetKeyboardShown`, `hostOpenURL`
-  and `hostRequestOrientations`, from any thread, which attach the thread to
-  the VM for the call where it is not, through method IDs found as the
-  natives are registered and kept for the process, or, for
-  `requestOrientations`, found at the call; none where the class is not.
+  and `hostRequestOrientations`, from any thread, on host's own global
+  reference to the activity alive, which attach the thread to the VM for the
+  call where it is not, through the VM and the method IDs kept as the
+  natives are registered, for the process; none where the class is not.
 - **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
   natives, the insets listener as it was, the window's size added.
 
@@ -1150,9 +1154,10 @@ whenever the APK holds a dex.
 An activity ends at its `onDestroy`, which `ANativeActivity_onCreate` sets
 to C's `endActivity`, `entrypoint_android.c`: it reads the activity's
 `isFinishing()` through JNI and hands it to Go's `hostEndActivity`,
-`programend_android.go`. `endingProgram`, one for the process, keeps the
-activity alive, set at every `ANativeActivity_onCreate` and cleared at its
-`onDestroy` under a mutex, and a channel closed as `main.main` returns.
+`programend_android.go`. `endingProgram`, one for the process, keeps a
+channel closed as `main.main` returns; the activity alive is
+`currentActivity`'s, as [Android: an activity made
+again](#android-an-activity-made-again) says.
 
 - **The game ending on its own:** as `main.main` returns, on the kernel's
   main thread, host closes the channel and calls `ANativeActivity_finish`
@@ -1304,12 +1309,15 @@ platform's on-screen keyboard socket over it
 - **`Show`** calls the class's `showKeyboard` through JNI, which posts to
   Java's main thread: the field emptied, enabled and focused, and
   `showSoftInput`. **`Hide`** calls `hideKeyboard`: `hideSoftInputFromWindow`,
-  the field disabled, and `restartInput`. Each is made holding the program
-  end's mutex, with the activity alive, so its `onDestroy` waits for the
-  call; with none alive, or a framework NativeActivity, whose class has no
-  such method, `Show` answers false. Neither waits for Java's thread. The
-  window and the field are not read: Android has one window, and the
-  keyboard docks at its bottom.
+  the field disabled, and `restartInput`. Each is made holding the
+  activity's mutex, with the activity alive, so its `onDestroy` waits for
+  the call; with a framework NativeActivity, whose class has no such method,
+  `Show` answers false. Whether it is shown is kept, and an activity Android
+  makes again shows it again, as [Android: an activity made
+  again](#android-an-activity-made-again) says; with none alive `Show`
+  answers true. Neither waits for Java's thread. The window and the field
+  are not read: Android has one window, and the keyboard docks at its
+  bottom.
 - **An edit** is told by a `TextWatcher`, which diffs the field's text
   against what host was last told, in Java, by UTF-16 units stepped back off
   a surrogate pair: the code points after the common start deleted, then the
@@ -1346,8 +1354,9 @@ calls.
   subpackage's C, `android/activity_android.c`, which the entry point calls
   at the first `ANativeActivity_onCreate`, before `main.main` starts, and
   which host's blank import of the subpackage links in. It is its own JNI
-  global reference to the activity's Java `AssetManager`, which Android
-  deletes its own of after `onDestroy`, and the `AAssetManager` over it; the
+  global reference to the application context's Java `AssetManager`, not
+  the activity's, so it outlives every activity Android makes again, and
+  the `AAssetManager` over it; the
   APK's path, `getPackageCodePath`; and a copy of the internal data path,
   `getFilesDir`, which the activity frees as it goes. Every JNI call is C;
   the rest is Go through cgo.
@@ -1369,6 +1378,56 @@ calls.
   pictures decode from the APK's assets, a nested folder lists and walks,
   `NewWriteFS("saves")` writes under the data path and keeps its files across
   a restart and a reinstall, and an absolute folder is refused.
+
+## Android: an activity made again
+
+([spec-android.md](spec-android.md), *The window and its lifecycle*;
+[recreation](https://github.com/dvoyni/cog/issues/1361))
+
+Android never unloads the game's library, so an activity it destroys and
+makes again while the process lives, as at "Don't keep activities", calls
+`ANativeActivity_onCreate` again in the same process, which starts nothing.
+To the game it is a trip to the background and back: the old activity's
+stop and the loss of its native window, the new one's start and its
+native window, the window never closed and `main.main` not run again.
+
+- **Kept for the process,** from the first `onCreate` to the process's end:
+  the records and the input thread; the VM and the Java class's natives and
+  method IDs (`hostactivity_android.c`); the data path and the asset
+  manager, taken from the application context
+  ([Android: assets and the data path](#android-assets-and-the-data-path)).
+  The input queue, the insets and the window come through their own
+  callbacks.
+- **Swapped per activity** (`currentactivity_android.go`):
+  `currentActivity`, one for the process, holds the activity alive under
+  its own mutex, as `nativeActivity` (`nativeactivity_android.go`): its
+  `ANativeActivity`, which a finish is made on, and host's own global
+  reference to its Java object, which the JNI calls are made on.
+  `hostKeepActivity` swaps it in at every `ANativeActivity_onCreate`,
+  letting go of one still alive, and `hostEndActivity` takes it out at its
+  `onDestroy`, if it is still the one alive, deleting the reference.
+  Every call into the activity is made under that mutex, so `onDestroy`
+  waits for it, and waits for nothing else.
+- **A call while none lives** is held and made on the next activity at its
+  `onCreate`: `main.main` returning finishes it, as [Android: the app's end
+  and low memory](#android-the-apps-end-and-low-memory) says, and each URL
+  opened is opened on it, a failure logged; `Open` itself answers nil, as
+  the kernel's thread never waits for Java's.
+- **The requests host made** are kept for every activity: the on-screen
+  keyboard shown and the orientations asked. An `onDestroy` not finishing
+  records the activity's end, and every `onCreate` the activity made, the
+  first asking nothing as the game has not run. The `Pump` decodes the end
+  into a covered area of zero, until the next activity's insets, and the
+  activity made into the requests made again on it,
+  on the kernel's main thread, where `showKeyboard` posts to Java's after
+  the activity's `onCreate`, which has made the hidden field by then; it
+  reports neither.
+- **Checked on the moto g06:** with `always_finish_activities` set through
+  `settings put`, Android 15 stops the activity at home and resumes it on
+  return, destroying nothing, so the device check sees an ordinary trip
+  with one start. The swap is checked by records, a destroy and
+  a create fed as Java's thread pushes them, against an activity that
+  records host's calls.
 
 ## Changes beside the plugin
 
@@ -1484,9 +1543,10 @@ calls.
   orientation:** the Java class tells the rotation and the insets one
   after the other, and a `Pump` between them reports the orientation
   alone.
-- **Android's orientations asked while no activity lives are dropped:**
-  between an activity's end and the one Android makes again, a
-  `SetOrientations` asks nothing.
+- **Android opens a URL asked while no activity lives on the next:**
+  between an activity's end and the one Android makes again, `Open`
+  answers nil and the URL opens as the next is made, a failure then
+  logged, as the kernel's thread never waits for Java's.
 - **Android takes touch, back and keyboards alone:** its one window draws,
   at the activity's size and density, survives a trip to the background,
   and takes the first finger or stylus as touch, back as `KeyBrowserBack`, a
