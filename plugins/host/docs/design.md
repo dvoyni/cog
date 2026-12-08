@@ -894,6 +894,52 @@ gives how.
   *Configures* says.
 - About 3,500 lines, keys, text and decorations apart.
 
+## Android: the entry point and logs
+
+([spec-android.md](spec-android.md), *The entry point and the threads*;
+[testing](https://github.com/dvoyni/cog/issues/1353))
+
+A game's APK loads its library, built `-buildmode=c-shared` by cogship, in
+which the runtime and every `init` run as it loads but not `main.main`. host
+starts it, and sends what it prints to logcat. cgo is on for Android alone,
+the files `_android`, linking `libandroid`, `liblog` and `libdl`, the
+system's own.
+
+- **The entry point** is C, `entrypoint_android.c`:
+  `ANativeActivity_onCreate`, not `android_native_app_glue`, which would run
+  the game again each time the system makes the activity again. At its
+  first call in the process it finds `main.main` with `dlsym`, aborting
+  with a fatal log line where the library has none, and hands it to Go's
+  `hostStartProgram`, which runs it on a goroutine locked to its thread: the
+  kernel's main thread, never Java's. Android never unloads the library,
+  so a later call starts nothing.
+- **What Android leaves wrong** is set at that first call, before
+  `main.main` runs, from what C reads through JNI as UTF-16:
+  - **`os.Args`** is the process's first argument, `gojni`, which Go's
+    runtime gives a c-shared library on Android, followed by the launch
+    intent's string-array extra `cog.args`, so a game's flags work from
+    `am start … --esa cog.args -internal,-mcp`. Without the extra it holds
+    the first argument alone.
+  - **`os.TempDir`** is the activity's cache folder, through `TMPDIR`, where
+    Go would answer `/data/local/tmp`, which an app cannot write.
+  - **`time.Local`** is the system's zone at launch, where Go sets UTC: a
+    fixed zone of the offset and name `localtime_r` gives, as gomobile sets
+    it. Go reads Android's tzdata only at paths Android 10 moved it from, so
+    the zone is not loaded by name, and a change of offset while the game
+    runs, as summer time begins, is not followed.
+- **Logs:** fd 1 and 2 go to logcat under the tag `CogLog`, stdout at INFO
+  and stderr at WARN, through pipes a thread of the library's reads. A line
+  over 4000 bytes, about what one logcat entry carries, is cut into pieces
+  of at most 4000, each cut kept off a UTF-8 character's middle. The
+  redirect is a C constructor of priority 101, `logcat_android.c`, which
+  `.init_array` lists before Go's library entry, so it is in place before the
+  runtime starts. It is C in a file with no `//export` beside it: cgo copies
+  the preamble of a Go file with `//export` into two C files, and the
+  constructor would run twice.
+- **Ported from** cog's removed gogpu plugin, `logcat_android.go`, as it
+  was, and the gogpu fork's bootstrap, `bootstrap_android.c`; `time.Local`
+  and `TMPDIR` as gomobile sets them.
+
 ## Changes beside the plugin
 
 - **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):
@@ -994,9 +1040,13 @@ gives how.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
 - **A session end is held for at most `SessionEndTimeout`.**
-- **Android builds but does not run yet:** its window system and input
-  source are not built, so `Init` fails the spawn there until
-  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's `time.Local` is fixed at launch:** a change of the zone's
+  offset while the game runs, as summer time begins, is not followed.
+- **Android starts a game but opens no window yet:** its entry point runs
+  `main.main`, with its logs in logcat and its launch arguments, but its
+  window system and input source are not built, so `Init` fails the spawn
+  there until [cog on Android](https://github.com/dvoyni/cog/issues/1348)
+  builds them.
 
 ## Testing
 
