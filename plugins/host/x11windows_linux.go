@@ -1,4 +1,4 @@
-//go:build amd64 || arm64
+//go:build !android && (amd64 || arm64)
 
 package host
 
@@ -47,6 +47,10 @@ func (w x11Windows) Close(window platform.Window) error {
 	w.plugin.native.x11.closeWindow(window)
 	return nil
 }
+
+// ReleaseNativeHandle does nothing: a window's XID lasts until it closes, so
+// X11 never empties a handle.
+func (x11Windows) ReleaseNativeHandle(platform.Window) {}
 
 // Pump writes the requests buffered and reads what the server sent without
 // waiting, answering the window manager's pings, and appends to changes the

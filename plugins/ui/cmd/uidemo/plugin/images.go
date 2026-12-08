@@ -5,7 +5,10 @@ import (
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
-// The images screen's images, of the files makePictures answers.
+// dieFrameCount is how many frames pictures/dice.png has, side by side.
+const dieFrameCount = 4
+
+// The images screen's images, of the pictures in the plugin's redist/all/res.
 var (
 	arrowImage = canvas.ImageFromFile("pictures/arrow.png")
 	diceImage  = canvas.ImageFromFile("pictures/dice.png", canvas.ImageOptions{Sheet: canvas.Grid{Columns: dieFrameCount}})

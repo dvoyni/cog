@@ -16,6 +16,7 @@ command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 - [Text fields and the input method](#text-fields-and-the-input-method)
 - [Quitting](#quitting)
 - [Opening a URL](#opening-a-url)
+- [On Android](#on-android)
 - [Limits](#limits)
 
 ## Listing the plugins
@@ -106,7 +107,7 @@ environment variable overrides any of it.
   `LinuxWindowSystemWayland` forces that window system on Linux, to test
   either or to work around a broken compositor. The zero value,
   `LinuxWindowSystemAuto`, picks by the start order, as
-  [X11 or Wayland](#x11-or-wayland) says. Windows and macOS ignore it.
+  [X11 or Wayland](#x11-or-wayland) says. Windows, macOS and Android ignore it.
 - **`PlainLinuxDecorations`:** where a Wayland compositor draws no
   decorations, as GNOME's does, libdecor draws the title bar, borders and
   close button, with its GTK plugin by default, in the desktop's own style.
@@ -117,16 +118,17 @@ environment variable overrides any of it.
   saw it, and the input method counts as gone until the next text field.
   Zero is 200 ms.
 - **`SessionEndTimeout`:** on Windows and macOS, how long a logout, restart
-  or shutdown is held for the game's windows to close, as
-  [Quitting](#quitting) says. Zero is 5 s.
+  or shutdown is held for the game to end, as [Quitting](#quitting) says,
+  and on Android how long a swipe from the recent apps is, as
+  [On Android](#on-android) says. Zero is 5 s.
 
 wgpunative's `Config` is its own:
 [wgpunative's guide](../../wgpunative/docs/README.md#configuring).
 
 ## Nothing shipped
 
-host is written in Go against each system's own API, with no cgo,
-and every library it loads is the system's:
+host is written in Go against each system's own API, with no cgo on the
+desktop, and every library it loads is the system's:
 
 | System | What it calls | Through |
 |---|---|---|
@@ -134,6 +136,7 @@ and every library it loads is the system's:
 | macOS | AppKit, Foundation, QuartzCore, CoreGraphics, Carbon, CoreServices, CoreFoundation and `libobjc` | purego |
 | Linux, X11 | the X11 wire protocol over its socket, and `libX11.so.6` for wgpu-native's surface alone | Go, and purego |
 | Linux, Wayland | `libwayland-client.so.0`, optionally `libdecor-0.so.0` and `libwayland-cursor.so.0` | purego |
+| Android | `libandroid`, `liblog` and `libdl`, and Java through JNI | cgo |
 
 Keymaps, Compose and the D-Bus client of the Linux input methods are Go
 too. So `go run`, `go test` and CI find nothing for it, and a shipped game
@@ -141,12 +144,16 @@ carries nothing for it: its folder or `.app` holds the executable and
 wgpu-native alone, as
 [wgpunative's guide](../../wgpunative/docs/README.md#shipping) lays out. A
 build at `CGO_ENABLED=0` for Windows, Linux or macOS, on amd64 or arm64,
-cross-compiles from any of them.
+cross-compiles from any of them. On Android alone host carries a file of
+its own, its Java class compiled, `classes.dex`, which cogship packs into
+the APK: the game's machine needs no Java compiler for it.
 
 ## What a player's system needs
 
 - **Windows:** Windows 10 or later, Go's floor, with nothing installed.
 - **macOS:** macOS 13 or later, Go's floor, with nothing installed.
+- **Android:** Android 10, API 29, or later on arm64, with nothing
+  installed.
 - **Linux:** an X11 or a Wayland session, and the libraries below, which a
   desktop distribution installs with its session. The Debian and Ubuntu
   packages are named; other distributions name theirs alike.
@@ -218,16 +225,19 @@ every system.
 
 A quit the system asks for reaches the game as platform's
 `CloseRequestedEvent`, once on each open window, so the code written for
-the close box handles it.
+the close box handles it. A request no handler cancels closes its window,
+and the last window's close terminates the application, so a game that
+handles none quits.
 
 - **A player's quit can be refused.** On macOS, ⌘Q and the Dock's Quit ask
-  to close every window, and quit nothing themselves: the game quits by
-  closing its windows, or refuses by ignoring the requests.
+  to close every window, unforced, and quit nothing themselves: the game
+  quits as the windows close, or refuses by setting the requests' `Cancel`.
 - **A session end cannot be refused.** On a logout, restart or shutdown, on
-  Windows and macOS, the plugin asks to close every window and holds the
-  session until they have closed or `Config.SessionEndTimeout` has passed,
-  so a game gets a moment to save. Then the session proceeds; on macOS the
-  process ends there.
+  Windows and macOS, the plugin asks to close every window, the requests
+  `Forced`, and holds the session until the windows have closed, as they do
+  when the game terminates, or `Config.SessionEndTimeout` has passed, so a
+  game gets a moment to save: a cancel only delays it. Then the session
+  proceeds; on macOS the process ends there.
 - **X11 and Wayland send no quit:** a session end closes each window, which
   is the user's close of it.
 - Signals are left to Go and the game.
@@ -237,7 +247,124 @@ the close box handles it.
 A game opens a URL through platform's `URLOpener`, as
 [platform's guide](../../platform/docs/README.md#opening-a-url) shows,
 host opening it with the system's own command, `rundll32`, `open`
-or `xdg-open`.
+or `xdg-open`, and on Android through `Intent.ACTION_VIEW`, answering an
+error where no app on the phone takes the URL, as
+[Limits](#limits) says of one opened while Android makes the activity again.
+
+## On Android
+
+A game built into an APK by
+[cogship](../../../libs/plugin/cmd/cogship/README.md#building-an-android-apk)
+starts with host, which runs its `main.main` on a thread of its own, its
+main thread, as the activity is first made, and once only in the process.
+
+- **Logs:** what the game prints reaches logcat under the tag `CogLog`,
+  stdout at INFO and stderr at WARN, Go's panics and the `log` package
+  included. A line over 4000 bytes is cut into pieces of at most 4000:
+
+  ```sh
+  adb logcat -s CogLog
+  ```
+
+- **Launch arguments:** the launch intent's string-array extra `cog.args`
+  follows the process's first argument, `gojni`, in `os.Args`, so the
+  game's own flags work from `am start`, separated by commas:
+
+  ```sh
+  adb shell am start -n com.example.mygame/com.dvoyni.cog.HostActivity --esa cog.args -internal,-mcp
+  ```
+
+- **The window:** a game has one window, the activity's, full screen. It
+  opens with an empty native handle and a zero size; its handle and its
+  size come as Android gives the activity its window, and every turn of the
+  phone is a resize. Its scale is the phone's density over 160, 1.75 at
+  280 dpi.
+
+- **Turns:** a turn of the phone is no relaunch. `platform.OrientationEvent`
+  says which way the display faces, once as the window opens and on every
+  turn, before the turn's `platform.ResizeEvent` and
+  `platform.SafeAreaEvent`: a quarter turn gives the three, the sizes
+  swapped, and a half turn, such as landscape to reversed landscape, the
+  orientation with `Reversed` changed and the safe area. The APK's
+  manifest gives the orientations at launch, as cogship's
+  `-android-orientation` sets them, and `SetOrientations` changes them,
+  within the player's rotation lock:
+
+  ```go
+  manager.Get().SetOrientations(window, platform.OrientationFlagLandscape)
+  ```
+
+- **The safe area:** `platform.SafeAreaEvent` gives the part of the window
+  clear of the display cutout and the visible system bars, such as a
+  phone's notch and its navigation bar, once as the window opens and again
+  as it changes, such as on a turn, which gives one resize and one safe
+  area.
+
+- **The background:** going home or locking the phone, the game sees its
+  window resized to 0x0, its native handle emptied, as gfx releases its
+  surface, and `platform.ApplicationSuspendedEvent`; coming back,
+  `platform.ApplicationResumedEvent`, a new handle and the window's size. A
+  trip to the recent apps only pauses the game, which keeps its window and
+  is told nothing.
+
+- **An activity made again:** where Android destroys the activity and makes
+  another while the process lives, as "Don't keep activities" may, the game
+  sees the same trip to the background and back, its `main.main` not run
+  again: the on-screen keyboard it showed and the orientations it asked are
+  asked again of the new activity, and a URL opened while none lives opens
+  on it.
+
+- **The end:** when the game's `main.main` returns, as it does once the
+  game terminates, host finishes the activity and the process ends, so the
+  next launch starts the game afresh. A swipe from the recent apps is a
+  `platform.CloseRequestedEvent` with `Forced` set: the game saves then,
+  and the process ends once `main.main` returns or
+  `Config.SessionEndTimeout` has passed, whatever the game does, or sooner,
+  as [Limits](#limits) says. A process Android kills in the background is
+  told nothing: a game saves at its suspend.
+
+- **Low memory:** `platform.LowMemoryEvent` comes as Android warns that it
+  is short of memory: at `onLowMemory`, and at `onTrimMemory` from
+  `TRIM_MEMORY_BACKGROUND`, as `adb shell am send-trim-memory
+  com.example.mygame BACKGROUND` sends it to a game in the background,
+  Android refusing that level for one in front.
+
+- **Touch and back:** the first finger or stylus on the screen drives the
+  window's pointer as touch, its `input.PointerKindTouch`: it enters and
+  presses `KeyMouseLeft` where it touches, moves, and releases and leaves
+  where it lifts, so a button made for a mouse takes a tap; a system
+  gesture taking it leaves, the press released. Other fingers are dropped.
+  Back is `input.KeyBrowserBack`, and leaves the app open: the game decides
+  what it does. The volume keys and every key cog names none for stay the
+  phone's.
+
+- **A keyboard:** a USB or Bluetooth keyboard's keys reach the game by
+  their place, as on the desktop, whatever the layout, with Shift, Control,
+  Alt and Meta as modifiers, and its typed text, dead keys included, while
+  a text field is edited; keys `adb shell input keyevent` sends, which have
+  no place, are taken at their US places. Labels are the layout's of the
+  last keyboard typed on, or Android's virtual keyboard's before any, and
+  `input.LayoutChangedEvent` comes as they change. Pulling down the
+  notifications takes the window's focus, which releases the keys held.
+
+- **The on-screen keyboard:** platform's `OnScreenKeyboard.Show` shows the
+  phone's keyboard, docked at the window's bottom whatever the field, and
+  answers true; `Hide` hides it. What the player types arrives as
+  `input.TextEvent`s, and a deletion as `input.KeyBackspace`'s press and
+  release, each character deleted one, however the keyboard made the edit,
+  so a field reads it as it reads a desktop keyboard. `CoveredArea` answers
+  the band the keyboard covers at the window's bottom, which ui keeps the
+  edited field clear of. The keyboard proposes no words, and its action key,
+  ✓ or Done, does nothing.
+
+- **The temporary folder and the zone:** `os.TempDir` is the app's cache
+  folder, and `time.Local` the phone's time zone at launch, which Go alone
+  leaves at `/data/local/tmp`, which an app cannot write, and UTC.
+- **Files:** platform's `filesystems.NewResourceFS` reads the APK's assets,
+  every plugin's resource files, and `filesystems.NewWriteFS` keeps a
+  relative folder under the app's private data, both through host's
+  subpackage `plugins/host/android`, as
+  [platform's guide](../../platform/docs/README.md#on-android) says.
 
 ## Limits
 
@@ -308,11 +435,60 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
     `.app`, which comes forward, and a run from a terminal comes forward too.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
-- **A session end is held for at most `SessionEndTimeout`.**
+- **A session end is held for at most `SessionEndTimeout`,** and so is
+  Android's swipe from the recent apps, before the process ends.
+- **Android kills a swiped-away game about 1 s after the swipe:** the
+  game's forced close request leaves it well under `SessionEndTimeout`,
+  about 0.4 s on a moto g06, before Android kills the process: a game saves
+  at its suspend, and at the request only what it can at once.
 - **No desktop suspends or resumes a game,** and there is no on-screen
-  keyboard: platform's `OnScreenKeyboard.Show` answers false.
-- **Android, iOS and the browser are not this plugin's:** they are their own
-  maps, [Android](https://github.com/dvoyni/cog/issues/1215),
+  keyboard on the desktop: platform's `OnScreenKeyboard.Show` answers false
+  there.
+- **Android's `time.Local` is fixed at launch:** its offset is the phone's
+  as the game started, so a game running as summer time begins keeps the
+  old offset.
+- **Android's window takes nothing its entry asks but its orientations:**
+  the game's one window is the activity's, full screen at the phone's size
+  and density, whatever its title, size, fullscreen and hiding; there is no
+  cursor.
+- **Android's half turn may give its safe area a beat after its
+  orientation:** the `platform.OrientationEvent` comes first, and the
+  `platform.SafeAreaEvent` from the same pump or the next.
+- **Android opens a URL asked while it remakes the activity on the next
+  one:** an `Open` between an activity's end and the next answers nil and
+  opens the URL as the next one is made, logging where no app takes it.
+- **Android takes touch, back and keyboards alone:** host on Android opens
+  the one window, draws in it, survives a trip to the background and takes
+  the first finger, back, a keyboard and the on-screen keyboard's typing, as
+  [On Android](#on-android) says, but other fingers and a mouse reach no
+  game, until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's on-screen keyboard composes nothing:** a word the keyboard
+  composes, as some layouts do, arrives letter by letter as it is typed, and
+  a rewrite of it as Backspaces and the new text; there is no preedit. Its
+  action key does nothing, and a keyboard the player closes leaves the field
+  edited until the game ends the edit.
+- **Android 10 may tell a turn's safe area twice:** on API 29 a turn can
+  give a passing `platform.SafeAreaEvent` for the old size before the one
+  for the new size.
+- **Android before 13 labels some keys by their US place:** on Android 12
+  and older, a key a layout moves, as German swaps Y and Z and puts ß on
+  minus, is labelled as on a US keyboard, `y`, `z` and `-`, though it types
+  the layout's character; a key the layout only prints another character
+  on, as German's `ö`, is labelled right.
+- **Android's labels follow the last keyboard typed on:** with a keyboard
+  attached, the labels are the virtual keyboard's, US, until a key of it is
+  pressed, and a change of its layout in the settings shows at its next
+  key.
+- **Android takes the native window back after 2 s:** a surface the game
+  has not released 2 s after Android took its window back, such as one a
+  frame longer than that still draws into, is logged and lost as the window
+  goes.
+- **Android may lose the last lines before `os.Exit`:** what the game
+  prints just before `os.Exit`, as `log.Fatal` calls it, may not reach
+  logcat, and Android may start the game again where it was in front. A
+  game that ends by returning from `main` loses nothing.
+- **iOS and the browser are not this plugin's:** they are their own maps,
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217). cog runs on
-  none of them until those are built.
+  neither until those are built.

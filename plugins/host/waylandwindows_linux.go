@@ -1,4 +1,4 @@
-//go:build amd64 || arm64
+//go:build !android && (amd64 || arm64)
 
 package host
 
@@ -83,6 +83,10 @@ func (w waylandWindows) Close(window platform.Window) error {
 	w.plugin.native.wayland.closeWindow(window)
 	return nil
 }
+
+// ReleaseNativeHandle does nothing: a window's wl_surface lasts until it
+// closes, so Wayland never empties a handle.
+func (waylandWindows) ReleaseNativeHandle(platform.Window) {}
 
 // Pump reads what the compositor sent without waiting, and appends to
 // changes the windows opened since the last Pump and the changes the events

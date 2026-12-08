@@ -179,7 +179,7 @@ A `steam_appid.txt` holding the app id beside the executable, in the folder
 the game runs from, turns the check off, as in development.
 
 When other kernels already run, `Spawn` answers the error all the same and
-touches none of them: ending the application, with `Supervisor.Quit`, is the
+touches none of them: ending the application, with `Supervisor.Terminate`, is the
 game's. So the plugin is best listed in the first kernel spawned.
 steamworkshop never ends the process.
 

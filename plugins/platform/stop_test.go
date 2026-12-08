@@ -10,10 +10,12 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// stopStep is a plugin named name, which subscribes to E a job that waits for
-// delay and then appends name to steps.
+// stopStep is a plugin named name, which subscribes to E a job that waits
+// until let is closed, when it is set, and for delay, and then appends name to
+// steps, when it is set.
 type stopStep[E any] struct {
 	name  kernel.PluginName
+	let   chan struct{}
 	delay time.Duration
 	steps *stopSteps
 }
@@ -26,8 +28,13 @@ func (*stopStep[E]) Dependencies() []kernel.PluginName {
 
 func (p *stopStep[E]) Init(c *kernel.Configurator, _ any) error {
 	step := c.RegisterTask0(func(*kernel.Kernel, kernel.NoArg) kernel.NoResult {
+		if p.let != nil {
+			<-p.let
+		}
 		time.Sleep(p.delay)
-		p.steps.append(string(p.name))
+		if p.steps != nil {
+			p.steps.append(string(p.name))
+		}
 		return kernel.NoResult{}
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event E) (E, kernel.JobHandle) {
@@ -72,7 +79,7 @@ func TestNativeHandlesAreReleasedBeforeTheWindowSystemStopsWhicheverIsListedFirs
 		if _, err := supervisor.Spawn(nil, 2, plugins...); err != nil {
 			t.Fatal(err)
 		}
-		supervisor.Quit()
+		supervisor.Terminate()
 		select {
 		case <-supervisor.Done():
 		case <-time.After(5 * time.Second):

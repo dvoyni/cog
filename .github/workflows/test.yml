@@ -208,3 +208,49 @@ jobs:
         run: go build ./...
         env:
           CGO_ENABLED: 1
+
+  # host, wgpunative, platform and its filesystems build and vet for
+  # android/arm64 with cgo, which Android builds alone take, the runner's NDK's
+  # clang as CC and CXX. No device runs them here.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOOS: android
+      GOARCH: arm64
+      CGO_ENABLED: 1
+      ANDROID_PACKAGES: ./plugins/host/... ./plugins/wgpunative/... ./plugins/platform/...
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The NDK's clang for android/arm64 at API 29
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC=$bin/clang --target=aarch64-linux-android29" >>"$GITHUB_ENV"
+          echo "CXX=$bin/clang++ --target=aarch64-linux-android29" >>"$GITHUB_ENV"
+      - run: go build $ANDROID_PACKAGES
+      - if: ${{ !cancelled() }}
+        run: go vet $ANDROID_PACKAGES
+
+  # host's Java class, rebuilt from its source by its generator, must be the
+  # committed classes.dex. The build-tools and the platform installed are
+  # those plugins/host/internal/generate pins.
+  android-dex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
+      - run: go generate ./plugins/host
+      - run: git diff --exit-code -- plugins/host/redist/android/lib/classes.dex

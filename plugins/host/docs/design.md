@@ -3,8 +3,9 @@
 `github.com/dvoyni/cog/plugins/host` is the plugin that implements
 [platform](../../platform/docs/design.md)'s window seam and URL seam and
 [input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
-(X11 and Wayland) and macOS. It is written in Go against each system's own API
-and ships nothing beside the game. Its partner on the GPU side is
+(X11 and Wayland), macOS and Android. It is written in Go against each system's own API
+and ships nothing beside the game but, on Android, its Java class. Its
+partner on the GPU side is
 [wgpunative](../../wgpunative/docs/design.md). It replaced sdl3, the plugin
 over SDL3, removed once this plugin passed the shared suite
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)).
@@ -12,7 +13,11 @@ over SDL3, removed once this plugin passed the shared suite
 Status: built on Windows, macOS, X11 and Wayland, passing the shared suite,
 `platformtest`, in CI on every system, and sdl3 removed. Every ticket of the
 map [cog on the desktop without SDL](https://github.com/dvoyni/cog/issues/1258)
-is closed. Left out on purpose or still open:
+is closed. Built on Android over NativeActivity and a Java subclass of its
+own, on arm64 from API 29, drawing through Vulkan, by the map
+[cog on Android](https://github.com/dvoyni/cog/issues/1348): its suite and
+its real-event checks run on a phone by hand. Left out on purpose or still
+open:
 - **The composition drawn in the field:** the improvement plans,
   [cog#872](https://github.com/dvoyni/cog/issues/872).
 - **The candidates' place under GNOME on Wayland, checked by hand:**
@@ -53,9 +58,11 @@ over each system's API:
 | macOS | AppKit | the Objective-C runtime, through purego |
 | Linux, X11 | the X11 wire protocol | Go, over its socket, with one Xlib `Display*` for the surface |
 | Linux, Wayland | `libwayland-client` | purego, with the protocols in Go |
+| Android | NativeActivity, and a Java subclass for what it does not tell | cgo, with the JNI calls in C |
 
 A game lists it in place of sdl3 and changes nothing else. Nothing is
-shipped: every library it loads is the system's own.
+shipped but, on Android, the Java class's dex: every library it loads is
+the system's own.
 
 ## User stories
 
@@ -89,6 +96,32 @@ shipped: every library it loads is the system's own.
 28. As a maintainer, I want CI to run the plugin on Windows, macOS, X11 with a window manager, weston, and GNOME, on amd64 and arm64, so that no system breaks unseen.
 29. As a maintainer, I want sdl3 and SDL's Linux build removed once the plugin passes the suite, so that nothing of SDL remains to keep in step.
 
+On Android ([cog on Android](https://github.com/dvoyni/cog/issues/1348)):
+
+30. As a player, I want the game drawn full screen through Vulkan, so that it looks as it does on the desktop.
+31. As a player, I want the game to survive going home, locking and coming back, so that I never lose a session to the launcher.
+32. As a game developer, I want suspend and resume in order with the window's size and its native handle, so that I pause and save at the right moment.
+33. As a player, I want my first finger to drive the pointer, so that taps and drags work on buttons made for a mouse.
+34. As a player, I want back to reach the game as a key, so that it closes a menu instead of leaving the app.
+35. As a player, I want the volume keys to stay the phone's, so that I can turn the sound down.
+36. As a player, I want to type into a field with the on-screen keyboard, so that I can name my save.
+37. As a player with a hardware keyboard, I want its keys and typed text, dead keys included, in my layout, so that a keyboard works as on the desktop.
+38. As a game developer, I want key labels from the keyboard's layout, so that shortcut hints show the right letters.
+39. As a game developer, I want to open a URL in the browser, so that I can link to my store page.
+40. As a game developer, I want the safe area to keep my interface clear of the cutout and the bars, so that nothing is hidden.
+41. As a game developer, I want the keyboard's covered area, so that the edited field stays visible.
+42. As a game developer, I want the phone's turns reported as orientation events, resizes and safe areas, so that my layout follows.
+43. As a game developer, I want to lock the orientation at run time, so that a match stays landscape.
+44. As a game developer, I want my logs in logcat, so that I can read them with `adb logcat`.
+45. As a game developer, I want launch arguments through the intent, so that my debug flags work from `am start`.
+46. As a game developer, I want a swipe-away to reach me as a forced close request, so that I save before the app ends.
+47. As a game developer, I want low memory reported, so that I can free caches.
+48. As a game developer, I want the app to end when my game ends, so that the next launch starts it afresh.
+49. As a player, I want an activity the system recreates to carry on where it was, so that a settings change never restarts my game.
+50. As a cog maintainer, I want platformtest's suite and its allocation gates to run on the device, so that host on Android meets the desktop's bar.
+51. As a cog maintainer, I want real taps, keys, text, turns and lifecycle changes checked over adb, so that the C and Java paths are tested too.
+52. As a cog maintainer, I want CI to build and vet Android and check host's Java class, so that a desktop change cannot break Android unnoticed.
+
 ## Constraints
 
 From the map's Notes, as the owner set them on 2026-12-06:
@@ -96,9 +129,15 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **Everything in Go** where a system's API is reached without a C library.
 - **Nothing of ours is shipped for windows and input.** The system's own
   libraries are used through purego wherever they give the proper behaviour,
-  with a fallback where some systems lack one.
-- **No cgo:** every build works at `CGO_ENABLED=0` for windows, linux and
-  darwin on amd64 and arm64.
+  with a fallback where some systems lack one. Android alone takes a file of
+  ours, the Java class's dex, which its redist tree carries
+  ([Android: the Java class](#android-the-java-class)).
+- **No cgo on the desktop:** every build works at `CGO_ENABLED=0` for
+  windows, linux and darwin on amd64 and arm64.
+- **Android on arm64, with cgo:** its files are `_android`, and cgo is on
+  for Android builds alone. Go builds `_linux` files for Android too, so the
+  X11 and Wayland files, the Linux input method's and the Linux system's
+  take `!android`, and only the evdev key table's builds for both.
 - **No allocations per event:**
   - The pump in steady state, and the input path, allocate nothing. Buffers
     and argument arrays are reused.
@@ -122,7 +161,9 @@ From the map's Notes, as the owner set them on 2026-12-06:
 - **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
-  served by the system's own command on every system.
+  served by the system's own command on every desktop system, and on Android
+  by the Java class's `openURL`
+  ([Android: the Java class](#android-the-java-class)).
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -153,7 +194,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
       LinuxWindowSystem     LinuxWindowSystem    // ignored on Windows and macOS
       PlainLinuxDecorations bool                 // libdecor's Cairo plugin, GTK kept out
       InputMethodTimeout    time.Duration        // zero: 200 ms, the wait for an IME's answer
-      SessionEndTimeout     time.Duration        // zero: 5 s, the hold on a session end
+      SessionEndTimeout     time.Duration        // zero: 5 s, the hold on a session end or Android's forced finish
   }
   ```
 
@@ -170,6 +211,14 @@ From the map's Notes, as the owner set them on 2026-12-06:
 ([shape](https://github.com/dvoyni/cog/issues/1264),
 [modal loops](https://github.com/dvoyni/cog/issues/1268))
 
+- **The thread is the system's to require.** AppKit wants the main thread,
+  and a Win32 window the thread that made it; host meets that by making its
+  desktop calls on the pinned tasks below, and needs no lock on its
+  bindings' memory. Android requires no thread of the kernel: its callbacks
+  come on Java's main thread, host reads the input queue on a thread of its
+  own, and both hand the pump records through a queue
+  ([Android: the window](#android-the-window),
+  [touch, back and keys](#android-touch-back-and-keys)).
 - **What is pinned.** The plugin pins its own start and stop tasks, which make
   and close the window class on Windows, the application on macOS and the
   connection on Linux. The stop is scheduled on platform's
@@ -262,17 +311,19 @@ gives how.
 ([quit](https://github.com/dvoyni/cog/issues/1271))
 
 - **A quit the system asks for is a close request on every open window:**
-  platform's existing `CloseRequestedEvent`, each one. The seam does not
-  change.
+  platform's `CloseRequestedEvent`, each one, which closes its window unless
+  a handler cancels it, the last close terminating the application
+  ([platform's ADR 0001](../../platform/docs/adr/0001-a-close-request-nobody-cancels-closes-and-the-last-close-terminates.md)).
 - **A user's quit can be refused.** On ⌘Q or the Dock's Quit, the plugin
   answers `applicationShouldTerminate:` with `NSTerminateCancel` and
-  publishes the close requests. The game quits by closing its windows, or
-  refuses by ignoring them.
+  reports the close requests unforced. The game quits as its windows close,
+  or refuses by cancelling the requests.
 - **A session end cannot be refused.** That is a logout, restart or shutdown:
   on macOS told apart by the quit Apple event's `kAEQuitReason`, on Windows
-  `WM_QUERYENDSESSION`. The plugin publishes the close requests and holds
-  the system until every window has closed or `SessionEndTimeout` passes,
-  then lets the session proceed:
+  `WM_QUERYENDSESSION`. The plugin reports the close requests `Forced`, and
+  holds the system until every window has closed, as they do when the game
+  terminates, or `SessionEndTimeout` passes, so a cancel only delays it, then
+  lets the session proceed:
   - **macOS:** `applicationShouldTerminate:` suspends the quit Apple event
     with `suspendCurrentAppleEvent` and answers `NSTerminateCancel`, and the
     system waits on the event's reply. Once every window has closed or the
@@ -888,6 +939,546 @@ gives how.
   *Configures* says.
 - About 3,500 lines, keys, text and decorations apart.
 
+## Android: the entry point and logs
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[testing](https://github.com/dvoyni/cog/issues/1353))
+
+A game's APK loads its library, built `-buildmode=c-shared` by cogship, in
+which the runtime and every `init` run as it loads but not `main.main`. host
+starts it, and sends what it prints to logcat. cgo is on for Android alone,
+the files `_android`, linking `libandroid`, `liblog` and `libdl`, the
+system's own.
+
+- **The entry point** is C, `entrypoint_android.c`:
+  `ANativeActivity_onCreate`, not `android_native_app_glue`, which would run
+  the game again each time the system makes the activity again. At its
+  first call in the process it finds `main.main` with `dlsym`, aborting
+  with a fatal log line where the library has none, and hands it to Go's
+  `hostStartProgram`, which runs it on a goroutine locked to its thread: the
+  kernel's main thread, never Java's. Android never unloads the library,
+  so a later call starts nothing.
+- **What Android leaves wrong** is set at that first call, before
+  `main.main` runs, from what C reads through JNI as UTF-16:
+  - **`os.Args`** is the process's first argument, `gojni`, which Go's
+    runtime gives a c-shared library on Android, followed by the launch
+    intent's string-array extra `cog.args`, so a game's flags work from
+    `am start … --esa cog.args -internal,-mcp`. Without the extra it holds
+    the first argument alone.
+  - **`os.TempDir`** is the activity's cache folder, through `TMPDIR`, where
+    Go would answer `/data/local/tmp`, which an app cannot write.
+  - **`time.Local`** is the system's zone at launch, where Go sets UTC: a
+    fixed zone of the offset and name `localtime_r` gives, as gomobile sets
+    it. Go reads Android's tzdata only at paths Android 10 moved it from, so
+    the zone is not loaded by name, and a change of offset while the game
+    runs, as summer time begins, is not followed.
+- **Logs:** fd 1 and 2 go to logcat under the tag `CogLog`, stdout at INFO
+  and stderr at WARN, through pipes a thread of the library's reads. A line
+  over 4000 bytes, about what one logcat entry carries, is cut into pieces
+  of at most 4000, each cut kept off a UTF-8 character's middle. The
+  redirect is a C constructor of priority 101, `logcat_android.c`, which
+  `.init_array` lists before Go's library entry, so it is in place before the
+  runtime starts. It is C in a file with no `//export` beside it: cgo copies
+  the preamble of a Go file with `//export` into two C files, and the
+  constructor would run twice.
+- **Ported from** cog's removed gogpu plugin, `logcat_android.go`, as it
+  was, and the gogpu fork's bootstrap, `bootstrap_android.c`; `time.Local`
+  and `TMPDIR` as gomobile sets them.
+
+## Android: the window
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[the surface](https://github.com/dvoyni/cog/issues/1350))
+
+Android gives an activity one window, its `ANativeWindow`, which
+wgpunative draws into through Vulkan.
+
+- **The callbacks** are set by `ANativeActivity_onCreate` at every call, for
+  the activity the system made, and are Go's (`activitywindow_android.go`):
+  `onStart` and `onStop` are `hostRecordActivityStart` and
+  `hostRecordActivityStop`, `onNativeWindowCreated` and
+  `onNativeWindowDestroyed` `hostNativeWindowCreated` and
+  `hostLoseNativeWindow`, and
+  `onNativeWindowResized`, `onContentRectChanged` and
+  `onConfigurationChanged` reach `hostReadWindowSizes`; `onLowMemory` and
+  `onDestroy` are the app's end's, below. They run on Java's
+  main thread, which alone keeps `shownWindow`, one for the process, with no
+  lock: the native window, which host takes a reference to with
+  `ANativeWindow_acquire`, its sizes, and whether the activity is stopped.
+- **The records** (`androidrecords_android.go`): each callback pushes what
+  it tells, a pointer-free record of a kind and a few numbers, to
+  `receivedRecords`, one kernel `container.Queue` for the process, a ring
+  under one mutex, the pump draining it into its own slice and decoding it
+  outside the lock, as Win32's `Pump` decodes what its window procedure received. The
+  pump's slice starts with room for 256 records, more than a beat receives,
+  and the ring only grows, so neither side allocates once it has held a
+  beat's records. One queue keeps the records in the order they were
+  pushed:
+  - **The window created** records the native window, then its sizes.
+  - **The window destroyed** records zero sizes, then the window's loss,
+    numbered, and waits, holding no lock, for the loss's acknowledgement on
+    a one-slot channel, at most 2 s, which is under Android's 5 s for a
+    callback, and not once `main.main` has returned, leaving no kernel to
+    release it. Past it, it logs through the kernel's logger, made the one
+    host logs through by `Init`, or to stderr before any host plugin was
+    made, that a surface still held the window, and returns; Android may
+    then destroy it under the surface. An acknowledgement of an earlier
+    loss, come after its wait gave up, is dropped.
+  - **A stop** records zero sizes, then the suspend; **a start** after a
+    stop records the resume, then the sizes. The first start records
+    nothing, as no stop precedes it.
+  - **The sizes** are zero, at the scale last read, while the activity is
+    stopped or has no native window, so a size read while it is stopped,
+    such as a turn's, waits for its start.
+  - **A rotation,** from the Java class, records which way the display
+    faces: its one flag and `Reversed`, made of Android's `ROTATION_` and
+    whether the display is landscape at `ROTATION_0`, its mode's physical
+    size telling it. Counted in quarter turns counterclockwise from upright
+    portrait, one more on a display natural in landscape, an odd count is
+    landscape and two or more reversed: a phone's `ROTATION_90` is
+    landscape, its top on the player's left, and `ROTATION_270` reversed
+    landscape.
+- **The sizes** are read as the window is created, resized, its content
+  rect changes and the configuration changes: the framebuffer is the
+  window's buffer, `ANativeWindow_getWidth` and `_getHeight`, the scale the
+  configuration's density over 160, 160 where it gives none, and the size
+  in window space the framebuffer over the scale, rounded.
+- **One window,** the activity's (`androidwindows_android.go`). It opens
+  with an empty native handle, `WindowSystemAndroid` with `Window` 0, and a
+  zero size, whatever its entry asks; a second `Open` while it is open is an
+  error. Each `Pump` reports the window open, then the native window
+  Android last gave, if any, as its handle and its sizes; then decodes the
+  records, allocating nothing, keeping for the process, whichever plugin
+  pumps, the native window they tell and its sizes:
+  - **A native window created** becomes the window's handle through
+    `WindowChangeNativeHandle`, `Window` the `ANativeWindow*` and `Display`
+    0, unless the window's last handle waits for its release: then it is
+    reported by the `Pump` after `ReleaseNativeHandle`, as platform
+    requires.
+  - **A native window destroyed** that the window has as its handle
+    empties it, through the same change; `ReleaseNativeHandle`, which
+    platform calls once the jobs of its `NativeHandleEvent` have finished,
+    such as gfx's release of the surface after its last present, lets go of
+    host's reference and acknowledges the loss. One the window does not
+    have, as none is open, is released and acknowledged by the `Pump` at
+    once. `Close`, and the system's stop, release the one waiting, as
+    platform calls `ReleaseNativeHandle` for no closed window.
+  - **Sizes** that differ from those last reported are a
+    `WindowChangeResize`. A turn is no relaunch, as cogship's manifest
+    lists every configuration change, so it is a resize.
+  - **The orientation** that differs from the one last reported is a
+    `WindowChangeOrientation`, before the resize and the safe area of the
+    same turn: the Java class tells a quarter turn's before its size, so it
+    waits for a framebuffer it fits, landscape no taller than wide and
+    portrait no wider than tall, or for the next resize or safe area the
+    pump reports, which it goes before; a window with no size, as while
+    stopped, fits none. The first comes before the window's first resize.
+    A quarter turn gives one orientation, one resize and one safe area from
+    one `Pump`; a half turn, which changes no size, the orientation and, from
+    the same or the next `Pump`, the safe area.
+  - **The suspend and the resume** are `WindowChangeApplicationSuspended`
+    and `WindowChangeApplicationResumed`. Going home, Android destroys the
+    native window and stops the activity, so the game sees the 0x0 resize,
+    the empty handle and the suspend; coming back, the resume, the new
+    handle and the sizes, as a lock does on the moto g06. A trip to the
+    recent apps only pauses the activity, so it reports nothing.
+  - **Insets,** from the Java class, are kept with their window's size in
+    pixels, and the pump reports the safe area of the last ones once all
+    the records are decoded, where it differs from the last one reported,
+    through `WindowChangeSafeArea`: the window less the display cutout and
+    the visible system bars, the deeper of the two at each edge, the gesture
+    zones and a hidden status bar left out, in window space. Android tells a
+    turn's insets before its new size, so insets told for another size wait
+    for theirs, and a turn gives one resize and one safe area; at API 29,
+    which tells no size, insets fit any. A window with no size, as while
+    stopped, reports none. The keyboard's bottom inset is kept as the area
+    it covers, a band up from the window's bottom, for platform's on-screen
+    keyboard socket.
+- **Orientations asked:** `Open`, and `Change` where they differ, ask the
+  activity for the entry's orientations through the Java class's
+  `requestOrientations`, which posts `setRequestedOrientation` to Java's
+  main thread: `userLandscape`, `userPortrait` or `fullUser` for both,
+  each within the player's rotation lock; zero asks nothing. C's
+  `hostRequestOrientations` (`hostactivity_android.c`) makes the call on
+  the kernel's main thread, attached to the VM for it and detached after,
+  under the activity's mutex, on the activity alive; the orientations are
+  kept, and asked again of an activity Android makes again, as [Android: an
+  activity made again](#android-an-activity-made-again) says, so one asked
+  while none lives is asked of the next.
+- **No counterpart:** the title, the size asked, fullscreen, hiding and the
+  cursor; `Change` does nothing beyond the orientations and `SetCursor`
+  nothing, `SetCursorPosition` answers `errors.ErrUnsupported`, and
+  `MonitorMetrics` answers false.
+- **Checked on the moto g06:** portrait's safe area leaves out the 70 px
+  cutout at the top and the 42 px navigation bar at the bottom, 40 and 24
+  points at a scale of 1.75; landscape's the cutout at the left and the bar
+  at the bottom; each turn gives one resize and one safe area. A quarter
+  turn through `user_rotation`, rotation lock on, gives the orientation,
+  the resize with the sizes swapped and the safe area from one `Pump`, no
+  relaunch, and wgpunative draws at the new size unstretched; a half turn
+  the orientation with `Reversed` changed and the safe area;
+  `SetOrientations(OrientationFlagPortrait)` from landscape turns the
+  activity to portrait.
+
+## Android: the Java class
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[shipping](https://github.com/dvoyni/cog/issues/1352))
+
+What NativeActivity does not tell native code, its Java subclass does:
+`com.dvoyni.cog.HostActivity`, the activity cogship's manifest names
+whenever the APK holds a dex.
+
+- **The source and its dex** are host's redist tree's,
+  `redist/android/lib/HostActivity.java` and the `classes.dex` beside it,
+  committed, which cogship stores at the APK's root and which a game's
+  machine never compiles. `go generate` in host's folder rebuilds it,
+  `internal/generate`: `javac --release 11` against `android.jar` of API 35,
+  then d8 of build-tools 37.0.0 at a minimum of API 29, both pinned, as d8
+  writes its version into the dex; JDK 21 and 25 make the same bytes. CI
+  rebuilds it with JDK 21 and fails where it differs from the committed one.
+- **What it holds:** `onTrimMemory`, which hands `trimMemory` the level,
+  as the app's end and low memory below says; the insets listener, on
+  the decor view, which hands
+  `insetsChanged` the display cutout's, the visible system bars' and the
+  keyboard's insets in pixels, from `WindowInsets.getInsets` from API 30,
+  with the window's size from its metrics, since the view still has the
+  size from before a turn; at API 29 the cutout's safe insets, the bars
+  and the keyboard told apart at the stable bottom inset, and no size; the
+  on-screen keyboard's hidden field, with `showKeyboard` and `hideKeyboard`,
+  as [Android: the on-screen keyboard and
+  typing](#android-the-on-screen-keyboard-and-typing) says;
+  the rotation report, which hands `rotationChanged` the default display's
+  rotation and whether its mode's physical size, which no turn changes, is
+  wider than tall, where the rotation differs from the one it last told:
+  at `onCreate`, at `onConfigurationChanged` before NativeActivity reads
+  the sizes, in the insets listener before the insets, as a half turn
+  changes no configuration, and from a display listener, registered from
+  `onCreate` to `onDestroy`, for a half turn that changes no inset either;
+  and `requestOrientations`, which posts `setRequestedOrientation` to
+  Java's main thread.
+- **Opening a URL:** `openURL` starts `Intent.ACTION_VIEW` on the URL and
+  answers false on an `ActivityNotFoundException`. The URL opener
+  (`urlopener_android.go`) calls it through `hostOpenURL`, on the calling
+  goroutine's thread, which C attaches to Java's VM for the call where it is
+  not, under the activity's mutex, so the activity's `onDestroy` waits for
+  the call. No app taking the URL and another exception, which goes to
+  logcat, each answer an error, and an APK with no Java class
+  `errors.ErrUnsupported`. A URL opened while no activity lives is held for
+  the next, as [Android: an activity made
+  again](#android-an-activity-made-again) says.
+- **Its natives** are C, `hostactivity_android.c`, registered once in the
+  process, at the first `ANativeActivity_onCreate`, on the class loaded
+  through the activity's class loader, as `FindClass` on Java's main thread
+  looks through the system's; an APK with no such class registers nothing.
+  Each copies what Java hands it into C storage and calls one Go export,
+  which pushes a record: `insetsChanged`'s fourteen ints reach
+  `hostRecordInsets` (`androidinsets_android.go`), `trimMemory`'s level
+  `hostRecordTrimMemory` (`activitywindow_android.go`), `textEdited`'s count
+  and bytes `hostRecordTextEdit` (`androidonscreenkeyboard_android.go`), and
+  `rotationChanged`'s rotation `hostRecordRotation`
+  (`androidorientation_android.go`).
+- **host's calls into it** are C too, `hostSetKeyboardShown`, `hostOpenURL`
+  and `hostRequestOrientations`, from any thread, on host's own global
+  reference to the activity alive, which attach the thread to the VM for the
+  call where it is not, through the VM and the method IDs kept as the
+  natives are registered, for the process; none where the class is not.
+- **Ported from** the gogpu fork's `GoGPUActivity.java` and its bootstrap's
+  natives, the insets listener as it was, the window's size added.
+
+## Android: the app's end and low memory
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[the app's end](https://github.com/dvoyni/cog/issues/1362))
+
+An activity ends at its `onDestroy`, which `ANativeActivity_onCreate` sets
+to C's `endActivity`, `entrypoint_android.c`: it reads the activity's
+`isFinishing()` through JNI and hands it to Go's `hostEndActivity`,
+`programend_android.go`. `endingProgram`, one for the process, keeps a
+channel closed as `main.main` returns; the activity alive is
+`currentActivity`'s, as [Android: an activity made
+again](#android-an-activity-made-again) says.
+
+- **The game ending on its own:** as `main.main` returns, on the kernel's
+  main thread, host closes the channel and calls `ANativeActivity_finish`
+  on the activity alive. Its `onDestroy`, finishing once `main.main`
+  returned, publishes nothing and ends the process with exit 0, so the next
+  launch starts a new one and runs `main.main` again: Android keeps a
+  process whose activity finished, and `main.main` runs once in it.
+- **A finishing the game did not ask for,** an `onDestroy` with
+  `isFinishing()` before `main.main` returned, as a swipe from the recent
+  apps or a task removed, records a
+  forced close request, which the `Pump` reports for the window open as
+  `WindowChangeCloseRequested` with `Forced`. `onDestroy` then waits, holding
+  no lock, until `main.main` returns or `Config.SessionEndTimeout`, zero 5 s,
+  has passed, and ends the process with exit 0 either way: a game that
+  cancels the request only delays its end, as at a desktop session's end.
+  With no window open, the request is dropped and the wait the same. A
+  removed task's process is killed by Android itself about 1 s after the
+  removal, whatever the wait (measured on the moto g06, Android 15: the
+  close request came 0.76 s after the removal and the kill, "remove task",
+  0.4 s after it), so the wait reaches `SessionEndTimeout` only where
+  Android lets it.
+- **An `onDestroy` not finishing,** an activity the system makes again,
+  ends nothing.
+- **Logs at the end:** before it exits, `hostEndLogs`, `logcat_android.c`,
+  points fd 1 and 2 at `/dev/null`, closing the pipes' writing ends, and
+  waits, at most 1 s, for the logs' thread to send what it had not read, so
+  the game's last lines reach logcat.
+- **Low memory:** `onLowMemory`, `hostRecordLowMemory`, records low memory,
+  which the `Pump` reports as `WindowChangeLowMemory`, published as
+  `platform.LowMemoryEvent`. `onTrimMemory`, which NativeActivity does not
+  forward, host's Java class hands, through its `trimMemory` native, to
+  `hostRecordTrimMemory`, which records low memory at
+  `TRIM_MEMORY_BACKGROUND`, 40, and above; `TRIM_MEMORY_UI_HIDDEN` below it
+  is the suspend, and since API 34 only those two come.
+
+## Android: touch, back and keys
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348); [the hardware keyboard](https://github.com/dvoyni/cog/issues/1363);
+the research's
+[input queue](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#the-input-queue))
+
+Android hands a NativeActivity its input through an `AInputQueue`, and holds
+a device's next events until the one before is finished, so host reads it
+on a thread of its own, not at the kernel's beat, where a load would hold
+Android's input dispatch and lag every touch.
+
+- **The input thread** (`inputthread_android.go`) is a goroutine locked to
+  its thread with an `ALooper` of its own, started at the first
+  `onInputQueueCreated` in the process and kept for it.
+  `onInputQueueCreated` and `onInputQueueDestroyed`, `hostInputQueueCreated`
+  and `hostInputQueueDestroyed`, hand it the queue, and nil, through a
+  one-slot channel, wake its looper and wait until it attached or detached
+  it, as Android may not be told of the queue after; it reads the old queue
+  to its end and cancels the touch first. It looks for a queue handed at
+  every return of `ALooper_pollOnce`, which may answer input where a wake
+  came too.
+- **Each event** is offered to the input method,
+  `AInputQueue_preDispatchEvent`, which finishes the ones it takes, then
+  recorded and finished at once, with the handled answer: every motion and
+  every key host reports handled, back among them, so the system never
+  finishes the activity on back nor on Escape, and any other key the
+  system's, so the volume, media and power keys stay the phone's with no
+  list.
+- **A motion** is read in one C call, `readMotion`
+  (`motionreading_android.c`), into package storage: its action and each of
+  its first 16 pointers' ID, tool type and position in pixels, so the thread
+  crosses into C a fixed number of times per event. The thread applies the
+  first-finger rule, the state it needs its own: `ACTION_DOWN` of a finger
+  or stylus, while none drives the pointer, starts the touch; its pointer's
+  moves, where it moved, and its lift, by `ACTION_UP` or `ACTION_POINTER_UP`,
+  follow it; `ACTION_CANCEL`, as a system gesture takes the touch, cancels
+  it. Other fingers, other tools such as a mouse, hovers and the batched
+  samples of the event's history are dropped.
+- **A key** is read in one C call, `readKey` (`keyreading_android.c`), and
+  placed by its scan code, its evdev code, through `evdevkeys_linux.go`'s
+  table, so it keeps its place whatever the layout; one with none, as adb's
+  `input keyevent` sends, or one the evdev table names no key for, by its
+  key code through `androidkeys_android.go`'s table of key codes at their US
+  places, `KEYCODE_BACK` as `KeyBrowserBack`. A key neither names is not
+  reported. `AKEY_EVENT_ACTION_DOWN` is a press, a repeat as input tells
+  from the keys held, and `_UP` a release; `ACTION_MULTIPLE` is the
+  system's.
+- **Text and labels** come from `KeyCharacterMap`, through JNI on the input
+  thread (`keyreading_android.c`), which attaches to the VM once, as it
+  starts, for its life, and deletes every local reference it makes, as it
+  never returns to Java. At each press it loads the character map of the
+  key's device, `KeyCharacterMap.load`, kept as a global reference and
+  compared by identity: a new object is another device or a layout changed.
+  While a text field is edited, as `SetEdited` sets, and neither Control
+  nor Meta is held, the press types `get(keyCode, metaState)` of that map;
+  a dead key's accent, `COMBINING_ACCENT` set, is kept until the next
+  character, which `getDeadChar` combines with it, or each is typed where
+  they do not combine, a key typing nothing, such as Shift, keeping it; a
+  control character is not typed. The labels are the unshifted characters,
+  a dead key's accent included, in the character map of the last full
+  keyboard (`KeyCharacterMap.FULL`, but the virtual keyboard) a key was
+  pressed on, or of Android's virtual keyboard, read as the thread starts,
+  of the key code that keyboard's layout gives each key's place: from API
+  33, `InputDevice.getKeyCodeForKeyLocation` of the place's US key code, so
+  that a layout remapping places by scan code, as German gives Y's place
+  `KEYCODE_Z` and minus's `KEYCODE_SLASH`, labels them `z` and `ß`; below
+  33, where it answers none, and for the virtual keyboard, which moves no
+  place, the US key code itself. The thread reads the characters of every key code below 256
+  and composes the labels from them in Go (`recordLabels`), into package
+  storage. The thread reads them anew where that map
+  changes, and as `onConfigurationChanged` wakes it, as a keyboard comes or
+  goes, falling back to the virtual keyboard's as `load` does for a device
+  gone; where they differ it writes them to a table under a mutex and
+  records a layout change, which the pump copies the table at.
+- **The focus** is NativeActivity's `onWindowFocusChanged`, recorded on
+  Java's thread.
+- **The records** are pushed to `receivedRecords`, in order with Java's
+  thread's: a touch's down, move, lift and cancel, with its position in
+  pixels; a key's press and release, with its meta state; a character
+  typed; a layout change; and the focus's gain and loss.
+- **The pump** decodes them for the window open, once input asked for its
+  changes, into the input source's (`androidinput_android.go`), which its
+  next `AppendChanges` reports, allocating nothing once they have room: a
+  touch's down as the pointer's `ChangePointerEnter` and `KeyMouseLeft`'s
+  press, its moves, its lift as the release and `ChangePointerLeave`, each
+  of `PointerKindTouch`, at the position over the scale last recorded; a
+  cancel as the leave alone, input making up the release; a key's press
+  and release; a character typed as `ChangeText`; a layout change as
+  `ChangeLayout`, `Label` answering from the table it copied; and the focus
+  as `WindowChangeFocus` and `ChangeFocus`, reported as the window opens
+  where the activity has it, a loss releasing the keys held. A key's
+  modifiers are those of the modifier keys host saw held, with Caps Lock
+  and Num Lock from its meta state; Android's meta state tells what is held
+  only at the first key after a focus gain, for modifiers held before it,
+  each until a key of it is released, as a key adb sends holds none.
+  `SetEditedArea` does nothing.
+- **Back stays a key** at a target of 35 and above through cogship's
+  manifest, `enableOnBackInvokedCallback="false"`.
+- **Ported from** the gogpu fork's `inputthread_android.go`, its loop as it
+  was, with the motion read in C and the first-finger rule moved onto the
+  thread.
+
+## Android: the on-screen keyboard and typing
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348); the research's
+[typed text](https://github.com/dvoyni/cog/blob/research/android/plugins/host/docs/research/android.md#typed-text-the-keyboard-and-the-insets))
+
+NativeActivity's own `ANativeActivity_showSoftInput` types nothing: its
+content view has no input connection. The keyboard types into a field of
+the Java class's instead, whose edits host reports, and host binds
+platform's on-screen keyboard socket over it
+(`androidonscreenkeyboard_android.go`).
+
+- **The hidden field** is an `EditText` of 1×1 pixel, added with
+  `addContentView` and never drawn over, as the game draws the whole window:
+  text with no suggestions, `IME_ACTION_DONE` with no extract UI and no
+  full screen, so a landscape keyboard leaves the window in view. It is
+  disabled and unfocusable while the keyboard is hidden, so a physical key
+  brings no keyboard back to type into it.
+- **`Show`** calls the class's `showKeyboard` through JNI, which posts to
+  Java's main thread: the field emptied, enabled and focused, and
+  `showSoftInput`. **`Hide`** calls `hideKeyboard`: `hideSoftInputFromWindow`,
+  the field disabled, and `restartInput`. Each is made holding the
+  activity's mutex, with the activity alive, so its `onDestroy` waits for
+  the call; with a framework NativeActivity, whose class has no such method,
+  `Show` answers false. Whether it is shown is kept, and an activity Android
+  makes again shows it again, as [Android: an activity made
+  again](#android-an-activity-made-again) says; with none alive `Show`
+  answers true. Neither waits for Java's thread. The window and the field
+  are not read: Android has one window, and the keyboard docks at its
+  bottom.
+- **An edit** is told by a `TextWatcher`, which diffs the field's text
+  against what host was last told, in Java, by UTF-16 units stepped back off
+  a surrogate pair: the code points after the common start deleted, then the
+  rest inserted, as UTF-8, through `textEdited(int deleted, byte[]
+  inserted)`, so Go copies bytes and builds no string. Del in the empty
+  field, which edits nothing of it, deletes what the game's field held
+  before the keyboard was shown: one. The action key does nothing, and
+  keeps the keyboard shown, which the field's own action would hide.
+- **The records:** `hostRecordTextEdit` pushes, on Java's main thread, a
+  `KeyBackspace` press and release for each code point deleted, then a
+  typed character for each one inserted, a byte that is no UTF-8 as
+  `utf8.RuneError`. The pump decodes them for the window open into the
+  input source's changes, `ChangeKey` and `ChangeText`, allocating nothing.
+- **The covered area** is the keyboard's bottom inset as the pump last
+  decoded it, with the window open then, under a mutex of its own
+  (`coveredareastate_android.go`), since platform calls `CoveredArea` on
+  any thread: a band up from the window's bottom, empty for a window not
+  open, and once the keyboard is hidden.
+- **Ported from** the gogpu fork's `GoGPUActivity.java`, its field, show and
+  hide as they were, with the diff moved from Go to Java, as SDL does it,
+  and the action key no longer reported.
+
+## Android: assets and the data path
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[assets and data](https://github.com/dvoyni/cog/issues/1351))
+
+host's public Android-only subpackage, `plugins/host/android`, holds the
+activity's state for platform's filesystems, whose `_android.go` files call
+it, so no Android code is in `libs/plugin` or `filesystems` beyond those
+calls.
+
+- **The state** is recorded by `hostAndroidRecordActivity`, the
+  subpackage's C, `android/activity_android.c`, which the entry point calls
+  at the first `ANativeActivity_onCreate`, before `main.main` starts, and
+  which host's blank import of the subpackage links in. It is its own JNI
+  global reference to the application context's Java `AssetManager`, not
+  the activity's, so it outlives every activity Android makes again, and
+  the `AAssetManager` over it; the
+  APK's path, `getPackageCodePath`; and a copy of the internal data path,
+  `getFilesDir`, which the activity frees as it goes. Every JNI call is C;
+  the rest is Go through cgo.
+- **`AssetFS`** answers the APK's assets, every file under `assets/` at its
+  path there, as an `fs.FS` that also lists and stats: its names, sizes and
+  listings read once, at the first call, from the APK's zip directory with
+  `archive/zip`, the folders made from the names, as cogship writes no
+  folder entries; and a file's bytes through `AAssetManager_open`, read and
+  sought with `AAsset_read` and `AAsset_seek64`. Nothing changes the index
+  after, so the FS is safe for concurrent use. The index is plain Go, beside
+  the Android files, so its tests run on the desktop.
+- **`DataPath`** answers the internal data path,
+  `/data/user/0/<id>/files`, private to the app and kept across its restarts
+  and updates, against which `filesystems.NewWriteFS` resolves a relative
+  folder and refuses an absolute one.
+- **Where no activity started the program**, as a library loaded otherwise
+  than by NativeActivity, both answer an error saying so; neither panics.
+- **Checked on the device** with a game that opens no window: uidemo's
+  pictures decode from the APK's assets, a nested folder lists and walks,
+  `NewWriteFS("saves")` writes under the data path and keeps its files across
+  a restart and a reinstall, and an absolute folder is refused.
+
+## Android: an activity made again
+
+([cog on Android](https://github.com/dvoyni/cog/issues/1348);
+[recreation](https://github.com/dvoyni/cog/issues/1361))
+
+Android never unloads the game's library, so an activity it destroys and
+makes again while the process lives, as at "Don't keep activities", calls
+`ANativeActivity_onCreate` again in the same process, which starts nothing.
+To the game it is a trip to the background and back: the old activity's
+stop and the loss of its native window, the new one's start and its
+native window, the window never closed and `main.main` not run again.
+
+- **Kept for the process,** from the first `onCreate` to the process's end:
+  the records and the input thread; the VM and the Java class's natives and
+  method IDs (`hostactivity_android.c`); the data path and the asset
+  manager, taken from the application context
+  ([Android: assets and the data path](#android-assets-and-the-data-path)).
+  The input queue, the insets and the window come through their own
+  callbacks.
+- **Swapped per activity** (`currentactivity_android.go`):
+  `currentActivity`, one for the process, holds the activity alive under
+  its own mutex, as `nativeActivity` (`nativeactivity_android.go`): its
+  `ANativeActivity`, which a finish is made on, and host's own global
+  reference to its Java object, which the JNI calls are made on.
+  `hostKeepActivity` swaps it in at every `ANativeActivity_onCreate`,
+  letting go of one still alive, and `hostEndActivity` takes it out at its
+  `onDestroy`, if it is still the one alive, deleting the reference.
+  Every call into the activity is made under that mutex, so `onDestroy`
+  waits for it, and waits for nothing else.
+- **A call while none lives** is held and made on the next activity at its
+  `onCreate`: `main.main` returning finishes it, as [Android: the app's end
+  and low memory](#android-the-apps-end-and-low-memory) says, and each URL
+  opened is opened on it, a failure logged; `Open` itself answers nil, as
+  the kernel's thread never waits for Java's.
+- **The requests host made** are kept for every activity: the on-screen
+  keyboard shown and the orientations asked. An `onDestroy` not finishing
+  records the activity's end, and every `onCreate` the activity made, the
+  first asking nothing as the game has not run. The `Pump` decodes the end
+  into a covered area of zero, until the next activity's insets, and the
+  activity made into the requests made again on it,
+  on the kernel's main thread, where `showKeyboard` posts to Java's after
+  the activity's `onCreate`, which has made the hidden field by then; it
+  reports neither.
+- **Checked on the moto g06:** `always_finish_activities` put through
+  `settings` does not reach Android 15's activity manager, which reads it
+  only as it boots, so the device check turns "Don't keep activities" on
+  as the developer option does, by `IActivityManager.setAlwaysFinish`
+  through `service call`. Then going home destroys the activity, and
+  coming back makes another in the same process: the game sees an
+  ordinary trip, its native handle emptied and a new one, and no second
+  start. The swap is also checked by records, a destroy and a create fed as
+  Java's thread pushes them, against an activity that records host's
+  calls.
+
 ## Changes beside the plugin
 
 - **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):
@@ -987,7 +1578,63 @@ gives how.
   cursor's first image.
 - **Scrolls are in lines,** and **touch and pen drive the mouse,** with no
   pointer kind.
-- **A session end is held for at most `SessionEndTimeout`.**
+- **A session end is held for at most `SessionEndTimeout`,** and so is
+  Android's finishing the game did not ask for, before the process ends.
+- **Android kills a removed task about 1 s after its removal:** a swipe
+  from the recent apps gives the game well under `SessionEndTimeout`, about
+  0.4 s after its forced close request on the moto g06, before Android
+  kills the process whatever host holds.
+- **Android's `time.Local` is fixed at launch:** a change of the zone's
+  offset while the game runs, as summer time begins, is not followed.
+- **Android's window takes nothing its entry asks but its orientations:**
+  its title, size, fullscreen and hiding have no counterpart, nor has the
+  cursor.
+- **Android's half turn may give its safe area a `Pump` after its
+  orientation:** the Java class tells the rotation and the insets one
+  after the other, and a `Pump` between them reports the orientation
+  alone.
+- **Android opens a URL asked while no activity lives on the next:**
+  between an activity's end and the one Android makes again, `Open`
+  answers nil and the URL opens as the next is made, a failure then
+  logged, as the kernel's thread never waits for Java's.
+- **Android takes touch, back and keyboards alone:** its one window draws,
+  at the activity's size and density, survives a trip to the background,
+  and takes the first finger or stylus as touch, back as `KeyBrowserBack`, a
+  keyboard's keys, text and labels, and the on-screen keyboard's edits as
+  typed text and `KeyBackspace`; other fingers and a mouse reach no game
+  until
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348) builds them.
+- **Android's on-screen keyboard composes nothing:** its edits reach the
+  game as they change the hidden field, so a word a layout composes arrives
+  letter by letter and its rewrite as Backspaces and new text, with no
+  preedit. The action key does nothing, and a keyboard the player closes,
+  with back or its own key, is not told: the field stays edited.
+- **Android 10 may tell a turn's safe area twice:** API 29 tells insets
+  without their window's size, so one told before the turn's size gives a
+  passing safe area of the old size.
+- **Android before 13 labels a key moved by scan code by its US place:**
+  below API 33, which has no `InputDevice.getKeyCodeForKeyLocation`, a
+  key's label is read through its place's US key code, so a layout that
+  remaps places by scan code, as German swaps Y and Z and puts ß on minus,
+  labels them `y`, `z` and `-` while they type `z`, `y` and `ß`; a key the
+  layout keeps by key code, as German's `ö` on semicolon, is labelled
+  right.
+- **Android's labels follow the last keyboard typed on:** they are read
+  from the character map of the last full keyboard a key was pressed on,
+  so with one attached they are the virtual keyboard's, US, until its first
+  key, and a layout changed in the settings, which no callback NativeActivity
+  forwards tells, is read at the keyboard's next key.
+- **Android takes the native window back after 2 s:** a surface not
+  released 2 s after Android took its window back is logged and left to
+  wgpu as the window goes.
+- **Android's `os.Exit` ends before the last lines reach logcat:** the
+  logs' thread sends what fd 1 and 2 get, and a process ending by
+  `os.Exit`, as `log.Fatal` and a test binary end it, may end before the
+  thread sent its last lines, as Go gives no hook at it; `main.main`'s
+  return and an `onDestroy` send them first. Android may also start an
+  activity in front again once its process ended so, as it did for the
+  test binary on the moto g06 (measured for
+  [#1387](https://github.com/dvoyni/cog/issues/1387)).
 
 ## Testing
 
@@ -1034,6 +1681,23 @@ input publish, never the plugin's own state. The seams, highest first:
      | X11 | `SendEvent` of `WM_DELETE_WINDOW` and of keys, which a hidden window takes from no keyboard, `setxkbmap` and `XkbLatchLockState` for a layout switch, XTEST on Xvfb | wire-format events |
      | Wayland | none, since no client can inject input | the dispatcher's handlers called with made-up arguments |
      | macOS | an `NSEvent` posted with `postEvent:atStart:`, its characters set through its `CGEvent`, `performClose:`, `miniaturize:` and `orderFront:`, `TISSelectInputSource` | the focus, through the window delegate's `windowDidBecomeKey:` and `windowDidResignKey:`; an input method, its `setMarkedText:` and `insertText:`, or nothing for a key it consumes, sent from `interpretKeyEvents:` of a subclass the content view is made of for the test, which leaves the keys it does not take to the text input system |
+     | Android | none, since a test cannot drive its own activity | records pushed as Java's main thread and the input thread push them: keys with their meta state, a button as the first finger's touch, motion as its move, a leave as its cancel, the focus, a forced close request and typed text |
+
+     On Android the suite runs on a device, the test binary being the game
+     `cogship -test` launches ([#1387](https://github.com/dvoyni/cog/issues/1387)),
+     its activity alive. The driver first waits for what the activity's
+     launch tells, until it has its native window and the focus and no
+     record came for half a second, so a test's pumps decode what it makes
+     alone; it gives the focus back at a test's start where the test before
+     took it, the activity's focus being the process's. It answers
+     unsupported for a minimize, the wheel, a layout switch, the pointer
+     entering or moving with no finger down, a modifier in force whose key
+     it did not press, which host reads from the keys held, and every read
+     of what the system shows but the window system; and it skips, as a
+     `StagedDriver`, the tests needing a second window, a size asked, a
+     monitor, the cursor or a mouse, limits below. host's own Android tests
+     in package `host` run there too, each beginning as though no activity
+     had told anything, and leaving the activity as the pump knew it.
 
      macOS gives the key to no window of an application it does not
      activate, and may not activate a binary started unattended, so the
@@ -1080,6 +1744,8 @@ input publish, never the plugin's own state. The seams, highest first:
      - The Wayland input gate skips until purego#562 is released, and so
        does the macOS burst, made while a field is edited, where its key and
        its text call the text input client's Go methods.
+     - On Android the burst is what the driver makes of it, the keys, the
+       touch for the click and the text, its 9 events of input's each pump.
    - **What moved into it:** every sdl3 test that asserted only through
      platform's and input's API. Tests about sdl3 itself went with it.
 2. **The Linux start order:** the pure choice function, every case and
@@ -1094,9 +1760,45 @@ input publish, never the plugin's own state. The seams, highest first:
    logout's quit Apple event sent with `AESendMessage` to the test binary,
    run again as a game, which AppKit terminates.
 
+7. **Real events on Android,** `plugins/host/androidtest`, run on the PC
+   and skipped, saying so, where adb sees no device. It ships its test
+   game, `testdata/game`, which prints a line for each event platform and
+   input publish and acts on a few keys, with cogship, installs it, drives
+   it over adb and reads its lines from logcat, each check launching it
+   afresh:
+   - a tap's enter, press, release and leave, as touch, where it touched;
+   - back as `KeyBrowserBack`, the game kept in front;
+   - home and return: the 0x0 resize, the native handle emptied and the
+     suspend; the resume, a new handle and the size;
+   - `am send-trim-memory` at `BACKGROUND`, in the background, as
+     `LowMemoryEvent`;
+   - `input text` into the hidden field, the on-screen keyboard shown, as
+     typed text;
+   - `input keyevent`'s keys, with no scan code, at their US places, and
+     the volume keys reporting nothing;
+   - a quarter turn through `user_rotation`, auto-rotate off, as one
+     orientation, the resize with the sizes swapped and the safe area, and
+     a half turn as the orientation reversed and the safe area, no resize;
+   - a URL no app takes answered as an error, and an https one opened, an
+     app coming over the game;
+   - "Don't keep activities" and a return, as [Android: an activity made
+     again](#android-an-activity-made-again) says, skipped where the
+     device makes no activity again;
+   - the task removed through `cmd activity stack remove`, as a forced
+     close request, the game's end and its process gone;
+   - the game closing its window and terminating, its process gone, and a
+     launch starting it in a new one.
+
+   It puts back the rotation, "Don't keep activities" and the music volume
+   it changes, and uninstalls the game at its end. Its device is the moto
+   g06: Android 15, a Mali-G52 MC2, 1640×720 at 60 Hz and a density of
+   280.
+
 **What needs a person at the keyboard:** an IME's composition and
 candidates, dead keys, Compose, press-and-hold, and ⌘Q and ⌘H. Typing
-through them is checked by hand.
+through them is checked by hand. On Android, by eye on the device: the safe
+area's pixels, no black frame after a return, a hardware keyboard's places,
+a German layout's labels and text, a dead key, Shift and Ctrl.
 
 **CI** (`.github/workflows/test.yml`):
 
@@ -1115,6 +1817,16 @@ through them is checked by hand.
 - **arm64:** `ubuntu-24.04-arm` (Xvfb and weston) and `windows-11-arm` jobs
   run `host`, `platformtest` and wgpunative.
 - **Builds** are checked at `CGO_ENABLED=0` and `1`.
+- **Android:** an ubuntu-latest job builds and vets host, wgpunative,
+  platform and its filesystems for android/arm64 with cgo, the runner's NDK's
+  clang as `CC` and `CXX`; another rebuilds host's `classes.dex` from its
+  Java source, failing where it differs from the committed one. No device
+  runs in CI: host's tests, the suite among them, and androidtest's checks
+  run on the moto g06 by hand before a change to host's Android code is
+  handed over: host's through cogship built for the machine, `go build -o
+  cogship.exe ./libs/plugin/cmd/cogship`, then `GOOS=android GOARCH=arm64
+  ./cogship.exe -test ./plugins/host`, and the checks with `ANDROID_HOME`
+  set, `go test ./plugins/host/androidtest`.
 
 ## Research
 
@@ -1131,10 +1843,15 @@ Each system's calls, measurements and sources:
 
 ## Out of scope
 
-- **Android, iOS and the browser:** their own maps
-  ([Android](https://github.com/dvoyni/cog/issues/1215),
-  [iOS](https://github.com/dvoyni/cog/issues/1216),
+- **iOS and the browser:** their own maps
+  ([iOS](https://github.com/dvoyni/cog/issues/1216),
   [the browser](https://github.com/dvoyni/cog/issues/1217)).
+- **On Android:** GLES, API 28 and older, and 32-bit devices; a store
+  release, an App Bundle and release signing; gamepad play; IME
+  composition, gestures beyond the first finger and ui's long press;
+  touch latency, [measured once cog draws
+  there](https://github.com/dvoyni/cog/issues/1364); an emulator in CI,
+  [its own issue](https://github.com/dvoyni/cog/issues/1360).
 - **What cog never took from SDL:** clipboard, dialogs, menus beyond what a
   macOS app must have, drag and drop, printing, gamepads.
 - **cgo on the desktop,** GLES and 32-bit targets. **The GPU side:**

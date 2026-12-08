@@ -1,7 +1,8 @@
 // Package plugin is cmd/uidemo's own plugin, listed after ui: on each update it pumps
 // platform and processes input before ui, notes what the player did, and declares the
-// screen its Config names; it binds the keys that navigate as the window opens, closes the
-// window when asked to, and quits once it has closed.
+// screen its Config names; it binds the keys that navigate as the window opens. It handles
+// no close request: platform closes the window when asked to, and terminates the
+// application once it has closed.
 package plugin
 
 import (
@@ -12,6 +13,7 @@ import (
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/filesystems"
 	"github.com/dvoyni/cog/plugins/ui"
 )
 
@@ -20,8 +22,6 @@ const PluginName kernel.PluginName = "uidemo"
 
 // Config is the plugin's part of the kernel's config, under PluginName.
 type Config struct {
-	// Supervisor is quit once a window has closed; nil quits nothing.
-	Supervisor *kernel.Supervisor
 	// Screen names the screen shown, the first where it is empty. Init fails where
 	// no screen has the name, listing those there are.
 	Screen string
@@ -44,10 +44,10 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init installs the screen shown, what the screens are declared with and Handlers, mounts
-// its pictures and shaders, and subscribes to metronome.UpdateEvent, ordered before
-// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent, platform.WindowOpenedEvent,
-// platform.CloseRequestedEvent and platform.WindowClosedEvent.
-func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
+// its resource files, the pictures, and its embedded shaders, and subscribes to metronome.UpdateEvent, ordered before
+// ui's handler of it, ui.ReactEvent, ui.DeclareEvent, ui.InspectedEvent and
+// platform.WindowOpenedEvent.
+func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	demoConfig := kernel.PluginConfigOrDefault[Config](config)
 	shown, ok := findScreen(demoConfig.Screen)
 	if !ok {
@@ -67,11 +67,11 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	configurator.AttachSocket(platform.ReadMountSocket{FS: shaders})
-	pictures, err := makePictures()
+	resources, err := filesystems.NewResourceFS(p)
 	if err != nil {
 		return err
 	}
-	configurator.AttachSocket(platform.ReadMountSocket{FS: pictures})
+	configurator.AttachSocket(platform.ReadMountSocket{FS: resources})
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	inputTasks, _ := configurator.Resource[input.Tasks]()
 	processEvents := platformTasks.ProcessEvents
@@ -81,8 +81,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	declareTask := configurator.RegisterTask4(declare)
 	declareInspectionTask := configurator.RegisterTask4(declareInspection)
 	readInspectionTask := configurator.RegisterTask2(readInspection)
-	closeWindowTask := configurator.RegisterTask1(closeWindow)
-	supervisor := demoConfig.Supervisor
 	handlers := Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, processEvents, processInput)
@@ -101,12 +99,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		ReadInspection: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
 			return readInspectionOnEvent(ex, in, event, readInspectionTask)
-		}),
-		CloseWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-			return closeWindowOnRequest(ex, in, event, closeWindowTask)
-		}),
-		Quit: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-			return quit(in, event, supervisor)
 		}),
 	}
 	uiHandlers, _ := configurator.Resource[ui.Handlers]()

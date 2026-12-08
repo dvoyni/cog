@@ -308,13 +308,14 @@ func (h *harness) run(schedule func(executor *kernel.Executor) kernel.JobHandle)
 }
 
 // spawnPlugins spawns a kernel of plugins and answers it. Once t ends it
-// quits the kernel and waits until it is gone: Quit returns before it is,
-// and what it still does would be counted among the allocations of the test
-// after, as interning 4096 keys once counted 109 where it makes 36.
+// terminates its supervisor and waits until the kernel is gone: Terminate
+// returns before it is, and what it still does would be counted among the
+// allocations of the test after, as interning 4096 keys once counted 109
+// where it makes 36.
 func spawnPlugins(t testing.TB, plugins ...kernel.Plugin) *kernel.Kernel {
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(func() {
-		supervisor.Quit()
+		supervisor.Terminate()
 		<-supervisor.Done()
 	})
 	id, err := supervisor.Spawn(nil, 4, plugins...)

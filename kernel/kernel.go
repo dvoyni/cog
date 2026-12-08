@@ -8,7 +8,7 @@ import (
 
 // KernelID identifies a Kernel. Spawn assigns it from a counter the
 // Supervisor increments atomically, so it is unique for the process's life
-// and never reused: an ID kept past its kernel's destroy names no kernel,
+// and never reused: an ID kept past its kernel's quit names no kernel,
 // rather than whichever kernel was spawned next. The zero KernelID names no
 // kernel.
 type KernelID uint64
@@ -18,8 +18,8 @@ type KernelID uint64
 // bodies and plugin Start and Stop receive it; code outside the pool, such as
 // the main loop, gets one from Supervisor.GetKernel.
 //
-// Every method is safe from any goroutine. A Kernel that has been destroyed
-// stays safe to call: Publish publishes nothing and Notify signals at once.
+// Every method is safe from any goroutine. A Kernel that has quit stays safe
+// to call: Publish publishes nothing and Notify signals at once.
 type Kernel struct {
 	// supervisor spawned k, and runs its pinned jobs on the main thread.
 	supervisor *Supervisor
@@ -114,6 +114,18 @@ func newKernel(supervisor *Supervisor, id KernelID, config map[PluginName]any, w
 
 // ID returns the ID Spawn assigned this kernel.
 func (k *Kernel) ID() KernelID { return k.id }
+
+// Quit asks k to stop and returns at once, as Supervisor.QuitKernel does with
+// k's ID: the supervisor and its other kernels run on. Because it never
+// waits, k's own job or handler may call it. Quitting a kernel that is not
+// live does nothing.
+func (k *Kernel) Quit() { k.supervisor.QuitKernel(k.id) }
+
+// Terminate ends the application and returns at once, as
+// Supervisor.Terminate does: every kernel quits, no further Spawn succeeds,
+// and the supervisor's Done closes once they are gone. Because it never
+// waits, k's own job or handler may call it.
+func (k *Kernel) Terminate() { k.supervisor.Terminate() }
 
 // Publish delivers event to every handler subscribed to E, one by one, on the
 // calling goroutine, each receiving the event and out dependency the one before

@@ -24,27 +24,54 @@ const (
 // KindFolders lists every kind folder, lib, res and bin.
 var KindFolders = []KindFolder{KindFolderLibrary, KindFolderResource, KindFolderProgram}
 
+// AndroidLibraryFolder is the folder of an APK, slash-separated, that cogship
+// lays the libraries of every tree in, at its top, where Android's dynamic
+// linker finds each by its bare file name. An APK lays out no program.
+const AndroidLibraryFolder = "lib/arm64-v8a"
+
+// AndroidAssetFolder is the folder of an APK that cogship lays the res files
+// of every tree in, merged, which Android's asset manager reads and host's
+// android.AssetFS answers.
+const AndroidAssetFolder = "assets"
+
+// AndroidCodeFolder is the folder of an APK, its root, that cogship lays
+// the dex files of every tree in, where Android loads an APK's code.
+const AndroidCodeFolder = ""
+
 // PlatformFolders answers the platform folders of a redist tree a build for
 // goos and goarch takes: <goos>_<goarch>, <goos> and all, in that order.
 func PlatformFolders(goos, goarch string) []string {
 	return []string{goos + "_" + goarch, goos, "all"}
 }
 
-// ShippedFolder answers the folder cogship lays kind's files of every tree in
-// beside an executable in executableFolder: executableFolder itself, or, when
-// it is a .app's Contents/MacOS, Contents/Frameworks for lib,
-// Contents/Resources for res and Contents/MacOS for bin.
-func ShippedFolder(executableFolder string, kind KindFolder) string {
+// ShippedFolder answers the folder cogship lays kind's files of every tree
+// in for goos, or false when it lays none of them: beside an executable in
+// executableFolder, executableFolder itself, or, when it is a .app's
+// Contents/MacOS, Contents/Frameworks for lib, Contents/Resources for res and
+// Contents/MacOS for bin; on Android, which has no executable folder, the
+// APK's AndroidLibraryFolder for lib, its AndroidAssetFolder for res, and
+// none for bin.
+func ShippedFolder(goos, executableFolder string, kind KindFolder) (string, bool) {
+	if goos == "android" {
+		switch kind {
+		case KindFolderLibrary:
+			return AndroidLibraryFolder, true
+		case KindFolderResource:
+			return AndroidAssetFolder, true
+		default:
+			return "", false
+		}
+	}
 	contentsFolder := filepath.Dir(executableFolder)
 	if filepath.Base(executableFolder) != "MacOS" || filepath.Base(contentsFolder) != "Contents" || filepath.Ext(filepath.Dir(contentsFolder)) != ".app" {
-		return executableFolder
+		return executableFolder, true
 	}
 	switch kind {
 	case KindFolderLibrary:
-		return filepath.Join(contentsFolder, "Frameworks")
+		return filepath.Join(contentsFolder, "Frameworks"), true
 	case KindFolderResource:
-		return filepath.Join(contentsFolder, "Resources")
+		return filepath.Join(contentsFolder, "Resources"), true
 	default:
-		return executableFolder
+		return executableFolder, true
 	}
 }

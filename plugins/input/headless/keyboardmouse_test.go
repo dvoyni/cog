@@ -40,7 +40,7 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(nil)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	configs := map[kernel.PluginName]any{
 		headless.PluginName: &headless.Config{
 			TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },

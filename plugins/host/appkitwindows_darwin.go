@@ -126,6 +126,10 @@ func (w appKitWindows) Close(window platform.Window) error {
 	return nil
 }
 
+// ReleaseNativeHandle does nothing: a window's layer lasts until it closes,
+// so macOS never empties a handle.
+func (appKitWindows) ReleaseNativeHandle(platform.Window) {}
+
 // MonitorMetrics answers what the screen window is on measures, as last read:
 // its size in pixels, its frame in points times its backing scale, and that
 // scale. It answers false where window is on no screen, and for a window not
@@ -210,16 +214,18 @@ func (state *nativeState) findNative(window uintptr) int {
 // as it takes it, as a toggle of fullscreen it makes at an animation's end
 // tells: it appends the changes they report to changes, a window's state as
 // takeStateNotice reports it and a quit as a close request of every window
-// open, clears them, and answers changes.
+// open, forced at a session's end and unforced at the user's ⌘Q or the
+// Dock's Quit, clears them, and answers changes.
 func (state *nativeState) takeNotices(changes []platform.WindowChange) []platform.WindowChange {
 	for next := 0; next < len(appkit.Notices()); next++ {
 		notice := appkit.Notices()[next]
 		switch notice.Kind {
 		case appkit.NoticeSessionEnding:
 			state.sessionEnd.hold()
-			fallthrough
+			changes = state.requestCloses(changes, true)
+			continue
 		case appkit.NoticeQuitRequested:
-			changes = state.requestCloses(changes)
+			changes = state.requestCloses(changes, false)
 			continue
 		}
 		index := slices.IndexFunc(state.windows, func(open appKitWindow) bool { return open.tag == notice.Tag })

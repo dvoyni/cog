@@ -38,6 +38,10 @@ var release = map[string]struct{ asset, assetSHA256, sha256 string }{
 		"wgpu-linux-aarch64-release.zip", "1141895980e74e3250e84106dc110e2faab75b87004324b1dbca26f08436b4b2",
 		"fdf101b0f6e22d3a1e4a59275e7878339ef2a45a201883463f946224162639ce",
 	},
+	"android_arm64/lib/libwgpu_native.so": {
+		"wgpu-android-aarch64-release.zip", "740a28732e6d77d506eb14469fab67c54df53545071f4906bad3879521580943",
+		"2baea33fba4cab9038139478aa76c93e1ce09728cf81a7fb8cd856989a0108b9",
+	},
 	"darwin_arm64/lib/libwgpu_native.dylib": {
 		"wgpu-macos-universal-release.zip", "5fab062e575a4dc58e82a80266228989228dc0b32c18d75f28dcd91c9c922942",
 		"b4bc4c4c8e061774d8f7ed13d8160fca4b17fa6d8fc55b40aff7706fd7bc2619",

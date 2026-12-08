@@ -13,8 +13,19 @@ carries Steam's library in its own tree
 ([#1341](https://github.com/dvoyni/cog/issues/1341)), once steamworkshop
 became a plugin, as the root `AGENT-RULES.md` asks of all code that
 implements a socket ([#1337](https://github.com/dvoyni/cog/issues/1337)),
-and cogship builds a macOS `.app`
-([#1343](https://github.com/dvoyni/cog/issues/1343)).
+cogship builds a macOS `.app`
+([#1343](https://github.com/dvoyni/cog/issues/1343)), `ResourceFS`
+reads a plugin's resource files as one filesystem, for platform's
+resource filesystem ([#1371](https://github.com/dvoyni/cog/issues/1371)),
+and cogship builds a signed Android APK
+([#1373](https://github.com/dvoyni/cog/issues/1373)) with launcher icons
+from `-icon` ([#1374](https://github.com/dvoyni/cog/issues/1374)) and the
+res files in its assets ([#1382](https://github.com/dvoyni/cog/issues/1382))
+and the trees' dex files at its root
+([#1379](https://github.com/dvoyni/cog/issues/1379)), for the map
+[cog on Android](https://github.com/dvoyni/cog/issues/1348), and runs a
+package's tests on an Android device with `-test`
+([#1387](https://github.com/dvoyni/cog/issues/1387)).
 
 ## Problem
 
@@ -76,6 +87,21 @@ error naming the plugin, the kind, the path and every folder looked in. It
 never logs, prints or panics. Where it looks is fixed by how the game was
 built, not searched for.
 
+```go
+func ResourceFS(p kernel.Plugin) (fs.FS, error)
+```
+
+`ResourceFS` answers every file under `p`'s res folders as one `fs.FS`,
+looking where `Resource` looks, for platform's `filesystems.NewResourceFS`,
+through which a game reads its own files. A build tagged `cogship` reads the
+folder the table below gives for `res`. Any other build merges the three res
+folders it takes, through the lookup `Resource` makes: a file held by one is
+opened, a file held by two of them is an error when opened, a folder held by
+several lists what each holds, and a path held by none is `fs.ErrNotExist`,
+naming every folder looked in. Where `Resource` would answer that nothing can be
+found, a `-trimpath` build or a source folder not on this machine,
+`ResourceFS` answers that error itself.
+
 ### Built by cogship
 
 cogship builds with the tag `cogship`, under which `p` names no folder: every
@@ -86,8 +112,14 @@ one file.
 |---|---|---|---|
 | Windows, Linux, or macOS outside an `.app` | its folder | its folder | its folder |
 | macOS, in `<name>.app/Contents/MacOS/` | `Contents/Frameworks/` | `Contents/Resources/` | `Contents/MacOS/` |
+| Android, a library in an APK | the APK's `lib/arm64-v8a/` | the APK's `assets/` | none |
 
-The executable's path is `os.Executable`, its symbolic links resolved.
+The executable's path is `os.Executable`, its symbolic links resolved. On
+Android, where the APK holds the files, `Library` answers the bare file name,
+which the dynamic linker finds among the APK's libraries, and `Resource` and
+`Program` answer an error pointing at platform's
+`filesystems.NewResourceFS`, which reads a resource file there from the
+APK's assets, as `ResourceFS` does: no folder holds them.
 
 ### Any other build
 
@@ -120,6 +152,7 @@ A command, `libs/plugin/cmd/cogship`, which a game takes through go.mod's
 go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 go tool cogship -o dist ./mygame
 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
+GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 ```
 
 1. **The plugins:** `go list -deps -tags cogship` of the package, for the
@@ -148,7 +181,108 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
      an error naming both, and nothing is copied.
    - A symbolic link, or two paths differing only in case, is an error.
    - A file from `bin` gets mode `0755`, every other `0644`.
-4. **It never signs.** Signing and notarizing an `.app` are later work.
+4. **It never signs** an executable or an `.app`. Signing and notarizing an
+   `.app` are later work.
+
+### An Android APK
+
+Under `GOOS=android`, for `arm64` alone, `-app` and `-id` make
+`<-o>/<name>.apk`, both required, since Android has no folder form; the
+Android flags are refused for any other `GOOS`. It only builds: installing
+and launching a game stay with adb, in cogship's guide, and `-test` alone
+installs and runs a package's tests, as *Tests on an Android device* says.
+
+- **The library:** the command built `-buildmode=c-shared` with cgo on,
+  named `lib<command>.so` after the command's folder, as `go build` names an
+  executable, with that soname through `-extldflags`, since Go's linker sets
+  none; `CC` and `CXX` the NDK's `clang` and `clang++` (`clang.exe`, never
+  the `.cmd` wrappers, which cmd.exe's command-line limit breaks) with
+  `--target=aarch64-linux-android<min-sdk>`, unless set.
+- **The trees:** every `.so` at the top of a tree's `lib` stored in
+  `lib/arm64-v8a/`, beside the game's library; one in a folder under `lib`,
+  which Android loads nothing from, or named as the game's, is an error.
+  Every file of the trees' `res` folders, merged as beside an executable, is
+  stored in `assets/`, each entry named by cogship with forward slashes,
+  where Android's asset manager reads it in place and platform's
+  `filesystems.NewResourceFS` answers it. Every `.dex` at the top of a
+  tree's `lib`, such as host's compiled Java class, is stored at the APK's
+  root as `classes.dex`, `classes2.dex` and on, in the order of the
+  packages, as Android loads an APK's code; one in a folder under `lib` is
+  an error. Any other file of `lib`, such as a dex's Java source, and the
+  `bin` folders, stay out of the APK.
+- **The manifest:** `package` from `-id`, `label` from `-app`;
+  `minSdkVersion` from `-android-min-sdk` (29 by default, below refused) and
+  `targetSdkVersion` from `-android-target-sdk` (35 by default, below the
+  minimum refused); `versionName` from `-version`, and `versionCode` the
+  build time in minutes, so it never goes down; a `uses-permission` for each
+  `-permission`. The application has the launcher icons as its icon, Java
+  code (`hasCode="true"`) when the APK holds a dex and none
+  (`hasCode="false"`) otherwise, the game app category, libraries loaded
+  unextracted from the APK, back kept a key
+  (`enableOnBackInvokedCallback="false"`) and the fullscreen theme with no
+  title. Its activity is host's `NativeActivity` subclass,
+  `com.dvoyni.cog.HostActivity`, a name cogship holds, when the APK holds a
+  dex, since host's tree carries every cog game's, and the framework's
+  `NativeActivity` otherwise; its
+  `android.app.lib_name` the game's library, `singleTask`, exported, the
+  launcher's, handling every configuration change Android 15 has in place,
+  `fontWeightAdjustment` and `grammaticalGender` included, its
+  `screenOrientation` from `-android-orientation`: `landscape`, `portrait`
+  or `any`, written `userLandscape`, `userPortrait` and `fullUser`, so each
+  follows the rotation lock. Text is escaped for XML and for aapt2, which
+  reads a backslash and quotes as escapes and a leading `@` or `?` as a
+  reference.
+- **The launcher icons:** Android's five sizes, 48, 72, 96, 144 and 192 px,
+  as `mipmap-<density>/ic_launcher.png`, each made from the square PNGs
+  `-icon` gives, repeated: the file of that size, else one scaled down from
+  the smallest larger file with x/image's Catmull-Rom, else one scaled up
+  from the largest with a warning. An `.icns` is ignored here. Without a
+  PNG, cogship's own copy of cog's `cog-icon.png`, embedded, is the source.
+  A file that is no PNG or not square, and two files of one size, are an
+  error, and nothing is built.
+- **Packing:** aapt2 compiles the launcher icons and links them and the
+  manifest against the target SDK's `android.jar`; cogship copies its output with `archive/zip` and adds the
+  libraries, the dex files and the assets, stored; `zipalign -P 16` aligns the libraries to
+  16 KiB pages; and
+  apksigner, run as `java -jar apksigner.jar`, signs with the debug key,
+  `~/.android/debug.keystore`, alias `androiddebugkey`, password `android`,
+  made with keytool when missing: the only key.
+- **The toolchain:** `-android-sdk`, else `ANDROID_HOME`, else an error
+  naming both; `-android-ndk`, else `ANDROID_NDK_HOME`, else the newest under
+  the SDK's `ndk`; `-jdk`, else `JAVA_HOME`, else `java` and `keytool` on
+  `PATH`; the newest build-tools under the SDK; `android.jar` of the target
+  SDK. A missing part is an error naming where cogship looked and the
+  `sdkmanager` package that gives it, and nothing is built.
+
+### Tests on an Android device
+
+`-test`, under `GOOS=android` alone, builds the package's test binary in
+place of a command, `go test -c -buildmode=c-shared`, which Go takes for
+android/arm64 as it takes `go build`'s, the binary exporting `main.main`
+for host's entry point to run. It packs it into an APK as a game's, named
+`<package>.test` and identified as `com.dvoyni.cog.test.<package>` unless
+`-app` and `-id` name it, in a temporary folder unless `-o` names one. The
+tests run in host's activity, so a package whose tests import no plugin
+carrying a dex is an error. It then:
+
+- installs the APK with `adb install -r`, adb the SDK's `platform-tools`',
+  on the device adb sees, `ANDROID_SERIAL` choosing among several;
+- launches host's activity with the flags between the package and `--` in
+  the launch intent's `cog.args`, `-test.timeout=10m` first unless they
+  give one, as `go test` does, so a test that hangs ends in a panic;
+- streams the lines its process logs under `CogLog` from logcat, since the
+  launch and for the package's user ID, keeping the first process's alone,
+  as Android may start the activity again after its process ends;
+- once that process has ended, stops the package and exits 0 when the
+  binary printed `PASS`, 1 when it printed `FAIL`, and 2, showing logcat's
+  last 60 lines since the launch, when it printed neither, as at a crash or
+  a timeout's panic. The test binary ends by `os.Exit`, which may end the
+  process before host has sent its last lines to logcat: where neither
+  line came, Android's record of the process's exit, `dumpsys activity
+  exit-info`, answers for them, its own exit with 0 or 1 being one that
+  printed `PASS` or `FAIL`, as `go test`'s binary exits.
+
+The package stays installed for the next run.
 
 ## Testing
 
@@ -158,11 +292,25 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
   folders looked in, and `Program` answers an executable copy.
 - **libs/plugin, built by cogship:** the placement is a function of the
   executable's path, tested on paths, without moving an executable: a folder,
-  and an `.app`'s `Contents/MacOS`.
+  and an `.app`'s `Contents/MacOS`, for a file and for `ResourceFS`.
+- **`ResourceFS`, any other build:** it lists and reads the test plugin's res
+  files across its platform folders, a path held twice fails to open naming
+  both, and a missing one is `fs.ErrNotExist` naming every folder; a
+  `-trimpath` build answers an error saying so.
 - **cogship:** builds a test game in `testdata` importing two test plugins
   with trees, for each of windows, linux and darwin, and checks every file's
   place and mode; then a collision and a symbolic link, which fail with
-  nothing copied.
+  nothing copied. With an Android SDK, which `ANDROID_HOME` names, it ships
+  the test game, which carries no dex, into an APK and checks its entries,
+  its libraries' and res files' storage and the libraries' alignment, its
+  manifest through aapt2, `hasCode="false"` and the framework's activity
+  among it, cog's icon at each size and its signature; the launcher icons'
+  choosing and scaling, the manifest's writing, with a dex and without, the
+  toolchain's lookup and its errors, the refused flags and levels, and the
+  libraries, dex files and res files taken from the trees are tested
+  without one, as are `-test`'s arguments, its reading of logcat's lines,
+  of the package's user ID and of a process's exit, and its default
+  identifier. `-test` itself runs host's tests on the moto g06, by hand.
 - **wgpunative and steamworkshop:** their suites pass as now, finding their
   libraries in their own trees.
 
@@ -179,5 +327,6 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 
 - **Signing and notarizing** an `.app`, and signing a Windows executable.
 - **An installer,** a Steam depot, or any store's upload.
-- **Android, iOS and the browser,** whose packages are not a folder beside an
+- **iOS and the browser,** whose packages are not a folder beside an
   executable. Their plugins' trees wait for those maps.
+- **An Android App Bundle** and release signing.

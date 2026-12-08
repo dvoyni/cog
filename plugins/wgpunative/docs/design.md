@@ -3,9 +3,9 @@
 `github.com/dvoyni/cog/plugins/wgpunative` is the plugin that implements
 [gfx](../../gfx/docs/design.md)'s backend seam over
 [wgpu-native](https://github.com/gfx-rs/wgpu-native), the Rust wgpu's C API, on
-Windows (Vulkan and DX12), Linux (Vulkan) and macOS (Metal). It calls
-wgpu-native through a purego binding of its own, with no cgo, and loads it from
-our fork, `dvoyni/wgpu-native`. Its partner on the window side is
+Windows (Vulkan and DX12), Linux (Vulkan), macOS (Metal) and Android
+(Vulkan). It calls wgpu-native through a purego binding of its own, with no
+cgo but on Android, and loads it from our fork, `dvoyni/wgpu-native`. Its partner on the window side is
 [host](../../host/docs/design.md). Together they replaced
 the gogpu plugin on the desktop, which has since been removed.
 
@@ -36,6 +36,10 @@ and shipped by cogship
 ([its redist tree](https://github.com/dvoyni/cog/issues/1339)). The design
 is the map
 [cog on the desktop without gogpu](https://github.com/dvoyni/cog/issues/1175).
+On Android, by the map [cog on
+Android](https://github.com/dvoyni/cog/issues/1348), it carries wgpu-native
+for android/arm64 and draws host's activity window through Vulkan
+([the surface](https://github.com/dvoyni/cog/issues/1350)).
 Each decision links the ticket that holds its detail.
 
 ## Problem
@@ -93,7 +97,9 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 
 ## Constraints
 
-- **purego, no cgo** on the desktop: builds at `CGO_ENABLED=0`.
+- **purego, no cgo** on the desktop: builds at `CGO_ENABLED=0`. Android
+  builds with cgo, which a c-shared game needs, and purego loads wgpu-native
+  there as everywhere, from the fork's `wgpu-android-aarch64-release.zip`.
 - **wgpu-native comes from our fork,** `dvoyni/wgpu-native`, at upstream's
   v29.0.1.1 plus the fixes listed under [The fork](#the-fork)
   ([device loss](https://github.com/dvoyni/cog/issues/1189)). It is checked at
@@ -322,7 +328,8 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
   - Windows: `WGPUSurfaceSourceWindowsHWND`;
   - X11: `WGPUSurfaceSourceXlibWindow`;
   - Wayland: `WGPUSurfaceSourceWaylandSurface`;
-  - macOS: `WGPUSurfaceSourceMetalLayer`.
+  - macOS: `WGPUSurfaceSourceMetalLayer`;
+  - Android: `WGPUSurfaceSourceAndroidNativeWindow`.
 - **The surfaces are the plugin's,** by window, created on the instance and
   kept across a recovery: each device configures, acquires and presents them
   through the plugin's `Caller`, under its mutex, never the device's, so an
@@ -332,7 +339,11 @@ reports it instead. Shader preprocessing and reflection stay in Go, over naga.
 - **Configure** chains `WGPUSurfaceConfigurationExtras` for
   `Config.FrameLatency`. It configures the frames as render attachments and,
   where the surface offers it, copy sources, for gfx's capture; opaque where
-  the surface offers it, else wgpu-native's automatic alpha mode.
+  the surface offers it, else wgpu-native's automatic alpha mode, which
+  takes Inherit, all Android's surface offers. On Android a turn reaches
+  gfx as a resize, which configures the surface at the sizes swapped:
+  checked on the moto g06, the picture is drawn at the new size,
+  unstretched.
 - **Acquire statuses** map to gfx's:
   - SuccessOptimal is Acquired, and SuccessSuboptimal is Suboptimal.
   - Outdated, Lost and Timeout map to gfx's statuses of the same names.
@@ -684,11 +695,14 @@ after a run on each system shows it is safe.
     under weston's headless backend.
   - macOS: the paravirtual Metal device.
 
-  Builds are checked at `CGO_ENABLED=0` and `1`.
+  Builds are checked at `CGO_ENABLED=0` and `1`, and for android/arm64
+  with cgo, the runner's NDK's clang as `CC` and `CXX`, built and vetted
+  with no device.
 
 ## Out of scope
 
-- **Android, iOS and the browser:** their own maps.
+- **iOS and the browser:** their own maps; Android beyond the surface is
+  [cog on Android](https://github.com/dvoyni/cog/issues/1348)'s.
 - **GLES, and 32-bit targets.**
 - **Detecting Metal's GPU timeouts as a loss:** a later follow-up, if hung
   frames show up, through a fork of wgpu-hal.

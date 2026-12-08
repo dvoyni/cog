@@ -104,7 +104,7 @@ func metronomeConfig(clock metronome.Clock, tracks ...metronome.Track) map[kerne
 func spawnPlugin(t *testing.T, plugin *metronome.Plugin, config map[kernel.PluginName]any, init func(c *kernel.Configurator)) *kernel.Kernel {
 	t.Helper()
 	s := kernel.NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	id, err := s.Spawn(config, 4, plugin, testPlugin{init: init})
 	if err != nil {
 		t.Fatal(err)
@@ -482,7 +482,7 @@ func TestNothingPublishesAfterStop(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	s.Quit()
+	s.Terminate()
 	<-s.Done()
 	if n := late.Load(); n != 0 {
 		t.Fatalf("%d beats published after metronome's Stop returned", n)

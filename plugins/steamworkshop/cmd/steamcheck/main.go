@@ -63,7 +63,6 @@ func main() {
 		}},
 		host.PluginName:          &host.Config{MainWindow: platform.WindowEntry{Title: "steamcheck", Size: platform.Size{Width: 640, Height: 360}}},
 		steamworkshop.PluginName: &steamworkshop.Config{AppID: steamTestAppID, ResetStats: *resetStats},
-		plugin.PluginName:        &plugin.Config{Supervisor: supervisor},
 	}
 	_, err := supervisor.Spawn(configs, workerCount,
 		metronome.NewPlugin(),
@@ -89,7 +88,7 @@ func main() {
 	signal.Notify(interrupted, os.Interrupt)
 	go func() {
 		<-interrupted
-		supervisor.Quit()
+		supervisor.Terminate()
 	}()
 	for supervisor.WaitMainThread() {
 		supervisor.TickMainThread()

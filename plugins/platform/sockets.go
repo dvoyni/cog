@@ -33,10 +33,19 @@ type WindowsSocket interface {
 	// Close destroys window's operating-system window. platform publishes its
 	// WindowClosedEvent itself; Close reports nothing.
 	Close(window Window) error
+	// ReleaseNativeHandle tells that nothing uses window's last native
+	// handle any more, after a WindowChangeNativeHandle emptied it, so the
+	// system may take it: ProcessEvents calls it once for each empty handle,
+	// in the first run after every job of its NativeHandleEvent has
+	// finished, or in the next run when nothing scheduled any, and never for
+	// a window closed before then, whose Close lets go of everything. A
+	// window system that never empties a handle, as every desktop one, does
+	// nothing.
+	ReleaseNativeHandle(window Window)
 	// Pump handles the operating system's pending events, appends the window
-	// changes they make to changes, the focus changes among them, and the
-	// application's suspends and resumes, in the order they happened, and
-	// answers it.
+	// changes they make to changes, the focus and native handle changes among
+	// them, the application's suspends and resumes, and the system's warnings
+	// of low memory, in the order they happened, and answers it.
 	Pump(changes []WindowChange) []WindowChange
 }
 
@@ -63,7 +72,7 @@ type OnScreenKeyboardSocket interface {
 
 // WriteFSSocket is the writable filesystem, which at most one plugin fills in
 // its Init with configurator.BindSocket(kernel.Fill[platform.WriteFSSocket](...)), made by
-// package filesystems: NewDiskWriteFS or NewLocalStorageWriteFS. It is
+// package filesystems: NewWriteFS. It is
 // searched before every read mount, and writes land in it; with none bound,
 // every write fails with ErrNoWriteFS. It is no resource: jobs write through
 // ElevateFileAccess, so the lock on the FS resource keeps readers from seeing
@@ -89,7 +98,8 @@ type ReadMountSocket struct {
 // URLSocket opens URLs for the URLOpener resource, which at most one plugin
 // fills in its Init with
 // configurator.BindSocket(kernel.Fill[platform.URLSocket](...)): the host
-// plugin, through the system's own command on Windows, macOS and Linux. An
+// plugin, through the system's own command on Windows, macOS and Linux, and
+// through Intent.ACTION_VIEW on Android. An
 // adapter such as a storefront's, listed after it, wraps it with a
 // configurator.BindSocket[platform.URLSocket] of its own, handing what it
 // does not open to the binding it replaces, never to URLOpener, which

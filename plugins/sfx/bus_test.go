@@ -273,7 +273,7 @@ func TestStopBusStopsThePlaysBeforeItAndNotTheOnesAfter(t *testing.T) {
 // A negative bus count is a composition error, and panics in Init.
 func TestANegativeMaxBusesPanics(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	defer func() {
 		if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "MaxBuses") {
 			t.Fatalf("a negative MaxBuses panicked with %v, want a panic naming MaxBuses", recovered)

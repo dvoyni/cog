@@ -26,16 +26,17 @@ removed.
   reused. A handle kept past its window's close names nothing.
 - **`NativeHandle`** is what the operating system names an open window by,
   which gfx makes its surface from: its **`WindowSystem`**,
-  `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland` or
-  `WindowSystemMacOS`, the zero one naming none, and the `Display` and
-  `Window` that system puts there.
+  `WindowSystemWindows`, `WindowSystemX11`, `WindowSystemWayland`,
+  `WindowSystemMacOS` or `WindowSystemAndroid`, the zero one naming none, and the `Display` and
+  `Window` that system puts there; **empty**, its system named and its
+  `Window` 0, while the system has taken it back, as `IsEmpty` tells.
 - **`*WindowManager`** holds every window: what the application wants it to
   be, set whole with `Change` or a field at a time with `SetTitle`,
-  `SetSize`, `SetFullscreen` and `SetHidden`, its cursor, a field at a time
+  `SetSize`, `SetFullscreen`, `SetHidden` and `SetOrientations`, its cursor, a field at a time
   with `SetCursorShape`, `SetCursorHidden` and `SetCursorMode`, and what it
   currently is, the effective cursor mode, `EffectiveCursorMode`, the
-  monitor it is on, `MonitorMetrics`, and its safe area, `SafeArea`, among
-  it.
+  monitor it is on, `MonitorMetrics`, its safe area, `SafeArea`, and which
+  way its display faces, `Orientation`, among it.
   `RequestedCursorShape` answers the shape last set, the default shape before
   any. `SetCursorPosition` moves the cursor on the next pump run, and
   `AppliedCursorPosition` answers where it was last moved, with a count of the
@@ -49,6 +50,10 @@ removed.
   visible system bars, as the window implementation reports it with a
   `WindowChangeSafeArea`, and the whole window, following its size, until it
   reports one, as on desktop.
+- **`OrientationFlags`** are a window's orientations,
+  `OrientationFlagLandscape` and `OrientationFlagPortrait`, each both sides of
+  its axis: those it allows, and, one flag and whether it is reversed, the
+  one it faces.
 - **`CursorRequest`** is a window's cursor: a **`CursorShape`**, whether it
   is hidden, and a **`CursorMode`**, Normal, Confined or Locked.
 - **`Tasks`** holds **`ProcessEvents`**, the pump, a task pinned to the main
@@ -59,14 +64,15 @@ removed.
 - **`WindowOpenedEvent`**, **`WindowClosedEvent`**,
   **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
   **`SafeAreaEvent`**, when the implementation reports a safe area other than
-  the one the window had,
-  **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
-  the pump publishes, in the order the changes happened, and
-  **`MonitorMetricsEvent`** after them, when a window's monitor is first known
-  or changes. The application's suspend and resume name no window: Android
-  reports them as the application goes to the background and comes back, and
-  desktop systems never. Keys, text, the pointer
-  and scroll are [input](../input)'s.
+  the one the window had, **`OrientationEvent`**, before the resize and the
+  safe area of a turn,
+  **`ApplicationSuspendedEvent`**, **`ApplicationResumedEvent`** and
+  **`LowMemoryEvent`** are what the pump publishes, in the order the changes
+  happened, and **`MonitorMetricsEvent`** after them, when a window's monitor
+  is first known or changes. The application's suspend and resume, and low
+  memory, name no window: Android reports them as the application goes to the
+  background and comes back, and as it runs short of memory, and desktop
+  systems never. Keys, text, the pointer and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
   one binding, such as steamworkshop's, Steam's keyboard, or
   `platform/headless`'s in a test; host binds none, a desktop having none.
@@ -79,12 +85,14 @@ removed.
   `Show` answers false and nothing is covered.
 - **`WriteFSSocket`** is the storage seam, taking at most one binding: a
   writable filesystem from [`filesystems`](filesystems),
-  `NewDiskWriteFS(directory)` on desktop, or `NewLocalStorageWriteFS(key)` in
-  a browser; Android's data path and assets wait on
-  [the Android map](https://github.com/dvoyni/cog/issues/1215). Without one,
+  `NewWriteFS(folder)` on every system, a folder on disk on the desktop and
+  a folder under the app's data path on Android, and the `localStorage` key
+  in a browser. Without one,
   every write fails with **`ErrNoWriteFS`**. Any plugin binds read-only
-  **`ReadMountSocket`**s, each any `fs.FS` at a priority, such as an
-  `embed.FS` or an `os.Root`'s `FS`, and optionally under a prefix, a folder its files appear in alone: render's built-in
+  **`ReadMountSocket`**s, each any `fs.FS` at a priority, such as a
+  resource filesystem, `filesystems.NewResourceFS(p)`, which reads the
+  resource files plugin `p` carries in its redist tree, an `embed.FS` or an
+  `os.Root`'s `FS`, and optionally under a prefix, a folder its files appear in alone: render's built-in
   assets are bound under `cog.render`. A memory mount,
   `filesystems.NewMemoryFS()`, is one held in memory, for bytes that are not
   files: its owner keeps it as a resource of its own, and puts files in and
@@ -124,9 +132,14 @@ removed.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
-  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
-  and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
-  for what plugins made over windows' native handles to be released, and
+  `SafeAreaEvent`, `OrientationEvent`, `NativeHandleEvent`,
+  `ApplicationSuspendedEvent`, `ApplicationResumedEvent`, `LowMemoryEvent`
+  and `MonitorMetricsEvent`, reading `CloseRequestedEvent` back from its last
+  handler to close the window unless one set `Cancel`, calling
+  `Kernel.Terminate` as the last window's entry goes, and calling the
+  `WindowsSocket`'s `ReleaseNativeHandle` once an empty handle's event's jobs
+  finish; and from `Stop`, `ReleaseNativeHandlesEvent`, for what plugins made
+  over windows' native handles to be released, and
   then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
   system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
@@ -179,7 +192,7 @@ read mounts, and closes it in `Destroy`:
 
 ```go
 func (p *game) Init(c *kernel.Configurator, _ any) error {
-	writable, err := filesystems.NewDiskWriteFS(userDirectory)
+	writable, err := filesystems.NewWriteFS(userDirectory)
 	if err != nil {
 		return err
 	}
@@ -206,8 +219,9 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 
 To open a window, a job calls `Open` under the manager's write lock and
 gets its `Window` at once; the next pump run opens it and publishes
-`WindowOpenedEvent`. `Close` closes it. `CloseRequestedEvent` only asks:
-nothing closes until the application calls `Close`.
+`WindowOpenedEvent`. `Close` closes it. A `CloseRequestedEvent` no handler
+cancels closes its window too, and the last window's close terminates the
+application, so a game that handles nothing quits from its close box.
 
 A job reads files under `kernel.Read[platform.FS]` with the `fs` helpers,
 and writes them under `kernel.Write[platform.FS]` through

@@ -15,34 +15,35 @@ import (
 	"syscall/js"
 )
 
-// LocalStorageWriteFS is a writable filesystem in the page's localStorage,
-// for platform's WriteFSSocket: every file in one JSON document under one
-// key, read whole by every call and written whole by every change, so what
-// one page wrote survives a reload. localStorage keeps a few megabytes per
-// origin, so it suits values and saves, not assets. It holds nothing to
-// close.
-type LocalStorageWriteFS struct {
+// WriteFS is a writable filesystem, for platform's WriteFSSocket; in a
+// browser it is kept in the page's localStorage: every file in one JSON
+// document under one key, read whole by every call and written whole by
+// every change, so what one page wrote survives a reload. localStorage keeps
+// a few megabytes per origin, so it suits values and saves, not assets.
+type WriteFS struct {
 	key     string
 	storage js.Value
+	// closed is whether Close was called; every call after it fails.
+	closed bool
 }
 
-// NewLocalStorageWriteFS answers the writable filesystem kept under key in
-// the page's localStorage, or why there is none: an empty key, or a page
-// without localStorage.
-func NewLocalStorageWriteFS(key string) (*LocalStorageWriteFS, error) {
-	if key == "" {
-		return nil, errors.New("filesystems: a localStorage filesystem needs a key")
+// NewWriteFS answers the writable filesystem kept in folder, or why there is
+// none. In a browser folder is the key of the page's localStorage the files
+// are kept under: an empty folder, or a page without localStorage, has none.
+func NewWriteFS(folder string) (*WriteFS, error) {
+	if folder == "" {
+		return nil, errors.New("filesystems: a writable filesystem in a browser needs a folder, its localStorage key")
 	}
 	storage := js.Global().Get("localStorage")
 	if storage.IsUndefined() || storage.IsNull() {
 		return nil, errors.New("filesystems: the page has no localStorage")
 	}
-	return &LocalStorageWriteFS{key: key, storage: storage}, nil
+	return &WriteFS{key: folder, storage: storage}, nil
 }
 
 // Open opens name for reading: a file, or a directory listing its entries.
-func (l *LocalStorageWriteFS) Open(name string) (fs.File, error) {
-	document, err := l.load("open", name)
+func (w *WriteFS) Open(name string) (fs.File, error) {
+	document, err := w.load("open", name)
 	if err != nil {
 		return nil, err
 	}
@@ -59,8 +60,8 @@ func (l *LocalStorageWriteFS) Open(name string) (fs.File, error) {
 
 // WriteFile writes data to name, creating it with perm or truncating it, in
 // a directory that exists.
-func (l *LocalStorageWriteFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	document, err := l.load("write", name)
+func (w *WriteFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
+	document, err := w.load("write", name)
 	if err != nil {
 		return err
 	}
@@ -68,12 +69,12 @@ func (l *LocalStorageWriteFS) WriteFile(name string, data []byte, perm fs.FileMo
 		return err
 	}
 	document.Files[name] = localStorageFile{Data: slices.Clone(data), Mode: perm.Perm()}
-	return l.save("write", name, document)
+	return w.save("write", name, document)
 }
 
 // MkdirAll creates the directory name and any parents it lacks with perm.
-func (l *LocalStorageWriteFS) MkdirAll(name string, perm fs.FileMode) error {
-	document, err := l.load("mkdir", name)
+func (w *WriteFS) MkdirAll(name string, perm fs.FileMode) error {
+	document, err := w.load("mkdir", name)
 	if err != nil {
 		return err
 	}
@@ -85,18 +86,18 @@ func (l *LocalStorageWriteFS) MkdirAll(name string, perm fs.FileMode) error {
 	for directory := name; directory != "." && !document.isDirectory(directory); directory = path.Dir(directory) {
 		document.Directories[directory] = perm.Perm()
 	}
-	return l.save("mkdir", name, document)
+	return w.save("mkdir", name, document)
 }
 
 // Remove removes the file or empty directory name.
-func (l *LocalStorageWriteFS) Remove(name string) error {
-	document, err := l.load("remove", name)
+func (w *WriteFS) Remove(name string) error {
+	document, err := w.load("remove", name)
 	if err != nil {
 		return err
 	}
 	if _, found := document.Files[name]; found {
 		delete(document.Files, name)
-		return l.save("remove", name, document)
+		return w.save("remove", name, document)
 	}
 	if name == "." || !document.isDirectory(name) {
 		return &fs.PathError{Op: "remove", Path: name, Err: fs.ErrNotExist}
@@ -105,13 +106,13 @@ func (l *LocalStorageWriteFS) Remove(name string) error {
 		return &fs.PathError{Op: "remove", Path: name, Err: fs.ErrExist}
 	}
 	delete(document.Directories, name)
-	return l.save("remove", name, document)
+	return w.save("remove", name, document)
 }
 
 // Rename moves oldName, a file or a directory with everything in it, to
 // newName in a directory that exists, replacing a file there.
-func (l *LocalStorageWriteFS) Rename(oldName, newName string) error {
-	document, err := l.load("rename", oldName)
+func (w *WriteFS) Rename(oldName, newName string) error {
+	document, err := w.load("rename", oldName)
 	if err != nil {
 		return err
 	}
@@ -124,7 +125,7 @@ func (l *LocalStorageWriteFS) Rename(oldName, newName string) error {
 		}
 		delete(document.Files, oldName)
 		document.Files[newName] = file
-		return l.save("rename", oldName, document)
+		return w.save("rename", oldName, document)
 	}
 	if oldName == "." || !document.isDirectory(oldName) {
 		return &fs.PathError{Op: "rename", Path: oldName, Err: fs.ErrNotExist}
@@ -139,13 +140,13 @@ func (l *LocalStorageWriteFS) Rename(oldName, newName string) error {
 		return &fs.PathError{Op: "rename", Path: newName, Err: fs.ErrNotExist}
 	}
 	document.move(oldName, newName)
-	return l.save("rename", oldName, document)
+	return w.save("rename", oldName, document)
 }
 
 // AppendFile appends data to name, keeping its mode, or creates it with
 // perm, in a directory that exists.
-func (l *LocalStorageWriteFS) AppendFile(name string, data []byte, perm fs.FileMode) error {
-	document, err := l.load("append", name)
+func (w *WriteFS) AppendFile(name string, data []byte, perm fs.FileMode) error {
+	document, err := w.load("append", name)
 	if err != nil {
 		return err
 	}
@@ -158,23 +159,33 @@ func (l *LocalStorageWriteFS) AppendFile(name string, data []byte, perm fs.FileM
 	}
 	file.Data = append(slices.Clone(file.Data), data...)
 	document.Files[name] = file
-	return l.save("append", name, document)
+	return w.save("append", name, document)
+}
+
+// Close closes the filesystem; every call after it fails. In a browser it
+// holds nothing open, so it releases nothing.
+func (w *WriteFS) Close() error {
+	w.closed = true
+	return nil
 }
 
 // load answers the document under the key for operation on name, an empty
-// one when the key holds none, or why it cannot: an invalid name, or a key
-// holding what is not a document.
-func (l *LocalStorageWriteFS) load(operation, name string) (localStorageDocument, error) {
+// one when the key holds none, or why it cannot: a closed filesystem, an
+// invalid name, or a key holding what is not a document.
+func (w *WriteFS) load(operation, name string) (localStorageDocument, error) {
+	if w.closed {
+		return localStorageDocument{}, fs.ErrClosed
+	}
 	if !fs.ValidPath(name) {
 		return localStorageDocument{}, &fs.PathError{Op: operation, Path: name, Err: fs.ErrInvalid}
 	}
 	document := localStorageDocument{Files: map[string]localStorageFile{}, Directories: map[string]fs.FileMode{}}
-	item := l.storage.Call("getItem", l.key)
+	item := w.storage.Call("getItem", w.key)
 	if item.IsNull() {
 		return document, nil
 	}
 	if err := json.Unmarshal([]byte(item.String()), &document); err != nil {
-		return localStorageDocument{}, &fs.PathError{Op: operation, Path: name, Err: fmt.Errorf("localStorage key %q holds no filesystem: %w", l.key, err)}
+		return localStorageDocument{}, &fs.PathError{Op: operation, Path: name, Err: fmt.Errorf("localStorage key %q holds no filesystem: %w", w.key, err)}
 	}
 	if document.Files == nil {
 		document.Files = map[string]localStorageFile{}
@@ -187,7 +198,7 @@ func (l *LocalStorageWriteFS) load(operation, name string) (localStorageDocument
 
 // save writes document under the key for operation on name, or answers why
 // localStorage refused it, such as its quota.
-func (l *LocalStorageWriteFS) save(operation, name string, document localStorageDocument) (err error) {
+func (w *WriteFS) save(operation, name string, document localStorageDocument) (err error) {
 	data, err := json.Marshal(document)
 	if err != nil {
 		return &fs.PathError{Op: operation, Path: name, Err: err}
@@ -197,11 +208,11 @@ func (l *LocalStorageWriteFS) save(operation, name string, document localStorage
 			err = &fs.PathError{Op: operation, Path: name, Err: fmt.Errorf("localStorage refused the write: %v", recovered)}
 		}
 	}()
-	l.storage.Call("setItem", l.key, string(data))
+	w.storage.Call("setItem", w.key, string(data))
 	return nil
 }
 
-// localStorageDocument is what a LocalStorageWriteFS keeps under its key:
+// localStorageDocument is what a WriteFS keeps under its key:
 // every file and every directory, by name. Every directory a name is in is
 // one of Directories, the root aside.
 type localStorageDocument struct {

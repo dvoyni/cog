@@ -63,7 +63,7 @@ func spawn(t *testing.T, plugin *host.Plugin, config *host.Config) (*kernel.Kern
 	t.Cleanup(func() {
 		quitted := false
 		platformtest.RunOnMainThread(func() {
-			supervisor.Quit()
+			supervisor.Terminate()
 			for deadline := time.Now().Add(5 * time.Second); !quitted && time.Now().Before(deadline); {
 				supervisor.TickMainThread()
 				select {
@@ -126,7 +126,7 @@ func TestAKernelSpawnsWithThePluginBindingTheWindowURLAndKeyboardMouseSockets(t 
 func TestListedWithPlatformHeadlessTheSpawnPanicsNamingBoth(t *testing.T) {
 	skipWithoutDisplay(t)
 	supervisor := kernel.NewSupervisor(&logRecorder{})
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	var recovered any
 	func() {
 		defer func() { recovered = recover() }()

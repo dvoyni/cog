@@ -4,8 +4,9 @@
 // pumps platform and processes input before ui, and counts every counter up by
 // one. It declares a line for each counter and a button that plays a looping
 // sound and stops it, as a gamepad's North button does, which Space presses on the
-// keyboard gamepad; it flushes sfx each update. It closes the
-// window when asked to, and quits once it has closed.
+// keyboard gamepad; it flushes sfx each update. It handles no close request:
+// platform closes the window when asked to, and terminates the application
+// once it has closed.
 package plugin
 
 import (
@@ -22,12 +23,6 @@ import (
 
 // PluginName is the plugin's name.
 const PluginName kernel.PluginName = "mcpcheck"
-
-// Config is the plugin's part of the kernel's config, under PluginName.
-type Config struct {
-	// Supervisor is quit once a window has closed; nil quits nothing.
-	Supervisor *kernel.Supervisor
-}
 
 // Plugin is the command's plugin: the game whose counters, button and sound the
 // agent's tools see and change.
@@ -48,11 +43,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 
 // Init registers the world Game and its Counter component, mounts the sound,
 // installs the sound's state and Handlers, and subscribes to metronome.UpdateEvent,
-// ordered before ui's handler of it, ui.ReactEvent, ui.DeclareEvent, input.KeyEvent,
-// platform.WindowOpenedEvent, platform.CloseRequestedEvent and
-// platform.WindowClosedEvent.
+// ordered before ui's handler of it, ui.ReactEvent, ui.DeclareEvent, input.KeyEvent
+// and platform.WindowOpenedEvent.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
-	checkConfig := kernel.PluginConfigOrDefault[Config](config)
 	ecs.RegisterWorld[Game](configurator, ecs.WorldOptions{Entities: 16})
 	ecs.RegisterComponent[Game, Counter](configurator, CounterName)
 	clips, err := fs.Sub(embeddedClips, "assets")
@@ -73,8 +66,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	toggleSoundTask := configurator.RegisterTask2(toggleSound)
 	spawnCounterTask := configurator.RegisterTask1(spawnCounter)
 	mapKeysTask := configurator.RegisterTask1(mapKeys)
-	closeWindowTask := configurator.RegisterTask1(closeWindow)
-	supervisor := checkConfig.Supervisor
 	handlers := Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			return update(ex, in, event, processEvents, processInput, countUpTask)
@@ -90,12 +81,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		Begin: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
 			return begin(ex, in, event, spawnCounterTask, mapKeysTask)
-		}),
-		CloseWindow: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-			return closeWindowOnRequest(ex, in, event, closeWindowTask)
-		}),
-		Quit: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-			return quit(in, event, supervisor)
 		}),
 	}
 	uiHandlers, _ := configurator.Resource[ui.Handlers]()

@@ -161,7 +161,7 @@ func TestOneKernelListsThePluginAtATime(t *testing.T) {
 	first := spawn(t, NewPlugin())
 	second := &harness{t: t}
 	second.supervisor = kernel.NewSupervisor(second)
-	t.Cleanup(second.supervisor.Quit)
+	t.Cleanup(second.supervisor.Terminate)
 	spawnSecond := func() error {
 		_, err := second.supervisor.Spawn(nil, 2, platform.NewPlugin(), input.NewPlugin(), NewPlugin(), second)
 		return err

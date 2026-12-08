@@ -16,7 +16,7 @@ const PluginName kernel.PluginName = "host"
 // runs over, on Linux by the start order, and binds platform.WindowsSocket
 // and input.KeyboardMouseSocket to that system's own window system and input
 // source over the plugin, and platform.URLSocket to a URL opener of the
-// system's own command; its Start and Stop start and stop the system on the
+// system's own command, or on Android of its Java class; its Start and Stop start and stop the system on the
 // main thread.
 type Plugin struct {
 	// system is the window system the plugin runs over, which every native
@@ -35,7 +35,7 @@ type Config struct {
 	MainWindow platform.WindowEntry
 	// LinuxWindowSystem forces X11 or Wayland on Linux, where a window system
 	// forced but missing fails the spawn, naming it. Its zero value picks by
-	// the start order. Windows and macOS ignore it.
+	// the start order. Windows, macOS and Android ignore it.
 	LinuxWindowSystem LinuxWindowSystem
 	// PlainLinuxDecorations keeps GTK out of the game on Wayland where the
 	// compositor draws no decorations, so libdecor draws them with its Cairo
@@ -45,11 +45,16 @@ type Config struct {
 	// answer on Linux before it is reported as the IME never saw it. Zero
 	// means 200 ms.
 	InputMethodTimeout time.Duration
-	// SessionEndTimeout is how long a logout, restart or shutdown is held for
-	// the game's windows to close on Windows and macOS, each asked to close
-	// as the user's close asks it. Zero means 5 s. Once they have closed or
-	// it has passed, the session proceeds, and on macOS AppKit ends the
-	// process.
+	// SessionEndTimeout is how long a logout, restart or shutdown is held on
+	// Windows and macOS for the game to end, each of its windows sent a
+	// forced close request, which a game's cancel only delays. Zero means
+	// 5 s. Once its windows have closed, as they do when it terminates, or
+	// the timeout has passed, the session proceeds, and on macOS AppKit ends
+	// the process. On Android it is how long the activity's finishing that
+	// the game did not ask for, such as a swipe from the recent apps, is held
+	// for main.main to return, the window sent a forced close request, before
+	// the process ends, though Android kills a removed task's process about
+	// 1 s after its removal whatever the timeout.
 	SessionEndTimeout time.Duration
 }
 

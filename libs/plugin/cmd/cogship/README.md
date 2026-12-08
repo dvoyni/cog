@@ -1,7 +1,8 @@
 # cogship
 
 `github.com/dvoyni/cog/libs/plugin/cmd/cogship` builds a game with every
-plugin's `redist` tree laid beside its executable, where
+plugin's `redist` tree laid beside its executable, or into a macOS `.app` or
+an Android APK, where
 [`libs/plugin`](../..)'s `Library`, `Resource` and `Program` find each file in
 a build tagged `cogship`. A game ships through it; `go run`, `go test` and the
 debugger need no step, reading each tree where it is.
@@ -73,7 +74,119 @@ identifier, the package type `APPL` and high-resolution drawing, and nothing
 else: no version or icon. cogship signs nothing, so an `.app` that is to run under the
 hardened runtime or be notarized is signed and notarized after it, as
 [wgpunative's guide](../../../../plugins/wgpunative/docs/README.md#macos-the-app)
-shows. Any other `GOOS` or `GOARCH`, a `NAME` that is no file name, such as one with a
+shows. A `GOOS` other than darwin and android, darwin with a `GOARCH` other than
+arm64, a `NAME` that is no file name, such as one with a
 `/`, `-app` without `-id` or `-id` without `-app`, and an identifier of
 another form, such as one with a `-` or `_`, are each an error, and then
 nothing is built.
+
+## Building an Android APK
+
+```sh
+GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
+```
+
+Under `GOOS=android`, for `GOARCH` arm64 alone, `-app` and `-id` are
+required, since an Android game ships in an APK alone: cogship builds
+`<-o>/<NAME>.apk`, signed with the debug key. It only builds, but for
+`-test`, which runs a package's tests; installing and launching a game stay
+with adb:
+
+```sh
+adb install -r "dist/My Game.apk"
+adb shell am start -n com.example.mygame/com.dvoyni.cog.HostActivity
+```
+
+The activity is host's, `com.dvoyni.cog.HostActivity`, as its tree carries
+its Java class: an APK of a game that, unlike every cog game, carries no
+dex is started as `com.example.mygame/android.app.NativeActivity`.
+
+- **The library:** `go build -buildmode=c-shared -tags cogship` of the
+  command, with cgo on, named `lib<command>.so` after the command's folder,
+  as `go build` names an executable, `./mygame` giving `libmygame.so`, its
+  soname set through `-extldflags`, so the flags after `--` give no
+  `-extldflags` of their own. `CC` and `CXX` are the NDK's `clang` and
+  `clang++` with `--target=aarch64-linux-android<min-sdk>`, unless the
+  environment sets them.
+- **The trees:** every `.so` at the top of each tree's `lib` folder is stored
+  in the APK's `lib/arm64-v8a/`, beside the game's library, where Android's
+  dynamic linker finds it by its bare name, which `plugin.Library` answers in
+  such a build. A library in a folder under `lib`, or named as the game's, is
+  an error. Every file of the trees' `res` folders is stored in the APK's
+  `assets/`, merged as beside an executable, where platform's
+  `filesystems.NewResourceFS` reads it: `plugin.Resource` answers an error
+  there, as no folder holds it. Every `.dex` at the top of a tree's `lib`,
+  such as host's Java class, is stored at the APK's root as `classes.dex`,
+  `classes2.dex` and on, in the order of the packages; one in a folder
+  under `lib` is an error. The other files of `lib`, such as a dex's Java
+  source, and the trees' `bin`, are not in the APK.
+- **The manifest:** `package` from `-id`, `label` from `-app`, and its
+  activity loading the game's library: with a dex in the APK, which then
+  has Java code (`hasCode="true"`), host's `com.dvoyni.cog.HostActivity`,
+  a subclass of the framework's `NativeActivity`; with none, the
+  framework's `NativeActivity` itself (`hasCode="false"`). It is
+  `singleTask`, exported, the
+  launcher's; every configuration change handled in place, so a turn never
+  relaunches the game; the fullscreen theme with no title; the game app
+  category; libraries loaded from the APK unextracted; and back kept a key
+  (`enableOnBackInvokedCallback="false"`); its icon the launcher icons.
+- **The launcher icons:** Android's five sizes, 48, 72, 96, 144 and 192 px,
+  each made from the square PNGs `-icon` gives: the file of that size, else
+  one scaled down from the smallest larger file with Catmull-Rom, else one
+  scaled up from the largest, with a warning that it may look blurred. An
+  `.icns` is ignored here. Without a PNG, the APK carries cog's own icon. A
+  file that is no PNG or not square, and two files of one size, are an
+  error, and then nothing is built.
+- **Packing:** aapt2 compiles the launcher icons and links them with the
+  manifest, cogship adds the libraries, the dex files and the assets stored,
+  `zipalign -P 16` aligns the libraries to 16 KiB pages, and apksigner signs the APK
+  with the debug key, `~/.android/debug.keystore`, alias `androiddebugkey`,
+  password `android`, made with keytool when missing, as Android Studio makes
+  it: the one key cogship signs with.
+
+| Flag | Default | Says |
+|---|---|---|
+| `-android-min-sdk` | 29 | the lowest API level the APK installs on, 29 or more, and the compilers' `--target` |
+| `-android-target-sdk` | 35 | the API level the APK targets, the minimum or more; at 36 and up back rests on an opt-out Android calls temporary |
+| `-android-orientation` | `any` | the orientations it launches in, each following the rotation lock: `landscape` (`userLandscape`), `portrait` (`userPortrait`) or `any` (`fullUser`) |
+| `-version` | none | `versionName`; `versionCode` is always the build time in minutes, so an update never goes down |
+| `-permission` | none | a permission the APK asks for, `android.permission.INTERNET`, repeated for each |
+| `-icon` | cog's icon | a square PNG the launcher icons are made from, repeated for each size given |
+| `-android-sdk` | `ANDROID_HOME` | the SDK, whose newest build-tools give aapt2, zipalign and apksigner, and whose `platforms/android-<target>/android.jar` is linked against |
+| `-android-ndk` | `ANDROID_NDK_HOME`, else the newest under the SDK's `ndk` | the NDK, whose clang builds the library |
+| `-jdk` | `JAVA_HOME`, else `java` and `keytool` on `PATH` | the JDK that runs apksigner and keytool |
+
+A missing SDK, NDK, build-tools, `android.jar` or JDK is an error naming
+where cogship looked and the `sdkmanager` package that gives it, and then
+nothing is built, as with a minimum below 29, a target below the minimum, an
+orientation of another name, or another `GOARCH`. The Android flags are
+refused for any other `GOOS`.
+
+## Running tests on an Android device
+
+```sh
+GOOS=android GOARCH=arm64 go tool cogship -test ./plugins/host
+GOOS=android GOARCH=arm64 go tool cogship -test ./plugins/host -test.v -test.run TestPlatformSuite
+```
+
+`-test`, under `GOOS=android` alone, builds the package's tests as `go test
+-c -buildmode=c-shared` builds them, into an APK as it builds a game's, and
+runs them on the device adb sees, `ANDROID_SERIAL` choosing among several.
+The flags between the package and `--` are the test binary's, given as `go
+test -c`'s binary takes them, `-test.v` and not `-v`; the flags after `--`
+are the build's, as for a game. The device's screen is on and unlocked,
+since the tests run in host's activity, which the package's tests import.
+
+- **The APK:** named `<package>.test` and identified as
+  `com.dvoyni.cog.test.<package>`, unless `-app` and `-id` name it; built in
+  a temporary folder unless `-o` names one, and left installed for the next
+  run.
+- **The run:** adb from the SDK's `platform-tools` installs it, launches it
+  with the test flags, `-test.timeout=10m` first unless they give one, and
+  streams what the test binary prints from logcat, where host logs it under
+  `CogLog`.
+- **The exit:** 0 when the binary printed `PASS`, 1 when it printed `FAIL`,
+  and 2 when its process ended with neither, as at a crash or a timeout's
+  panic, with logcat's last 60 lines since the launch shown. The binary may
+  end before host has sent its last lines to logcat: its exit with 0 or 1,
+  as Android records it, then answers as `PASS` or `FAIL`, saying so.

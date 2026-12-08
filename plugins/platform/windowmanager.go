@@ -55,6 +55,10 @@ type windowStateEntry struct {
 	// safeAreaReported; until then the safe area is the whole window.
 	safeArea         Rect
 	safeAreaReported bool
+	// orientation and reversed are which way the window's display faces, as
+	// the window system last reported it: zero flags until it reports one.
+	orientation OrientationFlags
+	reversed    bool
 	// cursorMode is the effective cursor mode.
 	cursorMode CursorMode
 	// cursorPosition is where the cursor was last moved, and cursorMoveCount
@@ -125,6 +129,14 @@ func (m *WindowManager) SetFullscreen(window Window, fullscreen bool) bool {
 // names no entry.
 func (m *WindowManager) SetHidden(window Window, hidden bool) bool {
 	return m.edit(window, func(entry *WindowEntry) { entry.Hidden = hidden })
+}
+
+// SetOrientations requests orientations, those the system may turn window
+// to, and answers false if window names no entry. Zero asks nothing: the
+// window system is not asked, and the window keeps those it has. Desktop
+// systems ignore it.
+func (m *WindowManager) SetOrientations(window Window, orientations OrientationFlags) bool {
+	return m.edit(window, func(entry *WindowEntry) { entry.Orientations = orientations })
 }
 
 // SetCursorShape requests shape for window's cursor, and answers false if
@@ -225,7 +237,19 @@ func (m *WindowManager) SafeArea(window Window) Rect {
 	return state.currentSafeArea()
 }
 
-// Native answers the native handle of window, valid while it is open.
+// Orientation answers which way window's display faces, as the window system
+// last reported it: orientation holds one flag, and reversed turns it to its
+// other side, as OrientationEvent's fields say. Zero flags is not known, as
+// before the window system reports one, for a window not open, and always on
+// desktop systems and headless.
+func (m *WindowManager) Orientation(window Window) (orientation OrientationFlags, reversed bool) {
+	state := m.state(window)
+	return state.orientation, state.reversed
+}
+
+// Native answers window's current native handle, valid while it is open and
+// until the next NativeHandleEvent of window, and empty while the system has
+// taken it back.
 func (m *WindowManager) Native(window Window) NativeHandle { return m.state(window).native }
 
 // IsFocused answers whether window has the keyboard focus.

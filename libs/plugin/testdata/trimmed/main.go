@@ -1,5 +1,5 @@
-// Command trimmed prints what plugin.Library answers for treeplugin, for
-// libs/plugin's test to build with -trimpath.
+// Command trimmed prints what plugin.Library and plugin.ResourceFS answer for
+// treeplugin, a line each, for libs/plugin's test to build with -trimpath.
 package main
 
 import (
@@ -12,4 +12,6 @@ import (
 func main() {
 	found, err := plugin.Library(treeplugin.NewPlugin(), "system.txt")
 	fmt.Println(found, err)
+	resources, err := plugin.ResourceFS(treeplugin.NewPlugin())
+	fmt.Println(resources, err)
 }

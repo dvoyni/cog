@@ -389,13 +389,13 @@ func (h *harness) capture(window platform.Window, draw func(event gfx.DrawEvent,
 	return nil
 }
 
-// quit quits the supervisor, ticking the main thread until it is done, and
+// quit terminates the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {
 	h.quitted = true
 	finished := false
 	onMainThread(func() {
-		h.supervisor.Quit()
+		h.supervisor.Terminate()
 		finished = h.tickUntil(h.supervisor.Done())
 	})
 	return finished
@@ -733,7 +733,7 @@ func TestListingTheRecordingPluginBesideWgpunativePanicsAtSpawnNamingBoth(t *tes
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			supervisor := kernel.NewSupervisor(nil)
-			t.Cleanup(supervisor.Quit)
+			t.Cleanup(supervisor.Terminate)
 			defer func() {
 				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), test.want) {
 					t.Fatalf("Spawn panicked with %v, want a panic saying %q", recovered, test.want)

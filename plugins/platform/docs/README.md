@@ -22,8 +22,8 @@ with [metronome](../../metronome/docs/README.md).
 
 ```
 window implementation ──┐  WindowsSocket       (host)
-writable filesystem ────┤  WriteFSSocket       (filesystems.NewDiskWriteFS, …)
-read mounts ────────────┤  ReadMountSocket     (an embed.FS, an os.Root's FS, a memory mount)
+writable filesystem ────┤  WriteFSSocket       (filesystems.NewWriteFS)
+read mounts ────────────┤  ReadMountSocket     (a resource filesystem, an embed.FS, an os.Root's FS, a memory mount)
 URL opener ─────────────┘  URLSocket           (host)
                               │
                          platform
@@ -50,7 +50,7 @@ URL opener ─────────────┘  URLSocket           (host
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
-| `filesystems` | The writable filesystems, `NewDiskWriteFS` and `NewLocalStorageWriteFS`, and the memory mount, `NewMemoryFS`. |
+| `filesystems` | The writable filesystem, `NewWriteFS`, the resource filesystem, `NewResourceFS`, and the memory mount, `NewMemoryFS`. |
 | `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`. |
 
 platform holds no platform code. The window implementation is another plugin,
@@ -60,7 +60,8 @@ are adapters the application's own plugin binds.
 
 ## Quick start
 
-A game plugin binds its files, schedules the pump and input's `ProcessInput`
+A game plugin binds its files, its own carried in its `redist/all/res` and read
+through the resource filesystem, schedules the pump and input's `ProcessInput`
 after it on every update beat, opens its window on the first, moves a player
 while W or S is held, and quits once its window closes. host, the
 window implementation and the keyboard and mouse, and wgpunative, the GPU,
@@ -70,8 +71,6 @@ are listed after platform and gfx.
 package main
 
 import (
-	"embed"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -88,19 +87,15 @@ import (
 
 const gameName kernel.PluginName = "game"
 
-//go:embed assets
-var embedded embed.FS
-
 // Player is the state the update track moves.
 type Player struct{ X, Y float32 }
 
-// game binds its files, opens its window, moves its player on the update
-// track and quits when its window closes.
+// game binds its files, opens its window and moves its player on the update
+// track. It handles no close request: platform closes the window at its
+// close box, and terminates the application as the last window closes.
 type game struct {
-	supervisor *kernel.Supervisor
-	writable   *filesystems.DiskWriteFS
-	update     *kernel.Task[metronome.UpdateEvent, kernel.NoResult]
-	close      *kernel.Task[platform.Window, kernel.NoResult]
+	writable *filesystems.WriteFS
+	update   *kernel.Task[metronome.UpdateEvent, kernel.NoResult]
 }
 
 func (p *game) Name() kernel.PluginName { return gameName }
@@ -115,30 +110,25 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	if err != nil {
 		return err
 	}
-	p.writable, err = filesystems.NewDiskWriteFS(filepath.Join(configDirectory, "mygame"))
+	p.writable, err = filesystems.NewWriteFS(filepath.Join(configDirectory, "mygame"))
 	if err != nil {
 		return err
 	}
-	assets, _ := fs.Sub(embedded, "assets")
+	resources, err := filesystems.NewResourceFS(p)
+	if err != nil {
+		return err
+	}
 	c.BindSocket(kernel.Fill[platform.WriteFSSocket](p.writable))
-	c.AttachSocket(platform.ReadMountSocket{FS: assets})
+	c.AttachSocket(platform.ReadMountSocket{FS: resources})
 
 	platformTasks, _ := c.Resource[platform.Tasks]()
 	inputTasks, _ := c.Resource[input.Tasks]()
 	c.InitResource(Player{})
 	p.update = c.RegisterTask3(update)
-	p.close = c.RegisterTask1(closeWindow)
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 		pump := ex.Schedule(platformTasks.ProcessEvents, kernel.NoArg{}, in)
 		input := ex.Schedule(inputTasks.ProcessInput, kernel.NoArg{}, pump.Handle())
 		return beat, ex.Schedule(p.update, beat, input.Handle()).Handle()
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		return event, ex.Schedule(p.close, event.Window, in).Handle()
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		p.supervisor.Quit()
-		return event, in
 	})
 	return nil
 }
@@ -164,12 +154,6 @@ func update(k *kernel.Kernel, beat metronome.UpdateEvent, manager kernel.Write[*
 	return kernel.NoResult{}
 }
 
-// closeWindow closes window, which the user asked to close.
-func closeWindow(k *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-	manager.Get().Close(window)
-	return kernel.NoResult{}
-}
-
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -179,7 +163,7 @@ func main() {
 			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60))},
 		},
 	}
-	game := &game{supervisor: s}
+	game := &game{}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
 		metronome.NewPlugin(),
 		platform.NewPlugin(),
@@ -214,7 +198,7 @@ manager.Close(window)
 
 - **`Open` answers the `Window` at once.** The window opens on the next run,
   which publishes `WindowOpenedEvent`; from then its `Native` handle is valid,
-  for gfx to make a surface from.
+  for gfx to make a surface from, unless it is empty.
 - **The native handle names its window system.** `NativeHandle.System` says
   what its `Display` and `Window` hold:
 
@@ -224,19 +208,47 @@ manager.Close(window)
   | `WindowSystemX11` | `Display*` | the window's XID |
   | `WindowSystemWayland` | `wl_display*` | `wl_surface*` |
   | `WindowSystemMacOS` | 0 | the `CAMetalLayer` of the window's Metal view |
+  | `WindowSystemAndroid` | 0 | the activity's `ANativeWindow*` |
 
   The zero `WindowSystem` names none, as for the headless plugin's windows.
-  An implementation that makes gfx's surface itself leaves `Display` and
-  `Window` 0.
-- **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`) and
-  `Change` answer false for a window that names no entry.
-- **`CloseRequestedEvent` closes nothing.** The user asked; the application
-  calls `Close`, or not. The window closes on the next run, which publishes
-  `WindowClosedEvent`. A window the operating system closes by itself
-  publishes it too. Its `Window` names nothing from then on.
+- **The native handle goes and comes.** On Android the system takes a
+  window's handle back while the application is in the background, and
+  gives another when it returns, while the window stays open, the same
+  `Window`. Each change publishes `NativeHandleEvent{Window, Native}`,
+  `Native` **empty** while the system has it, its `System` named and its
+  `Window` 0, as `NativeHandle.IsEmpty` tells; `WindowManager.Native`
+  answers the current handle, valid until the next `NativeHandleEvent`. A
+  window may even open with an empty handle and a zero size. gfx releases
+  the window's surface on an empty handle, after the frame in flight is
+  presented, and makes another on the new handle, so a game drawing through
+  render or canvas needs nothing. A plugin holding something else of its own
+  over a handle releases it in a job its handler of an empty
+  `NativeHandleEvent` schedules: platform lets the system take the handle
+  only once every job of the event has finished. Desktop systems never
+  empty a handle.
+- **The setters** (`SetTitle`, `SetSize`, `SetFullscreen`, `SetHidden`,
+  `SetOrientations`) and `Change` answer false for a window that names no
+  entry.
+- **A close request nobody cancels closes its window.** The user or the
+  system asked, and platform publishes `CloseRequestedEvent`, reading it
+  back from the last handler: unless one set `Cancel`, it removes the
+  window's entry, and when that leaves none it calls `Kernel.Terminate`, so
+  a game that handles nothing quits from its close box, and the close box of
+  one of several windows closes that one alone. The window closes on the
+  next run, which publishes `WindowClosedEvent`. A window the operating
+  system closes by itself publishes it too. Its `Window` names nothing from
+  then on.
+- **A plugin that cancels takes the close over.** Asking "save before
+  quitting?", it sets `Cancel` in its handler, and later, in a job, since a
+  handler reads no resource, calls `Close` or `Kernel.Terminate`.
+- **A forced request cannot be refused.** `Forced` marks a quit the system
+  carries out whatever the application does, such as the end of the user's
+  session: a cancel only delays it, until the application terminates or the
+  window system's deadline passes, so a game saves at once rather than
+  asking. macOS's ⌘Q is unforced, and a cancel refuses it.
 - **The window state** is what a window currently is, written only by the
   pump and read by any job under the read lock: `IsOpen`, `IsFocused`,
-  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `MonitorMetrics`,
+  `Size`, `FramebufferSize`, `Scale`, `Native`, `SafeArea`, `Orientation`, `MonitorMetrics`,
   `EffectiveCursorMode`, `AppliedCursorPosition`, `AppendWindows`, every window it knows, and
   `FirstOpenWindow`, the first opened of those open, the zero `Window` when
   none is, allocating nothing however many are open.
@@ -262,16 +274,19 @@ configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.Job
 
 `main` keeps ticking the main thread, where the pump runs. Each run:
 
-1. applies what changed in the window request through the `WindowsSocket`:
+1. lets go, through the `WindowsSocket`, of every empty native handle whose
+   `NativeHandleEvent`'s jobs have finished;
+2. applies what changed in the window request through the `WindowsSocket`:
    opens, changes and closes windows, sets cursors, moves the cursor;
-2. pumps the operating system's events;
-3. folds the window changes they made into the window state, under its write
+3. pumps the operating system's events;
+4. folds the window changes they made into the window state, under its write
    lock;
-4. asks the `WindowsSocket` for the monitor of every window open, and keeps
+5. asks the `WindowsSocket` for the monitor of every window open, and keeps
    in the window state each one first known or changed;
-5. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
-   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `ApplicationSuspendedEvent`
-   and `ApplicationResumedEvent`, in the order the changes happened, then a
+6. publishes `WindowOpenedEvent`, `WindowClosedEvent`, `CloseRequestedEvent`,
+   `FocusEvent`, `ResizeEvent`, `SafeAreaEvent`, `OrientationEvent`,
+   `NativeHandleEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
+   and `LowMemoryEvent`, in the order the changes happened, then a
    `MonitorMetricsEvent` for each monitor kept, in the order the windows
    opened.
 
@@ -293,6 +308,13 @@ locks the screen, and comes back when they return. The pump publishes
 each once. Pause what the user would miss, such as music and timers, on the
 first, and save what would be lost: Android may end a backgrounded
 application without telling it. Desktop systems report neither.
+
+## Low memory
+
+When the system is short of memory and may end the application, as Android
+warns, the pump publishes `LowMemoryEvent`, once for each warning, naming no
+window and carrying no level. Free what you can rebuild, such as caches.
+Desktop systems report none.
 
 ## The monitor
 
@@ -328,6 +350,29 @@ or the navigation bar, while backgrounds still cover the whole window.
   area was never reported publishes none: its whole window changes with
   `ResizeEvent`.
 - **Gesture zones and a hidden status bar don't count**: they cover nothing.
+
+## Orientation
+
+A window allows the orientations its package gives it at launch, and
+`SetOrientations` changes them at run time, as a portrait menu before a
+landscape match:
+
+```go
+manager.Get().SetOrientations(window, platform.OrientationFlagLandscape)
+```
+
+`OrientationFlagLandscape` and `OrientationFlagPortrait` each allow both sides
+of their axis, and both together any, within the player's rotation lock. Zero
+asks nothing, and desktop systems ignore the request.
+
+`OrientationEvent` says which way the display faces: once after the window
+opens, and on each turn, before the turn's `ResizeEvent` and `SafeAreaEvent`,
+so a resize handler already knows it. `Orientation` holds one flag, and
+`Reversed` turns it to its other side: landscape is the device turned a
+quarter counterclockwise from upright portrait, its top edge on the player's
+left, and reversed landscape a quarter clockwise, its top on the right;
+reversed portrait is upside down. `Orientation(window)` answers the current
+one, and zero flags where none is known, as always on desktop systems.
 
 ## The cursor
 
@@ -374,7 +419,8 @@ showKeyboard := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg
 ```
 
 - **`Show` answers whether a keyboard opened.** It answers false with none
-  bound, as on a desktop, where host binds none.
+  bound, as on a desktop, where host binds none; on Android host binds the
+  phone's, as [its guide](../../host/docs/README.md#on-android) says.
 - **What is typed arrives as ordinary input,** input's `TextEvent`s and
   key presses: the keyboard only shows and hides.
 - **`CoveredArea(window)`**, under the read lock, answers the `Rect` the
@@ -395,18 +441,19 @@ and any number of **read mounts**, each at a priority. The filesystems are
 adapters, not plugins, so one application mixes them freely:
 
 ```go
-// on desktop
-writable, err := filesystems.NewDiskWriteFS(userDirectory) // created when missing
-// in a browser (js)
-writable, err := filesystems.NewLocalStorageWriteFS("mygame")
+// a folder, created when missing; in a browser, the localStorage key
+writable, err := filesystems.NewWriteFS("saves")
+
+resources, err := filesystems.NewResourceFS(p) // p's redist/…/res, in Init
 
 c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
-c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 0}) // an embed.FS
-c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 1}) // an *os.Root
+c.AttachSocket(platform.ReadMountSocket{FS: resources, Priority: 0})
+c.AttachSocket(platform.ReadMountSocket{FS: assets, Priority: 1}) // an embed.FS
+c.AttachSocket(platform.ReadMountSocket{FS: mods.FS(), Priority: 2}) // an *os.Root
 ```
 
-A disk filesystem and an `os.Root` hold their directory open: the plugin that
-made them closes them in its `Destroy`. [The filesystems
+The writable filesystem and an `os.Root` hold their folder open: the plugin
+that made them closes them in its `Destroy`. [The filesystems
 package](#the-filesystems-package) has what each adapter does.
 
 platform stacks the layers into the **`FS` resource**, an alias of `fs.FS`:
@@ -443,53 +490,31 @@ save := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, filesy
 
 ## The filesystems package
 
-`github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable filesystems,
-each a `platform.WriteFSSocket` the application's own plugin makes in its
-`Init`, binds, and closes when it holds something open, and the memory
-mount, a read mount whose files are put in at run time. Other read mounts
-need no adapter: any `fs.FS` binds as it is.
+`github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
+filesystem, the `platform.WriteFSSocket` the application's own plugin makes
+in its `Init`, binds, and closes in its `Destroy`, the resource filesystem, a
+read mount of a plugin's resource files, and the memory mount, a read mount
+whose files are put in at run time. Other read mounts need no
+adapter: any `fs.FS` binds as it is.
 
-| Constructor | Where the files are | Builds | Close |
-|---|---|---|---|
-| `NewDiskWriteFS(directory) (*DiskWriteFS, error)` | A directory on disk. | Everywhere; a browser has no disk, so use it on desktop. | `Close`, in the binding plugin's `Destroy`. |
-| `NewLocalStorageWriteFS(key) (*LocalStorageWriteFS, error)` | The page's `localStorage`, under `key`. | `js` only. | Nothing to close. |
+`NewWriteFS(folder) (*WriteFS, error)` is one call for every system, so a
+game makes its writable filesystem with the same code on each, as
+[the quick start](#quick-start) does, and closes it in its `Destroy`; every call
+after `Close` fails. What `folder` names is the system's:
 
-A game picks one by build target, with a file per tag:
+| System | Where the files are |
+|---|---|
+| Desktop | A folder on disk: a relative one against the working directory, an absolute one as it is. |
+| Android | A folder on disk in the app's private data: a relative one against the app's data path, an absolute one refused. |
+| Browser (`js`) | The page's `localStorage`, under the key `folder`. |
 
-```go
-//go:build !js
+### WriteFS on the desktop
 
-func newWriteFS() (platform.WriteFSSocket, func() error, error) {
-	configDirectory, err := os.UserConfigDir()
-	if err != nil {
-		return nil, nil, err
-	}
-	writable, err := filesystems.NewDiskWriteFS(filepath.Join(configDirectory, "mygame"))
-	if err != nil {
-		return nil, nil, err
-	}
-	return writable, writable.Close, nil
-}
-```
-
-```go
-//go:build js
-
-func newWriteFS() (platform.WriteFSSocket, func() error, error) {
-	writable, err := filesystems.NewLocalStorageWriteFS("mygame")
-	if err != nil {
-		return nil, nil, err
-	}
-	return writable, func() error { return nil }, nil
-}
-```
-
-### DiskWriteFS
-
-- **The directory is created** with its parents when missing. A relative
-  directory resolves against the working directory, once, when it is made.
-  A directory that cannot be created or opened is the constructor's error.
-- **Every name stays inside the directory**, symbolic links included: it is
+- **The folder is created** with its parents when missing. A relative
+  folder resolves against the working directory, once, when it is made; an
+  absolute one is allowed. A folder that cannot be created or opened is the
+  constructor's error.
+- **Every name stays inside the folder**, symbolic links included: it is
   an `os.Root`. A name that climbs out, `../saves`, or a link pointing
   outside fails.
 - **A name `fs.ValidPath` rejects is refused** with `fs.ErrInvalid`, such as
@@ -497,13 +522,14 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
   could not read back.
 - **It reads as fast as the disk**: `ReadFile`, `ReadDir` and `Stat` take the
   short path through the `os.Root`.
-- **It holds the directory open** until `Close`; every call after it fails.
+- **It holds the folder open** until `Close`; every call after it fails.
 - **A directory read mount** is an `os.Root`'s `FS`, opened with
   `os.OpenRoot(directory)` and closed the same way, by the plugin that bound
   it.
 
-### LocalStorageWriteFS
+### WriteFS in a browser
 
+- **The folder is the `localStorage` key** the files are kept under.
 - **One JSON document under one key**, as v1 kept it: every call reads it
   whole and every change writes it whole, so what one page wrote survives a
   reload. Two filesystems on one key see each other's files.
@@ -523,8 +549,55 @@ func newWriteFS() (platform.WriteFSSocket, func() error, error) {
   over the quota fails and leaves the files as they were.
 - **A key holding what is not a document** fails every call, and is never
   overwritten.
-- **The constructor fails** for an empty key, or a page without
+- **The constructor fails** for an empty folder, or a page without
   `localStorage`.
+- **`Close` releases nothing**, as nothing is open, but every call after it
+  fails all the same, with `fs.ErrClosed`; the files stay under the key.
+
+### ResourceFS
+
+A **resource filesystem** reads a plugin's **resource files**, the files it
+carries in the `res` folders of its redist tree, at their paths under `res`.
+A game carries its own files there, in its plugin's folder, beside its
+`plugin.go`:
+
+```
+mygame/plugin/redist/all/res/pictures/arrow.png
+mygame/plugin/redist/windows/res/keys.json
+```
+
+Its plugin makes the filesystem in `Init`, with itself, and binds it as a
+read mount; an `embed.FS` still binds beside it:
+
+```go
+func (p *game) Init(c *kernel.Configurator, _ any) error {
+	resources, err := filesystems.NewResourceFS(p)
+	if err != nil {
+		return err
+	}
+	c.AttachSocket(platform.ReadMountSocket{FS: resources})
+	// ...
+}
+```
+
+and every plugin reads `pictures/arrow.png` through the `FS` resource.
+
+- **Run from source,** by `go run`, `go test` or the debugger, it reads the
+  plugin's own `redist/<GOOS>_<GOARCH>/res`, `redist/<GOOS>/res` and
+  `redist/all/res`, in the folder of its source, merged, with no step. A
+  folder in several lists what each holds; a path held by two of them is an
+  error when opened, as cogship refuses it.
+- **In a game shipped by cogship,** it reads the folder cogship merged every
+  plugin's resource files into, beside the executable, or an `.app`'s
+  `Contents/Resources`: the plugin given names no folder there.
+- **On Android,** it reads the APK's assets, into which cogship merged every
+  plugin's resource files, as [On Android](#on-android) says.
+- **Where it cannot read,** the constructor answers an error saying why and
+  never panics: a build from source made with `-trimpath`, an executable run
+  where its source is not, and a browser, until
+  [cog in the browser](https://github.com/dvoyni/cog/issues/1217) builds one.
+- **Nothing needs closing.** It reads the disk as each file is opened, so
+  editing a file in the tree shows at the next read.
 
 ### MemoryFS
 
@@ -556,9 +629,23 @@ c.InitResource(memory)
 
 ### On Android
 
-cog has no filesystems for Android, the APK's assets and the app's private
-files directory, until [the Android map](https://github.com/dvoyni/cog/issues/1215)
-builds them: cog runs on no Android until then.
+The same two calls serve an Android game, built into an APK by
+[cogship](../../../libs/plugin/cmd/cogship/README.md#building-an-android-apk),
+through host's Android subpackage, `plugins/host/android`:
+
+- **`NewWriteFS(folder)`** keeps the files in a folder on disk under the
+  app's internal data path, `/data/user/0/<id>/files`, private to the app
+  and kept across its restarts and updates: `"saves"` there is what it is on
+  the desktop and in a browser. An absolute folder is refused. Everything
+  else is as [on the desktop](#writefs-on-the-desktop).
+- **`NewResourceFS(p)`** reads the APK's `assets/`, into which cogship
+  merged every plugin's resource files: the plugin given names no folder
+  there. Its names, sizes and listings come from the APK's zip directory,
+  read once, and a file's bytes through Android's asset manager as it is
+  read; folders list and walk as on disk.
+- **Where no activity started the program**, as when the game's library is
+  loaded otherwise than by the APK's activity, both constructors answer an
+  error saying so.
 
 ### Testing with them
 
@@ -643,8 +730,16 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
 - **`Open`, `Change`, `Close`** apply the window request. `Open` reports the
   window open with a `WindowChangeOpened` from a later `Pump`, carrying its
   sizes, scale and `NativeHandle`, its `System` set to the window system the
-  window is in. `Change` gets the entry as last applied and
+  window is in, or an empty handle and zero sizes when the system has given
+  the window none yet. `Change` gets the entry as last applied and
   as requested.
+- **`ReleaseNativeHandle`** lets the system take back a handle the
+  implementation reported empty with a `WindowChangeNativeHandle`: the pump
+  calls it once nothing uses the old handle, after every job of its
+  `NativeHandleEvent`, and never for a window closed first. A window's
+  handles alternate, empty and not, and a new one comes only after the
+  empty one is released; the pump panics on any other. An implementation
+  that never empties a handle, as every desktop one, does nothing in it.
 - **`SetCursor`, `EffectiveCursorMode`, `SetCursorPosition`** apply the
   cursor request and answer the mode in force, which the pump asks after
   every `Pump`.
@@ -654,17 +749,17 @@ A plugin implementing windows binds a `WindowsSocket` in its `Init`, anywhere in
   it finds, or what it keeps, at each call, and needs to tell no change
   itself.
 - **`Pump`** handles the operating system's events and appends the window
-  changes they make, the focus changes and safe areas among them, and the
-  application's suspends and resumes, as `WindowChange`s. An implementation
-  that knows no safe area, as on desktop, reports none, and the window's
-  whole area is its safe area; one that does reports it with a
-  `WindowChangeSafeArea` whenever the system tells it, and platform publishes
-  only what changed.
+  changes they make, the focus changes, safe areas and native handles among
+  them, the application's suspends and resumes, and the system's warnings of
+  low memory, as `WindowChange`s. An implementation that knows no safe area,
+  as on desktop, reports none, and the window's whole area is its safe area;
+  one that does reports it with a `WindowChangeSafeArea` whenever the system
+  tells it, and platform publishes only what changed.
 
 A `WindowChange` is pointer-free and, but for the application's suspend and
-resume, which name none, names a window the window implementation was asked
-to open and has not reported closed; any other panics. platform folds
-the changes into the state and the events, so an implementation reports raw
+resume and low memory, which name none, names a window the window
+implementation was asked to open and has not reported closed; any other
+panics. platform folds the changes into the state and the events, so an implementation reports raw
 changes and owns no logic of its own. A test binds a fake and feeds the changes
 for each run, asserting only through the `WindowManager` and the events, as
 platform's own tests do. The keyboard and mouse are reported through
@@ -677,7 +772,9 @@ platform's own tests do. The keyboard and mouse are reported through
 - **Nothing of the windows reaches the operating system but in the pump.** A
   job changes the window request; the next run applies it. The on-screen
   keyboard is shown and hidden, and a URL opened, at once.
-- **A close request closes nothing.** The application calls `Close`.
+- **A close request nobody cancels closes its window,** and the last close
+  terminates the application. An implementation reports `Forced` for a
+  quit the system carries out whatever the application does.
 - **Filesystems are adapters.** The application's plugin makes them, binds
   them and closes them; platform's `Config` names no path.
 - **Writes take the write lock.** Only `ElevateFileAccess` gives a `WriteFS`,

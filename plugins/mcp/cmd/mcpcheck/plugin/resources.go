@@ -26,8 +26,4 @@ type Handlers struct {
 	// Begin handles platform.WindowOpenedEvent: it spawns a counter, and has Space
 	// press the keyboard gamepad's North button.
 	Begin kernel.Sub[platform.WindowOpenedEvent]
-	// CloseWindow handles platform.CloseRequestedEvent: it closes the window.
-	CloseWindow kernel.Sub[platform.CloseRequestedEvent]
-	// Quit handles platform.WindowClosedEvent: it quits Config.Supervisor.
-	Quit kernel.Sub[platform.WindowClosedEvent]
 }

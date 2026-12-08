@@ -96,8 +96,15 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 			return event, in
 		}),
 		ReleaseSurface: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-			lastPresent := p.device.frames.markClosing(event.Window)
+			lastPresent := p.device.frames.markReleasing(event.Window)
 			return event, ex.Schedule(p.tasks.ReleaseSurface, event.Window, in, lastPresent).Handle()
+		}),
+		ChangeSurface: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.NativeHandleEvent) (platform.NativeHandleEvent, kernel.JobHandle) {
+			if event.Native.IsEmpty() {
+				lastPresent := p.device.frames.markReleasing(event.Window)
+				return event, ex.Schedule(p.tasks.ReleaseSurface, event.Window, in, lastPresent).Handle()
+			}
+			return event, ex.Schedule(p.tasks.CreateSurface, event.Window, in).Handle()
 		}),
 	})
 	return nil

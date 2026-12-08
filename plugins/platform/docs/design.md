@@ -11,7 +11,7 @@ changes into state and events, the overlay of filesystems, and the values kept
 in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
-suspend and resume, the cursor, the filesystem adapters, the memory mount,
+suspend and resume, low memory, the cursor, the filesystem adapters, the memory mount,
 the headless plugin, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
@@ -55,7 +55,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `ProcessEvents` | pinned task | The pump. |
 | `FS` | alias of `fs.FS`, resource | Read access to files: the overlay, which only reads. |
 | `WriteFS`, `ElevateFileAccess` | interface, function | Write access to files: the overlay that writes, which `ElevateFileAccess` gives from the write handle on `FS` alone. |
-| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewDiskWriteFS` or `filesystems.NewLocalStorageWriteFS`. |
+| `WriteFSSocket` | optional exclusive socket | The writable filesystem the application binds: `filesystems.NewWriteFS`. |
 | `ReadMountSocket` | optional socket | A read mount the application binds: any `fs.FS` at a priority, optionally under a prefix, `filesystems.NewMemoryFS` among them. |
 | `Values` | resource | The values, a JSON file in `FS`: `Get` takes the `FS`; `Set`, `Delete` and `Flush` take the `WriteFS`. |
 | `OnScreenKeyboardSocket` | optional exclusive socket | The on-screen keyboard: `Show`, `Hide` and `CoveredArea`. Bound by steamworkshop's Steam keyboard, or in a test by `platform/headless`; host binds none. |
@@ -93,17 +93,18 @@ From [Several windows, and which window an event belongs to](https://github.com/
   the window state. A job writes it under the write lock; the window state
   in it is written only by the pump, and read by any job under the read lock.
 - **The window request** holds, per desired window, its entry, title, size,
-  fullscreen and visibility, and beside it the window's cursor request.
+  fullscreen, visibility and orientations, and beside it the window's cursor
+  request.
   - **open:** `Open` adds an entry and answers its `Window` at once; the OS
     window is created on the next pump run;
   - **change:** `Change` replaces the whole entry, and `SetTitle`, `SetSize`,
-    `SetFullscreen` and `SetHidden` set one field;
+    `SetFullscreen`, `SetHidden` and `SetOrientations` set one field;
   - **close:** `Close` removes the entry.
 
   The pump applies only what changed, so repeated writes in one frame cost
   one OS call. Titles live in the resource.
 - **The window state**, per window: open or not yet, window size, framebuffer
-  size, scale, focus, safe area, effective cursor mode, the cursor position
+  size, scale, focus, safe area, orientation, effective cursor mode, the cursor position
   last applied with a count of those applied, and the native handle gfx
   creates its `Surface` from. `AppendWindows` answers every window it knows,
   and `FirstOpenWindow` the first opened of those open, allocating nothing
@@ -115,20 +116,52 @@ From [Several windows, and which window an event belongs to](https://github.com/
   enum, since a window plugin picks X11 or Wayland at run time, as
   host does, and gfx cannot tell from the build which surface to
   make. What each system puts in `Display` and
-  `Window` is written on those fields, and an implementation that makes
-  gfx's surface itself leaves them 0. The zero `WindowSystem` names none,
-  for tests and the headless plugin. The Android, iOS and browser maps add
-  theirs without changing the design.
+  `Window` is written on those fields. A handle is **empty**, its system
+  named and its `Window` 0, while the system has taken it back
+  (`NativeHandle.IsEmpty`). The zero `WindowSystem` names none, for tests
+  and the headless plugin, whose zero handle is not empty. The Android, iOS
+  and browser maps add theirs without changing the design.
+- **The native handle goes and comes**
+  ([cog on Android](https://github.com/dvoyni/cog/issues/1348)). On Android
+  the window stays while its `ANativeWindow` goes in the background and comes
+  back as another, so the window system reports `WindowChangeNativeHandle`,
+  empty when the system takes the handle back, and platform publishes it as
+  `NativeHandleEvent{Window, Native}`, `WindowManager.Native` answering the
+  current one. A window may open with an empty handle and a zero size, its
+  first handle coming through the change. The system may take the handle
+  only once nothing uses it, so platform waits for the jobs of an empty
+  handle's event, as gfx's surface release after the last present, as its
+  stop waits for `ReleaseNativeHandlesEvent`'s, and then calls
+  `WindowsSocket.ReleaseNativeHandle(window)` from its pump, at the start of
+  the first run after they finish, so every window call stays in the pump;
+  with no jobs, at the next run. A window closed meanwhile is not released:
+  its `Close` lets go of everything. A window's handles alternate, an empty
+  one after one that is not, and another only once the empty one is
+  released, which is what keeps gfx's release before the next creation;
+  a window system that breaks it panics the pump. Desktop systems and
+  headless never empty a handle, and their `ReleaseNativeHandle` does
+  nothing.
 - **Lifecycle events:** `WindowOpenedEvent` once the OS window exists and its
-  native handle is valid, `WindowClosedEvent` once it is gone, including a
-  window the OS closed by itself. gfx creates and releases surfaces on them.
-- **Closing is the application's.** `CloseRequestedEvent` only asks; nothing
-  closes until the entry is removed. Quitting is the supervisor's
-  ([Quitting](https://github.com/dvoyni/cog/issues/633)): no window plugin
-  quits as the last window closes. A quit the system asks for,
-  such as macOS's ⌘Q or the end of the user's session, is a close request
-  on every open window, which the application cannot tell from the user's
-  close ([quit](https://github.com/dvoyni/cog/issues/1271)).
+  native handle is valid, or empty, `WindowClosedEvent` once it is gone,
+  including a window the OS closed by itself. gfx creates and releases
+  surfaces on them, and on `NativeHandleEvent`.
+- **A close request nobody cancels closes its window, and the last close
+  terminates the application**
+  ([ADR 0001](adr/0001-a-close-request-nobody-cancels-closes-and-the-last-close-terminates.md)).
+  platform reads `CloseRequestedEvent` back from `Publish`: with no handler,
+  or `Cancel` still false after the last, it removes the window's entry, so
+  the window closes on the next run with a `WindowClosedEvent`, and when no
+  entry is left it calls `Kernel.Terminate`. A minimal game quits from its
+  close box with no code, and the close box of one of several windows closes
+  that one alone. A handler that sets `Cancel` takes the close over: nothing
+  closes, and its plugin closes or terminates later, deciding in a job,
+  since a handler reads no resource. A quit the system asks for, such as
+  macOS's ⌘Q or the end of the user's session, is a close request on every
+  open window ([quit](https://github.com/dvoyni/cog/issues/1271)).
+  `Forced` marks one the system carries out whatever the application does,
+  such as a session's end: on it `Cancel` only delays, the window system
+  holding the system until the application terminates or its deadline
+  passes. ⌘Q and the Dock's Quit are unforced, and `Cancel` cancels them.
 
 ## The pump
 
@@ -144,12 +177,14 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
   (`ex.Join(in, processEvents)`), so the track's in-flight limit sees it.
   Otherwise each beat queues another pump behind a blocked main thread.
 - **One run:**
-  1. apply the window request's changes through the `WindowsSocket`;
-  2. let it pump the OS's pending events, and collect the window changes they
-     made, the focus changes among them, and the application's suspends and
-     resumes;
-  3. fold them into the `WindowManager` under its write lock;
-  4. publish the events, in the order the changes arrived.
+  1. let go, through the `WindowsSocket`, of every empty native handle whose
+     event's jobs have finished;
+  2. apply the window request's changes through the `WindowsSocket`;
+  3. let it pump the OS's pending events, and collect the window changes they
+     made, the focus and native handle changes among them, the application's
+     suspends and resumes, and the system's warnings of low memory;
+  4. fold them into the `WindowManager` under its write lock;
+  5. publish the events, in the order the changes arrived.
 
   Without a window implementation a run does nothing.
 
@@ -165,16 +200,19 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 ## Events
 
 Every event names its `Window`, but the application's suspend and resume,
-which are no window's.
+and low memory, which are no window's.
 
 | Event | Carries |
 |---|---|
 | `WindowOpenedEvent`, `WindowClosedEvent` | see Windows |
-| `CloseRequestedEvent` | the user asked to close the window |
+| `CloseRequestedEvent` | the user or the system asked to close the window: `Cancel`, which a handler sets to keep it, and `Forced`, a quit the system carries out whatever the application does |
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
+| `LowMemoryEvent` | nothing, no level: the system is short of memory and may end the application, for plugins to free what they can rebuild ([low memory](https://github.com/dvoyni/cog/issues/1362)); Android reports it, in order with the window changes, and desktop systems never. Which plugins free their caches on it is later work |
+| `NativeHandleEvent` | the window's new native handle, empty while the system has taken it back; the window state holds it before it is published. See Windows |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
+| `OrientationEvent` | which way the window's display faces, once after the window opens and on each turn, before the turn's resize and safe area; the window state holds it before it is published. Desktop systems and headless never publish it |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 | `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |
 
@@ -224,6 +262,38 @@ Android 15 gives no way out, so a game must be told what they cover.
 - **The on-screen keyboard is no part of it**, so the whole layout does not
   jump when typing starts.
 - **headless** reports the safe area a test gives with `SetSafeArea`.
+
+## Orientation
+
+From [Orientation on Android](https://github.com/dvoyni/cog/issues/1356), on
+the [Android map](https://github.com/dvoyni/cog/issues/1348): a game chooses
+which way a phone may turn, and hears that it turned.
+
+- **`OrientationFlags`** holds `OrientationFlagLandscape` and
+  `OrientationFlagPortrait`, each both sides of its axis, both together any,
+  so the player's rotation lock is respected. One side alone is not offered.
+- **The request is the window's**, `WindowEntry.Orientations`, set by
+  `SetOrientations` beside `SetFullscreen` and `SetHidden`: Android's activity
+  has one, and iOS orients per scene. The package gives the orientations at
+  launch, so a game never turns as it opens; a request changes them later, as
+  a portrait menu before a landscape match. Zero asks nothing: the window
+  system is not asked. A window system applies it from the pump; desktop
+  systems ignore it; headless keeps it as the rest of the entry.
+- **`OrientationEvent{Window, Orientation, Reversed}`**, carried by
+  `WindowChangeOrientation`, says which way the display faces: `Orientation`
+  holds exactly one flag, a change holding any other panicking the pump, and
+  `Reversed` is reverse landscape or upside-down portrait, so a half turn
+  publishes it too and the values do not hang on the device's natural
+  orientation. Landscape is the device turned a quarter counterclockwise from
+  upright portrait, its top edge on the player's left; reversed landscape a
+  quarter clockwise, its top on the right; reversed portrait upside down.
+- **The implementation orders it.** It reports the orientation once after the
+  window opens, with its first value, and on a turn before the turn's resize,
+  sizes swapped on a quarter turn, and its safe area, from one `Pump`; the
+  pump publishes them in that order, so a resize handler already knows the
+  orientation.
+- **The window state holds it**, `Orientation(window)`; zero flags is not
+  known, which desktop systems and headless always answer.
 
 ## Monitor
 
@@ -358,8 +428,8 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 - **The application's plugins give platform's sockets layers in `Init`,**
   listed anywhere in `Spawn`. Filesystems are adapters, not plugins, so one
   application mixes them freely. Any plugin attaches read mounts,
-  `AttachSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: an `embed.FS`, an
-  `os.Root`'s `FS`. At most one binds the writable filesystem,
+  `AttachSocket(platform.ReadMountSocket{FS, Priority, Prefix})`: a resource
+  filesystem, an `embed.FS`, an `os.Root`'s `FS`. At most one binds the writable filesystem,
   `BindSocket(kernel.Fill[platform.WriteFSSocket](writable))`; two is a composition error
   the kernel reports. Without one, the `FS` resource reads the read mounts
   alone and every write fails with `ErrNoWriteFS`; without any layer, every
@@ -437,25 +507,57 @@ From [Filesystems before Spawn and as a resource](https://github.com/dvoyni/cog/
 
 From [disk: read-mount directories and the writable directory](https://github.com/dvoyni/cog/issues/654).
 `github.com/dvoyni/cog/plugins/platform/filesystems` holds the writable
-filesystems and the memory mount, each a constructor the binding plugin
-calls in its `Init`. Other read mounts need none: any `fs.FS` binds as it
+filesystem, the resource filesystem and the memory mount, each a
+constructor the binding plugin calls in its `Init`. Other read mounts need none: any `fs.FS` binds as it
 is.
 
-- **`NewDiskWriteFS(directory)`** keeps the files in a directory on disk,
-  created with its parents when missing; a relative directory resolves
-  against the working directory, once. Every name stays inside it, symbolic
-  links included: it is an `os.Root`, open until `Close`, which the binding
-  plugin calls in its `Destroy`. A write refuses a name `fs.ValidPath`
-  rejects, so nothing is written that the overlay could not read back. A
-  directory read mount is an `os.Root`'s `FS`, opened and closed the same
-  way.
-- **`NewLocalStorageWriteFS(key)`** (`js`) keeps the files in the page's
-  `localStorage`, as v1 did: one JSON document under the key, read whole by
-  every call and written whole by every change, so it survives a reload. It
-  follows the disk's rules: a file's directory must exist, nothing is written
-  over a directory, and a directory is removed only empty. `localStorage`
-  keeps a few megabytes per origin, so it suits values and saves; a write
-  over the quota fails and leaves the files as they were.
+- **`NewWriteFS(folder)`** is the writable filesystem, one call for every
+  system, so a game makes it with the same code on each: a `*WriteFS`, its
+  type declared once per system, which the binding plugin closes in its
+  `Destroy`. What `folder` names is the system's:
+  - **On the desktop** it keeps the files in a folder on disk, created with
+    its parents when missing; a relative folder resolves against the working
+    directory, once, and an absolute one is allowed. Every name stays inside
+    it, symbolic links included: it is an `os.Root`, open until `Close`. A
+    write refuses a name `fs.ValidPath` rejects, so nothing is written that
+    the overlay could not read back. A directory read mount is an
+    `os.Root`'s `FS`, opened and closed the same way.
+  - **On Android** the folder is one on disk as on the desktop, a relative
+    one resolved against the app's internal data path, which host's
+    Android subpackage answers, private to the app and kept across its
+    restarts and updates, and an absolute one refused
+    ([Android's assets and data path](https://github.com/dvoyni/cog/issues/1382)).
+  - **In a browser** (`js`) the folder is the key of the page's
+    `localStorage` the files are kept under, as v1 did: one JSON document
+    under the key, read whole by every call and written whole by every
+    change, so it survives a reload; `Close` releases nothing, yet every call
+    after it fails as on the desktop. It follows the disk's rules: a file's
+    directory must exist, nothing is written over a directory, and a
+    directory is removed only empty.
+    `localStorage` keeps a few megabytes per origin, so it suits values and
+    saves; a write over the quota fails and leaves the files as they were.
+- **`NewResourceFS(p)`**, a **resource filesystem**, is a read mount of
+  plugin `p`'s resource files
+  ([filesystems: NewResourceFS over a plugin's resource files](https://github.com/dvoyni/cog/issues/1371)),
+  so a game carries its own files in its plugin's redist tree, as every
+  plugin carries its own, and an `embed.FS` still binds beside it.
+  - It is an adapter like the others: the plugin is a constructor argument,
+    not a `Config`, and the game's plugin binds it, with itself.
+  - It is `libs/plugin`'s `ResourceFS`, which reads as `plugin.Resource`
+    looks: run from source, `p`'s own `redist/{<GOOS>_<GOARCH>,<GOOS>,all}/res`
+    merged, a folder in several listing what each holds and a path held by
+    two an error when opened; in a game shipped by cogship, the folder
+    cogship merged every plugin's res files into beside the executable,
+    `Contents/Resources` in an `.app`. On Android it is host's Android
+    subpackage's `AssetFS`, the APK's `assets/`, into which cogship merged
+    every plugin's res files: names, sizes and listings from the APK's zip
+    directory, read once, and a file's bytes through the asset manager.
+  - Where it cannot read, the constructor answers an error saying why, never
+    a panic: a `-trimpath` build from source, an executable run where its
+    source is not, and a browser (`js`), until
+    [cog in the browser](https://github.com/dvoyni/cog/issues/1217) builds
+    one.
+  - It holds nothing open, and reads the disk as each file is opened.
 - **`NewMemoryFS()`**, a **memory mount**, keeps files in memory, for bytes
   that are not files, such as a glTF's embedded images, which render then
   loads by path ([render: what render loads, how a second load shares the first, and when an asset is freed](https://github.com/dvoyni/cog/issues/806)).
@@ -476,12 +578,12 @@ is.
     ([render: hot reload of shaders and loaded assets](https://github.com/dvoyni/cog/issues/821)).
   - Nothing in it is persisted. The overlay and the `FS` API stay as they
     are.
-- **Android has none** until [the Android map](https://github.com/dvoyni/cog/issues/1215)
-  builds them. `filesystemsandroid`, which read the APK's assets and answered
-  the app's data path through the gogpu fork
-  ([#1173](https://github.com/dvoyni/cog/issues/1173)), went with the gogpu
-  plugin; what it found of Android's asset manager and the APK's zip
-  directory is in that issue and in this file's history.
+- **On Android** both constructors call host's public Android-only
+  subpackage, `plugins/host/android`, from their `_android.go` files, which
+  holds the activity's state, as
+  [Assets and data](https://github.com/dvoyni/cog/issues/1351) decided:
+  no Android code is in `libs/plugin`, and Android gains no constructors of
+  its own. Where no activity started the program, both answer an error.
 
 ## URLs
 
@@ -503,7 +605,9 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
 - **Who binds it:** the host plugin on Windows, macOS and Linux,
   which asks the system to open the URL with its own command, `rundll32
   url.dll,FileProtocolHandler`, `open` or `xdg-open`. Its error says only
-  that the command did not start. platform keeps holding no OS code.
+  that the command did not start. On Android host hands the URL to
+  `Intent.ACTION_VIEW`, and its error says when no app takes it. platform
+  keeps holding no OS code.
 - **An adapter binds it after the system's** and is handed the binding it
   replaces. A URL the adapter does not open goes to that binding, never to
   `URLOpener`, which answers the adapter itself. On Steam, the
@@ -633,7 +737,15 @@ Three seams, each through the interfaces an implementation installs:
 - **Windows.** A kernel spawned with platform and a fake that binds
   `WindowsSocket` and feeds window changes per pump run. Tests assert only
   through the `WindowManager` and the published events: window open and close,
-  focus, resizes, the cursor and its positions. A window plugin over an
+  focus, resizes, the cursor and its positions; a close request nobody
+  cancels closing its window and, the last, terminating, one of two closing
+  that one alone, a cancelled one keeping both, and `Forced` reaching the
+  handler; a native handle's change published and answered, an empty one
+  released only once its event's jobs finish, a window opening with an
+  empty handle and a zero size, and handles that do not alternate
+  panicking; the orientations asked, and the orientation published before
+  the resize and the safe area of its turn; and low memory, once, in order
+  with the window changes. A window plugin over an
   operating system passes `platformtest`, the shared suite, through its
   `Driver`
   ([the shared window suite](#the-shared-window-suite)).
@@ -642,9 +754,11 @@ Three seams, each through the interfaces an implementation installs:
   listings, priority and writes; values read once through the overlay,
   flushed to the writable layer, and on a window's close, with the missing
   and corrupt cases, and with no layer bound. Each adapter passes them
-  bound by a test plugin in a kernel of platform: the disk one against
+  bound by a test plugin in a kernel of platform: `NewWriteFS` against
   temporary directories, the `localStorage` one under Node
-  (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`).
+  (`GOOS=js GOARCH=wasm`, `NODE_OPTIONS=--localstorage-file=...`), and
+  `NewResourceFS` over libs/plugin's test plugin and its tree, from source
+  and under the `cogship` tag.
 - **URLs.** A kernel of platform and a game's plugin over `platform/headless`
   opens a URL through `URLOpener`: a binding of the test's records
   it and its error is answered, and with none bound the answer is

@@ -4,7 +4,8 @@
 // prints the language and the player's name, and on a button each unlocks
 // an achievement, sets a stat, shows and hides Steam's keyboard through
 // platform, shows a store page, and opens a web page through platform. It
-// binds nothing.
+// binds nothing, and handles no close request: platform closes the window
+// when the player asks, and terminates the application as it closes.
 package plugin
 
 import (
@@ -18,13 +19,6 @@ import (
 
 // PluginName is the plugin's name.
 const PluginName kernel.PluginName = "steamcheck"
-
-// Config is the plugin's part of the kernel's config, under PluginName.
-type Config struct {
-	// Supervisor is quit when the player asks to close the window. It must
-	// not be nil.
-	Supervisor *kernel.Supervisor
-}
 
 // Plugin is the command's plugin: it schedules platform's pump, input's
 // ProcessInput, what the buttons pressed ask and storefront's pump on each
@@ -44,13 +38,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 }
 
 // Init installs the check's state and Handlers, and subscribes the handlers
-// Handlers holds. A config of another type than *Config, or a nil
-// Config.Supervisor, is a composition error, and panics.
+// Handlers holds.
 func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
-	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
-	if pluginConfig.Supervisor == nil {
-		panic("steamcheck: Config.Supervisor is nil")
-	}
 	platformTasks, _ := configurator.Resource[platform.Tasks]()
 	processEvents := platformTasks.ProcessEvents
 	inputTasks, _ := configurator.Resource[input.Tasks]()
@@ -62,7 +51,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 	actTask := configurator.RegisterTask6(act)
 	printTextTask := configurator.RegisterTask0(printText)
 	clearTask := configurator.RegisterTask2(clearWindow)
-	supervisor := pluginConfig.Supervisor
 	configurator.InitResource(Handlers{
 		Begin: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowOpenedEvent) (platform.WindowOpenedEvent, kernel.JobHandle) {
 			return event, ex.Schedule(beginTask, event.Window, in).Handle()
@@ -78,10 +66,6 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 		}),
 		Clear: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event render.FrameEvent) (render.FrameEvent, kernel.JobHandle) {
 			return event, ex.Join(in, ex.Schedule(clearTask, event, event.Ready).Handle())
-		}),
-		Quit: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-			supervisor.Quit()
-			return event, in
 		}),
 	})
 	return nil

@@ -67,7 +67,7 @@ parallel jobs.
 | `SurfaceRequest`, `SurfaceConfiguration` | What every window's surface is asked for, and what one window got. |
 | `BufferMappedEvent`, `CapturedEvent`, `ReadCapture` | Readback and capture, asynchronous, delivered by events. |
 | `DeviceLostEvent`, `DeviceRecoveredEvent` | A device loss, and gfx's recovery from it under the same handles. |
-| `Handlers` | gfx's handlers, `Draw`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface`, for others to order theirs around. |
+| `Handlers` | gfx's handlers, `Draw`, `CreateSurface`, `ResizeSurface`, `ReleaseSurface`, `ChangeSurface`, for others to order theirs around. |
 | `Tasks` | The tasks a backend may need on the main thread, for it to pin. gfx schedules them; no one else may. |
 | `recording` | The recording adapter: the plugin `gfx/recording`, a backend for tests, or a server drawing nothing, that records every call instead of drawing. |
 
@@ -127,14 +127,13 @@ type Scene struct {
 // publication.
 type loadEvent struct{}
 
-// game opens a window, draws a triangle in it each render beat, and quits
-// once the window closes.
+// game opens a window and draws a triangle in it each render beat.
+// platform closes the window at its close box, and ends the application as
+// it closes.
 type game struct {
-	supervisor  *kernel.Supervisor
-	openWindow  *kernel.Task[kernel.NoArg, kernel.NoResult]
-	loadScene   *kernel.Task[kernel.NoArg, kernel.NoResult]
-	drawScene   *kernel.Task[gfx.DrawEvent, kernel.NoResult]
-	closeWindow *kernel.Task[platform.Window, kernel.NoResult]
+	openWindow *kernel.Task[kernel.NoArg, kernel.NoResult]
+	loadScene  *kernel.Task[kernel.NoArg, kernel.NoResult]
+	drawScene  *kernel.Task[gfx.DrawEvent, kernel.NoResult]
 }
 
 func (p *game) Name() kernel.PluginName { return gameName }
@@ -155,7 +154,6 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	p.openWindow = c.RegisterTask2(openWindow)
 	p.loadScene = c.RegisterTask3(loadScene)
 	p.drawScene = c.RegisterTask2(drawScene)
-	p.closeWindow = c.RegisterTask1(closeWindow)
 
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event loadEvent) (loadEvent, kernel.JobHandle) {
 		opened := ex.Schedule(p.openWindow, kernel.NoArg{}, in)
@@ -170,13 +168,6 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 	tasks, _ := c.Resource[platform.Tasks]()
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat gfx.RenderEvent) (gfx.RenderEvent, kernel.JobHandle) {
 		return beat, ex.Join(in, ex.Schedule(tasks.ProcessEvents, kernel.NoArg{}).Handle())
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		return event, ex.Schedule(p.closeWindow, event.Window, in).Handle()
-	})
-	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		p.supervisor.Quit()
-		return event, in
 	})
 	return nil
 }
@@ -266,12 +257,6 @@ func drawScene(k *kernel.Kernel, e gfx.DrawEvent, device kernel.Read[gfx.Device]
 	return kernel.NoResult{}
 }
 
-// closeWindow closes the window the user asked to close.
-func closeWindow(k *kernel.Kernel, window platform.Window, manager kernel.Write[*platform.WindowManager]) kernel.NoResult {
-	manager.Get().Close(window)
-	return kernel.NoResult{}
-}
-
 func init() { runtime.LockOSThread() }
 
 func main() {
@@ -294,7 +279,7 @@ func main() {
 		gfx.NewPlugin(),
 		host.NewPlugin(), // windows, and keyboard and mouse
 		wgpunative.NewPlugin(),     // the backend
-		&game{supervisor: s},
+		&game{},
 	); err != nil {
 		panic(err)
 	}
@@ -379,7 +364,7 @@ is what matters, not its `Dependencies`, which only check it.
 - **`Destroy`** releases only what a `Start` that failed at the device had
   requested.
 
-End the application through the supervisor, `Supervisor.Quit`, so the release
+End the application with `Kernel.Terminate` or `Supervisor.Terminate`, so the release
 runs: releasing the device cleanly is what saves Vulkan's pipeline cache.
 
 What gfx shares through the kernel, every resource, event and socket, is
@@ -1000,6 +985,14 @@ Every window platform opens gets a **surface**, named by its
 `WindowClosedEvent`, after the last present. A creation that fails goes to
 `LogErr` and leaves the window without a surface: it is never drawn.
 
+A window's native handle may go and come while the window stays open, as on
+Android in the background. On a `platform.NativeHandleEvent` with an empty
+handle gfx releases the window's surface after the last present, so a frame
+in flight is presented first, and draws the window nothing until a new
+handle comes, on which it creates a surface from it. A window opened with an
+empty handle gets no surface, and nothing is logged, until its first
+handle.
+
 **One surface request** for the whole application, `SurfaceRequest{Format,
 PresentMode}`, from `Config.Surface`. Zero is `TextureFormatBGRA8Unorm`
 where the surface offers it, else the first format it offers, as Android's
@@ -1338,7 +1331,7 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 	var instance *recording.Instance
 	clock := metronome.NewManualClock()
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
 			Clock:  clock,
@@ -1352,7 +1345,7 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 		headless.NewPlugin(), // plugins/platform/headless
 		gfx.NewPlugin(),
 		recording.NewPlugin(),
-		&game{supervisor: supervisor},
+		&game{},
 	); err != nil {
 		t.Fatal(err)
 	}

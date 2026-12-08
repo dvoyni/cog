@@ -11,6 +11,14 @@ The one owner of every kernel in an application, and of the main thread and the 
 One isolated runtime under a supervisor: its resources, tasks, handlers and jobs. Kernels share nothing and reach each other only by publishing events.
 _Avoid_: Engine, world, instance
 
+**Quit**:
+A kernel stopping, asked by itself or by its supervisor, while the supervisor and its other kernels keep running.
+_Avoid_: Destroy, close, exit
+
+**Terminate**:
+Ending the application: every kernel quits, no other spawns, and the supervisor is done.
+_Avoid_: Quit, exit, shutdown
+
 **Plugin**:
 A statically linked unit of functionality installed into a kernel at spawn, identified within it by its name.
 _Avoid_: Module, extension, system

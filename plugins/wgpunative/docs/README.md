@@ -2,7 +2,7 @@
 
 How a game runs gfx on the wgpunative plugin, beside
 [host](../../host/docs/README.md), on Windows (Vulkan and
-DX12), Linux (Vulkan) and macOS (Metal), and how a game ships there through
+DX12), Linux (Vulkan), macOS (Metal) and Android (Vulkan), and how a game ships there through
 `go tool cogship`, with wgpu-native the one library it carries. The design
 behind it is in
 [`design.md`](design.md). It assumes [gfx's guide](../../gfx/docs/README.md):
@@ -65,6 +65,7 @@ notice a player must be able to read:
 | Windows, amd64 and arm64 | `windows_amd64/lib/wgpu_native.dll` and `windows_arm64/lib/wgpu_native.dll` |
 | Linux, amd64 and arm64 | `linux_amd64/lib/libwgpu_native.so` and `linux_arm64/lib/libwgpu_native.so` |
 | macOS, arm64 | `darwin_arm64/lib/libwgpu_native.dylib` |
+| Android, arm64 | `android_arm64/lib/libwgpu_native.so` |
 | every system | `all/res/licenses/wgpu-native.txt`, the licence |
 
 The plugin's `Init` finds its system's file through `libs/plugin`'s
@@ -162,6 +163,7 @@ windows, keys and mouse, loads only the system's own.
 | Windows, amd64 and arm64 | `wgpu_native.dll`, beside `mygame.exe` | `licenses\wgpu-native.txt`, beside it | nothing: it is linked with the static C runtime, so no Visual C++ runtime is installed |
 | Linux, amd64 and arm64 | `libwgpu_native.so`, beside `mygame` | `licenses/wgpu-native.txt`, beside it | glibc 2.28, `libgcc_s.so.1` and `libvulkan.so.1` |
 | macOS, arm64 | `MyGame.app/Contents/Frameworks/libwgpu_native.dylib` | `MyGame.app/Contents/Resources/licenses/wgpu-native.txt` | nothing |
+| Android, arm64 | `lib/arm64-v8a/libwgpu_native.so`, in `mygame.apk` beside the game's library | `assets/licenses/wgpu-native.txt`, in the APK | Vulkan |
 
 cogship signs nothing: signing, and notarizing on macOS, are the steps below.
 A game on Steam ships Steam's library too, where
@@ -371,8 +373,10 @@ open "$APP"
 - **A vertex buffer gfx calls unused** steps per vertex: wgpu-native does
   not support unused vertex buffers.
 - **A clear of zero bytes records nothing:** wgpu-native aborts on one.
-- **Android, iOS and the browser are their own maps:**
-  [Android](https://github.com/dvoyni/cog/issues/1215),
+- **Android draws through Vulkan alone,** into a surface that offers
+  RGBA8Unorm, which gfx takes, and only the Inherit alpha mode, which
+  wgpu-native's automatic alpha mode takes.
+- **iOS and the browser are their own maps:**
   [iOS](https://github.com/dvoyni/cog/issues/1216) and
   [the browser](https://github.com/dvoyni/cog/issues/1217); GLES and 32-bit
   targets are out of scope.

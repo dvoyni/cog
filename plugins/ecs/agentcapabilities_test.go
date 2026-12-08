@@ -97,7 +97,7 @@ type agentWorlds struct {
 func spawnAgentWorlds(t *testing.T) *agentWorlds {
 	h := &agentWorlds{agent: &callerPlugin{}}
 	s := kernel.NewSupervisor(nil)
-	quitAfter(t, s)
+	terminateAfter(t, s)
 	_, err := s.Spawn(nil, 2, NewPlugin(), testPlugin{init: func(c *kernel.Configurator) {
 		RegisterWorld[game](c, WorldOptions{LastIndex: 1<<20 - 1})
 		RegisterComponent[game, position](c, "position")
@@ -160,7 +160,7 @@ func (h *agentWorlds) callUpdate(request updateRequest) (updateResponse, error) 
 func TestEcsOffersItsLooksReadOnlyAndItsWritesNot(t *testing.T) {
 	mcp := &socketPlugin{}
 	s := kernel.NewSupervisor(nil)
-	quitAfter(t, s)
+	terminateAfter(t, s)
 	if _, err := s.Spawn(nil, 1, NewPlugin(), mcp); err != nil {
 		t.Fatal(err)
 	}
@@ -787,7 +787,7 @@ func TestABeatOfSystemsAllocatesNothingWithMcpListedAndNothingCalled(t *testing.
 				plugins = append(plugins, &callerPlugin{})
 			}
 			s := kernel.NewSupervisor(nil)
-			quitAfter(t, s)
+			terminateAfter(t, s)
 			id, err := s.Spawn(nil, 4, plugins...)
 			if err != nil {
 				t.Fatal(err)

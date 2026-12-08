@@ -1,11 +1,13 @@
 package filesystems_test
 
 import (
+	"io/fs"
 	"testing"
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
 	"github.com/dvoyni/cog/plugins/platform"
+	"github.com/dvoyni/cog/plugins/platform/filesystems"
 )
 
 // harness is the application's plugin and the supervisor's logger: it binds
@@ -70,9 +72,29 @@ func spawn(t *testing.T, bind func(c *kernel.Configurator)) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	h.respawn(bind)
 	return h
+}
+
+// newWriteFS makes the WriteFS kept in folder, closed when the test ends.
+func newWriteFS(t *testing.T, folder string) *filesystems.WriteFS {
+	t.Helper()
+	writable, err := filesystems.NewWriteFS(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writable.Close() })
+	return writable
+}
+
+// bindWriteFS answers a bind of writable as the writable filesystem and of
+// mounts as read mounts at their index's priority.
+func bindWriteFS(writable *filesystems.WriteFS, mounts ...fs.FS) func(c *kernel.Configurator) {
+	return func(c *kernel.Configurator) {
+		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))
+		bindMounts(mounts...)(c)
+	}
 }
 
 // respawn destroys h's kernel, if any, and spawns platform and the harness
@@ -80,7 +102,7 @@ func spawn(t *testing.T, bind func(c *kernel.Configurator)) *harness {
 func (h *harness) respawn(bind func(c *kernel.Configurator)) {
 	h.t.Helper()
 	if h.kernel != nil {
-		h.supervisor.Destroy(h.kernel.ID())
+		h.supervisor.QuitKernel(h.kernel.ID())
 	}
 	h.bind = bind
 	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h)

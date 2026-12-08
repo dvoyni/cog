@@ -123,6 +123,10 @@ func (f *fake) Close(window platform.Window) error {
 	return nil
 }
 
+func (f *fake) ReleaseNativeHandle(window platform.Window) {
+	f.calls = append(f.calls, "release native handle")
+}
+
 func (f *fake) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	changes = append(changes, f.windowChanges...)
 	f.windowChanges = f.windowChanges[:0]
@@ -174,6 +178,9 @@ type harness struct {
 	mutex        sync.Mutex
 	published    []any
 	errors       []error
+	// cancelCloses has the harness's own handler, after its recorders, set
+	// every close request's Cancel.
+	cancelCloses bool
 }
 
 func (h *harness) Name() kernel.PluginName { return "test" }
@@ -235,8 +242,17 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	subscribeRecord[platform.ResizeEvent](c, h)
 	subscribeRecord[platform.MonitorMetricsEvent](c, h)
 	subscribeRecord[platform.SafeAreaEvent](c, h)
+	subscribeRecord[platform.OrientationEvent](c, h)
+	subscribeRecord[platform.NativeHandleEvent](c, h)
 	subscribeRecord[platform.ApplicationSuspendedEvent](c, h)
 	subscribeRecord[platform.ApplicationResumedEvent](c, h)
+	subscribeRecord[platform.LowMemoryEvent](c, h)
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
+		h.mutex.Lock()
+		defer h.mutex.Unlock()
+		event.Cancel = h.cancelCloses
+		return event, in
+	})
 	return nil
 }
 
@@ -285,7 +301,7 @@ func spawnWith(t *testing.T, f *fake, configs map[kernel.PluginName]any, plugins
 	t.Helper()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	id, err := h.supervisor.Spawn(configs, 2, append([]kernel.Plugin{f, platform.NewPlugin()}, append(plugins, h)...)...)
 	if err != nil {
 		t.Fatal(err)
@@ -389,6 +405,21 @@ func (h *harness) wait(out kernel.JobHandle) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// awaitTermination ticks the main thread until the supervisor is done, and
+// answers false when that takes over 5s.
+func (h *harness) awaitTermination() bool {
+	h.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); runtime.Gosched() {
+		h.supervisor.TickMainThread()
+		select {
+		case <-h.supervisor.Done():
+			return true
+		default:
+		}
+	}
+	return false
 }
 
 // takePublished answers the events published since the last call.
@@ -552,7 +583,7 @@ func TestHandleKeptPastCloseNamesNothing(t *testing.T) {
 	}
 }
 
-func TestCloseRequestedClosesNothing(t *testing.T) {
+func TestACloseRequestNobodyCancelsClosesTheWindowAndTheLastTerminates(t *testing.T) {
 	h := spawn(t, newFake())
 	window := h.open(platform.WindowEntry{Title: "main"})
 	h.pump()
@@ -563,14 +594,70 @@ func TestCloseRequestedClosesNothing(t *testing.T) {
 	if got, want := h.takePublished(), []any{platform.CloseRequestedEvent{Window: window}}; !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
 	}
+	if !h.awaitTermination() {
+		t.Fatal("the application runs on after its last window's close request, want it terminated")
+	}
+}
+
+func TestTheCloseOfOneOfTwoWindowsClosesThatOneAlone(t *testing.T) {
+	h := spawn(t, newFake())
+	closed := h.open(platform.WindowEntry{Title: "closed"})
+	kept := h.open(platform.WindowEntry{Title: "kept"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: closed})
+	h.pump()
+	h.pump()
+	want := []any{platform.CloseRequestedEvent{Window: closed}, platform.WindowClosedEvent{Window: closed}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pumps published %v, want %v", got, want)
+	}
+	if _, ok := h.entry(closed); ok {
+		t.Error("the window asked to close kept its entry")
+	}
+	if !h.manager.IsOpen(kept) {
+		t.Error("the other window closed with the one asked to close")
+	}
+	if h.supervisor.GetKernel(h.kernel.ID()) == nil {
+		t.Fatal("the close of one of two windows ended the kernel")
+	}
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: kept})
+	h.pump()
+	if !h.awaitTermination() {
+		t.Fatal("the application runs on after the close request of the window left, want it terminated")
+	}
+}
+
+func TestACancelledCloseRequestKeepsTheWindowAndTheApplication(t *testing.T) {
+	h := spawn(t, newFake())
+	h.cancelCloses = true
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window},
+		platform.WindowChange{Kind: platform.WindowChangeCloseRequested, Window: window, Forced: true},
+	)
+	h.pump()
+	h.pump()
+	want := []any{platform.CloseRequestedEvent{Window: window}, platform.CloseRequestedEvent{Window: window, Forced: true}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pumps published %v, want %v", got, want)
+	}
 	if !h.manager.IsOpen(window) {
-		t.Fatal("a close request closed the window")
+		t.Error("a cancelled close request closed the window")
 	}
 	if _, ok := h.entry(window); !ok {
-		t.Fatal("a close request removed the window's entry")
+		t.Error("a cancelled close request removed the window's entry")
 	}
 	if got, want := h.fake.calls, []string{"open main"}; !slices.Equal(got, want) {
-		t.Fatalf("the fake was called %v, want %v", got, want)
+		t.Errorf("the fake was called %v, want %v", got, want)
+	}
+	if h.supervisor.GetKernel(h.kernel.ID()) == nil {
+		t.Fatal("a cancelled close request ended the kernel")
 	}
 }
 
@@ -655,6 +742,32 @@ func TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges(
 	}
 	if got := h.takePublished(); !slices.Equal(got, want) {
 		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+}
+
+func TestLowMemoryIsPublishedOnceInOrderWithTheWindowChanges(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main"})
+	h.pump()
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window, Focused: true},
+		platform.WindowChange{Kind: platform.WindowChangeLowMemory},
+		platform.WindowChange{Kind: platform.WindowChangeFocus, Window: window},
+	)
+	h.pump()
+	want := []any{
+		platform.FocusEvent{Window: window, Focused: true},
+		platform.LowMemoryEvent{},
+		platform.FocusEvent{Window: window},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the pump published %v, want %v", got, want)
+	}
+	h.pump()
+	if got := h.takePublished(); len(got) != 0 {
+		t.Errorf("the next pump published %v, want nothing", got)
 	}
 }
 
@@ -781,6 +894,100 @@ func TestASafeAreaReportedIsPublishedWhenItChangesAndAnswered(t *testing.T) {
 	}
 	if got := h.manager.SafeArea(window); got != turned {
 		t.Errorf("SafeArea = %v, want %v", got, turned)
+	}
+}
+
+func TestSetOrientationsReachesTheWindowsChangeAndZeroAsksNothing(t *testing.T) {
+	h := spawn(t, newFake())
+	opened := platform.WindowEntry{Title: "main"}
+	window := h.open(opened)
+	h.pump()
+	h.change(func(manager *platform.WindowManager) { manager.SetOrientations(window, 0) })
+	h.pump()
+	if got, want := h.fake.calls, []string{"open main"}; !slices.Equal(got, want) {
+		t.Fatalf("zero orientations on a window opened with none called the fake %v, want %v", got, want)
+	}
+
+	h.change(func(manager *platform.WindowManager) {
+		manager.SetOrientations(window, platform.OrientationFlagPortrait)
+	})
+	if entry, _ := h.entry(window); entry.Orientations != platform.OrientationFlagPortrait {
+		t.Fatalf("the entry's orientations are %b after SetOrientations, want portrait", entry.Orientations)
+	}
+	h.pump()
+	portrait := platform.WindowEntry{Title: "main", Orientations: platform.OrientationFlagPortrait}
+	want := []string{"open main", fmt.Sprintf("change %v to %v", opened, portrait)}
+	if got := h.fake.calls; !slices.Equal(got, want) {
+		t.Fatalf("the fake was called %v, want %v", got, want)
+	}
+
+	var answered bool
+	h.change(func(manager *platform.WindowManager) {
+		manager.Close(window)
+		answered = manager.SetOrientations(window, platform.OrientationFlagLandscape)
+	})
+	if answered {
+		t.Error("SetOrientations on a closed window answered true")
+	}
+}
+
+func TestAnOrientationIsPublishedBeforeTheResizeAndSafeAreaOfItsTurnAndAnswered(t *testing.T) {
+	h := spawn(t, newFake())
+	window := h.open(platform.WindowEntry{Title: "main", Size: platform.Size{Width: 400, Height: 800}})
+	if orientation, reversed := h.manager.Orientation(window); orientation != 0 || reversed {
+		t.Fatalf("Orientation of a window not open = %b, %v, want zero flags", orientation, reversed)
+	}
+	h.pump()
+	if orientation, reversed := h.manager.Orientation(window); orientation != 0 || reversed {
+		t.Fatalf("Orientation of a window none was reported for = %b, %v, want zero flags", orientation, reversed)
+	}
+	h.takePublished()
+
+	h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: platform.OrientationFlagPortrait})
+	h.pump()
+	want := []any{platform.OrientationEvent{Window: window, Orientation: platform.OrientationFlagPortrait}}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("the first orientation published %v, want %v", got, want)
+	}
+
+	safeArea := platform.Rect{X: 32, Width: 736, Height: 400}
+	h.fake.windowChanges = append(h.fake.windowChanges,
+		platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: platform.OrientationFlagLandscape, Reversed: true},
+		platform.WindowChange{Kind: platform.WindowChangeResize, Window: window, Size: platform.Size{Width: 800, Height: 400}, FramebufferSize: platform.Size{Width: 1600, Height: 800}, Scale: 2},
+		platform.WindowChange{Kind: platform.WindowChangeSafeArea, Window: window, SafeArea: safeArea},
+	)
+	h.pump()
+	want = []any{
+		platform.OrientationEvent{Window: window, Orientation: platform.OrientationFlagLandscape, Reversed: true},
+		platform.ResizeEvent{Window: window, Size: platform.Size{Width: 800, Height: 400}, FramebufferSize: platform.Size{Width: 1600, Height: 800}, Scale: 2},
+		platform.SafeAreaEvent{Window: window, Area: safeArea},
+	}
+	if got := h.takePublished(); !slices.Equal(got, want) {
+		t.Fatalf("a turn published\n%v\nwant\n%v", got, want)
+	}
+	if orientation, reversed := h.manager.Orientation(window); orientation != platform.OrientationFlagLandscape || !reversed {
+		t.Errorf("Orientation = %b, %v, want reversed landscape", orientation, reversed)
+	}
+}
+
+func TestAnOrientationChangeHoldingOtherThanOneFlagPanics(t *testing.T) {
+	for _, orientation := range []platform.OrientationFlags{0, platform.OrientationFlagLandscape | platform.OrientationFlagPortrait} {
+		h := spawn(t, newFake())
+		window := h.open(platform.WindowEntry{Title: "main"})
+		h.pump()
+		h.takePublished()
+
+		h.fake.windowChanges = append(h.fake.windowChanges, platform.WindowChange{Kind: platform.WindowChangeOrientation, Window: window, Orientation: orientation})
+		h.pump()
+		h.mutex.Lock()
+		errors := slices.Clone(h.errors)
+		h.mutex.Unlock()
+		if len(errors) != 1 || !strings.Contains(errors[0].Error(), "not exactly one") {
+			t.Fatalf("an orientation change of %b logged %v, want its panic", orientation, errors)
+		}
+		if got := h.takePublished(); len(got) != 0 {
+			t.Fatalf("an orientation change of %b published %v", orientation, got)
+		}
 	}
 }
 
@@ -979,7 +1186,7 @@ func TestSpawnPanicsOnASeamBoundWrongly(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := kernel.NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			defer func() {
 				recovered := recover()
 				if recovered == nil || !strings.Contains(fmt.Sprint(recovered), test.want) {
@@ -995,7 +1202,7 @@ func TestWindowsBoundAfterPlatformOpen(t *testing.T) {
 	f := newFake()
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	id, err := h.supervisor.Spawn(nil, 2, platform.NewPlugin(), h, f)
 	if err != nil {
 		t.Fatal(err)

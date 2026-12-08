@@ -88,8 +88,8 @@ type Warning struct {
 }
 
 // NewHarness answers a harness whose kernel is not yet spawned. When the test
-// ends, it quits the supervisor, waits for every kernel to be destroyed, and
-// checks the errors logged.
+// ends, it terminates the supervisor, waits for every kernel to be
+// destroyed, and checks the errors logged.
 func NewHarness(t testing.TB) *Harness {
 	t.Helper()
 	h := &Harness{
@@ -313,11 +313,11 @@ func (h *Harness) checkLogged() {
 	}
 }
 
-// quit quits the supervisor, waits until every kernel is destroyed, and
+// quit terminates the supervisor, waits until every kernel is destroyed, and
 // checks the errors logged.
 func (h *Harness) quit() {
 	h.t.Helper()
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	select {
 	case <-h.supervisor.Done():
 	case <-time.After(Timeout):

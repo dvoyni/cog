@@ -12,11 +12,12 @@ import (
 	"github.com/dvoyni/cog/libs/plugin/internal/redisttree"
 )
 
-// fileCopy is a file of a plugin's redist tree and the place beside the
-// executable cogship copies it to.
+// fileCopy is a file of a plugin's redist tree and the place cogship copies
+// it to, beside the executable or in an APK.
 type fileCopy struct {
 	source string
-	// folder is the folder its kind is laid in, redisttree.ShippedFolder.
+	// folder is the folder its kind is laid in, redisttree.ShippedFolder: a
+	// folder beside the executable, or the APK's slash-separated folder.
 	folder string
 	// path is the file's slash-separated path under its kind folder, kept
 	// under folder.
@@ -30,9 +31,10 @@ func (c fileCopy) destination() string {
 }
 
 // planCopies answers the copies that lay the trees of packages for goos and
-// goarch beside an executable in executableFolder, or an error naming every
-// symbolic link, every two files for one place and every two places differing
-// only in case.
+// goarch beside an executable in executableFolder, or in an APK, each kind in
+// the folder redisttree.ShippedFolder answers for it and left out where it
+// answers none, or an error naming every symbolic link, every two files for
+// one place and every two places differing only in case.
 func planCopies(packages []listedPackage, goos, goarch, executableFolder string) ([]fileCopy, error) {
 	var copies []fileCopy
 	var problems []error
@@ -49,6 +51,10 @@ func planCopies(packages []listedPackage, goos, goarch, executableFolder string)
 		}
 		for _, platformFolder := range platformFolders {
 			for _, kind := range redisttree.KindFolders {
+				folder, shipped := redisttree.ShippedFolder(goos, executableFolder, kind)
+				if !shipped {
+					continue
+				}
 				kindFolder := filepath.Join(treeFolder, platformFolder, string(kind))
 				err := filepath.WalkDir(kindFolder, func(source string, entry fs.DirEntry, err error) error {
 					switch {
@@ -65,7 +71,7 @@ func planCopies(packages []listedPackage, goos, goarch, executableFolder string)
 						}
 						copies = append(copies, fileCopy{
 							source: source,
-							folder: redisttree.ShippedFolder(executableFolder, kind),
+							folder: folder,
 							path:   filepath.ToSlash(source[len(kindFolder)+1:]),
 							mode:   mode,
 						})

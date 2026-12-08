@@ -9,19 +9,14 @@ name, and on each update beat it does what the buttons pressed ask: unlock
 platform's `OnScreenKeyboard`, show Portal 2's store page, and open a web page
 through platform's `URLOpener`, a keyboard pressing them through the keyboard
 gamepad. It clears the window each frame, so that Steam's overlay
-has frames to draw over, and quits the supervisor when the player asks to close
-the window.
-
-```go
-configs := map[kernel.PluginName]any{
-	plugin.PluginName: &plugin.Config{Supervisor: supervisor},
-}
-```
+has frames to draw over. It handles no close request: platform closes the window
+when the player asks, and terminates the application as it closes. It has no
+`Config`.
 
 ## Kernel surface
 
 - **Resources it installs:**
-  - `Handlers`: `Begin`, `Update`, `PrintText`, `Clear` and `Quit`, to order
+  - `Handlers`: `Begin`, `Update`, `PrintText` and `Clear`, to order
     handlers around.
   - a private resource of the check: the window, and the stat's value set
     last.
@@ -40,8 +35,6 @@ configs := map[kernel.PluginName]any{
     `Pump`.
   - `input.TextEvent` (`Handlers.PrintText`): it prints what was typed.
   - `render.FrameEvent` (`Handlers.Clear`): it clears the window.
-  - `platform.CloseRequestedEvent` (`Handlers.Quit`): it quits
-    `Config.Supervisor`, whose kernel closes the window as it stops.
 - **Sockets it declares:** none.
 - **Sockets it binds:** none; the steamworkshop plugin binds
   `storefront.BackendSocket`, `platform.OnScreenKeyboardSocket` and

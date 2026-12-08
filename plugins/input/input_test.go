@@ -344,7 +344,7 @@ func TestAKernelWithoutAKeyboardMouseReadsNoInput(t *testing.T) {
 
 func TestTwoKeyboardMiceBoundPanic(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	defer func() {
 		want := `plugin "second" binding input.KeyboardMouseSocket panicked: the socket is already bound, by "fake"`
 		if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), want) {
