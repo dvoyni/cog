@@ -240,9 +240,9 @@ The layout:
 ```
 MyGame.app/
   Contents/
-    Info.plist
+    Info.plist                   naming MyGame, the executable
     MacOS/
-      mygame                     the game, arm64 and x86_64 joined
+      MyGame                     the game, named for the .app, arm64 and x86_64 joined
     Frameworks/
       libwgpu_native.dylib       from the plugin's tree, already universal
     Resources/
@@ -259,12 +259,15 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go tool cogship -o build/arm64 -app MyGam
 CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go tool cogship -o build/amd64 -app MyGame .
 APP=dist/MyGame.app
 mkdir -p dist && rm -rf "$APP" && cp -R build/arm64/MyGame.app "$APP"
-lipo -create -output "$APP/Contents/MacOS/mygame" build/arm64/MyGame.app/Contents/MacOS/mygame build/amd64/MyGame.app/Contents/MacOS/mygame
-lipo -archs "$APP/Contents/MacOS/mygame"   # x86_64 arm64
+lipo -create -output "$APP/Contents/MacOS/MyGame" build/arm64/MyGame.app/Contents/MacOS/MyGame build/amd64/MyGame.app/Contents/MacOS/MyGame
+lipo -archs "$APP/Contents/MacOS/MyGame"   # x86_64 arm64
 ```
 
 **2. Write the game's own `Contents/Info.plist`** in place of the minimal
-one cogship writes, naming the executable, the game and its version:
+one cogship writes, which names the executable and the app `MyGame`, as
+`-app` does, with the package type `APPL` and high-resolution drawing, and no
+identifier, version or icon. The game's own names the same executable, the
+game and its version:
 
 ```bash
 cat > "$APP/Contents/Info.plist" <<'EOF'
@@ -273,7 +276,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>mygame</string>
+	<string>MyGame</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.example.mygame</string>
 	<key>CFBundleName</key>
