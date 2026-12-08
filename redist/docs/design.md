@@ -4,9 +4,7 @@
 libraries cog's desktop plugins load, gzipped in plain git, a package per
 library, and `Library`, the loader that finds a library's file for a plugin
 to load. `wgpunative` holds wgpu-native, which
-[wgpunative](../../plugins/wgpunative/docs/design.md) loads, and `steam`
-Steam's library, which [steamworkshop](../../plugins/steamworkshop/docs/design.md)
-loads. The design comes from
+[wgpunative](../../plugins/wgpunative/docs/design.md) loads. The design comes from
 [shipping the desktop libraries](https://github.com/dvoyni/cog/issues/1222)
 and the [shipping research](https://github.com/dvoyni/cog/issues/1219).
 
@@ -72,10 +70,6 @@ sees one half written.
   on both architectures, so each system's file is in a folder named for it.
   The embedded copy's `Version` names the fork's release, so its cache
   folder says which build it holds.
-- **Steam's library,** the Steamworks SDK 1.65 redistributables:
-  `steam_api64.dll`, `libsteam_api.so` and the universal
-  `libsteam_api.dylib`, byte for byte v1's once unzipped. Their names all
-  differ, so they sit beside the package's code.
 
 A library no upstream publishes for a system is built by a workflow in
 `.github/workflows/`, which commits the gzipped result into the package,
@@ -102,7 +96,11 @@ Linux binary. The plugin and its package were removed before the module's
 first tag, once host, which loads only the system's own
 libraries, passed the shared suite on every system
 ([removing sdl3](https://github.com/dvoyni/cog/issues/1279)), so
-`redist/v0.1.0` ships wgpu-native and Steam's library alone.
+`redist/v0.1.0` would have shipped wgpu-native and Steam's library alone.
+Steam's library then moved into
+[steamworkshop's own `redist` tree](../../plugins/steamworkshop/README.md#steams-library),
+as [plugin's design](../../libs/plugin/docs/design.md#taking-redist-apart)
+takes the module apart.
 
 ## Testing
 
