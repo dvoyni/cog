@@ -17,7 +17,8 @@ and why:
   a subtest named as listed, in the suite's harness of platform, input and
   host;
 - **host's own,** for what only its systems' events show, in its
-  own test package;
+  own test package, its Android tests run on a device through
+  `cogship -test` with the suite;
 - **wgpunative's,** whose tests that open windows run in its harness with
   input and host listed before it, host picking the
   window system as a game's does.
@@ -73,7 +74,14 @@ why, where there is none. These need more:
   own; under it they pump and count nothing. The burst skips where the
   plugin's driver says its path still allocates, on Wayland and on macOS
   while a field is edited, until purego#562 is released (host's
-  design, *Documented limits*).
+  design, *Documented limits*). On Android it measures what the driver
+  makes of the burst, the keys, a touch for the click and the text.
+- **Android** (host's driver on the device, through `cogship -test`): the
+  tests of one window run, its driver recording what it makes as Android's
+  threads record what they tell host; those needing a second window, a size
+  asked, a monitor, the cursor, a mouse, a minimize or a layout switch skip,
+  naming the limit, as do those reading a title, the window shown or an
+  input method's area, which Android has none of.
 
 ## plugin_test.go
 
@@ -97,15 +105,15 @@ why, where there is none. These need more:
 | `TestAKeyHeldAsTheFocusedWindowGoesAwayIsPressedAfreshAfterIt` | platformtest's test of the same name, for the window the application closes. gogpu's other case, a window closed by itself, has no counterpart in the suite: on the desktop the user's close is a request, which platform closes as the application would (platformtest's `TheUsersCloseClosesItsWindowAloneAndTheLastTerminates`), and the windows host reports closed by themselves, one another X11 client destroys or every window of a broken connection, are its own `TestAWindowAnotherClientDestroysIsReportedClosed`, `TestAnX11ConnectionThatBreaksReportsEveryWindowClosed` and `TestAWaylandConnectionThatBreaksReportsEveryWindowClosed`, with no key held. |
 | `TestInputIsNotKeptUntilProcessInputFirstRuns` | platformtest's test of the same name. |
 | `TestTheUsersCloseIsReportedAndKeepsTheWindow` | platformtest's `TheUsersCloseClosesItsWindowAloneAndTheLastTerminates`, for the request reported; the window it asks to close closes, as no handler cancels it |
-| `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | Limit: no desktop suspends an application; suspend and resume are the Android and iOS maps' (host's design, *Out of scope*). |
+| `TestTheApplicationsSuspendAndResumeArePublishedInOrderWithTheWindowChanges` | host's `TestTheApplicationsSuspendAndResumeComeInOrderWithTheWindowsSizes` on Android, run on the device. Limit: no desktop suspends an application, and iOS is its own map. |
 | `TestThePointerIsFollowedAcrossTwoWindows` | platformtest's test of the same name. |
 | `TestALockedCursorsMoveKeepsThePointerInPlaceAndGivesItsDelta` | platformtest's test of the same name, which needs the focus. |
 | `TestAButtonIsPressedAndReleasedWhereThePointerIs` | platformtest's `AButtonIsPressedAndReleasedWhereThePointerIsWithTheModifiersInForce` and `EachButtonIsTheMousesKeyOfItsPlace` |
-| `TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored` | Limit: touch drives the mouse, with no pointer kind (host's design, *Documented limits*), so no test makes a finger. |
-| `TestACancelledStylusReleasesMadeUpAndLeavesAndAMouseIsAMouseAfter` | Limit: a pen drives the mouse throughout, with no pointer kind, as touch does, so the pointer is a mouse after it as before. |
+| `TestTheFirstFingerDrivesThePointerAndAnotherIsIgnored` | host's `TestATouchDrivesThePointerAsTouchInWindowSpace` on Android, run on the device; Android drops other fingers on its input thread, which no test drives. Limit: on the desktop touch drives the mouse, with no pointer kind (host's design, *Documented limits*), so no test makes a finger there. |
+| `TestACancelledStylusReleasesMadeUpAndLeavesAndAMouseIsAMouseAfter` | host's `TestACancelledTouchIsItsLeaveAlone` on Android, run on the device. Limit: on the desktop a pen drives the mouse throughout, with no pointer kind, as touch does, so the pointer is a mouse after it as before. |
 | `TestEachKeyIsReportedAsCogsKeyOfTheSameName` | platformtest's `EachKeyIsReportedByItsPlace` and `EachModifierIsReportedWithTheKeys`, and host's decoding of each system's codes, as its `TestAKeyIsDecodedByItsPlaceAsWindowsSendsIt` on Windows. |
 | `TestAKeyPressedAgainWhileHeldIsARepeat` | platformtest's test of the same name. |
-| `TestAndroidsBackIsKeyBrowserBack` | platformtest's `EachKeyIsReportedByItsPlace`, which makes `KeyBrowserBack` among every keyboard key where the system has a place for it. Android's own back key is the Android map's. |
+| `TestAndroidsBackIsKeyBrowserBack` | platformtest's `EachKeyIsReportedByItsPlace`, which makes `KeyBrowserBack` among every keyboard key where the system has a place for it, Android's driver on the device among them, and host's `TestBackIsKeyBrowserBack` on Android. |
 | `TestAKeyHeldAtAFocusLossIsPressedAfreshAfterIt` | platformtest's test of the same name. |
 | `TestAKeyThatGoesDownInTheRunThatLosesTheFocusIsReleased` | platformtest's `AKeyThatGoesDownInThePumpThatLosesTheFocusIsReleased` |
 | `TestEveryLetterKeyIsLabelledByTheLayoutAndEnterAndTheMouseAreNot` | platformtest's test of the same name. |
@@ -162,12 +170,12 @@ why, where there is none. These need more:
 | gogpu's test | Counterpart, or the limit in its place |
 |---|---|
 | `TestAMinimizedWindowIsZeroSizedAndHasNoFramebufferUntilRestored` (`minimize_windows_test.go`) | wgpunative's test of the same name, on Windows, and platformtest's `AMinimizedWindowIsZeroSizedUntilRestored` wherever a minimize is made. Limit: Wayland tells a window no minimize (host's design, *Documented limits*). |
-| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: host binds no on-screen keyboard on a desktop, and platform answers one of none bound alike. On Android host binds the phone's. |
+| `TestTheOnScreenKeyboardIsGogpusAndOpensNoneOnADesktop` (`onscreenkeyboard_test.go`) | platformtest's `TheOnScreenKeyboardOpensNoneOnADesktop`: host binds no on-screen keyboard on a desktop, and platform answers one of none bound alike. On Android host binds the phone's, which host's `TestShowAnswersWhetherAnActivityLives` and `TestAnEditIsItsBackspacesThenItsTypedText` check on the device. |
 | `TestTheOnScreenKeyboardIsCalledFromAnyThreadWhileWindowsOpenAndClose` (`onscreenkeyboard_test.go`) | None needed: host binds no on-screen keyboard on a desktop to share its windows with other threads, and platform's, with none bound, touches no window. |
 | `TestADesktopWindowsSafeAreaIsTheWholeWindow` (`insets_test.go`) | platformtest's `ADesktopWindowsSafeAreaIsTheWholeWindow` |
-| `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | Limit: a phone's cutout and system bars; no desktop covers a window with either, and Android is its own map (host's design, *Out of scope*). |
-| `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | Limit: a phone's on-screen keyboard, which no desktop shows; Android's map. |
-| `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | Limit: host and wgpunative are desktop plugins, built for Windows, Linux and macOS on amd64 and arm64 alone, which their rules check with `go vet` for each target; Android is its own map. |
+| `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeAreaWhereverTheNotchTurns` (`insets_test.go`) | host's `TestTheCutoutAndTheVisibleBarsAreLeftOutOfTheSafeArea` on Android, run on the device, a portrait window's insets and a landscape one's. Limit: no desktop covers a window with either. |
+| `TestTheKeyboardsInsetsAreItsCoveredAreaAndLeaveTheSafeArea` (`insets_test.go`) | host's `TestTheCoveredAreaIsTheKeyboardsBandOfTheWindowOpen` on Android, run on the device. Limit: no desktop shows an on-screen keyboard. |
+| `TestThePluginBuildsForAndroid` (`androidbuild_test.go`) | host's tests, the suite among them, built for android/arm64 with cgo by `cogship -test` and run on the moto g06, and CI's job building and vetting host and wgpunative for it. |
 | `TestACapturedFrameOfAnRGBA8UnormSurfaceIsDrawnOntoItTexelForTexel` (`offscreentexture_test.go`) | The gogpu plugin's own offscreen texture, which wgpunative has none of: it captures the surface's frame itself, configured as a copy source (wgpunative's design, *Surfaces*). wgpunative's `TestEachCaptureHoldsTheColourItsFrameClearedTo` checks that red stays red and blue blue through it. |
 
 ## History

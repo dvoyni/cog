@@ -18,17 +18,23 @@ type listedPackage struct {
 	Standard   bool
 }
 
-// listPackages answers the import path of the command pattern names, and the
-// command and every package it imports outside the standard library, as go
-// list -deps lists them with buildFlags and environment, or an error when
-// pattern names no one command.
-func listPackages(environment []string, pattern string, buildFlags []string) (string, []listedPackage, error) {
+// listPackages answers the import path of the command pattern names, or of
+// its test binary's main package where test is set, and the command and
+// every package it imports outside the standard library, once for each
+// folder, as go list -deps, and -test where test is set, lists them with
+// buildFlags and environment, or an error when pattern names no one command,
+// or no one test binary.
+func listPackages(environment []string, pattern string, buildFlags []string, test bool) (string, []listedPackage, error) {
 	listArguments := append([]string{"list", "-deps", "-json=ImportPath,Dir,Name,DepOnly,Standard"}, buildFlags...)
+	if test {
+		listArguments = append(listArguments, "-test")
+	}
 	printed, err := runProgram("go", environment, append(listArguments, pattern)...)
 	if err != nil {
 		return "", nil, err
 	}
 	var packages []listedPackage
+	listedFolders := map[string]bool{}
 	var commands []string
 	decoder := json.NewDecoder(bytes.NewReader(printed))
 	for {
@@ -38,18 +44,28 @@ func listPackages(environment []string, pattern string, buildFlags []string) (st
 		} else if err != nil {
 			return "", nil, fmt.Errorf("cogship: reading what go list printed: %w", err)
 		}
-		if !listed.DepOnly {
+		// go list -test names a test binary's main package path.test, and
+		// beside it the package and its test packages, which are no
+		// command.
+		isTestBinary := listed.Name == "main" && strings.HasSuffix(listed.ImportPath, ".test")
+		if !listed.DepOnly && (!test || isTestBinary) {
 			if listed.Name != "main" {
 				return "", nil, fmt.Errorf("cogship: %s names %s, package %s, not a command", pattern, listed.ImportPath, listed.Name)
 			}
 			commands = append(commands, listed.ImportPath)
 		}
-		if !listed.Standard {
+		// A package and its variant for a test binary share a folder.
+		if !listed.Standard && !listedFolders[listed.Dir] {
+			listedFolders[listed.Dir] = true
 			packages = append(packages, listed)
 		}
 	}
 	if len(commands) != 1 {
-		return "", nil, fmt.Errorf("cogship: %s names %d commands, %s, not one", pattern, len(commands), strings.Join(commands, ", "))
+		named := "commands"
+		if test {
+			named = "packages with tests"
+		}
+		return "", nil, fmt.Errorf("cogship: %s names %d %s, %s, not one", pattern, len(commands), named, strings.Join(commands, ", "))
 	}
 	return commands[0], packages, nil
 }

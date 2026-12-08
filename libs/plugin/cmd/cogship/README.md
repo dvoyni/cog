@@ -87,8 +87,9 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
 
 Under `GOOS=android`, for `GOARCH` arm64 alone, `-app` and `-id` are
 required, since an Android game ships in an APK alone: cogship builds
-`<-o>/<NAME>.apk`, signed with the debug key. It only builds; installing and
-launching stay with adb:
+`<-o>/<NAME>.apk`, signed with the debug key. It only builds, but for
+`-test`, which runs a package's tests; installing and launching a game stay
+with adb:
 
 ```sh
 adb install -r "dist/My Game.apk"
@@ -159,3 +160,32 @@ where cogship looked and the `sdkmanager` package that gives it, and then
 nothing is built, as with a minimum below 29, a target below the minimum, an
 orientation of another name, or another `GOARCH`. The Android flags are
 refused for any other `GOOS`.
+
+## Running tests on an Android device
+
+```sh
+GOOS=android GOARCH=arm64 go tool cogship -test ./plugins/host
+GOOS=android GOARCH=arm64 go tool cogship -test ./plugins/host -test.v -test.run TestPlatformSuite
+```
+
+`-test`, under `GOOS=android` alone, builds the package's tests as `go test
+-c -buildmode=c-shared` builds them, into an APK as it builds a game's, and
+runs them on the device adb sees, `ANDROID_SERIAL` choosing among several.
+The flags between the package and `--` are the test binary's, given as `go
+test -c`'s binary takes them, `-test.v` and not `-v`; the flags after `--`
+are the build's, as for a game. The device's screen is on and unlocked,
+since the tests run in host's activity, which the package's tests import.
+
+- **The APK:** named `<package>.test` and identified as
+  `com.dvoyni.cog.test.<package>`, unless `-app` and `-id` name it; built in
+  a temporary folder unless `-o` names one, and left installed for the next
+  run.
+- **The run:** adb from the SDK's `platform-tools` installs it, launches it
+  with the test flags, `-test.timeout=10m` first unless they give one, and
+  streams what the test binary prints from logcat, where host logs it under
+  `CogLog`.
+- **The exit:** 0 when the binary printed `PASS`, 1 when it printed `FAIL`,
+  and 2 when its process ended with neither, as at a crash or a timeout's
+  panic, with logcat's last 60 lines since the launch shown. The binary may
+  end before host has sent its last lines to logcat: its exit with 0 or 1,
+  as Android records it, then answers as `PASS` or `FAIL`, saying so.
