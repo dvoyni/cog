@@ -110,9 +110,8 @@ own.
   C++ runtime.
 - **Linux:** `libwgpu_native.so` beside the executable, needing glibc 2.28
   and a Vulkan driver.
-- **macOS:** `libwgpu_native.dylib`, one universal file, alone in the
-  `.app`'s `Contents/Frameworks`, the game's two architectures joined with
-  `lipo`, signed from the inside out and notarized.
+- **macOS:** `libwgpu_native.dylib`, for Apple silicon alone, in the
+  `.app`'s `Contents/Frameworks`, signed from the inside out and notarized.
 
 [The guide's Shipping](docs/README.md#shipping) gives each command.
 
@@ -147,8 +146,10 @@ own.
 
 ## Runs on
 
-Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
-files build for those alone.
+Windows and Linux on amd64 and arm64, and macOS on Apple silicon, arm64, at
+`CGO_ENABLED=0` and `1`. Its files build for those three systems on amd64 and
+arm64 alone; a build for macOS on amd64 finds no wgpu-native in the tree and
+fails its spawn.
 
 See [docs/README.md](docs/README.md) for the guide, and
 [docs/design.md](docs/design.md) for the design and why it is this way.

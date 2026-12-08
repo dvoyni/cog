@@ -124,16 +124,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -count=1 ./... 2>&1 | tee go-test.log
-      # The window plugin, its suite and wgpunative once more built for
-      # amd64, which runs under Rosetta on the runner's Apple silicon.
-      - name: host and wgpunative on amd64 under Rosetta
-        if: ${{ !cancelled() }}
-        run: GOARCH=amd64 go test -count=1 -v $PLATFORM_PACKAGES $WGPUNATIVE_PACKAGES 2>&1 | tee go-test-rosetta.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: go-test-macos
-          path: go-test*.log
+          path: go-test.log
           if-no-files-found: ignore
 
   # The window plugin, its suite and wgpunative on arm64: on Linux on X11

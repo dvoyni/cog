@@ -137,7 +137,7 @@ byte, in its own [`redist`](redist) tree, laid out as the root
 |---|---|
 | Windows, amd64 | `redist/windows_amd64/lib/steam_api64.dll` |
 | Linux, amd64 | `redist/linux_amd64/lib/libsteam_api.so` |
-| macOS, arm64 and amd64 | `redist/darwin/lib/libsteam_api.dylib`, one universal file |
+| macOS, arm64 | `redist/darwin/lib/libsteam_api.dylib`, Valve's file unchanged, whose x86_64 slice cog does not use |
 
 The plugin's `Init` loads it by the absolute path
 [`plugin.Library`](../../libs/plugin/docs/design.md#the-library) answers,
