@@ -281,7 +281,7 @@ func newRecordingReporter(t *testing.T) (*reporter, *errorRecorder) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	return &reporter{logger: supervisor.GetKernel(id).Logger(), inspector: &inspector{}}, recorder
 }
 

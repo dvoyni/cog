@@ -51,7 +51,7 @@ func BenchmarkScheduleWriterJob(b *testing.B) {
 // kernel with one worker, which runs its jobs one at a time.
 func BenchmarkScheduleWriterJobOneWorker(b *testing.B) {
 	s := NewSupervisor(nil)
-	b.Cleanup(s.Quit)
+	b.Cleanup(s.Terminate)
 	id, err := s.Spawn(nil, 1, hookPlugin{init: func(c *Configurator) {
 		c.InitResource(benchCounter{})
 		command := benchCommand(c)

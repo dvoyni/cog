@@ -156,7 +156,7 @@ func publishAndWait[E any](k *kernel.Kernel, event E) {
 
 func main() {
 	s := kernel.NewSupervisor(nil)
-	defer s.Quit()
+	defer s.Terminate()
 	// The ECS plugin is listed before the plugins that register worlds.
 	id, err := s.Spawn(nil, 4, ecs.NewPlugin(), &shipsPlugin{})
 	if err != nil {

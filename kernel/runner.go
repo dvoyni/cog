@@ -14,8 +14,8 @@ import (
 //
 // Until the kernel is live it holds its pinned jobs back from the main
 // thread, which may be the very goroutine running Spawn: a Spawn that fails,
-// or that Quit refuses, runs them itself as it drains, and one that succeeds
-// hands them to the main thread as it returns.
+// or that Terminate refuses, runs them itself as it drains, and one that
+// succeeds hands them to the main thread as it returns.
 type runner struct {
 	// kernel owns the runner: its task table is what a job is run through, and
 	// its supervisor runs its pinned jobs.

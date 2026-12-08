@@ -82,7 +82,7 @@ func main() {
 	signal.Notify(interrupted, os.Interrupt)
 	go func() {
 		<-interrupted
-		supervisor.Quit()
+		supervisor.Terminate()
 	}()
 	for supervisor.WaitMainThread() {
 		supervisor.TickMainThread()

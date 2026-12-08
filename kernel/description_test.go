@@ -69,7 +69,7 @@ func spawnDescribedKernel(t *testing.T) (*Kernel, Description) {
 		c.OrderSubscriptions(first, handled)
 	}}
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	id, err := s.Spawn(nil, runtime.GOMAXPROCS(0), first, second)
 	if err != nil {
 		t.Fatal(err)

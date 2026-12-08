@@ -150,10 +150,10 @@ func (h *harness) run() {
 	h.tickUntil(finished.C())
 }
 
-// quit destroys the kernel and answers once it is gone.
+// quit terminates the supervisor and answers once its kernel is gone.
 func (h *harness) quit() {
 	h.t.Helper()
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	h.tickUntil(h.supervisor.Done())
 }
 

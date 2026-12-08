@@ -194,7 +194,7 @@ func (p *game) Init(configurator *kernel.Configurator, _ any) error {
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
 		if p.supervisor != nil {
-			p.supervisor.Quit()
+			p.supervisor.Terminate()
 		}
 		return event, in
 	})

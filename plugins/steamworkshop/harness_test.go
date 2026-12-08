@@ -26,7 +26,7 @@ type boundSockets struct {
 func spawn(t *testing.T, config Config, steam *fakeSteam, before ...kernel.Plugin) (boundSockets, error) {
 	var bound boundSockets
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	plugins := slices.Concat(before, []kernel.Plugin{&Plugin{loadSteamAPI: steam.load}, &socketDeclarer{bound: &bound}})
 	_, err := supervisor.Spawn(map[kernel.PluginName]any{PluginName: &config}, 1, plugins...)
 	return bound, err

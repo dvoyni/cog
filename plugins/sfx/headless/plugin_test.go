@@ -17,7 +17,7 @@ func spawn(t testing.TB, config *headless.Config, plugins ...kernel.Plugin) {
 	t.Helper()
 	supervisor := kernel.NewSupervisor(nil)
 	t.Cleanup(func() {
-		supervisor.Quit()
+		supervisor.Terminate()
 		<-supervisor.Done()
 	})
 	if _, err := supervisor.Spawn(map[kernel.PluginName]any{headless.PluginName: config}, 1, append([]kernel.Plugin{headless.NewPlugin()}, plugins...)...); err != nil {

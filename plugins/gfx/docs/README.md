@@ -175,7 +175,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 		return event, ex.Schedule(p.closeWindow, event.Window, in).Handle()
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		p.supervisor.Quit()
+		p.supervisor.Terminate()
 		return event, in
 	})
 	return nil
@@ -379,7 +379,7 @@ is what matters, not its `Dependencies`, which only check it.
 - **`Destroy`** releases only what a `Start` that failed at the device had
   requested.
 
-End the application through the supervisor, `Supervisor.Quit`, so the release
+End the application with `Kernel.Terminate` or `Supervisor.Terminate`, so the release
 runs: releasing the device cleanly is what saves Vulkan's pipeline cache.
 
 What gfx shares through the kernel, every resource, event and socket, is
@@ -1338,7 +1338,7 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 	var instance *recording.Instance
 	clock := metronome.NewManualClock()
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	config := map[kernel.PluginName]any{
 		metronome.PluginName: &metronome.Config{
 			Clock:  clock,

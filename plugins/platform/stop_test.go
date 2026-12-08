@@ -72,7 +72,7 @@ func TestNativeHandlesAreReleasedBeforeTheWindowSystemStopsWhicheverIsListedFirs
 		if _, err := supervisor.Spawn(nil, 2, plugins...); err != nil {
 			t.Fatal(err)
 		}
-		supervisor.Quit()
+		supervisor.Terminate()
 		select {
 		case <-supervisor.Done():
 		case <-time.After(5 * time.Second):

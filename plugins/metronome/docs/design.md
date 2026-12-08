@@ -378,10 +378,11 @@ type Stopwatch interface {
 - **`Stop`** signals every track goroutine and joins them, so no beat is
   published after it returns. It does not wait on beats in flight: the
   kernel finishes the jobs it has, and blocking on a signal there could
-  deadlock when `Destroy` is called from a job.
-- **No quit API.** Ending the application is the supervisor's: a window
-  close is a platform event, and an application handler calls
-  `Supervisor.Quit` or `Destroy`.
+  deadlock when a job quits its kernel.
+- **No quit API.** Quitting a kernel and terminating the application are the
+  kernel's and the supervisor's: a window close is a platform event, and an
+  application's job calls `Kernel.Quit` or `Kernel.Terminate`, or the
+  supervisor's `QuitKernel` or `Terminate`.
 - **Teardown belongs in `Destroy`.** metronome is listed before the plugins
   that handle its beats, so it stops last, and up to `MaxInFlight` + 1 beats
   per track may publish while their `Stop`s run. A plugin's `Stop` therefore

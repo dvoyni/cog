@@ -29,7 +29,7 @@ func makeAttacher[T any](name PluginName, value T) hookPlugin {
 
 func TestBindingsResolveWhateverThePluginOrder(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var one ExclusiveSocket[greeterSocket]
 	var many Socket[numberSocket]
 	var gotOne string
@@ -64,7 +64,7 @@ func TestBindingsResolveWhateverThePluginOrder(t *testing.T) {
 
 func TestOptionalSocketsMayStayUnbound(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var one ExclusiveSocket[greeterSocket]
 	var many Socket[numberSocket]
 	started := false
@@ -101,7 +101,7 @@ func TestGetBeforeTheBindingsResolvePanics(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			expectPanicSaying(t, "read in Init", func() {
 				s := NewSupervisor(nil)
-				t.Cleanup(s.Quit)
+				t.Cleanup(s.Terminate)
 				s.Spawn(nil, 1, hookPlugin{name: "consumer", init: test.get})
 			})
 		})
@@ -156,7 +156,7 @@ func TestSocketCompositionErrorsPanic(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			expectPanicSaying(t, strings.Join(test.want, "\x00"), func() {
 				s := NewSupervisor(nil)
-				t.Cleanup(s.Quit)
+				t.Cleanup(s.Terminate)
 				s.Spawn(nil, 1, test.plugins...)
 			})
 		})
@@ -165,7 +165,7 @@ func TestSocketCompositionErrorsPanic(t *testing.T) {
 
 func TestAnAttachmentToASocketNobodyDeclaresIsDropped(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	id, err := s.Spawn(nil, 1, makeAttacher[greeterSocket]("stray", greeting("hello")))
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestAnAttachmentToASocketNobodyDeclaresIsDropped(t *testing.T) {
 
 func TestEntriesAnswerEachAttachmentWithItsPluginInPluginOrder(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var many Socket[greeterSocket]
 	var got []SocketEntry[greeterSocket]
 	var values []greeterSocket
@@ -210,7 +210,7 @@ func TestEntriesAnswerEachAttachmentWithItsPluginInPluginOrder(t *testing.T) {
 
 func TestReadingASocketAllocatesNothing(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var one ExclusiveSocket[greeterSocket]
 	var many Socket[numberSocket]
 	_, err := s.Spawn(nil, 1,
@@ -292,7 +292,7 @@ func TestBindingsChainInPluginOrderWhereverTheDeclarerIsListed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			var one ExclusiveSocket[greeterSocket]
 			var got string
 			consumer := hookPlugin{
@@ -327,7 +327,7 @@ func TestABindingIsHandedWhatItReplaces(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			var calls []bindingCall
 			consumer := hookPlugin{name: "consumer", init: func(c *Configurator) { c.DeclareExclusiveSocket[greeterSocket](true) }}
 			plugins := append([]Plugin{consumer}, test.plugins...)
@@ -343,7 +343,7 @@ func TestABindingIsHandedWhatItReplaces(t *testing.T) {
 
 func TestABindingOfASocketNobodyDeclaresIsCalledUndeclared(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var calls []bindingCall
 	if _, err := s.Spawn(nil, 1, makeWrapper("stray", &calls)); err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func TestABindingOfASocketNobodyDeclaresIsCalledUndeclared(t *testing.T) {
 
 func TestFillsOfASocketNobodyDeclaresAreDropped(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	if _, err := s.Spawn(nil, 1, makeFiller[greeterSocket]("one", greeting("1")), makeFiller[greeterSocket]("two", greeting("2"))); err != nil {
 		t.Fatal(err)
 	}

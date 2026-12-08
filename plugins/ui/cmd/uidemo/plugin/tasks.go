@@ -111,10 +111,10 @@ func closeWindow(_ *kernel.Kernel, window platform.Window, manager kernel.Write[
 	return kernel.NoResult{}
 }
 
-// quit is Handlers.Quit: it quits supervisor, unless there is none.
+// quit is Handlers.Quit: it terminates supervisor, unless there is none.
 func quit(in kernel.JobHandle, event platform.WindowClosedEvent, supervisor *kernel.Supervisor) (platform.WindowClosedEvent, kernel.JobHandle) {
 	if supervisor != nil {
-		supervisor.Quit()
+		supervisor.Terminate()
 	}
 	return event, in
 }

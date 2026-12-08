@@ -83,7 +83,7 @@ func spawnSourcesWith(t *testing.T, config map[kernel.PluginName]any, plugins ..
 	t.Helper()
 	h := &sourcesHarness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	configs := map[kernel.PluginName]any{
 		headless.PluginName: &headless.Config{
 			TakeKeyboardMouse: func(keyboardMouse *headless.KeyboardMouse) { h.keyboardMouse = keyboardMouse },

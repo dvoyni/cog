@@ -254,13 +254,13 @@ func (h *harness) takeLogged() []error {
 	return logged
 }
 
-// quit quits the supervisor, ticking the main thread until it is done, and
+// quit terminates the supervisor, ticking the main thread until it is done, and
 // answers whether that took 5s or less.
 func (h *harness) quit() bool {
 	h.quitted = true
 	finished := false
 	RunOnMainThread(func() {
-		h.supervisor.Quit()
+		h.supervisor.Terminate()
 		finished = h.tickUntil(h.supervisor.Done())
 	})
 	return finished
