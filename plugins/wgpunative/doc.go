@@ -18,8 +18,9 @@
 // built with go tool cogship, which lays the tree beside its executable, or
 // wgpu-native in its .app's Contents/Frameworks, as docs/README.md shows.
 //
-// Its files build for Windows, Linux and macOS on amd64 and arm64 alone;
-// elsewhere the package holds this comment.
+// Its files build for Windows, Linux and macOS on amd64 and arm64, and for
+// Android on arm64 with cgo, alone; elsewhere the package holds this comment.
+// On Android it does not draw yet: its tree carries no wgpu-native there.
 //
 // See docs/README.md for the guide and docs/design.md for the design.
 package wgpunative

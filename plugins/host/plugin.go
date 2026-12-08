@@ -35,7 +35,7 @@ type Config struct {
 	MainWindow platform.WindowEntry
 	// LinuxWindowSystem forces X11 or Wayland on Linux, where a window system
 	// forced but missing fails the spawn, naming it. Its zero value picks by
-	// the start order. Windows and macOS ignore it.
+	// the start order. Windows, macOS and Android ignore it.
 	LinuxWindowSystem LinuxWindowSystem
 	// PlainLinuxDecorations keeps GTK out of the game on Wayland where the
 	// compositor draws no decorations, so libdecor draws them with its Cairo
@@ -69,7 +69,8 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init picks the window system the plugin runs over: on Linux X11 or Wayland
 // by Config.LinuxWindowSystem or the start order, failing the spawn with an
 // error naming a window system forced but missing, or saying what is missing
-// where neither exists, and on macOS failing it where AppKit does not load.
+// where neither exists, on macOS failing it where AppKit does not load, and
+// on Android failing it always, as its window system is not built yet.
 // It binds that system's window system to platform.WindowsSocket, its input
 // source to input.KeyboardMouseSocket and a URL opener to
 // platform.URLSocket, registers the tasks that start and stop the system,
