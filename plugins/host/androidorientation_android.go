@@ -5,8 +5,6 @@ package host
 /*
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "hostactivity_android.h"
 */
 import "C"
 
@@ -67,10 +65,11 @@ const (
 
 // requestOrientations asks Android to turn the activity alive only to
 // orientations, posted to Java's main thread: both flags as fullUser, one as
-// userLandscape or userPortrait. Zero asks nothing, and nor does a call made
-// while no activity lives.
+// userLandscape or userPortrait; and every activity Android makes again
+// after it. Zero asks nothing. One asked while no activity lives is asked of
+// the next.
 func requestOrientations(orientations platform.OrientationFlags) {
-	var screenOrientation C.int32_t
+	var screenOrientation int32
 	switch orientations {
 	case platform.OrientationFlagLandscape:
 		screenOrientation = screenOrientationUserLandscape
@@ -81,12 +80,7 @@ func requestOrientations(orientations platform.OrientationFlags) {
 	default:
 		return
 	}
-	endingProgram.mutex.Lock()
-	defer endingProgram.mutex.Unlock()
-	if endingProgram.activity == nil {
-		return
-	}
-	C.hostRequestOrientations(endingProgram.activity, screenOrientation)
+	currentActivity.requestOrientations(screenOrientation)
 }
 
 // hostRecordRotation is the Java class's rotationChanged, through

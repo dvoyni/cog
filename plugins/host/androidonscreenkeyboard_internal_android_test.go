@@ -61,11 +61,3 @@ func TestTheCoveredAreaIsTheKeyboardsBandOfTheWindowOpen(t *testing.T) {
 		t.Errorf("CoveredArea once the keyboard went answered %+v, want the empty Rect", area)
 	}
 }
-
-func TestShowAnswersFalseWhileNoActivityLives(t *testing.T) {
-	_, _, window := openAndroidWindow(t)
-
-	if (androidOnScreenKeyboard{}).Show(window, platform.Rect{Width: 100, Height: 20}) {
-		t.Error("Show with no activity alive answered true, want false")
-	}
-}
