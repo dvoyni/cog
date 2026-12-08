@@ -96,7 +96,7 @@ func (p *gamePlugin) Init(c *kernel.Configurator, config any) error {
 			world.Set(w)
 			k.Logger().LogDebug("update", "tick", beat.Tick, "elapsed", w.Elapsed)
 			if beat.Tick == p.config.Ticks {
-				p.config.Supervisor.Quit()
+				p.config.Supervisor.Terminate()
 			}
 			return kernel.NoResult{}
 		}
@@ -448,8 +448,9 @@ if err := clock.Wait(t.Context()); err != nil {
   stops last, and a few beats per track may still publish while their
   `Stop`s run, so a plugin's `Stop` only halts its own activity and releases
   surfaces, devices and windows in `Destroy`, after the kernel's last job.
-- **No quit API.** Ending the application is the supervisor's: a handler
-  calls `Supervisor.Quit` or `Destroy`.
+- **No quit API.** Quitting a kernel and terminating the application are the
+  kernel's and the supervisor's: a job calls `Kernel.Quit` or
+  `Kernel.Terminate`, or the supervisor's `QuitKernel` or `Terminate`.
 
 ## Rules
 

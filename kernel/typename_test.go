@@ -96,7 +96,7 @@ func TestTypeNameNamesEveryResourceOfCogsPluginsDistinctly(t *testing.T) {
 	}
 	game := &gamePlugin{}
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	_, err := supervisor.Spawn(nil, runtime.GOMAXPROCS(0),
 		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), gfx.NewPlugin(), host.NewPlugin(), wgpunative.NewPlugin(),
 		render.NewPlugin(), canvas.NewPlugin(), ui.NewPlugin[elementID](), ecs.NewPlugin(), mux.NewPlugin(),

@@ -21,8 +21,8 @@ const PluginName kernel.PluginName = "steamcheck"
 
 // Config is the plugin's part of the kernel's config, under PluginName.
 type Config struct {
-	// Supervisor is quit when the player asks to close the window. It must
-	// not be nil.
+	// Supervisor is terminated when the player asks to close the window. It
+	// must not be nil.
 	Supervisor *kernel.Supervisor
 }
 
@@ -80,7 +80,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, config any) error {
 			return event, ex.Join(in, ex.Schedule(clearTask, event, event.Ready).Handle())
 		}),
 		Quit: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-			supervisor.Quit()
+			supervisor.Terminate()
 			return event, in
 		}),
 	})

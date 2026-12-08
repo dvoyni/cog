@@ -13,7 +13,7 @@ import (
 
 func TestThePluginBindsBothSocketsWithNothingTakingThem(t *testing.T) {
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	id, err := supervisor.Spawn(nil, 1, platform.NewPlugin(), input.NewPlugin(), headless.NewPlugin())
 	if err != nil {
 		t.Fatal(err)

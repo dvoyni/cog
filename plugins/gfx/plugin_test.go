@@ -188,7 +188,7 @@ func TestAPinnedDeviceReleaseWaitsForTheMainThread(t *testing.T) {
 	h.mustSpawn(nil)
 	callCount := len(h.instance.Recording().Calls)
 
-	h.supervisor.Quit()
+	h.supervisor.Terminate()
 	select {
 	case <-h.supervisor.Done():
 		t.Error("the supervisor quit with the main thread never ticked, want the pinned release still waiting for it")

@@ -93,7 +93,7 @@ func (h *hello) Init(configurator *kernel.Configurator, _ any) error {
 		return beat, ex.Join(in, ex.Schedule(processEvents, kernel.NoArg{}).Handle())
 	})
 	configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.CloseRequestedEvent) (platform.CloseRequestedEvent, kernel.JobHandle) {
-		h.supervisor.Quit()
+		h.supervisor.Terminate()
 		return event, in
 	})
 	return nil

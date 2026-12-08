@@ -22,7 +22,7 @@ func TestThePluginWrapsPlatformsKeyboardAndURLOpenerFallingBackToTheSystems(t *t
 	steam := &fakeSteam{opensTextInput: true, overlayEnabled: true}
 	game := &platformGame{}
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	config := map[kernel.PluginName]any{PluginName: &Config{AppID: 480}}
 	id, err := supervisor.Spawn(config, 2, platform.NewPlugin(), headless.NewPlugin(), systemPlugin{}, &Plugin{loadSteamAPI: steam.load}, game)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestListedBeforeHostSpawnPanicsNamingBoth(t *testing.T) {
 	forgetProcessSteam(t)
 	steam := &fakeSteam{}
 	supervisor := kernel.NewSupervisor(nil)
-	t.Cleanup(supervisor.Quit)
+	t.Cleanup(supervisor.Terminate)
 	defer func() {
 		message := fmt.Sprint(recover())
 		if !strings.Contains(message, `"system"`) || !strings.Contains(message, `"steamworkshop"`) {

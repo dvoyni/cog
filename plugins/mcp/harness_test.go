@@ -32,7 +32,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{debugLines: map[kernel.KernelID][]string{}}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(func() {
-		h.supervisor.Quit()
+		h.supervisor.Terminate()
 		<-h.supervisor.Done()
 	})
 	return h

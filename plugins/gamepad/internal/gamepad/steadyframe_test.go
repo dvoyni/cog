@@ -49,7 +49,7 @@ func TestSteadyFrameAllocatesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
-				supervisor.Quit()
+				supervisor.Terminate()
 				for supervisor.WaitMainThread() {
 					supervisor.TickMainThread()
 				}

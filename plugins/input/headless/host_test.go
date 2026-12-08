@@ -29,7 +29,7 @@ func TestListingHostBesideThePluginPanicsNamingBoth(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			supervisor := kernel.NewSupervisor(nil)
-			t.Cleanup(supervisor.Quit)
+			t.Cleanup(supervisor.Terminate)
 			defer func() {
 				want := fmt.Sprintf(`plugin %q binding input.KeyboardMouseSocket panicked: the socket is already bound, by %q`, test.second.Name(), test.first.Name())
 				if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), want) {

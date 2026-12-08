@@ -118,7 +118,7 @@ func TestLayersBoundAfterPlatformAreSearched(t *testing.T) {
 	f.installWritable = false
 	h := &harness{t: t, fake: f}
 	h.supervisor = kernel.NewSupervisor(h)
-	t.Cleanup(h.supervisor.Quit)
+	t.Cleanup(h.supervisor.Terminate)
 	writable := &memoryFileSystem{MapFS: fstest.MapFS{"saves/slot1": {Data: []byte("save")}}}
 	late := &secondInstaller{func(c *kernel.Configurator) {
 		c.BindSocket(kernel.Fill[platform.WriteFSSocket](writable))

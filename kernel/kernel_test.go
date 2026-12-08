@@ -78,7 +78,7 @@ func newPartialKernel(tasks []runnable, taskLocks []*taskLocks, resources int) *
 func spawnTestKernel(t testing.TB, register func(c *Configurator)) (*Kernel, *Configurator) {
 	var configurator *Configurator
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	id, err := s.Spawn(nil, runtime.GOMAXPROCS(0), hookPlugin{init: func(c *Configurator) {
 		configurator = c
 		register(c)
@@ -138,7 +138,7 @@ func recordTask(c *Configurator, r *recording) *Task[int32, NoResult] {
 func TestPanickingJobIsLoggedAndStillFinishes(t *testing.T) {
 	handler := &errorLogHandler{}
 	s := NewSupervisor(handler)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var order recording
 	var out JobHandle
 	id, err := s.Spawn(nil, runtime.GOMAXPROCS(0), hookPlugin{init: func(c *Configurator) {
@@ -192,7 +192,7 @@ func awaitClosed(t *testing.T, done <-chan struct{}, what string) {
 
 func TestDestroyWaitsForTheJobsStopSchedules(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var order recording
 	var ranBeforeDestroy bool
 	destroyed := make(chan struct{})
@@ -212,7 +212,7 @@ func TestDestroyWaitsForTheJobsStopSchedules(t *testing.T) {
 			close(destroyed)
 		},
 	})
-	s.Destroy(k.ID())
+	s.QuitKernel(k.ID())
 	select {
 	case <-destroyed:
 		t.Fatal("Destroy ran before the pinned job Stop scheduled")
@@ -225,9 +225,9 @@ func TestDestroyWaitsForTheJobsStopSchedules(t *testing.T) {
 	}
 }
 
-func TestPublishAfterDestroyPublishesNothing(t *testing.T) {
+func TestPublishAfterQuitPublishesNothing(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	var handled bool
 	destroyed := make(chan struct{})
 	k := spawnHooked(t, s, runtime.GOMAXPROCS(0), hookPlugin{
@@ -239,10 +239,10 @@ func TestPublishAfterDestroyPublishesNothing(t *testing.T) {
 		},
 		destroy: func() { close(destroyed) },
 	})
-	s.Destroy(k.ID())
+	s.QuitKernel(k.ID())
 	awaitClosed(t, destroyed, "the destroy")
 	if event, out := k.Publish(tick{Frame: 4}); handled || event.Frame != 4 || out != (JobHandle{}) {
-		t.Fatalf("Publish after destroy answered %v, %v, handled %v", event, out, handled)
+		t.Fatalf("Publish after quit answered %v, %v, handled %v", event, out, handled)
 	}
 }
 
@@ -276,7 +276,7 @@ func TestABackgroundJobWaitsUntilNoOtherJobIsReady(t *testing.T) {
 	var out JobHandle
 	gate := make(chan struct{})
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	k := spawnHooked(t, s, 1, hookPlugin{init: func(c *Configurator) {
 		hold := holdTask(c, gate)
 		record := recordTask(c, &order)
@@ -307,7 +307,7 @@ func TestABackgroundJobHoldsNoLockWhileItWaits(t *testing.T) {
 	var out JobHandle
 	gate := make(chan struct{})
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	k := spawnHooked(t, s, 1, hookPlugin{init: func(c *Configurator) {
 		c.InitResource(total{})
 		hold := holdTask(c, gate)

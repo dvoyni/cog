@@ -10,7 +10,7 @@ type physicsConfig struct{ Gravity float32 }
 
 func TestPluginConfigOrDefaultAnswersThePartOrAZeroConfig(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	given := &physicsConfig{Gravity: -9.8}
 	received := map[PluginName]*physicsConfig{}
 	receiver := func(name PluginName) hookPlugin {
@@ -37,7 +37,7 @@ func TestPluginConfigOrDefaultPanicsOnAnythingButAPointerToTheConfig(t *testing.
 	for _, config := range []any{physicsConfig{}, "vulkan", &struct{ Gravity float32 }{}} {
 		t.Run(fmt.Sprintf("%T", config), func(t *testing.T) {
 			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			want := fmt.Sprintf("config is a %T, want a *kernel.physicsConfig", config)
 			expectPanicSaying(t, want, func() {
 				s.Spawn(map[PluginName]any{"physics": config}, 2, hookPlugin{name: "physics", receive: func(config any) {
@@ -50,7 +50,7 @@ func TestPluginConfigOrDefaultPanicsOnAnythingButAPointerToTheConfig(t *testing.
 
 func TestPluginConfigOrDefaultAnswersTheDefaultGivenWhenThereIsNoPart(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	given := &physicsConfig{Gravity: -9.8}
 	fallback := &physicsConfig{Gravity: -1.6}
 	received := map[PluginName]*physicsConfig{}

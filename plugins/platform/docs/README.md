@@ -137,7 +137,7 @@ func (p *game) Init(c *kernel.Configurator, _ any) error {
 		return event, ex.Schedule(p.close, event.Window, in).Handle()
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.WindowClosedEvent) (platform.WindowClosedEvent, kernel.JobHandle) {
-		p.supervisor.Quit()
+		p.supervisor.Terminate()
 		return event, in
 	})
 	return nil

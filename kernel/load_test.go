@@ -135,7 +135,7 @@ func (l *loadKernel) frame(runs []loadRun) int64 {
 
 func TestLockLoad(t *testing.T) {
 	s := NewSupervisor(nil)
-	t.Cleanup(s.Quit)
+	t.Cleanup(s.Terminate)
 	load := spawnLoadKernel(t, s, loadModes[0])
 	for range loadWarmup {
 		load.frame(make([]loadRun, len(load.systems)))
@@ -160,7 +160,7 @@ func TestLockLoadKernels(t *testing.T) {
 	for _, mode := range loadModes {
 		t.Run(mode.name, func(t *testing.T) {
 			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			loads := make([]*loadKernel, loadKernels)
 			for i := range loads {
 				loads[i] = spawnLoadKernel(t, s, mode)
@@ -374,7 +374,7 @@ func TestLightLoadKernels(t *testing.T) {
 	for _, mode := range loadModes {
 		t.Run(mode.name, func(t *testing.T) {
 			s := NewSupervisor(nil)
-			t.Cleanup(s.Quit)
+			t.Cleanup(s.Terminate)
 			kernels := make([]*Kernel, lightKernels)
 			for i := range kernels {
 				kernels[i] = spawnLightKernel(t, s, mode)

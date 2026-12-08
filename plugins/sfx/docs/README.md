@@ -202,7 +202,7 @@ func main() {
 	); err != nil {
 		panic(err)
 	}
-	time.AfterFunc(10*time.Second, supervisor.Quit)
+	time.AfterFunc(10*time.Second, supervisor.Terminate)
 	for supervisor.WaitMainThread() {
 		supervisor.TickMainThread()
 	}

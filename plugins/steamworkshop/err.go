@@ -16,8 +16,8 @@ import (
 // executable, as in development, turns the check off.
 //
 // When other kernels already run, Spawn answers it all the same and touches
-// none of them: ending the application, with Supervisor.Quit, is the game's,
-// so the plugin is best listed in the first kernel spawned.
+// none of them: ending the application, with Supervisor.Terminate, is the
+// game's, so the plugin is best listed in the first kernel spawned.
 // steamworkshop never ends the process itself.
 type ErrRelaunching struct {
 	// AppID is the app Steam starts again.
