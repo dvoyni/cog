@@ -8,7 +8,7 @@
 //
 // Usage:
 //
-//	cogship -o FOLDER [-app NAME -id IDENTIFIER] PACKAGE [-- BUILD FLAGS]
+//	cogship -o FOLDER [-app NAME -id IDENTIFIER] [ANDROID FLAGS] PACKAGE [-- BUILD FLAGS]
 //
 // It builds PACKAGE, a command, with go build -tags cogship and the build
 // flags after --, such as -ldflags=-H=windowsgui, for the GOOS and GOARCH go
@@ -22,11 +22,27 @@
 // differing only in case are each an error naming the files, and then nothing
 // is built or copied.
 //
-// With -app, for GOOS darwin alone, it builds FOLDER/NAME.app instead: the
+// With -app, for GOOS darwin, it builds FOLDER/NAME.app instead: the
 // executable, named NAME, in its Contents/MacOS, beside a minimal
 // Contents/Info.plist naming it and giving IDENTIFIER as its bundle
 // identifier, and the files of each tree's lib in Contents/Frameworks, of res
 // in Contents/Resources and of bin in Contents/MacOS. It signs nothing.
+//
+// Under GOOS android, for GOARCH arm64 alone, -app and -id are required, and
+// it builds FOLDER/NAME.apk: the command built -buildmode=c-shared with cgo,
+// as lib<command>.so with that soname, the NDK's clang its CC and CXX unless
+// the environment sets them, stored in the APK's lib/arm64-v8a beside every
+// .so at the top of each tree's lib folder; a manifest whose activity is the
+// framework's NativeActivity loading it, linked by aapt2; aligned by
+// zipalign -P 16 and signed by apksigner with the debug key,
+// ~/.android/debug.keystore, made with keytool when missing. The Android
+// flags, refused for any other GOOS, are -android-sdk, -android-ndk and -jdk,
+// where the toolchain is, else ANDROID_HOME, ANDROID_NDK_HOME (else the
+// newest NDK under the SDK) and JAVA_HOME (else PATH); -android-min-sdk, 29
+// or more, and -android-target-sdk, the minimum or more; -android-orientation
+// landscape, portrait or any; -version, the versionName; and -permission,
+// repeated. A missing part of the toolchain is an error naming where cogship
+// looked and the sdkmanager package that gives it.
 //
 // -id, which -app requires and which is given only with it, is the game's
 // identifier in reverse domain order, com.example.mygame: two or more words
@@ -37,17 +53,19 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // usage is the line errUsage and -h print.
-const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER] PACKAGE [-- BUILD FLAGS]"
+const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER] [ANDROID FLAGS] PACKAGE [-- BUILD FLAGS]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -68,25 +86,48 @@ func run(arguments []string) error {
 		flags.PrintDefaults()
 	}
 	output := flags.String("o", "", "the folder to build the game into, with every plugin's files beside it")
-	appName := flags.String("app", "", "the name of a macOS .app to build the game into, in the folder -o names")
+	appName := flags.String("app", "", "the name of a macOS .app or an Android .apk to build the game into, in the folder -o names")
 	identifier := flags.String("id", "", "the game's identifier in reverse domain order, com.example.mygame, which -app requires")
+	var apk apkOptions
+	var androidFlagNames []string
+	recordAndroidFlag := func(name string) string {
+		androidFlagNames = append(androidFlagNames, name)
+		return name
+	}
+	flags.StringVar(&apk.sdk, recordAndroidFlag("android-sdk"), "", "the Android SDK's folder, else ANDROID_HOME's")
+	flags.StringVar(&apk.ndk, recordAndroidFlag("android-ndk"), "", "the Android NDK's folder, else ANDROID_NDK_HOME's, else the newest under the SDK's ndk")
+	flags.StringVar(&apk.jdk, recordAndroidFlag("jdk"), "", "the JDK's folder, else JAVA_HOME's, else java and keytool on PATH")
+	flags.IntVar(&apk.minLevel, recordAndroidFlag("android-min-sdk"), minAndroidLevel, "the lowest Android API level the APK installs on, 29 or more")
+	flags.IntVar(&apk.targetLevel, recordAndroidFlag("android-target-sdk"), 35, "the Android API level the APK targets, the minimum or more")
+	flags.StringVar(&apk.orientation, recordAndroidFlag("android-orientation"), "any", "the orientations the game launches in: landscape, portrait or any")
+	flags.StringVar(&apk.version, recordAndroidFlag("version"), "", "the game's version, an Android APK's versionName")
+	flags.Func(recordAndroidFlag("permission"), "an Android permission the APK asks for, android.permission.INTERNET; repeated for each", func(permission string) error {
+		apk.permissions = append(apk.permissions, permission)
+		return nil
+	})
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
+	flags.Visit(func(given *flag.Flag) {
+		if slices.Contains(androidFlagNames, given.Name) {
+			apk.givenFlags = append(apk.givenFlags, "-"+given.Name)
+		}
+	})
 	afterFlags := flags.Args()
 	if *output == "" || len(afterFlags) == 0 || len(afterFlags) > 1 && afterFlags[1] != "--" {
 		return errUsage
 	}
-	return ship(*output, *appName, *identifier, afterFlags[0], afterFlags[min(len(afterFlags), 2):])
+	return ship(*output, *appName, *identifier, afterFlags[0], afterFlags[min(len(afterFlags), 2):], apk)
 }
 
 // ship builds the command pattern names, with buildFlags and the tag cogship,
-// into output, or into the .app named appName and identified by identifier in
-// output when appName is not empty, and copies every tree of the packages it
-// imports beside it, or in the .app's folders. It checks appName, identifier
-// and the trees first, and builds and copies nothing when they fail.
-func ship(output, appName, identifier, pattern string, buildFlags []string) error {
-	printedTarget, err := runGo("env", "GOOS", "GOARCH")
+// into output, or into the .app or .apk named appName and identified by
+// identifier in output when appName is not empty, and copies every tree of
+// the packages it imports beside it, or in the .app's folders, or packs
+// their libraries into the APK as apk says. It checks appName, identifier,
+// apk and the trees first, and builds and copies nothing when they fail.
+func ship(output, appName, identifier, pattern string, buildFlags []string, apk apkOptions) error {
+	printedTarget, err := runProgram("go", nil, "env", "GOOS", "GOARCH")
 	if err != nil {
 		return err
 	}
@@ -97,17 +138,23 @@ func ship(output, appName, identifier, pattern string, buildFlags []string) erro
 	if strings.ContainsAny(appName, `/\`) || appName == "." || appName == ".." {
 		return fmt.Errorf("cogship: -app %q is no file name, which an .app and its executable are named by", appName)
 	}
-	if appName != "" && target[0] != "darwin" {
-		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, not %s", target[0])
-	}
-	if (appName == "") != (identifier == "") {
+	switch {
+	case target[0] != "android" && len(apk.givenFlags) > 0:
+		return fmt.Errorf("cogship: %s are for an Android APK, for GOOS android, not %s", strings.Join(apk.givenFlags, ", "), target[0])
+	case target[0] == "android" && appName == "":
+		return errors.New("cogship: -app and -id are required for GOOS android, whose game ships in an APK alone")
+	case appName != "" && target[0] != "darwin" && target[0] != "android":
+		return fmt.Errorf("cogship: -app builds a macOS .app, for GOOS darwin, or an Android APK, for GOOS android, not %s", target[0])
+	case (appName == "") != (identifier == ""):
 		return errors.New("cogship: -app and -id are given together, an .app being known by its identifier")
-	}
-	if appName != "" && !isIdentifier(identifier) {
+	case appName != "" && !isIdentifier(identifier):
 		return fmt.Errorf("cogship: -id %q is no identifier: two or more words joined by dots, each an ASCII letter followed by ASCII letters and digits", identifier)
 	}
 	buildFlags = addCogshipTag(buildFlags)
-	packages, err := listPackages(pattern, buildFlags)
+	if target[0] == "android" {
+		return shipAPK(output, appName, identifier, pattern, buildFlags, target[1], apk)
+	}
+	_, packages, err := listPackages(nil, pattern, buildFlags)
 	if err != nil {
 		return err
 	}
@@ -130,7 +177,7 @@ func ship(output, appName, identifier, pattern string, buildFlags []string) erro
 		return fmt.Errorf("cogship: %w", err)
 	}
 	buildArguments := append([]string{"build"}, buildFlags...)
-	if _, err := runGo(append(buildArguments, "-o", buildOutput, pattern)...); err != nil {
+	if _, err := runProgram("go", nil, append(buildArguments, "-o", buildOutput, pattern)...); err != nil {
 		return err
 	}
 	if appName != "" {
@@ -144,11 +191,21 @@ func ship(output, appName, identifier, pattern string, buildFlags []string) erro
 // addCogshipTag answers buildFlags with every -tags among them joined into
 // one, the tag cogship added, so that a game's own tags are kept beside it.
 func addCogshipTag(buildFlags []string) []string {
+	kept, values := takeFlag(buildFlags, "tags")
 	tags := []string{"cogship"}
-	var kept []string
+	for _, value := range values {
+		tags = append(tags, strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })...)
+	}
+	return append(kept, "-tags="+strings.Join(tags, ","))
+}
+
+// takeFlag answers buildFlags without the flag name, given as -name=value,
+// --name=value, -name value or --name value, and the value of each it took,
+// in order.
+func takeFlag(buildFlags []string, name string) (kept, values []string) {
 	for index := 0; index < len(buildFlags); index++ {
-		name, value, hasValue := strings.Cut(buildFlags[index], "=")
-		if name != "-tags" && name != "--tags" {
+		flagName, value, hasValue := strings.Cut(buildFlags[index], "=")
+		if flagName != "-"+name && flagName != "--"+name {
 			kept = append(kept, buildFlags[index])
 			continue
 		}
@@ -156,9 +213,9 @@ func addCogshipTag(buildFlags []string) []string {
 			index++
 			value = buildFlags[index]
 		}
-		tags = append(tags, strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })...)
+		values = append(values, value)
 	}
-	return append(kept, "-tags="+strings.Join(tags, ","))
+	return kept, values
 }
 
 // isIdentifier reports whether identifier is two or more words joined by
@@ -183,15 +240,18 @@ func isIdentifier(identifier string) bool {
 	return true
 }
 
-// runGo runs the go command with arguments and answers what it printed, or
-// an error holding what it printed as an error.
-func runGo(arguments ...string) ([]byte, error) {
-	command := exec.Command("go", arguments...)
+// runProgram runs program with arguments, environment added to cogship's,
+// and answers what it printed, or an error holding what it printed as an
+// error, or else what it printed.
+func runProgram(program string, environment []string, arguments ...string) ([]byte, error) {
+	command := exec.Command(program, arguments...)
+	command.Env = append(os.Environ(), environment...)
 	var errorOutput bytes.Buffer
 	command.Stderr = &errorOutput
 	output, err := command.Output()
 	if err != nil {
-		return nil, fmt.Errorf("cogship: go %s: %w\n%s", strings.Join(arguments, " "), err, bytes.TrimSpace(errorOutput.Bytes()))
+		printed := cmp.Or(strings.TrimSpace(errorOutput.String()), strings.TrimSpace(string(output)))
+		return nil, fmt.Errorf("cogship: %s %s: %w\n%s", filepath.Base(program), strings.Join(arguments, " "), err, printed)
 	}
 	return output, nil
 }

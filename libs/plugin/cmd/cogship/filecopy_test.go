@@ -1,11 +1,9 @@
 package main
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -102,19 +100,11 @@ func writeTestModule(t *testing.T) string {
 // leaves its output folder unmade.
 func checkShipFailsNaming(t *testing.T, module string, files []string) {
 	t.Helper()
-	output := filepath.Join(t.TempDir(), "dist")
-	err := run([]string{"-o", output, "./game"})
-	if err == nil {
-		t.Fatal("answered no error")
-	}
+	var paths []string
 	for _, file := range files {
-		if path := filepath.Join(module, filepath.FromSlash(file)); !strings.Contains(err.Error(), path) {
-			t.Errorf("%q does not name %s", err, path)
-		}
+		paths = append(paths, filepath.Join(module, filepath.FromSlash(file)))
 	}
-	if _, statErr := os.Stat(output); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Errorf("the output folder %s was made (%v), want nothing built or copied", output, statErr)
-	}
+	checkRunFailsNaming(t, []string{"./game"}, paths...)
 }
 
 // writeFile writes content to file, making its folders.
