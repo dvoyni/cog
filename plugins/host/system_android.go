@@ -9,20 +9,25 @@ import (
 
 // nativeState is what Android's window system keeps of its one window:
 // platform's name for it, the zero Window while none is open, whether Pump
-// reported it open and its first native handle, and the sizes it last
-// reported of it.
+// reported it open, the native window it last reported as its handle, 0
+// while none or an empty one, the loss of the native window whose empty
+// handle it reported and platform has not released, its window 0 for none,
+// and the sizes it last reported of it.
 type nativeState struct {
 	window         platform.Window
 	openReported   bool
-	handleReported bool
+	reportedHandle uintptr
+	unreleased     androidRecord
 	reportedSizes  androidSizes
 }
 
 // bindSystem binds Android's window system to platform.WindowsSocket, over p,
-// which runs over platform.WindowSystemAndroid. It binds no input source yet,
-// ignores config, and fails no spawn.
+// which runs over platform.WindowSystemAndroid, and makes the kernel's
+// logger the one a native window's late release is logged through. It binds
+// no input source yet, ignores config, and fails no spawn.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
 	p.system = platform.WindowSystemAndroid
+	shownWindow.logger.Store(configurator.Logger())
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](androidWindows{unbuiltWindows: newUnbuiltWindows("Android"), plugin: p}))
 	return nil
 }
@@ -31,6 +36,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, _ *Config) error {
 // told by NativeActivity's callbacks whether or not a plugin runs.
 func startSystem(*Plugin) error { return nil }
 
-// stopSystem forgets p's window and what the plugin reported of it, leaving
-// the activity's native window as it is.
-func stopSystem(p *Plugin) { p.native = nativeState{} }
+// stopSystem forgets p's window and what the plugin reported of it,
+// releasing the native window whose empty handle it reported, and leaving
+// the activity's current native window as it is.
+func stopSystem(p *Plugin) { forgetWindow(&p.native) }
