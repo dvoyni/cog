@@ -43,7 +43,7 @@ Added to the root `AGENT-RULES.md`:
 ```
 plugins/wgpunative/redist/
   all/res/licenses/wgpu-native.txt
-  darwin/lib/libwgpu_native.dylib
+  darwin_arm64/lib/libwgpu_native.dylib
   linux_amd64/lib/libwgpu_native.so
   linux_arm64/lib/libwgpu_native.so
   windows_amd64/lib/wgpu_native.dll
@@ -137,8 +137,9 @@ go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
    identifier in reverse domain order, two or more words joined by dots,
    each an ASCII letter followed by ASCII letters and digits, the form macOS,
    iOS and Android each accept, so that a game's one identifier serves its
-   later packages too. `-app` for another `GOOS`, or with a name that is no
-   file name, and an identifier of another form, are errors.
+   later packages too. `-app` for another `GOOS`, or for a `GOARCH` other
+   than arm64, Apple silicon being the only Mac cog runs on, or with a name
+   that is no file name, and an identifier of another form, are errors.
 3. **The trees:** each package's `all`, `<GOOS>` and `<GOOS>_<GOARCH>`
    folders, copied by kind to the places the table above gives, keeping
    their paths under the kind. The table is one function, in

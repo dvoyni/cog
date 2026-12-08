@@ -45,8 +45,8 @@ go tool cogship -o dist ./mygame -- -ldflags=-H=windowsgui
 GOOS=darwin GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example.mygame ./mygame
 ```
 
-`-app NAME` builds the game into `<-o>/<NAME>.app`, for `GOOS` darwin alone,
-and for the one `GOARCH` of the environment. `-id IDENTIFIER`, which `-app`
+`-app NAME` builds the game into `<-o>/<NAME>.app`, for `GOOS` darwin and
+`GOARCH` arm64 alone, Apple silicon being the only Mac cog runs on. `-id IDENTIFIER`, which `-app`
 requires, is the game's identifier in reverse domain order: two or more words
 joined by dots, each an ASCII letter followed by ASCII letters and digits, a
 form macOS, iOS and Android each accept. The executable is named `NAME`,
@@ -73,7 +73,7 @@ identifier, the package type `APPL` and high-resolution drawing, and nothing
 else: no version or icon. cogship signs nothing, so an `.app` that is to run under the
 hardened runtime or be notarized is signed and notarized after it, as
 [wgpunative's guide](../../../../plugins/wgpunative/docs/README.md#macos-the-app)
-shows. Any other `GOOS`, a `NAME` that is no file name, such as one with a
+shows. Any other `GOOS` or `GOARCH`, a `NAME` that is no file name, such as one with a
 `/`, `-app` without `-id` or `-id` without `-app`, and an identifier of
 another form, such as one with a `-` or `_`, are each an error, and then
 nothing is built.

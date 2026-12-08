@@ -71,8 +71,9 @@ installs; [the guide](docs/README.md#what-a-players-system-needs) names them.
 
 ## Runs on
 
-Windows, Linux and macOS, on amd64 and arm64, at `CGO_ENABLED=0` and `1`. Its
-files build for those alone.
+Windows and Linux on amd64 and arm64, and macOS on Apple silicon, arm64, at
+`CGO_ENABLED=0` and `1`. Its files build for those three systems on amd64 and
+arm64 alone.
 
 See [docs/README.md](docs/README.md) for the guide, and
 [docs/design.md](docs/design.md) for the design and why it is this way.
