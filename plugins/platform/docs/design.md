@@ -11,7 +11,7 @@ changes into state and events, the overlay of filesystems, and the values kept
 in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
-suspend and resume, the cursor, the filesystem adapters, the memory mount,
+suspend and resume, low memory, the cursor, the filesystem adapters, the memory mount,
 the headless plugin, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
@@ -146,8 +146,8 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 - **One run:**
   1. apply the window request's changes through the `WindowsSocket`;
   2. let it pump the OS's pending events, and collect the window changes they
-     made, the focus changes among them, and the application's suspends and
-     resumes;
+     made, the focus changes among them, the application's suspends and
+     resumes, and the system's warnings of low memory;
   3. fold them into the `WindowManager` under its write lock;
   4. publish the events, in the order the changes arrived.
 
@@ -165,7 +165,7 @@ From [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632).
 ## Events
 
 Every event names its `Window`, but the application's suspend and resume,
-which are no window's.
+and low memory, which are no window's.
 
 | Event | Carries |
 |---|---|
@@ -174,6 +174,7 @@ which are no window's.
 | `FocusEvent` | gained or lost |
 | `ResizeEvent` | window size, framebuffer size, scale; the window state holds them before it is published. A window system may report a zero size, such as for a minimized window; nothing is drawn into a zero framebuffer |
 | `ApplicationSuspendedEvent`, `ApplicationResumedEvent` | the application went to the background, where none of its windows is seen, or came back ([the application's suspend and resume](https://github.com/dvoyni/cog/issues/1152)); Android reports them, in order with the window changes, and desktop systems never |
+| `LowMemoryEvent` | nothing, no level: the system is short of memory and may end the application, for plugins to free what they can rebuild ([low memory](https://github.com/dvoyni/cog/issues/1362)); Android reports it, in order with the window changes, and desktop systems never. Which plugins free their caches on it is later work |
 | `SafeAreaEvent` | the window's safe area, when the window implementation reports one other than the window had; the window state holds it before it is published. A window whose safe area was never reported publishes none: its whole window changes with `ResizeEvent` |
 | `MonitorMetricsEvent` | the size and scale of the monitor the window is on, when first known and on each change, after the run's other events; the window state holds them before it is published |
 | `ReleaseNativeHandlesEvent`, `StopWindowSystemEvent` | nothing; see below |

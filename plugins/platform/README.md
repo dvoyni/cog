@@ -60,13 +60,13 @@ removed.
   **`CloseRequestedEvent`**, **`FocusEvent`**, **`ResizeEvent`**,
   **`SafeAreaEvent`**, when the implementation reports a safe area other than
   the one the window had,
-  **`ApplicationSuspendedEvent`** and **`ApplicationResumedEvent`** are what
-  the pump publishes, in the order the changes happened, and
-  **`MonitorMetricsEvent`** after them, when a window's monitor is first known
-  or changes. The application's suspend and resume name no window: Android
-  reports them as the application goes to the background and comes back, and
-  desktop systems never. Keys, text, the pointer
-  and scroll are [input](../input)'s.
+  **`ApplicationSuspendedEvent`**, **`ApplicationResumedEvent`** and
+  **`LowMemoryEvent`** are what the pump publishes, in the order the changes
+  happened, and **`MonitorMetricsEvent`** after them, when a window's monitor
+  is first known or changes. The application's suspend and resume, and low
+  memory, name no window: Android reports them as the application goes to the
+  background and comes back, and as it runs short of memory, and desktop
+  systems never. Keys, text, the pointer and scroll are [input](../input)'s.
 - **`OnScreenKeyboardSocket`** is the on-screen keyboard, taking at most
   one binding, such as steamworkshop's, Steam's keyboard, or
   `platform/headless`'s in a test; host binds none, a desktop having none.
@@ -124,9 +124,10 @@ removed.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
-  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`
-  and `MonitorMetricsEvent`; and from `Stop`, `ReleaseNativeHandlesEvent`,
-  for what plugins made over windows' native handles to be released, and
+  `SafeAreaEvent`, `ApplicationSuspendedEvent`, `ApplicationResumedEvent`,
+  `LowMemoryEvent` and `MonitorMetricsEvent`; and from `Stop`,
+  `ReleaseNativeHandlesEvent`, for what plugins made over windows' native
+  handles to be released, and
   then, after its handlers' jobs, `StopWindowSystemEvent`, for the window
   system's plugin to stop.
 - **Events it subscribes to:** `WindowClosedEvent`, `Handlers.FlushValues`,
