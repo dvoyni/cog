@@ -49,7 +49,7 @@ panics naming the field; it panics too on a config that is not a `*Config`.
 | Field | Zero means | What it sets | Panics when |
 |---|---|---|---|
 | `SampleRate` | 48000 | the rate the mixer produces and every clip is converted to | negative |
-| `BufferSize` | 10 ms, 40 ms on macOS, whose AudioQueue plays 10 ms as noise, and any value below 20 ms | how much audio the device buffers, and so how long a block, and a declick ramp, is | negative |
+| `BufferSize` | 10 ms, 40 ms on macOS, whose AudioQueue plays 10 ms as noise, and any value below 20 ms | how much audio the device buffers, and so how long a block, and a declick ramp, is: four buffers on Android, whose Oboe driver reads three times its stream's buffer at once, so a value under three quarters of the device's smallest stream buffer leaves part of every read silent there | negative |
 | `DecodedClipLimit` | 512 KiB | the largest decoded size, in bytes, at which a clip is still decoded once, in `Prepare`; a larger one streams. `-1` is no limit, always decoding; `-2` always streams | below -2 |
 | `RingDepth` | 8 | how many flushes' changes wait for the mixer; past it, each flush merges into the changes the mixer has yet to take, never blocking or dropping one | negative |
 | `ReadAhead` | 200 ms | how much audio a streamed voice decodes ahead | negative |

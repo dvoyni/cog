@@ -19,7 +19,9 @@ const PluginName kernel.PluginName = "otosound"
 
 // Config's defaults, each what its zero field means, and the two sentinels
 // of DecodedClipLimit. BufferSize's, defaultBufferSize, differs by OS, so it
-// is in defaultbuffersize.go and defaultbuffersize_darwin.go.
+// is in defaultbuffersize.go and defaultbuffersize_darwin.go, and how many
+// BufferSizes the player holds is in playerbuffermultiplier.go and
+// playerbuffermultiplier_android.go.
 const (
 	defaultSampleRate       = 48000
 	defaultDecodedClipLimit = 512 << 10
@@ -46,8 +48,12 @@ type Config struct {
 	// the mixer produces and how long the declick ramp is. Zero means 10 ms,
 	// which v1's spike ran for 12 s on Windows with no underrun, and 40 ms on
 	// macOS, whose AudioQueue plays 10 ms as noise: a value given below 20 ms
-	// plays as noise there too. It is the oto context's, which is per process,
-	// so only the first kernel's is in force.
+	// plays as noise there too. On Android, whose Oboe driver reads three
+	// times its stream's buffer at once, a block and the ramp are four
+	// BufferSizes: a value under three quarters of the device's own smallest
+	// stream buffer, twice its HAL burst, leaves part of every read silent,
+	// heard as a low roar. It is the oto context's, which is per process, so
+	// only the first kernel's is in force.
 	BufferSize time.Duration
 	// DecodedClipLimit is the largest decoded size, in bytes, a clip may have
 	// and still be decoded once at load; a larger clip streams, with a decoder
