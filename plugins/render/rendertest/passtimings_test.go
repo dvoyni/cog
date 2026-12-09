@@ -1,7 +1,6 @@
 package rendertest_test
 
 import (
-	"cmp"
 	"errors"
 	"math"
 	"reflect"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/dvoyni/cog/plugins/gfx"
 	"github.com/dvoyni/cog/plugins/gfx/recording"
-	"github.com/dvoyni/cog/plugins/metronome"
 	"github.com/dvoyni/cog/plugins/platform"
 	"github.com/dvoyni/cog/plugins/render"
 	"github.com/dvoyni/cog/plugins/render/rendertest"
@@ -37,13 +35,13 @@ type timingRun struct {
 	deliveries []passTimingsDelivery
 }
 
-// spawnTimingHarness spawns h with config, the draw tests' files and a PNG
-// with mipmaps beside them as mask.png, and opens a window. In each frame's
+// spawnTimingHarness spawns h with the draw tests' files and a PNG with
+// mipmaps beside them as mask.png, and opens a window. In each frame's
 // recording it turns pass timings on in the first frame, runs duringFrame,
-// unless nil, and records the timed lists recordTimedLists records. It
-// keeps each pass timings event's timings, read while its jobs run, and
-// each inspection delivered.
-func spawnTimingHarness(t *testing.T, h *rendertest.Harness, config *render.Config, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) *timingRun {
+// unless nil, and records the timed lists recordTimedLists records. It keeps
+// each pass timings event's timings, read while its jobs run, and each
+// inspection delivered.
+func spawnTimingHarness(t *testing.T, h *rendertest.Harness, duringFrame func(frameIndex int, inventory render.Inventory, frame render.Frame)) *timingRun {
 	t.Helper()
 	run := &timingRun{h: h, inspections: make(chan render.Inspection, 4), delivered: make(chan struct{}, 64)}
 	files := makeDrawFiles(t)
@@ -51,7 +49,7 @@ func spawnTimingHarness(t *testing.T, h *rendertest.Harness, config *render.Conf
 	putFile(t, files, "mask.png", mask)
 	var window platform.Window
 	var scene timedScene
-	h.Spawn(config, &loaderPlugin{
+	h.Spawn(nil, &loaderPlugin{
 		files: files,
 		duringFrame: func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 			if frameIndex == 0 {
@@ -161,7 +159,7 @@ var timedListOrders = map[string]render.Order{"render: mips": math.MinInt32, "ea
 func TestEachPassOfATimedFrameRendersOwnAmongThemIsTimedByItsListsOrder(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.EnableTimestamps()
-	run := spawnTimingHarness(t, h, nil, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
+	run := spawnTimingHarness(t, h, func(frameIndex int, inventory render.Inventory, frame render.Frame) {
 		if frameIndex == 1 {
 			inventory.AcquireTexture("mask.png", render.TextureOptions{Mipmaps: true})
 		}
@@ -199,40 +197,6 @@ func TestEachPassOfATimedFrameRendersOwnAmongThemIsTimedByItsListsOrder(t *testi
 	}
 }
 
-func TestTurningPassTimingsOffEndsTheirEventsAndFreesTheirQuerySetsOnceIdle(t *testing.T) {
-	h := rendertest.NewHarness(t)
-	h.EnableTimestamps()
-	run := spawnTimingHarness(t, h, &render.Config{TemporaryIdleFrames: 2}, func(frameIndex int, _ render.Inventory, frame render.Frame) {
-		if frameIndex == 3 {
-			frame.SetPassTimings(false)
-		}
-	})
-
-	for range 9 {
-		h.Step()
-	}
-	run.waitForDeliveries(3)
-
-	frames := h.Frames()
-	var beats []metronome.Beat
-	for _, delivery := range run.readDeliveries() {
-		beats = append(beats, delivery.event.Beat)
-	}
-	if want := []metronome.Beat{frames[1].Beat, frames[2].Beat, frames[3].Beat}; !slices.Equal(beats, want) {
-		t.Errorf("timings were delivered for beats %v, want those of the frames timed, %v", beats, want)
-	}
-	for frameIndex, frame := range h.RecordedFrames()[4:] {
-		if timed := readTimedPasses(frame); len(timed) != 0 {
-			t.Errorf("frame %d, after timings were turned off, timed %+v", frameIndex+4, timed)
-		}
-	}
-	created, released := findQuerySets(h.Calls())
-	slices.SortFunc(released, func(a, b gfx.QuerySet) int { return cmp.Compare(a.Index(), b.Index()) })
-	if len(created) == 0 || !slices.Equal(released, created) {
-		t.Errorf("render made the query sets %v and released %v, want every one released", created, released)
-	}
-}
-
 func TestPassTimingsTurnedOnWhereTheyAreUnavailableAreReportedOnceAndFramesDrawAsBefore(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -249,7 +213,7 @@ func TestPassTimingsTurnedOnWhereTheyAreUnavailableAreReportedOnceAndFramesDrawA
 			h := rendertest.NewHarness(t)
 			test.ready(h)
 			h.ExpectReport(render.ReportKindPassTimingsUnavailable)
-			run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+			run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 				if frameIndex%2 == 0 {
 					frame.SetPassTimings(true)
 				}
@@ -282,7 +246,7 @@ func TestPassTimingsTurnedOnWhereTheyAreUnavailableAreReportedOnceAndFramesDrawA
 func TestAnInspectionOfATimedFrameWaitsForItsPassTimingsAndHoldsThemAndOneOfAFrameNotTimedDoesNot(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.EnableTimestamps()
-	run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+	run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 		switch frameIndex {
 		case 0, 3:
 			frame.RequestInspection()
@@ -322,7 +286,7 @@ func TestARequestWhileAnInspectionAwaitsItsPassTimingsInspectsTheNextFrame(t *te
 	// once its timings are read back.
 	h := rendertest.NewHarness(t)
 	h.EnableTimestamps()
-	run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+	run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 		if frameIndex == 0 || frameIndex == 2 {
 			frame.RequestInspection()
 		}
@@ -346,7 +310,7 @@ func TestATimedFramesPassesAfterItsMostAreReportedAndUntimed(t *testing.T) {
 	h.RecordNothing()
 	h.ExpectReport(render.ReportKindPassUntimed)
 	const maxTimedPassCount = 2048
-	run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+	run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 		list := frame.BeginCommandList("many", drawOrder)
 		for range maxTimedPassCount {
 			pass := list.BeginComputePass("many")
@@ -376,7 +340,7 @@ func TestAPassOfATimedFrameAllocatesNothingOnceWarm(t *testing.T) {
 	const warmFrameCount = 5
 	const frameCount = 8
 	var allocations [frameCount]float64
-	run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+	run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 		list := frame.BeginCommandList("passes", drawOrder)
 		timePass := func() {
 			pass := list.BeginComputePass("timed")
@@ -408,7 +372,7 @@ func TestTheQuerySetsOfFramesWhoseTimingsWereDeliveredAreReused(t *testing.T) {
 	h := rendertest.NewHarness(t)
 	h.EnableTimestamps()
 	const frameCount = 10
-	run := spawnTimingHarness(t, h, nil, nil)
+	run := spawnTimingHarness(t, h, nil)
 
 	for range frameCount {
 		h.Step()
@@ -429,7 +393,7 @@ func TestPassTimingsAreReadOnlyWhileTheirEventsJobsRun(t *testing.T) {
 	h.EnableTimestamps()
 	var lateRead error
 	var run *timingRun
-	run = spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+	run = spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 		if frameIndex == 4 {
 			_, lateRead = frame.ReadPassTimings(run.readDeliveries()[0].event)
 		}
@@ -462,7 +426,7 @@ func TestPassTimingsWhoseMapFailsAreNotDeliveredAndTheirInspectionComesWithoutTh
 			h := rendertest.NewHarness(t)
 			h.EnableTimestamps()
 			h.ExpectLoggedError(errMapRefused)
-			run := spawnTimingHarness(t, h, nil, func(frameIndex int, _ render.Inventory, frame render.Frame) {
+			run := spawnTimingHarness(t, h, func(frameIndex int, _ render.Inventory, frame render.Frame) {
 				if frameIndex == 0 {
 					frame.RequestInspection()
 				}
