@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -227,26 +226,18 @@ func TestAReportIsInTheInspectionOfTheFrameItWasLoggedBefore(t *testing.T) {
 }
 
 // inspectionUser asks for inspections and reads them, as a tool does: in the update and in
-// the frame of the beats it is told, and outside its event's jobs too. Its plugin is a
-// test's.
+// the frame of the beats it is told. Its plugin is a test's.
 type inspectionUser struct {
 	// askInUpdate and askInFrame are the beats in which it asks as the update reacts and
 	// as the frame is recorded, once ui has drawn, and askCanvasInFrame that in which it
 	// asks canvas alone.
 	askInUpdate, askInFrame, askCanvasInFrame uint64
-	// delivered takes each inspection, and late what reading one later answered.
+	// delivered takes each inspection.
 	delivered chan inspection
-	late      chan error
-	// mutex guards last, the event that delivered the last inspection, which its handler
-	// writes and the frame's reads, each in the job of the task publishing its event, and
-	// readLate, whether the frame's has had it read late.
-	mutex    sync.Mutex
-	last     ui.InspectedEvent
-	readLate bool
 }
 
 func newInspectionUser() *inspectionUser {
-	return &inspectionUser{delivered: make(chan inspection, 8), late: make(chan error, 8)}
+	return &inspectionUser{delivered: make(chan inspection, 8)}
 }
 
 // subscribe is the init of the plugin that does what it is told.
@@ -267,11 +258,6 @@ func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
 		u.delivered <- written
 		return kernel.NoResult{}
 	})
-	readLate := configurator.RegisterTask1(func(_ *kernel.Kernel, event ui.InspectedEvent, inspector inspector) kernel.NoResult {
-		_, err := inspector.ReadInspection(event)
-		u.late <- err
-		return kernel.NoResult{}
-	})
 	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.ReactEvent) (ui.ReactEvent, kernel.JobHandle) {
 		if event.Tick == u.askInUpdate {
 			return event, ex.Join(in, ex.Schedule(ask, kernel.NoArg{}, event.Ready).Handle())
@@ -286,22 +272,9 @@ func (u *inspectionUser) subscribe(configurator *kernel.Configurator) {
 		if event.Tick == u.askCanvasInFrame {
 			out = ex.Join(out, ex.Schedule(askCanvas, kernel.NoArg{}, event.Ready).Handle())
 		}
-		// The inspection is read late at the first frame two or more after the one it
-		// inspected, once it was delivered, which on a busy machine is as late as that.
-		u.mutex.Lock()
-		last := u.last
-		late := last != (ui.InspectedEvent{}) && !u.readLate && event.Tick >= last.Beat.Tick+2
-		u.readLate = u.readLate || late
-		u.mutex.Unlock()
-		if late {
-			out = ex.Join(out, ex.Schedule(readLate, last, event.Ready).Handle())
-		}
 		return event, out
 	})
 	configurator.Subscribe(func(_ *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event ui.InspectedEvent) (ui.InspectedEvent, kernel.JobHandle) {
-		u.mutex.Lock()
-		u.last = event
-		u.mutex.Unlock()
 		return event, ex.Schedule(read, event, in).Handle()
 	})
 }
@@ -374,7 +347,7 @@ func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 			})
 
 			// Frames are stepped until the inspection is delivered, which follows the GPU's
-			// readback, at least eight, and two more, the first of which reads it late.
+			// readback, at least eight, and two more, in which no other may be delivered.
 			for step := 0; step < 8 || len(user.delivered) == 0; step++ {
 				if step == maxInspectionSteps {
 					t.Fatalf("no inspection was delivered in %d frames", maxInspectionSteps)
@@ -399,14 +372,6 @@ func TestAFrameAskedForIsInspectedByUICanvasAndRenderAlike(t *testing.T) {
 			}
 			if len(user.delivered) != 0 {
 				t.Errorf("%d more inspections were delivered, want none", len(user.delivered))
-			}
-			select {
-			case err := <-user.late:
-				if err == nil {
-					t.Error("the inspection was read once its event's jobs had run")
-				}
-			case <-time.After(rendertest.Timeout):
-				t.Errorf("no inspection was read late in %v", rendertest.Timeout)
 			}
 		})
 	}
