@@ -6,8 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
+	"regexp"
 	"strings"
 )
+
+// majorVersionPattern matches the last element of a module's major version
+// path, v2 and on, which go build skips to name an executable.
+var majorVersionPattern = regexp.MustCompile(`^v[2-9][0-9]*$`)
 
 // listedPackage is a package go list names, with the fields cogship reads.
 type listedPackage struct {
@@ -69,4 +75,15 @@ func listPackages(environment []string, pattern string, buildFlags []string, tes
 		return "", nil, fmt.Errorf("cogship: %s names %d %s, %s, not one", pattern, len(commands), named, strings.Join(commands, ", "))
 	}
 	return commands[0], packages, nil
+}
+
+// nameExecutable answers the name go build gives the executable of the
+// command at importPath, without an extension: its last element, or the one
+// before where that is a major version's, v2 and on.
+func nameExecutable(importPath string) string {
+	name := path.Base(importPath)
+	if parent := path.Dir(importPath); majorVersionPattern.MatchString(name) && parent != "." {
+		return path.Base(parent)
+	}
+	return name
 }

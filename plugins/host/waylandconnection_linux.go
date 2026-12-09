@@ -10,6 +10,7 @@ import (
 
 	"github.com/dvoyni/cog/plugins/host/internal/wayland"
 	"github.com/dvoyni/cog/plugins/platform"
+	"golang.org/x/sys/unix"
 )
 
 // The highest version of each global the plugin binds, at the lower of it
@@ -27,6 +28,8 @@ const (
 	waylandActivationVersion = 1
 	// waylandDecorationManagerVersion is xdg-decoration's 1, its only one.
 	waylandDecorationManagerVersion = 1
+	// waylandToplevelIconVersion is xdg-toplevel-icon's 1, its only one.
+	waylandToplevelIconVersion = 1
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -106,6 +109,18 @@ type waylandConnection struct {
 	outputs                []waylandOutput
 	// appID is the app ID every toplevel is given, read at connect.
 	appID string
+	// shm is wl_shm, which the theme's cursors and the icon are drawn into,
+	// 0 where the compositor offers none.
+	shm wayland.Proxy
+	// icons is the icon every toplevel is given, set before connect, which
+	// drops it once toplevelIcon is made; iconManager is
+	// xdg_toplevel_icon_manager_v1, where the compositor offers it, and
+	// toplevelIcon the xdg_toplevel_icon_v1 made of icons at connect, whose
+	// pixels iconBuffers hold as long as it lives.
+	icons        []windowIcon
+	iconManager  wayland.Proxy
+	toplevelIcon wayland.Proxy
+	iconBuffers  []wayland.Proxy
 	// windows are the windows open, in the order they opened, found by
 	// scanning, since a game has few; lastWindowID is the last id given
 	// one, which tags its objects.
@@ -165,6 +180,8 @@ func (c *waylandConnection) connect() error {
 		}
 	}
 	c.loadCursorTheme()
+	c.makeToplevelIcon()
+	c.icons = nil
 	return nil
 }
 
@@ -199,6 +216,15 @@ func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
 	}
+	if c.toplevelIcon != 0 {
+		wayland.DestroyToplevelIcon(c.toplevelIcon)
+	}
+	for _, buffer := range c.iconBuffers {
+		wayland.DestroyBuffer(buffer)
+	}
+	if c.iconManager != 0 {
+		wayland.DestroyToplevelIconManager(c.iconManager)
+	}
 	c.stopText()
 	if c.libdecor != 0 {
 		c.libdecor.Unref()
@@ -211,6 +237,9 @@ func (c *waylandConnection) disconnect() {
 		wayland.ReleasePointer(c.pointer.proxy)
 	}
 	c.releaseCursor()
+	if c.shm != 0 {
+		wayland.Destroy(c.shm)
+	}
 	if c.seat != 0 {
 		wayland.ReleaseSeat(c.seat)
 	}
@@ -377,10 +406,12 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
 	case "xdg_activation_v1":
 		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
+	case "xdg_toplevel_icon_manager_v1":
+		c.iconManager = wayland.Bind(c.registry, name, wayland.ToplevelIconManagerInterface, min(version, waylandToplevelIconVersion))
 	case decorationGlobal:
 		c.decorationManager = wayland.Bind(c.registry, name, wayland.DecorationManagerInterface, min(version, waylandDecorationManagerVersion))
 	case "wl_shm":
-		c.cursor.shm = wayland.Bind(c.registry, name, wayland.ShmInterface, min(version, waylandShmVersion))
+		c.shm = wayland.Bind(c.registry, name, wayland.ShmInterface, min(version, waylandShmVersion))
 	case "wp_cursor_shape_manager_v1":
 		c.cursor.shapeManager = wayland.Bind(c.registry, name, wayland.CursorShapeManagerInterface, min(version, waylandCursorShapeVersion))
 	case "zwp_pointer_constraints_v1":
@@ -439,7 +470,7 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 }
 
 // showWindow gives the window at index its toplevel role, with the app ID,
-// its title, fullscreen where it is, and its decorations, and commits it
+// its title, the icon, fullscreen where it is, and its decorations, and commits it
 // with no buffer, then waits, dispatching, until the compositor's first
 // configure is acknowledged, so that a shown window is always drawable:
 // about one round trip. Then it asks for the window raised, and constrains
@@ -461,6 +492,9 @@ func (c *waylandConnection) showWindow(index int) error {
 		wayland.Listen(shown.toplevel, makeWaylandTag(waylandToplevelTag, shown.id))
 		wayland.SetAppID(shown.toplevel, c.appID)
 		wayland.SetTitle(shown.toplevel, shown.title)
+		if c.toplevelIcon != 0 {
+			wayland.SetToplevelIcon(c.iconManager, shown.toplevel, c.toplevelIcon)
+		}
 		if shown.fullscreen {
 			wayland.SetFullscreen(shown.toplevel)
 		}
@@ -502,7 +536,8 @@ func (c *waylandConnection) decorate(w *waylandWindow) {
 // mapLibdecorFrame gives the window w its toplevel role through its libdecor frame,
 // just made: with the app ID, its title and fullscreen where it is, and its
 // content size, so that libdecor acknowledges a first configure leaving
-// the size to the window at that size, and commits it with no buffer.
+// the size to the window at that size, and commits it with no buffer, then
+// sets the icon on the toplevel libdecor made, from its next commit.
 func (c *waylandConnection) mapLibdecorFrame(w *waylandWindow) {
 	w.libdecorFrame.SetAppID(c.appID)
 	w.libdecorFrame.SetTitle(w.title)
@@ -511,6 +546,49 @@ func (c *waylandConnection) mapLibdecorFrame(w *waylandWindow) {
 	}
 	w.libdecorFrame.Commit(int32(w.size.Width), int32(w.size.Height))
 	w.libdecorFrame.Map()
+	if toplevel := w.libdecorFrame.XDGToplevel(); c.toplevelIcon != 0 && toplevel != 0 {
+		wayland.SetToplevelIcon(c.iconManager, toplevel, c.toplevelIcon)
+	}
+}
+
+// makeToplevelIcon makes toplevelIcon of every size of icons, where the
+// compositor offers xdg-toplevel-icon and wl_shm and there are icons: their
+// pixels, premultiplied, in one shared memory file, a wl_buffer of each in
+// a pool of it, added at scale 1. The file and the pool go once the buffers
+// are made, which keep the memory. Where the file cannot be made, the
+// toplevels keep the compositor's icon.
+func (c *waylandConnection) makeToplevelIcon() {
+	if c.iconManager == 0 || c.shm == 0 || len(c.icons) == 0 {
+		return
+	}
+	size := 0
+	for _, icon := range c.icons {
+		size += 4 * len(icon.pixels)
+	}
+	fd, err := unix.MemfdCreate("cog-window-icon", unix.MFD_CLOEXEC)
+	if err != nil {
+		return
+	}
+	defer unix.Close(fd)
+	if unix.Ftruncate(fd, int64(size)) != nil {
+		return
+	}
+	memory, err := unix.Mmap(fd, 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	if err != nil {
+		return
+	}
+	defer unix.Munmap(memory)
+	pool := wayland.CreateShmPool(c.shm, fd, int32(size))
+	c.toplevelIcon = wayland.CreateToplevelIcon(c.iconManager)
+	offset := 0
+	for _, icon := range c.icons {
+		writePremultipliedARGB(memory[offset:], icon.pixels)
+		buffer := wayland.CreateBuffer(pool, int32(offset), int32(icon.size), int32(icon.size), int32(4*icon.size), wayland.ShmFormatARGB8888)
+		wayland.AddToplevelIconBuffer(c.toplevelIcon, buffer, 1)
+		c.iconBuffers = append(c.iconBuffers, buffer)
+		offset += 4 * len(icon.pixels)
+	}
+	wayland.DestroyShmPool(pool)
 }
 
 // closeWindow destroys window's objects, and drops the changes it had yet

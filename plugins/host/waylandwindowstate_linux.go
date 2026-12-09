@@ -16,9 +16,11 @@ import (
 // use at its first window shown and take out of its environment.
 const activationTokenVariable = "XDG_ACTIVATION_TOKEN"
 
-// readAppID answers the app ID the plugin gives every toplevel, which the
-// compositor groups the game's windows by and matches a desktop entry with:
-// the executable's file name, as SDL names an application none named.
+// readAppID answers the app ID the plugin gives every Wayland toplevel and
+// every X11 window, as its WM_CLASS, which the compositor or the window
+// manager groups the game's windows by and matches a desktop entry with:
+// the executable's file name, as SDL names an application none named, and
+// the name of the icon cogship lays beside the executable.
 func readAppID() string {
 	if executable, err := os.Executable(); err == nil {
 		return filepath.Base(executable)

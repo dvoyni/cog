@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/pe"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -56,7 +57,14 @@ func TestAGameIsBuiltForEachSystemWithEveryFileInItsPlaceAndMode(t *testing.T) {
 			}
 			want := maps.Clone(everySystem)
 			maps.Copy(want, target.files)
-			checkShippedFiles(t, output, []string{target.executable}, want)
+			built := []string{target.executable}
+			if target.goos == "linux" {
+				built = append(built, "game.desktop")
+				for _, size := range linuxIconSizes {
+					built = append(built, fmt.Sprintf("icons/hicolor/%dx%d/apps/game.png", size, size))
+				}
+			}
+			checkShippedFiles(t, output, built, want)
 			if target.goos == "windows" {
 				images, _, err := makeExeIcon(nil)
 				if err != nil {
@@ -167,7 +175,7 @@ func TestAnIconInThePlaceOfAResFileFailsNamingBoth(t *testing.T) {
 		icons     []string
 		iconNamed string
 	}{
-		{nil, madeAppIconSource},
+		{nil, madeIconSource},
 		{[]string{given}, given},
 	} {
 		_, err := planAppFiles(filepath.Join(contents, "MacOS"), "Game", "com.example.game", packagingOptions{icons: test.icons}, appOptions{}, []fileCopy{resFile})
@@ -188,7 +196,8 @@ func TestFlagsOfAnAppOrAPackageWhereTheyDoNotApplyFailWithNothingBuilt(t *testin
 		{"windows", []string{"-macos-min", "14.0"}, []string{"-macos-min"}},
 		{"darwin", []string{"-macos-plist", "Key=value"}, []string{"-macos-plist"}},
 		{"android", []string{"-app", "Game", "-id", "com.example.game", "-macos-min", "14.0", "-macos-plist", "Key=value"}, []string{"-macos-min, -macos-plist"}},
-		{"linux", []string{"-name", "Game", "-category", "games"}, []string{"-category, -name"}},
+		{"linux", []string{"-name", "Game", "-category", "Game"}, []string{"-name are for"}},
+		{"linux", []string{"-category", "games", "-icon", "missing.png"}, []string{`-category "games"`, "missing.png"}},
 		{"linux", []string{"-windows-show-console"}, []string{"-windows-show-console", "linux"}},
 		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-windows-show-console"}, []string{"-windows-show-console", "darwin"}},
 		{"darwin", []string{"-version", "1.0"}, []string{"not a folder"}},

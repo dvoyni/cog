@@ -3,6 +3,7 @@
 package host
 
 import (
+	"encoding/binary"
 	"os"
 	"slices"
 	"testing"
@@ -305,5 +306,47 @@ func TestAPumpThroughResizesAndFocusChangesAllocatesNothing(t *testing.T) {
 
 	if allocations := testing.AllocsPerRun(20, pump); allocations != 0 {
 		t.Errorf("a pump through resizes and focus changes allocated %v times, want none", allocations)
+	}
+}
+
+// TestAnX11WindowIsClassedByTheAppIDAndCarriesTheIcon opens a window with
+// an icon of two sizes: its WM_CLASS holds the app ID as its instance and
+// its class, and its _NET_WM_ICON each size, smallest first.
+func TestAnX11WindowIsClassedByTheAppIDAndCarriesTheIcon(t *testing.T) {
+	if os.Getenv("DISPLAY") == "" {
+		t.Skip("DISPLAY is not set")
+	}
+	if err := SettleX11WindowManager(); err != nil {
+		t.Fatal(err)
+	}
+	icons := []windowIcon{makeTestWindowIcon(16), makeTestWindowIcon(24)}
+	connection := &x11Connection{icons: icons}
+	if err := connection.connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(connection.disconnect)
+	hidden := testX11Window
+	hidden.Hidden = true
+	if err := connection.openWindow(platform.Window{}, hidden); err != nil {
+		t.Fatal(err)
+	}
+	other := dialOtherClient(t)
+	id := connection.windows[0].id
+
+	class, err := readX11Property(other, id, x11.AtomWMClass)
+	if want := readAppID() + "\x00" + readAppID() + "\x00"; err != nil || string(class) != want {
+		t.Errorf("WM_CLASS is %q (%v), want %q", class, err, want)
+	}
+	icon, err := readX11Property(other, id, connection.atoms[x11AtomNetWMIcon])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := makeNetWMIcon(icons, 1<<16)
+	var values []uint32
+	for index := 0; index+4 <= len(icon); index += 4 {
+		values = append(values, binary.LittleEndian.Uint32(icon[index:]))
+	}
+	if !slices.Equal(values, want) {
+		t.Errorf("_NET_WM_ICON holds %d values, want the %d of the 16 and 24 px icons", len(values), len(want))
 	}
 }

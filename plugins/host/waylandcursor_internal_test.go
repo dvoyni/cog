@@ -203,7 +203,7 @@ func TestEveryShapeHasACursorInTheSystemsTheme(t *testing.T) {
 	if connection.cursor.surface == 0 {
 		t.Skip("the compositor offers cursor-shape-v1, or libwayland-cursor did not load")
 	}
-	theme := connection.cursor.findTheme(connection.cursor.themeSize)
+	theme := connection.cursor.findTheme(connection.cursor.themeSize, connection.shm)
 	if theme == 0 {
 		t.Fatal("the system's cursor theme did not load")
 	}

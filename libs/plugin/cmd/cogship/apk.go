@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,10 +21,6 @@ import (
 // minAndroidLevel is the lowest Android API level cog runs on, and
 // -android-min-sdk's default.
 const minAndroidLevel = 29
-
-// majorVersionPattern matches the last element of a module's major version
-// path, v2 and on, which go build skips to name an executable.
-var majorVersionPattern = regexp.MustCompile(`^v[2-9][0-9]*$`)
 
 // zipEpoch is the earliest time a zip entry holds, which every entry cogship
 // adds to an APK is dated, as aapt2 dates its own, so that the time of a
@@ -100,11 +95,7 @@ func shipAPK(output, appName, identifier, pattern string, buildFlags []string, g
 	if err != nil {
 		return err
 	}
-	command = strings.TrimSuffix(command, ".test")
-	libraryName := path.Base(command)
-	if parent := path.Dir(command); majorVersionPattern.MatchString(libraryName) && parent != "." {
-		libraryName = path.Base(parent)
-	}
+	libraryName := nameExecutable(strings.TrimSuffix(command, ".test"))
 	library := fileCopy{folder: redisttree.AndroidLibraryFolder, path: "lib" + libraryName + ".so"}
 	treeFiles, err := planAPKFiles(packages, goarch, library)
 	if err != nil {

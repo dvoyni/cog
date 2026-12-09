@@ -89,6 +89,13 @@ func (f LibdecorFrame) XDGSurface() Proxy {
 	return Proxy(call(libdecorFrameGetXDGSurface, 1))
 }
 
+// XDGToplevel answers the frame's xdg_toplevel, which libdecor makes as
+// the frame is mapped, 0 before.
+func (f LibdecorFrame) XDGToplevel() Proxy {
+	callArguments[0] = uintptr(f)
+	return Proxy(call(libdecorFrameGetXDGToplevel, 1))
+}
+
 // commit commits the frame's content size of width by height, and where
 // configuration is not 0, acknowledges that configuration, taking its
 // window state.

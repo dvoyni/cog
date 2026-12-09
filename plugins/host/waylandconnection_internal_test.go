@@ -76,3 +76,33 @@ func TestAWaylandConnectionThatBreaksReportsEveryWindowClosed(t *testing.T) {
 		t.Error("the plugin holds the broken connection still")
 	}
 }
+
+// TestAWaylandWindowTakesTheIconWithoutAProtocolError connects with an icon
+// of two sizes, where the compositor offers xdg-toplevel-icon, and shows a
+// window, hides it and shows it again: the icon holds a buffer of each size,
+// and the compositor takes every request.
+func TestAWaylandWindowTakesTheIconWithoutAProtocolError(t *testing.T) {
+	c := waylandConnection{icons: []windowIcon{makeTestWindowIcon(16), makeTestWindowIcon(32)}}
+	connectForTest(t, &c)
+	if c.iconManager == 0 {
+		t.Skip("the compositor offers no xdg-toplevel-icon")
+	}
+	if c.toplevelIcon == 0 || len(c.iconBuffers) != 2 {
+		t.Fatalf("the icon is %#x, of %d buffers, want an icon of 2", c.toplevelIcon, len(c.iconBuffers))
+	}
+	var window platform.Window
+	shown := platform.WindowEntry{Title: "host icon", Size: platform.Size{Width: 320, Height: 240}}
+	hidden := shown
+	hidden.Hidden = true
+	if err := c.openWindow(window, shown); err != nil {
+		t.Fatal(err)
+	}
+	roundtripForTest(t, &c)
+	if err := c.changeWindow(window, shown, hidden); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.changeWindow(window, hidden, shown); err != nil {
+		t.Fatal(err)
+	}
+	roundtripForTest(t, &c)
+}

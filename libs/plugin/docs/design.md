@@ -27,7 +27,9 @@ and the trees' dex files at its root
 package's tests on an Android device with `-test`
 ([#1387](https://github.com/dvoyni/cog/issues/1387)), and gives an `.app`
 its icon, version, name, category, lowest macOS and any other key of its
-`Info.plist` ([#1357](https://github.com/dvoyni/cog/issues/1357)).
+`Info.plist` ([#1357](https://github.com/dvoyni/cog/issues/1357)), and
+lays a desktop entry and an icon beside a Linux executable, which host
+gives every window ([#1359](https://github.com/dvoyni/cog/issues/1359)).
 
 ## Problem
 
@@ -260,8 +262,37 @@ no `-app`: the flags apply to the folder's executable.
   an error naming both, as two files for one place are.
 - **Where the flags apply:** `-name`, `-version`, `-category` and `-icon`
   are an `.app`'s and an APK's, each in its own terms, and refused for a
-  folder, but `-version` and `-icon` for a Windows executable's; the
-  `-macos-` flags are refused but for an `.app`.
+  folder, but `-version` and `-icon` for a Windows executable's, and all
+  of them but `-name` for a Linux executable's, as *A Linux executable's
+  desktop entry and icon* says; the `-macos-` flags are refused but for an
+  `.app`.
+
+### A Linux executable's desktop entry and icon
+
+Under `GOOS=linux`, beside the executable, named `<name>` after the
+command as `go build` names it, cogship lays two things, made from the
+flags or by default, and checked before anything is built:
+
+- **The desktop entry,** `<name>.desktop`: `Type` `Application`; `Name`,
+  `Exec` and `Icon` the executable's name, `Exec` quoted and its `%`
+  doubled as the Desktop Entry Specification asks; `Categories` from
+  `-category`, one of the Desktop Menu Specification's main categories,
+  `Game` by default, `AudioVideo;` written before `Audio` and `Video`, as
+  it asks; and with `-version`, `X-Cog-Version`, the specification having
+  no key of an application's version, its `Version` being its own. Each
+  value escaped as a desktop entry's string. Its name is the app ID host
+  gives every window, Wayland's `app_id` and X11's `WM_CLASS`, which a
+  desktop matches an installed entry by.
+- **The icon,** `icons/hicolor/<size>x<size>/apps/<name>.png` at 16, 24,
+  32, 48, 64, 128, 256 and 512 px, each made as an APK's launcher icons
+  are, from the PNGs `-icon` gives, else cog's icon, an `.icns` or an `.ico` ignored:
+  the hicolor theme's layout, so a packager installs `icons/` under
+  `share/icons` as it is. host reads it at start through
+  `plugin.Resource` and gives it to every window, `_NET_WM_ICON` on X11
+  and `xdg-toplevel-icon-v1` on Wayland.
+- **What fails:** a category of another name, a PNG that is none or not
+  square or of another's size, a res file in the place of the entry or of
+  an icon, an error naming both, and `-name`.
 
 ### An Android APK
 
@@ -387,7 +418,10 @@ The package stays installed for the next run.
   from every flag; then a collision and a symbolic link, which fail with
   nothing copied. The `.icns` written is read back chunk by chunk, an
   `.icns` given is copied, and a bad one, two, a bad category, minimum or
-  `-macos-plist`, and each flag where it does not apply are refused; on a
+  `-macos-plist`, and each flag where it does not apply are refused; for
+  Linux, the desktop entry and each icon by default and from `-icon`,
+  `-version` and `-category`, the entry's escaping and quoting, and a res
+  file in the place of either, which fails naming both; on a
   Mac, `plutil -lint` checks the `Info.plist`, and an `.app` built there
   shows its icon, name and version in Finder, by hand. A Windows
   executable, for `386`, `amd64` and `arm64`, holds cog's icon by default,

@@ -716,6 +716,9 @@ gives how.
     for minimize (`_NET_WM_STATE_HIDDEN`), `_NET_ACTIVE_WINDOW`, and
     `WM_DELETE_WINDOW` for the user's close. `_NET_WM_PING` is answered
     back to the root as the pump reads it, and `_NET_WM_PID` is set.
+  - A window is classed by the app ID, its `WM_CLASS` instance and class,
+    and carries the icon in `_NET_WM_ICON`, as *Linux: the windows' icon*
+    says.
   - Fullscreen and a minimize are the window manager's: without one, a
     window asked fullscreen keeps its size, and none is minimized. A
     minimize is read from `WM_STATE` and `_NET_WM_STATE` without waiting,
@@ -830,8 +833,9 @@ gives how.
     Go.
 - **The protocols are the ones SDL uses:** xdg-shell, xdg-activation,
   fractional-scale with viewporter, xdg-output, cursor-shape,
-  pointer-constraints, relative-pointer, pointer-warp, xdg-decoration and
-  text-input-v3. Each has a fallback where it is missing.
+  pointer-constraints, relative-pointer, pointer-warp, xdg-decoration,
+  text-input-v3 and xdg-toplevel-icon. Each has a fallback where it is
+  missing.
 - **Scale:** fractional with a viewport, `preferred_buffer_scale`, or the
   largest integer scale of the outputs entered.
   - Before the compositor tells any, a window takes the largest scale of
@@ -949,6 +953,40 @@ gives how.
   commit after each acknowledgement are left to gfx's present, as
   *Configures* says.
 - About 3,500 lines, keys, text and decorations apart.
+
+## Linux: the windows' icon
+
+([#1359](https://github.com/dvoyni/cog/issues/1359))
+
+- **The app ID** is the executable's file name, as SDL names an
+  application none named: each Wayland toplevel's `app_id` and each X11
+  window's `WM_CLASS` instance and class, which the compositor or the
+  window manager matches a desktop entry by, `<app ID>.desktop`, as
+  cogship writes beside a Linux executable.
+- **The icon is cogship's:** at start, before it connects, the plugin reads
+  `icons/hicolor/<size>x<size>/apps/<app ID>.png` at 16, 24, 32, 48, 64,
+  128, 256 and 512 px through `plugin.Resource`, which in a cogship build
+  looks beside the executable, where cogship lays them, a size it finds
+  none of or that is no PNG of its size left out. A build cogship did not
+  ship, `go run` or `go test`, finds none, and its windows keep the
+  system's icon, as a plain `go build` does on Windows.
+- **X11:** `_NET_WM_ICON` holds the sizes, smallest first, each its width,
+  height and straight ARGB pixels, as many as one `ChangeProperty` holds
+  without BIG-REQUESTS: up to 128 px at the server's usual 256 KiB.
+  Written as the window is made, with its `WM_CLASS`.
+- **Wayland:** `xdg-toplevel-icon-v1` where the compositor offers it, as
+  KWin does: one icon made at connect, every size a `wl_buffer` of one
+  shared memory pool, premultiplied ARGB8888, added at scale 1 and kept
+  for the connection's life, as the protocol asks, and set on each
+  toplevel as it is shown, the plugin's own or libdecor's, from its next
+  commit. Where it is missing, as on GNOME, the compositor takes
+  the icon of the desktop entry the app ID names, once it is installed.
+- **Tested:** reading the sizes found and leaving out the others, the
+  values of `_NET_WM_ICON` that fit one request, the premultiplied pixels,
+  `WM_CLASS` and `_NET_WM_ICON` read back by another client, and on
+  Wayland the icon set on a toplevel shown, hidden and shown again without
+  a protocol error, which skips where the compositor offers no
+  `xdg-toplevel-icon`.
 
 ## Android: the entry point and logs
 
@@ -1623,6 +1661,12 @@ same for the whole run, from any goroutine.
     other windows.
 - **Wayland repeats** land up to one beat late, since they are counted at
   the pump.
+- **The windows' icon on Linux** is the one cogship lays beside the
+  executable, read by the executable's name: a build cogship did not ship,
+  or an executable renamed, shows the system's. Wayland compositors without
+  `xdg-toplevel-icon`, such as GNOME's, show the icon of the desktop
+  entry the app ID names only once it is installed, under
+  `share/applications`, with the icons under `share/icons`.
 - **Wayland's theme cursors** take their theme from `XCURSOR_THEME` and
   `XCURSOR_SIZE`, not the desktop portal's settings, and show an animated
   cursor's first image.

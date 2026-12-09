@@ -40,6 +40,16 @@
 // refused for any other GOOS, keeps the console, with the game's stdout and
 // stderr in it.
 //
+// Under GOOS linux, it lays beside the executable a desktop entry,
+// NAME.desktop, NAME being the executable's, which is its Name, Exec and
+// Icon, its Categories from -category, one of the Desktop Menu
+// Specification's main categories, Game by default, and with -version its
+// X-Cog-Version; and the icon, icons/hicolor/<size>x<size>/apps/NAME.png at
+// 16, 24, 32, 48, 64, 128, 256 and 512 px, made from the PNGs -icon gives as
+// an APK's launcher icons are, or from cog's icon, which host gives every
+// window. -name is refused for Linux, and a res file in the place of the
+// entry or an icon is an error.
+//
 // With -app, for GOOS darwin and GOARCH arm64 alone, Apple silicon being the
 // only Mac cog runs on, it builds FOLDER/NAME.app instead: the executable,
 // named NAME, in its Contents/MacOS, beside a Contents/Info.plist naming it,
@@ -81,7 +91,8 @@
 // repeated. A missing part of the toolchain is an error naming where cogship
 // looked and the sdkmanager package that gives it. -name, -version,
 // -category and -icon are refused for a folder, but -version and -icon for a
-// Windows executable's.
+// Windows executable's, and -version, -category and -icon for a Linux
+// executable's.
 //
 // With -test, under GOOS android, it builds PACKAGE's test binary in place
 // of a command, go test -c -buildmode=c-shared, into an APK as it builds a
@@ -156,8 +167,8 @@ func run(arguments []string) error {
 		return name
 	}
 	flags.StringVar(&packaging.displayName, record(&packaging.bundleFlags, "name"), "", "the game's name as players see it, else -app's")
-	flags.StringVar(&packaging.version, record(&packaging.executableFlags, "version"), "", "the game's version, an .app's CFBundleShortVersionString, an APK's versionName or a Windows executable's version resource")
-	flags.StringVar(&packaging.category, record(&packaging.bundleFlags, "category"), "", "the game's category: one of Apple's public.app-category. suffixes for an .app, games by default, or one of Android's appCategory values for an APK, game by default")
+	flags.StringVar(&packaging.version, record(&packaging.executableFlags, "version"), "", "the game's version, an .app's CFBundleShortVersionString, an APK's versionName, a Windows executable's version resource or a Linux desktop entry's X-Cog-Version")
+	flags.StringVar(&packaging.category, record(&packaging.bundleFlags, "category"), "", "the game's category: one of Apple's public.app-category. suffixes for an .app, games by default, one of Android's appCategory values for an APK, game by default, or one of the Desktop Menu Specification's main categories for a Linux executable, Game by default")
 	flags.Func(record(&packaging.executableFlags, "icon"), "a square PNG the icons are made from, repeated for each size, or an .icns an .app or an .ico a Windows executable takes as it is; cog's icon when none", func(icon string) error {
 		packaging.icons = append(packaging.icons, icon)
 		return nil
@@ -212,8 +223,9 @@ type packagingOptions struct {
 	category    string // empty for the system's default
 	icons       []string
 	// bundleFlags names each of -name and -category given, which a folder
-	// refuses, and executableFlags each of -version and -icon, which a
-	// folder refuses but for a Windows executable.
+	// refuses but -category for a Linux executable, and executableFlags each
+	// of -version and -icon, which a folder refuses but for a Windows or a
+	// Linux executable.
 	bundleFlags     []string
 	executableFlags []string
 }
@@ -249,6 +261,12 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 	if strings.ContainsAny(appName, `/\`) || appName == "." || appName == ".." {
 		return fmt.Errorf("cogship: -app %q is no file name, which an .app and its executable are named by", appName)
 	}
+	// bundleFlags are the bundle's flags given that a folder refuses: a Linux
+	// executable's desktop entry takes -category.
+	bundleFlags := packaging.bundleFlags
+	if target[0] == "linux" {
+		bundleFlags = slices.DeleteFunc(slices.Clone(bundleFlags), func(given string) bool { return given == "-category" })
+	}
 	switch {
 	case target[0] != "windows" && len(exe.givenFlags) > 0:
 		return fmt.Errorf("cogship: %s are for a Windows executable, for GOOS windows, not %s", strings.Join(exe.givenFlags, ", "), target[0])
@@ -258,10 +276,10 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 		return fmt.Errorf("cogship: %s are for a macOS .app, built with -app for darwin/arm64", strings.Join(app.givenFlags, ", "))
 	case target[0] == "android" && appName == "" && !apk.test:
 		return errors.New("cogship: -app and -id are required for GOOS android, whose game ships in an APK alone")
-	case len(packaging.bundleFlags) > 0 && appName == "" && !apk.test:
-		return fmt.Errorf("cogship: %s are for a macOS .app or an Android APK, built with -app, not a folder", strings.Join(packaging.bundleFlags, ", "))
-	case len(packaging.executableFlags) > 0 && target[0] != "windows" && appName == "" && !apk.test:
-		return fmt.Errorf("cogship: %s are for a macOS .app, an Android APK or a Windows executable, not a folder", strings.Join(packaging.executableFlags, ", "))
+	case len(bundleFlags) > 0 && appName == "" && !apk.test:
+		return fmt.Errorf("cogship: %s are for a macOS .app or an Android APK, built with -app, not a folder", strings.Join(bundleFlags, ", "))
+	case len(packaging.executableFlags) > 0 && target[0] != "windows" && target[0] != "linux" && appName == "" && !apk.test:
+		return fmt.Errorf("cogship: %s are for a macOS .app, an Android APK or a Windows or Linux executable, not a folder", strings.Join(packaging.executableFlags, ", "))
 	case appName != "" && target[0] == "darwin" && target[1] != "arm64":
 		return fmt.Errorf("cogship: -app builds a macOS .app for Apple silicon, darwin/arm64, not %s/%s", target[0], target[1])
 	case appName != "" && target[0] != "darwin" && target[0] != "android":
@@ -308,6 +326,13 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 		if !exe.showConsole {
 			buildFlags = addGUISubsystem(buildFlags)
 		}
+	}
+	if target[0] == "linux" {
+		linuxFiles, err := planLinuxFiles(executableFolder, nameExecutable(commandPath), packaging, copies)
+		if err != nil {
+			return err
+		}
+		copies = append(copies, linuxFiles...)
 	}
 	if err := os.MkdirAll(executableFolder, 0o755); err != nil {
 		return fmt.Errorf("cogship: %w", err)
