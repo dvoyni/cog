@@ -96,7 +96,7 @@ The system the game runs on, as the player names it: Windows, macOS, Linux, Andr
 _Avoid_: Platform, which is the plugin; GOOS, Go's name for the build's target
 
 **Device**:
-The machine the game runs on, known by its model and its manufacturer as its system tells them, such as `moto g06` by `motorola`; a desktop tells none.
+The machine the game runs on, known by its model and its manufacturer as its system tells them, such as `moto g06` by `motorola`; a desktop tells none. Not gfx's Device, the GPU, nor sfx's, the sound card.
 _Avoid_: Hardware, handset, form factor
 
 ### Files
