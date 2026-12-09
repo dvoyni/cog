@@ -257,6 +257,9 @@ func load() error {
 	if err := loadText(); err != nil {
 		return err
 	}
+	if err := loadPowerAssertions(); err != nil {
+		return err
+	}
 	return loadCursors()
 }
 

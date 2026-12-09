@@ -40,6 +40,7 @@ var windowTests = []suiteTest{
 	{"SeveralWindowsAreOpenAtOnce", testSeveralWindowsAreOpenAtOnce},
 	{"AMinimizedWindowIsZeroSizedUntilRestored", testAMinimizedWindowIsZeroSizedUntilRestored},
 	{"ADesktopWindowsSafeAreaIsTheWholeWindow", testADesktopWindowsSafeAreaIsTheWholeWindow},
+	{"TheDeviceIsKeptAwakeUnlessTheGameAllowsItsSleep", testTheDeviceIsKeptAwakeUnlessTheGameAllowsItsSleep},
 }
 
 // framebufferOf answers size in window space times scale, as platform holds
@@ -706,5 +707,30 @@ func testADesktopWindowsSafeAreaIsTheWholeWindow(t *testing.T, driver Driver) {
 	})
 	if slices.ContainsFunc(h.takeChanged(), func(event any) bool { _, ok := event.(platform.SafeAreaEvent); return ok }) {
 		t.Error("a desktop window published a SafeAreaEvent, want none")
+	}
+}
+
+// testTheDeviceIsKeptAwakeUnlessTheGameAllowsItsSleep checks the device kept
+// awake from the first pump, with a window shown, until the kernel quits; and
+// never in a kernel whose platform has Config.AllowDeviceSleep.
+func testTheDeviceIsKeptAwakeUnlessTheGameAllowsItsSleep(t *testing.T, driver Driver) {
+	h := newHarness(t, driver)
+	h.spawn(nil)
+	h.openWindow(testWindow)
+	if !answer(h, driver.DeviceKeptAwake) {
+		t.Error("the device is not kept awake with a window shown")
+	}
+	if !h.quit() {
+		t.Fatal("the kernel did not quit in 5s")
+	}
+	if answer(h, driver.DeviceKeptAwake) {
+		t.Error("the device is still kept awake once the kernel quit")
+	}
+
+	allowing := newHarness(t, driver)
+	allowing.spawnConfigured(nil, platform.Config{AllowDeviceSleep: true})
+	allowing.openWindow(testWindow)
+	if answer(allowing, driver.DeviceKeptAwake) {
+		t.Error("the device is kept awake though the game allows its sleep")
 	}
 }

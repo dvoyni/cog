@@ -4,7 +4,11 @@ package host_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
+	"os"
+	"os/exec"
+	"strings"
 
 	"github.com/dvoyni/cog/plugins/host"
 	"github.com/dvoyni/cog/plugins/host/internal/appkit"
@@ -127,6 +131,23 @@ func (d *driver) Text(window platform.Window, text string) error {
 // errFirstRect is what TextInput answers where the text input client
 // answers AppKit another rect than the area set from the cursor on.
 var errFirstRect = errors.New("the text input client answers another rect than the edited area from its cursor")
+
+// DeviceKeptAwake reads whether the process holds a
+// PreventUserIdleDisplaySleep assertion, among those `pmset -g assertions`
+// lists by owning process.
+func (*driver) DeviceKeptAwake() (bool, error) {
+	listed, err := exec.Command("pmset", "-g", "assertions").Output()
+	if err != nil {
+		return false, fmt.Errorf("pmset -g assertions: %w", err)
+	}
+	owner := fmt.Sprintf("pid %d(", os.Getpid())
+	for _, line := range strings.Split(string(listed), "\n") {
+		if strings.Contains(line, owner) && strings.Contains(line, "PreventUserIdleDisplaySleep") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 // TextInput reads whether the window's content view, the text input client,
 // is its first responder, and the area its field was set, which the client

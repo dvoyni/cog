@@ -168,8 +168,8 @@ the APK: the game's machine needs no Java compiler for it.
   | `libwayland-cursor.so.0` | `libwayland-cursor0` | under Wayland where the compositor lacks `cursor-shape-v1`, for the theme's cursors |
 
   libxkbcommon is not needed: the keymaps are read in Go. An input method,
-  IBus or Fcitx 5, is reached over the session's D-Bus where it runs, with
-  no library of its own. wgpu-native's own needs, glibc and a Vulkan driver,
+  IBus or Fcitx 5, and the screensaver host keeps off, are reached over the
+  session's D-Bus where they run, with no library of their own. wgpu-native's own needs, glibc and a Vulkan driver,
   are in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 
 ## X11 or Wayland
@@ -284,6 +284,23 @@ device as the system told them when the plugin started:
 
 A plugin listed after host may answer otherwise, handed host's answers.
 
+## The device kept awake
+
+host keeps the device awake while the game runs, from platform's first
+pump until the plugin stops, so a player reading or watching an AI's turn
+without touching anything sees no display sleep, no screensaver and, on a
+phone, no suspend. A game that would rather leave the system's idle timeout
+as for any app sets platform's `Config.AllowDeviceSleep`, as
+[platform's guide](../../platform/docs/README.md#the-device-kept-awake)
+shows. host does it as SDL does:
+
+| System | How |
+|---|---|
+| Windows | `SetThreadExecutionState` with `ES_DISPLAY_REQUIRED`, kept with `ES_CONTINUOUS` on the main thread, a window shown or not |
+| macOS | IOKit's `PreventUserIdleDisplaySleep` assertion, which `pmset -g assertions` lists as the process's name and "playing a game" |
+| Linux | `org.freedesktop.ScreenSaver`'s `Inhibit` on the session's D-Bus, which KDE, GNOME, Xfce and others serve, as the executable's name and "Playing a game"; under Wayland also an `idle-inhibit-unstable-v1` inhibitor on every window, which keeps the screen awake while the window is visible, where the compositor offers it; under X11 also the server's screensaver suspended with MIT-SCREEN-SAVER and reset every 30 s |
+| Android | `FLAG_KEEP_SCREEN_ON` on the activity's window, so the screen stays on while the game is shown and sleeps as usual once it goes home or the phone is locked |
+
 ## On Android
 
 A game built into an APK by
@@ -344,8 +361,8 @@ main thread, as the activity is first made, and once only in the process.
   another while the process lives, as "Don't keep activities" may, the game
   sees the same trip to the background and back, its `main.main` not run
   again: the on-screen keyboard it showed and the orientations it asked are
-  asked again of the new activity, and a URL opened while none lives opens
-  on it.
+  asked again of the new activity, which keeps the screen on as the first
+  did, and a URL opened while none lives opens on it.
 
 - **The end:** when the game's `main.main` returns, as it does once the
   game terminates, host finishes the activity and the process ends, so the
@@ -454,6 +471,11 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   - Over `text-input-v3`, the letters being composed go undrawn.
   - Input methods that speak only XIM, Fcitx 4 among them, are not reached.
   - Under WSLg only a Linux input method commits.
+- **Inside a Flatpak sandbox the session's screensaver may stay on:** host
+  asks `org.freedesktop.ScreenSaver`, not the desktop portal's `Inhibit`,
+  which a sandbox lets through in its place. Wayland's idle inhibitor still
+  keeps a shown window's screen awake, and X11's suspend the server's own
+  screensaver alone.
 - **The windows' icon on Linux** is cogship's, read by the executable's
   name: `go run` or an executable renamed shows the system's, and GNOME on
   Wayland shows it only once the desktop entry and the icons are

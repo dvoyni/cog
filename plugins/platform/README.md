@@ -128,6 +128,12 @@ removed.
   `DeviceModel()` and `DeviceManufacturer()`, the phone's, `""` on a
   desktop. With nothing bound every answer is empty, the name
   **`OperatingSystemUnknown`**.
+- **`DeviceSleepSocket`** is the seam that keeps the device awake while the
+  game runs, its display from sleeping and its screensaver from starting,
+  exclusive: host fills it. The pump tells it at its first run whether the
+  device may sleep, as **`Config.AllowDeviceSleep`** says, `false`, keeping
+  it awake, by default. With nothing bound the system's idle timeout
+  applies.
 
 ## Kernel surface
 
@@ -165,7 +171,9 @@ removed.
   for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
   `ReadMountSocket`, optional, for the read mounts; `URLSocket`, optional
   and exclusive, for opening URLs; `OperatingSystemSocket`, optional and
-  exclusive, for the system the game runs on.
+  exclusive, for the system the game runs on; `DeviceSleepSocket`, optional
+  and exclusive, for the device kept awake, which `ProcessEvents` tells at its
+  first run.
 - **Sockets it binds:** none.
 
 A plugin that reads `Tasks` or `Handlers` in its `Init` is listed after

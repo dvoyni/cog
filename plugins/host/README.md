@@ -48,7 +48,8 @@ guide's [limits](docs/README.md#limits); the design is in
   its Java class's `Intent.ACTION_VIEW`. `platform.OperatingSystemSocket`,
   with the system the plugin is built for, `"windows"`, `"macos"`,
   `"linux"` or `"android"`, its version, and on Android the phone's model
-  and maker. On Android,
+  and maker. `platform.DeviceSleepSocket`, with the system's own way of
+  keeping the device awake, as SDL keeps it. On Android,
   `platform.OnScreenKeyboardSocket` too, with the system's on-screen
   keyboard over its Java class's hidden field.
 

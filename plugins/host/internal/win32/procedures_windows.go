@@ -49,6 +49,7 @@ var (
 	registerClassEx               = newProcedure(user32, "RegisterClassExW")
 	setForegroundWindow           = newProcedure(user32, "SetForegroundWindow")
 	setProcessDPIAwarenessContext = newProcedure(user32, "SetProcessDpiAwarenessContext")
+	setThreadExecutionState       = newProcedure(kernel32, "SetThreadExecutionState")
 	setWindowLongPointer          = newProcedure(user32, "SetWindowLongPtrW")
 	setWindowPosition             = newProcedure(user32, "SetWindowPos")
 	setWindowText                 = newProcedure(user32, "SetWindowTextW")

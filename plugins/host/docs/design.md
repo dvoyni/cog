@@ -123,6 +123,7 @@ On Android ([cog on Android](https://github.com/dvoyni/cog/issues/1348)):
 51. As a cog maintainer, I want real taps, keys, text, turns and lifecycle changes checked over adb, so that the C and Java paths are tested too.
 52. As a cog maintainer, I want CI to build and vet Android and check host's Java class, so that a desktop change cannot break Android unnoticed.
 53. As a game developer, I want to know which system my game runs on, its version and the phone's model and maker, so that I can show a Quit button on the desktop alone and report them to analytics.
+54. As a player, I want the device kept awake while the game runs, so that the display does not sleep, the screensaver does not start and a phone does not suspend the game while I read or watch an AI's turn.
 
 ## Constraints
 
@@ -179,7 +180,7 @@ From the map's Notes, as the owner set them on 2026-12-06:
   | `x11` | the Go wire client, and the Xlib `Display*` for the surface |
   | `wayland` | the libwayland binding, the protocol tables in Go, and libdecor |
   | `xkb` | the keymap readers of X11 and Wayland, and Compose |
-  | `dbus` | the D-Bus client and its IBus layer |
+  | `dbus` | the D-Bus client, its IBus layer and the session's screensaver inhibited |
 
   Each stays internal while this plugin alone uses it. The D-Bus client
   moves under `libs/` the day a second plugin needs it.
@@ -561,7 +562,8 @@ gives how.
 [confinement](https://github.com/dvoyni/cog/issues/1272))
 
 - **Libraries:** the system's `libobjc`, Foundation, AppKit, QuartzCore
-  for `CAMetalLayer`, CoreGraphics for the warp and the lock, and for the
+  for `CAMetalLayer`, CoreGraphics for the warp and the lock, IOKit for the
+  display kept awake, and for the
   labels and the layout's notification Carbon, whose HIToolbox holds the
   Text Input Sources, CoreServices for `UCKeyTranslate` and CoreFoundation,
   loaded once per process by `Init`, which fails the spawn where one is
@@ -1511,6 +1513,9 @@ native window, the window never closed and `main.main` not run again.
   and low memory](#android-the-apps-end-and-low-memory) says, and each URL
   opened is opened on it, a failure logged; `Open` itself answers nil, as
   the kernel's thread never waits for Java's.
+- **The screen kept on** is kept for every activity too, and set on each at
+  its `onCreate`, before its window is shown, as [The device kept
+  awake](#the-device-kept-awake) says.
 - **The requests host made** are kept for every activity: the on-screen
   keyboard shown and the orientations asked. An `onDestroy` not finishing
   records the activity's end, and every `onCreate` the activity made, the
@@ -1530,6 +1535,77 @@ native window, the window never closed and `main.main` not run again.
   start. The swap is also checked by records, a destroy and a create fed as
   Java's thread pushes them, against an activity that records host's
   calls.
+
+## The device kept awake
+
+([host on Android: keep the screen on while the game's activity is shown](https://github.com/dvoyni/cog/issues/1404))
+
+host binds platform's `DeviceSleepSocket` on every system with a type of
+the system's own, over the plugin, and keeps the device awake from the
+first `ProcessEvents`, on the main thread, as SDL keeps it by default,
+unless platform's `Config.AllowDeviceSleep` allows its sleep. Its stop lets
+the device sleep again.
+
+- **Windows** (`win32devicesleep_windows.go`): the main thread requires the
+  display with `SetThreadExecutionState(ES_CONTINUOUS |
+  ES_DISPLAY_REQUIRED)`, which keeps the display on and the screensaver
+  off for the process, a window shown or not, and `ES_CONTINUOUS` alone
+  lets them follow the idle timeout. The state is the thread's, so the
+  main thread, which every kernel's plugin shares, requires the display
+  while any plugin keeps the device awake, as `awakePlugins` lists them,
+  each taken out at its stop. The call resolves the Win32 calls itself,
+  since the pump may run before the start task, and starts no window
+  system.
+- **macOS** (`appkitdevicesleep_darwin.go`): the process holds IOKit's
+  `PreventUserIdleDisplaySleep` assertion, made with
+  `IOPMAssertionCreateWithName` at `kIOPMAssertionLevelOn`, named for the
+  process, as its menu is, by `NSProcessInfo`'s `processName`, and "playing
+  a game", and ended with `IOPMAssertionRelease`,
+  each plugin its own. IOKit is loaded with AppKit, and the names are
+  `NSString`s, toll-free bridged to the `CFStringRef`s IOKit takes.
+- **Linux, both window systems** (`linuxscreensaver_linux.go`): the
+  session's screensaver is inhibited over D-Bus,
+  `org.freedesktop.ScreenSaver.Inhibit(application, "Playing a game")` on
+  the session bus, which KDE, GNOME, Xfce and others serve, by the D-Bus
+  client's `ScreenSaverInhibition` (`internal/dbus/screensaverinhibition.go`) on a
+  connection of its own: the call is sent without waiting, the pump reads
+  the cookie it answers, polling the connection until it does, and the inhibition ends with `UnInhibit(cookie)`
+  and the connection's close, which also ends one the session has yet to
+  answer, and one the process dies holding. A session with no bus, or no
+  such service, refuses it, and the window system's own way alone keeps
+  the device awake. host asks it beside the window system's way, not
+  before it as SDL does, so no answer has to be waited for.
+- **Wayland** (`waylanddevicesleep_linux.go`): where the compositor offers
+  `idle-inhibit-unstable-v1`, every window's surface gets a
+  `zwp_idle_inhibitor_v1` as it opens, or as the device is first kept
+  awake, destroyed before the surface, which keeps the screen awake while
+  the surface is visible.
+- **X11** (`x11devicesleep_linux.go`): the server's screensaver is
+  suspended with MIT-SCREEN-SAVER's `Suspend`, from 1.1, for as long as the
+  connection lives, and reset with the core `ForceScreenSaver(Reset)` at
+  the pump after it is suspended and every 30 s after that, as SDL resets
+  it.
+  MIT-SCREEN-SAVER is negotiated with the other extensions at 1.1.
+- **Android** (`androiddevicesleep_android.go`): the activity's window
+  keeps the screen on, `AWINDOW_FLAG_KEEP_SCREEN_ON` through
+  `ANativeActivity_setWindowFlags`, which posts `getWindow().setFlags()` to
+  Java's main thread from any thread, with no Java class. `currentActivity`
+  keeps whether the screen is kept on and sets the flag on the activity
+  alive and on each activity made after, at `hostKeepActivity`, before its
+  window is shown, as [Android: an activity made
+  again](#android-an-activity-made-again) says. The screen stays on while
+  the window is shown, and sleeps as usual once the activity is in the
+  background or the phone is locked.
+- **Tests:** the suite's `TheDeviceIsKeptAwakeUnlessTheGameAllowsItsSleep`
+  checks it kept awake with a window open, no longer once the kernel quits,
+  and never with `AllowDeviceSleep`. Windows' driver reads the main
+  thread's execution state, `SetThreadExecutionState(0)` changing nothing,
+  and macOS's `pmset -g assertions` for the process; no client can read
+  back a Wayland inhibitor or an X11 suspend, so their drivers answer what
+  the plugin asked, and Android's answers `Unsupported`, androidtest reading
+  `KEEP_SCREEN_ON` among the game's window's flags in `dumpsys window`, the
+  first activity's and one made again. The D-Bus inhibition and the X11
+  requests are unit-tested in `internal/dbus` and `internal/x11`.
 
 ## The operating system
 
@@ -1582,6 +1658,11 @@ same for the whole run, from any goroutine.
   - The shared suite, `platformtest`
     ([the suite](https://github.com/dvoyni/cog/issues/1267)), described
     under [Testing](#testing).
+  - `Config.AllowDeviceSleep` and `DeviceSleepSocket`, which host binds
+    on every system, and the suite's test of it with its driver's
+    `DeviceKeptAwake`
+    ([#1404](https://github.com/dvoyni/cog/issues/1404)), as [The device
+    kept awake](#the-device-kept-awake) says.
 - **input:** its glossary gains **Input method**, with its candidates and
   preedit.
 - **wgpunative:** its window tests list host in place of sdl3.
@@ -1604,6 +1685,12 @@ same for the whole run, from any goroutine.
 
 ## Documented limits
 
+- **Inside a Flatpak sandbox the session's screensaver may stay on:** host
+  asks `org.freedesktop.ScreenSaver`, not the desktop portal's
+  `org.freedesktop.portal.Inhibit`, which SDL asks inside a sandbox, where
+  a sandbox lets the portal through alone. Wayland's idle inhibitor still
+  keeps a shown window's screen awake, and X11's suspend the server's own
+  screensaver alone.
 - **Frozen frames:** a Windows modal loop or a macOS live resize freezes the
   frame while a window is dragged or resized
   ([its own task](https://github.com/dvoyni/cog/issues/1218)).
@@ -1739,8 +1826,8 @@ A good test drives the plugin as a game does and checks what platform and
 input publish, never the plugin's own state. The seams, highest first:
 
 1. **`platformtest`, the shared suite**, in `plugins/platform/platformtest`:
-   - **What it covers:** platform's window, URL and operating system seams
-     and input's keyboard and mouse socket. It owns what the tests need of the main thread.
+   - **What it covers:** platform's window, URL, operating system and
+     device sleep seams and input's keyboard and mouse socket. It owns what the tests need of the main thread.
    - **How a plugin runs it:** each window plugin's own test runs it through
      a `Driver` it implements. sdl3 ran it as the reference until removed,
      and host runs it since.
@@ -1755,7 +1842,8 @@ input publish, never the plugin's own state. The seams, highest first:
        and restore, keys with their modifiers and repeats, pointer motion,
        crossings, buttons and the wheel, committed text, and a layout change;
      - **reading what the system shows:** title, shown, the cursor shown,
-       whether text input is on and its area, and the expected window system.
+       whether text input is on and its area, the expected window system,
+       and whether the device is kept awake.
    - **Unsupported events:** a "make" method may answer unsupported with a
      reason, and the test then skips saying why.
    - **A plugin built in stages:** its driver, a `StagedDriver`, answers
@@ -1873,9 +1961,12 @@ input publish, never the plugin's own state. The seams, highest first:
    - a quarter turn through `user_rotation`, auto-rotate off, as one
      orientation, the resize with the sizes swapped and the safe area, and
      a half turn as the orientation reversed and the safe area, no resize;
+   - the game's window keeping the screen on, `KEEP_SCREEN_ON` among its
+     flags in `dumpsys window`;
    - "Don't keep activities" and a return, as [Android: an activity made
-     again](#android-an-activity-made-again) says, skipped where the
-     device makes no activity again;
+     again](#android-an-activity-made-again) says, the activity made again
+     keeping the screen on too, skipped where the device makes no activity
+     again;
    - the task removed through `cmd activity stack remove`, as a forced
      close request, the game's end and its process gone;
    - the game closing its window and terminating, its process gone, and a

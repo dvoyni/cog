@@ -10,8 +10,9 @@ import (
 )
 
 // bindSystem loads AppKit, failing the spawn where it cannot, and binds
-// macOS's window system to platform.WindowsSocket and its input source to
-// input.KeyboardMouseSocket, both over p, which runs over
+// macOS's window system to platform.WindowsSocket, its input source to
+// input.KeyboardMouseSocket and its display kept awake to
+// platform.DeviceSleepSocket, all over p, which runs over
 // platform.WindowSystemMacOS, holding a session end for config's
 // SessionEndTimeout. It ignores config's LinuxWindowSystem.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
@@ -22,6 +23,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](appKitWindows{unbuiltWindows: newUnbuiltWindows("macOS"), plugin: p}))
 	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](appKitInput{plugin: p}))
+	configurator.BindSocket(kernel.Fill[platform.DeviceSleepSocket](appKitDeviceSleep{plugin: p}))
 	return nil
 }
 
@@ -53,6 +55,23 @@ type nativeState struct {
 	labels [input.KeyMouseLeft]rune
 	// sessionEnd is the end of the user's session the system waits on.
 	sessionEnd sessionEnd
+	// displayAssertion is the power assertion keeping the display awake, 0
+	// while the device may sleep.
+	displayAssertion appkit.DisplayAssertion
+}
+
+// keepDisplayAwake holds the power assertion keeping the display awake, where
+// keptAwake is true, or ends it.
+func (state *nativeState) keepDisplayAwake(keptAwake bool) {
+	if keptAwake == (state.displayAssertion != 0) {
+		return
+	}
+	if !keptAwake {
+		appkit.ReleaseDisplayAssertion(state.displayAssertion)
+		state.displayAssertion = 0
+		return
+	}
+	state.displayAssertion = appkit.KeepDisplayAwake()
 }
 
 // startSystem starts macOS for p, on the main thread, making the
@@ -65,8 +84,8 @@ func startSystem(p *Plugin) error {
 }
 
 // stopSystem stops macOS for p, on the main thread, closing every window it
-// left open and releasing every layer it made, and letting a session end it
-// held proceed, which ends the process. The application stays, for the next
+// left open and releasing every layer it made, letting the display sleep, and
+// letting a session end it held proceed, which ends the process. The application stays, for the next
 // kernel of the process.
 func stopSystem(p *Plugin) {
 	state := &p.native
@@ -78,6 +97,7 @@ func stopSystem(p *Plugin) {
 	state.windows, state.opened = nil, nil
 	state.releaseLayers()
 	state.releaseLayers()
+	state.keepDisplayAwake(false)
 	if state.sessionEnd.proceed(0) {
 		appkit.EndSession()
 	}

@@ -29,6 +29,11 @@ type Config struct {
 	// ValuesFile is the file in FS the values are kept in; empty is
 	// DefaultValuesFile.
 	ValuesFile string
+	// AllowDeviceSleep lets the device's display sleep, and its screensaver
+	// start, after the system's idle timeout while the game runs, as for any
+	// app. By default the DeviceSleepSocket bound keeps the device awake from
+	// the first ProcessEvents on, as a game is often watched untouched.
+	AllowDeviceSleep bool
 }
 
 // NewPlugin returns platform.
@@ -42,8 +47,8 @@ func (*Plugin) Name() kernel.PluginName { return PluginName }
 func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 
 // Init declares the optional exclusive sockets of the window implementation,
-// the writable filesystem, the on-screen keyboard, the URL opener and the
-// operating system, and the optional socket of the read mounts, installs the
+// the device's sleep, the writable filesystem, the on-screen keyboard, the URL
+// opener and the operating system, and the optional socket of the read mounts, installs the
 // FS resource, *Values, *WindowManager, the OnScreenKeyboard resource,
 // URLOpener, OperatingSystem and Tasks, and
 // subscribes to WindowClosedEvent to flush the
@@ -53,7 +58,8 @@ func (*Plugin) Dependencies() []kernel.PluginName { return nil }
 // than *Config is a composition error, and panics; the kernel reports a
 // socket bound wrongly.
 func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
-	valuesFile := kernel.PluginConfigOrDefault[Config](config).ValuesFile
+	pluginConfig := kernel.PluginConfigOrDefault[Config](config)
+	valuesFile := pluginConfig.ValuesFile
 	if valuesFile == "" {
 		valuesFile = DefaultValuesFile
 	}
@@ -78,7 +84,9 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(urlOpener{socket: configurator.DeclareExclusiveSocket[URLSocket](true)})
 	configurator.InitResource(operatingSystem{socket: configurator.DeclareExclusiveSocket[OperatingSystemSocket](true)})
 	configurator.InitResource(&eventProcessor{
-		windows: configurator.DeclareExclusiveSocket[WindowsSocket](true),
+		windows:            configurator.DeclareExclusiveSocket[WindowsSocket](true),
+		deviceSleep:        configurator.DeclareExclusiveSocket[DeviceSleepSocket](true),
+		deviceSleepAllowed: pluginConfig.AllowDeviceSleep,
 	})
 	configurator.InitResource[OnScreenKeyboard](&boundOnScreenKeyboard{
 		keyboard: configurator.DeclareExclusiveSocket[OnScreenKeyboardSocket](true),

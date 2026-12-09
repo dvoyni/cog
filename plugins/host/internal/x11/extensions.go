@@ -25,18 +25,19 @@ type Extensions struct {
 	XFixes       Extension // asked 6.0
 	Render       Extension // asked 0.11
 	XTest        Extension // asked 2.2, for tests
+	ScreenSaver  Extension // MIT-SCREEN-SAVER, asked 1.1
 	XWayland     Extension // its presence alone, telling XWayland apart
 }
 
 // extensionNames are the names QueryExtension asks for, in the order of
 // Extensions' fields.
 var extensionNames = [...]string{
-	"Generic Event Extension", "XKEYBOARD", "XInputExtension", "RANDR", "XFIXES", "RENDER", "XTEST", "XWAYLAND",
+	"Generic Event Extension", "XKEYBOARD", "XInputExtension", "RANDR", "XFIXES", "RENDER", "XTEST", "MIT-SCREEN-SAVER", "XWAYLAND",
 }
 
 // all answers each of e's fields, in the order of extensionNames.
 func (e *Extensions) all() [len(extensionNames)]*Extension {
-	return [...]*Extension{&e.GenericEvent, &e.XKB, &e.XInput, &e.RandR, &e.XFixes, &e.Render, &e.XTest, &e.XWayland}
+	return [...]*Extension{&e.GenericEvent, &e.XKB, &e.XInput, &e.RandR, &e.XFixes, &e.Render, &e.XTest, &e.ScreenSaver, &e.XWayland}
 }
 
 // negotiate queries every extension together, then asks each the server
@@ -76,7 +77,7 @@ func (c *Conn) negotiate() error {
 			extension.Major, extension.Minor = le.Uint16(reply[8:]), le.Uint16(reply[10:])
 		case &c.extensions.XTest:
 			extension.Major, extension.Minor = uint16(reply[1]), le.Uint16(reply[8:])
-		case &c.extensions.GenericEvent, &c.extensions.XInput:
+		case &c.extensions.GenericEvent, &c.extensions.XInput, &c.extensions.ScreenSaver:
 			extension.Major, extension.Minor = le.Uint16(reply[8:]), le.Uint16(reply[10:])
 		default: // RandR, XFixes and RENDER answer 32 bits each
 			extension.Major, extension.Minor = uint16(le.Uint32(reply[8:])), uint16(le.Uint32(reply[12:]))
@@ -113,6 +114,10 @@ func (c *Conn) askVersion(extension *Extension) {
 		e.Uint8(2)
 		e.Pad(1)
 		e.Uint16(2)
+	case &x.ScreenSaver:
+		e.Uint8(1)
+		e.Uint8(1)
+		e.Pad(2)
 	case &x.RandR:
 		e.Uint32(1)
 		e.Uint32(6)

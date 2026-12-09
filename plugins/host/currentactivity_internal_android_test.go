@@ -48,6 +48,14 @@ func (a *recordingActivity) requestOrientations(screenOrientation int32) {
 	}
 }
 
+func (a *recordingActivity) setScreenKeptOn(keptOn bool) {
+	if keptOn {
+		a.calls = append(a.calls, "keep screen on")
+	} else {
+		a.calls = append(a.calls, "let screen sleep")
+	}
+}
+
 func (a *recordingActivity) deleteReference() { a.calls = append(a.calls, "delete reference") }
 
 // takeCalls answers the calls made of a since the last takeCalls, and
@@ -155,5 +163,30 @@ func TestAnEarlierActivitysLateEndLeavesTheNextAlive(t *testing.T) {
 	}
 	if calls, want := next.takeCalls(), []string{"show keyboard"}; !slices.Equal(calls, want) {
 		t.Errorf("the next activity was asked %q, want %q", calls, want)
+	}
+}
+
+func TestEveryActivityKeepsTheScreenOnWhileHostKeepsTheDeviceAwake(t *testing.T) {
+	first := keepFirstActivity(t)
+	firstCalls := first.takeCalls()
+	androidDeviceSleep{}.SetDeviceSleepAllowed(false)
+	awakeCalls := first.takeCalls()
+	currentActivity.end(1, false)
+	next := &recordingActivity{}
+	currentActivity.keep(2, next)
+	nextCalls := next.takeCalls()
+	androidDeviceSleep{}.SetDeviceSleepAllowed(true)
+
+	if len(firstCalls) != 0 {
+		t.Errorf("the first activity was asked %q as it was made, before the device was kept awake, want nothing", firstCalls)
+	}
+	if want := []string{"keep screen on"}; !slices.Equal(awakeCalls, want) {
+		t.Errorf("the activity alive was asked %q as the device was kept awake, want %q", awakeCalls, want)
+	}
+	if want := []string{"keep screen on"}; !slices.Equal(nextCalls, want) {
+		t.Errorf("an activity made while the device is kept awake was asked %q, want %q", nextCalls, want)
+	}
+	if calls, want := next.takeCalls(), []string{"let screen sleep"}; !slices.Equal(calls, want) {
+		t.Errorf("the activity alive was asked %q as the device's sleep was allowed, want %q", calls, want)
 	}
 }

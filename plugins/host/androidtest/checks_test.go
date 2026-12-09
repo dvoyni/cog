@@ -49,6 +49,13 @@ func TestTap(t *testing.T) {
 	}
 }
 
+// TestScreenKeptOn checks the game's window keeps the screen on while it
+// is shown, as host does unless the game lets the screen sleep.
+func TestScreenKeptOn(t *testing.T) {
+	g := launchGame(t)
+	g.waitScreenKeptOn(t)
+}
+
 // TestBack checks back: KeyBrowserBack pressed and released, the game kept
 // in front, as a key pressed after it shows.
 func TestBack(t *testing.T) {
@@ -169,8 +176,9 @@ func TestTurn(t *testing.T) {
 
 // TestRecreatedActivity checks an activity Android makes again while the
 // process lives, with "Don't keep activities" on: going home and back is an
-// ordinary trip, the game not started again. It skips where the device made
-// no activity again. The developer option is put back.
+// ordinary trip, the game not started again, and the screen kept on. It
+// skips where the device made no activity again. The developer option is put
+// back.
 func TestRecreatedActivity(t *testing.T) {
 	d := requireDevice(t)
 	code, missing := d.findAlwaysFinishTransaction(t)
@@ -204,6 +212,7 @@ func TestRecreatedActivity(t *testing.T) {
 	if matches[0].pid != g.pid {
 		t.Errorf("the activity made again resumed the game in process %s, not %s", matches[0].pid, g.pid)
 	}
+	g.waitScreenKeptOn(t)
 }
 
 // TestRemovedTask checks the game's task removed, as a swipe from the recent

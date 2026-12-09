@@ -19,7 +19,7 @@ import (
 // order Windows sent them, for Pump to decode, what Pump decoded of them for
 // the input source's next AppendChanges, in order, and whether
 // AppendChanges was ever called, what the input source keeps of the
-// keyboard, the cursor and the mouse.
+// keyboard, the cursor and the mouse, and how a session end is held.
 type nativeState struct {
 	started        bool
 	windows        []win32Window
@@ -100,6 +100,7 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	p.native.sessionEnd = sessionEnd{timeout: config.SessionEndTimeout}
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](win32Windows{unbuiltWindows: newUnbuiltWindows("Windows"), plugin: p}))
 	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](win32Input{plugin: p}))
+	configurator.BindSocket(kernel.Fill[platform.DeviceSleepSocket](win32DeviceSleep{plugin: p}))
 	return nil
 }
 
@@ -126,12 +127,14 @@ func startSystem(p *Plugin) error {
 	return nil
 }
 
-// stopSystem stops Windows for p, on the main thread, unless it is stopped:
+// stopSystem lets the display sleep unless another plugin keeps the device
+// awake, and stops Windows for p, on the main thread, unless it is stopped:
 // it destroys every window p has open, and their reasons for holding a
 // session end with them, forgetting them, what the next Pump would have
 // reported and a session end held, and for the last plugin started
 // unregisters the window class.
 func stopSystem(p *Plugin) {
+	win32DeviceSleep{plugin: p}.SetDeviceSleepAllowed(true)
 	if !p.native.started {
 		return
 	}

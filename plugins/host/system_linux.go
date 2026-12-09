@@ -16,8 +16,9 @@ import (
 
 // bindSystem picks X11 or Wayland by config's LinuxWindowSystem and the
 // start order over the session probeSession finds, and binds that system's
-// window system to platform.WindowsSocket and its input source to
-// input.KeyboardMouseSocket, both over p, whose Wayland connection keeps
+// window system to platform.WindowsSocket, its input source to
+// input.KeyboardMouseSocket and its device's sleep to
+// platform.DeviceSleepSocket, all over p, whose Wayland connection keeps
 // config's PlainLinuxDecorations. It answers the start order's error, which
 // fails the spawn.
 func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) error {
@@ -30,11 +31,13 @@ func bindSystem(configurator *kernel.Configurator, p *Plugin, config *Config) er
 	if system == platform.WindowSystemX11 {
 		configurator.BindSocket(kernel.Fill[platform.WindowsSocket](x11Windows{unbuiltWindows: newUnbuiltWindows("X11"), plugin: p}))
 		configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](x11Input{plugin: p}))
+		configurator.BindSocket(kernel.Fill[platform.DeviceSleepSocket](x11DeviceSleep{plugin: p}))
 		return nil
 	}
 	p.native.wayland.plainDecorations = config.PlainLinuxDecorations
 	configurator.BindSocket(kernel.Fill[platform.WindowsSocket](waylandWindows{unbuiltWindows: newUnbuiltWindows("Wayland"), plugin: p}))
 	configurator.BindSocket(kernel.Fill[input.KeyboardMouseSocket](waylandInput{plugin: p}))
+	configurator.BindSocket(kernel.Fill[platform.DeviceSleepSocket](waylandDeviceSleep{plugin: p}))
 	return nil
 }
 
@@ -88,7 +91,7 @@ func startSystem(p *Plugin) error {
 }
 
 // stopSystem stops p's window system on the main thread: it destroys the
-// windows left open and disconnects.
+// windows left open, lets the device sleep and disconnects.
 func stopSystem(p *Plugin) {
 	if p.system == platform.WindowSystemX11 {
 		p.native.x11.disconnect()

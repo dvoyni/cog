@@ -3,6 +3,8 @@
 package host
 
 /*
+#include <android/window.h>
+
 #include "hostactivity_android.h"
 */
 import "C"
@@ -56,6 +58,17 @@ func (a nativeActivity) setKeyboardShown(shown bool) bool {
 // posts setRequestedOrientation(screenOrientation) to Java's main thread.
 func (a nativeActivity) requestOrientations(screenOrientation int32) {
 	C.hostRequestOrientations(a.java, C.int32_t(screenOrientation))
+}
+
+// setScreenKeptOn adds FLAG_KEEP_SCREEN_ON to the activity's window, where
+// keptOn is true, or clears it, through ANativeActivity_setWindowFlags, which
+// posts the change to Java's main thread from any thread.
+func (a nativeActivity) setScreenKeptOn(keptOn bool) {
+	if keptOn {
+		C.ANativeActivity_setWindowFlags(a.activity, C.AWINDOW_FLAG_KEEP_SCREEN_ON, 0)
+	} else {
+		C.ANativeActivity_setWindowFlags(a.activity, 0, C.AWINDOW_FLAG_KEEP_SCREEN_ON)
+	}
 }
 
 // deleteReference deletes host's global reference to the activity's Java object.

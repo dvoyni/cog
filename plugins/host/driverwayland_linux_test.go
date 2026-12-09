@@ -21,6 +21,9 @@ type waylandDriver struct{ *driver }
 // once, so that answering allocates nothing.
 var (
 	errNoMinimize = platformtest.Unsupported("Wayland tells no minimize")
+	// errNoIdleInhibit is what DeviceKeptAwake answers where the compositor
+	// offers no idle-inhibit.
+	errNoIdleInhibit = platformtest.Unsupported("the compositor offers no idle-inhibit, so only the session's D-Bus inhibition, unit-tested in internal/dbus, keeps the device awake")
 	// errInputAllocates is what MeetsGate answers for the input path, whose
 	// every event allocates in purego's callbacks.
 	errInputAllocates = platformtest.Unsupported("each Wayland event allocates 3 times in purego's callbacks until purego#562 is released")
@@ -229,6 +232,17 @@ func (d waylandDriver) SwitchLayout(_ platform.Window, german bool) error {
 	}
 	host.MakeWaylandLayout(d.plugin, germanLayout)
 	return nil
+}
+
+// DeviceKeptAwake answers whether the plugin gave every window open an idle
+// inhibitor: no client can read one back from the compositor. The session's
+// inhibition over D-Bus is internal/dbus's to test.
+func (d waylandDriver) DeviceKeptAwake() (bool, error) {
+	keptAwake, offered := host.WaylandKeptAwake(d.plugin)
+	if !offered {
+		return false, errNoIdleInhibit
+	}
+	return keptAwake, nil
 }
 
 // TextInput answers whether the plugin turned text input on in window, and

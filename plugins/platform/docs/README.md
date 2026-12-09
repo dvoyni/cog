@@ -26,7 +26,8 @@ window implementation ──┐  WindowsSocket       (host)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewWriteFS)
 read mounts ────────────┤  ReadMountSocket     (a resource filesystem, an embed.FS, an os.Root's FS, a memory mount)
 URL opener ─────────────┤  URLSocket           (host)
-operating system ───────┘  OperatingSystemSocket (host, headless)
+operating system ───────┤  OperatingSystemSocket (host, headless)
+device sleep ───────────┘  DeviceSleepSocket   (host)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
@@ -39,12 +40,13 @@ operating system ───────┘  OperatingSystemSocket (host, headless
 | Type | What it is |
 |---|---|
 | `Plugin` | The kernel plugin, from `NewPlugin()`. |
-| `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty. |
+| `Config` | platform's part of the kernel's config: `ValuesFile`, `config.json` when empty, and `AllowDeviceSleep`. |
 | `WindowsSocket` | The window seam an implementing plugin binds. Optional. |
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
 | `URLSocket` | The seam that opens URLs, which host binds. Optional. |
 | `OperatingSystemSocket` | The seam that tells the system the game runs on, which host binds. Optional. |
+| `DeviceSleepSocket` | The seam that keeps the device awake while the game runs, which host binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -769,6 +771,31 @@ choose := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, syst
   `BindSocket[platform.OperatingSystemSocket]` handed host's binding, as a
   storefront overrides the URL opener: one telling a Steam Deck from a
   Linux desktop answers a name of its own and hands the rest on.
+
+## The device kept awake
+
+The device stays awake while the game runs: its display does not sleep and
+its screensaver does not start after the system's idle timeout, nor does a
+phone suspend the game, as a player reads or watches an AI's turn without
+touching anything. A game needs no code for it. One that would rather leave
+the system's idle timeout as for any app, such as a tool, sets
+`Config.AllowDeviceSleep`:
+
+```go
+supervisor.Spawn(map[kernel.PluginName]any{
+	platform.PluginName: &platform.Config{AllowDeviceSleep: true},
+}, threads, plugins...)
+```
+
+- **From the first pump.** `ProcessEvents` tells the `DeviceSleepSocket`
+  bound at its first run, so a kernel that pumps no windows, such as a
+  test's or a server's, keeps nothing awake.
+- **The window system's plugin keeps it awake** in its system's own way,
+  as [host's guide](../../host/docs/README.md#the-device-kept-awake)
+  says: on some systems while the game runs, on others while one of its
+  windows is shown. It lets the device sleep again as it stops.
+- **Nothing bound keeps nothing awake.** With no `DeviceSleepSocket`, as
+  with the headless plugin, the system's idle timeout applies.
 
 ## Implementing the window seam
 

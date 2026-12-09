@@ -88,6 +88,10 @@ type Driver interface {
 	// with the offset of the text's cursor from its left edge, in
 	// window-space points: zero while none is held.
 	TextInput(window platform.Window) (on bool, area platform.Rect, cursor int, err error)
+	// DeviceKeptAwake answers whether the system keeps the device awake for
+	// the plugin, its display from sleeping and its screensaver from
+	// starting after the idle timeout, as DeviceSleepSocket asks.
+	DeviceKeptAwake() (bool, error)
 
 	// MeetsGate answers nil where the plugin allocates nothing on the path
 	// gate measures, and an error made by Unsupported where it cannot yet,
