@@ -156,7 +156,7 @@ func TestAndroidFlagsForAnotherSystemAndAnAndroidGameWithoutAnAppFailWithNothing
 		flags     []string
 		wantNamed string
 	}{
-		{"windows", []string{"-version", "1.0"}, "-version"},
+		{"windows", []string{"-category", "game"}, "-category"},
 		{"linux", []string{"-permission", "android.permission.INTERNET"}, "-permission"},
 		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-android-min-sdk", "30"}, "-android-min-sdk"},
 		{"windows", []string{"-jdk", "jdk", "-android-sdk", "sdk"}, "-android-sdk, -jdk"},
