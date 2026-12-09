@@ -48,6 +48,11 @@ nothing but the standard library.
   a kernel, and are started and stopped with it. Each has a `Name`, and the
   kernel's config is a `map[PluginName]any` of which each plugin gets only
   its own part.
+- **Config arguments** set a plugin's config value from the command line,
+  with no change to the game: `--config host/LinuxWindowSystem=wayland`,
+  given once per value, for every kernel that has the plugin. Every game
+  takes them: the kernel registers the `config` flag on `flag.CommandLine`,
+  so a game that defines a `config` flag of its own panics at start.
 - **Sockets** bind plugins to each other: a plugin declares the socket of an
   implementation it needs, and the plugins implementing it bind to it with
   `BindSocket`, each binding of an exclusive socket handed the one before

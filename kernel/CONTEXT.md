@@ -26,6 +26,10 @@ _Avoid_: Module, extension, system
 **Config part**:
 The value under a plugin's name in the config a kernel is spawned with: all of the config that plugin sees.
 
+**Config argument**:
+A `--config <plugin>/<field path>=<value>` of the command line, setting one field of a plugin's config part for every kernel that has the plugin, with no change to the game.
+_Avoid_: Override, flag, option
+
 **Composition error**:
 A mistake in how plugins register (an uninitialized resource, a pointer in an arg, a cycle in handler order), caught at spawn rather than at run time.
 

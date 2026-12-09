@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"fmt"
+	"os"
 	"slices"
 )
 
@@ -29,7 +30,7 @@ func (l *lifecycle) init() error {
 	for i, plugin := range l.plugins {
 		for _, earlier := range l.plugins[:i] {
 			if earlier.Name() == plugin.Name() {
-				panic(fmt.Sprintf("kernel: spawning a kernel with two plugins named %q", plugin.Name()))
+				panic(fmt.Sprintf("kernel: spawning a kernel with two plugins argumentsNamingPlugin %q", plugin.Name()))
 			}
 		}
 	}
@@ -49,10 +50,24 @@ func (l *lifecycle) init() error {
 			}
 		}
 	}
+	configArguments, err := l.configArgumentsByPlugin()
+	if err != nil {
+		return err
+	}
 	for i, plugin := range l.plugins {
-		if err := plugin.Init(&Configurator{kernel: l.kernel, plugin: plugin.Name()}, l.config[plugin.Name()]); err != nil {
+		config := l.config[plugin.Name()]
+		var arguments *pluginConfigArguments
+		if argumentsNamingPlugin := configArguments[plugin.Name()]; len(argumentsNamingPlugin) > 0 {
+			arguments = newPluginConfigArguments(plugin.Name(), config, argumentsNamingPlugin)
+			config = arguments
+		}
+		if err := plugin.Init(&Configurator{kernel: l.kernel, plugin: plugin.Name()}, config); err != nil {
 			l.destroyFrom(i - 1)
 			return fmt.Errorf("kernel: plugin %q failed to init: %w", plugin.Name(), err)
+		}
+		if arguments != nil && arguments.err != nil {
+			l.destroyFrom(i)
+			return arguments.err
 		}
 	}
 	return nil
@@ -99,4 +114,28 @@ func (l *lifecycle) destroyFrom(last int) {
 			l.kernel.logger.LogErr(fmt.Errorf("kernel: plugin %q failed to destroy: %w", l.plugins[i].Name(), err))
 		}
 	}
+}
+
+// configArgumentsByPlugin answers the config arguments of the command line,
+// os.Args, by the plugin of this kernel each names. One naming no plugin of
+// it is logged and left out, since another kernel of the process may have
+// that plugin; a malformed one is the failure answered.
+func (l *lifecycle) configArgumentsByPlugin() (map[PluginName][]configArgument, error) {
+	if len(os.Args) < 2 {
+		return nil, nil
+	}
+	arguments, err := readConfigArguments(os.Args[1:])
+	if err != nil {
+		return nil, err
+	}
+	byPlugin := map[PluginName][]configArgument{}
+	for _, argument := range arguments {
+		plugin, found := pluginOfConfigArgument(argument.key, l.plugins)
+		if !found {
+			l.kernel.logger.LogWarn("kernel: --config names no plugin of this kernel", "key", argument.key, "value", argument.value)
+			continue
+		}
+		byPlugin[plugin] = append(byPlugin[plugin], argument)
+	}
+	return byPlugin, nil
 }
