@@ -170,6 +170,43 @@ silently.
   included, is a composition error and panics. The pointer spares each
   plugin the nil check; the plugin never writes through it. No functional
   options: nothing outside `Init` reaches into the plugin.
+- **Config arguments** set any plugin's config value from the command line,
+  with no rebuild, for a player, a tester or CI:
+  `--config <plugin>/<field path>=<value>`, or `-config`, given once per
+  value, anywhere before a `--`. No game opts in: `Spawn` reads them from
+  `os.Args` itself, whether or not the game parses its flags, and the kernel
+  registers the `config` flag on `flag.CommandLine`, so the game's
+  `flag.Parse` and `go test -args` accept it. A game that defines a `config`
+  flag of its own panics at start, as package `flag` does on any name defined
+  twice. A game parsing a `FlagSet` of its own declares `config` there.
+  - **The key** is the plugin's `PluginName`, then the path of the field,
+    each step joined by `/`: `host/MainWindow/Size/Width=1280`. The plugin is
+    the longest of the spawn's plugin names that opens the key, so
+    `gfx/recording/Field` is `gfx/recording`'s. Each step names a field as
+    `encoding/json` matches a key: by its `json` tag or its Go name, exactly
+    or else ignoring case. The field names are the documentation: no plugin
+    lists them anew.
+  - **The value** is JSON (`2`, `true`, `[1,2]`, `{"Width":1280}`,
+    `"123"`), or else a JSON string (`wayland`, `C:/saves`). It is decoded
+    into the field by `encoding/json`, unknown fields refused, a slice or a
+    map replaced whole, a struct given an object a field at a time, so the
+    fields the object leaves out keep theirs. A `time.Duration` takes
+    `time.ParseDuration`'s text, `300ms`, a number still meaning
+    nanoseconds. An enum takes a number, or its name where it unmarshals
+    text: `host.LinuxWindowSystem` and `gfx.Backend` do.
+  - **The seam** is `PluginConfigOrDefault`, the one place that knows the
+    plugin's `Config` type: `Init` is handed the arguments naming it beside
+    its part, and `PluginConfigOrDefault` answers a copy of the part, the
+    default or a zero `Config` with their fields set, so a plugin absent
+    from the config map takes them too, and the caller's `Config` is never
+    written. A pointer on a field's path is pointed at a copy.
+  - **A failure** fails the spawn, naming the plugin, the key and the value:
+    a field that does not exist, a value that does not fit it, or arguments
+    naming a plugin whose `Init` never calls `PluginConfigOrDefault`. The
+    plugin is destroyed with those initialized before it. An argument with
+    no `=` fails every spawn. One naming no plugin of the spawn is logged as
+    a warning and the spawn goes on, since another kernel of the process, or
+    another test, may have that plugin.
 - **A plugin is never a resource,** so nothing reaches its lifecycle
   methods. What it offers others is an interface it implements, bound to
   the socket that needs it; such small interfaces live in the declaring

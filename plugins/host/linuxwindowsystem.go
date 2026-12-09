@@ -2,6 +2,12 @@
 
 package host
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
 // LinuxWindowSystem is the window system the plugin runs over on Linux. It is
 // the plugin's own type, not platform.WindowSystem, which names the kind of
 // a native handle gfx reads, while this choice means something only to this
@@ -21,3 +27,23 @@ const (
 	// may stall, or decorations.
 	LinuxWindowSystemWayland
 )
+
+// linuxWindowSystemNames is each LinuxWindowSystem's name, by its value, as
+// UnmarshalText reads it.
+var linuxWindowSystemNames = [...]string{
+	LinuxWindowSystemAuto:    "auto",
+	LinuxWindowSystemX11:     "x11",
+	LinuxWindowSystemWayland: "wayland",
+}
+
+// UnmarshalText reads a LinuxWindowSystem from its name, failing on a name no
+// LinuxWindowSystem has. A --config argument so names a window system:
+// --config host/LinuxWindowSystem=wayland.
+func (s *LinuxWindowSystem) UnmarshalText(text []byte) error {
+	index := slices.Index(linuxWindowSystemNames[:], string(text))
+	if index < 0 {
+		return fmt.Errorf("host: no Linux window system is named %q, want one of %s", text, strings.Join(linuxWindowSystemNames[:], ", "))
+	}
+	*s = LinuxWindowSystem(index)
+	return nil
+}
