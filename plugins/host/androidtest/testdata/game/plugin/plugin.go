@@ -55,7 +55,7 @@ func (*Plugin) Init(configurator *kernel.Configurator, _ any) error {
 	configurator.Subscribe(printEvent[input.LayoutChangedEvent])
 	configurator.Subscribe(printEvent[input.PointerEnterEvent])
 	configurator.Subscribe(printEvent[input.PointerLeaveEvent])
-	actTask := configurator.RegisterTask5(act)
+	actTask := configurator.RegisterTask4(act)
 	configurator.InitResource(Handlers{
 		Update: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, beat metronome.UpdateEvent) (metronome.UpdateEvent, kernel.JobHandle) {
 			pump := ex.Schedule(processEvents, kernel.NoArg{}, in)

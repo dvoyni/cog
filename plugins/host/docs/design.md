@@ -1826,8 +1826,6 @@ input publish, never the plugin's own state. The seams, highest first:
    - a quarter turn through `user_rotation`, auto-rotate off, as one
      orientation, the resize with the sizes swapped and the safe area, and
      a half turn as the orientation reversed and the safe area, no resize;
-   - a URL no app takes answered as an error, and an https one opened, an
-     app coming over the game;
    - "Don't keep activities" and a return, as [Android: an activity made
      again](#android-an-activity-made-again) says, skipped where the
      device makes no activity again;

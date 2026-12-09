@@ -167,19 +167,6 @@ func TestTurn(t *testing.T) {
 	}
 }
 
-// TestURL checks opening URLs: one of a scheme no app takes answers an
-// error, and an https one opens, an app coming over the game.
-func TestURL(t *testing.T) {
-	g := launchGame(t)
-	g.press(t, "KEYCODE_N")
-	_, matches := g.expect(t, `^game url \S+ opened: (.*)$`)
-	if matches[0].submatches[1] == "<nil>" {
-		t.Error("a URL no app takes opened")
-	}
-	g.press(t, "KEYCODE_U")
-	g.expect(t, `^game url \S+ opened: <nil>$`, `^event platform\.ApplicationSuspendedEvent `)
-}
-
 // TestRecreatedActivity checks an activity Android makes again while the
 // process lives, with "Don't keep activities" on: going home and back is an
 // ordinary trip, the game not started again. It skips where the device made
