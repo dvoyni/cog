@@ -1,4 +1,4 @@
-# Cog
+# Cog Engine
 
 [![test](https://github.com/dvoyni/cog/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dvoyni/cog/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/dvoyni/cog/branch/main/graph/badge.svg)](https://codecov.io/gh/dvoyni/cog)
