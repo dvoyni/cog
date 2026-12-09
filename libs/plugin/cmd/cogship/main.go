@@ -8,11 +8,11 @@
 //
 // Usage:
 //
-//	cogship -o FOLDER [-app NAME -id IDENTIFIER [APP FLAGS] [MACOS FLAGS | ANDROID FLAGS]] PACKAGE [-- BUILD FLAGS]
+//	cogship -o FOLDER [-app NAME -id IDENTIFIER [APP FLAGS] [MACOS FLAGS | ANDROID FLAGS] | WINDOWS FLAGS] PACKAGE [-- BUILD FLAGS]
 //
 // It builds PACKAGE, a command, with go build -tags cogship and the build
-// flags after --, such as -ldflags=-H=windowsgui, for the GOOS and GOARCH go
-// build takes from the environment, into FOLDER. The same flags go to the go
+// flags after --, such as -trimpath, for the GOOS and GOARCH go build takes
+// from the environment, into FOLDER. The same flags go to the go
 // list that finds what it imports, and a -tags among them is kept beside
 // cogship. Every package the command
 // imports whose folder holds redist/ contributes its tree: the files of its
@@ -21,6 +21,24 @@
 // other at 0644. Two files for one place, a symbolic link, and two paths
 // differing only in case are each an error naming the files, and then nothing
 // is built or copied.
+//
+// Under GOOS windows, for GOARCH 386, amd64 or arm64, the executable holds an
+// icon, which Explorer, the taskbar and host's windows show, and, with
+// -version, a version resource, from a .syso cogship writes into the
+// command's folder, cogship_windows_<GOARCH>.syso, for the build alone and
+// removes after it. The icon's images are those of an .ico -icon gives, as
+// they are, else ones of 16, 20, 24, 32, 40, 48, 64 and 256 px made from the
+// PNGs -icon gives as an APK's launcher icons are, or from cog's icon, an
+// .icns ignored. The version resource's FileVersion and ProductVersion are
+// -version as it is given, and its fixed versions the numbers it begins
+// with, up to four, the rest 0, each 65535 at most. A file in the .syso's
+// place, and a .syso of an imported package holding resources, which Go's
+// linker takes from one .syso alone, are each an error, and then nothing is
+// built. The executable opens no console, -H=windowsgui joined before the
+// linker flags of the last -ldflags after --, unless they give a -H of their
+// own or -windows-show-console, the flag of a Windows executable alone,
+// refused for any other GOOS, keeps the console, with the game's stdout and
+// stderr in it.
 //
 // With -app, for GOOS darwin and GOARCH arm64 alone, Apple silicon being the
 // only Mac cog runs on, it builds FOLDER/NAME.app instead: the executable,
@@ -53,7 +71,8 @@
 // square PNG Android's five launcher icons, of 48, 72, 96, 144 and 192 px,
 // are made from: each the file of its size, else scaled down from the
 // smallest larger file with Catmull-Rom, else scaled up from the largest
-// with a warning, an .icns ignored, and cog's own icon when no PNG is given.
+// with a warning, an .icns or an .ico ignored, and cog's own icon when no PNG
+// is given.
 // The flags of an APK alone, refused for any other GOOS, are -android-sdk,
 // -android-ndk and -jdk, where the toolchain is, else ANDROID_HOME,
 // ANDROID_NDK_HOME (else the newest NDK under the SDK) and JAVA_HOME (else
@@ -61,7 +80,8 @@
 // or more; -android-orientation landscape, portrait or any; and -permission,
 // repeated. A missing part of the toolchain is an error naming where cogship
 // looked and the sdkmanager package that gives it. -name, -version,
-// -category and -icon are refused for a folder.
+// -category and -icon are refused for a folder, but -version and -icon for a
+// Windows executable's.
 //
 // With -test, under GOOS android, it builds PACKAGE's test binary in place
 // of a command, go test -c -buildmode=c-shared, into an APK as it builds a
@@ -96,7 +116,7 @@ import (
 )
 
 // usage is the lines errUsage and -h print.
-const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER [APP FLAGS] [MACOS FLAGS | ANDROID FLAGS]] PACKAGE [-- BUILD FLAGS]\n" +
+const usage = "usage: cogship -o FOLDER [-app NAME -id IDENTIFIER [APP FLAGS] [MACOS FLAGS | ANDROID FLAGS] | WINDOWS FLAGS] PACKAGE [-- BUILD FLAGS]\n" +
 	"       cogship -test [-o FOLDER] [-app NAME -id IDENTIFIER] [APP FLAGS] [ANDROID FLAGS] PACKAGE [TEST FLAGS] [-- BUILD FLAGS]"
 
 func main() {
@@ -128,16 +148,17 @@ func run(arguments []string) error {
 	var packaging packagingOptions
 	var app appOptions
 	var apk apkOptions
+	var exe exeOptions
 	// givenFlagsOf is the givenFlags of the options each flag recorded sets.
 	givenFlagsOf := map[string]*[]string{}
 	record := func(givenFlags *[]string, name string) string {
 		givenFlagsOf[name] = givenFlags
 		return name
 	}
-	flags.StringVar(&packaging.displayName, record(&packaging.givenFlags, "name"), "", "the game's name as players see it, else -app's")
-	flags.StringVar(&packaging.version, record(&packaging.givenFlags, "version"), "", "the game's version, an .app's CFBundleShortVersionString or an APK's versionName")
-	flags.StringVar(&packaging.category, record(&packaging.givenFlags, "category"), "", "the game's category: one of Apple's public.app-category. suffixes for an .app, games by default, or one of Android's appCategory values for an APK, game by default")
-	flags.Func(record(&packaging.givenFlags, "icon"), "a square PNG the icons are made from, repeated for each size, or an .icns an .app takes as it is; cog's icon when none", func(icon string) error {
+	flags.StringVar(&packaging.displayName, record(&packaging.bundleFlags, "name"), "", "the game's name as players see it, else -app's")
+	flags.StringVar(&packaging.version, record(&packaging.executableFlags, "version"), "", "the game's version, an .app's CFBundleShortVersionString, an APK's versionName or a Windows executable's version resource")
+	flags.StringVar(&packaging.category, record(&packaging.bundleFlags, "category"), "", "the game's category: one of Apple's public.app-category. suffixes for an .app, games by default, or one of Android's appCategory values for an APK, game by default")
+	flags.Func(record(&packaging.executableFlags, "icon"), "a square PNG the icons are made from, repeated for each size, or an .icns an .app or an .ico a Windows executable takes as it is; cog's icon when none", func(icon string) error {
 		packaging.icons = append(packaging.icons, icon)
 		return nil
 	})
@@ -157,6 +178,7 @@ func run(arguments []string) error {
 		apk.permissions = append(apk.permissions, permission)
 		return nil
 	})
+	flags.BoolVar(&exe.showConsole, record(&exe.givenFlags, "windows-show-console"), false, "build a Windows executable that opens a console beside the game, with its stdout and stderr in it, not one that opens none")
 	flags.BoolVar(&apk.test, record(&apk.givenFlags, "test"), false, "build PACKAGE's tests into an APK and run them on the Android device adb sees, with the test flags after PACKAGE, exiting 0 when they pass, 1 when they fail and 2 when the process ends with neither")
 	if err := flags.Parse(arguments); err != nil {
 		return err
@@ -179,17 +201,21 @@ func run(arguments []string) error {
 	if len(apk.testArguments) > 0 && !apk.test {
 		return errUsage
 	}
-	return ship(*output, *appName, *identifier, afterFlags[0], buildFlags, packaging, app, apk)
+	return ship(*output, *appName, *identifier, afterFlags[0], buildFlags, packaging, app, apk, exe)
 }
 
-// packagingOptions is what the flags of an .app and an APK alike give.
+// packagingOptions is what the flags of an .app and an APK alike give, and,
+// -version and -icon, a Windows executable's.
 type packagingOptions struct {
 	displayName string // empty for -app's
 	version     string // empty for none
 	category    string // empty for the system's default
 	icons       []string
-	// givenFlags names each of these flags given, which a folder refuses.
-	givenFlags []string
+	// bundleFlags names each of -name and -category given, which a folder
+	// refuses, and executableFlags each of -version and -icon, which a
+	// folder refuses but for a Windows executable.
+	bundleFlags     []string
+	executableFlags []string
 }
 
 // checkCategory answers an error unless category is one of categories, the
@@ -206,10 +232,12 @@ func checkCategory(category string, categories []string, system string) error {
 // identifier in output when appName is not empty, and copies every tree of
 // the packages it imports beside it, or in the .app's folders, with the
 // Info.plist and icon packaging and app say, or packs their libraries and
-// res files into the APK as packaging and apk say. It checks appName,
+// res files into the APK as packaging and apk say; a Windows executable
+// holds the icon and version packaging says, and opens no console unless
+// exe says to. It checks appName,
 // identifier, the options and the trees first, and builds and copies
 // nothing when they fail.
-func ship(output, appName, identifier, pattern string, buildFlags []string, packaging packagingOptions, app appOptions, apk apkOptions) error {
+func ship(output, appName, identifier, pattern string, buildFlags []string, packaging packagingOptions, app appOptions, apk apkOptions, exe exeOptions) error {
 	printedTarget, err := runProgram("go", nil, "env", "GOOS", "GOARCH")
 	if err != nil {
 		return err
@@ -222,14 +250,18 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 		return fmt.Errorf("cogship: -app %q is no file name, which an .app and its executable are named by", appName)
 	}
 	switch {
+	case target[0] != "windows" && len(exe.givenFlags) > 0:
+		return fmt.Errorf("cogship: %s are for a Windows executable, for GOOS windows, not %s", strings.Join(exe.givenFlags, ", "), target[0])
 	case target[0] != "android" && len(apk.givenFlags) > 0:
 		return fmt.Errorf("cogship: %s are for an Android APK, for GOOS android, not %s", strings.Join(apk.givenFlags, ", "), target[0])
 	case len(app.givenFlags) > 0 && (target[0] != "darwin" || appName == ""):
 		return fmt.Errorf("cogship: %s are for a macOS .app, built with -app for darwin/arm64", strings.Join(app.givenFlags, ", "))
 	case target[0] == "android" && appName == "" && !apk.test:
 		return errors.New("cogship: -app and -id are required for GOOS android, whose game ships in an APK alone")
-	case len(packaging.givenFlags) > 0 && appName == "" && !apk.test:
-		return fmt.Errorf("cogship: %s are for a macOS .app or an Android APK, built with -app, not a folder", strings.Join(packaging.givenFlags, ", "))
+	case len(packaging.bundleFlags) > 0 && appName == "" && !apk.test:
+		return fmt.Errorf("cogship: %s are for a macOS .app or an Android APK, built with -app, not a folder", strings.Join(packaging.bundleFlags, ", "))
+	case len(packaging.executableFlags) > 0 && target[0] != "windows" && appName == "" && !apk.test:
+		return fmt.Errorf("cogship: %s are for a macOS .app, an Android APK or a Windows executable, not a folder", strings.Join(packaging.executableFlags, ", "))
 	case appName != "" && target[0] == "darwin" && target[1] != "arm64":
 		return fmt.Errorf("cogship: -app builds a macOS .app for Apple silicon, darwin/arm64, not %s/%s", target[0], target[1])
 	case appName != "" && target[0] != "darwin" && target[0] != "android":
@@ -243,7 +275,7 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 	if target[0] == "android" {
 		return shipAPK(output, appName, identifier, pattern, buildFlags, target[1], packaging, apk)
 	}
-	_, packages, err := listPackages(nil, pattern, buildFlags, false)
+	commandPath, packages, err := listPackages(nil, pattern, buildFlags, false)
 	if err != nil {
 		return err
 	}
@@ -267,11 +299,21 @@ func ship(output, appName, identifier, pattern string, buildFlags []string, pack
 		}
 		copies = append(copies, appFiles...)
 	}
+	var resourcePath string
+	var resourceObject []byte
+	if target[0] == "windows" {
+		if resourcePath, resourceObject, err = planExeResources(commandPath, packages, target[1], packaging); err != nil {
+			return err
+		}
+		if !exe.showConsole {
+			buildFlags = addGUISubsystem(buildFlags)
+		}
+	}
 	if err := os.MkdirAll(executableFolder, 0o755); err != nil {
 		return fmt.Errorf("cogship: %w", err)
 	}
 	buildArguments := append([]string{"build"}, buildFlags...)
-	if _, err := runProgram("go", nil, append(buildArguments, "-o", buildOutput, pattern)...); err != nil {
+	if err := buildWithResourceObject(append(buildArguments, "-o", buildOutput, pattern), resourcePath, resourceObject); err != nil {
 		return err
 	}
 	return copyFiles(copies)

@@ -206,7 +206,7 @@ Commands that ship with Cog, for a game built on it:
 
 | Utility | What it does | Read |
 |---|---|---|
-| cogship | Builds a game to ship: its executable with every plugin's files beside it, a macOS `.app` or an Android APK | [readme](libs/plugin/cmd/cogship/README.md) |
+| cogship | Builds a game to ship: its executable with every plugin's files beside it, a Windows one holding its icon and version, a macOS `.app` or an Android APK | [readme](libs/plugin/cmd/cogship/README.md) |
 
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how to help, and Cog is under the
 [MIT licence](LICENSE).

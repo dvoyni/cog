@@ -162,9 +162,11 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
    Every package in the list whose folder holds `redist/` contributes its
    tree, whether it is cog's or another module's.
 2. **The executable:** `go build -tags cogship`, with any flags after `--`
-   passed on, such as `-ldflags=-H=windowsgui`, into the folder `-o` names.
+   passed on, such as `-trimpath`, into the folder `-o` names.
    The same flags go to the `go list` of step 1, so that it lists what the
    build imports, and a `-tags` among them is joined with `cogship` into one.
+   For Windows it holds an icon and a version, as *A Windows executable's
+   icon and version* says.
    With `-app` on macOS, it goes into `<-o>/<name>.app/Contents/MacOS/`,
    named `<name>`, beside a `Contents/Info.plist` and an icon, as *An .app's
    Info.plist and icon* says. `-app` requires `-id`, which is given only with it: the game's
@@ -184,6 +186,48 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
    - A file from `bin` gets mode `0755`, every other `0644`.
 4. **It never signs** an executable or an `.app`. Signing and notarizing an
    `.app` are later work.
+
+### A Windows executable's icon and version
+
+Under `GOOS=windows`, for `386`, `amd64` and `arm64`, whose COFF machines
+and image-relative relocations cogship knows, the executable always holds an
+icon, and, with `-version`, a version resource, in US English. Windows has
+no `-app`: the flags apply to the folder's executable.
+
+- **How they reach the build:** a COFF object, `.syso`, that cogship writes
+  in Go, with no resource compiler: one `.rsrc` section holding the
+  resource directory, by type, number and language, the data entries, each
+  relocated to the image as `ADDR32NB`, and the data. It is written into the
+  command's folder as `cogship_windows_<GOARCH>.syso`, whose name keeps it
+  to that build, before `go build`, and removed after it, whether it built
+  or not. `go build -overlay` cannot carry it, since the build packs a
+  `.syso` from the package's folder on disk. A file already in its place,
+  which a cogship stopped while it built leaves, is an error naming it, to
+  be removed by hand. Go's linker takes the resources from one `.syso`
+  alone, so a `.syso` of an imported package holding a `.rsrc` section, as
+  a resource tool writes, is an error naming it; nothing is built for
+  either.
+- **The icon:** images numbered from 1 and their group numbered 1, which
+  Explorer and the taskbar show and host's window class loads, Windows
+  taking its small icon from the group, so a game sets no icon at run time.
+  An `.ico` among the `-icon` files gives its images and their entries as
+  they are, checked only for its header, an image, and each image within
+  the file; the PNGs beside it are ignored, and two `.ico` are an error.
+  Otherwise the images are PNGs of 16, 20, 24, 32, 40, 48, 64 and 256 px,
+  the small and large icons at 100, 125, 150 and 200 percent and Explorer's
+  largest, each made as an APK's launcher icons are, from the PNGs `-icon`
+  gives, else cog's icon. An `.icns` is ignored.
+- **The console:** none, `-H=windowsgui` joined before the linker flags of
+  the last `-ldflags` after `--`, the one `go build` takes, so a `-H` of the
+  game's own wins, since the linker takes the last; `-windows-show-console`,
+  refused for any other `GOOS`, keeps the console, with the game's stdout
+  and stderr in it.
+- **The version:** a `VS_VERSIONINFO` whose `FileVersion` and
+  `ProductVersion` strings are `-version` as it is given, its translation
+  US English in Unicode, and whose fixed file and product versions are the
+  dot-separated numbers `-version` begins with, up to four, the rest 0,
+  `1.2.3-beta` giving 1.2.3.0, and none 0.0.0.0; a number over 65535 is an
+  error. Without `-version` there is no version resource.
 
 ### An .app's Info.plist and icon
 
@@ -206,7 +250,7 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
 - **The icon:** `Contents/Resources/AppIcon.icns`. An `.icns` among the
   `-icon` files is copied as it is, checked only for its `icns` header and
   a length that is the file's; the PNGs beside it are ignored, and two
-  `.icns` are an error. Otherwise cogship writes one in Go, with no
+  `.icns` are an error. An `.ico` is ignored. Otherwise cogship writes one in Go, with no
   `iconutil`, which Windows and Linux lack: the header, then ten chunks,
   each a PNG, in the order `iconutil` writes them: `icp4` 16, `icp5` 32,
   `ic11` 32 (16 at 2x), `ic12` 64 (32 at 2x), `ic07` 128, `ic13` 256 (128 at
@@ -216,7 +260,8 @@ GOOS=android GOARCH=arm64 go tool cogship -o dist -app "My Game" -id com.example
   an error naming both, as two files for one place are.
 - **Where the flags apply:** `-name`, `-version`, `-category` and `-icon`
   are an `.app`'s and an APK's, each in its own terms, and refused for a
-  folder; the `-macos-` flags are refused but for an `.app`.
+  folder, but `-version` and `-icon` for a Windows executable's; the
+  `-macos-` flags are refused but for an `.app`.
 
 ### An Android APK
 
@@ -273,7 +318,7 @@ installs and runs a package's tests, as *Tests on an Android device* says.
   as `mipmap-<density>/ic_launcher.png`, each made from the square PNGs
   `-icon` gives, repeated: the file of that size, else one scaled down from
   the smallest larger file with x/image's Catmull-Rom, else one scaled up
-  from the largest with a warning. An `.icns` is ignored here. Without a
+  from the largest with a warning. An `.icns` or an `.ico` is ignored here. Without a
   PNG, cogship's own copy of cog's `cog-icon.png`, embedded, is the source:
   1024 px, rendered from `cog-icon.svg`, `cog-icon-white.svg` on black with
   a margin.
@@ -344,7 +389,18 @@ The package stays installed for the next run.
   `.icns` given is copied, and a bad one, two, a bad category, minimum or
   `-macos-plist`, and each flag where it does not apply are refused; on a
   Mac, `plutil -lint` checks the `Info.plist`, and an `.app` built there
-  shows its icon, name and version in Finder, by hand. With an Android SDK, which `ANDROID_HOME` names, it ships
+  shows its icon, name and version in Finder, by hand. A Windows
+  executable, for `386`, `amd64` and `arm64`, holds cog's icon by default,
+  and the icon and version its flags give, read back from its `.rsrc`
+  section, and the `.syso` is gone after a build and after a failed one; it
+  opens no console unless `-windows-show-console` keeps one, read from its
+  header's subsystem, and `-H=windowsgui` joins the game's linker flags; a
+  `.syso` in its place or holding resources, a version number over 65535,
+  `-name` and `-category`, and `-windows-show-console` for another system
+  fail with nothing built; the icon's images,
+  an `.ico` given, and the version resource's blocks are checked on their
+  own; and on Windows, Windows itself loads the icon at each size and reads
+  the version. With an Android SDK, which `ANDROID_HOME` names, it ships
   the test game, which carries no dex, into an APK and checks its entries,
   its libraries' and res files' storage and the libraries' alignment, its
   manifest through aapt2, `hasCode="false"`, the framework's activity, and

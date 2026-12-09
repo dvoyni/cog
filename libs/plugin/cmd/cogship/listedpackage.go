@@ -16,6 +16,7 @@ type listedPackage struct {
 	Name       string
 	DepOnly    bool
 	Standard   bool
+	SysoFiles  []string
 }
 
 // listPackages answers the import path of the command pattern names, or of
@@ -25,7 +26,7 @@ type listedPackage struct {
 // buildFlags and environment, or an error when pattern names no one command,
 // or no one test binary.
 func listPackages(environment []string, pattern string, buildFlags []string, test bool) (string, []listedPackage, error) {
-	listArguments := append([]string{"list", "-deps", "-json=ImportPath,Dir,Name,DepOnly,Standard"}, buildFlags...)
+	listArguments := append([]string{"list", "-deps", "-json=ImportPath,Dir,Name,DepOnly,Standard,SysoFiles"}, buildFlags...)
 	if test {
 		listArguments = append(listArguments, "-test")
 	}

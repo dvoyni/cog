@@ -28,7 +28,7 @@ type launcherIcon struct {
 
 // makeLauncherIcons answers an APK's launcher icons at each of
 // launcherIconSizes, made from the square PNG files paths name, an .icns
-// among them ignored, or from cog's icon when they name no PNG, and a
+// and an .ico among them ignored, or from cog's icon when they name no PNG, and a
 // warning for each icon scaled up, as makeIcon makes them. A file that is
 // no PNG or not square, and two files of one size, are each an error naming
 // the files.

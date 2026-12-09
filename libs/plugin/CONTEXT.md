@@ -39,6 +39,14 @@ _Avoid_: Bundle, distribution, release build
 The package an Android game is shipped in, built by cogship and signed with the debug key.
 _Avoid_: AAB, bundle
 
+**Executable resource**:
+Data Windows reads from inside a shipped Windows game's executable, its icon and its version, which cogship writes into it through a resource object.
+_Avoid_: Resource alone (a kernel resource), rsrc
+
+**Resource object**:
+The `.syso` cogship writes into the command's folder for a Windows build and removes after it, a COFF object holding the executable resources, which `go build` links.
+_Avoid_: Resource file (a carried file), syso alone
+
 **Ship**:
 To build a shipped game with cogship.
 _Avoid_: Package, deploy, export

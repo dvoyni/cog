@@ -16,8 +16,8 @@ import (
 )
 
 // cogIcon is cogship's own copy of cog-icon.png at cog's root, the PNG an
-// .app's icon and an APK's launcher icons are made from when -icon gives
-// none.
+// .app's icon, an APK's launcher icons and a Windows executable's icon are
+// made from when -icon gives none.
 //
 //go:embed cog-icon.png
 var cogIcon []byte
@@ -46,14 +46,14 @@ func makeIcon(sources []iconSource, size int, warnings *[]string) ([]byte, error
 	return scaleIcon(sources[index].image, size)
 }
 
-// readIconSources answers the PNG files paths name, an .icns among them
-// skipped, or cog's icon when they name none, smallest first, or an error
+// readIconSources answers the PNG files paths name, an .icns and an .ico
+// among them skipped, or cog's icon when they name none, smallest first, or an error
 // naming each file that is no PNG or not square, and every two of one size.
 func readIconSources(paths []string) ([]iconSource, error) {
 	var sources []iconSource
 	var problems []error
 	for _, path := range paths {
-		if isIcns(path) {
+		if extension := filepath.Ext(path); strings.EqualFold(extension, ".icns") || strings.EqualFold(extension, ".ico") {
 			continue
 		}
 		encoded, err := os.ReadFile(path)
@@ -87,10 +87,28 @@ func readIconSources(paths []string) ([]iconSource, error) {
 	return sources, nil
 }
 
-// isIcns reports whether path names an .icns, whatever the case of its
-// extension.
-func isIcns(path string) bool {
-	return strings.EqualFold(filepath.Ext(path), ".icns")
+// readIconFile answers the path and the content of the one file among
+// paths whose extension is extension, whatever its case, an icon taken as
+// it is, or an empty path where none is, or an error naming two such files,
+// of one icon, or one that cannot be read.
+func readIconFile(paths []string, extension string) (string, []byte, error) {
+	var matchingPaths []string
+	for _, path := range paths {
+		if strings.EqualFold(filepath.Ext(path), extension) {
+			matchingPaths = append(matchingPaths, path)
+		}
+	}
+	switch len(matchingPaths) {
+	case 0:
+		return "", nil, nil
+	case 1:
+		content, err := os.ReadFile(matchingPaths[0])
+		if err != nil {
+			return "", nil, fmt.Errorf("cogship: -icon: %w", err)
+		}
+		return matchingPaths[0], content, nil
+	}
+	return "", nil, fmt.Errorf("cogship: -icon %s are two %s, of one icon", strings.Join(matchingPaths, " and "), extension)
 }
 
 // decodeIconSource answers the icon source name holding encoded, or an

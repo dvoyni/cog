@@ -1,8 +1,9 @@
 # cogship
 
 `github.com/dvoyni/cog/libs/plugin/cmd/cogship` builds a game with every
-plugin's `redist` tree laid beside its executable, or into a macOS `.app` or
-an Android APK, where
+plugin's `redist` tree laid beside its executable, a Windows executable
+holding its icon and version, or into a macOS `.app` or an Android APK,
+where
 [`libs/plugin`](../..)'s `Library`, `Resource` and `Program` find each file in
 a build tagged `cogship`. A game ships through it; `go run`, `go test` and the
 debugger need no step, reading each tree where it is.
@@ -20,7 +21,7 @@ go get -tool github.com/dvoyni/cog/libs/plugin/cmd/cogship
 
 ```sh
 go tool cogship -o dist ./mygame
-go tool cogship -o dist ./mygame -- -ldflags=-H=windowsgui
+go tool cogship -o dist ./mygame -- -trimpath
 ```
 
 - **The executable:** `go build -tags cogship` of the command, for the `GOOS`
@@ -39,6 +40,53 @@ go tool cogship -o dist ./mygame -- -ldflags=-H=windowsgui
   kinds or two plugins; a symbolic link; and two paths differing only in case.
   Each is an error naming the files, and then nothing is built or copied.
 - **It never signs** an executable.
+
+## A Windows executable's icon and version
+
+```sh
+GOOS=windows go tool cogship -o dist -icon icon.png -version 1.2.0 ./mygame
+```
+
+Under `GOOS=windows`, for `GOARCH` 386, amd64 or arm64, the executable holds
+an icon, which Explorer, the taskbar and host's windows show, so a game sets
+none at run time, and, with `-version`, a version resource, which Explorer's
+properties show. cogship writes them into a `.syso`,
+`cogship_windows_<GOARCH>.syso`, in the command's folder, where `go build`
+links it, and removes it after the build, whether it built or not; it needs
+no tool beside Go.
+
+- **The icon:** an `.ico` among the `-icon` files is taken as it is, its
+  images and their entries; otherwise cogship makes one of eight PNG images,
+  16, 20, 24, 32, 40, 48, 64 and 256 px, the small and large icons at 100,
+  125, 150 and 200 percent and Explorer's largest: each the file of that
+  size, else one scaled down from the smallest larger file with Catmull-Rom,
+  else one scaled up from the largest, with a warning that it may look
+  blurred. An `.icns` is ignored here, and without a PNG the executable
+  carries cog's own icon. Two `.ico`, and one that is none, are an error.
+- **The console:** the executable opens none, as `-H=windowsgui` is joined
+  before the linker flags of the last `-ldflags` after `--`, the one `go
+  build` takes, unless those flags give a `-H` of their own.
+  `-windows-show-console` keeps the console, with the game's stdout and
+  stderr in it, for a build that should show what it prints; it is refused
+  for any other `GOOS`.
+- **The version:** `FileVersion` and `ProductVersion` are `-version` as it
+  is given, and the fixed file and product versions, which Explorer shows
+  as the file version, the numbers it begins with, up to four, the rest 0:
+  `1.2.3-beta` gives 1.2.3.0. A number over 65535, the most Windows holds,
+  is an error. Without `-version` the executable has no version resource.
+- **What fails:** a file already in the `.syso`'s place, which a cogship
+  stopped while it built leaves, to be removed by hand, and a `.syso` of an
+  imported package holding resources, such as one a resource tool made,
+  since Go's linker takes the resources from one `.syso` alone. Each is an
+  error naming the file, and then nothing is built.
+
+| Flag | Default | Says |
+|---|---|---|
+| `-icon` | cog's icon | a square PNG the icon is made from, repeated for each size given, or an `.ico` taken as it is |
+| `-version` | none | the version resource's `FileVersion` and `ProductVersion`, and the numbers its fixed versions take |
+| `-windows-show-console` | off | a console opened beside the game, with its stdout and stderr in it |
+
+`-name` and `-category` are refused for a Windows executable.
 
 ## Building a macOS .app
 
@@ -83,8 +131,8 @@ dist/My Game.app/
   128, 256, 512 and 1024 px, as `iconutil` lays an iconset's sizes and their
   2x: each the file of that size, else one scaled down from the smallest
   larger file with Catmull-Rom, else one scaled up from the largest, with a
-  warning that it may look blurred. Without a PNG, the `.app` carries cog's
-  own icon. A res file of the icon's name is an error naming both.
+  warning that it may look blurred. An `.ico` is ignored here. Without a
+  PNG, the `.app` carries cog's own icon. A res file of the icon's name is an error naming both.
 
 | Flag | Default | Says |
 |---|---|---|
@@ -106,7 +154,8 @@ nothing is built; so are a category of another name, a minimum below 13.0
 or of another form, a `-macos-plist` of no key, of a key cogship writes or
 given twice, and a value beginning with `<` that is not one well-formed XML
 element. The `-macos-` flags are refused but for an `.app`, and `-name`,
-`-version`, `-category` and `-icon` for a folder.
+`-version`, `-category` and `-icon` for a folder, but `-version` and `-icon`
+for a Windows executable's.
 
 ## Building an Android APK
 
@@ -163,7 +212,8 @@ dex is started as `com.example.mygame/android.app.NativeActivity`.
   each made from the square PNGs `-icon` gives: the file of that size, else
   one scaled down from the smallest larger file with Catmull-Rom, else one
   scaled up from the largest, with a warning that it may look blurred. An
-  `.icns` is ignored here. Without a PNG, the APK carries cog's own icon. A
+  `.icns` or an `.ico` is ignored here. Without a PNG, the APK carries cog's
+  own icon. A
   file that is no PNG or not square, and two files of one size, are an
   error, and then nothing is built.
 - **Packing:** aapt2 compiles the launcher icons and links them with the

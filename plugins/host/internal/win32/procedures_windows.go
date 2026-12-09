@@ -43,6 +43,7 @@ var (
 	getDPIForWindow               = newProcedure(user32, "GetDpiForWindow")
 	getModuleHandle               = newProcedure(kernel32, "GetModuleHandleW")
 	loadCursor                    = newProcedure(user32, "LoadCursorW")
+	loadIcon                      = newProcedure(user32, "LoadIconW")
 	peekMessage                   = newProcedure(user32, "PeekMessageW")
 	postMessage                   = newProcedure(user32, "PostMessageW")
 	registerClassEx               = newProcedure(user32, "RegisterClassExW")

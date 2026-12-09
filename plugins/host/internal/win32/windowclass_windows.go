@@ -29,11 +29,13 @@ type windowClass struct {
 }
 
 // The class's name, the arrow cursor's resource and the per-monitor v2 DPI
-// awareness context, as Win32 gives them.
+// awareness context, as Win32 gives them, and the number of the executable's
+// icon group, which cogship writes into a game it ships.
 const (
 	className                   = "cog.host"
 	arrowCursorResource         = 32512
 	perMonitorAwareV2DPIContext = ^uintptr(3)
+	executableIconResource      = 1
 )
 
 // The class registered and its name, kept here since Windows reads them
@@ -62,7 +64,9 @@ func SetPerMonitorDPIAwareness() {
 }
 
 // RegisterWindowClass registers the class every window CreateWindow makes is
-// of, with the arrow cursor and no background, whose window procedure calls
+// of, with the arrow cursor, the executable's icon, which Windows also
+// takes its small icon from, Windows' default where the executable has none,
+// as one go build makes alone, and no background, whose window procedure calls
 // procedure with each message sent or dispatched to such a window. The
 // callback made of procedure is made once for the process, since Windows
 // frees none: a later registration keeps the first procedure, and the caller
@@ -72,7 +76,9 @@ func RegisterWindowClass(procedure func(window Window, message uint32, wParam, l
 		windowProcedureCallback = windows.NewCallback(procedure)
 	}
 	cursor, _, _ := syscall.SyscallN(loadCursor.address, 0, arrowCursorResource)
-	registeredClass = windowClass{procedure: windowProcedureCallback, instance: Instance(), cursor: cursor, className: &classNameText[0]}
+	instance := Instance()
+	icon, _, _ := syscall.SyscallN(loadIcon.address, instance, executableIconResource)
+	registeredClass = windowClass{procedure: windowProcedureCallback, instance: instance, icon: icon, cursor: cursor, className: &classNameText[0]}
 	registeredClass.size = uint32(unsafe.Sizeof(registeredClass))
 	if atom, _, err := syscall.SyscallN(registerClassEx.address, uintptr(unsafe.Pointer(&registeredClass))); atom == 0 {
 		return err
