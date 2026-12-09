@@ -158,6 +158,10 @@ type readKeyboardEvent struct{}
 // read lock.
 type openURLEvent struct{}
 
+// readOperatingSystemEvent asks it to record what the OperatingSystem
+// answers in the harness's operatingSystem, under its read lock.
+type readOperatingSystemEvent struct{}
+
 // harness is a kernel of the fake, platform and a test plugin, which
 // schedules ProcessEvents and request edits on demand and records every
 // window event platform publishes.
@@ -175,9 +179,12 @@ type harness struct {
 	useKeyboard  func(keyboard platform.WriteOnScreenKeyboard)
 	readKeyboard func(keyboard platform.OnScreenKeyboard)
 	openURL      func(opener platform.URLOpener)
-	mutex        sync.Mutex
-	published    []any
-	errors       []error
+	// operatingSystem is what the OperatingSystem answered at the last
+	// readOperatingSystemEvent.
+	operatingSystem fixedOperatingSystem
+	mutex           sync.Mutex
+	published       []any
+	errors          []error
 	// cancelCloses has the harness's own handler, after its recorders, set
 	// every close request's Cancel.
 	cancelCloses bool
@@ -234,6 +241,14 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event openURLEvent) (openURLEvent, kernel.JobHandle) {
 		return event, ex.Schedule(openURL, kernel.NoArg{}, in).Handle()
+	})
+	readOperatingSystem := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, system kernel.Read[platform.OperatingSystem]) kernel.NoResult {
+		answered := system.Get()
+		h.operatingSystem = fixedOperatingSystem{answered.Name(), answered.Version(), answered.DeviceModel(), answered.DeviceManufacturer()}
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readOperatingSystemEvent) (readOperatingSystemEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readOperatingSystem, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
@@ -368,6 +383,15 @@ func (h *harness) openingURL(openURL func(opener platform.URLOpener)) {
 	h.openURL = openURL
 	_, out := h.kernel.Publish(openURLEvent{})
 	h.wait(out)
+}
+
+// readOperatingSystem answers what the OperatingSystem answers, read under
+// its read lock.
+func (h *harness) readOperatingSystem() fixedOperatingSystem {
+	h.t.Helper()
+	_, out := h.kernel.Publish(readOperatingSystemEvent{})
+	h.wait(out)
+	return h.operatingSystem
 }
 
 // open adds entry to the request and answers its Window.

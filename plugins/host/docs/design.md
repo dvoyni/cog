@@ -1,7 +1,8 @@
 # host: design
 
 `github.com/dvoyni/cog/plugins/host` is the plugin that implements
-[platform](../../platform/docs/design.md)'s window seam and URL seam and
+[platform](../../platform/docs/design.md)'s window, URL and operating
+system seams and
 [input](../../input/docs/design.md)'s keyboard and mouse seam on Windows, Linux
 (X11 and Wayland), macOS and Android. It is written in Go against each system's own API
 and ships nothing beside the game but, on Android, its Java class. Its
@@ -121,6 +122,7 @@ On Android ([cog on Android](https://github.com/dvoyni/cog/issues/1348)):
 50. As a cog maintainer, I want platformtest's suite and its allocation gates to run on the device, so that host on Android meets the desktop's bar.
 51. As a cog maintainer, I want real taps, keys, text, turns and lifecycle changes checked over adb, so that the C and Java paths are tested too.
 52. As a cog maintainer, I want CI to build and vet Android and check host's Java class, so that a desktop change cannot break Android unnoticed.
+53. As a game developer, I want to know which system my game runs on, its version and the phone's model and maker, so that I can show a Quit button on the desktop alone and report them to analytics.
 
 ## Constraints
 
@@ -158,12 +160,16 @@ From the map's Notes, as the owner set them on 2026-12-06:
   listed after platform, with input listed too. Its files are split by OS.
   On Linux it picks X11 or Wayland at start
   ([the start order](#linux-wayland-or-x11-at-start)).
-- **It binds** `platform.WindowsSocket`, `platform.URLSocket` and
+- **It binds** `platform.WindowsSocket`, `platform.URLSocket`,
+  `platform.OperatingSystemSocket` and
   `input.KeyboardMouseSocket`, each through a private type of its own with a
   back reference to the plugin, as `AGENT-RULES.md` asks. `URLSocket` is
   served by the system's own command on every desktop system, and on Android
   by the Java class's `openURL`
   ([Android: the Java class](#android-the-java-class)).
+  `OperatingSystemSocket` answers the system the plugin is built for
+  ([The operating system](#the-operating-system)). Neither shares anything
+  with the plugin, so neither holds a reference to it.
 - **Its bindings** are subpackages of its own `internal/`:
 
   | Package | Holds |
@@ -509,7 +515,9 @@ gives how.
 ([Win32 research](https://github.com/dvoyni/cog/issues/1260))
 
 - **About 50 functions** from `user32`, `imm32`, `shcore`, `kernel32`,
-  `shell32` and `ole32`, called through `syscall.SyscallN`, never
+  `shell32` and `ole32`, and `ntdll`'s `RtlGetVersion` once at `Init`,
+  through `golang.org/x/sys/windows`, for
+  [the operating system](#the-operating-system)'s version, called through `syscall.SyscallN`, never
   `LazyProc.Call`, which allocates.
 - **Per-monitor v2 DPI awareness** before the first window. One window class
   and one `WndProc` from `syscall.NewCallback`.
@@ -1482,6 +1490,42 @@ native window, the window never closed and `main.main` not run again.
   Java's thread pushes them, against an activity that records host's
   calls.
 
+## The operating system
+
+([the OperatingSystem resource](https://github.com/dvoyni/cog/issues/1355))
+
+host binds platform's `OperatingSystemSocket` in `Init` with
+`operatingSystem` (`operatingsystem.go`), which answers the system the
+plugin is built for and what `Init` read of its version and device, the
+same for the whole run, from any goroutine.
+
+- **The name comes from the build's tags,** one file per system, each with
+  the name as a constant and the call that reads the version:
+
+  | File | Built for | `Name()` | `Version()` | `DeviceModel()`, `DeviceManufacturer()` |
+  |---|---|---|---|---|
+  | `operatingsystem_windows.go` | Windows | `"windows"` | `RtlGetVersion`'s major, minor and build, `10.0.26100`, the true version where `GetVersionEx` answers the manifest's | `""` |
+  | `operatingsystem_darwin.go` | macOS, `darwin && !ios` | `"macos"` | the sysctl `kern.osproductversion`, `14.5` | `""` |
+  | `operatingsystem_linux.go` | Linux, `linux && !android` | `"linux"` | `uname`'s release, `6.8.0-45-generic`, since distributions share no version of their own | `""` |
+  | `operatingsystem_android.go` | Android | `"android"` | the system property `ro.build.version.release`, `15` | `ro.product.model` and `ro.product.manufacturer`, `moto g06` and `motorola`, which `Build.MODEL` and `Build.MANUFACTURER` read too |
+
+- **Two constraints keep a system out of another's file.** Go builds
+  `_linux` files for `GOOS=android` and `_darwin` files for `GOOS=ios`;
+  without `!android` and `!ios` Android would answer `"linux"`, and iOS
+  `"macos"`, with no error to show it. iOS has no file of its own, so an
+  iOS build fails on the name missing. `TestEachSystemBuildsItsOwnOperatingSystemNameFileAlone`
+  reads the package's files for each system with `go/build`, as `go list` would, and checks it.
+- **Read once, at `Init`.** None of them changes while the process runs, and
+  each is a call or two, so the binding keeps the strings and answers them
+  from any goroutine with no lock. A version that cannot be read is `""`.
+- **No cgo on the desktop.** Windows's call goes through
+  `golang.org/x/sys/windows`, macOS's sysctl and Linux's `uname` through
+  `golang.org/x/sys/unix`; Android's properties through cgo's
+  `__system_property_get`, in its `_android` file, as `AGENT-RULES.md`
+  asks.
+- **A plugin listed after host overrides it** with a `BindSocket` of its
+  own, handed host's binding, as steamworkshop overrides the URL opener.
+
 ## Changes beside the plugin
 
 - **gfx** ([hidden windows](https://github.com/dvoyni/cog/issues/1277)):
@@ -1648,8 +1692,8 @@ A good test drives the plugin as a game does and checks what platform and
 input publish, never the plugin's own state. The seams, highest first:
 
 1. **`platformtest`, the shared suite**, in `plugins/platform/platformtest`:
-   - **What it covers:** platform's window and URL seams and input's keyboard
-     and mouse socket. It owns what the tests need of the main thread.
+   - **What it covers:** platform's window, URL and operating system seams
+     and input's keyboard and mouse socket. It owns what the tests need of the main thread.
    - **How a plugin runs it:** each window plugin's own test runs it through
      a `Driver` it implements. sdl3 ran it as the reference until removed,
      and host runs it since.

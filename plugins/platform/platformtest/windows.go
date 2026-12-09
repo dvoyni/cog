@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +14,8 @@ import (
 	"github.com/dvoyni/cog/plugins/platform"
 )
 
-// windowTests are the suite's tests of platform's window and URL seams.
+// windowTests are the suite's tests of platform's window, URL and operating
+// system seams.
 var windowTests = []suiteTest{
 	{"WindowsOpenAndCloseThroughTheWindowManager", testWindowsOpenAndCloseThroughTheWindowManager},
 	{"AnOpenedWindowsNativeHandleIsItsWindowSystems", testAnOpenedWindowsNativeHandleIsItsWindowSystems},
@@ -27,6 +29,7 @@ var windowTests = []suiteTest{
 	{"ACursorModeInForceFollowsTheFocus", testACursorModeInForceFollowsTheFocus},
 	{"TheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged", testTheCursorMovesWhereAskedOrTheSystemsRefusalIsLogged},
 	{"TheURLSocketIsBoundOnDesktop", testTheURLSocketIsBoundOnDesktop},
+	{"TheOperatingSystemIsTheOneTheTestRunsOn", testTheOperatingSystemIsTheOneTheTestRunsOn},
 	{"TheOnScreenKeyboardOpensNoneOnADesktop", testTheOnScreenKeyboardOpensNoneOnADesktop},
 	{"ATitleSetIsTheOneTheSystemShows", testATitleSetIsTheOneTheSystemShows},
 	{"AWindowIsShownAndHiddenAsAsked", testAWindowIsShownAndHiddenAsAsked},
@@ -384,6 +387,40 @@ func testTheURLSocketIsBoundOnDesktop(t *testing.T, driver Driver) {
 	}
 	if binders := sockets[index].Binders; !slices.Equal(binders, []kernel.PluginName{h.pluginName}) {
 		t.Errorf("platform.URLSocket is bound by %v, want %s", binders, h.pluginName)
+	}
+}
+
+// operatingSystemNames are the names platform's OperatingSystem answers for
+// the systems the suite runs on, by runtime.GOOS, the build's.
+var operatingSystemNames = map[string]string{
+	"windows": platform.OperatingSystemWindows,
+	"darwin":  platform.OperatingSystemMacOS,
+	"linux":   platform.OperatingSystemLinux,
+	"android": platform.OperatingSystemAndroid,
+	"ios":     platform.OperatingSystemIOS,
+	"js":      platform.OperatingSystemWeb,
+}
+
+// testTheOperatingSystemIsTheOneTheTestRunsOn checks that the plugin binds
+// platform's OperatingSystemSocket with the system the test is built for, by
+// the player's name for it, with its version, and the device's model and
+// maker on a phone alone.
+func testTheOperatingSystemIsTheOneTheTestRunsOn(t *testing.T, driver Driver) {
+	h := newHarness(t, driver)
+	h.spawn(nil)
+	answered := h.readOperatingSystem()
+
+	if want := operatingSystemNames[runtime.GOOS]; answered.name != want {
+		t.Errorf("Name answered %q, want %q on %s", answered.name, want, runtime.GOOS)
+	}
+	if answered.version == "" {
+		t.Error("Version answered none")
+	}
+	onDevice := runtime.GOOS == "android" || runtime.GOOS == "ios"
+	bothTold := answered.deviceModel != "" && answered.deviceManufacturer != ""
+	neitherTold := answered.deviceModel == "" && answered.deviceManufacturer == ""
+	if onDevice && !bothTold || !onDevice && !neitherTold {
+		t.Errorf("DeviceModel and DeviceManufacturer answered %q and %q, want both told on a phone and neither on a desktop", answered.deviceModel, answered.deviceManufacturer)
 	}
 }
 

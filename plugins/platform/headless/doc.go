@@ -1,6 +1,7 @@
 // Package headless is the plugin platform/headless, which fills
-// platform.WindowsSocket and platform.OnScreenKeyboardSocket without an
-// operating system, for tests and a game with no window.
+// platform.WindowsSocket, platform.OnScreenKeyboardSocket and
+// platform.OperatingSystemSocket without an operating system, for tests and
+// a game with no window.
 //
 // Its Windows open and close as platform asks, with zero native handles, so
 // platform publishes WindowOpenedEvent and WindowClosedEvent and a backend
@@ -16,6 +17,12 @@
 // Its OnScreenKeyboard opens in any window it is shown in: a test reads the
 // field it was last shown beside with ShownField, and sets the area it covers
 // while shown with SetCoveredArea.
+//
+// The operating system it tells is the one Config.OperatingSystem names, with
+// Config.OperatingSystemVersion, Config.DeviceModel and
+// Config.DeviceManufacturer, so a test pretends to be Android or iOS on the
+// desktop; left empty, platform's OperatingSystem answers
+// platform.OperatingSystemUnknown.
 //
 // A test lists the plugin, which binds itself, and takes the windows and the
 // keyboard through its Config:

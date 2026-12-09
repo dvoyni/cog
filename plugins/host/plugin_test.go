@@ -134,9 +134,11 @@ func TestListedWithPlatformHeadlessTheSpawnPanicsNamingBoth(t *testing.T) {
 			supervisor.Spawn(nil, 2, platform.NewPlugin(), input.NewPlugin(), host.NewPlugin(), headless.NewPlugin())
 		})
 	}()
-	want := `plugin "platform/headless" binding platform.WindowsSocket panicked: the socket is already bound, by "host"`
-	if message := fmt.Sprint(recovered); !strings.Contains(message, want) {
-		t.Errorf("Spawn panicked with %q, want a panic saying %q", message, want)
+	message := fmt.Sprint(recovered)
+	for _, want := range []string{`plugin "platform/headless" binding platform.`, `panicked: the socket is already bound, by "host"`} {
+		if !strings.Contains(message, want) {
+			t.Errorf("Spawn panicked with %q, want a panic saying %q", message, want)
+		}
 	}
 }
 

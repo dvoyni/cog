@@ -1,7 +1,8 @@
 # platform
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides
-to a Cog kernel: windows, filesystems and opening URLs. It depends on nothing but the
+to a Cog kernel: windows, filesystems, opening URLs and which system the game
+runs on. It depends on nothing but the
 standard library and [kernel](../../kernel). It holds no platform code: it
 declares interfaces that implementing plugins fill, and owns the logic that is
 the same for every implementation. Its [`filesystems`](filesystems) package
@@ -115,6 +116,18 @@ removed.
   is the resource every plugin opens URLs through, from any job under its
   read lock: its `Open(url)` hands the URL to the binding and answers its
   error, or **`ErrNoURLOpener`** when nothing is bound.
+- **`OperatingSystemSocket`** is the seam that tells the system the game runs
+  on, exclusive: host fills it with the system it is built for, and the
+  headless plugin with the one its `Config` names. A plugin listed after
+  host, such as a storefront that tells a Steam Deck from a Linux desktop,
+  binds it too, handed the binding it replaces. **`OperatingSystem`** is the
+  resource every plugin reads it through, from any job under its read lock:
+  `Name()`, the player's name for the system, one of the `OperatingSystem…`
+  constants, `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"` and
+  `"web"`, or a binding's own; `Version()`, as the system tells it;
+  `DeviceModel()` and `DeviceManufacturer()`, the phone's, `""` on a
+  desktop. With nothing bound every answer is empty, the name
+  **`OperatingSystemUnknown`**.
 
 ## Kernel surface
 
@@ -129,6 +142,8 @@ removed.
     its read lock, and shown and hidden through `ElevateOnScreenKeyboard`
     under its write lock.
   - `URLOpener`: opens URLs through the `URLSocket` bound.
+  - `OperatingSystem`: the system the game runs on, its version and device,
+    through the `OperatingSystemSocket` bound.
 - **Resources it reads from other plugins:** none.
 - **Events it publishes**, from `ProcessEvents`: `WindowOpenedEvent`,
   `WindowClosedEvent`, `CloseRequestedEvent`, `FocusEvent`, `ResizeEvent`,
@@ -149,7 +164,8 @@ removed.
   window implementation; `OnScreenKeyboardSocket`, optional and exclusive,
   for the on-screen keyboard; `WriteFSSocket`, optional and exclusive, for the writable filesystem;
   `ReadMountSocket`, optional, for the read mounts; `URLSocket`, optional
-  and exclusive, for opening URLs.
+  and exclusive, for opening URLs; `OperatingSystemSocket`, optional and
+  exclusive, for the system the game runs on.
 - **Sockets it binds:** none.
 
 A plugin that reads `Tasks` or `Handlers` in its `Init` is listed after
@@ -213,6 +229,18 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 	if err := opener.Get().Open("https://example.com/news"); err != nil {
 		// ...
 	}
+	return kernel.NoResult{}
+})
+```
+
+A job asks which system the game runs on under
+`kernel.Read[platform.OperatingSystem]`, to show a Quit button on the
+desktop alone:
+
+```go
+choose := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, system kernel.Read[platform.OperatingSystem]) kernel.NoResult {
+	showQuit := system.Get().Name() != platform.OperatingSystemAndroid
+	// ...
 	return kernel.NoResult{}
 })
 ```

@@ -1,6 +1,6 @@
 # Platform
 
-Platform is what the operating system provides to a kernel: windows and filesystems. It declares them as interfaces that an implementing plugin fills. This glossary records its domain language.
+Platform is what the operating system provides to a kernel: windows, filesystems, and which system it is. It declares them as interfaces that an implementing plugin fills. This glossary records its domain language.
 
 ## Language
 
@@ -88,6 +88,16 @@ _Avoid_: Warp, move cursor, wrap
 **On-screen keyboard**:
 The keyboard the system or the storefront shows over the game, for a player with no physical one. What is typed on it arrives as ordinary input. Its **covered area** is the part of a window it covers: empty while it is closed, and where the keyboard does not tell.
 _Avoid_: Soft keyboard, virtual keyboard
+
+### The system
+
+**Operating system**:
+The system the game runs on, as the player names it: Windows, macOS, Linux, Android, iOS, or the web. Its **version** is the one the system tells, such as Android's release or Linux's kernel release.
+_Avoid_: Platform, which is the plugin; GOOS, Go's name for the build's target
+
+**Device**:
+The machine the game runs on, known by its model and its manufacturer as its system tells them, such as `moto g06` by `motorola`; a desktop tells none.
+_Avoid_: Hardware, handset, form factor
 
 ### Files
 
