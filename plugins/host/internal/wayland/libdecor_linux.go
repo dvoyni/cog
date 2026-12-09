@@ -34,6 +34,7 @@ var (
 	libdecorFrameGetContentWidth        uintptr
 	libdecorFrameGetContentHeight       uintptr
 	libdecorFrameGetXDGSurface          uintptr
+	libdecorFrameGetXDGToplevel         uintptr
 	libdecorStateNew                    uintptr
 	libdecorStateFree                   uintptr
 	libdecorConfigurationGetContentSize uintptr
@@ -98,6 +99,7 @@ func loadLibdecor() error {
 		{"libdecor_frame_get_content_width", &libdecorFrameGetContentWidth},
 		{"libdecor_frame_get_content_height", &libdecorFrameGetContentHeight},
 		{"libdecor_frame_get_xdg_surface", &libdecorFrameGetXDGSurface},
+		{"libdecor_frame_get_xdg_toplevel", &libdecorFrameGetXDGToplevel},
 		{"libdecor_state_new", &libdecorStateNew},
 		{"libdecor_state_free", &libdecorStateFree},
 		{"libdecor_configuration_get_content_size", &libdecorConfigurationGetContentSize},

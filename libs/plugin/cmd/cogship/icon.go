@@ -16,11 +16,15 @@ import (
 )
 
 // cogIcon is cogship's own copy of cog-icon.png at cog's root, the PNG an
-// .app's icon, an APK's launcher icons and a Windows executable's icon are
-// made from when -icon gives none.
+// .app's icon, an APK's launcher icons and a Windows or a Linux executable's
+// icon are made from when -icon gives none.
 //
 //go:embed cog-icon.png
 var cogIcon []byte
+
+// madeIconSource names an icon cogship makes from PNGs, where the icon's
+// place is named.
+const madeIconSource = "the icon cogship makes"
 
 // iconSource is a square PNG icons are made from.
 type iconSource struct {

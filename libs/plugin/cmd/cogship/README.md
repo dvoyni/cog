@@ -88,6 +88,55 @@ no tool beside Go.
 
 `-name` and `-category` are refused for a Windows executable.
 
+## A Linux executable's desktop entry and icon
+
+```sh
+GOOS=linux go tool cogship -o dist -icon icon-1024.png -version 1.2.3 -category Game ./mygame
+```
+
+Under `GOOS=linux`, cogship lays a desktop entry and the game's icon beside
+the executable, each named after it, as host knows the game's windows by
+the executable's file name, their app ID on Wayland and their `WM_CLASS`
+on X11. A game on wgpunative gets:
+
+```
+dist/
+  mygame                                   the game
+  mygame.desktop                           the desktop entry
+  icons/hicolor/16x16/apps/mygame.png      the icon, at 16, 24, 32, 48,
+  ...                                      64, 128, 256 and 512 px
+  icons/hicolor/512x512/apps/mygame.png
+  libwgpu_native.so                        wgpunative's lib
+  licenses/wgpu-native.txt                 wgpunative's res
+```
+
+- **The desktop entry:** an application named, run and drawn by the
+  executable's name: `Name`, `Exec` and `Icon`; its `Categories` from
+  `-category`, with `AudioVideo` before `Audio` and `Video`; and with
+  `-version`, `X-Cog-Version`, as the Desktop Entry Specification has no
+  key of an application's version, its own `Version` being the
+  specification's. A packager or a launcher installs it under
+  `share/applications`, with `icons/` under `share/icons`, and sets `Exec`
+  to where it installs the executable.
+- **The icon:** each size made from the square PNGs `-icon` gives, as an
+  APK's launcher icons are: the file of that size, else one scaled down
+  from the smallest larger file with Catmull-Rom, else one scaled up from
+  the largest, with a warning that it may look blurred; an `.icns` or an
+  `.ico` is ignored. Without a PNG, the game carries cog's own icon. host reads the
+  icon beside the executable and gives it to every window, as
+  [its guide](../../../../plugins/host/docs/README.md#the-windows-icon-on-linux)
+  says.
+- **What fails:** a category of another name, a file that is no PNG or
+  not square, two files of one size, a res file in the place of the
+  desktop entry or of an icon, and `-name`, which a Linux executable does
+  not take. Each is an error, and then nothing is built.
+
+| Flag | Default | Says |
+|---|---|---|
+| `-icon` | cog's icon | a square PNG the icon is made from, repeated for each size given |
+| `-version` | none | `X-Cog-Version`, written as it is given |
+| `-category` | `Game` | one of the Desktop Menu Specification's main categories: `AudioVideo`, `Audio`, `Video`, `Development`, `Education`, `Game`, `Graphics`, `Network`, `Office`, `Science`, `Settings`, `System` or `Utility` |
+
 ## Building a macOS .app
 
 ```sh
@@ -155,7 +204,8 @@ or of another form, a `-macos-plist` of no key, of a key cogship writes or
 given twice, and a value beginning with `<` that is not one well-formed XML
 element. The `-macos-` flags are refused but for an `.app`, and `-name`,
 `-version`, `-category` and `-icon` for a folder, but `-version` and `-icon`
-for a Windows executable's.
+for a Windows executable's, and all of them but `-name` for a Linux
+executable's.
 
 ## Building an Android APK
 

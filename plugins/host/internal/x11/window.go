@@ -43,8 +43,10 @@ const (
 const (
 	AtomAtom            Atom = 4
 	AtomCardinal        Atom = 6
+	AtomString          Atom = 31
 	AtomResourceManager Atom = 23
 	AtomWMName          Atom = 39
+	AtomWMClass         Atom = 67
 )
 
 // The attributes CreateWindow sets, bits of its value mask in the order of
@@ -169,6 +171,13 @@ func (c *Conn) ChangeProperty(window uint32, property, kind Atom, values []uint3
 	}
 	_, err := c.Send()
 	return err
+}
+
+// MaxChangePropertyValues answers the most 32-bit values one ChangeProperty
+// request holds, the server's longest request less its header.
+func (c *Conn) MaxChangePropertyValues() int {
+	const headerUnits = 6
+	return int(c.setup.MaxRequestLength) - headerUnits
 }
 
 // ChangePropertyString sends the request replacing window's property with

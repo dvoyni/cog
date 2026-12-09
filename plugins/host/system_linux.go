@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/libs/plugin"
 	"github.com/dvoyni/cog/plugins/host/internal/wayland"
 	"github.com/dvoyni/cog/plugins/input"
 	"github.com/dvoyni/cog/plugins/platform"
@@ -63,18 +64,22 @@ type nativeState struct {
 	inputMethodTimeout time.Duration
 }
 
-// startSystem starts p's window system on the main thread: on X11 it
-// connects to the X server and opens the Xlib Display*, on Wayland it
-// connects to the compositor and binds its globals, and on both it makes
+// startSystem starts p's window system on the main thread: it reads the
+// windows' icon cogship laid beside the executable, through plugin.Resource,
+// on X11 it connects to the X server and opens the Xlib Display*, on Wayland
+// it connects to the compositor and binds its globals, and on both it makes
 // IBus's input context.
 func startSystem(p *Plugin) error {
+	icons := readWindowIcons(func(path string) (string, error) { return plugin.Resource(p, path) }, readAppID())
 	if p.system == platform.WindowSystemX11 {
+		p.native.x11.icons = icons
 		if err := p.native.x11.connect(); err != nil {
 			return err
 		}
 		p.native.x11.text.start(&p.native.x11, p.native.inputMethodTimeout)
 		return nil
 	}
+	p.native.wayland.icons = icons
 	if err := p.native.wayland.connect(); err != nil {
 		return err
 	}

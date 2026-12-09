@@ -32,6 +32,7 @@ const (
 	x11AtomNetWMPID
 	x11AtomUTF8String
 	x11AtomNetWMName
+	x11AtomNetWMIcon
 	x11AtomNetWMState
 	x11AtomNetWMStateFullscreen
 	x11AtomNetWMStateHidden
@@ -50,6 +51,7 @@ var x11AtomNames = []string{
 	x11AtomNetWMPID:             "_NET_WM_PID",
 	x11AtomUTF8String:           "UTF8_STRING",
 	x11AtomNetWMName:            "_NET_WM_NAME",
+	x11AtomNetWMIcon:            "_NET_WM_ICON",
 	x11AtomNetWMState:           "_NET_WM_STATE",
 	x11AtomNetWMStateFullscreen: "_NET_WM_STATE_FULLSCREEN",
 	x11AtomNetWMStateHidden:     "_NET_WM_STATE_HIDDEN",
@@ -160,6 +162,13 @@ type x11Connection struct {
 	// text is what the connection keeps of text input, which IBus's input
 	// context is made of at start (x11text_linux.go).
 	text linuxText
+	// icons is the icon every window is given, set before connect, which
+	// makes iconValues of it, the windows' _NET_WM_ICON, and drops it;
+	// class is their WM_CLASS, the app ID as its instance and its class,
+	// made at connect too.
+	icons      []windowIcon
+	class      string
+	iconValues []uint32
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
@@ -210,6 +219,10 @@ func (c *x11Connection) connect() error {
 	}
 	conn.SetEventHandler(c.receive)
 	c.display = display
+	appID := readAppID()
+	c.class = appID + "\x00" + appID + "\x00"
+	c.iconValues = makeNetWMIcon(c.icons, conn.MaxChangePropertyValues())
+	c.icons = nil
 	return nil
 }
 
@@ -551,6 +564,13 @@ func (c *x11Connection) openWindow(window platform.Window, entry platform.Window
 	// and WM_NAME, which older ones do.
 	_ = c.conn.ChangePropertyString(id, c.atoms[x11AtomNetWMName], c.atoms[x11AtomUTF8String], entry.Title)
 	_ = c.conn.ChangePropertyString(id, x11.AtomWMName, c.atoms[x11AtomUTF8String], entry.Title)
+	// The class, the app ID as its instance and its class, which a window
+	// manager finds the desktop entry by, and the icon, where cogship laid
+	// one beside the executable.
+	_ = c.conn.ChangePropertyString(id, x11.AtomWMClass, x11.AtomString, c.class)
+	if len(c.iconValues) > 0 {
+		_ = c.conn.ChangeProperty(id, c.atoms[x11AtomNetWMIcon], x11.AtomCardinal, c.iconValues)
+	}
 	if entry.Fullscreen {
 		c.writeFullscreen(id, true)
 	}

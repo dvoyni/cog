@@ -17,8 +17,8 @@ func TestAnAppIconHoldsEachChunkTheFileOfItsSizeElseScaledDownOrUpWithAWarning(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source != madeAppIconSource {
-		t.Errorf("the icon is made from %q, want %q", source, madeAppIconSource)
+	if source != madeIconSource {
+		t.Errorf("the icon is made from %q, want %q", source, madeIconSource)
 	}
 	want := []icnsChunk{
 		{"icp4", scaleTestIcon(t, exact, 16)},

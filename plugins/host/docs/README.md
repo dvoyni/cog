@@ -13,6 +13,7 @@ command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 - [Nothing shipped](#nothing-shipped)
 - [What a player's system needs](#what-a-players-system-needs)
 - [X11 or Wayland](#x11-or-wayland)
+- [The windows' icon on Linux](#the-windows-icon-on-linux)
 - [Text fields and the input method](#text-fields-and-the-input-method)
 - [Quitting](#quitting)
 - [Opening a URL](#opening-a-url)
@@ -195,6 +196,21 @@ gfx gets each window's native handle with the window system it names, so
 wgpunative builds the surface that system needs. Windows keep their
 decorations on both: the compositor's through `xdg-decoration` where it
 grants them, libdecor's where it draws none, and the window manager's on X11.
+
+## The windows' icon on Linux
+
+A game shipped by [cogship](../../../libs/plugin/cmd/cogship/README.md)
+for Linux carries its icon beside the executable, under `icons/hicolor/`,
+with a desktop entry named after the executable, `<executable>.desktop`.
+host reads the icon at start and gives it to every window: on X11 in
+`_NET_WM_ICON`, and on Wayland through `xdg-toplevel-icon-v1` where the
+compositor offers it, as KWin does. Each window is known by the
+executable's file name, its app ID on Wayland and its `WM_CLASS` on X11,
+which the desktop matches the desktop entry by. A Wayland compositor
+without `xdg-toplevel-icon`, as GNOME's, shows the entry's icon once the
+entry and the icons are installed, as a package or a launcher installs
+them, under `share/applications` and `share/icons`. A game run with
+`go run`, or renamed, has the system's icon.
 
 ## Text fields and the input method
 
@@ -438,6 +454,10 @@ wgpunative's are in [its guide](../../wgpunative/docs/README.md#limits).
   - Over `text-input-v3`, the letters being composed go undrawn.
   - Input methods that speak only XIM, Fcitx 4 among them, are not reached.
   - Under WSLg only a Linux input method commits.
+- **The windows' icon on Linux** is cogship's, read by the executable's
+  name: `go run` or an executable renamed shows the system's, and GNOME on
+  Wayland shows it only once the desktop entry and the icons are
+  installed.
 - **Wayland repeats** land up to one beat late, since they are counted at
   the pump.
 - **macOS:**

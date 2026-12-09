@@ -75,13 +75,11 @@ var (
 type waylandCursor struct {
 	// shapeManager, constraints, relativeManager and warp are the globals
 	// of cursor-shape-v1, pointer-constraints, relative-pointer and
-	// pointer-warp, and shm wl_shm, which the theme's cursors are drawn
-	// into, each 0 where the compositor offers none.
+	// pointer-warp, each 0 where the compositor offers none.
 	shapeManager    wayland.Proxy
 	constraints     wayland.Proxy
 	relativeManager wayland.Proxy
 	warp            wayland.Proxy
-	shm             wayland.Proxy
 	// shapeDevice and relative are the pointer's wp_cursor_shape_device_v1
 	// and zwp_relative_pointer_v1, while it has one and the compositor
 	// offers their global.
@@ -106,15 +104,16 @@ type waylandCursor struct {
 	warpLockPumped bool
 }
 
-// findTheme answers the theme loaded at size pixels, loading it where none
-// is yet, or 0 where it cannot be.
-func (cursor *waylandCursor) findTheme(size int32) wayland.CursorTheme {
+// findTheme answers the theme loaded at size pixels, loading it into
+// buffers of shm, the connection's wl_shm, where none is yet, or 0 where it
+// cannot be.
+func (cursor *waylandCursor) findTheme(size int32, shm wayland.Proxy) wayland.CursorTheme {
 	for _, loaded := range cursor.themes {
 		if loaded.size == size {
 			return loaded.theme
 		}
 	}
-	theme := wayland.LoadCursorTheme(cursor.themeName, size, cursor.shm)
+	theme := wayland.LoadCursorTheme(cursor.themeName, size, shm)
 	if theme != 0 {
 		cursor.themes = append(cursor.themes, waylandCursorTheme{size: size, theme: theme})
 	}
@@ -196,7 +195,7 @@ func (c *waylandConnection) warpCursor(window platform.Window, position platform
 // cursor, hidden as asked.
 func (c *waylandConnection) loadCursorTheme() {
 	cursor := &c.cursor
-	if cursor.shapeManager != 0 || cursor.shm == 0 || wayland.LoadCursorLibrary() != nil {
+	if cursor.shapeManager != 0 || c.shm == 0 || wayland.LoadCursorLibrary() != nil {
 		return
 	}
 	cursor.themeName = os.Getenv("XCURSOR_THEME")
@@ -263,9 +262,6 @@ func (c *waylandConnection) releaseCursor() {
 	}
 	if cursor.warp != 0 {
 		wayland.DestroyPointerWarp(cursor.warp)
-	}
-	if cursor.shm != 0 {
-		wayland.Destroy(cursor.shm)
 	}
 }
 
@@ -373,7 +369,7 @@ func (c *waylandConnection) showCursor() {
 func (c *waylandConnection) showThemeCursor(shape platform.CursorShape, scale float32) {
 	cursor := &c.cursor
 	bufferScale := max(int32(math.Ceil(float64(scale))), 1)
-	theme := cursor.findTheme(cursor.themeSize * bufferScale)
+	theme := cursor.findTheme(cursor.themeSize*bufferScale, c.shm)
 	if theme == 0 {
 		return
 	}

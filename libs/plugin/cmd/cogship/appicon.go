@@ -11,10 +11,6 @@ import (
 // without .icns, which Info.plist's CFBundleIconFile names.
 const appIconName = "AppIcon"
 
-// madeAppIconSource names an .app's icon cogship makes from PNGs, where the
-// icon's place is named.
-const madeAppIconSource = "the icon cogship makes"
-
 // icnsChunkSizes is each image an .app's icon holds, in the order iconutil
 // writes them: its OSType, and its width and height in pixels.
 var icnsChunkSizes = []struct {
@@ -77,7 +73,7 @@ func makeAppIcon(paths []string) (icns []byte, source string, warnings []string,
 		}
 		chunks = append(chunks, icnsChunk{chunk.osType, encoded})
 	}
-	return encodeIcns(chunks), madeAppIconSource, warnings, nil
+	return encodeIcns(chunks), madeIconSource, warnings, nil
 }
 
 // encodeIcns answers the .icns holding chunks, in order.
