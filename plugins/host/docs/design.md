@@ -520,7 +520,10 @@ gives how.
   [the operating system](#the-operating-system)'s version, called through `syscall.SyscallN`, never
   `LazyProc.Call`, which allocates.
 - **Per-monitor v2 DPI awareness** before the first window. One window class
-  and one `WndProc` from `syscall.NewCallback`.
+  and one `WndProc` from `syscall.NewCallback`. The class's icon is the
+  executable's icon group numbered 1, which cogship writes into a game it
+  ships, Windows taking the small icon from it; a build without one, such
+  as `go run`'s or a test's, has Windows' default.
 - **The pump:**
   - It runs `PeekMessageW`, `TranslateMessage` and `DispatchMessageW`, with
     one `MSG` per nesting depth.

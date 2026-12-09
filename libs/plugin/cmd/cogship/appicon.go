@@ -5,8 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
 )
 
 // appIconName is the name of an .app's icon in its Contents/Resources,
@@ -49,27 +47,19 @@ type icnsChunk struct {
 // adding a warning for each size scaled up: the .icns among the files paths
 // name, as it is, else one made of icnsChunkSizes from the square PNGs among
 // them, or from cog's icon when they name no PNG, each size made as makeIcon
-// makes it. Two .icns, an .icns that is none, and a PNG that is none or not
-// square, or of another PNG's size, are each an error naming the files.
+// makes it, an .ico ignored. Two .icns, an .icns that is none, and a PNG
+// that is none or not square, or of another PNG's size, are each an error
+// naming the files.
 func makeAppIcon(paths []string) (icns []byte, source string, warnings []string, err error) {
-	var icnsPaths []string
-	for _, path := range paths {
-		if isIcns(path) {
-			icnsPaths = append(icnsPaths, path)
-		}
+	icnsPath, icns, err := readIconFile(paths, ".icns")
+	if err != nil {
+		return nil, "", nil, err
 	}
-	if len(icnsPaths) > 1 {
-		return nil, "", nil, fmt.Errorf("cogship: -icon %s are two .icns, of one icon", strings.Join(icnsPaths, " and "))
-	}
-	if len(icnsPaths) == 1 {
-		icns, err := os.ReadFile(icnsPaths[0])
-		if err != nil {
-			return nil, "", nil, fmt.Errorf("cogship: -icon: %w", err)
-		}
+	if icnsPath != "" {
 		if err := checkIcns(icns); err != nil {
-			return nil, "", nil, fmt.Errorf("cogship: -icon %s is no .icns: %w", icnsPaths[0], err)
+			return nil, "", nil, fmt.Errorf("cogship: -icon %s is no .icns: %w", icnsPath, err)
 		}
-		return icns, icnsPaths[0], nil, nil
+		return icns, icnsPath, nil, nil
 	}
 	sources, err := readIconSources(paths)
 	if err != nil {

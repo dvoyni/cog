@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/pe"
 	"errors"
 	"io/fs"
 	"maps"
@@ -56,6 +57,15 @@ func TestAGameIsBuiltForEachSystemWithEveryFileInItsPlaceAndMode(t *testing.T) {
 			want := maps.Clone(everySystem)
 			maps.Copy(want, target.files)
 			checkShippedFiles(t, output, []string{target.executable}, want)
+			if target.goos == "windows" {
+				images, _, err := makeExeIcon(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkExeResources(t, filepath.Join(output, target.executable), images, nil)
+				checkNoResourceObjectLeft(t)
+				checkSubsystem(t, filepath.Join(output, target.executable), pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
+			}
 			if target.goos == runtime.GOOS && target.goarch == runtime.GOARCH {
 				checkGamePrints(t, filepath.Join(output, target.executable), output,
 					[]string{"licenses/first.txt", target.library, "secondtool", "second/platform.txt"})
@@ -179,6 +189,8 @@ func TestFlagsOfAnAppOrAPackageWhereTheyDoNotApplyFailWithNothingBuilt(t *testin
 		{"darwin", []string{"-macos-plist", "Key=value"}, []string{"-macos-plist"}},
 		{"android", []string{"-app", "Game", "-id", "com.example.game", "-macos-min", "14.0", "-macos-plist", "Key=value"}, []string{"-macos-min, -macos-plist"}},
 		{"linux", []string{"-name", "Game", "-category", "games"}, []string{"-category, -name"}},
+		{"linux", []string{"-windows-show-console"}, []string{"-windows-show-console", "linux"}},
+		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-windows-show-console"}, []string{"-windows-show-console", "darwin"}},
 		{"darwin", []string{"-version", "1.0"}, []string{"not a folder"}},
 		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-category", "game"}, []string{`-category "game"`}},
 		{"darwin", []string{"-app", "Game", "-id", "com.example.game", "-macos-min", "12.0", "-icon", "missing.png"}, []string{"-macos-min 12.0", "missing.png"}},

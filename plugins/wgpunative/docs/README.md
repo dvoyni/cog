@@ -96,11 +96,11 @@ and the folders looked in:
 kernel: plugin "wgpunative" failed to init: plugin: wgpunative's lib "libwgpu_native.dylib" is not in the folder looked in, /Users/me/mygame/dist/MyGame.app/Contents/Frameworks, where cogship lays it
 ```
 
-A Windows build made with `-H=windowsgui` has no console to print that error
-to, so a game missing its DLL just doesn't start. Check a shipped folder once
-with a console build, without `-H=windowsgui`, or have the game write a
-failed spawn's error somewhere the player sees it, such as a log file or a
-message box.
+A Windows build shipped by cogship has no console to print that error to,
+so a game missing its DLL just doesn't start. Check a shipped folder once
+with a console build, shipped with `-windows-show-console`, or have the game
+write a failed spawn's error somewhere the player sees it, such as a log
+file or a message box.
 
 ## Shaders
 
@@ -176,16 +176,16 @@ From any system with Go, for amd64, or arm64 with `ARCH=arm64`:
 
 ```bash
 ARCH=amd64
-CGO_ENABLED=0 GOOS=windows GOARCH=$ARCH go tool cogship -o dist/MyGame-windows-$ARCH . -- -ldflags=-H=windowsgui
+CGO_ENABLED=0 GOOS=windows GOARCH=$ARCH go tool cogship -o dist/MyGame-windows-$ARCH .
 ```
 
-`-H=windowsgui` opens no console window beside the game; leave it out to keep
-one, with the game's stdout and stderr in it. From PowerShell on Windows:
+The game opens no console window; `-windows-show-console` keeps one, with the
+game's stdout and stderr in it. From PowerShell on Windows:
 
 ```powershell
 $arch = "amd64"
 $env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = $arch
-go tool cogship -o "dist\MyGame-windows-$arch" . -- "-ldflags=-H=windowsgui"
+go tool cogship -o "dist\MyGame-windows-$arch" .
 # The variables last for the rest of the window's session; clear them so a
 # later go run or go test builds for this machine again.
 Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH
