@@ -1,5 +1,5 @@
-// Package host is the plugin that implements platform's window and
-// URL seams and input's keyboard and mouse seam on Windows, Linux (X11 and
+// Package host is the plugin that implements platform's window, URL and
+// operating system seams and input's keyboard and mouse seam on Windows, Linux (X11 and
 // Wayland) and macOS, in Go against each system's own API, with no cgo and
 // nothing shipped. A game lists it, with wgpunative, after platform and with
 // input, configured with a *Config under PluginName.

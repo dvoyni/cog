@@ -111,3 +111,34 @@ type URLSocket interface {
 	// default browser for https://, and answers why it could not.
 	Open(url string) error
 }
+
+// OperatingSystemSocket answers the OperatingSystem resource what system the
+// game runs on, which at most one plugin fills in its Init with
+// configurator.BindSocket(kernel.Fill[platform.OperatingSystemSocket](...)):
+// the window system's plugin, host on Windows, macOS, Linux and Android, and
+// the headless plugin with the system its Config names. A plugin that knows
+// better, listed after it, binds it again with a
+// configurator.BindSocket[platform.OperatingSystemSocket] of its own, handed
+// the binding it replaces: one telling a Steam Deck from a Linux desktop
+// answers a name of its own and hands the rest on. With none bound, every
+// answer is empty. A binding answers the same for as long as the kernel
+// runs, and platform calls it from any job reading OperatingSystem, several
+// at once, so it takes calls from any goroutine.
+type OperatingSystemSocket interface {
+	// Name answers the operating system the game runs on: one of the
+	// OperatingSystem… constants, or a name of the binding's own.
+	Name() string
+	// Version answers the system's version as the system tells it, such as
+	// 10.0.26100 on Windows, 14.5 on macOS, the kernel's release on Linux,
+	// 6.8.0-45-generic, and the release on Android, 15, or "" where it is
+	// not known.
+	Version() string
+	// DeviceModel answers the model of the device the game runs on as its
+	// system tells it, such as moto g06, or "" where the system tells none,
+	// as on a desktop.
+	DeviceModel() string
+	// DeviceManufacturer answers who made the device the game runs on as its
+	// system tells it, such as motorola, or "" where the system tells none,
+	// as on a desktop.
+	DeviceManufacturer() string
+}

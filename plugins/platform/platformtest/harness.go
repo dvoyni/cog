@@ -28,10 +28,21 @@ type readStateEvent struct{}
 // OnScreenKeyboard's write lock.
 type useKeyboardEvent struct{}
 
+// readOperatingSystemEvent records what platform's OperatingSystem answers
+// in the harness's operatingSystem, under its read lock.
+type readOperatingSystemEvent struct{}
+
+// answeredOperatingSystem is the operating system as platform's
+// OperatingSystem answers it.
+type answeredOperatingSystem struct {
+	name, version, deviceModel, deviceManufacturer string
+}
+
 // harness spawns a kernel of platform, input, the driver's plugin and itself
 // from the main thread, edits its WindowManager and input's
 // EditedTextFields and pumps, reads input's State, uses platform's on-screen
-// keyboard, records the window events platform publishes, and apart from
+// keyboard, reads platform's OperatingSystem, records the window events
+// platform publishes, and apart from
 // them input's, calls the driver, and quits the kernel, failing the test on
 // every error logged.
 type harness struct {
@@ -48,6 +59,9 @@ type harness struct {
 	inputSkipped bool
 	// useKeyboard is what useKeyboardEvent runs.
 	useKeyboard func(keyboard platform.WriteOnScreenKeyboard)
+	// operatingSystem is what platform's OperatingSystem answered at the
+	// last readOperatingSystemEvent.
+	operatingSystem answeredOperatingSystem
 	// finished is the signal a publication waits for its jobs by, made
 	// once, so that waiting allocates nothing.
 	finished *kernel.Signal
@@ -244,6 +258,14 @@ func (h *harness) useOnScreenKeyboard(use func(keyboard platform.WriteOnScreenKe
 	publishAndWait(h, useKeyboardEvent{})
 }
 
+// readOperatingSystem answers what platform's OperatingSystem answers, read
+// under its read lock, ticking the main thread until it has run.
+func (h *harness) readOperatingSystem() answeredOperatingSystem {
+	h.t.Helper()
+	publishAndWait(h, readOperatingSystemEvent{})
+	return h.operatingSystem
+}
+
 // takeLogged answers the errors logged since its last call, which then fail
 // the test no more.
 func (h *harness) takeLogged() []error {
@@ -343,6 +365,14 @@ func (h *harness) Init(c *kernel.Configurator, _ any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event useKeyboardEvent) (useKeyboardEvent, kernel.JobHandle) {
 		return event, ex.Schedule(useKeyboard, kernel.NoArg{}, in).Handle()
+	})
+	readOperatingSystem := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, system kernel.Read[platform.OperatingSystem]) kernel.NoResult {
+		answered := system.Get()
+		h.operatingSystem = answeredOperatingSystem{answered.Name(), answered.Version(), answered.DeviceModel(), answered.DeviceManufacturer()}
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readOperatingSystemEvent) (readOperatingSystemEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readOperatingSystem, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h, &h.published, nil)
 	subscribeRecord[platform.WindowClosedEvent](c, h, &h.published, nil)

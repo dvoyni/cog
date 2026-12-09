@@ -15,6 +15,7 @@ with [metronome](../../metronome/docs/README.md).
 - [The filesystems package](#the-filesystems-package)
 - [Values](#values)
 - [Opening a URL](#opening-a-url)
+- [The operating system](#the-operating-system)
 - [Implementing the window seam](#implementing-the-window-seam)
 - [Rules](#rules)
 
@@ -24,12 +25,13 @@ with [metronome](../../metronome/docs/README.md).
 window implementation ──┐  WindowsSocket       (host)
 writable filesystem ────┤  WriteFSSocket       (filesystems.NewWriteFS)
 read mounts ────────────┤  ReadMountSocket     (a resource filesystem, an embed.FS, an os.Root's FS, a memory mount)
-URL opener ─────────────┘  URLSocket           (host)
+URL opener ─────────────┤  URLSocket           (host)
+operating system ───────┘  OperatingSystemSocket (host, headless)
                               │
                          platform
           ┌───────────────────┼──────────────────────┐
-   *WindowManager         URLOpener             FS, *Values
-   request + state      opens URLs        the overlay + the values
+   *WindowManager    URLOpener, OperatingSystem    FS, *Values
+   request + state   opens URLs, tells the system  the overlay + the values
           └─ ProcessEvents, the pump: applies the request, folds what
              changed, publishes WindowOpenedEvent, FocusEvent, ResizeEvent, …
 ```
@@ -42,6 +44,7 @@ URL opener ─────────────┘  URLSocket           (host
 | `WriteFSSocket`, `ReadMountSocket` | The writable filesystem and the read mounts the application binds. Optional. |
 | `OnScreenKeyboardSocket` | The on-screen keyboard an implementing plugin binds. Optional. |
 | `URLSocket` | The seam that opens URLs, which host binds. Optional. |
+| `OperatingSystemSocket` | The seam that tells the system the game runs on, which host binds. Optional. |
 | `Window` | An opaque, pointer-free handle naming one window, never reused. |
 | `*WindowManager` | Every window: what the application wants it to be, and what it currently is. |
 | `Tasks` | `ProcessEvents`, the pump, a task pinned to the main thread. |
@@ -50,8 +53,9 @@ URL opener ─────────────┘  URLSocket           (host
 | `*Values` | A key-value store of JSON values, kept in a file in `FS`. |
 | `OnScreenKeyboard`, `WriteOnScreenKeyboard` | The on-screen keyboard: `OnScreenKeyboard` answers the area it covers, and `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it. |
 | `URLOpener` | Opens a URL through the `URLSocket` bound, answering `ErrNoURLOpener` when none is. |
+| `OperatingSystem` | Answers the system the game runs on, its version and the device, through the `OperatingSystemSocket` bound, `OperatingSystemUnknown` when none is. |
 | `filesystems` | The writable filesystem, `NewWriteFS`, the resource filesystem, `NewResourceFS`, and the memory mount, `NewMemoryFS`. |
-| `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`. |
+| `headless` | The plugin `platform/headless`, for tests: it binds `Windows`, without an operating system, resized with `Resize`, given a safe area with `SetSafeArea`, moved to another monitor with `SetMonitorMetrics`, and focused as they open or with `SetFocused`; and an `OnScreenKeyboard`, read with `ShownField` and given a covered area with `SetCoveredArea`. Its `Config` hands both to the test, through `TakeWindows` and `TakeOnScreenKeyboard`, and names the operating system it tells, through `OperatingSystem`, `OperatingSystemVersion`, `DeviceModel` and `DeviceManufacturer`. |
 
 platform holds no platform code. The window implementation is another plugin,
 [host](../../host/docs/README.md) on the desktop, and the
@@ -725,6 +729,46 @@ open := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, opener
 - **Any job, at once.** It needs no window and no pump: `Open` reaches the
   binding on the spot, under the read lock, so several jobs may open URLs
   at the same time.
+
+## The operating system
+
+A job asks which system the game runs on under
+`kernel.Read[platform.OperatingSystem]`, to choose by it, such as a Quit
+button on the desktop alone, or to report it:
+
+```go
+choose := configurator.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, system kernel.Read[platform.OperatingSystem]) kernel.NoResult {
+	switch system.Get().Name() {
+	case platform.OperatingSystemAndroid, platform.OperatingSystemIOS:
+		// no Quit button: the system ends the game
+	default:
+		// a Quit button
+	}
+	return kernel.NoResult{}
+})
+```
+
+- **The player's names.** `Name()` answers one of the `OperatingSystem…`
+  constants, `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"` or
+  `"web"`, not Go's `darwin` or `js`, or a name of the binding's own, since
+  they are plain strings.
+- **The version and the device as the system tells them.** `Version()` is
+  Windows's `10.0.26100`, macOS's `14.5`, the Linux kernel's
+  `6.8.0-45-generic`, Android's `15`; `DeviceModel()` and
+  `DeviceManufacturer()` are a phone's, `moto g06` and `motorola`, and
+  `""` on a desktop. platform reads none of them itself.
+- **The same for the whole run.** A binding answers the same at every read,
+  from any job, under the read lock, several at once.
+- **Nothing bound answers empty.** A kernel with no `OperatingSystemSocket`
+  bound, with no window plugin, answers `OperatingSystemUnknown`, `""`, and
+  every other answer `""`.
+- **A test pretends to be another system** with the headless plugin's
+  `Config.OperatingSystem`, `OperatingSystemVersion`, `DeviceModel` and
+  `DeviceManufacturer`, as Android on the desktop to see a phone's layout.
+- **A plugin that knows better overrides it,** listed after host, with a
+  `BindSocket[platform.OperatingSystemSocket]` handed host's binding, as a
+  storefront overrides the URL opener: one telling a Steam Deck from a
+  Linux desktop answers a name of its own and hands the rest on.
 
 ## Implementing the window seam
 

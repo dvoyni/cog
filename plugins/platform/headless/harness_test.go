@@ -21,8 +21,11 @@ type harness struct {
 	kernel     *kernel.Kernel
 	windows    *headless.Windows
 	edit       func(manager *platform.WindowManager)
-	mutex      sync.Mutex
-	published  []any
+	// operatingSystem is what platform's OperatingSystem answered at the
+	// last readOperatingSystemEvent.
+	operatingSystem answeredOperatingSystem
+	mutex           sync.Mutex
+	published       []any
 }
 
 // pumpEvent schedules ProcessEvents.
@@ -30,6 +33,16 @@ type pumpEvent struct{}
 
 // editEvent schedules the harness's edit under the manager's write lock.
 type editEvent struct{}
+
+// readOperatingSystemEvent records what the OperatingSystem answers in the
+// harness's operatingSystem, under its read lock.
+type readOperatingSystemEvent struct{}
+
+// answeredOperatingSystem is the operating system as platform's
+// OperatingSystem answers it.
+type answeredOperatingSystem struct {
+	name, version, deviceModel, deviceManufacturer string
+}
 
 func (*harness) Name() kernel.PluginName { return "test" }
 
@@ -46,6 +59,14 @@ func (h *harness) Init(c *kernel.Configurator, config any) error {
 	})
 	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event editEvent) (editEvent, kernel.JobHandle) {
 		return event, ex.Schedule(edit, kernel.NoArg{}, in).Handle()
+	})
+	readOperatingSystem := c.RegisterTask1(func(k *kernel.Kernel, _ kernel.NoArg, system kernel.Read[platform.OperatingSystem]) kernel.NoResult {
+		answered := system.Get()
+		h.operatingSystem = answeredOperatingSystem{answered.Name(), answered.Version(), answered.DeviceModel(), answered.DeviceManufacturer()}
+		return kernel.NoResult{}
+	})
+	c.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event readOperatingSystemEvent) (readOperatingSystemEvent, kernel.JobHandle) {
+		return event, ex.Schedule(readOperatingSystem, kernel.NoArg{}, in).Handle()
 	})
 	subscribeRecord[platform.WindowOpenedEvent](c, h)
 	subscribeRecord[platform.WindowClosedEvent](c, h)
@@ -80,23 +101,23 @@ func subscribeRecord[E any](c *kernel.Configurator, h *harness) {
 	})
 }
 
-// spawn spawns platform, the headless plugin and the harness, the windows
-// made with the zero options. The supervisor quits when the test ends.
+// spawn spawns platform, the headless plugin and the harness, the plugin
+// configured with the zero Config. The supervisor quits when the test ends.
 func spawn(t *testing.T) *harness {
 	t.Helper()
-	return spawnWithOptions(t, headless.WindowsOptions{})
+	return spawnConfigured(t, headless.Config{})
 }
 
-// spawnWithOptions spawns platform, the headless plugin and the harness, the
-// windows made with options. The supervisor quits when the test ends.
-func spawnWithOptions(t *testing.T, options headless.WindowsOptions) *harness {
+// spawnConfigured spawns platform, the headless plugin configured with
+// config, its TakeWindows the harness's, and the harness. The supervisor
+// quits when the test ends.
+func spawnConfigured(t *testing.T, config headless.Config) *harness {
 	t.Helper()
 	h := &harness{t: t}
 	h.supervisor = kernel.NewSupervisor(h)
 	t.Cleanup(h.supervisor.Terminate)
-	configs := map[kernel.PluginName]any{
-		headless.PluginName: &headless.Config{Windows: options, TakeWindows: func(windows *headless.Windows) { h.windows = windows }},
-	}
+	config.TakeWindows = func(windows *headless.Windows) { h.windows = windows }
+	configs := map[kernel.PluginName]any{headless.PluginName: &config}
 	id, err := h.supervisor.Spawn(configs, 2, platform.NewPlugin(), headless.NewPlugin(), h)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +139,15 @@ func (h *harness) change(edit func(manager *platform.WindowManager)) {
 	h.edit = edit
 	_, out := h.kernel.Publish(editEvent{})
 	h.wait(out)
+}
+
+// readOperatingSystem answers what platform's OperatingSystem answers, read
+// under its read lock.
+func (h *harness) readOperatingSystem() answeredOperatingSystem {
+	h.t.Helper()
+	_, out := h.kernel.Publish(readOperatingSystemEvent{})
+	h.wait(out)
+	return h.operatingSystem
 }
 
 // wait ticks the main thread, which ProcessEvents is pinned to, until out has

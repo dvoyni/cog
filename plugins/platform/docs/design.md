@@ -1,9 +1,10 @@
 # platform: design
 
 `github.com/dvoyni/cog/plugins/platform` is what the operating system provides to a
-kernel: **windows**, **filesystems** and **opening URLs**. It declares them as
+kernel: **windows**, **filesystems**, **opening URLs** and **the operating
+system** the game runs on. It declares them as
 interfaces, and implementing plugins fill them: the host plugin
-implements windows and opens URLs, and the application's own plugin binds the filesystems,
+implements windows, opens URLs and tells the system, and the application's own plugin binds the filesystems,
 through the adapters of `plugins/platform/filesystems`. platform itself holds no
 platform code. It owns the logic that is the same
 for every implementation: the window request and window state, folding window
@@ -12,7 +13,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, low memory, the cursor, the filesystem adapters, the memory mount,
-the headless plugin, the on-screen keyboard's socket, opening URLs and the shared window suite's window tests are built. The decisions come from the
+the headless plugin, the on-screen keyboard's socket, opening URLs, the operating system and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -62,6 +63,8 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `OnScreenKeyboard` | resource | Every plugin's way to the on-screen keyboard: `CoveredArea` reads; `ElevateOnScreenKeyboard` gives the `WriteOnScreenKeyboard` that shows and hides it, from the write handle alone. |
 | `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by host. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
+| `OperatingSystemSocket` | optional exclusive socket | The seam that tells the operating system, its version and the device: bound by host, or in a test by `platform/headless`. |
+| `OperatingSystem` | resource | Answers the system the game runs on through the `OperatingSystemSocket` bound, from any job under its read lock: its `Name`, one of the `OperatingSystem…` constants or a binding's own, its `Version`, and the `DeviceModel` and `DeviceManufacturer`, every answer empty, `OperatingSystemUnknown` for the name, when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
 reports at `Spawn`: two bindings of an exclusive seam. Every seam is
@@ -616,6 +619,54 @@ and [the gogpu plugin: a game opens a URL on Android](https://github.com/dvoyni/
   ([#1206](https://github.com/dvoyni/cog/issues/1206),
   [#1255](https://github.com/dvoyni/cog/issues/1255)).
 
+## The operating system
+
+From [platform: an OperatingSystem resource answers which system the game runs on](https://github.com/dvoyni/cog/issues/1355),
+with the version and the device asked for feuds' analytics in
+[What analytics reports on Android](https://github.com/dvoyni/feuds-26/issues/213).
+
+- **Why not `runtime.GOOS`.** A game or a plugin such as ui chooses by the
+  system it runs on: a Quit button on the desktop and none on Android,
+  controls labelled for touch or a mouse. `runtime.GOOS` is fixed at build
+  time, so a test cannot pretend to be a phone; it is Go's name, `darwin`
+  and `js`, not the player's; and it is closed, so a plugin that knows
+  better, a storefront telling a Steam Deck from a Linux desktop, cannot
+  answer for it. What the player's system is belongs to the plugin that
+  implements it.
+- **A socket, offered through a resource,** as URLs are.
+  `OperatingSystemSocket`, exclusive and optional, answers `Name`,
+  `Version`, `DeviceModel` and `DeviceManufacturer`; platform offers them to
+  every plugin as the `OperatingSystem` resource, which asks the binding at
+  each read. A binding answers the same for as long as the kernel runs, and
+  takes calls from any goroutine, since any number of jobs read the resource
+  at once.
+- **The player's names, as plain strings.** `OperatingSystemWindows`
+  `"windows"`, `OperatingSystemMacOS` `"macos"`, `OperatingSystemLinux`
+  `"linux"`, `OperatingSystemAndroid` `"android"`, `OperatingSystemIOS`
+  `"ios"` and `OperatingSystemWeb` `"web"`, not `darwin` and `js`. They are
+  strings, not an enum, so a binding may answer a name platform does not
+  define. Nothing bound answers `OperatingSystemUnknown`, `""`, as in a
+  kernel with no window plugin.
+- **The version as the system tells it,** for a game to report, such as to
+  analytics: Windows's version and build, `10.0.26100`; macOS's product
+  version, `14.5`; the kernel's release on Linux, `6.8.0-45-generic`, since
+  distributions share no version of their own; Android's release, `15`. ""
+  where it is not known. platform does not parse it.
+- **The device where the system has one.** `DeviceModel` and
+  `DeviceManufacturer` are the phone's model and maker as its system tells
+  them, `moto g06` and `motorola`, which GameAnalytics' own SDKs send too,
+  and `""` on a desktop.
+- **Who binds it:** host, with the system it is built for, chosen by build
+  tags, one file per system ([host's design](../../host/docs/design.md#the-operating-system)),
+  and the headless plugin with what its `Config` names, so a test pretends
+  to be Android on the desktop.
+- **An override binds it after** and is handed the binding it replaces, as
+  a storefront's URL opener is: one telling a Steam Deck from a Linux
+  desktop would answer a name of its own and hand the version on. None is
+  built.
+- **`runtime.GOOS` stays where it picks code.** host, gamepad and the test
+  harnesses choose code by the build, not by what the game is told.
+
 ## The headless plugin
 
 From [The headless recording adapter](https://github.com/dvoyni/cog/issues/670),
@@ -625,9 +676,14 @@ plugin by [every implementation a plugin that binds itself](https://github.com/d
 **`platform/headless`**, which binds windows and an on-screen keyboard without
 an operating system, for tests and a game with no window. Its `Init` fills
 `WindowsSocket` with its **`Windows`**, made with `Config.Windows`, a
-`WindowsOptions`, and `OnScreenKeyboardSocket` with its **`OnScreenKeyboard`**,
-each through `kernel.Fill`, so listed beside host it fails the spawn, naming
-both. It hands them to **`Config.TakeWindows`** and
+`WindowsOptions`, `OnScreenKeyboardSocket` with its **`OnScreenKeyboard`**,
+and `OperatingSystemSocket` with the system **`Config.OperatingSystem`**
+names, each through `kernel.Fill`, so listed beside host it fails the spawn,
+naming both. The system's version and device are
+`Config.OperatingSystemVersion`, `Config.DeviceModel` and
+`Config.DeviceManufacturer`, so a test pretends to be Android or iOS on the
+desktop; left empty, the name is `OperatingSystemUnknown`. It hands the
+windows and the keyboard to **`Config.TakeWindows`** and
 **`Config.TakeOnScreenKeyboard`**, for the test to play them; nothing outside
 the package makes either. It names no dependency, filling platform's sockets
 wherever platform is listed. A window opens from the

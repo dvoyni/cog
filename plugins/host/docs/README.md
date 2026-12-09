@@ -16,6 +16,7 @@ command, is in [wgpunative's guide](../../wgpunative/docs/README.md#shipping).
 - [Text fields and the input method](#text-fields-and-the-input-method)
 - [Quitting](#quitting)
 - [Opening a URL](#opening-a-url)
+- [The operating system](#the-operating-system)
 - [On Android](#on-android)
 - [Limits](#limits)
 
@@ -250,6 +251,22 @@ host opening it with the system's own command, `rundll32`, `open`
 or `xdg-open`, and on Android through `Intent.ACTION_VIEW`, answering an
 error where no app on the phone takes the URL, as
 [Limits](#limits) says of one opened while Android makes the activity again.
+
+## The operating system
+
+A game reads the system it runs on through platform's `OperatingSystem`, as
+[platform's guide](../../platform/docs/README.md#the-operating-system)
+shows. host answers it from how the game was built, and the version and the
+device as the system told them when the plugin started:
+
+| System | `Name()` | `Version()`, for example | `DeviceModel()`, `DeviceManufacturer()` |
+|---|---|---|---|
+| Windows | `"windows"` | `10.0.26100` | `""` |
+| macOS | `"macos"` | `14.5` | `""` |
+| Linux | `"linux"` | the kernel's release, `6.8.0-45-generic` | `""` |
+| Android | `"android"` | `15` | `moto g06`, `motorola` |
+
+A plugin listed after host may answer otherwise, handed host's answers.
 
 ## On Android
 

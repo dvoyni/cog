@@ -16,8 +16,9 @@ const PluginName kernel.PluginName = "host"
 // runs over, on Linux by the start order, and binds platform.WindowsSocket
 // and input.KeyboardMouseSocket to that system's own window system and input
 // source over the plugin, and platform.URLSocket to a URL opener of the
-// system's own command, or on Android of its Java class; its Start and Stop start and stop the system on the
-// main thread.
+// system's own command, or on Android of its Java class, and
+// platform.OperatingSystemSocket to the system it is built for; its Start
+// and Stop start and stop the system on the main thread.
 type Plugin struct {
 	// system is the window system the plugin runs over, which every native
 	// handle it gives names.
@@ -76,8 +77,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // error naming a window system forced but missing, or saying what is missing
 // where neither exists, and on macOS failing it where AppKit does not load.
 // It binds that system's window system to platform.WindowsSocket, its input
-// source to input.KeyboardMouseSocket and a URL opener to
-// platform.URLSocket, registers the tasks that start and stop the system,
+// source to input.KeyboardMouseSocket, a URL opener to platform.URLSocket and
+// the system it is built for, with its version and device as read then, to
+// platform.OperatingSystemSocket, registers the tasks that start and stop the system,
 // pinned to the main thread, and opens Config.MainWindow in platform's
 // WindowManager, which the first ProcessEvents run applies. A config of
 // another type than *Config is a composition error, and panics.
@@ -87,6 +89,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 		return err
 	}
 	configurator.BindSocket(kernel.Fill[platform.URLSocket](urlOpener{}))
+	configurator.BindSocket(kernel.Fill[platform.OperatingSystemSocket](makeOperatingSystem()))
 	startTask := configurator.RegisterTask0(start(p))
 	configurator.PinToMainThread(startTask)
 	stopTask := configurator.RegisterTask0(stop(p))

@@ -46,7 +46,7 @@ func TestAWindowOpensFromTheNextPumpWithAZeroNativeHandle(t *testing.T) {
 }
 
 func TestAWindowOpensOnTheMonitorOfTheOptionsAScaleOfZeroBeingOne(t *testing.T) {
-	h := spawnWithOptions(t, headless.WindowsOptions{Monitor: platform.MonitorMetrics{Size: platform.Size{Width: 1280, Height: 800}}})
+	h := spawnConfigured(t, headless.Config{Windows: headless.WindowsOptions{Monitor: platform.MonitorMetrics{Size: platform.Size{Width: 1280, Height: 800}}}})
 	var window platform.Window
 	h.change(func(manager *platform.WindowManager) { window = manager.Open(platform.WindowEntry{}) })
 	h.pump()

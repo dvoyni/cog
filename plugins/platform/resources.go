@@ -98,3 +98,11 @@ type WriteOnScreenKeyboard interface {
 // a URL to the URLSocket bound, such as the system's browser on desktop, and
 // answers ErrNoURLOpener when none is.
 type URLOpener = urlOpener
+
+// OperatingSystem is the resource that answers what system the game runs
+// on, read under kernel.Read[platform.OperatingSystem] by any job, several at
+// once: its name, as the player knows it, its version, and the device's model
+// and manufacturer where the system has them. Each answer is the
+// OperatingSystemSocket bound's, asked on the spot, and empty when none is,
+// as in a kernel with no window plugin.
+type OperatingSystem = operatingSystem

@@ -1,7 +1,7 @@
 # host
 
 `github.com/dvoyni/cog/plugins/host` is the plugin that implements
-[platform](../platform)'s window and URL seams and [input](../input)'s
+[platform](../platform)'s window, URL and operating system seams and [input](../input)'s
 keyboard and mouse seam on Windows, Linux (X11 and Wayland) and macOS, in Go
 against each system's own API, beside [wgpunative](../wgpunative). It calls
 Win32 through `syscall`, the X11 wire protocol over its socket, and AppKit and
@@ -45,7 +45,10 @@ guide's [limits](docs/README.md#limits); the design is in
   `Config.LinuxWindowSystem` or the start order, and a window system forced
   but missing fails the spawn, naming it. `platform.URLSocket`, with a URL
   opener that runs the system's own command, or on Android hands the URL to
-  its Java class's `Intent.ACTION_VIEW`. On Android,
+  its Java class's `Intent.ACTION_VIEW`. `platform.OperatingSystemSocket`,
+  with the system the plugin is built for, `"windows"`, `"macos"`,
+  `"linux"` or `"android"`, its version, and on Android the phone's model
+  and maker. On Android,
   `platform.OnScreenKeyboardSocket` too, with the system's on-screen
   keyboard over its Java class's hidden field.
 
