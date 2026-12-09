@@ -108,6 +108,16 @@ func (d *otoDevice) poll() error {
 	return d.player.Err()
 }
 
+// setSuspended suspends the process's context, or resumes it: on Android,
+// oto pauses its Oboe stream, which then pulls nothing. The context is the
+// process's, so every kernel's player in it rests with it.
+func (d *otoDevice) setSuspended(suspended bool) error {
+	if suspended {
+		return d.sharedContext.context.Suspend()
+	}
+	return d.sharedContext.context.Resume()
+}
+
 // close stops the player with PauseAndStopReading, not Pause: Pause keeps
 // reading the source so that playback can resume without a gap, and
 // PauseAndStopReading returns only once a read in progress has finished,

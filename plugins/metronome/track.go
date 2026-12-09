@@ -43,6 +43,10 @@ type Settings struct {
 	// InterpolatedTick. Nil is none, and leaves both zero. Naming no
 	// fixed-step track is a composition error, and panics at Start.
 	InterpolateAgainst reflect.Type
+	// RunWhileSuspended keeps the track beating while the application is
+	// suspended, between platform's ApplicationSuspendedEvent and
+	// ApplicationResumedEvent, which pause every other track.
+	RunWhileSuspended bool
 }
 
 // Variable answers the settings of a variable track: one beat in flight, as
@@ -122,8 +126,9 @@ func NewTrack[E any, P interface {
 }
 
 // track is one declared track: its pacing, and the state its goroutine keeps.
-// running, inFlightCount, nextDeadline, lastBeat, paused, spentPaused and its
-// part of the walk of the steps once asked are guarded by the plugin's mutex.
+// running, inFlightCount, nextDeadline, lastBeat, paused, spentPaused,
+// controlPaused and its part of the walk of the steps once asked are guarded
+// by the plugin's mutex.
 type track struct {
 	name      string
 	eventType reflect.Type
@@ -150,13 +155,16 @@ type track struct {
 	// itself before the first.
 	lastBeat time.Duration
 	running  bool
-	// pause is whether the track is paused, as PauseControl sets it. paused
-	// and spentPaused are what its goroutine has followed of it: whether it
-	// has stopped its timer for a pause, and the time spent paused that its
-	// deadlines are shifted by.
+	// pause is whether the track is paused, by PauseControl or by the
+	// application's suspend. paused and spentPaused are what its goroutine
+	// has followed of it: whether it has stopped its timer for a pause, and
+	// the time spent paused that its deadlines are shifted by.
 	pause       trackPause
 	paused      bool
 	spentPaused time.Duration
+	// controlPaused is whether PauseControl holds the track paused, apart
+	// from the application's suspend, which pause adds.
+	controlPaused bool
 	// walking is whether the track takes part in the walk of the steps once
 	// asked of it: its own time moves on with the walk from walkFrom to
 	// walkTo, the walk's positions. A variable track beats once there, when
@@ -197,7 +205,7 @@ type publishedTick struct {
 // track publishes only the beats the walk of the steps once asked of it lets
 // out.
 func (t *track) run(p *Plugin, k *kernel.Kernel) {
-	defer p.trackGroup.Done()
+	defer p.goroutineGroup.Done()
 	defer t.end(p)
 	deadlineReached := false
 	for {

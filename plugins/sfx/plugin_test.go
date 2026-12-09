@@ -113,6 +113,23 @@ type seam struct {
 	mutex      sync.Mutex
 	slotCounts []int
 	changes    []sfx.FlushChanges
+	// suspends is every Suspend, with the count of the flushes' changes
+	// emitted before it.
+	suspends []seamSuspend
+}
+
+// seamSuspend is one Suspend the seam kept: what it said, and after how many
+// Emits.
+type seamSuspend struct {
+	suspended bool
+	emitCount int
+}
+
+// suspended answers every Suspend so far.
+func (s *seam) suspended() []seamSuspend {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return slices.Clone(s.suspends)
 }
 
 // emitted answers a copy of each flush's changes so far.
@@ -133,6 +150,13 @@ func (b seamBackend) Voices(n int) {
 	b.seam.slotCounts = append(b.seam.slotCounts, n)
 	b.seam.mutex.Unlock()
 	b.BackendSocket.Voices(n)
+}
+
+func (b seamBackend) Suspend(suspended bool) {
+	b.seam.mutex.Lock()
+	b.seam.suspends = append(b.seam.suspends, seamSuspend{suspended: suspended, emitCount: len(b.seam.changes)})
+	b.seam.mutex.Unlock()
+	b.BackendSocket.Suspend(suspended)
 }
 
 func (b seamBackend) Emit(changes *sfx.FlushChanges) {

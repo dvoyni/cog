@@ -22,7 +22,9 @@
 // queued since, then sfx's Tasks.Flush with the beat's Delta plus its Lost, as
 // a game schedules it. Endings answers every VoiceEndedEvent published so
 // far, in order, Reports every error the kernel logged, and Warnings every
-// warning.
+// warning. Suspend and Resume publish platform's ApplicationSuspendedEvent
+// and ApplicationResumedEvent, as Android's trip to the background does, and
+// return once sfx has applied them.
 //
 // The harness is strict: an error the kernel logs fails the test, checked
 // after each Step and when the test ends, unless a match the test gave

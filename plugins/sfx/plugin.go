@@ -22,10 +22,11 @@ const defaultMaxBuses = 32
 const defaultEndingsHeld = 32
 
 // Plugin is sfx: it declares the BackendSocket a backend binds, installs
-// Tasks, the Queue, LiveVoices, the ClipTable, BusVolumes, the Listener and
-// DeviceView, and binds mcp's capability voices, which an agent calls as
-// sfx_voices, when a plugin declares mcp's socket. It subscribes to nothing
-// of its own.
+// Tasks, Handlers, the Queue, LiveVoices, the ClipTable, BusVolumes, the
+// Listener and DeviceView, and binds mcp's capability voices, which an agent
+// calls as sfx_voices, when a plugin declares mcp's socket. It subscribes to
+// platform's ApplicationSuspendedEvent and ApplicationResumedEvent, pausing
+// every voice and resting the device while the application is suspended.
 type Plugin struct {
 	// backend is the socket of the bound backend, and maxVoices the cap Init
 	// resolved, for Start to tell the backend how many slots exist.
@@ -47,6 +48,12 @@ type Config struct {
 	// which sfx_voices answers beside the live voices; zero means 32. A game
 	// reads every ending from VoiceEndedEvent, and never these.
 	EndingsHeld int
+	// PlayWhileSuspended keeps every voice playing, and the device awake,
+	// while the application is suspended, between platform's
+	// ApplicationSuspendedEvent and ApplicationResumedEvent, which otherwise
+	// pause every voice, music included, each resuming on the sample it
+	// stopped on, and let the device rest.
+	PlayWhileSuspended bool
 }
 
 // NewPlugin returns sfx.
@@ -65,8 +72,9 @@ func (*Plugin) Dependencies() []kernel.PluginName {
 // Init declares the required BackendSocket, so a kernel no backend binds
 // panics in Spawn; installs the Queue, LiveVoices, the ClipTable,
 // BusVolumes, the Listener, DeviceView, the flush's private resource, the
-// private ring of endings and Tasks, Flush registered and scheduled nowhere;
-// and attaches the read-only capability voices with AttachSocket, so a
+// private ring of endings and Tasks, Flush registered and scheduled nowhere
+// but on the suspend and the resume; subscribes to the suspend and the
+// resume, installing Handlers; and attaches the read-only capability voices with AttachSocket, so a
 // kernel that lists no mcp drops it. A config of another type than *Config,
 // or a negative MaxVoices, MaxBuses or EndingsHeld, is a composition error,
 // and panics.
@@ -93,7 +101,18 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	configurator.InitResource(deviceView{})
 	configurator.InitResource(newFlushState(p.backend, p.maxVoices))
 	configurator.InitResource(newEndingRing(endingsHeld))
-	configurator.InitResource(Tasks{Flush: configurator.RegisterTask(makeFlushBody)})
+	tasks := Tasks{Flush: configurator.RegisterTask(makeFlushBody)}
+	configurator.InitResource(tasks)
+	recordSuspendTask := configurator.RegisterTask1(recordSuspend)
+	playWhileSuspended := pluginConfig.PlayWhileSuspended
+	configurator.InitResource(Handlers{
+		PauseVoices: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.ApplicationSuspendedEvent) (platform.ApplicationSuspendedEvent, kernel.JobHandle) {
+			return scheduleSuspend(ex, in, event, true, playWhileSuspended, recordSuspendTask, tasks.Flush)
+		}),
+		ResumeVoices: configurator.Subscribe(func(k *kernel.Kernel, ex *kernel.Executor, in kernel.JobHandle, event platform.ApplicationResumedEvent) (platform.ApplicationResumedEvent, kernel.JobHandle) {
+			return scheduleSuspend(ex, in, event, false, playWhileSuspended, recordSuspendTask, tasks.Flush)
+		}),
+	})
 	configurator.AttachSocket(capability.Task(configurator, voicesName, fmt.Sprintf(voicesDescription, endingsHeld), listVoices, capability.ReadOnly()))
 	return nil
 }

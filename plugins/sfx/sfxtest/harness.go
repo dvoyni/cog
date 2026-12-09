@@ -25,6 +25,10 @@ const StepInterval = time.Second / 64
 // test: 5s, ten times longer when the test binary is built with -race.
 const Timeout = 5 * time.Second * raceSlowdown
 
+// suspendedPumpInterval is the harness's metronome.Config.SuspendedPumpInterval:
+// a day, beyond any test's steps.
+const suspendedPumpInterval = 24 * time.Hour
+
 // workerCount is how many workers the harness's kernel runs.
 const workerCount = 2
 
@@ -36,7 +40,8 @@ const workerCount = 2
 // and the test's plugins. UseBackend lists a backend of the test's in place
 // of the headless one, UsePluginBackend lists none, leaving the socket to a
 // plugin of the test's, and UsePluginFlush leaves the flush to a plugin of
-// the test's. Step steps one beat.
+// the test's. Step steps one beat, and Suspend and Resume publish the
+// application's suspend and resume.
 //
 // It is strict: the test fails on every error the kernel logged, checked
 // after each Step and when the test ends, unless a match given ExpectError
@@ -131,7 +136,11 @@ func (h *Harness) Spawn(config *sfx.Config, plugins ...kernel.Plugin) {
 	configs[sfx.PluginName] = config
 	configs[metronome.PluginName] = &metronome.Config{
 		Clock:  h.clock,
-		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(int(time.Second / StepInterval)))},
+		Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(int(time.Second/StepInterval)))},
+		// The harness runs no main thread for platform's pump, which
+		// metronome runs while the application is suspended, so it never
+		// falls due in a test's steps.
+		SuspendedPumpInterval: suspendedPumpInterval,
 	}
 	stack := []kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin(), sfx.NewPlugin()}
 	var backend sfx.BackendSocket
@@ -266,6 +275,26 @@ func (h *Harness) Read(read func(voices sfx.LiveVoices, clips sfx.ClipTable, bus
 	defer func() { h.reading = nil }()
 	_, out := h.kernel.Publish(readEvent{})
 	h.await(out, "the read")
+}
+
+// Suspend publishes platform's ApplicationSuspendedEvent, as platform's pump
+// does when the application goes to the background, and returns once its
+// handlers' jobs have finished: metronome's pause of the harness's track,
+// and sfx's flush pausing every voice. A Step while suspended publishes no
+// beat, so it flushes nothing, until Resume.
+func (h *Harness) Suspend() {
+	h.t.Helper()
+	_, out := h.kernel.Publish(platform.ApplicationSuspendedEvent{})
+	h.await(out, "the suspend")
+}
+
+// Resume publishes platform's ApplicationResumedEvent, as platform's pump
+// does when the application comes back, and returns once its handlers' jobs
+// have finished.
+func (h *Harness) Resume() {
+	h.t.Helper()
+	_, out := h.kernel.Publish(platform.ApplicationResumedEvent{})
+	h.await(out, "the resume")
 }
 
 // await returns once job has finished, and fails the test when it has not in

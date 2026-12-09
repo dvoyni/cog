@@ -261,6 +261,10 @@ type queueState struct {
 	// paused is the pause SetPaused recorded last since the last flush,
 	// absent when it recorded none.
 	paused m.Maybe[bool]
+	// applicationSuspended is the application's suspend, or its resume, with
+	// false, that sfx's handlers recorded last since the last flush, absent
+	// when they recorded none. No game records it.
+	applicationSuspended m.Maybe[bool]
 	// listener is every SetListener recorded since the last flush, merged.
 	listener ListenerOptions
 	// generations is each slot's current generation, starting at 0 so the

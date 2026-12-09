@@ -34,15 +34,18 @@ func makeFlushBody(access *kernel.Access) kernel.TaskBody[time.Duration, kernel.
 // prepares the backend finished since the last flush; applies the operations
 // recorded, a clip named for the first time read and prepared there, and a
 // release ending the voices on its clip before destroying it, and then the
-// bus volumes, the listener and the pause they coalesced to; binds the voices
+// bus volumes, the listener, the pause and the application's suspend they
+// coalesced to; binds the voices
 // waiting on a clip that is now ready, those just played among them, ending
 // each one-shot that is past its clip's end, and ends those whose clip
 // failed; advances every playhead by delta; computes every live voice's
-// params, the W3C equations against the listener, its bus's volume and the
-// pause; polls the backend's device into DeviceView; hands the backend the
-// flush's changes, restating a voice only when its params differ from those
-// the backend holds, and every voice it holds restarted at its playhead, with
-// those params, when the device has just turned ready; frees the slots whose
+// params, the W3C equations against the listener, its bus's volume, the
+// pause and the suspend; polls the backend's device into DeviceView; hands
+// the backend the flush's changes, restating a voice only when its params
+// differ from those the backend holds, and every voice it holds restarted at
+// its playhead, with those params, when the device has just turned ready;
+// tells the backend's device to rest or wake when the suspend changed; frees
+// the slots whose
 // voices ended, only now that their stops are handed over, for the next
 // flush's plays; and publishes each ending, writing it beside its event into
 // the ring of endings, stamped with the flush's count.
@@ -92,6 +95,12 @@ func flush(k *kernel.Kernel, delta time.Duration, queueHandle kernel.Write[Queue
 		voices.table.paused = paused
 		queue.state.paused = m.Maybe[bool]{}
 	}
+	suspended, suspendRecorded := queue.state.applicationSuspended.Get()
+	suspendChanged := suspendRecorded && suspended != voices.table.applicationSuspended
+	if suspendRecorded {
+		voices.table.applicationSuspended = suspended
+		queue.state.applicationSuspended = m.Maybe[bool]{}
+	}
 	voices.resolve(clips, &state.endings)
 	voices.advance(delta, &state.endings)
 	voices.computeParams(heardFrom, buses)
@@ -103,6 +112,9 @@ func flush(k *kernel.Kernel, delta time.Duration, queueHandle kernel.Write[Queue
 	}
 	voices.collect(&state.changes)
 	backend.Emit(&state.changes)
+	if suspendChanged {
+		backend.Suspend(suspended)
+	}
 	queue.rankSlots(voices, buses, heardFrom)
 	for _, ending := range state.endings {
 		lastEndings.write(ending.path, ending.event.Reason)
@@ -124,4 +136,26 @@ func listVoices(access *kernel.Access) func(k *kernel.Kernel, request voicesRequ
 	return func(*kernel.Kernel, voicesRequest) (voicesResponse, error) {
 		return makeVoicesResponse(voicesHandle.Get(), listenerHandle.Get(), deviceHandle.Get(), busesHandle.Get(), ringHandle.Get()), nil
 	}
+}
+
+// scheduleSuspend is Handlers.PauseVoices, with suspended true, and
+// Handlers.ResumeVoices, with false: unless playWhileSuspended, it schedules
+// recordSuspendTask to record the application's suspend or its resume, after
+// in, and flushTask after it, with a delta of zero, applying it at once,
+// advancing no playhead, since the suspend pauses the track a game flushes
+// on.
+func scheduleSuspend[E any](ex *kernel.Executor, in kernel.JobHandle, event E, suspended, playWhileSuspended bool, recordSuspendTask *kernel.Task[bool, kernel.NoResult], flushTask *kernel.Task[time.Duration, kernel.NoResult]) (E, kernel.JobHandle) {
+	if playWhileSuspended {
+		return event, in
+	}
+	recorded := ex.Schedule(recordSuspendTask, suspended, in)
+	return event, ex.Schedule(flushTask, 0, recorded.Handle()).Handle()
+}
+
+// recordSuspend records on the queue the application's suspend, or its
+// resume, with false, for the next flush to apply, the last recorded
+// winning, as SetPaused's pause does.
+func recordSuspend(_ *kernel.Kernel, suspended bool, queueHandle kernel.Write[Queue]) kernel.NoResult {
+	queueHandle.Get().state.applicationSuspended = m.Some(suspended)
+	return kernel.NoResult{}
 }

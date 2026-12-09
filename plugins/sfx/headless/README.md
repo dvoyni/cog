@@ -4,7 +4,8 @@
 [sfx](..)'s socket to a backend that plays nothing, for tests and for runs no
 one hears, such as a game's server, which lists it in place of
 [otosound](../../otosound). Its device is ready, named `"headless"`, and at
-zero latency; it accepts every flush's changes and keeps none of them, and
+zero latency; it accepts every flush's changes and every suspend and keeps
+none of them, and
 prepares a clip by reading its Ogg headers for its rate, channels, length and
 loop region, decoding no samples, so a voice under it still ends when its clip
 says it would. It imports [kernel](../../../kernel), sfx, sfx's `loopregion`

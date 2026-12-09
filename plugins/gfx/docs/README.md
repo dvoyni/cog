@@ -273,8 +273,8 @@ func main() {
 		},
 	}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
 		host.NewPlugin(), // windows, and keyboard and mouse
@@ -1340,8 +1340,8 @@ func TestTheGameDrawsItsTriangle(t *testing.T) {
 		recording.PluginName: &recording.Config{TakeInstance: func(taken *recording.Instance) { instance = taken }},
 	}
 	if _, err := supervisor.Spawn(config, 2,
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		headless.NewPlugin(), // plugins/platform/headless
 		gfx.NewPlugin(),
 		recording.NewPlugin(),

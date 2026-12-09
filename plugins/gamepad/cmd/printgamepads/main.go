@@ -29,7 +29,7 @@ func main() {
 			Tracks: []metronome.Track{metronome.NewTrack[metronome.UpdateEvent]("update", metronome.FixedStep(60))},
 		},
 	}
-	if _, err := supervisor.Spawn(configs, 2, metronome.NewPlugin(), platform.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), plugin.NewPlugin()); err != nil {
+	if _, err := supervisor.Spawn(configs, 2, platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gamepad.NewPlugin(), plugin.NewPlugin()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

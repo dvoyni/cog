@@ -12,6 +12,7 @@ behind each choice, see [design.md](design.md). It assumes the
 - [In flight](#in-flight)
 - [Interpolation](#interpolation)
 - [Pausing](#pausing)
+- [Suspend and resume](#suspend-and-resume)
 - [Clocks](#clocks)
 - [Testing with a ManualClock](#testing-with-a-manualclock)
 - [Lifecycle](#lifecycle)
@@ -124,7 +125,7 @@ func main() {
 		},
 		gameName: &GameConfig{Supervisor: s, Ticks: 3},
 	}
-	// metronome is listed first, so it stops last.
+	// metronome is listed before the game's plugin, so it stops last.
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0), metronome.NewPlugin(), &gamePlugin{}); err != nil {
 		panic(err)
 	}
@@ -354,7 +355,8 @@ control.Get().StepOnce(1, "update", "render")
 With [mcp](../../mcp) listed, an agent does the same through
 `metronome_time`: `pause`, `resume` and `stepOnce` the tracks it names, or
 `status`. Every answer lists each track's name, kind, step or least
-interval, whether it is paused and its last tick; a `pause` answers once
+interval, whether it is paused, whether the application's suspend holds it,
+and its last tick; a `pause` answers once
 the tracks it names have stopped, their last beats finished, so nothing
 they publish moves what the agent observes next; a `stepOnce` answers once
 its beats have settled, with the beats the first track named published.
@@ -367,6 +369,46 @@ step that outlives the broker's timeout goes on publishing, and the next
 response, err := caller.Call[metronome.TimeResponse](k, metronome.PluginName, "time",
 	metronome.TimeRequest{Action: "stepOnce", Tracks: []string{"update", "render"}, Times: 2})
 ```
+
+## Suspend and resume
+
+When the application goes to the background, as on Android when the player
+goes home or locks the screen, platform publishes `ApplicationSuspendedEvent`,
+and `ApplicationResumedEvent` once it comes back. metronome pauses every
+track on the first and resumes them on the second, as `Pause` and `Resume`
+would: the game's time stops with the player away, and nothing catches up
+once back. Desktop systems report neither event. A game writes nothing for
+it.
+
+- **A track can keep beating** through the suspend, as one that keeps a
+  connection alive would:
+
+  ```go
+  settings := metronome.FixedStep(10)
+  settings.RunWhileSuspended = true
+  metronome.NewTrack[HeartbeatEvent]("heartbeat", settings)
+  ```
+
+- **The game's own pause is kept apart.** A track the game paused before the
+  suspend stays paused once the application comes back; one it pauses or
+  resumes while the application is suspended ends up as the game left it.
+  `Paused(name)` answers the game's own pause, and `metronome_time`'s status
+  tells a track only the suspend holds as `suspended`.
+- **The pump runs on.** A game runs platform's pump on a track's beat, and
+  the suspend pauses that track, so metronome schedules the pump itself while
+  the application is suspended, every `Config.SuspendedPumpInterval`, 100 ms
+  unless set: that is how the resume is read, and the longest it waits. It
+  schedules platform's pump alone, not input's `ProcessInput`, whose changes
+  wait for the next update. For that, platform is listed before metronome;
+  listed after it, it panics in `Start`.
+- **Ordering around it.** `Handlers` holds metronome's two subscriptions, so
+  a game that saves on the suspend orders its handler before the tracks
+  pause:
+
+  ```go
+  handlers, _ := configurator.Resource[metronome.Handlers]()
+  configurator.OrderSubscriptions(save, handlers.PauseTracks)
+  ```
 
 ## Clocks
 
@@ -432,20 +474,22 @@ if err := clock.Wait(t.Context()); err != nil {
   time, so no debt builds and nothing drops.
 - **`Jump(d)`** moves to the target at once, as a stall would, so debt,
   `MaxDebt` and `Lost` can be tested. It does not wait.
-- **`Wait(ctx)`** returns once every track has settled.
+- **`Wait(ctx)`** returns once every track has settled, and the pump
+  metronome runs while the application is suspended.
 - A variable track beats at most once per `Advance` or `Jump`, at the target
   time.
 - A paused track counts as settled, and `Advance` and `Jump` skip it.
 
 ## Lifecycle
 
-- **`Start`** starts the clock's epoch and one goroutine per track, and hands
-  the clock its wait callback.
-- **`Stop`** takes the callback back, then signals every track goroutine and
-  joins them, so no beat is published after it returns. It does not wait on
+- **`Start`** starts the clock's epoch, one goroutine per track and, with
+  platform listed, one that runs platform's pump while the application is
+  suspended, and hands the clock its wait callback.
+- **`Stop`** takes the callback back, then signals those goroutines and
+  joins them, so no beat nor pump is published after it returns. It does not wait on
   beats in flight: the kernel finishes the jobs it has.
-- **List metronome first,** before the plugins handling its beats. It then
-  stops last, and a few beats per track may still publish while their
+- **List metronome after platform,** when the kernel has it, and before
+  the plugins handling its beats. It then stops last but for platform, and a few beats per track may still publish while their
   `Stop`s run, so a plugin's `Stop` only halts its own activity and releases
   surfaces, devices and windows in `Destroy`, after the kernel's last job.
 - **No quit API.** Quitting a kernel and terminating the application are the
@@ -461,8 +505,9 @@ if err := clock.Wait(t.Context()); err != nil {
   cannot see it.
 - **Composition errors panic.** A config of another type than `Config`, a
   track name that is not a lowercase identifier, two tracks of one name or of
-  one event type, a negative setting, or a reference that is not a fixed-step
-  track. So does a `PauseControl` call naming no track, or a name of none,
+  one event type, a negative setting, a negative `SuspendedPumpInterval`,
+  a reference that is not a fixed-step track, or platform listed after
+  metronome. So does a `PauseControl` call naming no track, or a name of none,
   and a `StepOnce` with a fixed-step track after a variable track first or
   `times` outside 1 to 600.
 - **Zero allocations per beat.** Publishing a beat and waiting on it allocate

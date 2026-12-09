@@ -26,6 +26,9 @@ the decoder.
 - **Never stopped by a device.** A game starts and runs with no sound card; a
   device that could not be opened is said once, as a warning, and a lost one
   never.
+- **The device rests while the application is suspended.** When sfx says so,
+  on Android's trip to the background, oto's context is suspended, so its
+  stream pulls nothing, and it is resumed on the return.
 
 ## Shape
 
@@ -72,7 +75,8 @@ size is its frames × channels × 4 bytes, so the default limit holds about
   which sfx calls from its `Start`, sizes the handoff ring and the mixer's
   voice table and then takes the device; its `Emit` publishes each flush's
   changes to the mixer, never waiting on it; its `Device` answers the device
-  as it is now, with one atomic load; its `Prepare` decodes a clip, or keeps
+  as it is now, with one atomic load; its `Suspend` has the device goroutine
+  suspend oto's context, or resume it; its `Prepare` decodes a clip, or keeps
   a long one's bytes to stream, on a goroutine of its own, its completion
   drained by `TakePrepared` and its ID minted by `Install`.
 
@@ -127,6 +131,15 @@ that starves. The output is stereo float32, always.
   game has released, and decodes nothing ahead.
 - **A pause is the voices'**, sfx's `Queue.SetPaused`: the device stays open
   and is fed silence, never suspended.
+- **The application's suspend rests the device.** sfx pauses every voice and
+  then calls `Suspend(true)`, which the device goroutine follows at once by
+  suspending oto's context: on Android, oto pauses its Oboe stream, which
+  pulls nothing and spends nothing, and the goroutine polls nothing and
+  wakes only when sfx asks again. `Suspend(false)` resumes it, and the
+  voices resume where they stopped. The context is the process's, so every
+  kernel's player rests with it, and a kernel ending while it is suspended
+  resumes it for the kernels after. A suspend or resume oto refuses is tried
+  again at the next wake, and reported never, as a loss is not.
 
 ## Several kernels
 

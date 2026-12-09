@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/dvoyni/cog/kernel"
+	"github.com/dvoyni/cog/plugins/platform"
 )
 
 // Tasks is the resource holding every task sfx offers others to schedule,
@@ -19,7 +20,9 @@ type Tasks struct {
 	// at the top of a later flush, the voices waiting on it starting there from
 	// their offsets. It polls the backend's device once, into DeviceView.
 	//
-	// sfx schedules it nowhere. A game schedules it on each update beat,
+	// sfx schedules it only on platform's ApplicationSuspendedEvent and
+	// ApplicationResumedEvent, with a delta of zero, to apply them at once,
+	// as Handlers says. A game schedules it on each update beat,
 	// after its recorders, passing the beat's Delta plus its Lost, so the
 	// playheads stay in step with what the device has played even after a
 	// stall, and joins it into the handler's out dependency:
@@ -31,6 +34,23 @@ type Tasks struct {
 	// An operation recorded by a job not ordered before it lands in the next
 	// flush, never lost.
 	Flush *kernel.Task[time.Duration, kernel.NoResult]
+}
+
+// Handlers is the resource holding every event handler sfx subscribes, so a
+// plugin listed after sfx orders its own around them with
+// configurator.OrderSubscriptions:
+//
+//	handlers, _ := configurator.Resource[sfx.Handlers]()
+//	configurator.OrderSubscriptions(mine, handlers.PauseVoices)
+type Handlers struct {
+	// PauseVoices handles platform.ApplicationSuspendedEvent: it records the
+	// suspend and schedules a flush applying it, after the jobs of the
+	// handlers before it, unless Config.PlayWhileSuspended is set.
+	PauseVoices kernel.Sub[platform.ApplicationSuspendedEvent]
+	// ResumeVoices handles platform.ApplicationResumedEvent: it records the
+	// resume and schedules a flush applying it, after the jobs of the
+	// handlers before it, unless Config.PlayWhileSuspended is set.
+	ResumeVoices kernel.Sub[platform.ApplicationResumedEvent]
 }
 
 // Queue is the resource every operation is recorded on, under

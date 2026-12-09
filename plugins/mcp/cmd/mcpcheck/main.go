@@ -58,8 +58,8 @@ func main() {
 		},
 	}
 	if _, err := supervisor.Spawn(configs, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gamepad.NewPlugin(),
 		gfx.NewPlugin(),

@@ -168,6 +168,7 @@ func (p *Plugin) Init(configurator *kernel.Configurator, config any) error {
 	p.logger = configurator.Logger()
 	p.deviceGoroutine.plugin = p
 	p.deviceGoroutine.stopping = make(chan struct{})
+	p.deviceGoroutine.suspendChanged = make(chan struct{}, 1)
 	configurator.BindSocket(kernel.Fill[sfx.BackendSocket](backend{plugin: p}))
 	return nil
 }

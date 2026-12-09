@@ -58,8 +58,8 @@ func main() {
 		},
 	}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
 		host.NewPlugin(),

@@ -25,7 +25,8 @@ type VoiceEntry struct {
 	// with, every SetVoice since merged in, as the game said them.
 	Options VoiceOptions
 	// Paused is whether the voice's playhead is stopped, by its own
-	// VoiceOptions.Paused or by Queue.SetPaused's pause of every voice, so a
+	// VoiceOptions.Paused, by Queue.SetPaused's pause of every voice or by the
+	// application's suspend, so a
 	// reader asking whether the playhead moves is answered about the playhead
 	// and not about who stopped it.
 	Paused bool

@@ -26,14 +26,14 @@ func (v liveVoices) Info(voice Voice) (VoiceEntry, bool) {
 	if slot == nil {
 		return VoiceEntry{}, false
 	}
-	return slot.makeVoiceEntry(v.table.paused), true
+	return slot.makeVoiceEntry(v.table.pausesEveryVoice()), true
 }
 
 // All yields every live voice, in slot order.
 func (v liveVoices) All() iter.Seq[VoiceEntry] {
 	return func(yield func(VoiceEntry) bool) {
 		for index := range v.table.slots {
-			if slot := &v.table.slots[index]; slot.state.live() && !yield(slot.makeVoiceEntry(v.table.paused)) {
+			if slot := &v.table.slots[index]; slot.state.live() && !yield(slot.makeVoiceEntry(v.table.pausesEveryVoice())) {
 				return
 			}
 		}
@@ -240,12 +240,12 @@ func (v liveVoices) resolve(clips clipTable, endings *[]voiceEnding) {
 // its rate runs out after half its clip. A looping voice wraps at its loop end
 // instead, and never ends by itself. A voice waiting on its clip does not
 // advance: it starts from its offset once the clip is ready, with no catch-up.
-// A suspended voice does not advance either, so it resumes on the same sample.
+// A paused voice does not advance either, so it resumes on the same sample.
 // The offset of a start owed in this flush stays where it was.
 func (v liveVoices) advance(delta time.Duration, endings *[]voiceEnding) {
 	for index := range v.table.slots {
 		slot := &v.table.slots[index]
-		if slot.state != slotStarting && slot.state != slotSounding || slot.suspended(v.table.paused) {
+		if slot.state != slotStarting && slot.state != slotSounding || slot.isPaused(v.table.pausesEveryVoice()) {
 			continue
 		}
 		moved := slot.playhead + time.Duration(float64(delta)*float64(max(slot.options.Pitch.Or(1), 0)))
@@ -261,8 +261,8 @@ func (v liveVoices) advance(delta time.Duration, endings *[]voiceEnding) {
 // sounds, from what the flush has applied: the W3C equations against the one
 // listener, heardFrom, give its distance, its falloff and cone and the
 // panning of its azimuth; buses gives its bus's volume, folded into its
-// audibility and so into its gains; and the pause of every voice, beside its
-// own, gives whether it is paused. The listener moving, a bus's volume and
+// audibility and so into its gains; and the pause of every voice and the
+// application's suspend, beside its own pause, give whether it is paused. The listener moving, a bus's volume and
 // the pause each change voices no operation names, which is why they are
 // computed in one pass of their own, and why the params alone say whether
 // the backend is owed an update. No bus reaches the backend: sfx decides the
@@ -271,7 +271,7 @@ func (v liveVoices) computeParams(heardFrom listener, buses busVolumes) {
 	front, up := heardFrom.resolveAxes()
 	for index := range v.table.slots {
 		if slot := &v.table.slots[index]; slot.state.live() {
-			slot.computeParams(heardFrom.position, front, up, buses.volumes[slot.bus], v.table.paused)
+			slot.computeParams(heardFrom.position, front, up, buses.volumes[slot.bus], v.table.pausesEveryVoice())
 		}
 	}
 }
@@ -342,7 +342,15 @@ type voiceTable struct {
 	// over the table rather than a voice's own, which each slot's options
 	// keep apart from it.
 	paused bool
+	// applicationSuspended is whether the application is suspended, which
+	// pauses every voice too, kept apart from paused, so the game's pause
+	// outlasts the resume.
+	applicationSuspended bool
 }
+
+// pausesEveryVoice answers whether every voice is paused: by
+// Queue.SetPaused, or by the application's suspend.
+func (t *voiceTable) pausesEveryVoice() bool { return t.paused || t.applicationSuspended }
 
 // slotState is where the voice in one slot of the table is in its life.
 type slotState uint8
@@ -429,7 +437,7 @@ func (s *tableSlot) makeVoiceEntry(paused bool) VoiceEntry {
 		Playhead:   s.playhead,
 		Duration:   s.bounds.duration,
 		Options:    s.options,
-		Paused:     s.suspended(paused),
+		Paused:     s.isPaused(paused),
 		Audibility: s.audibility,
 		Distance:   s.distance,
 	}
@@ -457,7 +465,7 @@ func (s *tableSlot) computeParams(listenerAt, front, up m.Vec3, busVolume float3
 			gains[source][output] *= s.audibility
 		}
 	}
-	s.params = VoiceParams{Gains: gains, Rate: max(s.options.Pitch.Or(1), 0), Paused: s.suspended(paused)}
+	s.params = VoiceParams{Gains: gains, Rate: max(s.options.Pitch.Or(1), 0), Paused: s.isPaused(paused)}
 }
 
 // looping answers whether the voice repeats rather than ending. Where it
@@ -491,9 +499,9 @@ func (s *tableSlot) restartFrom(offset time.Duration) {
 	}
 }
 
-// suspended answers whether the voice's playhead is stopped: by its own
+// isPaused answers whether the voice's playhead is stopped: by its own
 // VoiceOptions.Paused, or by the pause of every voice, paused.
-func (s *tableSlot) suspended(paused bool) bool {
+func (s *tableSlot) isPaused(paused bool) bool {
 	return paused || s.options.Paused.Or(false)
 }
 

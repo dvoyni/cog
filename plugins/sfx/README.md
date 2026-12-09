@@ -31,6 +31,12 @@ cameras or the ECS.
   equal-power panning, transcribed, one model for 3D and for 2D, around one
   listener the game places.
 - **A pause** of every voice, each resuming on the sample it stopped on.
+- **Paused while the application is suspended.** On platform's
+  `ApplicationSuspendedEvent`, as Android sends when the player leaves the
+  game, every voice pauses, music included, and the backend lets its device
+  rest; on `ApplicationResumedEvent` each resumes on the sample it stopped
+  on. The game's own pause outlasts the resume, and `Config.PlayWhileSuspended`
+  turns it off. Desktop systems report neither event.
 - **Clips by path,** read once and shared, preloaded from a loading screen,
   asked about without loading, released to get memory back; bytes the game
   holds play from a memory mount.
@@ -54,10 +60,12 @@ cameras or the ECS.
 
 - **`Plugin`**, from `NewPlugin()`, is sfx. **`Config`** is its part of the
   kernel's config: `MaxVoices`, zero meaning 64, `MaxBuses`, zero meaning
-  32, and `EndingsHeld`, how many endings `sfx_voices` answers, zero meaning
-  32.
+  32, `EndingsHeld`, how many endings `sfx_voices` answers, zero meaning
+  32, and `PlayWhileSuspended`.
 - **`Tasks.Flush`** is the task the game schedules on each update beat, after
   its recorders, given the beat's `Delta + Lost`.
+- **`Handlers`** holds sfx's subscriptions to the application's suspend and
+  resume, for a plugin to order its own around.
 - **`Queue`** is the resource every operation is recorded on: `Play`,
   `SetVoice`, `Seek`, `Stop`, `SetBus`, `StopBus`, `SetListener`,
   `SetPaused`, `Preload`, `Release` and `ReleaseAll`.
@@ -90,7 +98,8 @@ cameras or the ECS.
 ## Kernel surface
 
 - **Resources it installs:** `Tasks` (`Flush`), read in a later plugin's
-  `Init`, for the game to schedule; `Queue`, written under
+  `Init`, for the game to schedule; `Handlers` (`PauseVoices`,
+  `ResumeVoices`), for a later plugin to order its handlers around; `Queue`, written under
   `kernel.Write[sfx.Queue]` by every recorder; `LiveVoices`, `ClipTable`,
   `BusVolumes`, `Listener` and `DeviceView`, read under `kernel.Read` and
   written by sfx's flush alone; a private flush state, the bound backend and
@@ -99,11 +108,14 @@ cameras or the ECS.
   `sfx_voices`'s task.
 - **Resources it reads from other plugins:** `platform.FS`, for read, in the
   flush, as a clip's bytes are read at the first play or preload of its path.
-- **Tasks it offers:** `Tasks.Flush`, which sfx schedules nowhere.
+- **Tasks it offers:** `Tasks.Flush`, which sfx schedules only on the
+  suspend and the resume, with a delta of zero.
 - **Events it publishes:** `VoiceEndedEvent`, one per ending, from inside the
   flush.
-- **Events it subscribes to:** none of its own, so it has no `Handlers`
-  resource: `capability.Task` subscribes the handler that schedules
+- **Events it subscribes to:** platform's `ApplicationSuspendedEvent` and
+  `ApplicationResumedEvent`, each recording the suspend or the resume and
+  scheduling a flush that applies it, unless `Config.PlayWhileSuspended` is
+  set. `capability.Task` also subscribes the handler that schedules
   `sfx_voices`'s task to a private event of `capability`'s, which no plugin
   orders around.
 - **Sockets it declares:** `BackendSocket`, exclusive and not optional, so a

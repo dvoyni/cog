@@ -105,9 +105,9 @@ type OrientationEvent struct {
 
 // ApplicationSuspendedEvent is published when the application goes to the
 // background, where none of its windows is seen, as on Android when the user
-// leaves it or locks the screen: what the user would miss, such as music and
-// timers, is the application's to pause, and what it would lose, to save.
-// Desktop systems report none.
+// leaves it or locks the screen: metronome pauses its tracks and sfx its
+// voices by default, what else the user would miss is the application's to
+// pause, and what it would lose, to save. Desktop systems report none.
 type ApplicationSuspendedEvent struct{}
 
 // ApplicationResumedEvent is published when the application comes back from

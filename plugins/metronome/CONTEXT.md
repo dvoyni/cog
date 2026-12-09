@@ -12,6 +12,14 @@ _Avoid_: Loop, timer, ticker, clock
 A track that publishes no beats until it is resumed or stepped once. The time it spends paused does not exist for it, so it owes nothing when it resumes.
 _Avoid_: Frozen, stopped, halted
 
+**Suspended application**:
+The application in the background, between platform's suspend and resume, as on Android when the player leaves it. Every track that does not run while suspended is paused meanwhile, apart from the pause the game set.
+_Avoid_: Backgrounded, sleeping, hidden
+
+**Suspended pump**:
+metronome's own goroutine that runs platform's pump while the application is suspended, since the track the game runs it on is paused.
+_Avoid_: Background pump, keepalive
+
 **Step once**:
 To publish a paused track's next beat at once, as if one step of its time had passed; with a variable track named first, a beat where its own time stands, no time passing. Several are asked for as a number of times.
 _Avoid_: Advance, tick, step (which is the span a fixed-step track's beats stand for)

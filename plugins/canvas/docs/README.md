@@ -242,8 +242,8 @@ func main() {
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
 		host.NewPlugin(), // windows, and keyboard and mouse

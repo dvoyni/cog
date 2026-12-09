@@ -30,7 +30,9 @@ Status: built, every section, from the otosound tickets of the
 unmeasured is stated where it falls: oto's behaviour on a device switch, in
 *Loss, the retry, and what it can recover*, and the 10 ms default on Linux,
 in *oto's open issues and known risks*. v1's otosound, which this
-ports, was built and tested on v1's kernel.
+ports, was built and tested on v1's kernel. The device's rest while the
+application is suspended is built by
+[metronome and sfx: pause on the application's suspend and resume on its return, by default](https://github.com/dvoyni/cog/issues/1400).
 
 ## Problem Statement
 
@@ -139,23 +141,24 @@ otosound to a new oto or decoder.
 19. As a game developer on Windows, I want a machine with no output device reported rather than answered as ready, so that the one fact otosound promises to say is said.
 20. As a game developer on Windows, I want a device plugged in after the game started to be heard, so that a late headset works.
 21. As a game developer, I want the design to state what a lost device can and cannot come back from, so that I don't expect a recovery oto cannot give.
+22. As a player on Android, I want the game silent and its sound device at rest while it is in the background, so that it spends no battery on sound I cannot hear.
 
 ### Several kernels
 
-22. As a game developer running several kernels in one process, I want each kernel's sound audible, so that a second simulation is heard.
-23. As a game developer, I want a later kernel's ignored device settings reported, and its `Device` to answer the values in force, so that I know which rate I got.
+23. As a game developer running several kernels in one process, I want each kernel's sound audible, so that a second simulation is heard.
+24. As a game developer, I want a later kernel's ignored device settings reported, and its `Device` to answer the values in force, so that I know which rate I got.
 
 ### Configuring it
 
-24. As a game developer, I want otosound's settings to be a plain `Config` whose zero values are stated defaults, its tuning counts among them, so that I tune the buffer, the residency limit and the read-ahead without code.
-25. As a game developer, I want a setting out of its range, such as a negative buffer size, refused at once, so that a typo is named at composition.
+25. As a game developer, I want otosound's settings to be a plain `Config` whose zero values are stated defaults, its tuning counts among them, so that I tune the buffer, the residency limit and the read-ahead without code.
+26. As a game developer, I want a setting out of its range, such as a negative buffer size, refused at once, so that a typo is named at composition.
 
 ### Testing it
 
-26. As a test author, I want every obligation otosound owes proved without a sound card, so that the proofs run in CI.
-27. As a test author, I want the device thread's allocations measured at zero over a full block, so that a change that allocates there fails at once.
-28. As a test author, I want every piece of state shared between the flush and otosound's goroutines tested under the race detector, each test seen failing with its guard removed, so that a broken handoff is caught.
-29. As a maintainer, I want oto's version, the fork's pin and oto's known issues stated, so that a bump checks exactly what otosound leans on.
+27. As a test author, I want every obligation otosound owes proved without a sound card, so that the proofs run in CI.
+28. As a test author, I want the device thread's allocations measured at zero over a full block, so that a change that allocates there fails at once.
+29. As a test author, I want every piece of state shared between the flush and otosound's goroutines tested under the race detector, each test seen failing with its guard removed, so that a broken handoff is caught.
+30. As a maintainer, I want oto's version, the fork's pin and oto's known issues stated, so that a bump checks exactly what otosound leans on.
 
 ## Implementation Decisions
 
@@ -574,11 +577,12 @@ A streamed voice gets a read-ahead goroutine and a read-ahead ring. The device t
 
 ([sfx: what pauses sound in v2, where v1 suspended on app's pause](https://github.com/dvoyni/cog/issues/950))
 
-- **A pause crosses the seam as `VoiceParams.Paused` updates** for every live voice, which sfx emits when the game records `Queue.SetPaused`. otosound has no other path for it, and never calls oto's `Context.Suspend`.
+- **A pause crosses the seam as `VoiceParams.Paused` updates** for every live voice, which sfx emits when the game records `Queue.SetPaused`. otosound has no other path for it, and never calls oto's `Context.Suspend` for it.
 - **A paused voice ramps to silence over a block and holds its playhead,** so it resumes on the same sample, ramping back up over a block. A paused voice already silent is left out of the block, frozen and inaudible.
 - **The device stays open and is fed silence.** Closing it would risk a reopen that fails, and cost the open again.
 - **Zeroing a gain does not suspend:** a voice keeps advancing whatever its gain is, so the mixer stops the playhead, not just the sound.
-- **oto's open issues on `Suspend` are never reached:** on macOS it leaves up to four AudioQueue buffers queued, so audio from before a seek plays at `Resume` ([ebitengine/oto#336](https://github.com/ebitengine/oto/issues/336)), and on PulseAudio it does not cork the stream, so the sink stays active and draws power ([ebitengine/oto#292](https://github.com/ebitengine/oto/issues/292)).
+- **The application's suspend is the one call of `Context.Suspend`.** sfx pauses every voice through the same updates, and then calls the socket's `Suspend(true)`; `Suspend` stores what was asked in an atomic and wakes the device goroutine, which suspends the context at once, so on Android oto pauses its Oboe stream, which then pulls nothing: nothing audible, and no power spent feeding it, for a suspend that may last hours. `Suspend(false)` resumes it the same way. The goroutine alone calls the device, as it alone polls it, and tells it only what differs from what it last told it; a suspend asked before the device plays is applied once it plays. While the context is suspended the goroutine polls nothing, since nothing pulls the player, and sets no timer, waking only when the flush asks again or stop ends it. The context is the process's, so every kernel's player rests with it, and the goroutine resumes a context it suspended on its way out, for the kernels after. A suspend or resume oto refuses is tried again at the goroutine's next wake, and reported never: once a device has been ready, nothing about it is reported. While the context is suspended nothing drains the handoff ring, and `Emit` merges into the staging changes once it is full, as behind a slow mixer.
+- **oto's open issues on `Suspend` are not reached by the game's pause,** and the application's suspend reaches it only where it is reported, on Android, whose Oboe driver they do not concern: on macOS it leaves up to four AudioQueue buffers queued, so audio from before a seek plays at `Resume` ([ebitengine/oto#336](https://github.com/ebitengine/oto/issues/336)), and on PulseAudio it does not cork the stream, so the sink stays active and draws power ([ebitengine/oto#292](https://github.com/ebitengine/oto/issues/292)).
 
 ### What otosound owes, and where it is met
 
@@ -598,6 +602,7 @@ sfx's design lists what a backend owes, numbered. otosound meets each so:
 | 8. A slot is stopped before sfx reuses it | relied on: the voice table carries no generation, and `Emit` records a flush's stops before its starts (*The handoff ring*, *The mixer*) |
 | 9. `Device()` is a field read | one atomic load and a copy (*The device*) |
 | 10. A device that could never be opened is reported once, by the backend, which then behaves as the headless backend does; a lost device is reported never | the first failure is logged once with `LogWarnOnce`, nothing is reported once a device has been ready, and a release is let go at once while no mixer pulls (*The device*, *Reports*, *The mixer never frees*) |
+| 11. `Suspend(true)` lets the device rest | the device goroutine suspends oto's context, and resumes it on `Suspend(false)` (*Pause*) |
 
 Beside the list, otosound keeps three properties of its own that the seam relies on: no flush's changes are lost (*The handoff ring*), the mixer never frees and never reads freed memory (*The mixer never frees*), and the resampler does not alias (*Resampling*).
 
@@ -683,6 +688,7 @@ Items 7 and 9 hold by the types they are: a prepared clip holds Go memory alone,
 | `Destroy` waiting for the prepares in flight | `TestDestroyWaitsForThePreparesInFlight` | the wait taken out of `Destroy` |
 | The device goroutine storing the `Device`, recording its first failure and logging it, while the flush reads `Device()` and logs reports of its own through the same Logger | `TestTheDeviceGoroutineLogsAndStoresTheDeviceWhileTheFlushReadsIt` | the `Device` stored by a plain write; the mutex taken out of the kernel Logger's record of what it logged once |
 | `Destroy` stopping the device goroutine and waiting for it before it closes the player, so nothing of the goroutine's reaches the device or the Logger once the kernel is gone | `TestDestroyStopsTheDeviceGoroutineBeforeItClosesThePlayer` | the wait taken out of the device goroutine's stop |
+| The flush asking for suspends and resumes while the device goroutine follows them, polls the device, loses it and takes it again | `TestTheFlushAsksForSuspendsWhileTheDeviceGoroutineFollowsThem` | the suspend asked for stored by a plain write |
 
 The fake device keeps a log of its calls unguarded, as oto's device keeps its player, so the detector sees any call otosound does not order: `Voices`' take before the device goroutine's calls, and `Destroy`'s close after the goroutine has returned. Each test, run alone, fails with each break in its row. In the whole suite a break can show first in another test that meets it, since the detector reports one race once in a process.
 
