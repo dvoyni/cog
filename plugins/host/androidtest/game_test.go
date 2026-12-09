@@ -141,6 +141,23 @@ func (g *game) goHome(t *testing.T) {
 	g.expect(t, suspendPatterns...)
 }
 
+// waitScreenKeptOn waits, at most lineWait, for the game's window to keep
+// the screen on, FLAG_KEEP_SCREEN_ON among the flags dumpsys window lists
+// for it, the window named for the activity alone, failing t where it does
+// not.
+func (g *game) waitScreenKeptOn(t *testing.T) {
+	t.Helper()
+	waitFor(t, "the game's window keeping the screen on", func() bool {
+		gameWindow := g.device.run(t, "shell", "dumpsys", "window", gameActivity)
+		for _, line := range strings.Split(gameWindow, "\n") {
+			if flags, isFlags := strings.CutPrefix(strings.TrimSpace(line), "fl="); isFlags {
+				return slices.Contains(strings.Fields(flags), "KEEP_SCREEN_ON")
+			}
+		}
+		return false
+	})
+}
+
 // waitGone waits, at most lineWait, for the process the game was launched in
 // to end, failing t where it does not.
 func (g *game) waitGone(t *testing.T) {

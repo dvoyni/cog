@@ -49,6 +49,24 @@ type WindowsSocket interface {
 	Pump(changes []WindowChange) []WindowChange
 }
 
+// DeviceSleepSocket is the device's sleep seam: it keeps the device awake for
+// the game, its display from sleeping and its screensaver from starting after
+// the system's idle timeout, as a player reads or watches without touching
+// it, or lets it sleep. At most one plugin fills it, the window system's, in
+// its Init, with
+// configurator.BindSocket(kernel.Fill[platform.DeviceSleepSocket](...)); with
+// none, the system's idle timeout applies as to any app. Only ProcessEvents
+// calls it, on the main thread, at its first run, with
+// Config.AllowDeviceSleep.
+type DeviceSleepSocket interface {
+	// SetDeviceSleepAllowed lets the device sleep after the system's idle
+	// timeout, where allowed is true, or keeps it awake from now on, until
+	// the binding's plugin stops: while the game runs, or, on a system that
+	// keeps a device awake for a window, while one of the game's windows is
+	// shown.
+	SetDeviceSleepAllowed(allowed bool)
+}
+
 // OnScreenKeyboardSocket is the on-screen keyboard: the keyboard the system
 // or the storefront shows over the game, for a player with no physical one,
 // whose typing arrives as ordinary input. At most one plugin fills it, in its

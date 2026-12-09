@@ -38,6 +38,8 @@ type fake struct {
 	// monitors is what MonitorMetrics answers for each window, and unknown
 	// for a window missing.
 	monitors map[platform.Window]platform.MonitorMetrics
+	// deviceSleep, where set, is bound to DeviceSleepSocket.
+	deviceSleep *recordingDeviceSleep
 }
 
 func newFake() *fake {
@@ -63,6 +65,9 @@ func (f *fake) Init(c *kernel.Configurator, config any) error {
 	}
 	for _, mount := range f.mounts {
 		c.AttachSocket(mount)
+	}
+	if f.deviceSleep != nil {
+		c.BindSocket(kernel.Fill[platform.DeviceSleepSocket](f.deviceSleep))
 	}
 	return nil
 }
@@ -131,6 +136,16 @@ func (f *fake) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	changes = append(changes, f.windowChanges...)
 	f.windowChanges = f.windowChanges[:0]
 	return changes
+}
+
+// recordingDeviceSleep is the device sleep seam as the fake binds it: it
+// records whether each call allowed the device's sleep.
+type recordingDeviceSleep struct {
+	calls []bool
+}
+
+func (d *recordingDeviceSleep) SetDeviceSleepAllowed(allowed bool) {
+	d.calls = append(d.calls, allowed)
 }
 
 // pumpEvent asks the test plugin to schedule ProcessEvents.
@@ -1236,6 +1251,19 @@ func TestWindowsBoundAfterPlatformOpen(t *testing.T) {
 	h.pump()
 	if got := h.takePublished(); !slices.Equal(got, []any{platform.WindowOpenedEvent{Window: window}}) {
 		t.Fatalf("the pump published %v, want the window opened", got)
+	}
+}
+
+func TestTheFirstPumpKeepsTheDeviceAwakeUnlessTheConfigAllowsItsSleep(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		f := newFake()
+		f.deviceSleep = &recordingDeviceSleep{}
+		h := spawnConfigured(t, f, platform.Config{AllowDeviceSleep: allowed})
+		h.pump()
+		h.pump()
+		if want := []bool{allowed}; !slices.Equal(f.deviceSleep.calls, want) {
+			t.Errorf("two pumps with AllowDeviceSleep %v set the device's sleep allowed %v, want %v", allowed, f.deviceSleep.calls, want)
+		}
 	}
 }
 

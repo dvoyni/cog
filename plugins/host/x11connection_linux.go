@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/dvoyni/cog/plugins/host/internal/x11"
 	"github.com/dvoyni/cog/plugins/input"
@@ -22,6 +23,10 @@ import (
 // restore; its focus's; and its keys'.
 const x11EventMask = x11.EventMaskStructureNotify | x11.EventMaskPropertyChange | x11.EventMaskFocusChange |
 	x11.EventMaskKeyPress | x11.EventMaskKeyRelease
+
+// x11ScreenSaverResetInterval is how often the server's screensaver is reset
+// while the device is kept awake, as SDL resets it.
+const x11ScreenSaverResetInterval = 30 * time.Second
 
 // The atoms the plugin interns as it connects, each its index in
 // x11Connection.atoms and its name in x11AtomNames.
@@ -169,6 +174,10 @@ type x11Connection struct {
 	icons      []windowIcon
 	class      string
 	iconValues []uint32
+	// screenSaver is what it keeps of the device kept awake, and
+	// screenSaverReset when it last reset the server's screensaver.
+	screenSaver      linuxScreenSaver
+	screenSaverReset time.Time
 }
 
 // connect connects to the X server DISPLAY names, interns the atoms, sets
@@ -223,12 +232,17 @@ func (c *x11Connection) connect() error {
 	c.class = appID + "\x00" + appID + "\x00"
 	c.iconValues = makeNetWMIcon(c.icons, conn.MaxChangePropertyValues())
 	c.icons = nil
+	if c.screenSaver.keptAwake {
+		_ = conn.SuspendScreenSaver(true)
+	}
 	return nil
 }
 
-// disconnect destroys every window left open and closes the connection, on
+// disconnect destroys every window left open, releases the session's
+// screensaver and closes the connection, which ends the server's suspend, on
 // the main thread. The Xlib Display* stays open for the process.
 func (c *x11Connection) disconnect() {
+	c.screenSaver.keepAwake(false)
 	if c.conn != nil {
 		for _, open := range c.windows {
 			_ = c.conn.DestroyWindow(open.id)
@@ -237,6 +251,35 @@ func (c *x11Connection) disconnect() {
 	}
 	c.text.stop()
 	*c = x11Connection{}
+}
+
+// keepAwake keeps the device awake, where keptAwake is true, or lets it
+// sleep, unless it does already: it inhibits the session's screensaver or
+// releases it, and over the connection, or from its connect where none is
+// made yet, suspends the server's screensaver with MIT-SCREEN-SAVER, for the
+// next pump to reset it, or ends the suspend.
+func (c *x11Connection) keepAwake(keptAwake bool) {
+	if keptAwake == c.screenSaver.keptAwake {
+		return
+	}
+	c.screenSaver.keepAwake(keptAwake)
+	if c.conn != nil {
+		_ = c.conn.SuspendScreenSaver(keptAwake)
+		c.screenSaverReset = time.Time{}
+	}
+}
+
+// resetScreenSaver resets the server's screensaver, as a key pressed would,
+// where the device is kept awake and x11ScreenSaverResetInterval has passed
+// since it last did, for a screensaver that heeds no suspend.
+func (c *x11Connection) resetScreenSaver() {
+	if !c.screenSaver.keptAwake {
+		return
+	}
+	if now := time.Now(); now.Sub(c.screenSaverReset) >= x11ScreenSaverResetInterval {
+		_ = c.conn.ResetScreenSaver()
+		c.screenSaverReset = now
+	}
 }
 
 // receive is the connection's event handler: it buffers packet, an event or

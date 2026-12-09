@@ -261,6 +261,22 @@ func runSetxkbmap(arguments ...string) error {
 	return nil
 }
 
+// errNoScreenSaverSuspend is what DeviceKeptAwake answers where the server
+// lacks MIT-SCREEN-SAVER at 1.1, which the plugin suspends its screensaver
+// through.
+var errNoScreenSaverSuspend = platformtest.Unsupported("the X server lacks MIT-SCREEN-SAVER 1.1, so only the session's D-Bus inhibition, unit-tested in internal/dbus, keeps the device awake")
+
+// DeviceKeptAwake answers whether the plugin suspended the server's
+// screensaver: no client can read a suspend back. The session's inhibition
+// over D-Bus is internal/dbus's to test.
+func (d x11Driver) DeviceKeptAwake() (bool, error) {
+	keptAwake, suspendable := host.X11KeptAwake(d.plugin)
+	if !suspendable {
+		return false, errNoScreenSaverSuspend
+	}
+	return keptAwake, nil
+}
+
 // TextInput answers whether the plugin turned text input on in window, and
 // the area it keeps there for IBus, in window space, with its cursor's
 // offset: no client can read back what IBus holds.

@@ -20,7 +20,8 @@ import (
 // open asked while none lives are held for the next, in finishHeld and
 // heldURLs; the requests host made, the on-screen keyboard shown and the
 // screen orientation asked, zero for none, are kept for every activity, made
-// again on one Android made again.
+// again on one Android made again; and screenKeptOn is whether host keeps the
+// screen on, every activity made keeping it on while it is.
 type currentActivityState struct {
 	mutex             sync.Mutex
 	aliveActivity     javaActivity
@@ -29,6 +30,7 @@ type currentActivityState struct {
 	heldURLs          []string
 	keyboardShown     bool
 	screenOrientation int32
+	screenKeptOn      bool
 }
 
 // currentActivity is the activity alive: one for the process, as the
@@ -85,6 +87,21 @@ func (s *currentActivityState) requestOrientations(screenOrientation int32) {
 	}
 }
 
+// setScreenKeptOn keeps whether host keeps the screen on, for every activity
+// made after, and keeps the activity alive's screen on, where keptOn is
+// true, or lets it sleep, unless it does already.
+func (s *currentActivityState) setScreenKeptOn(keptOn bool) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	if keptOn == s.screenKeptOn {
+		return
+	}
+	s.screenKeptOn = keptOn
+	if s.aliveActivity != nil {
+		s.aliveActivity.setScreenKeptOn(keptOn)
+	}
+}
+
 // repeatRequests makes the requests host made again of the activity alive,
 // if any: the on-screen keyboard shown and the orientations asked. The pump
 // calls it as it decodes an activity Android made again.
@@ -103,7 +120,8 @@ func (s *currentActivityState) repeatRequests() {
 }
 
 // keep makes activity, whose ANativeActivity is at id, the one alive,
-// deleting the reference to one still alive, and makes on it the finish and the URLs held,
+// deleting the reference to one still alive, keeps its screen on while host
+// keeps the screen on, and makes on it the finish and the URLs held,
 // logging each URL it cannot open; then it records the activity made, for the
 // pump to make host's requests again on it, which asks nothing of the first,
 // made before the game runs. Java's main thread calls it, at the activity's
@@ -116,6 +134,9 @@ func (s *currentActivityState) keep(id uintptr, activity javaActivity) {
 	}
 	s.aliveActivity = activity
 	s.aliveActivityID = id
+	if s.screenKeptOn {
+		activity.setScreenKeptOn(true)
+	}
 	for _, url := range s.heldURLs {
 		if err := activity.openURL(url); err != nil {
 			shownWindow.logWarning("host: opening a URL asked while no activity lived", "error", err)
@@ -161,6 +182,10 @@ type javaActivity interface {
 	// requestOrientations asks Android to turn the activity only to
 	// screenOrientation, one of ActivityInfo's SCREEN_ORIENTATION_ values.
 	requestOrientations(screenOrientation int32)
+	// setScreenKeptOn keeps the screen on while the activity's window is
+	// shown, where keptOn is true, or lets it sleep after the system's
+	// screen timeout.
+	setScreenKeptOn(keptOn bool)
 	// deleteReference deletes host's reference to the activity's Java
 	// object.
 	deleteReference()

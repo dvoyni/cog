@@ -11,6 +11,11 @@ import (
 // locked by its runs alone, which so never overlap.
 type eventProcessor struct {
 	windows kernel.ExclusiveSocket[WindowsSocket]
+	// deviceSleep is told deviceSleepAllowed, Config.AllowDeviceSleep, at
+	// the first run, which sets deviceSleepSet.
+	deviceSleep        kernel.ExclusiveSocket[DeviceSleepSocket]
+	deviceSleepAllowed bool
+	deviceSleepSet     bool
 	// applied is every window as last applied through the WindowsSocket, in
 	// the order they were opened.
 	applied []appliedWindow
@@ -31,18 +36,26 @@ type appliedWindow struct {
 	cursor CursorRequest
 }
 
-// processEvents is ProcessEvents, the pump task: it lets go, through the bound
+// processEvents is ProcessEvents, the pump task: at its first run it tells
+// the DeviceSleepSocket bound whether the device may sleep, as
+// Config.AllowDeviceSleep says. Then it lets go, through the bound
 // WindowsSocket, of every empty native handle whose event's jobs have
 // finished, applies the request through it, lets it pump, folds the window
 // changes it reports into the window state, then publishes them in order,
 // keeping each empty handle's event's jobs to wait for and closing on each
-// close request no handler cancelled. After them it
-// asks the WindowsSocket for the monitor of every window open, in the order
-// the windows opened, and keeps and publishes each one first known or
-// changed. Without a WindowsSocket it does nothing.
+// close request no handler cancelled. After them it asks the WindowsSocket
+// for the monitor of every window open, in the order the windows opened, and
+// keeps and publishes each one first known or changed. Without a
+// WindowsSocket it does nothing more.
 func processEvents(k *kernel.Kernel, _ kernel.NoArg, processorHandle kernel.Write[*eventProcessor], managerHandle kernel.Write[*WindowManager]) kernel.NoResult {
 	processor := processorHandle.Get()
 	manager := managerHandle.Get()
+	if !processor.deviceSleepSet {
+		processor.deviceSleepSet = true
+		if deviceSleep := processor.deviceSleep.Get(); deviceSleep != nil {
+			deviceSleep.SetDeviceSleepAllowed(processor.deviceSleepAllowed)
+		}
+	}
 	windows := processor.windows.Get()
 	if windows == nil {
 		return kernel.NoResult{}

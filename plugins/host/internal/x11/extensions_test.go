@@ -114,6 +114,7 @@ func xvfbLike() *fakeServer {
 			"XFIXES":                  {138, 87, 140},
 			"RENDER":                  {139, 0, 142},
 			"XTEST":                   {132, 0, 0},
+			"MIT-SCREEN-SAVER":        {144, 91, 0},
 		},
 		versions: map[uint8]version{
 			128: {0, u16s(1, 0)},
@@ -123,6 +124,7 @@ func xvfbLike() *fakeServer {
 			138: {0, u32s(6, 0)},
 			139: {0, u32s(0, 11)},
 			132: {2, u16s(2, 0)}, // XTEST's second byte is its major version
+			144: {0, u16s(1, 1)},
 		},
 	}
 }
@@ -136,8 +138,8 @@ func TestStartingSendsEachBatchTogetherAndNegotiatesEachExtension(t *testing.T) 
 	if c.Setup().Screen.Root != 0x600 {
 		t.Errorf("the root = %#x, want the screen DISPLAY names, 0x600", c.Setup().Screen.Root)
 	}
-	if want := []uint16{0, 0, 8, 15}; !slices.Equal(server.seqsAtReads, want) {
-		t.Errorf("requests sent at each read = %v, want %v: the setup's header and the rest, then the 8 queries together, then the 7 versions", server.seqsAtReads, want)
+	if want := []uint16{0, 0, 9, 17}; !slices.Equal(server.seqsAtReads, want) {
+		t.Errorf("requests sent at each read = %v, want %v: the setup's header and the rest, then the 9 queries together, then the 8 versions", server.seqsAtReads, want)
 	}
 	want := Extensions{
 		GenericEvent: Extension{Present: true, Opcode: 128, Major: 1},
@@ -147,6 +149,7 @@ func TestStartingSendsEachBatchTogetherAndNegotiatesEachExtension(t *testing.T) 
 		XFixes:       Extension{Present: true, Opcode: 138, FirstEvent: 87, FirstError: 140, Major: 6},
 		Render:       Extension{Present: true, Opcode: 139, FirstError: 142, Minor: 11},
 		XTest:        Extension{Present: true, Opcode: 132, Major: 2, Minor: 2},
+		ScreenSaver:  Extension{Present: true, Opcode: 144, FirstEvent: 91, Major: 1, Minor: 1},
 	}
 	if got := *c.Extensions(); got != want {
 		t.Errorf("extensions =\n%+v,\nwant\n%+v", got, want)
@@ -176,6 +179,7 @@ func TestTheVersionsAskedAreTheOnesTheDesignNeeds(t *testing.T) {
 		"XFIXES":                  append([]byte{0, 3, 0}, le.AppendUint32(le.AppendUint32(nil, 6), 0)...),
 		"RENDER":                  append([]byte{0, 3, 0}, le.AppendUint32(le.AppendUint32(nil, 0), 11)...),
 		"XTEST":                   {0, 2, 0, 2, 0, 2, 0},
+		"MIT-SCREEN-SAVER":        {0, 2, 0, 1, 1, 0, 0},
 	} {
 		if got := asked[server.extensions[name][0]]; !bytes.Equal(got, want) {
 			t.Errorf("%s's version request after its opcode = %v, want %v", name, got, want)

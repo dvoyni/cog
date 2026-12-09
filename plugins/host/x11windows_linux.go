@@ -68,7 +68,9 @@ func (x11Windows) ReleaseNativeHandle(platform.Window) {}
 // since, are the input source's to report too, dropped until input first
 // collects them. Where the connection broke, it reports every window closed.
 // It then holds the pointer as the request of the window with the focus
-// asks, as SetCursor does, following the focus.
+// asks, as SetCursor does, following the focus, and while the device is kept
+// awake reads the session's answer to the screensaver's inhibition and
+// resets the server's screensaver every x11ScreenSaverResetInterval.
 func (w x11Windows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.x11
 	if !connection.inputCollected {
@@ -77,8 +79,10 @@ func (w x11Windows) Pump(changes []platform.WindowChange) []platform.WindowChang
 	if connection.conn != nil {
 		connection.read()
 		connection.pollInputMethod()
+		connection.screenSaver.inhibition.Poll()
 	}
 	if connection.conn != nil {
+		connection.resetScreenSaver()
 		connection.holdCursor()
 	}
 	changes = append(changes, connection.changes...)

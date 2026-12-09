@@ -53,6 +53,10 @@ _Avoid_: Monitor, display, screen size
 The application going to the background, where none of its windows is seen, as when an Android user leaves it or locks the screen; it resumes when it comes back. Desktop systems report none.
 _Avoid_: Pause, which is a metronome track's and sfx's; background
 
+**Device sleep**:
+The device's display sleeping, and its screensaver starting, after the system's idle timeout, as for any app. The window system's plugin keeps the device awake while the game runs, unless the game allows its sleep.
+_Avoid_: Screensaver inhibit, keep-awake, wake lock
+
 **Pump**:
 The pinned task that reads the platform's pending events and publishes them as kernel events; the application schedules it from the tracks it chooses.
 _Avoid_: Event loop, message loop, poll

@@ -13,7 +13,7 @@ in it.
 
 Status: windows, the pump, the filesystems, focus, resize, the application's
 suspend and resume, low memory, the cursor, the filesystem adapters, the memory mount,
-the headless plugin, the on-screen keyboard's socket, opening URLs, the operating system and the shared window suite's window tests are built. The decisions come from the
+the headless plugin, the on-screen keyboard's socket, opening URLs, the operating system, the device's sleep and the shared window suite's window tests are built. The decisions come from the
 [platform map](https://github.com/dvoyni/cog/issues/610); each section links
 the ticket that holds its detail. The vocabulary is in
 [`CONTEXT.md`](../CONTEXT.md).
@@ -64,6 +64,7 @@ focus, the effective cursor mode, and the cursor position the pump last applied.
 | `URLSocket` | optional exclusive socket | The seam that opens URLs: bound by host. |
 | `URLOpener` | resource | Opens a URL through the `URLSocket` bound, from any job under its read lock, answering `ErrNoURLOpener` when none is. |
 | `OperatingSystemSocket` | optional exclusive socket | The seam that tells the operating system, its version and the device: bound by host, or in a test by `platform/headless`. |
+| `DeviceSleepSocket` | optional exclusive socket | The seam that keeps the device awake while the game runs, its display from sleeping and its screensaver from starting, or lets it sleep, as `Config.AllowDeviceSleep` says: bound by host. |
 | `OperatingSystem` | resource | Answers the system the game runs on through the `OperatingSystemSocket` bound, from any job under its read lock: its `Name`, one of the `OperatingSystem…` constants or a binding's own, its `Version`, and the `DeviceModel` and `DeviceManufacturer`, every answer empty, `OperatingSystemUnknown` for the name, when none is. |
 
 **A seam bound wrongly panics** as a composition error, which the kernel
@@ -667,6 +668,31 @@ with the version and the device asked for feuds' analytics in
 - **`runtime.GOOS` stays where it picks code.** host, gamepad and the test
   harnesses choose code by the build, not by what the game is told.
 
+## The device's sleep
+
+From [host on Android: keep the screen on while the game's activity is shown](https://github.com/dvoyni/cog/issues/1404).
+
+- **Kept awake by default.** A game is often watched untouched, a player
+  reading or an AI taking its turn, and on a phone the screen's sleep
+  stops the activity and suspends the game. So the device is kept awake
+  while the game runs, as games usually keep it and as SDL does by
+  default, and a game needs no code of its own for it.
+- **Allowed by the game's config.** `Config.AllowDeviceSleep`, named for
+  what `true` gives, lets the device sleep after the system's idle timeout
+  as for any app: a choice for the whole game, which no event changes.
+- **A socket the window system's plugin binds.** `DeviceSleepSocket`,
+  exclusive and optional, is `SetDeviceSleepAllowed(allowed)`. Every
+  system's way of keeping a device awake is the window system's, some tied
+  to a window, so the plugin that binds `WindowsSocket` binds it too:
+  host, in its system's own way
+  ([host's design](../../host/docs/design.md#the-device-kept-awake)).
+  Nothing bound keeps nothing awake.
+- **Told at the first pump, on the main thread.** `ProcessEvents` calls it
+  once, at its first run, before it applies the window request, so a
+  system whose calls must run on the main thread makes them there, and a
+  kernel that pumps no windows keeps nothing awake. The binding lets the
+  device sleep again as its plugin stops.
+
 ## The headless plugin
 
 From [The headless recording adapter](https://github.com/dvoyni/cog/issues/670),
@@ -756,8 +782,11 @@ space, and maps them to its system's. It has three parts:
 - **Reading what the system shows:** a window's title (`Title`), whether it is
   shown (`Shown`), the cursor shown, its shape and visibility
   (`ShownCursor`), the window system the plugin started on
-  (`WindowSystem`), and whether the system's text input is on in a window,
-  with the area it holds there for an input method (`TextInput`).
+  (`WindowSystem`), whether the system's text input is on in a window,
+  with the area it holds there for an input method (`TextInput`), and
+  whether the system keeps the device awake for the plugin
+  (`DeviceKeptAwake`). A spawn sets platform's own `Config` too, as the
+  test of the device's sleep does.
 
 Any method may answer an error of **`Unsupported(reason)`**, and the suite
 then skips the test, saying why; any other error fails it. A test also skips

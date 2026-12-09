@@ -532,3 +532,33 @@ func LockX11Group(p *Plugin, group uint8) error {
 	}
 	return connection.conn.Roundtrip()
 }
+
+// X11KeptAwake answers whether p keeps the device awake over its connection
+// to the X server, the server's screensaver suspended with
+// MIT-SCREEN-SAVER, which no client can read back, false where p holds no
+// connection; and whether p can suspend it, which it cannot where the server
+// lacks MIT-SCREEN-SAVER at 1.1.
+func X11KeptAwake(p *Plugin) (keptAwake, suspendable bool) {
+	connection := &p.native.x11
+	if connection.conn == nil {
+		return false, true
+	}
+	return connection.screenSaver.keptAwake, connection.conn.CanSuspendScreenSaver()
+}
+
+// WaylandKeptAwake answers whether p keeps the device awake through
+// idle-inhibit, an idle inhibitor on the surface of every window open, and
+// at least one open, which no client can read back from the compositor,
+// false where p holds no connection; and whether the compositor offers
+// idle-inhibit, without which p makes no inhibitor.
+func WaylandKeptAwake(p *Plugin) (keptAwake, offered bool) {
+	connection := &p.native.wayland
+	if connection.display == 0 {
+		return false, true
+	}
+	if connection.idleInhibitManager == 0 {
+		return false, false
+	}
+	uninhibited := slices.ContainsFunc(connection.windows, func(window waylandWindow) bool { return window.idleInhibitor == 0 })
+	return len(connection.windows) > 0 && !uninhibited, true
+}

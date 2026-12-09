@@ -30,6 +30,9 @@ const (
 	waylandDecorationManagerVersion = 1
 	// waylandToplevelIconVersion is xdg-toplevel-icon's 1, its only one.
 	waylandToplevelIconVersion = 1
+	// waylandIdleInhibitVersion is idle-inhibit-unstable-v1's 1, its only
+	// one.
+	waylandIdleInhibitVersion = 1
 )
 
 // waylandFirstConfigureTimeout is how long an open or a show waits for the
@@ -121,6 +124,12 @@ type waylandConnection struct {
 	iconManager  wayland.Proxy
 	toplevelIcon wayland.Proxy
 	iconBuffers  []wayland.Proxy
+	// idleInhibitManager is zwp_idle_inhibit_manager_v1, where the
+	// compositor offers it, which gives every window an idle inhibitor
+	// while the device is kept awake, and screenSaver what the connection
+	// keeps of the device kept awake.
+	idleInhibitManager wayland.Proxy
+	screenSaver        linuxScreenSaver
 	// windows are the windows open, in the order they opened, found by
 	// scanning, since a game has few; lastWindowID is the last id given
 	// one, which tags its objects.
@@ -210,11 +219,15 @@ func (c *waylandConnection) startLibdecor() error {
 }
 
 // disconnect destroys every window left open, libdecor's context and the
-// globals, and closes the connection, on the main thread. It keeps
-// plainDecorations, which is the plugin's config.
+// globals, releases the session's screensaver and closes the connection, on
+// the main thread. It keeps plainDecorations, which is the plugin's config.
 func (c *waylandConnection) disconnect() {
 	for index := range c.windows {
 		c.windows[index].destroy()
+	}
+	c.screenSaver.keepAwake(false)
+	if c.idleInhibitManager != 0 {
+		wayland.DestroyIdleInhibitManager(c.idleInhibitManager)
 	}
 	if c.toplevelIcon != 0 {
 		wayland.DestroyToplevelIcon(c.toplevelIcon)
@@ -406,6 +419,8 @@ func (c *waylandConnection) bindGlobal(name uint32, iface []byte, version uint32
 		wayland.Listen(c.wmBase, waylandWMBaseTag)
 	case "xdg_activation_v1":
 		c.activation = wayland.Bind(c.registry, name, wayland.ActivationInterface, min(version, waylandActivationVersion))
+	case "zwp_idle_inhibit_manager_v1":
+		c.idleInhibitManager = wayland.Bind(c.registry, name, wayland.IdleInhibitManagerInterface, min(version, waylandIdleInhibitVersion))
 	case "xdg_toplevel_icon_manager_v1":
 		c.iconManager = wayland.Bind(c.registry, name, wayland.ToplevelIconManagerInterface, min(version, waylandToplevelIconVersion))
 	case decorationGlobal:
@@ -446,6 +461,7 @@ func (c *waylandConnection) openWindow(window platform.Window, entry platform.Wi
 		opened.fractional = wayland.GetFractionalScale(c.fractionalScaleManager, opened.surface)
 		wayland.Listen(opened.fractional, makeWaylandTag(waylandFractionalScaleTag, opened.id))
 	}
+	c.inhibitIdle(&opened)
 	c.windows = append(c.windows, opened)
 	index := len(c.windows) - 1
 	decoded := len(c.changes)
@@ -673,6 +689,9 @@ type waylandWindow struct {
 	// reported are its sizes as last reported, a zero scale until its open
 	// is.
 	reported waylandSizes
+	// idleInhibitor is its surface's zwp_idle_inhibitor_v1, made while the
+	// device is kept awake where the compositor offers idle-inhibit.
+	idleInhibitor wayland.Proxy
 	// cursor is the cursor asked of it; constraint is the pointer's
 	// constraint to it, made for the mode constrained while it is shown and
 	// its cursor's mode asks one, and held the mode the compositor holds in
@@ -683,11 +702,37 @@ type waylandWindow struct {
 	held        platform.CursorMode
 }
 
+// keepAwake keeps the device awake, where keptAwake is true, or lets it
+// sleep, unless it does already: it inhibits the session's screensaver or releases it, and gives
+// every window open an idle inhibitor or destroys it.
+func (c *waylandConnection) keepAwake(keptAwake bool) {
+	if keptAwake == c.screenSaver.keptAwake {
+		return
+	}
+	c.screenSaver.keepAwake(keptAwake)
+	for index := range c.windows {
+		if keptAwake {
+			c.inhibitIdle(&c.windows[index])
+		} else {
+			c.windows[index].releaseIdleInhibitor()
+		}
+	}
+}
+
+// inhibitIdle gives window's surface an idle inhibitor, where the device is
+// kept awake, the compositor offers idle-inhibit and the window has none.
+func (c *waylandConnection) inhibitIdle(window *waylandWindow) {
+	if c.screenSaver.keptAwake && c.idleInhibitManager != 0 && window.idleInhibitor == 0 {
+		window.idleInhibitor = wayland.CreateIdleInhibitor(c.idleInhibitManager, window.surface)
+	}
+}
+
 // destroy destroys the window's objects, its constraint's and its role's
 // first and its surface's last.
 func (w *waylandWindow) destroy() {
 	w.releaseConstraint()
 	w.destroyRole()
+	w.releaseIdleInhibitor()
 	if w.fractional != 0 {
 		wayland.DestroyFractionalScale(w.fractional)
 	}
@@ -695,6 +740,15 @@ func (w *waylandWindow) destroy() {
 		wayland.DestroyViewport(w.viewport)
 	}
 	wayland.DestroySurface(w.surface)
+}
+
+// releaseIdleInhibitor destroys the window's idle inhibitor, if it has one,
+// which lets the screen idle again.
+func (w *waylandWindow) releaseIdleInhibitor() {
+	if w.idleInhibitor != 0 {
+		wayland.DestroyIdleInhibitor(w.idleInhibitor)
+		w.idleInhibitor = 0
+	}
 }
 
 // makeWaylandTag answers the tag of the object of kind belonging to the

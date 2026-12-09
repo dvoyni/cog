@@ -63,6 +63,7 @@ var (
 	errNoShown        = platformtest.Unsupported("Android's window is the activity's, shown while it runs, whatever the window asks")
 	errNoCursor       = platformtest.Unsupported("Android shows no cursor")
 	errNoInputMethods = platformtest.Unsupported("Android's on-screen keyboard holds no area for an input method, whose composition host leaves out")
+	errNoWindowFlags  = platformtest.Unsupported("Android tells native code no window's flags, which androidtest reads over adb for the screen kept on")
 	errNotOpen        = errors.New("the window is not open")
 )
 
@@ -237,6 +238,9 @@ func (*driver) ShownCursor() (platform.CursorShape, bool, error) { return 0, fal
 func (*driver) TextInput(platform.Window) (bool, platform.Rect, int, error) {
 	return false, platform.Rect{}, 0, errNoInputMethods
 }
+
+// DeviceKeptAwake answers errNoWindowFlags.
+func (*driver) DeviceKeptAwake() (bool, error) { return false, errNoWindowFlags }
 
 // MeetsGate answers nil for the idle pump and a burst of input, which
 // allocate nothing on Android.

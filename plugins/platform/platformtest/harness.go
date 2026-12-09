@@ -103,6 +103,13 @@ func newHarness(t testing.TB, driver Driver) *harness {
 // It skips the test on Linux with no display.
 func (h *harness) spawn(mainWindow *platform.WindowEntry) {
 	h.t.Helper()
+	h.spawnConfigured(mainWindow, platform.Config{})
+}
+
+// spawnConfigured spawns as spawn does, platform configured with
+// platformConfig.
+func (h *harness) spawnConfigured(mainWindow *platform.WindowEntry, platformConfig platform.Config) {
+	h.t.Helper()
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		h.t.Skip("no display")
 	}
@@ -111,7 +118,8 @@ func (h *harness) spawn(mainWindow *platform.WindowEntry) {
 		plugin, config := h.driver.Plugin(mainWindow)
 		h.pluginName = plugin.Name()
 		var id kernel.KernelID
-		id, err = h.supervisor.Spawn(map[kernel.PluginName]any{h.pluginName: config}, 2, platform.NewPlugin(), input.NewPlugin(), plugin, h)
+		configs := map[kernel.PluginName]any{h.pluginName: config, platform.PluginName: &platformConfig}
+		id, err = h.supervisor.Spawn(configs, 2, platform.NewPlugin(), input.NewPlugin(), plugin, h)
 		h.kernel = h.supervisor.GetKernel(id)
 	})
 	if err != nil {

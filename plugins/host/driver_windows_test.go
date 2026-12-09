@@ -126,6 +126,10 @@ func (d *driver) Text(window platform.Window, text string) error {
 	return nil
 }
 
+// DeviceKeptAwake reads whether the main thread, which the suite calls it
+// on, requires the display, from its execution state.
+func (*driver) DeviceKeptAwake() (bool, error) { return win32.IsDisplayRequired(), nil }
+
 // TextInput reads whether window has an input context, which the plugin
 // associates only while a text field is edited, and where its input method
 // composes, in client pixels, read back into window space at the window's

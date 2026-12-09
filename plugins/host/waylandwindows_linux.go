@@ -94,8 +94,9 @@ func (waylandWindows) ReleaseNativeHandle(platform.Window) {}
 // resizes, and the keyboard's focus. The input changes they make, the
 // repeats of the key held that fell due since the last Pump, and what IBus
 // made of the keys since, it keeps for the input source. A warp's one-shot
-// lock made before the last Pump it lifts. Where the connection broke, it
-// reports every window closed.
+// lock made before the last Pump it lifts, and the session's answer to the
+// screensaver's inhibition it reads. Where the connection broke, it reports
+// every window closed.
 func (w waylandWindows) Pump(changes []platform.WindowChange) []platform.WindowChange {
 	connection := &w.plugin.native.wayland
 	if connection.display != 0 {
@@ -103,6 +104,7 @@ func (w waylandWindows) Pump(changes []platform.WindowChange) []platform.WindowC
 		connection.read()
 		connection.countRepeats(time.Now())
 		connection.pollInputMethod()
+		connection.screenSaver.inhibition.Poll()
 	}
 	changes = append(changes, connection.changes...)
 	connection.changes = connection.changes[:0]
