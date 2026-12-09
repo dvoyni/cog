@@ -198,6 +198,15 @@ plugins, resources, tasks, events and jobs. Then take the plugins you need:
 | steamworkshop | Steam, for storefront | [overview](plugins/steamworkshop/README.md) |
 | mcp | An agent attached to the running game | [overview](plugins/mcp/README.md) |
 
-[CONTEXT-MAP.md](CONTEXT-MAP.md) shows how they relate, and
-[CONTRIBUTING.md](CONTRIBUTING.md) how to help. Cog is under the
+[CONTEXT-MAP.md](CONTEXT-MAP.md) shows how they relate.
+
+## Utilities
+
+Commands that ship with Cog, for a game built on it:
+
+| Utility | What it does | Read |
+|---|---|---|
+| cogship | Builds a game to ship: its executable with every plugin's files beside it, a macOS `.app` or an Android APK | [readme](libs/plugin/cmd/cogship/README.md) |
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how to help, and Cog is under the
 [MIT licence](LICENSE).
