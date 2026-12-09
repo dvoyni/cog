@@ -171,6 +171,14 @@ func (b backend) Prepare(token any, encoded []byte) (sfx.PreparedClip, bool, err
 	return nil, false, nil
 }
 
+// Suspend asks the device goroutine to suspend the process's oto context, so
+// the device rests while the application is suspended, or to resume it, and
+// returns at once: the goroutine follows it at its next wake, which it
+// wakes. While suspended, nothing pulls the handoff ring, so an Emit merges
+// into the staging changes once the ring is full, as it does behind a slow
+// mixer.
+func (b backend) Suspend(suspended bool) { b.plugin.deviceGoroutine.requestSuspend(suspended) }
+
 // TakePrepared answers the prepares that finished since the last call, and
 // clears them.
 func (b backend) TakePrepared() []sfx.Prepared {

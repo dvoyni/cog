@@ -138,7 +138,7 @@ func (h *harness) spawnConfigured(configs map[kernel.PluginName]any, plugins ...
 	var err error
 	onMainThread(func() {
 		var id kernel.KernelID
-		id, err = h.supervisor.Spawn(configs, 2, slices.Concat([]kernel.Plugin{metronome.NewPlugin(), platform.NewPlugin()}, plugins, []kernel.Plugin{gfx.NewPlugin(), wgpunative.NewPlugin(), h})...)
+		id, err = h.supervisor.Spawn(configs, 2, slices.Concat([]kernel.Plugin{platform.NewPlugin(), metronome.NewPlugin()}, plugins, []kernel.Plugin{gfx.NewPlugin(), wgpunative.NewPlugin(), h})...)
 		h.kernel = h.supervisor.GetKernel(id)
 	})
 	return err

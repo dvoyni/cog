@@ -18,7 +18,7 @@ the v1 tickets it came from as provenance, and the map's tickets that changed
 it. *Further Notes* ends with every change from v1 and the ticket that decided
 it. The vocabulary is in [`CONTEXT.md`](../CONTEXT.md).
 
-Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it. *Agent tool*, `sfx_voices` and its ring of endings, decided on the [mcp map](https://github.com/dvoyni/cog/issues/1082), is built by [sfx: the ring of endings and sfx_voices](https://github.com/dvoyni/cog/issues/1118).
+Status: built, ticket by ticket on the [map](https://github.com/dvoyni/cog/issues/945), from [sfx: the seam and the headless backend](https://github.com/dvoyni/cog/issues/953) to [sfx: README, guide and AGENTS.md](https://github.com/dvoyni/cog/issues/964); each section links the tickets that decided it. *Agent tool*, `sfx_voices` and its ring of endings, decided on the [mcp map](https://github.com/dvoyni/cog/issues/1082), is built by [sfx: the ring of endings and sfx_voices](https://github.com/dvoyni/cog/issues/1118). The pause across the application's suspend is built by [metronome and sfx: pause on the application's suspend and resume on its return, by default](https://github.com/dvoyni/cog/issues/1400).
 
 ## Problem Statement
 
@@ -163,38 +163,39 @@ backend or a game's sound.
 35. As a game developer, I want to pause every voice at once and have each resume on the same sample, with the device kept open, so that a pause menu silences the game and gives it back as it was.
 36. As a game developer, I want a voice played during a pause to start paused.
 37. As a game developer, I want to pause on focus loss from my own handler of platform's focus event, so that the choice is my game's.
+38. As a game developer, I want every voice, music included, paused while the application is in the background and resumed on the sample it stopped on when it comes back, with nothing audible and no power spent meanwhile, and with my own pause kept, so that I write no subscriber for it.
 
 ### The flush and endings
 
-38. As a game developer, I want to schedule sfx's flush on my update beat after my recorders, passing the beat's delta and what it lost, so that playheads stay in step with what the device has played even after a stall.
-39. As a game developer, I want an operation recorded by a job I did not order before the flush applied by the next flush, never lost.
-40. As a game developer, I want an event for every voice that ends, with why, so that dialogue and playlists chain on it.
-41. As a game developer, I want a read-only view of every live voice, with its clip's path, bus, playhead, duration, options, whether it is paused, its audibility and its distance, so that I read what my game commanded and what sfx derived.
-42. As a game developer, I want every voice to be observable exactly once, in the view or through its ending, so that my bookkeeping never loses one.
+39. As a game developer, I want to schedule sfx's flush on my update beat after my recorders, passing the beat's delta and what it lost, so that playheads stay in step with what the device has played even after a stall.
+40. As a game developer, I want an operation recorded by a job I did not order before the flush applied by the next flush, never lost.
+41. As a game developer, I want an event for every voice that ends, with why, so that dialogue and playlists chain on it.
+42. As a game developer, I want a read-only view of every live voice, with its clip's path, bus, playhead, duration, options, whether it is paused, its audibility and its distance, so that I read what my game commanded and what sfx derived.
+43. As a game developer, I want every voice to be observable exactly once, in the view or through its ending, so that my bookkeeping never loses one.
 
 ### The device and reports
 
-43. As a game developer, I want my game to start with no sound card, and a device that is missing, late or lost to be a fact I read, so that sound never stops my game.
-44. As a game developer, I want a voice's playhead to advance whether or not the device is ready, so that music started before the device arrives is heard where the world is.
-45. As a game developer, I want the device's name, rate, channels and latency, the length of its output buffer in force, readable, so that a rhythm game adapts or refuses.
-46. As a game developer, I want a mistake in my own files or code reported as an error, fatal under the default logger while I develop, and a fact about the player's machine as a warning, so that a missing sound card never ends my game.
-47. As a game developer, I want each clip's failure reported once under its path, and again only after a release, so that the log is not flooded and a repaired file that breaks again is heard from.
+44. As a game developer, I want my game to start with no sound card, and a device that is missing, late or lost to be a fact I read, so that sound never stops my game.
+45. As a game developer, I want a voice's playhead to advance whether or not the device is ready, so that music started before the device arrives is heard where the world is.
+46. As a game developer, I want the device's name, rate, channels and latency, the length of its output buffer in force, readable, so that a rhythm game adapts or refuses.
+47. As a game developer, I want a mistake in my own files or code reported as an error, fatal under the default logger while I develop, and a fact about the player's machine as a warning, so that a missing sound card never ends my game.
+48. As a game developer, I want each clip's failure reported once under its path, and again only after a release, so that the log is not flooded and a repaired file that breaks again is heard from.
 
 ### Backends
 
-48. As a backend author, I want a small socket (slots told once, one `FlushChanges` per flush, a gain matrix and a rate), so that I compute none of the arithmetic.
-49. As a backend author, I want what I owe written as a numbered list, so that I know what my own package must prove.
-50. As a backend author, I want the bytes handed to my prepare to be mine, so that I stream from them without a copy.
-51. As a backend author, I want what I learn about a clip to go back to sfx through what I answer, so that I report nothing about clips and sfx names each one.
+49. As a backend author, I want a small socket (slots told once, one `FlushChanges` per flush, a gain matrix and a rate), so that I compute none of the arithmetic.
+50. As a backend author, I want what I owe written as a numbered list, so that I know what my own package must prove.
+51. As a backend author, I want the bytes handed to my prepare to be mine, so that I stream from them without a copy.
+52. As a backend author, I want what I learn about a clip to go back to sfx through what I answer, so that I report nothing about clips and sfx names each one.
 
 ### Testing and performance
 
-52. As a test author, I want a harness that runs sfx in a real kernel over the headless backend, with clip bytes mounted from the test, so that a game's sound is tested with no device.
-53. As a test author, I want to record from my test and step one beat, so that a test needs no plugin of its own.
-54. As a test author, I want the endings and the reports a step raised, in order, so that a test asserts which voice ended why.
-55. As a test author, I want the headless backend to end voices when their clips' headers say they end, so that a one-shot's ending is asserted.
-56. As a test author, I want the arithmetic pinned once by sfx's own tests against W3C's numbers, so that my tests assert audibility and never the pan.
-57. As a game developer, I want a steady flush to allocate nothing once warm, so that sound does not feed the garbage collector.
+53. As a test author, I want a harness that runs sfx in a real kernel over the headless backend, with clip bytes mounted from the test, so that a game's sound is tested with no device.
+54. As a test author, I want to record from my test and step one beat, so that a test needs no plugin of its own.
+55. As a test author, I want the endings and the reports a step raised, in order, so that a test asserts which voice ended why.
+56. As a test author, I want the headless backend to end voices when their clips' headers say they end, so that a one-shot's ending is asserted.
+57. As a test author, I want the arithmetic pinned once by sfx's own tests against W3C's numbers, so that my tests assert audibility and never the pan.
+58. As a game developer, I want a steady flush to allocate nothing once warm, so that sound does not feed the garbage collector.
 
 ## Implementation Decisions
 
@@ -216,12 +217,14 @@ backend or a game's sound.
   - `MaxVoices`, how many voices may exist at once; zero means 64 (see *The voice: its handle, the cap and stealing*);
   - `MaxBuses`, how many buses exist, `Master` among them; zero means 32. v1 fixed the count at 32; the root `AGENT-RULES.md` rule that a count a plugin is tuned by is a field of its `Config` makes it one.
   - `EndingsHeld`, how many endings the ring `sfx_voices` reads keeps; zero means 32 (see *Agent tool*). v1 fixed it at 32, and the same rule makes it a field.
+  - `PlayWhileSuspended`, which keeps every voice playing and the device awake while the application is suspended (see *The application's suspend*), named for what `true` gives, so its zero value is the default.
   - A negative value in any of them panics in `Init` as a composition error, where v1 returned `ErrInvalidMaxVoices` or `ErrInvalidConfig`.
 - **Resources it installs,** `Tasks` first in `resources.go`, each other one a private type in a file of its own named by a public alias there:
 
   | Resource | Lock | What it is |
   |---|---|---|
-  | `Tasks` | read in a later plugin's `Init` with `configurator.Resource[sfx.Tasks]()` | `Flush`, the one task sfx offers, which it schedules nowhere |
+  | `Tasks` | read in a later plugin's `Init` with `configurator.Resource[sfx.Tasks]()` | `Flush`, the one task sfx offers, which it schedules only on the application's suspend and resume |
+  | `Handlers` | read in a later plugin's `Init` with `configurator.Resource[sfx.Handlers]()` | `PauseVoices` and `ResumeVoices`, sfx's subscriptions to the application's suspend and resume, for a plugin to order its own around |
   | `Queue` | `kernel.Write[sfx.Queue]`, taken by every recorder | Where every operation is recorded |
   | `LiveVoices` | `kernel.Read[sfx.LiveVoices]` | The live voice view (v1's `Voices`) |
   | `ClipTable` | `kernel.Read[sfx.ClipTable]` | What sfx knows of each clip, asked with `Info(path)` (v1's `Clips`) |
@@ -232,9 +235,9 @@ backend or a game's sound.
   | a private one | written by the flush, read by `sfx_voices`'s task | The ring of the last `Config.EndingsHeld` endings and the flush count (see *Agent tool*) |
 
   - The five views have no mutators, and the flush alone writes them. They are several, and apart from the queue, so that a job asking a question never contends with the jobs recording operations. v1's `Voices`, `Clips` and `Buses` are renamed because a type name is not a bare plural.
-  - There is no `Handlers` resource, since sfx subscribes to nothing of its own: the handler `capability.Task` subscribes to schedule `sfx_voices`'s task is of a private event of `capability`'s, which no plugin orders around.
+  - `Handlers` holds sfx's two subscriptions alone: the handler `capability.Task` subscribes to schedule `sfx_voices`'s task is of a private event of `capability`'s, which no plugin orders around.
 - **Events it publishes:** `VoiceEndedEvent{Voice, Reason}`, from inside the flush (see *Endings*).
-- **Events it subscribes to:** none of its own.
+- **Events it subscribes to:** platform's `ApplicationSuspendedEvent` and `ApplicationResumedEvent` (see *The application's suspend*).
 - **Sockets:** it declares `BackendSocket`, exclusive and not optional, so a kernel with no backend panics in `Spawn`, as v1's composition failed with `ErrMissingAdapter`. It attaches to one: mcp's `capability.Socket`, with its capability `voices`, through `AttachSocket`, which drops the attachment in a kernel that lists no mcp (see *Agent tool*).
 - **Where things live:** `sockets.go` holds `BackendSocket` alone. `FlushChanges`, `VoiceStart`, `VoiceUpdate`, `VoiceParams`, `PreparedClip`, `Prepared`, `VoiceSlot` and `LoopRegion`, which v1 declared beside its `Backend` interface, are in files of their own. The flush's body is a named function in `tasks.go`. The handles, `Voice` and the backend's `ClipID`, are collected in `handles.go`, as the root `AGENT-RULES.md` collects a package's handle types. v1's `internal/` package and the friend functions it needed go: v2 has one package, and unexported methods do their work.
 - **Lifetime:**
@@ -252,11 +255,13 @@ the game's handler of its update beat:
   after them, sfx's Tasks.Flush, given beat.Delta + beat.Lost:
     1. drain TakePrepared into the clip table
     2. apply the operations in recorded order, a new clip's bytes read here and
-       handed to Prepare, then the coalesced bus volumes, listener and pause
+       handed to Prepare, then the coalesced bus volumes, listener, pause and
+       the application's suspend
     3. compute: bind voices to clips that became ready, end those whose clips
        failed, advance every playhead, fold the buses, spatialize
     4. poll Device, and restate every live voice if it just became ready
-    5. Emit the flush's changes
+    5. Emit the flush's changes, then tell the device to rest or wake if the
+       suspend changed
     6. end the flush: rebuild the free slots, the steal order and the ranking
        context the next flush's plays are minted against
     7. publish one VoiceEndedEvent per ending, in order, each written beside
@@ -264,7 +269,7 @@ the game's handler of its update beat:
   joined into the handler's out dependency
 ```
 
-- **sfx offers `Tasks.Flush`, a `*kernel.Task[time.Duration, kernel.NoResult]`, and schedules it nowhere,** as mux's `Step` and platform's pump are offered.
+- **sfx offers `Tasks.Flush`, a `*kernel.Task[time.Duration, kernel.NoResult]`, and schedules it nowhere but on the application's suspend and resume,** as mux's `Step` and platform's pump are offered (see *The application's suspend*).
   - The game schedules it on each update beat, after its recorders, passing `beat.Delta + beat.Lost`. Passing the lost time keeps the playheads in step with what the mixer has played even after a stall, where v1, which dropped excess steps silently, let them lag.
   - The flush advances every playhead by the delta it is given, scaled by each voice's rate.
   - It was chosen over a track event sfx would ship, `sfx.FlushEvent`, and over a subscription to `metronome.UpdateEvent`. Both would order the flush against recorders that v2 cannot order, since v2 has no "last": a game would have to order every recording handler before sfx's, and one that forgot would record into a flush already run.
@@ -302,10 +307,10 @@ the game's handler of its update beat:
   - v1's flush held a ninth, `lastFlush`, the ring of endings and the tick, which served the MCP provider alone, with `endingsHeld`, the ring's size, and `voicesCmd`, the command the provider dispatched. The ring comes back for `sfx_voices` as v2's ninth, a private resource of its own, stamped with a count of sfx's flushes in place of the tick and sized by `Config.EndingsHeld` in place of `endingsHeld` (see *Agent tool*); `voicesCmd` goes, a `capability.Task` doing its work. The backend, which in v2 must live in a resource, shares the private one with the scratch.
 - **The flush in order,** as v1 settled it:
   1. **Drain `TakePrepared()`** into the clip table: install each completion whose entry is still live at the epoch its token names, and drop the rest. A completion that carries an error fails its entry, and a clip that installs with a dropped loop region has it reported, each once under the clip's path (see *Reports*).
-  2. **Apply the operations,** in the order they were recorded. A `Play` or `Preload` naming a path the table does not hold reads its bytes and calls `Prepare` here; a `Release` stops the voices on that clip and queues its destroy. The coalesced values land where the ordered operations end, since none of them is one: the bus volumes, the listener and the pause, each the last value recorded.
+  2. **Apply the operations,** in the order they were recorded. A `Play` or `Preload` naming a path the table does not hold reads its bytes and calls `Prepare` here; a `Release` stops the voices on that clip and queues its destroy. The coalesced values land where the ordered operations end, since none of them is one: the bus volumes, the listener, the pause and the application's suspend, each the last value recorded.
   3. **Compute:** bind each voice waiting on a clip that is now ready, one played in this flush among them, fitting its offset to the clip (see *What a game says*), which ends with `ReasonFinished` a one-shot already past its end; end with `ReasonFailed` each voice whose clip has failed, unless the voice's play was applied in this flush, advance every playhead, fold each bus's volume into each voice's gain, and run the W3C equations over every positional voice against the one listener. Stealing is *applied* here, not resolved: the victim was chosen when the play was recorded, because that is where the handle naming its slot was minted (see *Stealing*).
   4. **Poll `Device()`** once, writing the `DeviceView` resource. A device that became ready since the last flush has every live voice restated in this flush's changes (see *The device*). Ready going false is not acted on at all.
-  5. **`Emit(changes)`** once.
+  5. **`Emit(changes)`** once, and then, when the flush applied a suspend or a resume that changed it, **`Suspend(suspended)`**, so the device rests only once the voices it holds are paused, and wakes once they are resumed.
   6. **End the flush:** clear the slots whose voices ended, and rebuild the free slots, the steal order and the ranking context the next flush's plays are minted against. The slots come back only now, after the changes carrying their stops have been handed over, which is what "a slot is stopped before sfx reuses it" costs: one pass, once a flush.
   7. **Publish** one `VoiceEndedEvent` per ending, in the order they happened, and write each beside its event into the ring of endings, stamped with sfx's count of its flushes (see *Agent tool*).
 
@@ -825,7 +830,7 @@ type ClipState uint8 // ClipLoading, ClipReady, ClipFailed
 
 ([sfx: what pauses sound in v2, where v1 suspended on app's pause](https://github.com/dvoyni/cog/issues/950))
 
-- **The game pauses sound.** It records `Queue.SetPaused(paused bool)`, which sets one flag over the whole voice table. v2 has no pause of the engine's for sfx to follow, no paused track and no pause event, so v1's "games do nothing" cannot hold. This follows mux's precedent: a game that pauses its own clock, with mux's `Pause` "as when a menu is shown over the game", records `SetPaused` beside it.
+- **The game pauses sound.** It records `Queue.SetPaused(paused bool)`, which sets one flag over the whole voice table. Beside the application's suspend, which sfx follows by itself (see *The application's suspend*), v2 has no pause of the engine's for sfx to follow, no paused track and no pause event, so v1's "games do nothing" cannot hold. This follows mux's precedent: a game that pauses its own clock, with mux's `Pause` "as when a menu is shown over the game", records `SetPaused` beside it.
 - **What a pause does is v1's, word for word:**
   - **every live voice is suspended, and resumes on the same sample.** A paused game that comes back to its music thirty seconds in is a bug in every game that has ever paused;
   - **playheads stop;**
@@ -839,7 +844,20 @@ type ClipState uint8 // ClipLoading, ClipReady, ClipFailed
 - **The name is `SetPaused`,** after its neighbours `SetVoice`, `SetBus` and `SetListener`, not mux's `Pause` and `Resume`. A voice's own `VoiceOptions.Paused` stays, and a voice is silent while either is set, as in v1. `VoiceEntry.Paused` answers whether the playhead is stopped by either, while the voice's own `Options.Paused` stays what the game asked for, so the two are never confused.
 - **A pause suspends everything, a click a pause menu plays included,** as in v1. A game that wants menu sounds during its pause pauses its gameplay voices itself, by their own `Paused`. No per-bus pause is added.
 - **Focus and minimizing pause nothing.** v1 paused on neither, so nothing is ported. A game that wants to pause on focus loss records `SetPaused` from its own handler of `platform.FocusEvent`. Minimizing has no platform event, and this effort adds none.
+- **The application's suspend pauses sound too,** apart from the game's pause, and lets the device rest (see *The application's suspend*).
 - **Zeroing a gain does not suspend:** a resident buffer started from its head keeps advancing whatever its gain is, so a resume would land thirty seconds in. That is why the backend stops the source rather than silencing it, and why pause is a field of `VoiceParams` and not a verb of the socket (see *The seam*).
+
+#### The application's suspend
+
+([metronome and sfx: pause on the application's suspend and resume on its return, by default](https://github.com/dvoyni/cog/issues/1400))
+
+- **sfx follows the application's suspend by default.** platform publishes `ApplicationSuspendedEvent` when the application goes to the background, as on Android when the player goes home or locks the screen, and `ApplicationResumedEvent` when it comes back; desktop systems publish neither. Every game wants its sound paused there, and each would otherwise write the same subscriber, so sfx subscribes to both.
+- **What the suspend does to voices is the pause's:** every live voice paused, music included, each resuming on the sample it stopped on; a voice played meanwhile starts paused; `Stop`, `Seek` and the releases still apply. It crosses the seam as `VoiceParams.Paused` updates, with no path of its own, as the rule of one restate requires: `computeParams` reads the pause of every voice as the game's pause or the suspend.
+- **Kept apart from the game's pause.** The voice table holds the suspend as a flag beside the game's `paused`, so a game that paused with `SetPaused(true)` before the suspend finds every voice paused once back, and the resume restates no voice. No game records the suspend: the queue holds it beside the coalesced pause, written by sfx's own task.
+- **A flush of its own, with a delta of zero.** metronome pauses the update track on the same event, and the game flushes on it, so a suspend recorded for the game's next flush would wait for the resume. sfx's handler schedules a task recording the suspend and then `Tasks.Flush` with a delta of zero, after the handlers before it; the resume does the same. The zero delta is the pause's rule that the flush applying it advances no playhead, so the time between the last update and the suspend, under a beat, is not played on: the backend's voice stops where it stood, a beat ahead of sfx's playhead at most, as under the game's pause.
+- **The device rests.** After that flush's `Emit`, sfx calls the socket's `Suspend(true)`, and `Suspend(false)` after the resume's, so the backend lets its device rest only once every voice it holds is paused, and wakes it before anything is heard. otosound suspends oto's context, which on Android pauses its Oboe stream: nothing audible, and nothing fed. Unlike the game's pause, which keeps the device open and fed silence, a suspend may last hours, and the player is away. oto's suspend bugs the game's pause avoids, on macOS (ebitengine/oto#336) and PulseAudio (ebitengine/oto#292), are not met, since those systems report no suspend.
+- **`Config.PlayWhileSuspended`** turns it off: both handlers schedule nothing, and the device is left awake, for a game that plays on in the background, such as a music player. It reads true for the behaviour it gives, so its zero value is the default.
+- **`Handlers`** holds both subscriptions, for a plugin to order its own handlers around them.
 
 ### The device
 
@@ -979,6 +997,11 @@ type BackendSocket interface {
 	// clears them.
 	TakePrepared() []Prepared
 
+	// Suspend lets the device rest while the application is suspended, or
+	// wakes it, with false. Called after the Emit of the flush that applies
+	// the suspend or the resume.
+	Suspend(suspended bool)
+
 	// Install mints the ID of a prepared clip.
 	Install(clip PreparedClip) (ClipID, error)
 }
@@ -1098,6 +1121,7 @@ type ClipID uint32
 
 - **A pause crosses as `VoiceParams.Paused`,** and the pause of every voice is sfx emitting an update for each live voice, at most `MaxVoices` entries, with no special path.
 - **Rejected:** a `SuspendAll()` verb on the socket, a second way to say what `FlushChanges` already says; two ways to say one thing can disagree.
+- **`Suspend` is the device's, not the voices'.** The application's suspend pauses every voice through `VoiceParams.Paused` as the game's pause does, and then `Suspend` tells the backend its device may rest, which no voice's params can say: a backend whose device is fed silence still spends power feeding it.
 
 ### What a backend owes
 
@@ -1119,6 +1143,7 @@ outcome rather than an exemption.
 8. **A slot is stopped before sfx reuses it,** so no generation is needed below the seam. This is sfx's guarantee, and a backend may rely on it rather than defend against it.
 9. **`Device()` is a field read,** cheap enough to poll every flush.
 10. **A device that could never be opened is reported once, by the backend, as a warning,** and the backend then accepts everything and plays nothing, as the headless backend does. **A lost device is reported never.** A backend reports nothing else: what it learns about a clip goes back to sfx, through `Prepare`'s error, a completion's `Err`, `Install`'s error, or `PreparedClip.LoopRegionErr()`.
+11. **`Suspend(true)` lets the device rest where the backend can:** nothing audible and nothing fed until `Suspend(false)`, which brings it back as it was, every voice where its params left it. A backend with no device does nothing.
 
 ### The headless backend
 
@@ -1368,7 +1393,7 @@ names the map ticket that decided it. Everything else is v1's.
 
 - **v1's sound Slot is the interface plugin sfx,** its Port and Adapters a socket and backends: `Backend` and `BackendPort` are `sfx.BackendSocket`, exclusive and required, so a missing backend panics in `Spawn` where v1 failed with `ErrMissingAdapter`. otosound is a plugin; v1's nosound is the headless backend, a plugin too, `headless.NewPlugin()`, whose `Config` takes what nosound's held ([#948](https://github.com/dvoyni/cog/issues/948), from [#946](https://github.com/dvoyni/cog/issues/946)). The glossary's *Backend* replaces v1's *Adapter* ([#945](https://github.com/dvoyni/cog/issues/945)).
 - **The flush is a task the game schedules,** `Tasks.Flush` given `Delta + Lost`, where v1's ran last on app's `UpdateEvent` through `.Last()`, which v2 has no counterpart for. v1's per-tick guarantees hold per flush, and an operation recorded outside the flush's order lands in the next one. Passing the lost time keeps playheads in step after a stall, where v1's lagged ([#948](https://github.com/dvoyni/cog/issues/948)).
-- **The resources are `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener` and `DeviceView`,** v1's `Voices`, `Clips` and `Buses` renamed because a type name is not a bare plural; each a private type aliased in `resources.go` after `Tasks`, with no `Handlers` since sfx subscribes to nothing. `Params` and `ListenerParams` are `VoiceOptions` and `ListenerOptions`, since a struct that is only a call's parameter is named `…Options` ([#948](https://github.com/dvoyni/cog/issues/948)).
+- **The resources are `Queue`, `LiveVoices`, `ClipTable`, `BusVolumes`, `Listener` and `DeviceView`,** v1's `Voices`, `Clips` and `Buses` renamed because a type name is not a bare plural; each a private type aliased in `resources.go` after `Tasks` and `Handlers`, the latter holding sfx's subscriptions to the application's suspend and resume. `Params` and `ListenerParams` are `VoiceOptions` and `ListenerOptions`, since a struct that is only a call's parameter is named `…Options` ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **The flush is one task,** the backend kept in a private resource beside the scratch ([#948](https://github.com/dvoyni/cog/issues/948)). v1's `lastFlush`, `endingsHeld` and `voicesCmd` went with the MCP provider there, which left eight handles; the ring comes back with the provider below as a ninth, a private resource of its own, so the flush is registered with `RegisterTask` and an `Access` constructor rather than `RegisterTask8` ([#1089](https://github.com/dvoyni/cog/issues/1089)).
 - **`Config` gains `MaxBuses`,** zero meaning 32, in place of v1's fixed `MaxBuses` constant, by the rule that a count a plugin is tuned by is a field of its `Config`; and a negative field panics where v1 returned `ErrInvalidMaxVoices`, a composition error panicking in v2. v1's `ErrInvalidConfig` goes with config by value ([#948](https://github.com/dvoyni/cog/issues/948)).
 - **v1's promise that every live voice resumes on recovery** is replaced by what otosound can recover, since oto's failed context never comes back ([#948](https://github.com/dvoyni/cog/issues/948), from [#947](https://github.com/dvoyni/cog/issues/947)).

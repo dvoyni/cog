@@ -138,7 +138,7 @@ func main() {
 		},
 	}
 	if _, err := supervisor.Spawn(config, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(), platform.NewPlugin(), input.NewPlugin(), gfx.NewPlugin(),
+		platform.NewPlugin(), metronome.NewPlugin(), input.NewPlugin(), gfx.NewPlugin(),
 		host.NewPlugin(), wgpunative.NewPlugin(), render.NewPlugin(), canvas.NewPlugin(),
 		&hello{},
 	); err != nil {

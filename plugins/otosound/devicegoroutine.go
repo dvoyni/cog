@@ -4,6 +4,7 @@ package otosound
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dvoyni/cog/plugins/sfx"
@@ -12,13 +13,22 @@ import (
 // deviceGoroutine is this kernel's device goroutine: it starts the player on
 // the device Voices took, polls it for loss every Config.DeviceRetry, retries
 // the take as often while there is none, and makes otosound's two device
-// reports, through the Logger kept from Init. It runs outside the kernel, and
-// shares nothing with the flush but the Device and the handoff ring's pulled
-// flag, both atomics.
+// reports, through the Logger kept from Init, and suspends the device or
+// resumes it as the flush asks. It runs outside the kernel, and shares
+// nothing with the flush but the Device, the handoff ring's pulled flag and
+// the suspend asked for, all atomics, and the wake of the last.
 type deviceGoroutine struct {
 	plugin *Plugin
 	// stopping is closed by stop, which ends the goroutine at its next wait.
 	stopping chan struct{}
+	// suspendRequested is the suspend the flush asked for last, and
+	// suspendChanged wakes the goroutine once it has asked. It holds one
+	// value, so a wake is never lost nor blocks.
+	suspendRequested atomic.Bool
+	suspendChanged   chan struct{}
+	// deviceSuspended is what the device was last told, which the goroutine
+	// alone reads and writes: the context's, which outlives a loss.
+	deviceSuspended bool
 	// running is the goroutine, which stop waits for.
 	running sync.WaitGroup
 	// everReady is whether a device has been ready in this kernel, after
@@ -59,6 +69,13 @@ func (g *deviceGoroutine) stop() {
 // until one appears; and oto rides out a device switch by itself, which
 // otosound never sees as a loss.
 func (g *deviceGoroutine) run(settings deviceSettings, err error) {
+	// The context is the process's, so a kernel ending leaves it as it was
+	// before the suspend, for the kernels after.
+	defer func() {
+		if g.deviceSuspended {
+			_ = g.plugin.device.setSuspended(false)
+		}
+	}()
 	for {
 		if err == nil {
 			g.reportIgnoredConfig(settings)
@@ -82,6 +99,16 @@ func (g *deviceGoroutine) run(settings deviceSettings, err error) {
 			return
 		}
 		settings, err = g.take()
+	}
+}
+
+// requestSuspend asks the goroutine to suspend the device, or resume it, and
+// wakes it. The flush calls it, through the backend's Suspend.
+func (g *deviceGoroutine) requestSuspend(suspended bool) {
+	g.suspendRequested.Store(suspended)
+	select {
+	case g.suspendChanged <- struct{}{}:
+	default:
 	}
 }
 
@@ -135,26 +162,51 @@ func (g *deviceGoroutine) detach() {
 
 // waitForLoss polls the playing device every DeviceRetry, since oto has
 // nothing to push: a device that goes away shows only as an error, to
-// whoever asks. It answers true once a poll errors, and false when stop
-// ends the goroutine first.
+// whoever asks. It suspends or resumes the device as the flush asks, at once
+// when it asks, and polls nothing while the device is suspended, since
+// nothing pulls the player then. It answers true once a poll errors, and
+// false when stop ends the goroutine first.
 func (g *deviceGoroutine) waitForLoss() bool {
-	for g.wait() {
-		if g.plugin.device.poll() != nil {
+	for {
+		g.followSuspend()
+		if !g.wait() {
+			return false
+		}
+		if !g.deviceSuspended && g.plugin.device.poll() != nil {
 			return true
 		}
 	}
-	return false
 }
 
-// wait waits one DeviceRetry, and answers false at once when stop ends the
-// goroutine.
+// followSuspend suspends the playing device, or resumes it, when the flush
+// asked otherwise than it was last told. A refusal is tried again at the
+// next wake, and reported never, as nothing about a device that has been
+// ready is.
+func (g *deviceGoroutine) followSuspend() {
+	requested := g.suspendRequested.Load()
+	if requested == g.deviceSuspended || g.plugin.device.setSuspended(requested) != nil {
+		return
+	}
+	g.deviceSuspended = requested
+}
+
+// wait waits one DeviceRetry, or until the flush asks for a suspend or a
+// resume, and answers false at once when stop ends the goroutine. While the
+// device is suspended it waits for the flush alone, so a suspended
+// application wakes nothing.
 func (g *deviceGoroutine) wait() bool {
-	timer := time.NewTimer(g.plugin.config.DeviceRetry)
-	defer timer.Stop()
+	var retry <-chan time.Time
+	if !g.deviceSuspended {
+		timer := time.NewTimer(g.plugin.config.DeviceRetry)
+		defer timer.Stop()
+		retry = timer.C
+	}
 	select {
 	case <-g.stopping:
 		return false
-	case <-timer.C:
+	case <-retry:
+		return true
+	case <-g.suspendChanged:
 		return true
 	}
 }

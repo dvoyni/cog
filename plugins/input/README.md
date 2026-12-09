@@ -147,8 +147,8 @@ it schedules `ProcessInput`.
 
 ```go
 supervisor.Spawn(config, workerCount,
-	metronome.NewPlugin(),
 	platform.NewPlugin(),
+	metronome.NewPlugin(),
 	input.NewPlugin(),
 	gfx.NewPlugin(),
 	host.NewPlugin(), // binds the window implementation and the keyboard and mouse

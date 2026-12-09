@@ -16,8 +16,14 @@ const maxStepOnceTimes = 600
 
 // pauseState is the pause state PauseControl acts on: the clock a pause is
 // timed by, the tracks, whose own trackPause their goroutines read, and the
-// walk of the steps once asked of them. Its tracks are fixed once Init has
-// built them.
+// walk of the steps once asked of them, and whether the application is
+// suspended. Its tracks are fixed once Init has built them.
+//
+// A track is paused while PauseControl holds it paused, or while the
+// application is suspended, unless its Settings say it runs while suspended:
+// the two are kept apart, so a track the game paused stays paused once the
+// application resumes, and one the game resumed while it was suspended beats
+// again then.
 //
 // The walk moves the tracks stepped once through the time asked of them as
 // ManualClock.Advance moves a clock, deadline by deadline: walked is how far
@@ -33,13 +39,19 @@ type pauseState struct {
 	settleChanged *sync.Cond
 	walked        time.Duration
 	walkEnd       time.Duration
+	// suspended is whether the application is suspended, guarded by the
+	// mutex, and suspendChanged wakes the suspended pump once it has changed.
+	// It holds one value, so a wake is never lost nor blocks.
+	suspended      bool
+	suspendChanged chan struct{}
 }
 
 // setPaused pauses the tracks named, or resumes them, at the clock's time. It
 // first finds every one, so a name of no track, or no name, panics before any
 // track is changed. A track resumed leaves the walk under the same hold of
 // the mutex, so a track walking is always paused, and drops the beats a step
-// with a variable track first still owes it.
+// with a variable track first still owes it; it stays paused while the
+// application is suspended, unless it runs while suspended.
 func (s *pauseState) setPaused(names []string, paused bool) {
 	if err := s.checkNames(names); err != nil {
 		panic("metronome: " + err.Error())
@@ -50,7 +62,8 @@ func (s *pauseState) setPaused(names []string, paused bool) {
 	walkLeft := false
 	for _, name := range names {
 		t := s.findTrack(name)
-		t.pause.set(paused, now)
+		t.controlPaused = paused
+		s.applyPause(t, now)
 		if !paused {
 			walkLeft = walkLeft || t.walking
 			t.walking = false
@@ -83,7 +96,8 @@ func (s *pauseState) stepOnce(times int, names []string) {
 	defer s.mutex.Unlock()
 	for _, name := range names {
 		t := s.findTrack(name)
-		t.pause.set(true, now)
+		t.controlPaused = true
+		s.applyPause(t, now)
 		t.pause.wake()
 		if span == 0 {
 			t.steppedBeatsOwed += times
@@ -98,6 +112,35 @@ func (s *pauseState) stepOnce(times int, names []string) {
 		t.walkTo = s.walkEnd + span
 	}
 	s.walkEnd += span
+}
+
+// setSuspended pauses, at the clock's time, every track that does not run
+// while suspended, or resumes, as the application is suspended or comes back,
+// and wakes the suspended pump. A track PauseControl holds paused stays
+// paused either way. Suspending a suspended application, or resuming one
+// that runs, changes nothing.
+func (s *pauseState) setSuspended(suspended bool) {
+	now := s.clock.Now()
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	if s.suspended == suspended {
+		return
+	}
+	s.suspended = suspended
+	for _, t := range s.tracks {
+		s.applyPause(t, now)
+	}
+	select {
+	case s.suspendChanged <- struct{}{}:
+	default:
+	}
+	s.settleChanged.Broadcast()
+}
+
+// applyPause pauses t at now, or resumes it, as PauseControl and the
+// application's suspend say together. The caller holds the mutex.
+func (s *pauseState) applyPause(t *track, now time.Duration) {
+	t.pause.set(t.controlPaused || s.suspended && !t.settings.RunWhileSuspended, now)
 }
 
 // waitSteppedOnce returns once every step once asked has settled, the walk's
@@ -194,8 +237,7 @@ func (s *pauseState) makeTimeResponse(first *track, tickBefore uint64) TimeRespo
 	defer s.mutex.Unlock()
 	response := TimeResponse{Tracks: make([]TrackEntry, len(s.tracks))}
 	for i, t := range s.tracks {
-		paused, _ := t.pause.load()
-		entry := TrackEntry{Name: t.name, Kind: "fixedStep", Step: t.settings.Step.Seconds(), Paused: paused, Tick: t.tick}
+		entry := TrackEntry{Name: t.name, Kind: "fixedStep", Step: t.settings.Step.Seconds(), Paused: t.controlPaused, Suspended: !t.controlPaused && s.suspended && !t.settings.RunWhileSuspended, Tick: t.tick}
 		if t.settings.Step == 0 {
 			entry.Kind = "variable"
 			entry.MinInterval = t.settings.MinInterval.Seconds()

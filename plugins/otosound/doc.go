@@ -10,6 +10,9 @@
 // one's rate and buffer size in force for all. The context is never closed;
 // each kernel's player is closed in its Destroy.
 //
+// When sfx tells it the application is suspended, the device goroutine
+// suspends the context, so the device rests, and resumes it on the return.
+//
 // Its files build for every target but js, so a web build composing otosound
 // fails to compile rather than ship a mixer that starves.
 //

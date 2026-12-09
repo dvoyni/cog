@@ -52,8 +52,8 @@ gamepad is listed beside input, before it or after, and names no dependencies.
 
 ```go
 supervisor.Spawn(config, workerCount,
-	metronome.NewPlugin(),
 	platform.NewPlugin(),
+	metronome.NewPlugin(),
 	input.NewPlugin(),
 	gamepad.NewPlugin(), // binds the machine's gamepads
 	gfx.NewPlugin(),

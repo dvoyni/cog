@@ -7,7 +7,7 @@ import (
 )
 
 // Backend is an sfx.BackendSocket that plays nothing. It accepts every start,
-// update, stop and destroy and keeps none of them, prepares a clip by reading
+// update, stop, destroy and suspend and keeps none of them, prepares a clip by reading
 // its headers, and answers a device that is ready. The plugin makes it and
 // binds it in its Init, and hands it to Config.TakeBackend. sfx calls it from
 // one flush at a time, so it guards nothing.
@@ -73,6 +73,9 @@ func (b *Backend) Prepare(token any, encoded []byte) (sfx.PreparedClip, bool, er
 		loopRegionErr: loopRegionErr,
 	}, true, nil
 }
+
+// Suspend does nothing: no device is fed, so there is nothing to rest.
+func (b *Backend) Suspend(suspended bool) {}
 
 // TakePrepared answers nothing, since Prepare is always done.
 func (b *Backend) TakePrepared() []sfx.Prepared { return nil }

@@ -39,6 +39,8 @@ type fakeDevice struct {
 	// probeCount, openCount, playCount and closeCount count each call that
 	// found something to do: close only while a player plays.
 	probeCount, openCount, playCount, closeCount int
+	// suspended is whether the context is suspended, as setSuspended left it.
+	suspended bool
 	// calls names every call made to the device, in order, and is written
 	// outside mutex, unguarded: oto's device keeps its player so, since
 	// otosound orders every call it makes to its device, Voices' take before
@@ -92,6 +94,18 @@ func (f *fakeDevice) poll() error {
 	return f.gone
 }
 
+func (f *fakeDevice) setSuspended(suspended bool) error {
+	if suspended {
+		f.calls = append(f.calls, "suspend")
+	} else {
+		f.calls = append(f.calls, "resume")
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.suspended = suspended
+	return nil
+}
+
 // close models oto's PauseAndStopReading: once it returns, nothing reads the
 // source.
 func (f *fakeDevice) close() {
@@ -110,6 +124,13 @@ func (f *fakeDevice) counts() (opens, plays, closes int) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	return f.openCount, f.playCount, f.closeCount
+}
+
+// isSuspended answers whether the context is suspended.
+func (f *fakeDevice) isSuspended() bool {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	return f.suspended
 }
 
 // probes answers how many times the machine was asked whether it has an

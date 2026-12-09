@@ -37,6 +37,16 @@ type BackendSocket interface {
 	// clears them.
 	TakePrepared() []Prepared
 
+	// Suspend lets the device rest while the application is suspended, as
+	// on Android in the background, or wakes it, with false, as the
+	// application comes back: a backend that can stops pulling and feeding
+	// its device meanwhile, so nothing is audible and no power is spent. sfx
+	// calls it from the flush that applies the suspend or the resume, after
+	// that flush's Emit, which pauses or resumes every voice: a voice's
+	// pause is in its params, and Suspend is the device's alone. It is not
+	// called while Config.PlayWhileSuspended is set.
+	Suspend(suspended bool)
+
 	// Install mints the ID of a prepared clip. It is Install rather than
 	// Prepare that mints, so the ID comes into existence at sfx's flush, where
 	// the destroy that pairs with it is guaranteed to be statable.

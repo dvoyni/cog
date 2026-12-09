@@ -31,6 +31,11 @@ type device interface {
 	// since play: a device that went away, which oto shows only to whoever
 	// asks. It answers nil while the device plays.
 	poll() error
+	// setSuspended suspends the process's context, so nothing pulls any
+	// player and the system lets the device rest, or resumes it, with false.
+	// It is called on the device goroutine alone, while this kernel's player
+	// plays, and on its way out.
+	setSuspended(suspended bool) error
 	// close stops this kernel's player, if it has one, and returns only once
 	// the player has stopped reading its source. The context is the
 	// process's, and outlives every kernel in it.

@@ -2,7 +2,8 @@
 
 How to use `github.com/dvoyni/cog/plugins/sfx`, with examples: a first sound,
 the flush a game schedules, voices and their options, endings and the live
-view, buses, positional audio in 3D and in 2D, the pause, clips and their
+view, buses, positional audio in 3D and in 2D, the pause and the
+application's suspend, clips and their
 memory, the device, stealing, and testing a game's sound on `sfxtest`. For the
 reasons behind each choice, see [design.md](design.md); for the words it uses,
 [CONTEXT.md](../CONTEXT.md). It assumes the
@@ -268,12 +269,14 @@ func spawnSilentServer(supervisor *kernel.Supervisor, config map[kernel.PluginNa
 }
 ```
 
-sfx subscribes to no event of its own, so it has no `Handlers` resource to
-order around.
+sfx subscribes to platform's `ApplicationSuspendedEvent` and
+`ApplicationResumedEvent` (see [Pause](#pause)), and installs `Handlers`
+with both subscriptions, for a game to order its own handlers around.
 
 ## The flush
 
-sfx schedules nothing of its own. The game schedules `Tasks.Flush` on each
+sfx schedules the flush itself only on the application's suspend and
+resume (see [Pause](#pause)). The game schedules `Tasks.Flush` on each
 update beat, as the quick start does:
 
 - **After its recorders,** each a dependency of the flush, so what they
@@ -655,9 +658,9 @@ The playheads stop, a voice played during the pause starts suspended,
 `Stop`, `Seek` and the releases still apply, and the device stays open, fed
 silence. The last value set before a flush wins.
 
-v2 has no pause of the engine's for sfx to follow, so the pause is the
-game's to say. A game pausing on focus loss says it from its own handler of
-platform's `FocusEvent`:
+Besides the application's suspend, below, the pause is the game's to say. A
+game pausing on focus loss says it from its own handler of platform's
+`FocusEvent`:
 
 ```go
 // setPaused records the pause of every voice, or its end.
@@ -685,6 +688,37 @@ func subscribePauseOnFocusLoss(configurator *kernel.Configurator) {
   either.
 - **A pause does not change the device,** and wins over a device that is not
   ready: nothing advances while it lasts.
+
+### The application's suspend
+
+When the application goes to the background, as on Android when the player
+goes home or locks the screen, platform publishes `ApplicationSuspendedEvent`,
+and `ApplicationResumedEvent` once it comes back. sfx follows both by itself,
+and a game writes nothing for them:
+
+- **The suspend pauses every voice at once,** music included, each resuming
+  on the sample it stopped on, as `SetPaused` does. sfx records it and
+  schedules a flush of its own with a delta of zero, since the suspend
+  pauses the track the game flushes on: no playhead moves.
+- **The device rests.** After that flush, sfx tells the backend to let its
+  device rest, so nothing is audible and no power is spent feeding it:
+  otosound suspends oto's context, whose Android stream then pulls nothing.
+  The resume's flush resumes every voice, then wakes the device.
+- **The game's pause is its own.** A game that paused with `SetPaused(true)`
+  before the suspend finds every voice still paused once back, and
+  `VoiceEntry.Paused` reads true for a voice either pause stops.
+- **A game that plays on,** as a music player would, turns it off:
+
+  ```go
+  // musicPlayerConfig keeps every voice playing while the application is
+  // in the background.
+  var musicPlayerConfig = &sfx.Config{PlayWhileSuspended: true}
+  ```
+
+- **Ordering around it.** `sfx.Handlers` holds `PauseVoices` and
+  `ResumeVoices`, for a game to order its own handlers around them.
+
+Desktop systems report neither event.
 
 ## Clips: Preload, Info and Release
 
@@ -898,6 +932,7 @@ a game's own plugin among the test's.
 | `Record(func(sfx.Queue))` | Records from the test into the next step, before its flush, so a test records without writing a plugin. |
 | `Step()` | Steps one beat, `StepInterval` long, and returns once it has finished, every ending published. |
 | `Read(func(LiveVoices, ClipTable, BusVolumes, Listener, DeviceView))` | Reads the views in a job holding their read locks, as the last step's flush left them. |
+| `Suspend()`, `Resume()` | Publish platform's `ApplicationSuspendedEvent` or `ApplicationResumedEvent`, as Android's trip to the background does, and return once sfx's flush applying it has finished; a step while suspended publishes no beat, as metronome's track is paused. |
 | `Endings()` | Every `VoiceEndedEvent` published so far, in order. |
 | `Reports()` | Every error the kernel logged so far, expected or not, in order. |
 | `Warnings()` | Every warning the kernel logged so far, in order; a warning fails no test. |
@@ -1165,8 +1200,8 @@ func TestTheMusicPlaysOnWithNoDevice(t *testing.T) {
   `Config.MaxBuses` to cover them.
 - Set `Falloff.Ref` to your world's scale; give a cone an `Orientation`.
 - In 2D, rotate the listener once, as `screenRotation` does.
-- Pause with `SetPaused` from your own handlers; sfx follows no pause of its
-  own.
+- Pause with `SetPaused` from your own handlers; sfx follows the
+  application's suspend by itself, unless `Config.PlayWhileSuspended`.
 - Preload from a loading screen; release only to get memory back, knowing a
   release stops the clip's voices.
 - Put a sound that must survive a crowd a `Priority` band up.

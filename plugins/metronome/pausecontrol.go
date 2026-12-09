@@ -71,9 +71,12 @@ func (c pauseControl) TrackName[E any]() (string, bool) {
 	return "", false
 }
 
-// Paused answers whether the track named is paused. A name of no track
-// panics.
+// Paused answers whether PauseControl holds the track named paused, by Pause
+// or StepOnce, apart from the application's suspend, which holds it paused
+// too while it lasts. A name of no track panics.
 func (c pauseControl) Paused(track string) bool {
-	paused, _ := c.state.findTrack(track).pause.load()
-	return paused
+	t := c.state.findTrack(track)
+	c.state.mutex.Lock()
+	defer c.state.mutex.Unlock()
+	return t.controlPaused
 }

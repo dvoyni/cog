@@ -59,8 +59,12 @@ A group of voices the game declares, sharing one volume. Every bus sits directly
 _Avoid_: Channel, group, mixer track, category
 
 **Pause**:
-Every voice suspended at once, by the game, each resuming on the same sample it stopped on. A voice played during a pause starts suspended. It is the game's to say, as there is no pause of the engine's for sfx to follow.
+Every voice suspended at once, by the game, each resuming on the same sample it stopped on. A voice played during a pause starts suspended. It is the game's to say, apart from the application's suspend.
 _Avoid_: Mute, which is a volume; suspend-all; engine pause
+
+**Application's suspend**:
+The application in the background, between platform's suspend and resume, as on Android when the player leaves it: sfx pauses every voice as a pause does, kept apart from the game's, and lets the device rest.
+_Avoid_: Background pause, sleep, mute
 
 **Fade**:
 A change of volume over time that a game drives itself, by changing a voice or a bus on each beat. Sfx has no word for it and no verb that performs one.

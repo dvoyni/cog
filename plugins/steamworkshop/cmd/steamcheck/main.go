@@ -65,8 +65,8 @@ func main() {
 		steamworkshop.PluginName: &steamworkshop.Config{AppID: steamTestAppID, ResetStats: *resetStats},
 	}
 	_, err := supervisor.Spawn(configs, workerCount,
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
 		host.NewPlugin(),

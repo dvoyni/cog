@@ -165,8 +165,8 @@ func main() {
 	}
 	game := &game{}
 	if _, err := s.Spawn(config, runtime.GOMAXPROCS(0),
-		metronome.NewPlugin(),
 		platform.NewPlugin(),
+		metronome.NewPlugin(),
 		input.NewPlugin(),
 		gfx.NewPlugin(),
 		host.NewPlugin(), // the window implementation, and the keyboard and mouse
@@ -305,9 +305,13 @@ On Android the application goes to the background when the user leaves it or
 locks the screen, and comes back when they return. The pump publishes
 `ApplicationSuspendedEvent` as it goes, after the window's resize to zero, and
 `ApplicationResumedEvent` as it comes back, before the window's size returns,
-each once. Pause what the user would miss, such as music and timers, on the
-first, and save what would be lost: Android may end a backgrounded
-application without telling it. Desktop systems report neither.
+each once. [metronome](../../metronome/docs/README.md#suspend-and-resume)
+pauses its tracks and [sfx](../../sfx/docs/README.md#the-applications-suspend)
+its voices on the first, by default, and resume them on the second; pause
+whatever else the user would miss, and save what would be lost: Android may
+end a backgrounded application without telling it. metronome runs the pump
+while its tracks are paused, so the resume is read. Desktop systems report
+neither.
 
 ## Low memory
 

@@ -10,16 +10,19 @@ kernel's *The main thread and pacing*); metronome is what keeps the beat.
 
 Status: built, with what the
 [mcp map](https://github.com/dvoyni/cog/issues/1082) added: track names,
-pausing, resuming, *step once* and the *Agent tool*. The
+pausing, resuming, *step once* and the *Agent tool*, and with the pause
+across [the application's suspend](https://github.com/dvoyni/cog/issues/1400).
+The
 decisions come from the
 [metronome map](https://github.com/dvoyni/cog/issues/609) and that one; each
 section links the ticket that holds its detail.
 
 ## Constraints
 
-- **Render-agnostic.** metronome imports the kernel and, for its agent
-  tool, mcp's `capability` contract, and nothing else of cog. gfx, platform
-  and the ECS hang off its events; it never imports them.
+- **Render-agnostic.** metronome imports the kernel, for its agent tool
+  mcp's `capability` contract, and for the application's suspend platform's
+  events and its `Tasks`, and nothing else of cog. gfx and the ECS hang off
+  its events; it never imports them.
 - **Alloc-free per beat.** Once started, publishing a beat, waiting for the
   next one and tracking what is in flight allocate nothing: timers and
   signals are made once per track and reused. Pausing, resuming and
@@ -28,19 +31,20 @@ section links the ticket that holds its detail.
   standard library's clock, so a test or an agent can replace time entirely.
 - **No time scale.** A track ticks from `Start` to `Stop`, stopping between
   them only while paused by name (see
-  [Pause and step once](#pause-and-step-once)). A scaled clock is a game
+  [Pause and step once](#pause-and-step-once)) or while the application is
+  suspended (see [The application's suspend](#the-applications-suspend)). A scaled clock is a game
   clock, above metronome.
 
 ## Shape
 
 | Type | Role |
 |---|---|
-| `Plugin` | The kernel plugin, from `NewPlugin()`. Runs one goroutine per track between `Start` and `Stop`. It installs its `Clock` as a resource, for a plugin listed after it, such as gfx, to make stopwatches from, and `PauseControl` beside it. It binds `metronome_time` when mcp is listed. |
-| `Config` | metronome's part of the kernel's config, under `PluginName`: its `Clock` and its `Tracks`. |
+| `Plugin` | The kernel plugin, from `NewPlugin()`. Runs one goroutine per track between `Start` and `Stop`. It installs its `Clock` as a resource, for a plugin listed after it, such as gfx, to make stopwatches from, `PauseControl` beside it, and `Handlers`, its subscriptions to the application's suspend and resume. It binds `metronome_time` when mcp is listed. |
+| `Config` | metronome's part of the kernel's config, under `PluginName`: its `Clock`, its `Tracks` and the `SuspendedPumpInterval`. |
 | `NewTrack[E]` | Declares a track publishing `E`, by its name and its `Settings`, for `Config.Tracks`: `NewTrack[E](name, settings)`. |
 | `PauseControl` | The resource that pauses, resumes and steps once the tracks it names: `Pause`, `Resume`, `StepOnce`, `Paused`; and names the track of an event type: `TrackName`. |
 | `Beat` | The header every track event embeds: `Tick`, `Delta`, `Lost`, `TimeFromStart`, `Alpha`, `InterpolatedTick`. |
-| `Settings` | A track's pacing: step or interval, in-flight limit, debt cap, delta clamp, reference track. Presets `FixedStep(hz)` and `Variable()`. |
+| `Settings` | A track's pacing: step or interval, in-flight limit, debt cap, delta clamp, reference track; and whether it runs while the application is suspended. Presets `FixedStep(hz)` and `Variable()`. |
 | `UpdateEvent` | The one event metronome ships: a plain `struct{ Beat }` for an update track. |
 | `Clock`, `Timer` | Where time comes from, how a track waits, and how a clock waits for the tracks to settle. `WallClock` is the default. |
 | `Stopwatch` | A named measure of the time since its `Start`, by the clock that made it, for a plugin that reads time without keeping the clock. |
@@ -304,6 +308,55 @@ section links the ticket that holds its detail.
   [mcp: canvas and ui snapshots on v2's beats](https://github.com/dvoyni/cog/issues/1088),
   which would reopen the hold if it needed one.
 
+## The application's suspend
+
+([metronome and sfx: pause on the application's suspend and resume on its return, by default](https://github.com/dvoyni/cog/issues/1400))
+
+- **Every track pauses with the application.** On platform's
+  `ApplicationSuspendedEvent`, as Android sends when the player goes home or
+  locks the screen, metronome pauses every track, and on
+  `ApplicationResumedEvent` resumes them, through the pause above, so the
+  time away does not exist for them: nothing catches up, and
+  `TimeFromStart` leaves it out. Every game wants it, and each would
+  otherwise write the same subscriber. Desktop systems report neither
+  event.
+- **`Settings.RunWhileSuspended`** keeps a track beating, as one keeping a
+  connection alive would. It is a track's, since what keeps running is a
+  track's work, and it reads true for the behaviour it gives, so its zero
+  value is the default.
+- **The suspend is kept apart from the game's pause.** Each track keeps
+  whether `PauseControl` holds it paused, and the pause state whether the
+  application is suspended; the track's atomic word holds the two together,
+  paused while either says so. A track the game paused stays paused once
+  the application comes back, and one it paused or resumed meanwhile ends
+  up as the game left it. `Paused` answers the game's own pause, and
+  `metronome_time` tells a track only the suspend holds as `suspended`, so
+  neither reads a pause the game did not make as its own.
+- **A handler schedules a task,** `setSuspended`, holding
+  `kernel.Write[PauseControl]`, so the suspend is ordered with the game's
+  own calls on `PauseControl`, as a task's call is. `Handlers` holds both
+  subscriptions, so a game saving on the suspend orders its handler before
+  the tracks pause.
+- **metronome runs platform's pump while suspended.** A game schedules
+  `ProcessEvents` on a track's beat, so the suspend pauses the pump with it,
+  and the resume, which only the pump reads, would never arrive: the game
+  would stay frozen once back, and host's wait for a native window's release
+  would time out. So while the application is suspended a goroutine of
+  metronome's own, the suspended pump, publishes a private event every
+  `Config.SuspendedPumpInterval`, 100 ms unless set, whose handler schedules
+  `ProcessEvents`: one at a time, the next once the last has finished. The
+  interval is the longest a resume waits, and ten pumps a second in the
+  background cost next to nothing. It schedules no `ProcessInput`: input's
+  changes wait in its sockets for the next update. Its timer is the clock's,
+  so a `ManualClock` walks its deadlines, and the wait callback waits for it
+  as for a track.
+- **platform is listed before metronome.** metronome reads platform's
+  `Tasks` in `Init`, so it can only when platform comes first; it names no
+  dependency, since a kernel with no platform, such as a server's or a
+  test's, has nothing to suspend it. A kernel listing platform after it
+  panics in `Start`, where metronome sees the whole list, rather than
+  freezing at its first suspend.
+
 ## Clocks
 
 ([Clock source](https://github.com/dvoyni/cog/issues/629),
@@ -373,10 +426,11 @@ type Stopwatch interface {
 [The os pump and the tracks](https://github.com/dvoyni/cog/issues/632),
 [Quitting](https://github.com/dvoyni/cog/issues/633))
 
-- **`Start`** starts the clock's epoch and one goroutine per track, and
-  hands the clock its wait callback; `Stop` takes it back first.
-- **`Stop`** signals every track goroutine and joins them, so no beat is
-  published after it returns. It does not wait on beats in flight: the
+- **`Start`** starts the clock's epoch, one goroutine per track and the
+  suspended pump's, and hands the clock its wait callback; `Stop` takes it
+  back first.
+- **`Stop`** signals those goroutines and joins them, so no beat nor pump
+  is published after it returns. It does not wait on beats in flight: the
   kernel finishes the jobs it has, and blocking on a signal there could
   deadlock when a job quits its kernel.
 - **No quit API.** Quitting a kernel and terminating the application are the
@@ -384,7 +438,7 @@ type Stopwatch interface {
   application's job calls `Kernel.Quit` or `Kernel.Terminate`, or the
   supervisor's `QuitKernel` or `Terminate`.
 - **Teardown belongs in `Destroy`.** metronome is listed before the plugins
-  that handle its beats, so it stops last, and up to `MaxInFlight` + 1 beats
+  that handle its beats, so it stops last but for platform, and up to `MaxInFlight` + 1 beats
   per track may publish while their `Stop`s run. A plugin's `Stop` therefore
   only halts its own activity; gfx and platform release surfaces, the device
   and windows in `Destroy`, after the kernel's last job.

@@ -72,6 +72,18 @@
 // what falls due in that span deadline by deadline, as ManualClock.Advance
 // walks a clock, and stay paused.
 //
+// metronome pauses every track on platform's ApplicationSuspendedEvent, as
+// Android sends when the player leaves the game, and resumes them on
+// ApplicationResumedEvent, as Pause and Resume would, so the time away does
+// not exist for them. A track whose Settings.RunWhileSuspended is set keeps
+// beating. The suspend is kept apart from PauseControl: a track the game
+// paused stays paused once the application comes back, and one it paused or
+// resumed meanwhile is as it left it. While suspended, metronome schedules
+// platform's pump itself every Config.SuspendedPumpInterval, since a game
+// runs it on a track the suspend pauses, and the resume would otherwise never
+// be read; so platform is listed before metronome. Desktop systems report
+// neither event.
+//
 // An agent pauses, resumes and steps once tracks by name through
 // metronome_time, a capability metronome binds to mcp's socket when a plugin
 // declares it, answering a TimeResponse: each track's kind, step, pause and

@@ -43,6 +43,8 @@ func (*fakeBackend) Voices(int) {}
 
 func (*fakeBackend) Emit(*sfx.FlushChanges) {}
 
+func (*fakeBackend) Suspend(bool) {}
+
 func (b *fakeBackend) Device() sfx.Device {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()

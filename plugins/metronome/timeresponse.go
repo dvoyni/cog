@@ -11,7 +11,7 @@ const timeName = "time"
 const timeDescription = "Pause, resume or step once the game's tracks, each by its name, and read where " +
 	"every track is. A track is a source of beats the game declares, such as `update`, which moves the " +
 	"game, and `render`, which draws it. Every answer, `status`'s included, lists each track's name, " +
-	"kind, step, whether it is paused and its last `tick`, the number a snapshot of that beat reports.\n\n" +
+	"kind, step, whether it is paused, whether the application's suspend holds it, and its last `tick`, the number a snapshot of that beat reports.\n\n" +
 	"`pause` stops only the tracks named, and answers once their last beats have finished: pause `update` and leave `render` beating, and the window " +
 	"keeps drawing the paused game, can still be captured and inspected, and does not look hung. " +
 	"`resume` lets them run again from exactly where they stopped: the time spent paused does not exist " +
@@ -58,7 +58,10 @@ type TrackEntry struct {
 	Step float64 `json:"step" jsonschema:"a fixed-step track's step, the time each beat stands for, in seconds; zero on a variable track"`
 	// MinInterval is a variable track's Settings.MinInterval, in seconds.
 	MinInterval float64 `json:"minInterval" jsonschema:"a variable track's least time between beats, in seconds, zero for none; zero on a fixed-step track"`
-	Paused      bool    `json:"paused" jsonschema:"whether the track is paused"`
+	Paused      bool    `json:"paused" jsonschema:"whether the track is paused by pause or stepOnce"`
+	// Suspended is whether the application's suspend alone holds the track
+	// paused.
+	Suspended bool `json:"suspended" jsonschema:"whether the track is paused only because the application is suspended, in the background; it beats again once the application comes back"`
 	// Tick is the tick of the track's last beat; zero before the first.
 	Tick uint64 `json:"tick" jsonschema:"the tick of the track's last beat, zero before its first"`
 }
