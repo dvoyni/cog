@@ -78,7 +78,7 @@ func (d *otoDevice) open(sampleRate int, bufferSize time.Duration) (deviceSettin
 // and otherwise makes this kernel's player over source and starts it. oto
 // takes the context's buffer as a duration and the player's in bytes, and
 // both are said: the context sizes the device's buffer, and the player the
-// queue the mixer is pulled into, the buffer size at the rate in force.
+// queue the mixer is pulled into, playerBufferBytes.
 func (d *otoDevice) play(source io.Reader) error {
 	if d.sharedContext == nil || d.player != nil {
 		panic("otosound: a player is started after the context is open, while none plays")
@@ -87,9 +87,8 @@ func (d *otoDevice) play(source io.Reader) error {
 	if err := d.sharedContext.context.Err(); err != nil {
 		return err
 	}
-	settings := d.sharedContext.settings
 	player := d.sharedContext.context.NewPlayer(source)
-	player.SetBufferSize(int(settings.bufferSize.Seconds()*float64(settings.sampleRate)) * bytesPerFrame)
+	player.SetBufferSize(d.sharedContext.settings.playerBufferBytes())
 	player.Play()
 	d.player = player
 	return nil

@@ -48,3 +48,11 @@ type deviceSettings struct {
 	sampleRate int
 	bufferSize time.Duration
 }
+
+// playerBufferBytes is how much the player holds, and so how long a block the
+// mixer produces: the buffer in force at the rate in force, times
+// playerBufferMultiplier, which is more than one where the driver reads more
+// than the device's buffer at once.
+func (s deviceSettings) playerBufferBytes() int {
+	return int(s.bufferSize.Seconds()*float64(s.sampleRate)) * playerBufferMultiplier * bytesPerFrame
+}
