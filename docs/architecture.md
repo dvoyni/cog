@@ -690,13 +690,13 @@ Zig builds cog into libraries for every target, and a game links them with its o
   - Linux's X11, Wayland and xkbcommon headers, with `wayland-scanner`'s output for each protocol;
   - the default font's Latin-1 subset, with its OFL text and the command that made it.
 - Embedded sources stay plain files, pulled into the library by C23's `#embed`: scene's `cog:wgsl/*` sources and built-in shaders in `src/scene/wgsl/`, gfx's own in `src/gfx/wgsl/`, and the default font from `vendor/`. The WGSL preprocessor is C in `src/gfx/`.
-- `examples/<name>/` holds C programs that cog's `build.zig` builds against the static library: `zig build examples` for `-Dtarget`, and `zig build run-<name>` on the host.
+- `examples/<name>/` holds C programs that cog's `build.zig` builds against the static library: `zig build examples` for `-Dtarget`, and `zig build run-<name>` on the host. There is one small example per area, written as the area lands: sprites and flipbooks, text, lit meshes, debug shapes, sound, input, files and packs, and the lifecycle with device loss. One small game exercises all of them at once, as the release's proof.
 
 ## Roadmap
 
 Where the design is headed, by release. Everything above is v0.1.0 unless placed later here.
 
-- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing.
+- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, and a real iPhone and Android phone.
 - **v0.2.0**:
   - UI as a separate layout library, embeddable into cog through an interface, so it stays fast and efficient and can be used without the engine.
   - Localization, also as a separate library behind an interface: string tables, plural rules, and right-to-left text with complex shaping for fonts.
