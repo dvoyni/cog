@@ -1122,7 +1122,7 @@ typedef struct cog_camera {
     float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
     float           near, far;      // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
-    cog_rect        viewport;       // 0..1 of the target; all zero = whole target
+    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
     int32_t         order;          // cameras of a scene draw in ascending order
     cog_color       clear_color;
@@ -1130,9 +1130,13 @@ typedef struct cog_camera {
     bool            keep_depth;     // don't clear depth
 } cog_camera;
 
-// Picking and anchoring; both use the size of the camera's target at its last render
-cog_ray  cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel);
-cog_vec2 cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position);   // where it appears in the camera's target
+// Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
+// Both use the size of the camera's target at its last render; before its first, they return false and give zeros.
+// true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge.
+bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
+// true if the camera shows the position: inside its viewport, between near and far. pixel is given either way;
+// for a position behind a perspective camera, mirrored back onto its side, for off-screen markers.
+bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);
 
 // Animations: data on the GPU plus a duration; the material's shader interprets the data, from the time
 // since the animation started. Nothing changes on the CPU while one plays.
