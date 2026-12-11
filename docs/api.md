@@ -1016,7 +1016,7 @@ typedef struct cog_voice_desc {
     cog_bus  bus;            // 0 = master
     float    volume;         // 0 = default 1
     float    pitch;          // 0 = default 1
-    float    pan;            // -1..1; ignored when spatial
+    float    pan;            // -1..1: equal power for mono sounds, a balance for stereo ones; ignored when spatial
     bool     loop;
     bool     spatial;        // positioned in 3D relative to the listener
     cog_vec3 position;

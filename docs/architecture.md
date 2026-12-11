@@ -355,8 +355,12 @@ Decoded or streamed:
 Playing:
 
 - Every audio function can be called from any thread. Calls are queued and applied by the audio backend; nothing waits.
-- Volume changes and stops take a fade time, so the game needs no per-frame ramping, and starting or stopping never clicks.
+- Volume changes and stops take a fade time, so the game needs no per-frame ramping, and starting or stopping never clicks. Fades are linear in amplitude, on every platform.
 - Spatial voices are positioned in 3D relative to the listener, usually set from the camera, or kept in place by a scene node with a listener attachment. Volume falls off between the voice's minimum and maximum distance, and the voice is panned by direction.
+- cog computes a spatial voice's gain and pan itself, from the listener and the voice, with the same code on every platform, so a sound plays alike natively and on web. The backends receive only volume and pan: natively, miniaudio's spatializer is off and cog applies its own gain per channel; on web, a voice is its source, a gain node, a channel splitter with a gain per side and a merger, then its bus.
+- Falloff is inverse and clamped, as OpenAL's and miniaudio's default: gain = min / d, with the distance d clamped to the voice's minimum and maximum. The voice is at full volume up to the minimum and holds the maximum's level beyond it, −40 dB at the defaults of 1 and 100, so a far voice is quiet but not silent; a game that wants silence beyond a range stops the voice.
+- Pan: a mono sound pans with equal power, −3 dB per side at the centre. A stereo sound balances: the far side fades and the near side stays. A spatial voice mixes a stereo sound to mono before panning it by direction. There is no doppler, since WebAudio has none.
+- On web, decoded sounds are decoded by the browser's `decodeAudioData`, off the main thread; a file the browser refuses is decoded by cog's own decoders in `game.wasm`. Streamed sounds play through an `AudioWorklet` fed by those decoders, so their formats and gapless loops match native: cog decodes ahead each frame and keeps about half a second queued, so a long frame does not starve it. The worklet's processor ships inside `cog.js`.
 - Audio pauses by itself while the app is suspended and resumes with it. On focus loss the game decides, through `cog_on_window_focus`.
 - When the system's audio output changes, for example when headphones are unplugged, playback moves to the new default output.
 - With no audio output at all, a warning is logged once and the game runs silent: sounds still load, voices play nothing, and sound starts if an output appears later.
@@ -635,12 +639,12 @@ Version:
 
 ## External libraries
 
-On web the browser provides everything but fonts, reached through `cog.js` glue.
+On web the browser provides everything but fonts and the decoding of streamed sounds, reached through `cog.js` glue.
 
 | Used by | Native | How it is linked | Web |
 |---|---|---|---|
 | gfx | `wgpu-native` | Prebuilt static library per target, inside cog's libraries | Browser WebGPU |
-| audio | miniaudio, with its MP3 and WAV decoders, and `stb_vorbis` | Compiled from source into cog | WebAudio, `decodeAudioData` |
+| audio | miniaudio, with its MP3 and WAV decoders, and `stb_vorbis` | Compiled from source into cog | WebAudio; `decodeAudioData` for decoded sounds; the same decoders, compiled into `game.wasm`, for streamed sounds and for files the browser refuses |
 | gfx (image decoding) | `stb_image` | Compiled from source into cog | Browser (`createImageBitmap`) |
 | gfx (fonts) | `stb_truetype` | Compiled from source into cog | The same, compiled into `game.wasm` |
 
@@ -749,6 +753,7 @@ Before each release:
   - each example and the release game running;
   - every input the platform has, on-screen keyboards and gamepads included;
   - sound heard without clicks, and following an unplugged headset;
+  - Ogg Vorbis heard in Safari, on the Mac and on the iPhone;
   - loading from a pack;
   - going to the background and back, on phones and in a hidden tab;
   - closing, minimizing and fullscreen on desktop;
