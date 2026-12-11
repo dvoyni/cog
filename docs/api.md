@@ -622,7 +622,7 @@ typedef enum cog_gfx_format {
 } cog_gfx_format;
 
 COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // compressed formats vary by device
-COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // NONE until the window exists
+COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists
 
 // Event: the GPU device was lost and recreated. Managed resources reload by themselves;
 // unmanaged handles are stale and must be recreated by the game. Atlases keep their sprites; the game
