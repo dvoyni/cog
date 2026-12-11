@@ -9,7 +9,7 @@ The full API of every module is in [api.md](api.md).
 There is no separate asset module: each module creates its resources straight from encoded files in memory and decodes its own formats. audio takes Ogg Vorbis, MP3 and WAV; gfx takes PNG and JPEG for textures, TTF and OTF for fonts, and raw data for everything else. Apart from shader includes, no module reads files: the engine reads files for the loaders registered by pattern (see Resources).
 
 - **core**: basic types, handles, memory, jobs, sync primitives, time, logging, resources
-- **math**: vectors, quaternions, matrices, rectangles, boxes, rays, colors; header-only, no dependencies
+- **math**: vectors, quaternions, matrices, rectangles, boxes, rays, colors; header-only, in `cog_math.h`, which `cog.h` includes and which can be included alone; no dependencies
 - **platform**: window, main loop, input, file systems and asynchronous file access; our own code for each OS, no window library
 - **gfx**: handle-based GPU abstraction over `webgpu.h`; decodes PNG and JPEG into textures; atlases, and fonts with text layout
 - **audio**: sounds, voices, buses and 3D sound; decodes its own formats
@@ -21,7 +21,7 @@ The engine owns the main loop. The game sets two callbacks: update, called at a 
 
 - The game writes a normal `main()`: it sets its callbacks with `cog_on_update` and `cog_on_render`, then calls `cog_run()`, which takes no parameters.
 - `cog_run` hands control to the engine, and the game must not do anything after it except return from `main()`. On desktop it returns after `cog_quit` or when the user closes the window. On web it returns at once, and the browser drives frames from then on. On iOS it never returns.
-- On Android there is no `main()` entry point, so the engine's Android entry calls the game's `main()`.
+- On Android there is no `main()` entry point, so the engine's Android entry calls the game's `main()`, on a thread of its own (see Entry points under Build).
 - The game can replace either callback at any time, for example when switching from a menu to gameplay. Setting update to NULL stops updates. Setting render to NULL restores the default, which renders every scene with the forward pipeline, `cog_scene_render_forward`, in the order they were created.
 - `cog_set_update_rate` sets the target number of updates per second. The default, 0, means once per display frame. Any other rate is independent of the display: at 30 on a 60 Hz display, render runs twice per update; at 120, two updates run per render, and render draws only the latest state.
 - The rate is a target, not a guarantee. If an update takes longer than its slot, the next one starts as soon as it finishes, and the effective rate drops.
@@ -601,7 +601,7 @@ Ending the process:
 
 - Logging at `COG_LOG_FATAL` writes the message and then ends the process with `abort()`, whoever logs it, so a debugger or crash reporter catches it.
 - Running out of memory is fatal: `cog_alloc`, `cog_realloc` and arenas never return NULL. A replacement allocator that returns NULL is fatal the same way.
-- `COG_ASSERT(cond)` logs the failed condition with its file and line at `COG_LOG_FATAL`. Like `assert`, it is compiled out when `NDEBUG` is defined, which Zig does for ReleaseFast and ReleaseSmall builds, so it checks in Debug and ReleaseSafe ones.
+- `COG_ASSERT(cond)` logs the failed condition with its file and line at `COG_LOG_FATAL`. Like `assert`, it is compiled out when `NDEBUG` is defined. In the game's own code, the game's build decides; inside cog, it checks in the debug libraries and not in the release ones (see Build).
 - If the engine cannot start or go on, because there is no GPU adapter or device, the window or its surface cannot be created, or a lost device cannot be recreated, it logs the reason at `COG_LOG_ERROR` and exits the process with code 1. On web, where a page cannot exit, it logs to the console and stops. Having no audio output is not such a case: the game runs silent (see Audio).
 
 Data:
@@ -630,26 +630,61 @@ On web the browser provides everything but fonts, reached through `cog.js` glue.
 
 | Used by | Native | How it is linked | Web |
 |---|---|---|---|
-| gfx | `wgpu-native` | Prebuilt static library per target | Browser WebGPU |
+| gfx | `wgpu-native` | Prebuilt static library per target, inside cog's libraries | Browser WebGPU |
 | audio | miniaudio, with its MP3 and WAV decoders, and `stb_vorbis` | Compiled from source into cog | WebAudio, `decodeAudioData` |
 | gfx (image decoding) | `stb_image` | Compiled from source into cog | Browser (`createImageBitmap`) |
 | gfx (fonts) | `stb_truetype` | Compiled from source into cog | The same, compiled into `game.wasm` |
 
 ## Build
 
-- **Language:** the engine is written in C. The public API, `cog.h`, is a plain C header, so games can be written in any language that binds to C.
-- **Toolchain:** Zig (`zig cc` and `build.zig`) is the compiler and build system for all targets. Zig is used only for building, not as an engine language.
-- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so the Windows build links a GNU build of `wgpu-native`. Upstream's releases have one for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so how Windows arm64 is built is still open.
-- **Web:** Zig compiles straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
-- **Web libc:** the web build targets `wasm32-wasi` and uses the wasi-libc that ships with Zig, for `malloc`, string and math functions. The web build must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. With Zig 0.17.1 a release build imports nothing from WASI; a debug build does, through the undefined-behaviour sanitizer's runtime and the stack protector, unless built with `-fsanitize-trap=undefined` and `-fno-stack-protector`. Zig 0.18 drops wasi-libc, so this holds on Zig 0.17.x. `wasm32-freestanding` with our own minimal libc remains the fallback.
-- **Cross-compiled:** all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only.
-- **Statically linked:** every library is linked into the executable, so no DLLs ship. Each static library must be built for its exact target (CPU, OS and, on Windows, the MSVC or GNU ABI).
-- **No Rust toolchain:** the engine build uses prebuilt `wgpu-native` static libraries. Rust is needed only to build one for a target that has no prebuilt release.
+Zig builds cog into libraries for every target, and a game links them with its own toolchain.
 
-| Platform | Output |
+- **Language:** the engine is written in C23. The public headers, `cog.h` and `cog_math.h`, are plain C11 inside `extern "C"`, so C and C++ games include them, and games in any language that binds to C can use them.
+- **Toolchain:** Zig (`zig cc` and `build.zig`) is cog's compiler and build system for all targets. Zig is used only for building, not as an engine language, and a game's own build does not need it.
+- **Zig version:** exactly 0.17.1. The minimum in `build.zig.zon` is only advisory, and each of Zig's last four minor releases broke build scripts, so `build.zig` checks the version at compile time and CI installs the same one. Upgrading Zig is a change of its own, with the build migration it needs.
+- **Options:** Zig's own `-Dtarget`, one target per run; when the triple leaves out an OS version, cog fills in the oldest one it supports, since Zig's defaults are newer. Zig's own `-Doptimize`. `-Dsingle_thread` builds cog in single-thread mode natively, to run and debug the web's job behaviour; the web build always is.
+- **SDKs:** on a Mac, the build finds Apple's SDK with `xcrun` and writes the libc file iOS needs itself; `-Dsdk` names another SDK. Of Android's NDK only the sysroot is used, found through `-Dndk`, then `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`. Neither is committed, and a missing one fails at configure time with a message saying what to install or pass.
+- **Cross-compiled:** cog's libraries for all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only, so CI builds those on a macOS runner. A game links for macOS on any host with `zig cc`: against `libcog.dylib` alone, or against `libcog.a` with the framework stubs in cog's macOS zip, our own text files listing the symbols it needs from Apple's frameworks. A game's iOS build needs a Mac.
+- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so cog's Windows libraries have it and link a GNU build of `wgpu-native`. The DLL works from any toolchain through its import library, MSVC included, since both use the UCRT; the static library works only from MinGW-ABI toolchains such as `zig cc`, MinGW gcc and llvm-mingw. Upstream's releases have a GNU `wgpu-native` for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so how Windows arm64 is built is still open.
+- **Web:** Zig compiles cog straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
+- **Web libc:** the web build targets `wasm32-wasi` and uses wasi-libc, which ships with Zig 0.17, for `malloc`, string and math functions. A web game must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. With Zig 0.17.1 a release build imports nothing from WASI; a debug build does, through the undefined-behaviour sanitizer's runtime and the stack protector, unless built with `-fsanitize-trap=undefined` and `-fno-stack-protector`, as cog's debug library is and a game's debug build must be. Zig 0.18 drops wasi-libc, so cog stays on Zig 0.17.x until an upgrade worth having needs `wasm32-freestanding` with our own minimal libc.
+- **No Rust toolchain:** cog's build fetches prebuilt `wgpu-native` static libraries lazily from our fork's release zips, only its target's own and always the release build. Each must match its target exactly: CPU, OS and, on Windows, the ABI. Rust is needed only to build one for a target that has no prebuilt release.
+
+### Libraries
+
+- **Kinds:** every target gets cog as a static library, `libcog.a`. Windows, Linux, macOS and Android also get a dynamic one: `cog.dll` with its import library, `libcog.so` or `libcog.dylib`. iOS takes a dynamic library only as a signed framework inside the app, and the web build has no dynamic linking, so those two get the static library only.
+- **Contents:** both hold cog, its vendored libraries and `wgpu-native`, so a game links one library and its system libraries. The vendored libraries are compiled with internal linkage, so a game with its own `stb_image` or miniaudio does not clash with cog's.
+- **Exports:** the dynamic library exports cog's functions only. Each function in `cog.h` carries `COG_API`, and on Linux and Android a version script hides `wgpu-native`'s symbols. Zig's Mach-O linker ignores export lists, so `libcog.dylib` exports `wgpu-native`'s symbols too, which is harmless under macOS's two-level namespace.
+- **Debug and release:** each target's libraries come in both. Debug is Zig's Debug mode: no optimization, debug info, `COG_ASSERT` checking, and undefined-behaviour checks in trap mode, which needs no runtime inside a library that another toolchain links. Release is ReleaseFast natively and ReleaseSmall on the web, where download size counts, without debug info. Both link `wgpu-native`'s release build.
+- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/`, `lib/` with both kinds of library, `cog.js` on the web, the licences of everything inside, and a README with the target's link line. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
+
+| Platform | A game ships |
 |---|---|
-| Native | One executable: game + cog + `wgpu-native` + miniaudio |
-| Web | `game.wasm` (game + cog) + `cog.js` |
+| Windows, Linux, macOS | Its executable, with `libcog.a` linked in, or with `cog.dll`, `libcog.so` or `libcog.dylib` beside it |
+| iOS | Its executable, with `libcog.a` linked in |
+| Android | Its shared library, with `libcog.a` linked in, or with `libcog.so` beside it |
+| Web | `game.wasm` (game + `libcog.a`) + `cog.js` |
+
+### Entry points
+
+- On every target the game writes `main()`, which sets its callbacks and calls `cog_run()`. On desktop and iOS the C runtime calls `main()`.
+- On Android, NativeActivity loads the game's shared library by the name in its manifest and calls cog's `ANativeActivity_onCreate`, which runs `main()` on a thread of its own, since NativeActivity's callbacks run on the UI thread and must return quickly.
+- On web, `cog.js` calls libc's `_initialize`, then cog's start export, which calls `main()`; then it calls cog's frame export on every animation frame. Clang names `main` after its signature on wasm, `__main_void` or `__main_argc_argv`, so a weak `__main_void` in cog passes the call on to the other. A web game links as a reactor, with `-mexec-model=reactor`.
+- These entry points, the other exports `cog.js` calls, and the app delegate classes that UIKit and AppKit look up by name sit in the same object file as `cog_run`. Every game calls `cog_run`, so a static link brings them along with no flag and no extra header.
+
+### Repository
+
+- `include/` holds `cog.h` and `cog_math.h`. `cog.h` is written by hand in api.md's order; the bodies of math's inline functions come after its declarations.
+- `src/<module>/` holds core, platform, gfx, audio and scene. A module's code for one OS sits in `src/<module>/<os>/`: `windows`, `linux`, `macos`, `ios`, `android` or `web`. Code for several sits in `posix/` (Linux, Android, macOS, iOS), `apple/` (macOS, iOS) or `native/` (all but the web), which the build adds to each of their targets.
+- What one module offers another is declared in `src/<module>/<module>.h`, never in `cog.h`; other private headers sit beside their sources.
+- Each module's JS sits in its `web/` directory, and the build joins them in a fixed order into one `cog.js`, with no bundler and no npm.
+- `vendor/<name>/` holds third-party code, committed at a pinned version with its licence:
+  - miniaudio, `stb_vorbis`, `stb_image` and `stb_truetype`;
+  - `webgpu.h` and `wgpu.h` from the pinned `wgpu-native` release, used by every target, the web included;
+  - Linux's X11, Wayland and xkbcommon headers, with `wayland-scanner`'s output for each protocol;
+  - the default font's Latin-1 subset, with its OFL text and the command that made it.
+- Embedded sources stay plain files, pulled into the library by C23's `#embed`: scene's `cog:wgsl/*` sources and built-in shaders in `src/scene/wgsl/`, gfx's own in `src/gfx/wgsl/`, and the default font from `vendor/`. The WGSL preprocessor is C in `src/gfx/`.
+- `examples/<name>/` holds C programs that cog's `build.zig` builds against the static library: `zig build examples` for `-Dtarget`, and `zig build run-<name>` on the host.
 
 ## Roadmap
 

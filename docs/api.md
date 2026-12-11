@@ -1,8 +1,10 @@
 # Cog API
 
-The public contract: everything games use, declared in `cog.h`, grouped by module. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, declared in `cog.h`, grouped by module; math's part is in `cog_math.h`, which `cog.h` includes. Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
+
+Every function in `cog.h` is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
 
 ## Thread safety
 
@@ -237,7 +239,7 @@ Built-in meshes have position, normal, UV and tangent, at the locations the buil
 
 ## math
 
-Vectors, quaternions and matrices. All functions are `static inline` and pure, so all are thread-safe; the module has no dependencies.
+Vectors, quaternions and matrices, in `cog_math.h`, which `cog.h` includes and which can be included alone. All functions are `static inline` and pure, so all are thread-safe; the module has no dependencies.
 
 - Matrices are column-major, matching WGSL.
 - 3D space is right-handed with Y up. Clip-space depth is 0 to 1, as in WebGPU.
