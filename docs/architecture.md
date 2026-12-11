@@ -662,7 +662,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - **Contents:** both hold cog, its vendored libraries and `wgpu-native`, so a game links one library and its system libraries. The vendored libraries are compiled with internal linkage, so a game with its own `stb_image` or miniaudio does not clash with cog's.
 - **Exports:** the dynamic library exports cog's functions only. Each function in `cog.h` carries `COG_API`, and on Linux and Android a version script hides `wgpu-native`'s symbols. Zig's Mach-O linker ignores export lists, so `libcog.dylib` exports `wgpu-native`'s symbols too, which is harmless under macOS's two-level namespace.
 - **Debug and release:** each target's libraries come in both. Debug is Zig's Debug mode: no optimization, debug info, `COG_ASSERT` checking, and undefined-behaviour checks in trap mode, which needs no runtime inside a library that another toolchain links. Release is ReleaseFast natively and ReleaseSmall on the web, where download size counts, without debug info. Both link `wgpu-native`'s release build.
-- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/`, `lib/` with both kinds of library, `cog.js` on the web, `classes.dex` on Android, the licences of everything inside, and a README with the target's link line. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
+- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/` with `cog.h`, `cog_math.h` and `cog_test.h`, `lib/` with both kinds of library, `cog.js` on the web, `classes.dex` on Android, the licences of everything inside, and a README with the target's link line. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
 
 | Platform | A game ships |
 |---|---|
@@ -680,7 +680,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 
 ### Repository
 
-- `include/` holds `cog.h` and `cog_math.h`. `cog.h` is written by hand in api.md's order; the bodies of math's inline functions come after its declarations.
+- `include/` holds `cog.h`, `cog_math.h` and `cog_test.h`. `cog.h` is written by hand in api.md's order; the bodies of math's inline functions come after its declarations.
 - `src/<module>/` holds core, platform, gfx, audio and scene. A module's code for one OS sits in `src/<module>/<os>/`: `windows`, `linux`, `macos`, `ios`, `android` or `web`. Code for several sits in `posix/` (Linux, Android, macOS, iOS), `apple/` (macOS, iOS) or `native/` (all but the web), which the build adds to each of their targets.
 - What one module offers another is declared in `src/<module>/<module>.h`, never in `cog.h`; other private headers sit beside their sources.
 - Each module's JS sits in its `web/` directory, and the build joins them in a fixed order into one `cog.js`, with no bundler and no npm.
@@ -691,12 +691,58 @@ Zig builds cog into libraries for every target, and a game links them with its o
   - the default font's Latin-1 subset, with its OFL text and the command that made it.
 - Embedded sources stay plain files, pulled into the library by C23's `#embed`: scene's `cog:wgsl/*` sources and built-in shaders in `src/scene/wgsl/`, gfx's own in `src/gfx/wgsl/`, and the default font from `vendor/`. The WGSL preprocessor is C in `src/gfx/`.
 - `examples/<name>/` holds C programs that cog's `build.zig` builds against the static library: `zig build examples` for `-Dtarget`, and `zig build run-<name>` on the host. There is one small example per area, written as the area lands: sprites and flipbooks, text, lit meshes, debug shapes, sound, input, files and packs, and the lifecycle with device loss. One small game exercises all of them at once, as the release's proof.
+- `tests/<module>/` holds each module's tests, and `tests/test.h` their harness (see Testing).
+
+## Testing
+
+- **`cog_test.h`** drives the engine from a test one frame at a time, in place of `cog_run`'s own loop. It is public: it ships beside `cog.h`, its functions are in every build of the libraries, and games may test their own code with it. Its calls are in [api.md](api.md#tests).
+- **Running:** `cog_test_run` starts the engine as its desc says and calls the test's body wherever a loop of steps can run. That is directly on desktop, and on cog's own thread on Android. On iOS it is inside UIKit's launch, each step pumping the run loop, as SDL's iOS main does. On web it is through JSPI, which lets wasm wait for the browser's next frame; Chrome and Edge have it since 137, so tests on web run in Chromium. It returns the body's exit code; on iOS, where UIKit never gives control back, it ends the process with it.
+- **A step** runs one display frame: the injected events, every update that is due, waited for, the background jobs within the budget, then render and present. Time advances by the desc's frame time, 1/60 s by default, not by the clock, so `dt`, animations and timeouts counted in frames repeat exactly. `cog_test_step` returns false once the engine has quit.
+- **Offscreen:** with no window, render draws into a texture of the desc's size and no system UI is touched. So on iOS and Android an offscreen test runs as a plain executable through `xcrun simctl spawn` or `adb shell`, with no app bundle or APK.
+- **Injected events** are queued as if the system had sent them, and the next step's update sees them: keys, text, mouse, touch and gamepads; the window's resize, focus, close, minimize, scale and safe area; and the app's suspend, resume and low memory.
+- **Device loss:** `cog_test_lose_device` loses the device at the next step, as a real loss would, since no real loss can be caused portably. The release game binds it to a debug key.
+- **Audio:** with no audio device, `cog_test_audio_render` pulls the next frames of the mix as stereo floats at 48 kHz: from miniaudio's engine running without a device natively, and from an `OfflineAudioContext` on web.
+
+cog's own tests:
+
+- **The harness** is our own, in C. `tests/test.h` registers tests by name, checks with `CHECK` and typed equalities, filters by name, and fails a test on any error cog logs that the test did not declare as expected. Each module's tests are one program in `tests/<module>/`; `zig build test` builds and runs them for the host, and `-Dtest-filter` picks tests. Unit tests may include their module's private header.
+- **gfx and scene:** pixels are read back with `cog_gfx_read_texture` at chosen probe points, exact where the format allows. There are no reference images, which differ between adapters. Scene's draws, batches, instance counts and order are read through a private inspection hook. What sits above the GPU, such as the WGSL preprocessor, text layout, atlas packing and glyph rasters, needs no adapter.
+- **audio** is checked from the rendered mix: volumes and fades, pan and falloff, buses and pause, voices ending, streamed sounds, suspend and resume, and the silent run on miniaudio's null backend.
+- **platform:** files, time, jobs and sync are unit tests, and windows are engine tests under CI's display servers. Each system's own translation of input is tested with real events where the system can send them: `SendInput` on Windows, XTest on X11, posted `NSEvent`s on macOS and dispatched DOM events on web. Wayland and the phones are left to the checklist.
+- **Skips:** a test that needs what its machine lacks skips and says why, such as focus for a background process on Windows, a minimize on bare X or Wayland, or Metal in a spawned Simulator process.
+
+CI:
+
+| Job | Runner | Builds the zips for | Runs |
+|---|---|---|---|
+| Linux | `ubuntu-latest` | Windows, Linux, Android, web | Unit tests; engine tests on lavapipe under Xvfb, bare and with openbox, weston and mutter, with XTest; web tests in Playwright's Chromium with SwiftShader under Xvfb; Android offscreen tests on an x86_64 API 34 emulator with KVM; the macOS link with the framework stubs; the dex check; an example linked by gcc against both libraries; coverage |
+| Linux arm64 | `ubuntu-24.04-arm` | none | Unit and engine tests on lavapipe, under Xvfb and weston |
+| Windows | `windows-latest` | none | Unit and engine tests on WARP in its interactive session, with `SendInput`; an example linked by MSVC against the DLL |
+| Windows arm64 | `windows-11-arm` | none | The same as Windows |
+| macOS | `macos-latest` | macOS, iOS | Unit and engine tests on the runner's paravirtual Metal, with posted `NSEvent`s; iOS offscreen tests spawned in the Simulator, or a minimal Simulator app if a spawned process gets no Metal; an example linked by Apple clang against both libraries |
+
+- Every push and pull request runs every job, each building what it tests with the pinned Zig. A `v*` tag publishes the zips only once every job passes. The arm64 jobs run where Targets keeps those platforms. CI builds Android x86_64 for its emulator, whatever Targets publishes.
+- **Coverage:** the Linux job runs its tests under kcov and uploads to Codecov. kcov reads the tests' debug info, so it needs no instrumentation; Zig ships no runtime for clang's. `codecov.yml` leaves out what never runs there, `vendor/`, `tests/`, `examples/` and the other systems' per-OS directories, so the figure is of the code that job runs.
+
+Before each release:
+
+- The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and WSL, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once Shipping can sign one.
+- `docs/checklist.md` lists what tests cannot judge. Its exact items are written with the release game, and each release copies it into its issue and ticks it there, per platform. It covers:
+  - each example and the release game running;
+  - every input the platform has, on-screen keyboards and gamepads included;
+  - sound heard without clicks, and following an unplugged headset;
+  - loading from a pack;
+  - going to the background and back, on phones and in a hidden tab;
+  - closing, minimizing and fullscreen on desktop;
+  - rotation and the safe area on phones;
+  - a device loss from the release game's debug key;
+  - frame pacing on phones.
 
 ## Roadmap
 
 Where the design is headed, by release. Everything above is v0.1.0 unless placed later here.
 
-- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, and a real iPhone and Android phone.
+- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, the full test suite runs natively, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, and a real iPhone and Android phone.
 - **v0.2.0**:
   - UI as a separate layout library, embeddable into cog through an interface, so it stays fast and efficient and can be used without the engine.
   - Localization, also as a separate library behind an interface: string tables, plural rules, and right-to-left text with complex shaping for fonts.

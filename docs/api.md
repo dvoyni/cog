@@ -1,10 +1,10 @@
 # Cog API
 
-The public contract: everything games use, declared in `cog.h`, grouped by module; math's part is in `cog_math.h`, which `cog.h` includes. Behaviour is described in [architecture.md](architecture.md).
+The public contract: everything games use, declared in `cog.h`, grouped by module; math's part is in `cog_math.h`, which `cog.h` includes. Tests drive the engine through `cog_test.h` (see Tests, at the end). Behaviour is described in [architecture.md](architecture.md).
 
 All names start with `cog_` (functions, types) or `COG_` (macros, constants).
 
-Every function in `cog.h` is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
+Every function in `cog.h` and `cog_test.h` is declared with `COG_API`, which exports it from cog's dynamic library and expands to nothing in a game. The declarations below leave it out.
 
 ## Thread safety
 
@@ -1288,6 +1288,61 @@ void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies 
 void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
 void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
 void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
+```
+
+## Tests
+
+Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Every build of the libraries has these calls, so games may test their own code with them. All are called from the test's body, on the thread `cog_test_run` calls it on.
+
+```c
+typedef struct cog_test_desc {
+    cog_size size;        // the window's size, or the offscreen target's; {0, 0} = 1280×720
+    bool     offscreen;   // no window and no system UI: render draws into a texture of `size`
+    bool     no_audio;    // no audio device: the test pulls the mix with cog_test_audio_render
+    float    frame_time;  // seconds each step advances time by; 0 = 1/60
+} cog_test_desc;
+
+typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the program's exit code
+
+// Called once, from main(), in place of cog_run. Starts the engine and calls body where a loop of steps can run.
+// Returns body's result; on iOS, where UIKit never gives control back, exits the process with it.
+int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
+
+// One display frame: the injected events, every update due (waited for), background jobs within the budget, render
+// and present. Time advances by frame_time. false once the engine has quit.
+bool cog_test_step(void);
+
+void cog_test_lose_device(void);   // the device is lost at the next step, as a real loss
+
+// Injected events: queued as if the system sent them; the next step's update sees them.
+void cog_test_key_down(cog_key key);
+void cog_test_key_up(cog_key key);
+void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
+void cog_test_mouse_move(cog_vec2 position);                // window pixels
+void cog_test_mouse_button_down(cog_mouse_button button);
+void cog_test_mouse_button_up(cog_mouse_button button);
+void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user
+void cog_test_touch_down(uint64_t id, cog_vec2 position);
+void cog_test_touch_move(uint64_t id, cog_vec2 position);
+void cog_test_touch_up(uint64_t id);
+void cog_test_gamepad_connect(uint32_t slot);
+void cog_test_gamepad_disconnect(uint32_t slot);
+void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
+void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
+void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);
+void cog_test_window_resize(cog_size size);
+void cog_test_window_focus(bool focused);
+void cog_test_window_close(void);                           // the user asked to close it
+void cog_test_window_minimize(bool minimized);
+void cog_test_window_scale(float scale);
+void cog_test_window_safe_area(cog_rect area);
+void cog_test_app_suspend(void);
+void cog_test_app_resume(void);
+void cog_test_app_low_memory(void);
+
+// With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
+// Returns the frames written.
+uint32_t cog_test_audio_render(float *samples, uint32_t frames);
 ```
 
 Later releases: see the roadmap in architecture.md.
