@@ -247,12 +247,13 @@ A job is work split into items and spread across threads, and for background job
 
 The web build starts single-threaded, since it runs on any page. A threaded build is added later, when a game needs the extra cores.
 
-The points below are from memory and still need to be verified.
+The points below were checked against the specs, and in Chrome and Firefox, by the [web research](https://github.com/dvoyni/cog/issues/1428); Safari was not run.
 
-- The main thread maps directly onto the browser's main thread, where DOM input, WebAudio and the canvas's WebGPU context all live. No `OffscreenCanvas` is needed.
-- The browser's main thread cannot block, which the design already respects.
-- Workers are Web Workers sharing WASM memory. Shared memory needs `SharedArrayBuffer`, which browsers enable only on cross-origin isolated pages (COOP and COEP headers). Many hosting sites and game portals cannot set these headers.
-- A threaded WASM build declares its memory as shared, and the browser refuses to instantiate it when `SharedArrayBuffer` is unavailable. A game that must also run on pages without the headers needs a second, single-threaded build, and `cog.js` picks one at startup by checking `crossOriginIsolated`. A game deployed only where the headers can be set needs only the threaded build.
+- The main thread maps directly onto the browser's main thread, where DOM input, gamepads and the canvas's WebGPU context live. No `OffscreenCanvas` is needed: a worker could draw to the canvas only through one.
+- WebAudio is controlled only from the main thread, but the browser renders audio on a thread of its own, where `AudioWorklet` code runs too.
+- The browser's main thread cannot block, which the design already respects: `Atomics.wait` throws there.
+- Workers are Web Workers sharing WASM memory. Sharing it with a worker needs `SharedArrayBuffer`, which browsers enable only on cross-origin isolated pages: COOP `same-origin` with COEP `require-corp` or `credentialless`, and Safari has no `credentialless`. Some hosts cannot set these headers, such as GitHub Pages; Netlify and Cloudflare Pages can, and itch.io offers them as an option.
+- A module with shared memory still loads and runs on a page without the headers; only posting its memory to a worker fails. A threaded build therefore fails when it starts its workers, not when it loads, and `crossOriginIsolated` tells beforehand which kind of page it is on. Whether such pages get a second, single-threaded build, or the threaded build falls back to single-thread mode, is for the threaded build to decide.
 
 ## Graphics (gfx)
 
@@ -343,7 +344,7 @@ Three concepts:
 Decoded or streamed:
 
 - A sound is either decoded once into memory, for short effects that play often and many at once, or kept compressed and decoded while playing, for music and long ambience. The game chooses with the `stream` flag.
-- Decoded sounds start instantly and cost no CPU to play. Streamed sounds use about a tenth of the memory, and each playing one costs a little CPU: a three-minute track is about 3 MB compressed against 35 MB or more decoded.
+- Decoded sounds start instantly and cost no CPU to play. Streamed sounds use about a tenth of the memory, and each playing one costs a little CPU: a three-minute track is about 3 MB compressed against 35 MB or more decoded, and about 69 MB on web, where decoding gives 32-bit floats.
 - Streamed sounds stream from memory, not from disk: the compressed file stays in memory with the sound.
 
 Playing:
@@ -632,10 +633,10 @@ On web the browser provides everything, reached through `cog.js` glue.
 
 - **Language:** the engine is written in C. The public API, `cog.h`, is a plain C header, so games can be written in any language that binds to C.
 - **Toolchain:** Zig (`zig cc` and `build.zig`) is the compiler and build system for all targets. Zig is used only for building, not as an engine language.
-- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so the Windows build links a GNU build of `wgpu-native`. Whether a prebuilt one exists is still to be checked.
+- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so the Windows build links a GNU build of `wgpu-native`. Upstream's releases have one for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so how Windows arm64 is built is still open.
 - **Web:** Zig compiles straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
-- **Web libc:** the web build targets `wasm32-wasi` and uses the wasi-libc that ships with Zig, for `malloc`, string and math functions. The web build must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. The first web build should confirm there are no WASI imports. `wasm32-freestanding` with our own minimal libc remains the fallback.
-- **Cross-compiled:** all targets build from one machine. Apple targets are the exception, since they need Apple's SDK.
+- **Web libc:** the web build targets `wasm32-wasi` and uses the wasi-libc that ships with Zig, for `malloc`, string and math functions. The web build must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. With Zig 0.17.1 a release build imports nothing from WASI; a debug build does, through the undefined-behaviour sanitizer's runtime and the stack protector, unless built with `-fsanitize-trap=undefined` and `-fno-stack-protector`. Zig 0.18 drops wasi-libc, so this holds on Zig 0.17.x. `wasm32-freestanding` with our own minimal libc remains the fallback.
+- **Cross-compiled:** all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only.
 - **Statically linked:** every library is linked into the executable, so no DLLs ship. Each static library must be built for its exact target (CPU, OS and, on Windows, the MSVC or GNU ABI).
 - **No Rust toolchain:** the engine build uses prebuilt `wgpu-native` static libraries. Rust is needed only to build one for a target that has no prebuilt release.
 
