@@ -52,7 +52,7 @@ Render:
 - If the game never calls a window setter, the engine runs windowless: updates still run, and nothing is rendered. Update rate 0 then has no display to follow, so updates run at 60 per second.
 - When the user closes the window, the main loop exits, as if `cog_quit` were called, unless the game handles closing itself (see Window events and lifecycle).
 - The window's title is empty until the game sets one.
-- The GPU device and the window's surface are created together with the window.
+- The GPU device and the window's surface are created together with the window. If either cannot be created, the engine logs the error and exits (see Errors).
 - On mobile the window is the app's full-screen surface, so size, minimum size and resizable are ignored; orientation can be locked to landscape or portrait. On desktop and web, orientation is ignored. On web the window is a canvas on the page.
 - The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
 - On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
@@ -226,7 +226,7 @@ A job is work split into items and spread across threads, and for background job
 - With worker threads, high-priority items always run before background items, so the update job never waits behind a long load. A thread waiting in `cog_job_wait` runs only high-priority items meanwhile.
 - In single-thread mode, high-priority items run inline when waited on; any left when the update callback returns run right after it. Background items run on the main thread each frame until the background budget is used. The budget is a soft limit: an item that has started is not interrupted, so one large item can exceed it.
 - One global budget, set with `cog_set_background_budget`, covers all background jobs, so running several at once never adds up to more main-thread time.
-- The game must never wait on a job whose items can return false. In the single-threaded web build, a file read can only complete after control returns to the browser, so waiting would hang forever. Such jobs are polled with `cog_job_get_progress` and `cog_job_is_done`.
+- The game must never wait on a job whose items can return false. In the single-threaded web build, a file read can only complete after control returns to the browser, so waiting would hang forever. Such jobs are polled with `cog_job_get_progress` and `cog_job_is_done`. A wait on one is logged, and in single-thread mode it returns with the job unfinished instead of hanging.
 - The engine makes no progress callbacks, so game code is never called from several threads at once except inside its own items.
 - Resources created by items follow the rules in Resources below: managed ones belong to their id, unmanaged ones are destroyed explicitly. Loading managed resources by id already runs as background job items, through loaders.
 
@@ -276,7 +276,7 @@ Shaders and pipelines:
 - Blending is one of a few presets, not the full WebGPU blend state.
 - Shader sources go through a preprocessor first: `#include`, `#define` flags, `#const` values and `#if` conditions over the flags. Directives can be written `//#`, so a file stays valid WGSL in an editor. Each file is included once, so shared files never declare things twice, and every line keeps its number, so errors point into the right file.
 - The same file gives several variants through defines passed at creation, such as `SKINNED` or `MAX_LIGHTS=16u`. Each variant is its own shader.
-- Includes are read through the file system, which is asynchronous, so a shader is created at once but becomes ready later. It can be used at once: pipelines made from it draw nothing until it is ready. If preprocessing or compiling fails, the errors are logged with file and line. Shaders created by the built-in loader make their resource ready only when they are, so a managed shader's state is its resource state.
+- Includes are read through the file system, which is asynchronous, so a shader is created at once but becomes ready later. It can be used at once: pipelines made from it draw nothing until it is ready. If preprocessing or compiling fails, the errors are logged with file and line, and the shader fails (see Errors). A managed shader's id is ready only once the shader is, as for every object a loader creates (see Resources).
 - Includes starting with `cog:` name embedded WGSL sources, such as the scene's shader declarations; they need no file system.
 - A game using gfx directly knows its own `@group` and `@binding` numbers and passes them as slots. Finding bindings by name is internal: scene uses it to resolve material bindings once a shader is ready.
 
@@ -353,6 +353,7 @@ Playing:
 - Spatial voices are positioned in 3D relative to the listener, usually set from the camera, or kept in place by a scene node with a listener attachment. Volume falls off between the voice's minimum and maximum distance, and the voice is panned by direction.
 - Audio pauses by itself while the app is suspended and resumes with it. On focus loss the game decides, through `cog_on_window_focus`.
 - When the system's audio output changes, for example when headphones are unplugged, playback moves to the new default output.
+- With no audio output at all, a warning is logged once and the game runs silent: sounds still load, voices play nothing, and sound starts if an output appears later.
 - On web, browsers allow audio only after the first click or key press. Voices started before that begin at the first input.
 
 Later: effects on buses (low-pass, reverb, echo), starting voices at an exact time, loop points inside a sound, and creating sounds from raw samples.
@@ -485,7 +486,7 @@ Threads and sound:
 
 - Render pipelines run on the main thread, inside the render callback.
 - `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, so 3D sound follows the scene without the game doing anything.
-- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes.
+- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one does nothing (see Errors).
 
 ## Resources
 
@@ -517,7 +518,7 @@ Loaders:
 | `gen/noise_*` | generated resources, registered without `read_file` |
 | `*` | everything no other pattern matches |
 
-- Patterns are matched once, when a request starts. Two patterns with the same number of literal characters that both match an id are ambiguous; debug builds log it, and the later registration wins.
+- Patterns are matched once, when a request starts. Two patterns with the same number of literal characters that both match an id are ambiguous; this is logged, and the later registration wins.
 - With `read_file`, the engine treats the id as a path, reads the file first and passes its bytes to the loader; if the file is missing, the id fails without calling the loader. Without it, the loader gets no file, for generated resources such as a noise texture with an id like `gen/noise_256`.
 - A loader that needs more than its own file, such as a glTF loader with its textures, loads the other ids as dependencies with `cog_resources_load`, returns `PENDING` until they are ready, then uses them through lookups. Loaders never need to read files themselves.
 - Registering a loader replaces the previous one for the same pattern; NULL removes it. Built-in loaders are ordinary registrations, so a game overrides them for all files with the same pattern, or for some files with a more specific one.
@@ -540,9 +541,10 @@ Sharing and lifetime:
 - Loading an id that is already loaded or in flight only increments its reference count; the loader runs once.
 - When the count reaches 0, every object created with that id is destroyed. If that happens while the loader is still pending, it is not called again.
 - When a loader returns `FAILED`, every object it created with the id is destroyed, so a failed id leaves nothing half-loaded.
-- A loader may load the ids it depends on with `cog_resources_load`. The engine records them as dependencies of the id being loaded, and releases them when it is unloaded. Two models sharing a texture share it this way. Cycles are not allowed; debug builds detect them.
-- Creating with an id that is not currently being loaded is an error, logged in debug builds.
-- Handles are 64-bit ids that are never reused, so a handle to a destroyed resource never reaches freed memory or a different resource. Using a stale handle is a no-op: nothing is drawn or played. Debug builds log a warning.
+- An id is ready only once its loader has returned `READY` and every object it created is ready, such as a texture decoded or a shader compiled. If one of them fails, even after the loader returned `READY`, the id fails as if the loader had returned `FAILED`.
+- A loader may load the ids it depends on with `cog_resources_load`. The engine records them as dependencies of the id being loaded, and releases them when it is unloaded. Two models sharing a texture share it this way. Cycles are not allowed: a dependency load that would close one fails the id whose loader asked for it.
+- Creating with an id that is not currently being loaded is an error: the create returns handle 0 (see Errors).
+- Handles are 64-bit ids that are never reused, so a handle to a destroyed resource never reaches freed memory or a different resource. Using a stale handle is a no-op: nothing is drawn or played, and the use is logged. Handle 0 is ignored silently (see Errors).
 
 Reloading:
 
@@ -554,9 +556,56 @@ Reloading:
 
 Device loss:
 
-- When the GPU device is lost, for example when a mobile browser drops a background tab's GPU process, the engine creates a new device and requests again every loaded id that owns GPU objects.
+- When the GPU device is lost, for example when a mobile browser drops a background tab's GPU process, the engine creates a new device and requests again every loaded id that owns GPU objects. If no new device can be created, the engine logs the error and exits, as at startup (see Errors).
 - Unmanaged GPU resources are lost: their handles go stale, and `cog_on_gfx_lost` tells the game to recreate them.
 - Atlases, managed or not, are not reloaded: they keep their layout and sprites, and the game refills their pixels from `cog_on_gfx_lost`. Font atlases are refilled by their fonts.
+
+## Errors
+
+A call that cannot do what it was asked never stops the game: it reports the error, and the game carries on. Debug and release builds behave the same; `COG_ASSERT` is the only difference between them.
+
+At the call:
+
+- A call that can fail at the call returns handle 0 or false: every create function, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
+- A void call given bad arguments does nothing.
+- Either way, `cog_get_last_error` gives the reason: the calling thread's last error, or `""` if there was none. It stays until the same thread's next failing call; successful calls leave it. There are messages only, no error codes.
+- Every call ignores handle 0 silently, as `free` ignores NULL, so a failed create does not turn every later call into another error.
+- A bool that answers a question, such as `cog_scene_raycast` hitting nothing or `cog_mutex_try_lock` finding the mutex taken, is not an error.
+
+Found later:
+
+- Creation is queued, so some failures come after the handle was returned: a PNG or a sound that does not decode, a shader that does not compile, a format the device turns out not to support, GPU memory running out. The object then fails: it draws or plays nothing, and the reason is logged. No last error is set, since no call failed.
+- Textures, sprites, fonts, shaders, pipelines and sounds tell it through their state functions, such as `cog_gfx_texture_get_state`: pending, ready or failed. Handle 0 and stale handles read failed.
+- An id fails when any object its loader created fails (see Resources).
+
+Logging:
+
+- Every error is logged at `COG_LOG_ERROR`, in every build. A message is one line of plain English. It starts with the call that failed and names what it was given, such as `cog_file_read: "../save.dat": paths may not contain ".."`; a failure found later starts with the id or path, such as `"ui/logo.png": texture: not a PNG or JPEG`.
+- Each distinct error message is logged at most once a second. Repeats in between are counted and reported with the next one, as `(repeated 59 times)`. The last error is still set every time.
+- These mistakes are caught in every build:
+  - using a stale resource handle; a stale voice is not logged, since voices end by themselves;
+  - creating with an id that is not being loaded, which returns 0;
+  - two loader patterns matching an id equally well, where the later registration wins;
+  - a dependency cycle, where the load that would close it fails;
+  - gfx drawing outside the render callback, and changing a node from a background job, which do nothing;
+  - waiting on a job whose items return false, which would hang the single-threaded web build. In single-thread mode the wait returns with the job unfinished.
+- An arena used by two threads at once is not caught.
+
+Ending the process:
+
+- Logging at `COG_LOG_FATAL` writes the message and then ends the process with `abort()`, whoever logs it, so a debugger or crash reporter catches it.
+- Running out of memory is fatal: `cog_alloc`, `cog_realloc` and arenas never return NULL. A replacement allocator that returns NULL is fatal the same way.
+- `COG_ASSERT(cond)` logs the failed condition with its file and line at `COG_LOG_FATAL`. Like `assert`, it is compiled out when `NDEBUG` is defined, which Zig does for ReleaseFast and ReleaseSmall builds, so it checks in Debug and ReleaseSafe ones.
+- If the engine cannot start or go on, because there is no GPU adapter or device, the window or its surface cannot be created, or a lost device cannot be recreated, it logs the reason at `COG_LOG_ERROR` and exits the process with code 1. On web, where a page cannot exit, it logs to the console and stops. Having no audio output is not such a case: the game runs silent (see Audio).
+
+Data:
+
+- The files the engine decodes are trusted input. A file that is merely wrong fails as above, but a malformed or crafted one may crash a decoder: `stb_image`, `stb_vorbis`, miniaudio's MP3 and WAV decoders and the font rasterizer are not hardened against them. Mods and downloaded content are the game's to vet. Hardened decoders are on the Roadmap.
+
+Version:
+
+- `COG_VERSION` is the version of `cog.h`, as a number from `COG_VERSION_NUM(major, minor, patch)`, so it compares in `#if`. `cog_get_version` gives the linked library's, for bindings that carry their own copy of the header. The engine logs its version when it starts.
+- Until 1.0, a minor release may break the API; a patch release never does.
 
 ## Platform code
 
@@ -617,4 +666,5 @@ Where the design is headed, by release. Everything above is v0.1.0 unless placed
   - 2D and text: rich text, MSDF, color emoji, BMFont and image fonts, an Aseprite loader, ping-pong flipbooks, billboarding, more debug shapes.
   - Audio: effects on buses, starting voices at an exact time, loop points, sounds from raw samples.
   - Platform: window icon and position, custom image cursors, choosing a display, a threaded web build, hot reload.
+  - Robustness: decoders hardened against malformed and crafted files, for mods and downloaded content.
   - Save data and preferences, and networking.

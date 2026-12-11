@@ -18,7 +18,7 @@ The same macro marks callbacks the game implements. A marked callback may be cal
 
 ## core
 
-Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging and resources. Time and log output have one backend per platform.
+Basic types, handles, memory, jobs, sync primitives, time, random numbers, logging, errors, the version and resources. Time and log output have one backend per platform.
 
 ### Types
 
@@ -30,7 +30,7 @@ typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a vie
 
 ### Handles
 
-A handle is a 64-bit id that is never reused: every new object gets a new id. Id 0 is always invalid. A handle to a destroyed object therefore never matches anything again. Games treat handles as opaque values.
+A handle is a 64-bit id that is never reused: every new object gets a new id, so a handle to a destroyed object never matches anything again. Id 0 is always invalid: a create that fails at the call returns it, and every call ignores it silently. Games treat handles as opaque values.
 
 Each handle type is a struct wrapping the id, so the compiler rejects passing one kind of handle where another is expected. `cog.h` writes each one out in full; there is no macro for defining handle types.
 
@@ -42,7 +42,8 @@ typedef struct cog_<name> { uint64_t id; } cog_<name>;   // the pattern every ha
 
 ```c
 // General allocation. The game may replace the allocator before the engine starts;
-// a replacement must be thread-safe too.
+// a replacement must be thread-safe too. Never returns NULL: running out of memory, or a replacement
+// returning NULL, logs at COG_LOG_FATAL, which ends the process.
 COG_THREADSAFE void *cog_alloc(size_t size);
 COG_THREADSAFE void *cog_alloc_zero(size_t size);
 COG_THREADSAFE void *cog_realloc(void *ptr, size_t size);
@@ -76,7 +77,7 @@ COG_THREADSAFE cog_arena *cog_get_thread_arena(void);   // the calling thread's 
 
 A job runs a function `count` times, once per index, spread across worker threads. An item returns true when finished, or false to be called again later. High-priority jobs split work inside an update; background jobs spread work such as loading across frames. See architecture.md.
 
-Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead.
+Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. Such a wait is logged, and in single-thread mode it returns with the job unfinished.
 
 ```c
 typedef struct cog_job { uint64_t id; } cog_job;
@@ -131,7 +132,7 @@ COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);
 
 ### Logging
 
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log, `console.log` on web. A replacement callback may be called from any thread.
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log, `console.log` on web. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
 
 ```c
 typedef enum cog_log_level {
@@ -144,8 +145,28 @@ COG_THREADSAFE void cog_log(cog_log_level level, const char *fmt, ...);
 COG_THREADSAFE void cog_set_log_level(cog_log_level min_level);
 COG_THREADSAFE void cog_on_log(cog_log_fn fn, void *payload);   // replaces the default output
 
-#define COG_ASSERT(cond)   // debug: logs the failed condition and stops; release: nothing
+#define COG_ASSERT(cond)   // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
 ```
+
+### Errors and version
+
+A call that fails at the call returns handle 0 or false or, if it returns nothing, does nothing; a failure found later shows in the object's state. Either way the error is logged. Debug and release builds behave the same. See architecture.md, Errors.
+
+```c
+// The calling thread's last error; "" if none. Set only by a call that fails at the call,
+// and valid until this thread's next failing call.
+COG_THREADSAFE const char *cog_get_last_error(void);
+
+#define COG_VERSION_MAJOR 0
+#define COG_VERSION_MINOR 1
+#define COG_VERSION_PATCH 0
+#define COG_VERSION_NUM(major, minor, patch) ((major) * 1000000 + (minor) * 1000 + (patch))
+#define COG_VERSION COG_VERSION_NUM(COG_VERSION_MAJOR, COG_VERSION_MINOR, COG_VERSION_PATCH)   // this header's
+
+COG_THREADSAFE int cog_get_version(void);   // the linked library's, as COG_VERSION_NUM gives it
+```
+
+Until 1.0, a minor release may break the API; a patch release never does.
 
 ### Resources
 
@@ -177,7 +198,7 @@ COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *
 
 COG_THREADSAFE void               cog_resources_load(const char *const *ids, uint32_t count);     // reference count +1 each
 COG_THREADSAFE void               cog_resources_unload(const char *const *ids, uint32_t count);   // -1; destroyed at 0
-COG_THREADSAFE cog_resource_state cog_get_resource_state(const char *id);
+COG_THREADSAFE cog_resource_state cog_get_resource_state(const char *id);   // READY once the loader is and every object it created is; FAILED if any fails
 
 #define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
 
@@ -295,6 +316,7 @@ typedef void (*cog_update_fn)(void *payload, float dt);
 // Main thread, never during an update. target: the window's surface texture.
 typedef void (*cog_render_fn)(void *payload, cog_gfx_texture target);
 
+// If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
                void cog_run(void);                                      // called once from the game's main(); see architecture.md
 COG_THREADSAFE void cog_quit(void);
 COG_THREADSAFE void cog_on_update(cog_update_fn fn, void *payload);    // NULL stops updates
@@ -560,8 +582,9 @@ COG_THREADSAFE cog_file cog_file_stat(const char *path);                   // fi
 COG_THREADSAFE cog_file cog_file_list(const char *path);                   // merged from all matching mounts
 COG_THREADSAFE cog_file cog_file_write(const char *path, cog_bytes data);  // data is copied; first matching read-write mount
 COG_THREADSAFE cog_file cog_file_remove(const char *path);                 // first matching read-write mount
+// A path that is absolute or contains .. makes any of them return 0, with the reason in cog_get_last_error.
 
-COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);
+COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);   // file 0 reads COG_FILE_FAILED
 
 // Results, valid once READY, until closed
 COG_THREADSAFE cog_bytes           cog_file_get_data(cog_file file);                      // after a read
@@ -573,7 +596,7 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 
 ## gfx
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued; every create function takes a resource id first, `NULL` for unmanaged (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder. Zero-initialised fields in a desc mean the default. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued; every create function takes a resource id first, `NULL` for unmanaged (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
 
 ### Handles and formats
 
@@ -656,6 +679,7 @@ COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(const char *id, cog_
 COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
 COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture); // from mip 0
 COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized
+COG_THREADSAFE cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture);  // PENDING while an image decodes; FAILED if it did not
 COG_THREADSAFE cog_gfx_texture cog_gfx_texture_find(const char *id);                   // first texture created with the id; 0 if none
 COG_THREADSAFE void            cog_gfx_texture_destroy(cog_gfx_texture texture);
 ```
@@ -733,6 +757,7 @@ typedef struct cog_gfx_sprite_info {
     cog_gfx_sprite_desc desc;
 } cog_gfx_sprite_info;
 COG_THREADSAFE cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite);
+COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprite);   // PENDING while an image decodes; FAILED if it did not
 ```
 
 ### Fonts
@@ -758,6 +783,7 @@ COG_THREADSAFE cog_gfx_font  cog_gfx_font_find(const char *id);   // first font 
 COG_THREADSAFE void          cog_gfx_font_destroy(cog_gfx_font font);   // and its atlas
 COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);   // for missing glyphs; chains
 COG_THREADSAFE cog_gfx_atlas cog_gfx_font_get_atlas(cog_gfx_font font);
+COG_THREADSAFE cog_resource_state cog_gfx_font_get_state(cog_gfx_font font);   // FAILED if the file is not a font it can read
 COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead
 
 typedef enum cog_gfx_text_align {
@@ -816,6 +842,7 @@ typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(const char *id, const char *wgsl,
                                                     const char *const *defines, uint32_t define_count);
 COG_THREADSAFE cog_gfx_shader cog_gfx_shader_find(const char *id);   // first shader created with the id; 0 if none
+COG_THREADSAFE cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader);   // PENDING while includes load and it compiles
 COG_THREADSAFE void           cog_gfx_shader_destroy(cog_gfx_shader shader);
 ```
 
@@ -879,6 +906,7 @@ typedef struct cog_gfx_pipeline_desc {
 
 COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_create(const char *id, const cog_gfx_pipeline_desc *desc);
 COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_find(const char *id);   // first pipeline created with the id; 0 if none
+COG_THREADSAFE cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline pipeline);   // PENDING until its shader is ready; FAILED with it
 COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeline);
 ```
 
@@ -952,7 +980,7 @@ typedef enum cog_gfx_readback_state {
     COG_GFX_READBACK_PENDING, COG_GFX_READBACK_READY, COG_GFX_READBACK_FAILED
 } cog_gfx_readback_state;
 
-// Render callback only, outside passes: the region as drawn so far this frame.
+// Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
 // Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture).
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
@@ -975,6 +1003,7 @@ typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = ma
 // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
 COG_THREADSAFE cog_sound cog_sound_create(const char *id, cog_bytes data, bool stream);
 COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until decoded
+COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
 COG_THREADSAFE cog_sound cog_sound_find(const char *id);          // first sound created with the id; 0 if none
 COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices
 
@@ -991,7 +1020,7 @@ typedef struct cog_voice_desc {
     float    max_distance;   // no further attenuation beyond here; 0 = default 100
 } cog_voice_desc;
 
-COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL
+COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; 0 if the sound failed
 COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);
 COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);
 COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);
@@ -1012,7 +1041,7 @@ COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 
 ## scene
 
-A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from its update, and render reads them, never at the same time. See architecture.md.
+A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from its update, and render reads them, never at the same time. A node function called from a background job does nothing. See architecture.md.
 
 ```c
 typedef struct cog_scene { uint64_t id; } cog_scene;
