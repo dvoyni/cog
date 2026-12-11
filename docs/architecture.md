@@ -615,14 +615,20 @@ Version:
 
 ## Platform code
 
-| Target | Window and input |
-|---|---|
-| Windows | Win32 |
-| Linux | X11 and Wayland, loaded at run time |
-| macOS | Cocoa |
-| iOS | UIKit |
-| Android | NativeActivity |
-| Web | Browser, through `cog.js` |
+| Target | Window and input | Language |
+|---|---|---|
+| Windows | Win32 | C |
+| Linux | X11 and Wayland, loaded at run time | C |
+| macOS | Cocoa | C, and Objective-C for what talks to AppKit |
+| iOS | UIKit | C, and Objective-C for what talks to UIKit and for miniaudio |
+| Android | NativeActivity, through cog's subclass `CogActivity` | C, and one Java class |
+| Web | Browser, through `cog.js` | C, and JavaScript in `cog.js` |
+
+- **Objective-C on Apple:** only the code that talks to AppKit or UIKit is Objective-C: the window, the view that hosts the `CAMetalLayer` and takes keys and text, input, the app delegate, the display link, and `cog_run` with the delegate classes beside it. It sits in `.m` files with ARC, compiled by `zig cc` against Apple's SDK, so cog's Apple libraries build on a Mac, and it gives the rest of cog a C interface: gfx gets the `CAMetalLayer` as a `void *` and stays C. miniaudio's iOS build must be compiled as Objective-C, so its implementation compiles from a `.m` file there. On Apple platforms miniaudio is built with `MA_NO_RUNTIME_LINKING` and links CoreAudio and AudioToolbox, since loading frameworks at run time may fail Apple's notarization.
+- **Java on Android:** an IME types only into a View that gives it an input connection, which NativeActivity's view does not, and a callback when the insets change is an interface implementation, which JNI from C cannot make. So cog's NativeActivity subclass, `com.dvoyni.cog.CogActivity`, holds only the hidden text field with its watcher, showing and hiding the keyboard, and the insets listener; its natives, registered with `RegisterNatives`, hand what it learns to C. The game's manifest names it.
+- **C through JNI on Android:** everything else. Orientation and fullscreen run on the UI thread through a pipe on its looper; low memory comes from NativeActivity's own `onLowMemory`; key labels, the display's size and its refresh rate are read through JNI.
+- **Without `CogActivity`:** a manifest that names the framework's NativeActivity still runs. cog logs it once at start, and typed text and safe-area changes do not work.
+- **The dex:** `src/platform/android/CogActivity.java` with its `classes.dex` committed beside it. `zig build dex` rebuilds the dex with a pinned JDK and d8, and CI rebuilds it and fails where it differs from the committed one, so cog's build and a game's need no JDK.
 
 ## External libraries
 
@@ -639,12 +645,12 @@ On web the browser provides everything but fonts, reached through `cog.js` glue.
 
 Zig builds cog into libraries for every target, and a game links them with its own toolchain.
 
-- **Language:** the engine is written in C23. The public headers, `cog.h` and `cog_math.h`, are plain C11 inside `extern "C"`, so C and C++ games include them, and games in any language that binds to C can use them.
+- **Language:** the engine is written in C23, with Objective-C for the code that talks to AppKit and UIKit and one Java class on Android (see Platform code). The public headers, `cog.h` and `cog_math.h`, are plain C11 inside `extern "C"`, so C and C++ games include them, and games in any language that binds to C can use them.
 - **Toolchain:** Zig (`zig cc` and `build.zig`) is cog's compiler and build system for all targets. Zig is used only for building, not as an engine language, and a game's own build does not need it.
 - **Zig version:** exactly 0.17.1. The minimum in `build.zig.zon` is only advisory, and each of Zig's last four minor releases broke build scripts, so `build.zig` checks the version at compile time and CI installs the same one. Upgrading Zig is a change of its own, with the build migration it needs.
 - **Options:** Zig's own `-Dtarget`, one target per run; when the triple leaves out an OS version, cog fills in the oldest one it supports, since Zig's defaults are newer. Zig's own `-Doptimize`. `-Dsingle_thread` builds cog in single-thread mode natively, to run and debug the web's job behaviour; the web build always is.
 - **SDKs:** on a Mac, the build finds Apple's SDK with `xcrun` and writes the libc file iOS needs itself; `-Dsdk` names another SDK. Of Android's NDK only the sysroot is used, found through `-Dndk`, then `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`. Neither is committed, and a missing one fails at configure time with a message saying what to install or pass.
-- **Cross-compiled:** cog's libraries for all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only, so CI builds those on a macOS runner. A game links for macOS on any host with `zig cc`: against `libcog.dylib` alone, or against `libcog.a` with the framework stubs in cog's macOS zip, our own text files listing the symbols it needs from Apple's frameworks. A game's iOS build needs a Mac.
+- **Cross-compiled:** cog's libraries for all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only, so CI builds those on a macOS runner. A game links for macOS on any host with `zig cc`: against `libcog.dylib` alone, or against `libcog.a` with the framework stubs in cog's macOS zip, our own text files listing the symbols and Objective-C classes it needs from Apple's frameworks. A game's iOS build needs a Mac.
 - **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so cog's Windows libraries have it and link a GNU build of `wgpu-native`. The DLL works from any toolchain through its import library, MSVC included, since both use the UCRT; the static library works only from MinGW-ABI toolchains such as `zig cc`, MinGW gcc and llvm-mingw. Upstream's releases have a GNU `wgpu-native` for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so how Windows arm64 is built is still open.
 - **Web:** Zig compiles cog straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
 - **Web libc:** the web build targets `wasm32-wasi` and uses wasi-libc, which ships with Zig 0.17, for `malloc`, string and math functions. A web game must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. With Zig 0.17.1 a release build imports nothing from WASI; a debug build does, through the undefined-behaviour sanitizer's runtime and the stack protector, unless built with `-fsanitize-trap=undefined` and `-fno-stack-protector`, as cog's debug library is and a game's debug build must be. Zig 0.18 drops wasi-libc, so cog stays on Zig 0.17.x until an upgrade worth having needs `wasm32-freestanding` with our own minimal libc.
@@ -656,7 +662,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - **Contents:** both hold cog, its vendored libraries and `wgpu-native`, so a game links one library and its system libraries. The vendored libraries are compiled with internal linkage, so a game with its own `stb_image` or miniaudio does not clash with cog's.
 - **Exports:** the dynamic library exports cog's functions only. Each function in `cog.h` carries `COG_API`, and on Linux and Android a version script hides `wgpu-native`'s symbols. Zig's Mach-O linker ignores export lists, so `libcog.dylib` exports `wgpu-native`'s symbols too, which is harmless under macOS's two-level namespace.
 - **Debug and release:** each target's libraries come in both. Debug is Zig's Debug mode: no optimization, debug info, `COG_ASSERT` checking, and undefined-behaviour checks in trap mode, which needs no runtime inside a library that another toolchain links. Release is ReleaseFast natively and ReleaseSmall on the web, where download size counts, without debug info. Both link `wgpu-native`'s release build.
-- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/`, `lib/` with both kinds of library, `cog.js` on the web, the licences of everything inside, and a README with the target's link line. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
+- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/`, `lib/` with both kinds of library, `cog.js` on the web, `classes.dex` on Android, the licences of everything inside, and a README with the target's link line. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
 
 | Platform | A game ships |
 |---|---|
@@ -668,7 +674,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 ### Entry points
 
 - On every target the game writes `main()`, which sets its callbacks and calls `cog_run()`. On desktop and iOS the C runtime calls `main()`.
-- On Android, NativeActivity loads the game's shared library by the name in its manifest and calls cog's `ANativeActivity_onCreate`, which runs `main()` on a thread of its own, since NativeActivity's callbacks run on the UI thread and must return quickly.
+- On Android, the manifest names cog's `CogActivity`, which loads the game's shared library by the name in the manifest and calls cog's `ANativeActivity_onCreate`, which runs `main()` on a thread of its own, since NativeActivity's callbacks run on the UI thread and must return quickly.
 - On web, `cog.js` calls libc's `_initialize`, then cog's start export, which calls `main()`; then it calls cog's frame export on every animation frame. Clang names `main` after its signature on wasm, `__main_void` or `__main_argc_argv`, so a weak `__main_void` in cog passes the call on to the other. A web game links as a reactor, with `-mexec-model=reactor`.
 - These entry points, the other exports `cog.js` calls, and the app delegate classes that UIKit and AppKit look up by name sit in the same object file as `cog_run`. Every game calls `cog_run`, so a static link brings them along with no flag and no extra header.
 
