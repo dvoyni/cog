@@ -231,7 +231,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
 | `cog:meshes/sphere` | mesh | diameter 1, centered |
-| `cog:fonts/default` | font | a small Latin font, SDF, so text works with nothing loaded |
+| `cog:fonts/default` | font | JetBrains Mono, Latin-1, SDF at 32 pixels per em, so text works with nothing loaded; under the OFL, so a shipped game carries its notice |
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own.
 
@@ -762,7 +762,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -775,7 +775,8 @@ typedef enum cog_gfx_font_rendering {
 
 typedef struct cog_gfx_font_desc {
     cog_gfx_font_rendering rendering;     // default SDF
-    float                  raster_size;   // pixel size glyphs are rasterized at; 0 = 48 for SDF, 16 otherwise
+    float                  raster_size;   // em size in pixels glyphs are rasterized at; 0 = 48 for SDF, 16 otherwise
+    float                  max_outline;   // SDF: widest outline, in ems, which sets the field's spread; 0 = 1/8
 } cog_gfx_font_desc;                      // NULL or zero = defaults
 
 COG_THREADSAFE cog_gfx_font  cog_gfx_font_create(const char *id, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
@@ -1234,7 +1235,7 @@ uint32_t cog_scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t layers, co
 
 // Debug drawing: immediate shapes, collected during update and drawn by the following renders over the scene.
 // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
-// Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at a fixed pixel size.
+// Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale.
 // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
 COG_THREADSAFE void cog_scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
 COG_THREADSAFE void cog_scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe
@@ -1284,7 +1285,7 @@ void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies 
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
 void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
 void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
-void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems; 0 = none
+void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 ```
 
 Later releases: see the roadmap in architecture.md.

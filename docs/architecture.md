@@ -320,16 +320,18 @@ Atlases:
 Fonts:
 
 - A font is a TTF or OTF file, kept in memory, and an atlas of its own for its glyphs. Glyphs are rasterized in the background the first time a text needs them, and kept; `cog_gfx_font_preload` rasterizes a text's glyphs ahead, to avoid pop-in.
-- Each font chooses how its glyphs are rendered, and one pixel size it rasterizes them at:
-  - SDF (the default) stores distance fields in an R8 atlas: drawn at any size it stays sharp, and outlines cost nothing extra.
+- Fonts are read and rasterized by `stb_truetype`, on web too, inside `game.wasm`, where glyphs are rasterized on the main thread and preloading matters most. It reads TrueType and CFF outlines, so TTF and OTF files, but not CFF2 fonts, the axes of a variable font, of which it draws the default instance, hinting or embedded bitmaps. Glyphs are kept by glyph index, not by character, so shaping, when it comes with localization, replaces the character map and kerning without touching the atlas.
+- Each font chooses how its glyphs are rendered, and one size it rasterizes them at, its raster size: an em, in pixels.
+  - SDF (the default) stores distance fields in an R8 atlas: drawn at any size it stays sharp, and outlines cost nothing extra. The field is built from a coverage raster at twice the raster size through a distance transform, which is right for every outline. It holds distances only up to its spread, which the font sets from the widest outline it allows, 1/8 em unless it asks for more; a wider outline is clamped.
   - Bitmap stores antialiased coverage in an R8 atlas: the sharpest small text, exact when drawn at its raster size and softer when scaled. A game wanting crisp text at two sizes creates two fonts from the same file.
-  - Pixel stores hard-edged glyphs with nearest filtering, for pixel fonts: crisp at whole multiples of its raster size, which is then the font's design size.
+  - Pixel stores hard-edged glyphs with nearest filtering, for pixel fonts: crisp at whole multiples of its raster size, which is then the font's design size. Glyphs are rasterized with the pen and baseline on whole pixels and their coverage thresholded at half, and layout keeps pens and baselines on whole design pixels.
 - One raster size per font means atlas memory depends only on which glyphs are used, never on how many sizes are drawn, so glyphs are never evicted.
+- Font atlases have no mips. The text shader widens each glyph's edge by its screen-space derivatives, so SDF text drawn small stays smooth; small still text that must be crisp uses a bitmap font at its size.
 - Fallback fonts give the glyphs a font lacks, such as CJK or symbols, and chain. Fallback glyphs are rasterized into the atlas of the font in use, so a text always draws from one atlas.
 - Layout and measuring use only the font's metrics, never the glyph pixels, so they are synchronous and exact at once, on any thread. Text is UTF-8, laid out left to right with the font's kerning, wrapped at word boundaries and at line breaks, and aligned left, center or right. Right-to-left and complex scripts, such as Arabic and Indic, come with localization.
 - `cog_gfx_font_layout_text` gives each glyph's sprite, place and byte offset, so UI outside the engine can place carets, select text or draw glyphs its own way.
 - The built-in loader for `*.ttf` and `*.otf` creates SDF fonts. A game wanting bitmap or pixel fonts registers its own loader for a more specific pattern, such as `fonts/pixel/*.ttf`.
-- `cog:fonts/default` is a small embedded Latin font, so debug text works with nothing loaded.
+- `cog:fonts/default` is JetBrains Mono, an SDF font rasterized at 32 pixels per em from a Latin-1 subset of about 16 KB, so debug text works with nothing loaded. It is under the SIL Open Font License, so a shipped game carries its copyright and license text beside cog's own notice.
 - Device loss: a font keeps its file, so it re-rasterizes its glyphs itself.
 - Later: rich text (inline colors, styles and icons), MSDF for sharper corners at large sizes, color emoji in an RGBA atlas, and BMFont and image fonts.
 
@@ -384,7 +386,7 @@ Debug drawing:
 - Debug shapes are the one immediate-mode exception: lines, wireframe boxes and spheres, and text, in world space or as an overlay at a target pixel. They live for a frame or a few seconds, come from code that owns no nodes, such as physics, AI and raycasts, and never take part in batching or culling, so nodes would be the wrong shape for them.
 - The calls are thread-safe, so jobs running during update can draw too. Shapes are collected during an update and drawn by every render until the next update starts, which clears them: several renders between updates show the same shapes, and several updates per render show only the last one's. A shape given seconds stays that long, for one-off events such as a raycast.
 - Shapes are depth-tested, and their hidden parts are drawn faint, so they read both in front of and behind geometry without a flag.
-- Text uses `cog:fonts/default` at a fixed pixel size; world text faces the camera.
+- Text uses `cog:fonts/default` at 16 pixels per em times the window's scale; world text faces the camera.
 - Only cameras whose layers share a bit with the scene's debug layers draw debug shapes, all by default, so a UI camera can leave world shapes out.
 - They have their own embedded shader, `cog:shaders/debug`: colored lines, and glyphs from the default font's atlas. It is not a material shader and needs nothing from the pipeline, so `cog_scene_draw_debug` works in any color pass.
 - The forward pipeline draws them last in each color pass; a custom pipeline calls `cog_scene_draw_debug`.
@@ -472,7 +474,7 @@ Text:
 - `cog_node_set_text` turns a node into text in one call: it gives the node a mesh of glyph quads, which the node owns and which is rebuilt whenever the text or style changes, writes the text's description at the start of the material instance data, and sets the text material for the font unless the node already has a custom material.
 - Scene keeps one text material per font: `cog:shaders/text`, alpha blending, the font's atlas, and the sampler its rendering needs. Each text node is one draw.
 - The size is the em size in world units, so one unit is one pixel with a pixel-perfect camera. The pivot places the text block around the node, as for sprites.
-- A color multiplies the text. SDF fonts also take an outline, with its own color and a width in ems.
+- A color multiplies the text. SDF fonts also take an outline, with its own color and a width in ems, up to the font's widest outline.
 - A text node appears once every glyph it needs is rasterized, never half drawn.
 - A custom text material, such as a gradient or a wave, extends `CogText` as custom sprite materials extend `CogSprite`.
 
@@ -604,7 +606,7 @@ Ending the process:
 
 Data:
 
-- The files the engine decodes are trusted input. A file that is merely wrong fails as above, but a malformed or crafted one may crash a decoder: `stb_image`, `stb_vorbis`, miniaudio's MP3 and WAV decoders and the font rasterizer are not hardened against them. Mods and downloaded content are the game's to vet. Hardened decoders are on the Roadmap.
+- The files the engine decodes are trusted input. A file that is merely wrong fails as above, but a malformed or crafted one may crash a decoder: `stb_image`, `stb_vorbis`, miniaudio's MP3 and WAV decoders and `stb_truetype` are not hardened against them. Mods and downloaded content are the game's to vet. Hardened decoders are on the Roadmap.
 
 Version:
 
@@ -624,13 +626,14 @@ Version:
 
 ## External libraries
 
-On web the browser provides everything, reached through `cog.js` glue.
+On web the browser provides everything but fonts, reached through `cog.js` glue.
 
 | Used by | Native | How it is linked | Web |
 |---|---|---|---|
 | gfx | `wgpu-native` | Prebuilt static library per target | Browser WebGPU |
 | audio | miniaudio, with its MP3 and WAV decoders, and `stb_vorbis` | Compiled from source into cog | WebAudio, `decodeAudioData` |
 | gfx (image decoding) | `stb_image` | Compiled from source into cog | Browser (`createImageBitmap`) |
+| gfx (fonts) | `stb_truetype` | Compiled from source into cog | The same, compiled into `game.wasm` |
 
 ## Build
 
