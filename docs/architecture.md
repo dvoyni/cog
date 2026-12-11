@@ -685,7 +685,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - **Contents:** both hold cog, its vendored libraries and `wgpu-native`, so a game links one library and its system libraries. The vendored libraries are compiled with internal linkage, so a game with its own `stb_image` or miniaudio does not clash with cog's.
 - **Exports:** the dynamic library exports cog's functions only. Each function in `cog.h` carries `COG_API`, and on Linux and Android a version script hides `wgpu-native`'s symbols. Zig's Mach-O linker ignores export lists, so `libcog.dylib` exports `wgpu-native`'s symbols too, which is harmless under macOS's two-level namespace.
 - **Debug and release:** each target's libraries come in both. Debug is Zig's Debug mode: no optimization, debug info, `COG_ASSERT` checking, and undefined-behaviour checks in trap mode, which needs no runtime inside a library that another toolchain links. Release is ReleaseFast natively and ReleaseSmall on the web, where download size counts, without debug info. Both link `wgpu-native`'s release build.
-- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/` with `cog.h`, `cog_math.h` and `cog_test.h`, `lib/` with both kinds of library, `cog.js` on the web, `classes.dex` on Android, the licences of everything inside, and a README with the target's link line. `cogtool`, which writes packs, comes in a zip of its own for each desktop host, `cog-tools-<version>-<host>.zip`. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
+- **Published:** CI packs each target and build into a zip, `cog-<version>-<target>-<debug|release>.zip`, holding `include/` with `cog.h`, `cog_math.h` and `cog_test.h`, `lib/` with both kinds of library, `cog.js` on the web, `classes.dex` on Android, `NOTICES.txt` with the licences of everything inside, and a README with the target's link line. `cogtool`, which writes packs, comes in a zip of its own for each desktop host, `cog-tools-<version>-<host>.zip`. Each `v*` tag publishes the zips as a GitHub release, and every CI run uploads them as workflow artifacts.
 
 | Platform | A game ships |
 |---|---|
@@ -711,11 +711,33 @@ Zig builds cog into libraries for every target, and a game links them with its o
   - miniaudio, `stb_vorbis`, `stb_image` and `stb_truetype`;
   - `webgpu.h` and `wgpu.h` from the pinned `wgpu-native` release, used by every target, the web included;
   - Linux's X11, Wayland and xkbcommon headers, with `wayland-scanner`'s output for each protocol;
-  - the default font's Latin-1 subset, with its OFL text and the command that made it.
+  - the default font's Latin-1 subset, with its OFL text and the command that made it;
+  - `stb_image_resize2` and `stb_image_write`, with which `cogtool` makes icons. cog's own icon, the one bundles carry when a game gives none, sits in `tools/cogtool/`.
 - Embedded sources stay plain files, pulled into the library by C23's `#embed`: scene's `cog:wgsl/*` sources and built-in shaders in `src/scene/wgsl/`, gfx's own in `src/gfx/wgsl/`, and the default font from `vendor/`. The WGSL preprocessor is C in `src/gfx/`.
 - `examples/<name>/` holds C programs that cog's `build.zig` builds against the static library: `zig build examples` for `-Dtarget`, and `zig build run-<name>` on the host. There is one small example per area, written as the area lands: sprites and flipbooks, text, lit meshes, debug shapes, sound, input, files and packs, and the lifecycle with device loss. One small game exercises all of them at once, as the release's proof.
 - `tests/<module>/` holds each module's tests, and `tests/test.h` their harness (see Testing).
 - `tools/cogtool/` holds `cogtool`, a command-line program in C that writes and lists packs (see Files), which `build.zig` builds for each desktop host. Shipping's own commands may join it.
+
+### Shipping
+
+Games build with their own toolchains, so cog's build stops at the zips. `cogtool bundle <platform>` packages a game that is already built, calling each platform's own tools where signing needs them; its templates live inside it. cog's examples and the release game ship through it too.
+
+- **What it takes:** the game's binaries, meaning the executable, the `.so` for each Android ABI, or `game.wasm`. Then `--name`, `--id`, `--version`, `--category` and `--icon`, plus flags for each platform, with no configuration file. And `--files <folder>`, copied to where the read-only disk root is (see Files): beside the executable on Windows and Linux, in `Contents/Resources` on macOS, at the bundle's root on iOS, in `assets/` on Android, and beside `index.html` on web. A dynamically linked libcog goes where the binary finds it.
+- **Android:** an APK made with the Android SDK's `aapt2`, `zipalign -P 16` and `apksigner`, which needs a JDK.
+  - It is signed with the debug key, which `keytool` makes as Android Studio does, or with a release key given by flags.
+  - The manifest names `CogActivity`, `singleTask`, handling every configuration change in place, so a turn never restarts the game. It has the fullscreen theme, and the libraries stay unextracted, aligned to 16 KB pages.
+  - `minSdkVersion` is 29 and `targetSdkVersion` 35 unless a flag raises it; orientation, permissions and category come from flags.
+  - It holds arm64-v8a and x86_64, `classes.dex` and the files in `assets/`. Installing and launching stay with `adb`.
+- **macOS:** a `.app` with an `Info.plist` (`LSMinimumSystemVersion` 13.0, high resolution, the category) and an `AppIcon.icns` that `cogtool` writes itself. It is signed ad hoc unless `--sign` names an identity, which signs with the hardened runtime; `--notarize` then runs `notarytool` and `stapler`. Signing and notarizing run on a Mac, with Apple's tools.
+- **iOS:** a `.app` with an `Info.plist` (`MinimumOSVersion` 15.0, `UILaunchScreen`, arm64 and Metal required, orientations from a flag) and its icons in an asset catalog compiled by `actool`. For a device it takes `--profile` and `--sign`; `--simulator` builds an unsigned app for the Simulator. Test apps are made the same way. A free Apple ID's provisioning profile is minted by Xcode once, and installing stays with `xcrun devicectl` and `simctl`.
+- **Web:** a folder with `index.html`, `cog.js`, `game.wasm` and the game's files or packs. The page is a full-window canvas with the game's title, and a message where the browser lacks WebGPU.
+  - It is served over HTTPS or on localhost, since WebGPU needs a secure context, and with no COOP or COEP headers.
+  - `cog.js` compiles from an `ArrayBuffer` when the server sends the wrong type for `.wasm`.
+  - `cogtool` has no server.
+- **Windows:** a folder with the exe, `cog.dll` when linked dynamically, the files and the notices. An exe's icon and version are resources linked at build time, so `cogtool` writes `icon.ico` and a `.rc` naming it and the version, for the game's build to compile and link.
+- **Linux:** a folder with the executable, `libcog.so` found through an rpath of `$ORIGIN`, the files and the notices, plus a `.desktop` entry and `icons/hicolor/<size>/apps/`, named after the executable.
+- **Icons:** one square PNG, or several sizes. Each size is taken as given, else scaled down from the next larger with Catmull-Rom, else scaled up with a warning; with no PNG, cog's own icon. `cogtool` writes `.ico`, `.icns`, the hicolor PNGs and the favicon itself; Android's launcher icons go through `aapt2`, and iOS's catalog through `actool`.
+- **Notices:** each zip's `NOTICES.txt` holds cog's licence and every third-party notice inside the libraries: `wgpu-native` and its Rust crates, whose notices our fork's CI generates, miniaudio, stb and JetBrains Mono's OFL. `cogtool bundle` copies it into every bundle beside the game's files, and a game can show it by reading it as a file.
 
 ## Testing
 
@@ -787,5 +809,6 @@ Where the design is headed, by release. Everything above is v0.1.0 unless placed
   - Audio: effects on buses, starting voices at an exact time, loop points, sounds from raw samples.
   - Platform: window icon and position, custom image cursors, choosing a display, a threaded web build, hot reload.
   - Files: packs read in place, memory-mapped natively and through HTTP range requests on web, without loading the whole pack.
+  - Shipping: Android App Bundles and store uploads, notarizing from Linux or Windows, Authenticode signing, AppImage and Flatpak, and adaptive Android icons.
   - Robustness: decoders hardened against malformed and crafted files, for mods and downloaded content.
   - Save data and preferences, and networking.
