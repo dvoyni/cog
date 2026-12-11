@@ -114,6 +114,7 @@ Keyboard:
 - `cog_key_get_label` gives what the key shows in the current layout, for UI such as "Press Z to jump". On AZERTY, `COG_KEY_Q` gives `A`. Where the layout is unknown, the US label is given.
 - Typed text is separate from keys: `cog_get_text_input` gives the UTF-8 text typed since the previous update. Control keys such as Enter and Backspace are read as keys.
 - Text input is off by default, since an active IME would swallow game keys. `cog_set_text_input_enabled(true)` turns it on while a text field is focused, and shows the on-screen keyboard where there is one.
+- IMEs give committed text only, and each shows its composition where it can draw it itself, such as IBus's preedit, IMM32's composition window and the phones' keyboards. The text comes from IMM32 through `WM_CHAR` on Windows, an `NSTextInputClient` on macOS, IBus over D-Bus then `text-input-v3` then the locale's Compose on Linux, `CogActivity`'s field on Android, a `UIKeyInput` view on iOS, and a hidden input element committing at `compositionend` on web. So composing CJK text is not shown in the game on macOS, under `text-input-v3`, on iOS or on web, and candidates may appear away from the game's field; drawing it and placing candidates come with the UI library's text fields.
 
 Mouse:
 
@@ -132,6 +133,7 @@ Gamepads:
 - Sticks go from -1 to 1, positive Y down; triggers from 0 to 1. Values are raw; the game applies its own dead zone.
 - `cog_gamepad_rumble` drives the two motors, low and high frequency, for a duration.
 - Connecting and disconnecting are events, delivered to `cog_on_gamepad_connect` with the slot. `cog_is_gamepad_connected` is the state.
+- Each system reads gamepads through its own API. On Windows that is XInput, plus DirectInput for pads XInput does not take; on Linux, evdev, with plugging noticed through inotify. Both are mapped to the standard layout through SDL_GameControllerDB, embedded and updated with cog's releases, and their code follows GLFW's. macOS and iOS use the GameController framework, which maps Xbox, PlayStation, Switch Pro and MFi pads itself. Android uses NativeActivity's input events, mapped by Android's key layouts. On web it is the Gamepad API with the browser's `standard` mapping; a pad the browser does not map is read in its raw order.
 
 ## Platform info and device
 
@@ -283,6 +285,7 @@ Shaders and pipelines:
 - Includes are read through the file system, which is asynchronous, so a shader is created at once but becomes ready later. It can be used at once: pipelines made from it draw nothing until it is ready. If preprocessing or compiling fails, the errors are logged with file and line, and the shader fails (see Errors). A managed shader's id is ready only once the shader is, as for every object a loader creates (see Resources).
 - Includes starting with `cog:` name embedded WGSL sources, such as the scene's shader declarations; they need no file system.
 - A game using gfx directly knows its own `@group` and `@binding` numbers and passes them as slots. Finding bindings by name is internal: scene uses it to resolve material bindings once a shader is ready.
+- gfx reflects a shader itself, parsing the preprocessed WGSL in C at the level of declarations. For every module-scope resource it reads its group, binding, name, kind and type: a uniform or storage buffer, read or read-write; a texture's sample type and dimension; a storage texture's format and access; a sampler, comparing or not. For each entry point it reads its stage and name, and a vertex entry point's `@location` inputs. Validating stays the device's. Each shader's bind group layouts are built explicitly and shared by every pipeline made from it. A writable storage binding is visible to the fragment and compute stages, and every other binding to every stage. Groups 0 and 2 come from cog's own `cog:wgsl/*` declarations, so every scene pipeline shares them.
 
 Bindings:
 
@@ -634,6 +637,7 @@ Version:
 | Android | NativeActivity, through cog's subclass `CogActivity` | C, and one Java class |
 | Web | Browser, through `cog.js` | C, and JavaScript in `cog.js` |
 
+- **Wayland or X11:** Wayland is chosen when `WAYLAND_DISPLAY` is set, the compositor offers `fifo-v1`, which keeps frame pacing from blocking while a window is hidden, and the window can be decorated: server-side through `xdg-decoration` where it is offered, otherwise client-side through libdecor, loaded at run time like the other Wayland libraries, with its Cairo plugin or the GTK one where it is installed. Otherwise the window is X11's, XWayland included.
 - **Objective-C on Apple:** only the code that talks to AppKit or UIKit is Objective-C: the window, the view that hosts the `CAMetalLayer` and takes keys and text, input, the app delegate, the display link, and `cog_run` with the delegate classes beside it. It sits in `.m` files with ARC, compiled by `zig cc` against Apple's SDK, so cog's Apple libraries build on a Mac, and it gives the rest of cog a C interface: gfx gets the `CAMetalLayer` as a `void *` and stays C. miniaudio's iOS build must be compiled as Objective-C, so its implementation compiles from a `.m` file there. On Apple platforms miniaudio is built with `MA_NO_RUNTIME_LINKING` and links CoreAudio and AudioToolbox, since loading frameworks at run time may fail Apple's notarization.
 - **Java on Android:** an IME types only into a View that gives it an input connection, which NativeActivity's view does not, and a callback when the insets change is an interface implementation, which JNI from C cannot make. So cog's NativeActivity subclass, `com.dvoyni.cog.CogActivity`, holds only the hidden text field with its watcher, showing and hiding the keyboard, and the insets listener; its natives, registered with `RegisterNatives`, hand what it learns to C. The game's manifest names it.
 - **C through JNI on Android:** everything else. Orientation and fullscreen run on the UI thread through a pipe on its looper; low memory comes from NativeActivity's own `onLowMemory`; key labels, the display's size and its refresh rate are read through JNI.
@@ -711,6 +715,7 @@ Zig builds cog into libraries for every target, and a game links them with its o
   - miniaudio, `stb_vorbis`, `stb_image` and `stb_truetype`;
   - `webgpu.h` and `wgpu.h` from the pinned `wgpu-native` release, used by every target, the web included;
   - Linux's X11, Wayland and xkbcommon headers, with `wayland-scanner`'s output for each protocol;
+  - SDL_GameControllerDB, the gamepad mappings for Windows and Linux;
   - the default font's Latin-1 subset, with its OFL text and the command that made it;
   - `stb_image_resize2` and `stb_image_write`, with which `cogtool` makes icons. cog's own icon, the one bundles carry when a game gives none, sits in `tools/cogtool/`.
 - Embedded sources stay plain files, pulled into the library by C23's `#embed`: scene's `cog:wgsl/*` sources and built-in shaders in `src/scene/wgsl/`, gfx's own in `src/gfx/wgsl/`, and the default font from `vendor/`. The WGSL preprocessor is C in `src/gfx/`.
@@ -792,7 +797,7 @@ Where the design is headed, by release. Everything above is v0.1.0 unless placed
 
 - **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, the full test suite runs natively, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, and a real iPhone and Android phone.
 - **v0.2.0**:
-  - UI as a separate layout library, embeddable into cog through an interface, so it stays fast and efficient and can be used without the engine.
+  - UI as a separate layout library, embeddable into cog through an interface, so it stays fast and efficient and can be used without the engine. Its text fields bring an IME's composition drawn in the game and candidates placed beside the field.
   - Localization, also as a separate library behind an interface: string tables, plural rules, and right-to-left text with complex shaping for fonts.
   - MCP, designed after the v0.1.0 implementation.
   - Profiling: frame stats such as frame time, draw calls and memory.
