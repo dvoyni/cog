@@ -651,13 +651,26 @@ Zig builds cog into libraries for every target, and a game links them with its o
 - **Language:** the engine is written in C23, with Objective-C for the code that talks to AppKit and UIKit and one Java class on Android (see Platform code). The public headers, `cog.h` and `cog_math.h`, are plain C11 inside `extern "C"`, so C and C++ games include them, and games in any language that binds to C can use them.
 - **Toolchain:** Zig (`zig cc` and `build.zig`) is cog's compiler and build system for all targets. Zig is used only for building, not as an engine language, and a game's own build does not need it.
 - **Zig version:** exactly 0.17.1. The minimum in `build.zig.zon` is only advisory, and each of Zig's last four minor releases broke build scripts, so `build.zig` checks the version at compile time and CI installs the same one. Upgrading Zig is a change of its own, with the build migration it needs.
-- **Options:** Zig's own `-Dtarget`, one target per run; when the triple leaves out an OS version, cog fills in the oldest one it supports, since Zig's defaults are newer. Zig's own `-Doptimize`. `-Dsingle_thread` builds cog in single-thread mode natively, to run and debug the web's job behaviour; the web build always is.
+- **Options:** Zig's own `-Dtarget`, one target per run; when the triple leaves out an OS version, cog fills in the oldest one in Targets below, since Zig's defaults are newer. Zig's own `-Doptimize`. `-Dsingle_thread` builds cog in single-thread mode natively, to run and debug the web's job behaviour; the web build always is.
 - **SDKs:** on a Mac, the build finds Apple's SDK with `xcrun` and writes the libc file iOS needs itself; `-Dsdk` names another SDK. Of Android's NDK only the sysroot is used, found through `-Dndk`, then `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`. Neither is committed, and a missing one fails at configure time with a message saying what to install or pass.
 - **Cross-compiled:** cog's libraries for all targets build from one Mac. From Linux or Windows, all but the Apple targets build, since Apple's SDK may be used on Apple hardware only, so CI builds those on a macOS runner. A game links for macOS on any host with `zig cc`: against `libcog.dylib` alone, or against `libcog.a` with the framework stubs in cog's macOS zip, our own text files listing the symbols and Objective-C classes it needs from Apple's frameworks. A game's iOS build needs a Mac.
-- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so cog's Windows libraries have it and link a GNU build of `wgpu-native`. The DLL works from any toolchain through its import library, MSVC included, since both use the UCRT; the static library works only from MinGW-ABI toolchains such as `zig cc`, MinGW gcc and llvm-mingw. Upstream's releases have a GNU `wgpu-native` for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so how Windows arm64 is built is still open.
+- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so cog's Windows libraries have it and link a GNU build of `wgpu-native`. The DLL works from any toolchain through its import library, MSVC included, since both use the UCRT; the static library works only from MinGW-ABI toolchains such as `zig cc`, MinGW gcc and llvm-mingw. Upstream's releases have a GNU `wgpu-native` for x86_64 only; arm64 has only an MSVC build, which `zig cc` cannot link, so our fork's CI adds an `aarch64-pc-windows-gnullvm` build (see Targets).
 - **Web:** Zig compiles cog straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
 - **Web libc:** the web build targets `wasm32-wasi` and uses wasi-libc, which ships with Zig 0.17, for `malloc`, string and math functions. A web game must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. With Zig 0.17.1 a release build imports nothing from WASI; a debug build does, through the undefined-behaviour sanitizer's runtime and the stack protector, unless built with `-fsanitize-trap=undefined` and `-fno-stack-protector`, as cog's debug library is and a game's debug build must be. Zig 0.18 drops wasi-libc, so cog stays on Zig 0.17.x until an upgrade worth having needs `wasm32-freestanding` with our own minimal libc.
 - **No Rust toolchain:** cog's build fetches prebuilt `wgpu-native` static libraries lazily from our fork's release zips, only its target's own and always the release build. Each must match its target exactly: CPU, OS and, on Windows, the ABI. Rust is needed only to build one for a target that has no prebuilt release.
+
+### Targets
+
+| Platform | CPUs | Oldest | Notes |
+|---|---|---|---|
+| Windows | x86_64, arm64 | Windows 10 | GNU ABI throughout. arm64 comes from an `aarch64-pc-windows-gnullvm` build of `wgpu-native` in our fork's CI; if that cannot be built, arm64 waits for a later release, and Windows on Arm runs the x64 build under emulation meanwhile |
+| Linux | x86_64, arm64 | glibc 2.28 | `wgpu-native`'s own floor |
+| macOS | arm64 | macOS 13 | Intel Macs may come in a later release |
+| iOS | arm64, and the arm64 Simulator | iOS 15 | The Simulator has a zip of its own |
+| Android | arm64, x86_64 | API 29, Android 10 | Vulkan only: no GLES and no 32-bit. Without Vulkan, cog fails to start and logs why |
+| Web | wasm32 | Browsers that ship WebGPU by default | Chrome and Edge 113+ on Windows, macOS and ChromeOS; Chrome 121+ on Android; Safari 26+ on macOS and iOS; Firefox 141+ on Windows and 145+ on Apple-silicon Macs. On Linux, only where Chrome enables WebGPU itself |
+
+- `cogtool` is built for the desktop hosts: macOS arm64, Windows x86_64 and arm64, and Linux x86_64 and arm64.
 
 ### Libraries
 
@@ -725,12 +738,13 @@ CI:
 | Windows arm64 | `windows-11-arm` | none | The same as Windows |
 | macOS | `macos-latest` | macOS, iOS | Unit and engine tests on the runner's paravirtual Metal, with posted `NSEvent`s; iOS offscreen tests spawned in the Simulator, or a minimal Simulator app if a spawned process gets no Metal; an example linked by Apple clang against both libraries |
 
-- Every push and pull request runs every job, each building what it tests with the pinned Zig. A `v*` tag publishes the zips only once every job passes. The arm64 jobs run where Targets keeps those platforms. CI builds Android x86_64 for its emulator, whatever Targets publishes.
+- Every push and pull request runs every job, each building what it tests with the pinned Zig. A `v*` tag publishes the zips only once every job passes. The arm64 jobs test Linux and Windows on arm64, and the Android x86_64 build the emulator runs is the published one.
 - **Coverage:** the Linux job runs its tests under kcov and uploads to Codecov. kcov reads the tests' debug info, so it needs no instrumentation; Zig ships no runtime for clang's. `codecov.yml` leaves out what never runs there, `vendor/`, `tests/`, `examples/` and the other systems' per-OS directories, so the figure is of the code that job runs.
 
 Before each release:
 
 - The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and WSL, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once Shipping can sign one.
+- The checklist runs the web in Chrome, Edge and Firefox on Windows, in Chrome, Firefox and Safari on macOS, in Chrome on Android and in Safari on iOS.
 - `docs/checklist.md` lists what tests cannot judge. Its exact items are written with the release game, and each release copies it into its issue and ticks it there, per platform. It covers:
   - each example and the release game running;
   - every input the platform has, on-screen keyboards and gamepads included;
