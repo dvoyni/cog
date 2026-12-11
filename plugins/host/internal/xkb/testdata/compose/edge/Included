@@ -1,5 +1,0 @@
-# Included by Compose.
-<Return> <Tab>		: "included"
-<a> <b>			: "from the include"	# overrides Compose's line
-<Shift_L> <a>		: "a modifier in a sequence"
-include "edge/Nested"

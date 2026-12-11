@@ -1,6 +1,0 @@
-# Local builds against checkouts of the forks; see go.work.example.
-/go.work
-/go.work.sum
-
-# What a person's own agents follow beside AGENTS.md.
-/AGENTS.local.md

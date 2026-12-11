@@ -1,0 +1,515 @@
+# Cog architecture
+
+Cog is a C game engine for standalone games on desktop, mobile and web.
+
+## Modules
+
+The full API of every module is in [api.md](api.md).
+
+There is no separate asset module: each module creates its resources straight from encoded files in memory and decodes its own formats. audio takes Ogg Vorbis, MP3 and WAV; gfx takes PNG and JPEG for textures, and raw data for everything else. No module reads files: the engine reads files for the loaders registered by pattern (see Resources).
+
+- **core**: basic types, handles, memory, jobs, sync primitives, time, logging, resources
+- **math**: vectors, quaternions, matrices, rectangles, colors; header-only, no dependencies
+- **platform**: window, main loop, input, file systems and asynchronous file access; our own code for each OS, no window library
+- **gfx**: handle-based GPU abstraction over `webgpu.h`; decodes PNG and JPEG into textures
+- **audio**: sounds, voices, buses and 3D sound; decodes its own formats
+- **scene**: a tree of nodes with a fixed set of attachments (mesh, material, light, camera, sound emitter and listener, animation), and all rendering on top of gfx: cameras, lights, meshes, materials, sorting, instancing; 2D is sprites from atlases and simple meshes, as nodes. Game logic lives outside scene; scene only draws. There is no separate render module and no immediate-mode drawing
+
+## Main loop
+
+The engine owns the main loop. The game sets two callbacks: update, called at a target rate, and render, called once per display frame.
+
+- The game writes a normal `main()`: it sets its callbacks with `cog_on_update` and `cog_on_render`, then calls `cog_run()`, which takes no parameters.
+- `cog_run` hands control to the engine, and the game must not do anything after it except return from `main()`. On desktop it returns after `cog_quit` or when the user closes the window. On web it returns at once, and the browser drives frames from then on. On iOS it never returns.
+- On Android there is no `main()` entry point, so the engine's Android entry calls the game's `main()`.
+- The game can replace either callback at any time, for example when switching from a menu to gameplay. Setting update to NULL stops updates. Setting render to NULL restores the default, which renders every scene with the forward pipeline, `cog_scene_render_forward`, in the order they were created.
+- `cog_set_update_rate` sets the target number of updates per second. The default, 0, means once per display frame. Any other rate is independent of the display: at 30 on a 60 Hz display, render runs twice per update; at 120, two updates run per render, and render draws only the latest state.
+- The rate is a target, not a guarantee. If an update takes longer than its slot, the next one starts as soon as it finishes, and the effective rate drops.
+- `dt` is the actual time since the previous update started, so game logic stays correct when the rate drops.
+
+Update callbacks run as a job on a worker thread. Render callbacks run on the main thread, never at the same time as an update (see Threading). Each frame, the main thread:
+
+1. Applies pending window changes, creating the window if needed. Processes platform events and records input for the next update.
+2. Within the background budget, applies resource work queued by other threads, such as GPU uploads, and in single-thread mode runs background job items.
+3. If no update is running: acquires the window's surface texture, calls the render callback with it, then submits and presents. If the surface cannot be acquired, for example while minimised, rendering is skipped for this frame. If an update is still running, the previous image stays on screen.
+4. If no update is running and one is due at the target rate, starts the update job. It runs on a worker while the main thread presents, waits for the display and handles the next events.
+
+In single-thread mode the update job runs inline at step 4.
+
+Render:
+
+- The render callback receives the window's surface texture as its target. Render draws the latest state as it is; there is no interpolation between updates.
+- Render reads game state directly. Since it never runs during an update, there is no frame data to copy and no handoff between threads.
+- gfx draw calls are valid only inside the render callback, and go straight into WebGPU's command encoder.
+- The default callback renders every scene with the forward pipeline, in the order they were created. A game that sets its own calls the pipeline it wants for each scene it wants, in its own order, and draws what it needs before or after, such as UI or post-processing.
+
+## Window
+
+- There is at most one window, and no functions to create or destroy it.
+- The engine starts with no window. The first call to any window setter, such as `cog_set_window_size` or `cog_set_window_fullscreen`, makes the window appear.
+- Setters can be called from any thread. They only record the change; the main thread applies pending changes at the start of the next frame, creating the window first if there is none. If the same property is set several times before then, the last value wins.
+- Getters return the window's state as of the start of the current update, so a change made during an update shows up in the next one.
+- If the game never calls a window setter, the engine runs windowless: updates still run, and nothing is rendered. Update rate 0 then has no display to follow, so updates run at 60 per second.
+- When the user closes the window, the main loop exits, as if `cog_quit` were called, unless the game handles closing itself (see Window events and lifecycle).
+- The window's title is empty until the game sets one.
+- The GPU device and the window's surface are created together with the window.
+- On mobile the window is the app's full-screen surface, so size, minimum size and resizable are ignored; orientation can be locked to landscape or portrait. On desktop and web, orientation is ignored. On web the window is a canvas on the page.
+- The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
+- On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
+- Window icon and position come later.
+
+Cursor:
+
+- The cursor setters change the cursor over the window. They do not create the window.
+- The shape is one of a few standard system cursors. Custom image cursors come later.
+- A locked cursor is hidden and held in place, and mouse delta keeps reporting movement: what mouse-look needs. The user or the OS can release the lock, for example with Esc on web or when focus is lost, so the game checks `cog_is_cursor_locked` and locks again when it wants.
+
+Display:
+
+- The display getters describe the display the window is on, or the main display when there is no window: its size in pixels, and its refresh rate, which update rate 0 follows.
+- Choosing a display for the window and listing displays come later.
+
+## Window events and lifecycle
+
+Something that happens is an event, delivered to a `cog_on_*` callback. Something that is, is state, read with a getter from the update snapshot.
+
+- Events are recorded on the main thread and delivered on the update's thread at the start of the next update, before the update callback, in the order they happened. Event callbacks are therefore never called concurrently with each other or with the update.
+- Each `cog_on_*` setter replaces the previous callback; NULL removes it. An event with no callback is dropped, except close, whose default is to quit.
+- Input is state, not events: it is read from the snapshot (see Input).
+
+Window events:
+
+- **Close:** the user asked to close the window, for example with the close button or Back on Android. With no callback, the main loop exits. With one set via `cog_on_window_close`, the engine only calls it, and the game calls `cog_quit` when ready, for example after asking "save before quitting?". On web, closing the tab cannot be intercepted.
+- **Resize:** `cog_on_window_resize` gets the new size, for example to rebuild render targets.
+- **Focus:** `cog_on_window_focus` gets whether focus was gained or lost, so a game can pause or mute itself.
+
+Window state:
+
+- `cog_has_window_focus`.
+- `cog_is_window_minimized`. Nothing is rendered while minimised, but updates keep running at the target rate; with rate 0 there is no display to follow, so they run at 60 per second, as when windowless.
+- `cog_get_window_scale` gives the display's scale factor, such as 2 on high-DPI displays, so UI can be drawn at a readable size. Window sizes and input positions are always in pixels.
+
+App lifecycle:
+
+- **Suspend:** on mobile when the app goes to the background, and on web when the tab is hidden. Desktop apps are never suspended. Before suspending, the engine runs one last update that calls `cog_on_app_suspend`, so the game can save, and waits for it and for pending file writes, as far as the platform allows. Then updates and rendering stop.
+- **Resume:** `cog_on_app_resume` is called at the start of the first update after resume. The time spent suspended is not counted in `dt`.
+- **Low memory:** `cog_on_app_low_memory` is called when the OS warns that memory is low, so the game can free caches.
+- **Losing the window's surface** while suspended is handled by the engine; the game sees nothing.
+- **Losing the GPU device** loses every GPU resource. Managed resources are reloaded automatically; unmanaged ones are the game's (see Resources).
+- **Quitting:** where apps cannot quit themselves, such as on iOS, `cog_quit` does nothing.
+
+## Input
+
+Input is polled from a snapshot taken when each update starts, so values do not change during an update.
+
+- **Down** is the state when the update started.
+- **Pressed** and **released** mean it went down, or up, at least once since the previous update. A tap between two updates shows as pressed and released but not down, so it is never lost.
+- Mouse movement, wheel and typed text add up over everything since the previous update.
+- The snapshot is meant for the update and the high-priority jobs it waits for, not for background jobs.
+- When the window loses focus, everything still down counts as released, so nothing stays stuck.
+
+Keyboard:
+
+- Keys are physical positions, named after the US layout: `COG_KEY_W` is the key above `S` on any layout, so WASD works on AZERTY too.
+- `cog_key_get_label` gives what the key shows in the current layout, for UI such as "Press Z to jump". On AZERTY, `COG_KEY_Q` gives `A`. Where the layout is unknown, the US label is given.
+- Typed text is separate from keys: `cog_get_text_input` gives the UTF-8 text typed since the previous update. Control keys such as Enter and Backspace are read as keys.
+- Text input is off by default, since an active IME would swallow game keys. `cog_set_text_input_enabled(true)` turns it on while a text field is focused, and shows the on-screen keyboard where there is one.
+
+Mouse:
+
+- Position in window pixels, origin at the top left. Delta and wheel are totals since the previous update.
+- Cursor visibility, lock and shape are window settings; see Window.
+
+Touch:
+
+- `cog_get_touches` lists every finger that is down, plus fingers lifted since the previous update, once more with released set. A finger's id stays the same while it is down.
+- By default the first finger also drives the mouse, moving it and holding the left button, so mouse-only games work on touch screens. `cog_set_touch_mouse(false)` turns this off.
+
+Gamepads:
+
+- Four slots. A newly connected gamepad takes the lowest free slot.
+- One standard layout. Face buttons are named by position (south, east, west, north), since their labels differ between brands. `cog_gamepad_get_name` lets a game pick matching button prompts.
+- Sticks go from -1 to 1, positive Y down; triggers from 0 to 1. Values are raw; the game applies its own dead zone.
+- `cog_gamepad_rumble` drives the two motors, low and high frequency, for a duration.
+- Connecting and disconnecting are events, delivered to `cog_on_gamepad_connect` with the slot. `cog_is_gamepad_connected` is the state.
+
+## Platform info and device
+
+- `cog_get_platform_info` returns one struct describing the platform: OS name and version, device vendor and model, CPU name and cores, GPU vendor and name, total and available RAM, and the user's preferred language. Anything the platform does not tell is empty or 0; web in particular tells little. GPU fields are filled once the window, and with it the GPU device, exists. Available RAM is as of the call.
+- `cog_open_url` opens a URL in the system browser; on web, in a new tab at the next click or key press, since browsers allow it only then.
+- Keep-awake is on by default, so the screen does not dim or sleep while the game runs, even when it is played only with a gamepad. `cog_set_keep_awake(false)` returns to the OS's normal behaviour.
+- `cog_vibrate(strength, seconds)` drives phone haptics. Where strength cannot be controlled, only the duration is used; where there is no vibration, it does nothing. Patterns are made by calling it in sequence.
+
+## Files
+
+Games reach files through file systems mounted at paths. There are two interfaces:
+
+- **Read-only:** read, stat, list, release and destroy (a `cog_fs_reader`).
+- **Read-write:** everything a read-only file system has, plus write and remove (a `cog_fs_writer`).
+
+Each kind has its own handle type, `cog_fs` and `cog_fs_rw`, so the compiler rejects a read-only file system wherever a writable one is needed. Destroy and unmount come in two versions; the read-write one has `_rw` in its name.
+
+Each kind is either built in or provided by the game:
+
+| | Read-only | Read-write |
+|---|---|---|
+| Disk, native | A folder | A folder |
+| Disk, web | HTTP from a base URL | Browser storage |
+| Memory | A pack file the game already has in memory, such as downloaded assets. The pack format is not decided yet | — |
+| Game-provided | A `cog_fs_reader` struct of callbacks plus a payload, for example encrypted packs | A `cog_fs_writer` struct, for example a cloud save service or a synced folder |
+
+Disk roots:
+
+- The root passed to a read-only disk file system is relative to where the game's files ship. An empty root means that place itself.
+- A read-write disk file system takes an app name and a root: `cog_fs_rw_create_disk(app_name, root)`. The root is relative to the app's user data folder, a folder named after the app inside the OS's per-user data folder. NULL as the app name means `cog-engine`. The engine creates folders as needed on the first write.
+- The app name must not change after release, or players lose their saves. Since several games can share a user account on desktop or an origin on web, every shipped game should pass its own.
+
+| Target | Read-only disk root is relative to | User data folder |
+|---|---|---|
+| Windows | The executable's folder | `%APPDATA%\<app>` |
+| Linux | The executable's folder | `$XDG_DATA_HOME/<app>`, or `~/.local/share/<app>` |
+| macOS | The app bundle's `Resources` folder, or the executable's folder when not bundled | `~/Library/Application Support/<app>` |
+| iOS | The app bundle | `Library/Application Support/<app>` in the app's sandbox |
+| Android | The APK's assets | `<app>` in the app's internal storage |
+| Web | The page's URL | Browser storage, with keys or the database named after the app |
+
+Mounting:
+
+- `cog_fs_mount_read_only(fs, mount_path, priority)` makes a file system's files visible under `mount_path`. An empty mount path means the root.
+- `cog_fs_mount_read_write(fs, mount_path, priority)` does the same for a writable file system, which then also receives writes under that path. A read-write mount is always readable too.
+- Mount paths keep file systems apart: saves mounted at `saves/` can never shadow an asset, because asset paths do not start with `saves/`.
+- `cog_fs_unmount` removes a mount, for example to drop a downloaded pack and free its memory.
+
+Priority:
+
+- A path is matched against every mount whose mount path is a prefix of it. Matching mounts are asked from highest priority down; with equal priority, the later mount is asked first.
+- An explicit priority means order does not depend on when things are mounted. For example: base assets 0, patch 10, downloadable content 20, mods 100. Content mounted late, such as a pack downloaded during play, still slots in below mods.
+
+Reading and writing through the mounts:
+
+- `cog_file_read` and `cog_file_stat` ask the matching mounts in order; the first one that does not answer "not found" decides the result.
+- If every mount answers "not found", the file's state is `COG_FILE_NOT_FOUND`, separate from `COG_FILE_FAILED` for real errors.
+- `cog_file_list` merges the directory from every matching mount. When several have the same name, the highest one wins, matching what a read would return. Mount paths themselves show up as directories in their parent.
+- `cog_file_write` and `cog_file_remove` go to the highest-priority read-write mount that matches the path. With none, they fail.
+- HTTP cannot list directories or say a file is missing without a request per file. The read-only disk file system on web therefore loads an index file, generated by the build, when it is created. It answers stat, list and "not found" from that index, and fetches only files that exist.
+
+One file space:
+
+- Once mounted, file systems lose their identity: the game sees a single tree of paths and never addresses a file system directly. File system handles are used only to mount, unmount and destroy.
+- File systems that wrap each other also go through the tree. A game-provided cloud-save file system, for example, keeps its local copy by mounting a disk file system at a private path such as `.cloud-cache/` and reading and writing there.
+
+Rules:
+
+- Every operation is asynchronous and returns a `cog_file` the caller polls. A backend may complete at once, inside its callback, or later from any thread.
+- Data a backend hands over on a read stays valid until the engine releases it, which happens when the game closes the file. A memory pack can hand out pointers into the pack without copying.
+- Destroying a file system unmounts it at once, but its backend is destroyed only after its pending requests complete.
+- Paths use forward slashes, are relative, are case-sensitive, and may not contain `..`.
+
+## Jobs
+
+A job is work split into items and spread across threads, and for background jobs across frames too. The engine does not know what an item is: the game's item function computes, reads files, decodes, generates data or creates resources as it likes.
+
+- `cog_job_run(fn, payload, count, priority)` calls `fn` once per index from 0 to `count - 1`. The game maps each index to its own data, ids, paths or generators.
+- An item returns true when it is finished, or false to be called again later. This lets an item wait for something asynchronous, such as a file read, without blocking a thread: it starts the read, returns false, and finishes on a later call once the data is ready. Compute items simply return true.
+- There are two priorities:
+  - **High:** for splitting work inside the current update, such as physics over many bodies. The caller usually waits for it right away.
+  - **Background:** for work over many frames, such as loading a level. The caller polls it.
+- With worker threads, high-priority items always run before background items, so the update job never waits behind a long load. A thread waiting in `cog_job_wait` runs only high-priority items meanwhile.
+- In single-thread mode, high-priority items run inline when waited on; any left when the update callback returns run right after it. Background items run on the main thread each frame until the background budget is used. The budget is a soft limit: an item that has started is not interrupted, so one large item can exceed it.
+- One global budget, set with `cog_set_background_budget`, covers all background jobs, so running several at once never adds up to more main-thread time.
+- The game must never wait on a job whose items can return false. In the single-threaded web build, a file read can only complete after control returns to the browser, so waiting would hang forever. Such jobs are polled with `cog_job_get_progress` and `cog_job_done`.
+- The engine makes no progress callbacks, so game code is never called from several threads at once except inside its own items.
+- Resources created by items follow the rules in Resources below: managed ones belong to their id, unmanaged ones are destroyed explicitly. Loading managed resources by id already runs as background job items, through loaders.
+
+## Threading
+
+- **Main thread:** handles window events and input, owns the GPU device, uploads resources and runs the render callback. It never waits on game work: while an update runs, it skips rendering.
+- **Worker threads:** one per remaining CPU core, running jobs. Update is one of these jobs.
+- **Update job:** runs the update callback and game logic. It can split work into high-priority jobs and wait for them; while it waits, its thread runs high-priority items itself.
+- **Update and render:** never run at the same time, so render reads game state directly, with no frame data or handoff between threads. Update and render therefore do not overlap on the CPU; the update job does overlap with presenting and waiting for the display. Render may use high-priority jobs for CPU work such as culling; only gfx calls are bound to the main thread.
+- **Background jobs:** may run during render, so they must not change state that render reads. They produce resources, which are handles.
+- **Main-thread-only work:** GPU, window and platform calls happen only on the main thread. Update code reaches them through command queues, and reads input from a snapshot taken at the start of its update. Render code calls gfx directly, since it runs on the main thread.
+- **Thread-safe public API:** functions marked `COG_THREADSAFE` in `cog.h` may be called from any thread at once. The rest, such as arena and random-generator functions, must not be used on the same object by two threads at once. A function whose effect belongs on the main thread records it in a queue and returns at once; it never blocks the caller. Creating a resource, for example, allocates its handle under a lock, copies the data and queues the GPU or audio upload. The handle is usable immediately and draws or plays nothing until the upload is applied.
+- **Sync primitives:** the public API offers atomics and a mutex for game data shared between job items. Internally the engine also uses threads and a wait-and-wake primitive to park idle workers. In single-thread mode the mutex does nothing.
+- **Locks on the main thread:** the main thread only holds locks for very short sections. In a threaded web build the browser's main thread cannot block, so a lock taken there spins.
+- **Single-thread mode:** the same API on one thread. The update job runs inline after rendering, and other jobs run inline on the thread that waits for them. Used wherever threads are unavailable.
+
+### Threads on web
+
+The web build starts single-threaded, since it runs on any page. A threaded build is added later, when a game needs the extra cores.
+
+The points below are from memory and still need to be verified.
+
+- The main thread maps directly onto the browser's main thread, where DOM input, WebAudio and the canvas's WebGPU context all live. No `OffscreenCanvas` is needed.
+- The browser's main thread cannot block, which the design already respects.
+- Workers are Web Workers sharing WASM memory. Shared memory needs `SharedArrayBuffer`, which browsers enable only on cross-origin isolated pages (COOP and COEP headers). Many hosting sites and game portals cannot set these headers.
+- A threaded WASM build declares its memory as shared, and the browser refuses to instantiate it when `SharedArrayBuffer` is unavailable. A game that must also run on pages without the headers needs a second, single-threaded build, and `cog.js` picks one at startup by checking `crossOriginIsolated`. A game deployed only where the headers can be set needs only the threaded build.
+
+## Graphics (gfx)
+
+gfx is a simplified layer over WebGPU, public so games can do custom rendering; render is built on it. It is the only module that uses `webgpu.h`.
+
+Resources:
+
+- Five handle types: buffer, texture, sampler, shader and pipeline. There are no bind group, layout or command buffer objects.
+- Every create function takes a resource id first; `NULL` makes the resource unmanaged (see Resources).
+- Creating, updating and destroying resources is thread-safe and queued: the handle is usable at once, and the work is applied on the main thread before the next render. Inside the render callback, it applies at once.
+- WebGPU applies all buffer and texture updates of a frame before that frame's draws. Updating one buffer several times during a render therefore leaves only the last contents for every draw. Per-draw data belongs in `data` bindings.
+- Destroying a resource still used by the GPU is safe: it is freed once the GPU is done with it.
+- A render target created with size `{0, 0}` follows the screen size, scaled by `screen_scale`. The engine recreates it when the window is resized, and its handle stays the same.
+- Compressed texture formats differ between desktop (BC) and mobile (ETC2, ASTC); `cog_gfx_format_supported` tells which the device has.
+
+Shaders and pipelines:
+
+- Shaders are WGSL only, the one language both browsers and `wgpu-native` accept.
+- One shader is one WGSL module with any number of entry points. A pipeline picks its entry points and fixed state: vertex layout, primitive, culling, blending, depth and target formats.
+- Several pipelines from one shader give one geometry several passes. A shadow pass usually reuses the color pass's vertex entry point with no fragment stage, which writes depth only.
+- Blending is one of a few presets, not the full WebGPU blend state.
+- gfx parses the WGSL source when the shader is created, so `cog_gfx_shader_find_slot` can return any binding's group and index by name at once. A game looks names up at load time and keeps the slots. Lookups of vertex inputs and uniform struct fields by name may come later.
+
+Bindings:
+
+- A binding is one of a buffer range, a texture, a sampler, or `data`: a few bytes of uniform data that gfx copies into the frame's uniform memory, so small per-draw values need no buffer of their own. `data` must match the WGSL struct layout, including its padding.
+- `cog_gfx_set_binding` sets one slot; `cog_gfx_set_group` sets a whole group from an array indexed by `@binding`. Both write into the current binding state, from which gfx builds and caches WebGPU bind groups.
+- Bindings stay set until replaced or the pass ends, across pipeline changes. This suggests a convention: group 0 for pass data such as the camera, set once per pass; group 1 for material data; group 2 for per-object data. Drawing the same geometry for another camera then only changes group 0.
+
+Passes and drawing:
+
+- Drawing happens only in the render callback, on the main thread, and goes straight into WebGPU's command encoder: there is no recording and replaying.
+- A pass names its render targets: up to four color attachments and one depth attachment, each a texture with a mip level, a layer or cube face, an optional MSAA resolve texture, and clear or keep.
+- The window is the `target` texture the render callback receives. Pipelines that draw to it use `cog_gfx_get_screen_format`.
+- A texture can be a render target in one pass and be sampled in a later one, but not both in the same pass.
+- Compute dispatches run in the render callback outside passes, in order with them, so a frame can run compute and then a pass that uses its output. A compute pipeline is a pipeline with a compute entry point. WebGPU synchronises between passes and dispatches itself, so there are no barriers.
+- Storage buffers are read-only or read-write as the WGSL declares them; vertex and fragment shaders only read them. Textures created with `storage` can be written by compute.
+- Indirect draws and dispatches take their arguments from a buffer, usually written by compute, for GPU culling or particles.
+
+Readback:
+
+- `cog_gfx_read_texture` copies a region of a texture back to the CPU, for screenshots (the render callback's target can be read too) or picking (one pixel of an object-id target under the cursor). `cog_gfx_read_buffer` copies a buffer range, for compute results.
+- It is called in the render callback, outside passes, and copies the texture as drawn so far in this frame.
+- The result is asynchronous: the game polls it from any thread, usually a frame or two later, reads the data, and closes it. Closing a pending readback abandons it.
+- Occlusion queries may come later with the same polled model.
+- After device loss, managed resources are reloaded and unmanaged ones go stale (see Resources).
+
+## Audio
+
+Three concepts:
+
+- **Sound:** audio data, a resource created with a resource id like any other. Sounds are created from an encoded file: Ogg Vorbis, MP3 or WAV. Ogg Vorbis is the recommended format.
+- **Voice:** one playing instance of a sound. Playing a sound five times gives five voices. Most voices are fire-and-forget: a voice ends by itself unless it loops, and its handle then goes stale, so later calls on it do nothing.
+- **Bus:** a mixing group with its own volume and pause, such as music, effects or UI. Buses form a tree under the master bus, so "music at 50%" or "pause all effects in the pause menu" is one call. Voices and buses are runtime objects, not resources, so they take no resource id.
+
+Decoded or streamed:
+
+- A sound is either decoded once into memory, for short effects that play often and many at once, or kept compressed and decoded while playing, for music and long ambience. The game chooses with the `stream` flag.
+- Decoded sounds start instantly and cost no CPU to play. Streamed sounds use about a tenth of the memory, and each playing one costs a little CPU: a three-minute track is about 3 MB compressed against 35 MB or more decoded.
+- Streamed sounds stream from memory, not from disk: the compressed file stays in memory with the sound.
+
+Playing:
+
+- Every audio function can be called from any thread. Calls are queued and applied by the audio backend; nothing waits.
+- Volume changes and stops take a fade time, so the game needs no per-frame ramping, and starting or stopping never clicks.
+- Spatial voices are positioned in 3D relative to the listener, usually set from the camera, or kept in place by a scene node with a listener attachment. Volume falls off between the voice's minimum and maximum distance, and the voice is panned by direction.
+- Audio pauses by itself while the app is suspended and resumes with it. On focus loss the game decides, through `cog_on_window_focus`.
+- When the system's audio output changes, for example when headphones are unplugged, playback moves to the new default output.
+- On web, browsers allow audio only after the first click or key press. Voices started before that begin at the first input.
+
+Later: effects on buses (low-pass, reverb, echo), starting voices at an exact time, loop points inside a sound, and creating sounds from raw samples.
+
+## Scene
+
+Scene only draws. It holds what should be seen as a tree of nodes, and renders it. Game logic and game state live outside scene, in whatever form the game chooses, and the game mirrors what should be seen into nodes from its update. Scene has no update of its own.
+
+Scenes and nodes:
+
+- A game can have several scenes, such as the world and the UI, each rendered by a render pipeline into a target. Each scene has its own nodes.
+- A node is an id: a 32-bit slot index plus a 32-bit counter, like pool ids. The index gives direct access to the node's data, which stays packed in arrays as slots are reused; the counter makes a destroyed node's handle stale, so calls with it do nothing.
+- Nodes form a tree within their scene. Each node has a local transform relative to its parent: position, rotation and scale. Its world transform combines its parents' transforms with its own.
+- Destroying a node destroys its children. Moving a node to another parent keeps its local transform, so it moves with its new parent.
+- A hidden node hides its children too. Layers are a bit mask per node; a camera draws only nodes whose layers share a bit with its own mask.
+- Every scene has a root node, which cannot be destroyed or moved; nodes created without a parent go under it. The tree can be walked from the root through first children and next siblings, in creation order.
+- A node's position, rotation and scale can be set together or one at a time. Its world transform is computed on request when it or a parent changed, so the game can read it from its update.
+
+Picking:
+
+- `cog_scene_raycast` finds the nearest node whose world bounds a ray enters, and `cog_scene_raycast_all` finds every such node, nearest first. Together with `cog_node_get_camera_ray`, this picks what is under the mouse or a touch.
+- Only visible nodes with a mesh are tested, and only those whose layers share a bit with the given mask, so a game can pick the world without the UI or the reverse.
+- The test is against bounds, not triangles: meshes live on the GPU, and keeping their triangles on the CPU would double their memory. Triangle-precise picking may come later, for meshes that ask to keep a CPU copy.
+
+Meshes:
+
+- A mesh is a resource: one interleaved vertex buffer, optional indices, and bounds. It draws a triangle list.
+- Its layout is up to 16 vertex formats, one byte each, where the array index is the shader's `@location`. Any formats WebGPU supports can be mixed, and locations can be skipped. Offsets are implied: attributes follow each other in location order, each aligned to its size up to 4 bytes, and the stride is rounded up to 4.
+- Location 0 is the position. Scene computes the bounds from it for culling and picking.
+- Indices are always given as 32-bit; scene stores them as 16-bit when they fit.
+- Separate vertex streams and custom offsets are not supported in scene; gfx still offers full vertex layouts.
+- Per-node data for instancing, such as world transforms, does not use vertex attributes, so a mesh always has all 16 locations.
+
+Materials:
+
+- A material is a resource: a shader, its render state (blend, culling, depth) and its bindings. Bindings are set by name with `cog_gfx_bind`, so a material can hold any uniform data, textures, samplers or storage buffers its shader declares.
+- Its blend mode also decides draw order: opaque materials draw front to back, the others back to front.
+- Built-in and user shaders follow the same contract. Group 0 belongs to scene: the scene data (camera, time, ambient light), the per-node data (world transform, animation start), the material instance data and the lights. Group 1 belongs to the material. Group 2 belongs to the render pipeline. Vertex inputs are whatever the mesh layout declares. Scene provides its group 0 structs as WGSL source to include.
+- The built-in shaders are ordinary shader resources with reserved ids: `cog:shaders/unlit`, `cog:shaders/lit` and `cog:shaders/sprite`. They read vertex attributes at fixed locations (position, normal, UV, tangent, color, joints, weights) and adapt to the ones a mesh has. A node with a mesh and no material uses the `cog:materials/default` material. Lit uses the metallic-roughness model, matching glTF; a simpler lit shader may be added later. The built-in shaders provide the passes of every built-in pipeline.
+- Passes are names. A pass named `color` uses the entry points `vs_color` and `fs_color`; a pass whose fragment entry point is missing draws depth only, as shadows need. A material without the pass's vertex entry point is skipped in that pass. Pipelines can invent their own passes, such as `outline`.
+
+Instancing:
+
+- Nodes that share a mesh and a material are drawn as one instanced draw. Shaders find each node's data with `instance_index`.
+- Per-node values that the shader needs, such as an atlas frame or a tint, are material instance data: raw bytes set per node, up to the size the material declares. The game keeps its C struct in step with the WGSL struct. This keeps per-node values out of the material, so a thousand sprites with different frames and tints still share one material and one draw.
+
+Cameras:
+
+- A camera is an attachment. Its node's world transform places and aims it: it looks down the node's -Z axis with +Y up. The camera itself only describes the projection and where the image goes.
+- Perspective cameras take a vertical field of view. Orthographic cameras take the world height they show; 0 means the target's height in pixels, so one world unit is one pixel, for pixel-perfect 2D.
+- The aspect ratio always comes from the viewport's size in pixels. Scene creates the depth buffer each camera needs.
+- A camera draws into the target given to the render pipeline, or into its own render-target texture, for minimaps or mirrors, which other materials can then bind. A viewport picks part of the target, for split screen.
+- A camera draws only nodes whose layers share a bit with its own. Cameras of a scene draw in ascending order. Each clears color and depth unless told to keep them, so a later camera can draw a UI layer over the world. A UI can also be its own scene, rendered after the world.
+- `cog_node_get_camera_ray` turns a target pixel into a world ray for picking; `cog_node_world_to_target` turns a world position into target pixels, for anchoring UI to objects. Both use the target size of the camera's last render.
+- Later: multisampling and HDR, with post-processing.
+
+Lights:
+
+- A light is an attachment of three fixed types: directional, point and spot. Its node places it; directional and spot lights shine down the node's -Z axis.
+- A light only describes itself: color, intensity as a plain multiplier, range, cone angles, layers, and whether it should cast shadows. Nothing in it names a rendering technique; shadow map sizes and similar settings belong to the render pipeline, and a pipeline without shadows ignores the request.
+- A light affects only nodes whose layers share a bit with its own, so a UI or a first-person weapon can stay unlit by the world.
+- Each scene also has an ambient light: a flat color. Environment lighting from an image may come later.
+- Scene collects the lights, computes their world positions and directions, culls them per view by range, and gives shaders the visible ones in one array in group 0. Every pipeline reads the same array.
+
+Render pipelines:
+
+- Scene owns the data: nodes, attachments, transforms, lights. A render pipeline owns the technique: which passes are drawn, into which targets, and how shadows are made. Lights are therefore the same for every pipeline.
+- A render pipeline is a plain function that renders a scene into a target. cog provides the forward pipeline, `cog_scene_render_forward`, and a deferred one later. A game's own pipeline is its own function, built from the same public calls as the built-in ones, so it can do anything they do.
+- Every pipeline first calls `cog_scene_prepare`, which does the work all pipelines share: it advances the scene clock, computes world transforms, moves sound emitters and the listener, and culls and uploads lights. It does this once per frame per scene, so a scene drawn by two pipelines, or prepared by the game first, is never prepared twice.
+- A pipeline then draws passes with `cog_scene_draw`. A pass has a name, a view (a camera node, or explicit matrices such as a light's shadow view), targets, and the pipeline's own bindings in group 2. Scene culls the nodes for that view, sorts them by their materials' blend modes, batches them into instanced draws, and draws them in one gfx pass.
+- To plan its passes, a pipeline reads the scene's cameras in order, the lights visible to each camera, and their attachments and world transforms.
+- The forward pipeline: a `depth` pass from each shadow-casting light into a shadow map array, then a `color` pass per camera, in order, with the shadow maps in group 2. It shadows directional and spot lights; a directional light's shadow covers a fixed area around the camera. Cascades, point-light shadows and soft-shadow settings may come later.
+- Different scenes can use different pipelines in the same frame, such as a deferred world and a forward UI.
+
+Attachments:
+
+- Each node can carry at most one of each kind: mesh, material, light, camera, sound emitter, sound listener and animation. A node that needs two meshes gets a child node for the second.
+- The set of kinds is fixed. A way to add custom kinds, such as particles, may come later.
+- Sprites, flipbooks, models and text will be helpers that set the right combination of attachments, not kinds of their own.
+
+Time and animation:
+
+- Each scene has a clock. `cog_scene_prepare` advances it by the real time since the previous frame, multiplied by the scene's time scale. A time scale of 0 pauses the scene. A scene that is not rendered keeps its time.
+- An animation is a resource: a block of data on the GPU plus a duration. Scene does not interpret the data; the material's shader does. So built-in and user animations are the same thing: `cog:shaders/sprite` reads the flipbook format, `cog:shaders/lit` will read the skeletal format, and a user shader can define its own, such as vertex animation textures or a waving flag.
+- Playing an animation only stores its start time, taken from the scene clock, with its speed and whether it loops. Shaders get the scene time and each node's animation fields, and compute the frame or pose from the time since the start. Nothing changes on the CPU while an animation plays.
+- Playing a new animation can fade from the previous one over a given time; shaders get both animations and the fade. Changing the speed moves the stored start time, so the animation continues from the same point instead of jumping.
+- `cog_node_get_animation_time` computes on the CPU how far into its animation a node is, for game logic such as footstep sounds.
+- The skeletal format and how poses are computed are decided with the glTF loader and during implementation; skeletal animation may be computed on the CPU instead. Attaching objects to joints, such as a sword in a hand, needs a CPU query of a joint's transform, which comes with the skeletal format.
+- Animating node transforms, such as a door swinging or a platform moving, is not scene's job: it changes hierarchy, culling and game state, so the game sets transforms from its update.
+
+Threads and sound:
+
+- Render pipelines run on the render thread.
+- `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, so 3D sound follows the scene without the game doing anything.
+- Node functions are not thread-safe. The game calls them from its update, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes.
+
+## Resources
+
+Every resource (buffer, texture, sampler, shader, pipeline, sound and so on) is either managed or unmanaged, decided by the resource id passed as the first argument of its create function.
+
+- **Managed** (an id is given): the resource belongs to that id. The engine loads, shares, unloads and recovers it.
+- **Unmanaged** (`NULL`): the game creates and destroys it explicitly, and recovers it itself after device loss.
+
+Loading by id:
+
+- The game loads ids with `cog_resources_load` and releases them with `cog_resources_unload`. Ids are names chosen by the game, not necessarily paths.
+- For each id that is not loaded yet, the engine calls the loader whose pattern matches the id. The loader creates everything for the id, passing the id to every create call: a loader for `hero.glb` may create buffers, textures and a pipeline, all with the id `hero.glb`. It may also store handles in the game's own structures.
+- A loader runs as a background job item under the background budget. It returns `PENDING` to be called again later, `READY` when done, or `FAILED`. A `state` value, 0 on the first call, is kept for it between calls of the same request.
+- Ids starting with `cog:` are reserved for embedded resources: built into the engine and always loaded. They are default textures and samplers, the built-in scene shaders, a default material, and basic meshes (quad, plane, cube, sphere). The full list is in api.md.
+- Lookups such as `cog_gfx_texture_find(id)` or `cog_sound_find(id)` return the first object of their type created with an id, so a game does not have to store handles itself.
+- `cog_get_resource_state` gives one id's state, for example to start a level once its ids are ready, or to notice that one failed.
+- `cog_on_resource_progress` is an event with one overall progress value for everything in flight. It fires once per update while loading, then once with `loading` false. A game shows its loading screen from it.
+
+Loaders:
+
+- Loaders are registered by pattern with `cog_on_resource_request(pattern, read_file, fn, payload)`. A pattern is a path in which `*` matches any characters, including `/`. When several patterns match an id, the most specific one wins: the one with the most literal characters. So a game can choose loaders by extension, folder, prefix or exact name:
+
+| Pattern | Matches |
+|---|---|
+| `*.png` | every PNG |
+| `levels/*.json` | maps, while other JSON files go elsewhere |
+| `*.json` | all other JSON, such as configs |
+| `ui/logo.png` | one file with its own treatment |
+| `gen/noise_*` | generated resources, registered without `read_file` |
+| `*` | everything no other pattern matches |
+
+- Patterns are matched once, when a request starts. Two patterns with the same number of literal characters that both match an id are ambiguous; debug builds log it, and the later registration wins.
+- With `read_file`, the engine treats the id as a path, reads the file first and passes its bytes to the loader; if the file is missing, the id fails without calling the loader. Without it, the loader gets no file, for generated resources such as a noise texture with an id like `gen/noise_256`.
+- A loader that needs more than its own file, such as a glTF loader with its textures, loads the other ids as dependencies with `cog_resources_load`, returns `PENDING` until they are ready, then uses them through lookups. Loaders never need to read files themselves.
+- Registering a loader replaces the previous one for the same pattern; NULL removes it. Built-in loaders are ordinary registrations, so a game overrides them for all files with the same pattern, or for some files with a more specific one.
+
+Built-in loaders, all reading their file:
+
+| Pattern | Resource | Lookup |
+|---|---|---|
+| `*.png`, `*.jpg` | texture, decoded, with a full mip chain | `cog_gfx_texture_find` |
+| `*.ogg`, `*.mp3`, `*.wav` | sound; streamed if the file is larger than `COG_SOUND_STREAM_SIZE` (1 MB) | `cog_sound_find` |
+| `*.wgsl` | shader | `cog_gfx_shader_find` |
+| `*.bin` | GPU buffer with every usage | `cog_gfx_buffer_find` |
+| `*` (anything else) | CPU data: the file's bytes kept in memory | `cog_data_find` |
+
+- Containers such as glTF, where one file holds many resources, have no built-in loader: the game registers its own.
+
+Sharing and lifetime:
+
+- Loading an id that is already loaded or in flight only increments its reference count; the loader runs once.
+- When the count reaches 0, every object created with that id is destroyed. If that happens while the loader is still pending, it is not called again.
+- When a loader returns `FAILED`, every object it created with the id is destroyed, so a failed id leaves nothing half-loaded.
+- A loader may load the ids it depends on with `cog_resources_load`. The engine records them as dependencies of the id being loaded, and releases them when it is unloaded. Two models sharing a texture share it this way. Cycles are not allowed; debug builds detect them.
+- Creating with an id that is not currently being loaded is an error, logged in debug builds.
+- Handles are 64-bit ids that are never reused, so a handle to a destroyed resource never reaches freed memory or a different resource. Using a stale handle is a no-op: nothing is drawn or played. Debug builds log a warning.
+
+Reloading:
+
+- The engine can request any loaded id again. Device loss does this, and hot reload of changed files can later.
+- Handles stay stable across reloads: the k-th object of a type created with an id gets the same handle as before, so handles the game stored stay valid. Loaders must therefore create the same objects in the same order every time. The engine checks that a reload produced the same number and types of objects; on a mismatch it logs an error and the unmatched handles go stale.
+- The loader receives `reload` true, and must then not write game state: the handles are already known, and update may be reading them at the same time.
+- During a reload, a create that matches an object still alive, such as a sound after device loss, returns the existing handle and drops the new data. Only lost objects are recreated. Dependency loads made by the loader do not change reference counts.
+- A reload shows in `cog_on_resource_progress` like any loading, so the game's loading screen covers it.
+
+Device loss:
+
+- When the GPU device is lost, for example when a mobile browser drops a background tab's GPU process, the engine creates a new device and requests again every loaded id that owns GPU objects.
+- Unmanaged GPU resources are lost: their handles go stale, and `cog_on_gfx_lost` tells the game to recreate them.
+
+## Platform code
+
+| Target | Window and input |
+|---|---|
+| Windows | Win32 |
+| Linux | X11 and Wayland, loaded at run time |
+| macOS | Cocoa |
+| iOS | UIKit |
+| Android | NativeActivity |
+| Web | Browser, through `cog.js` |
+
+## External libraries
+
+On web the browser provides everything, reached through `cog.js` glue.
+
+| Used by | Native | How it is linked | Web |
+|---|---|---|---|
+| gfx | `wgpu-native` | Prebuilt static library per target | Browser WebGPU |
+| audio | miniaudio, with its MP3 and WAV decoders, and `stb_vorbis` | Compiled from source into cog | WebAudio, `decodeAudioData` |
+| gfx (image decoding) | `stb_image` | Compiled from source into cog | Browser (`createImageBitmap`) |
+
+## Build
+
+- **Language:** the engine is written in C. The public API, `cog.h`, is a plain C header, so games can be written in any language that binds to C.
+- **Toolchain:** Zig (`zig cc` and `build.zig`) is the compiler and build system for all targets. Zig is used only for building, not as an engine language.
+- **Windows ABI:** `zig cc` targets the GNU ABI on Windows by default, so the Windows build links a GNU build of `wgpu-native`. Whether a prebuilt one exists is still to be checked.
+- **Web:** Zig compiles straight to `wasm32`, without Emscripten. `cog.js` is our own glue: it implements the part of `webgpu.h` that gfx uses on top of the browser's WebGPU, plus input, file loading, decoding and WebAudio.
+- **Web libc:** the web build targets `wasm32-wasi` and uses the wasi-libc that ships with Zig, for `malloc`, string and math functions. The web build must not call file or console functions such as `printf`, so the linker drops them and the module imports nothing from WASI. The first web build should confirm there are no WASI imports. `wasm32-freestanding` with our own minimal libc remains the fallback.
+- **Cross-compiled:** all targets build from one machine. Apple targets are the exception, since they need Apple's SDK.
+- **Statically linked:** every library is linked into the executable, so no DLLs ship. Each static library must be built for its exact target (CPU, OS and, on Windows, the MSVC or GNU ABI).
+- **No Rust toolchain:** the engine build uses prebuilt `wgpu-native` static libraries. Rust is needed only to build one for a target that has no prebuilt release.
+
+| Platform | Output |
+|---|---|
+| Native | One executable: game + cog + `wgpu-native` + miniaudio |
+| Web | `game.wasm` (game + cog) + `cog.js` |
