@@ -283,6 +283,7 @@ Resources:
 - Five GPU handle types: buffer, texture, sampler, shader and pipeline. There are no bind group, layout or command buffer objects. Atlases, sprites and fonts are built on textures, and readbacks are polled results.
 - Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see Resources).
 - Creating, updating and destroying resources is thread-safe and queued: the handle is usable at once, and the work is applied on the main thread before the next render. Inside the render callback, it applies at once.
+- The GPU device is made with the window, or with a test's offscreen target, so GPU resources created before the window opens wait for it: they read PENDING until the window, and with it the device, exists, and are uploaded then, in the order they were created. An id holding one stays PENDING until then, so a game that waits for its ids to be ready before opening its window waits forever. In a windowless run they never become ready.
 - WebGPU applies all buffer and texture updates of a frame before that frame's draws. Updating one buffer several times during a render therefore leaves only the last contents for every draw. Per-draw data belongs in `data` bindings.
 - Destroying a resource still used by the GPU is safe: it is freed once the GPU is done with it.
 - A render target created with size `{0, 0}` follows the screen size, scaled by `screen_scale`. The engine recreates it when the window is resized, and its handle stays the same.

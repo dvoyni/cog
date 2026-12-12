@@ -120,4 +120,58 @@ extern bool cog_gfx_window_occluded;
 // The texture handles: the window's target, and for tests, which make stale ones.
 extern cog_handles cog_gfx_textures;
 
+// Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
+// checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
+// main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render
+// callback, and the object turns READY, or FAILED if the device refused it. Uploads that find no device yet wait
+// for it, and are made once it opens. Destroying the object releases its GPU object on the main thread, after its
+// upload.
+
+typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_KIND_SAMPLER } cog_gfx_kind;
+
+// A buffer, texture or sampler: what its create was given, and once made, its GPU object.
+typedef struct cog_gfx_object {
+    cog_gfx_kind kind;
+    union {
+        uint32_t usage; // a buffer's cog_gfx_buffer_usage flags, never ALL
+        struct {
+            cog_gfx_format format;
+            cog_size size;
+        } texture;
+        cog_gfx_sampler_desc sampler;
+    };
+    const void *data; // the contents, copied, until made: NULL for none, a buffer's zero-filled
+    size_t size;      // data's bytes; a buffer's size even without data
+    // The main thread's, once made.
+    void *gpu;  // WGPUBuffer, WGPUTexture or WGPUSampler
+    void *view; // a texture's WGPUTextureView
+    // cog_gfx_put's own.
+    uint64_t handle;
+    uint32_t refs;  // its handle's and its upload's, atomically
+    bool released;  // the main thread's: its handle let it go
+} cog_gfx_object;
+
+// The resource types, which destroy with cog_gfx_release, and which tests read objects through.
+extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
+
+// A new object of kind, from cog_alloc, with a copy of size bytes from data unless data is NULL.
+cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size);
+
+// Puts object into res as cog_resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
+uint64_t cog_gfx_put(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
+
+// The types' destroy: releases object on the main thread, after its upload, and frees it.
+void cog_gfx_release(void *object);
+
+// Makes the uploads waiting for the device: device.c's, once it has made it.
+void cog_gfx_upload_waiting(void);
+
+// The device's, all the main thread's. Whether it has been made; whether the render callback runs; and making and
+// releasing an object's GPU object: false with the device's reason in why when it refused it.
+constexpr size_t cog_gfx_why_size = 512;
+bool cog_gfx_has_device(void);
+bool cog_gfx_rendering(void);
+bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
+void cog_gfx_unmake(cog_gfx_object *object);
+
 #endif // COG_GFX_H
