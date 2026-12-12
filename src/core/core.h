@@ -123,6 +123,13 @@ void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *
 // it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
 // its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also
 // drops its request: a loader not yet started is never called, and the creates of its running work are dropped.
+//
+// Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
+// loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
+// unload of it inside the work ends it. The work never waits for a dependency: creates that take one wait for it in
+// their modules. A dependency on the id itself, a sub-id of it included, or on an id depending on it, would close a
+// cycle: it fails the id that asked for it, logged with the cycle, and holds nothing. The work of a request dropped, or
+// whose id failed, holds nothing.
 
 // A module's type of resource, such as a texture: its name in messages, and how one is destroyed. destroy runs on the
 // thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of core's
@@ -163,6 +170,11 @@ void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const 
 // retired, so it is stale after; destroying an id's resource is refused, failing call. 0 and a handle of an id holding
 // nothing do nothing silently; a stale handle fails call.
 void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call);
+
+// Delivers cog_on_resource_progress's event, once at the start of each update, on its thread, before the update
+// callback: while ids are in flight, the ids landed, ready, failed or unloaded, over those that went in flight since
+// loading began; then once with loading false and 1; with nothing loaded since, nothing.
+void cog_resource_deliver_progress(void);
 
 // A request whose work stays open after its loader returns, such as a read the loader started.
 typedef struct cog_resource_request cog_resource_request;

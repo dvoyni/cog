@@ -151,6 +151,7 @@ static bool run_updates(void *, uint32_t) {
         void *payload = loop.update_payload;
         cog_mutex_unlock(&loop.lock);
         if (!fn) break;
+        cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
     }

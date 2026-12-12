@@ -427,6 +427,42 @@ TEST(work_queued_before_the_loop_is_applied_before_the_first_update_and_render_a
     check_child(&child);
 }
 
+// Resource progress: P while loading, D once done.
+
+static void see_progress(void *, bool loading, float) {
+    see(loading ? 'P' : 'D');
+}
+
+static cog_resource_request *_Atomic held_work;
+
+static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_data_create(res, (cog_bytes){"x", 1});
+    held_work = cog_resource_work_hold();
+}
+
+TEST_CHILD(delivers_resource_progress) {
+    use_fakes();
+    cog_on_resource_progress(see_progress, nullptr);
+    const char *id = "held";
+    cog_on_resource_request(id, false, create_and_hold, nullptr);
+    cog_resources_load(&id, 1);
+    cog_loop_start();
+    run_frames(1, 1.0 / 60);
+    uint32_t never = 0;
+    for (int i = 0; i < 1000 && !held_work; i++) cog_wait_for(&never, 0, 1);
+    CHECK(held_work != nullptr);
+    cog_resource_work_done(held_work);
+    run_frames(3, 1.0 / 60);
+    CHECK_EQ_STR("RPURDURURU", seen);
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+}
+
+TEST(resource_progress_reaches_each_update_before_its_callback_while_loading_then_once_with_loading_false) {
+    struct test_child child;
+    SPAWN(delivers_resource_progress, &child);
+    check_child(&child);
+}
+
 TEST_CHILD(stops_after_quit) {
     use_fakes();
     cog_loop_start();

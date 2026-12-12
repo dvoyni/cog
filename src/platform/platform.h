@@ -18,7 +18,7 @@
 // 3. Unless an update is running: the target from cog_hooks.acquire, the render callback given it, then
 //    cog_hooks.present. With no target, as when windowless or minimised, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, each followed by the high-priority items it left.
+//    are no workers, each given the resource progress event first and followed by the high-priority items it left.
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
