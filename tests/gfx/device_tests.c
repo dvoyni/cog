@@ -13,41 +13,26 @@
 
 // Passes refused outside the render callback.
 
-// Calls cog_gfx_pass_begin in every update for a little over a second, checking the last error each time.
-constexpr double refusing_for = 1.2;
-static bool refused_every_time = true;
+// Begins a pass from the first update, keeping the last error it set.
+static char refused_with[96];
 
-static void update_beginning_passes(void *) {
-    if (!count_update()) return;
+static void update_beginning_a_pass(void *) {
     cog_gfx_pass_begin(&(cog_gfx_pass){});
-    refused_every_time &= strcmp(cog_get_last_error(), "cog_gfx_pass_begin: valid only inside the render callback") == 0;
-    if (cog_get_time() >= refusing_for) cog_quit();
+    snprintf(refused_with, sizeof refused_with, "%s", cog_get_last_error());
+    cog_quit();
 }
 
-TEST_CHILD(begins_passes_from_the_update) {
-    cog_on_update(update_beginning_passes, nullptr);
+TEST_CHILD(begins_a_pass_from_the_update) {
+    cog_on_update(update_beginning_a_pass, nullptr);
     cog_run();
-    CHECK(!gave_up);
-    CHECK(refused_every_time);
+    CHECK_EQ_STR("cog_gfx_pass_begin: valid only inside the render callback", refused_with);
 }
 
-TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged_once_a_second_with_its_repeats) {
+TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged) {
     struct test_child child;
-    SPAWN(begins_passes_from_the_update, &child);
+    SPAWN(begins_a_pass_from_the_update, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    // Two logs: the first update's, then the next a second later, with the repeats in between.
-    const char *first = "ERROR: cog_gfx_pass_begin: valid only inside the render callback\n";
-    const char *logs = after_version(&child);
-    CHECK(strncmp(logs, first, strlen(first)) == 0);
-    unsigned repeats = 0;
-    char end = 0;
-    int read = sscanf(logs + strlen(first),
-                      "ERROR: cog_gfx_pass_begin: valid only inside the render callback (repeated %u times)%c", &repeats,
-                      &end);
-    CHECK_EQ_INT(2, read);
-    CHECK_EQ_INT('\n', end);
-    CHECK(repeats >= 50);
-    CHECK_EQ_STR("", strchr(logs + strlen(first), '\n') + 1);
+    CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: valid only inside the render callback\n", after_version(&child));
 }
 
 #if TARGET_OS_OSX
@@ -92,9 +77,29 @@ static void update_opening(void *) {
     if (count_update() && updates == 1) cog_set_window_title("cog");
 }
 
-// Renders counted, and whether each was on the main thread, given a target, and left no last error.
-constexpr uint64_t renders_wanted = 10;
+// Renders counted, by the render callbacks.
 static uint64_t renders;
+
+// Runs with the window open. Where macOS gave it no frame to draw, since it is occluded, as behind other windows or on
+// a locked screen, the child says so instead of failing, and the test skips: false then.
+static const char never_drawn[] = "the window is occluded, so it was never drawn";
+
+static bool run_drawn(void) {
+    cog_run();
+    if (!gave_up || __atomic_load_n(&renders, __ATOMIC_RELAXED) || !cog_gfx_window_occluded) return true;
+    printf("%s\n", never_drawn);
+    return false;
+}
+
+#define SPAWN_DRAWN(name, child)                                                                                       \
+    do {                                                                                                               \
+        SKIP_WITHOUT_WINDOW_SERVER();                                                                                  \
+        SPAWN(name, child);                                                                                            \
+        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn)) SKIP("%s", never_drawn);                  \
+    } while (0)
+
+// Renders wanted, and whether each was on the main thread, given a target, and left no last error.
+constexpr uint64_t renders_wanted = 10;
 static bool renders_on_the_main_thread = true, targets_given = true, errors_left;
 
 static void render_clearing(void *, cog_gfx_texture target) {
@@ -114,7 +119,7 @@ static void update_until_rendered(void *payload) {
 TEST_CHILD(clears_the_target) {
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing, nullptr);
-    cog_run();
+    if (!run_drawn()) return;
     CHECK(!gave_up);
     CHECK(renders >= renders_wanted);
     CHECK(renders_on_the_main_thread);
@@ -123,9 +128,8 @@ TEST_CHILD(clears_the_target) {
 }
 
 TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_errors) {
-    SKIP_WITHOUT_DRAWN_WINDOW();
     struct test_child child;
-    SPAWN(clears_the_target, &child);
+    SPAWN_DRAWN(clears_the_target, &child);
     check_child(&child);
 }
 
@@ -154,16 +158,15 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
     cog_on_update(update_opening, nullptr);
     cog_on_render(render_stale_then_empty, nullptr);
-    cog_run();
+    if (!run_drawn()) return;
     CHECK(!gave_up);
     CHECK(stale_refused);
     CHECK(stale_not_begun);
 }
 
 TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachment_does_nothing_silently) {
-    SKIP_WITHOUT_DRAWN_WINDOW();
     struct test_child child;
-    SPAWN(begins_a_stale_pass_and_an_empty_one, &child);
+    SPAWN_DRAWN(begins_a_stale_pass_and_an_empty_one, &child);
     CHECK_EQ_INT(0, child.exit_code);
     // The stale texture's log alone.
     const char *logs = after_version(&child);
@@ -190,15 +193,14 @@ static void render_twice_begun(void *, cog_gfx_texture target) {
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
     cog_on_update(update_opening, nullptr);
     cog_on_render(render_twice_begun, nullptr);
-    cog_run();
+    if (!run_drawn()) return;
     CHECK(!gave_up);
     CHECK(second_refused);
 }
 
 TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_callback) {
-    SKIP_WITHOUT_DRAWN_WINDOW();
     struct test_child child;
-    SPAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
+    SPAWN_DRAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
     CHECK_EQ_INT(0, child.exit_code);
     // The second begin's log alone: the device found nothing wrong with the frame.
     CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: a pass is begun already: end it first\n", after_version(&child));

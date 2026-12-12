@@ -269,5 +269,4 @@ void cog_macos_read_window(cog_macos_window_info *info) {
     info->min_height = min.height;
     info->resizable = window.styleMask & NSWindowStyleMaskResizable;
     info->fullscreen = in_fullscreen();
-    info->key = NSApp.active && window.keyWindow;
 }

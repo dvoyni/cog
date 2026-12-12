@@ -137,7 +137,6 @@ typedef struct cog_macos_window_info {
     double min_width, min_height;   // contentMinSize, in points
     bool resizable;                 // whether the style has NSWindowStyleMaskResizable
     bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
-    bool key;                       // whether the window is key in the active application
 } cog_macos_window_info;
 
 void cog_macos_read_window(cog_macos_window_info *info);

@@ -103,6 +103,10 @@ void cog_gfx_present_window(void);
 extern const char *cog_gfx_device_failure;
 extern const char *cog_gfx_surface_failure;
 
+// For tests: whether the last acquire found the window occluded, as behind other windows or on a locked screen, where
+// macOS gives no frame to draw. The main thread's.
+extern bool cog_gfx_window_occluded;
+
 // The texture handles: the window's target, and for tests, which make stale ones.
 extern cog_handles cog_gfx_textures;
 

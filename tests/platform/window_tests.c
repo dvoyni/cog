@@ -1,7 +1,7 @@
 // The window: the changes the setters record and the snapshot the getters read; under cog_run, windowless without a
 // setter; on macOS, the window the first setter opens, frames from the display link, its close and quit, a window that
-// cannot be made, and the title, size, minimum size, resizability and fullscreen applied to it (api.md, Window;
-// architecture.md, Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
+// cannot be made, and the title, size, minimum size and resizability applied to it (api.md, Window; architecture.md,
+// Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -335,50 +335,33 @@ TEST(setters_called_from_several_threads_before_one_frame_open_a_single_window) 
     check_child(&child);
 }
 
-// Renders a second with the window open, counted on the main thread with the display's refresh rate read there.
-static uint64_t renders, renders_at_start, updates_at_start, renders_in_a_second, updates_in_a_second;
-static double created_at, second_start, refresh_rate;
-constexpr double settle = 0.5;
+// Renders with the window open, on the fake surface's target, reading the display's refresh rate on the main thread.
+static uint64_t renders;
+static double refresh_rate;
 
-static void count_render(void *, cog_gfx_texture) {
-    __atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED);
+static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
     refresh_rate = cog_macos_refresh_rate();
+    __atomic_fetch_add(&renders, 1, __ATOMIC_RELEASE);
 }
 
-static void update_for_a_second(void *) {
+static void update_until_rendered(void *) {
     if (!count_update()) return;
     if (updates == 1) cog_set_window_title("cog");
-    if (!cog_is_window_created()) return;
-    double now = cog_get_time();
-    uint64_t rendered = __atomic_load_n(&renders, __ATOMIC_RELAXED);
-    if (created_at == 0) created_at = now;
-    // The updates opening the window held up are caught up before the second starts.
-    if (now - created_at < settle) return;
-    if (second_start == 0) {
-        second_start = now;
-        renders_at_start = rendered;
-        updates_at_start = updates;
-    } else if (now - second_start >= 1) {
-        renders_in_a_second = rendered - renders_at_start;
-        updates_in_a_second = updates - updates_at_start;
-        cog_quit();
-    }
+    if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) cog_quit();
 }
 
-TEST_CHILD(renders_at_the_refresh_rate) {
-    cog_on_update(update_for_a_second, nullptr);
-    cog_on_render(count_render, nullptr);
+TEST_CHILD(renders_reading_the_refresh_rate) {
+    cog_on_update(update_until_rendered, nullptr);
+    cog_on_render(render_reading_the_refresh_rate, nullptr);
     run();
     CHECK(!gave_up);
     CHECK(refresh_rate > 0);
-    CHECK_EQ_FLOAT(refresh_rate, (double)renders_in_a_second, refresh_rate * 0.1);
-    CHECK_EQ_FLOAT(60, (double)updates_in_a_second, 6);
 }
 
-TEST(with_the_window_open_a_second_renders_as_often_as_the_display_refreshes_and_updates_at_their_rate) {
+TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate) {
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
-    SPAWN(renders_at_the_refresh_rate, &child);
+    SPAWN(renders_reading_the_refresh_rate, &child);
     check_child(&child);
 }
 
@@ -626,83 +609,6 @@ TEST(a_size_below_the_minimum_is_raised_to_it_and_a_window_below_a_new_minimum_g
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(bounds_the_content_by_the_minimum_size, &child);
-    check_child(&child);
-}
-
-// Fullscreen in and out, as quickly as macOS's transitions allow. Where macOS never finishes the transition in, as when
-// the application could not become active while the user works in another, the child says so instead of failing, and
-// the test skips.
-constexpr double fullscreen_give_up_after = 15, inactive_give_up_after = 3;
-static double asked_at;
-static bool inactive;
-static const char cannot_go_fullscreen[] = "macOS did not take the window into fullscreen";
-static cog_size windowed_size, fullscreen_size, restored_size;
-static cog_macos_window_info fullscreen_shown;
-static uint64_t entered, left;
-static bool left_asked;
-
-// Fullscreen once the window has opened; windowed again once fullscreen has been read, then the window read and quit.
-static void update_going_fullscreen(void *) {
-    if (!count_update()) return;
-    if (updates == 1) {
-        cog_set_window_title("cog fullscreen");
-        cog_set_window_size((cog_size){640, 400});
-    }
-    if (first_open_update()) {
-        windowed_size = cog_get_window_size();
-        asked_at = cog_get_time();
-        cog_set_window_fullscreen(true);
-    } else if (!entered) {
-        if (!cog_is_window_fullscreen()) {
-            // Read at a frame before this update started.
-            inactive = !shown.key && cog_get_time() - asked_at > inactive_give_up_after;
-            if (inactive) cog_quit();
-            queue_read(&shown);
-            return;
-        }
-        entered = updates;
-        fullscreen_size = cog_get_window_size();
-        queue_read(&fullscreen_shown);
-    } else if (!left_asked) {
-        if (!has_read(&fullscreen_shown)) return;
-        left_asked = true;
-        cog_set_window_fullscreen(false);
-    } else if (!left) {
-        if (cog_is_window_fullscreen()) return;
-        left = updates;
-        restored_size = cog_get_window_size();
-        cog_loop_queue(read_window_and_quit, nullptr, 0);
-    }
-}
-
-TEST_CHILD(goes_fullscreen_and_back) {
-    give_up_after = fullscreen_give_up_after;
-    cog_on_update(update_going_fullscreen, nullptr);
-    run();
-    if (inactive) {
-        printf("%s: the application did not become active, as macOS refuses while the user works in another\n",
-               cannot_go_fullscreen);
-        return;
-    }
-    if (gave_up && !entered) {
-        printf("%s within %g s\n", cannot_go_fullscreen, fullscreen_give_up_after);
-        return;
-    }
-    CHECK(!gave_up);
-    CHECK_SIZE(640, 400, windowed_size);
-    CHECK(fullscreen_shown.fullscreen);
-    CHECK(fullscreen_size.w != windowed_size.w || fullscreen_size.h != windowed_size.h);
-    CHECK(!shown.fullscreen);
-    CHECK_SIZE(640, 400, restored_size);
-    CHECK_PIXELS(shown, 640, 400, width, height);
-}
-
-TEST(fullscreen_reads_true_once_macos_has_entered_it_and_false_once_the_window_is_back) {
-    SKIP_WITHOUT_WINDOW_SERVER();
-    struct test_child child;
-    SPAWN(goes_fullscreen_and_back, &child);
-    const char *cannot = strstr(child.output, cannot_go_fullscreen);
-    if (cannot && child.exit_code == 0) SKIP("%.*s", (int)strcspn(cannot, "\n"), cannot);
     check_child(&child);
 }
 

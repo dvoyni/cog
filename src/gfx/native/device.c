@@ -5,7 +5,7 @@
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
-#include "webgpu.h"
+#include "wgpu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +13,7 @@
 
 cog_handles cog_gfx_textures = {.name = "texture"};
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
+bool cog_gfx_window_occluded;
 
 // A texture handle's object: for the window's target, the frame's texture, NULL between frames.
 typedef struct texture {
@@ -224,6 +225,7 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
     if (!gpu.surface || !fit_surface()) return (cog_gfx_texture){};
     WGPUSurfaceTexture acquired = {};
     wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
+    cog_gfx_window_occluded = acquired.status == (WGPUSurfaceGetCurrentTextureStatus)WGPUSurfaceGetCurrentTextureStatus_Occluded;
     switch (acquired.status) {
     case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal: break;
     case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal: gpu.reconfigure = true; break;
