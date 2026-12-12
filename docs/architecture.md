@@ -195,8 +195,10 @@ Reading and writing through the mounts:
 
 - `cog_file_read` and `cog_file_stat` ask the matching mounts in order; the first one that does not answer "not found" decides the result.
 - If every mount answers "not found", the file's state is `COG_FILE_NOT_FOUND`, separate from `COG_FILE_FAILED` for real errors.
-- `cog_file_list` merges the directory from every matching mount. When several have the same name, the highest one wins, matching what a read would return. Mount paths themselves show up as directories in their parent.
+- `cog_file_list` merges the directory from every matching mount. When several have the same name, the highest one wins, matching what a read would return. Mount paths themselves show up as directories in their parent. The entries come sorted by name.
+- A list is ready when any matching mount lists the directory, or a mount path lies beneath it; not found when every one answers "not found"; and failed otherwise. A mount that fails is left out while another lists the directory, so a pack still lists over the web's disk, whose list always fails.
 - `cog_file_write` and `cog_file_remove` go to the highest-priority read-write mount that matches the path. With none, they fail.
+- A write's data is copied at the call. Closing a pending write or remove abandons its result, not the change: its file system still completes it, and suspending waits for it (see Window events and lifecycle).
 - On web, the read-only disk file system fetches each read, and a 404 means not found. Stat sends a `HEAD` request, so its size is the response's `Content-Length`, which is wrong where the server compresses. It cannot list, since HTTP cannot: a list fails and says so. Listing, exact sizes and mounts layered without a request per lookup come from packs.
 - On web, the read-write disk file system keeps each file as one record of an IndexedDB database named after the app, keyed by its path under the root, so it lists and its sizes are exact. IndexedDB stores bytes as they are, has room for saves and is in every target browser, where `localStorage` holds a few megabytes of strings and the origin-private file system writes synchronously only in workers.
 

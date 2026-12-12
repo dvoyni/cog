@@ -617,6 +617,8 @@ COG_THREADSAFE void cog_fs_rw_unmount(cog_fs_rw fs);
 
 Every operation is asynchronous, because on web reads go through `fetch` and custom backends may be remote. A job item starts an operation, returns false, and polls on later calls.
 
+A list is ready, sorted by name, when any matching mount lists the directory or a mount path lies beneath it; not found when every mount answers so; failed otherwise, a failing mount left out while another lists it. Closing a pending write or remove abandons its result, not the change, which its file system still completes.
+
 ```c
 typedef struct cog_file { uint64_t id; } cog_file;
 
