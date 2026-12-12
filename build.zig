@@ -413,7 +413,9 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
 fn linkWgpuNeeds(mod: *std.Build.Module, t: std.Target) void {
     const needs = wgpuNeeds(t);
     for (needs.frameworks) |f| mod.linkFramework(f, .{});
-    for (needs.libs) |l| mod.linkSystemLibrary(l, .{});
+    // Zig's libc and MinGW provide these, so pkg-config, which a runner may
+    // list on PATH without having it, is never asked.
+    for (needs.libs) |l| mod.linkSystemLibrary(l, .{ .use_pkg_config = .no });
 }
 
 /// Apple's SDK for a macOS or iOS target. With a target given, Zig looks for
