@@ -150,7 +150,28 @@ TEST(a_silent_types_stale_use_logs_nothing) {
     CHECK(failed);
     CHECK(!cog_handle_put(&voices, h, nullptr, "put"));
     CHECK(cog_handle_retire(&voices, h, "retire") == nullptr);
+    cog_handle_fail_stale(&voices, h, "report");
     CHECK_EQ_STR("before: failed", cog_get_last_error());
+}
+
+TEST(a_stale_use_given_no_call_fails_nothing_until_the_caller_reports_it) {
+    uint64_t h = cog_handle_make(&widgets, nullptr);
+    widget_destroy(h);
+    fail_before();
+    bool failed;
+    CHECK(cog_handle_get(&widgets, h, nullptr, &failed) == nullptr);
+    CHECK(failed);
+    CHECK(!cog_handle_put(&widgets, h, nullptr, nullptr));
+    CHECK(cog_handle_retire(&widgets, h, nullptr) == nullptr);
+    CHECK_EQ_STR("before: failed", cog_get_last_error());
+
+    char expected[128];
+    snprintf(expected, sizeof expected, "report: widget 0x%016llx is stale", (unsigned long long)h);
+    hear();
+    cog_handle_fail_stale(&widgets, h, "report");
+    CHECK_EQ_INT(1, heard.count);
+    CHECK_EQ_STR(expected, heard.last);
+    CHECK_EQ_STR(expected, cog_get_last_error());
 }
 
 // ---- handle 0

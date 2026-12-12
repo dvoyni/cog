@@ -74,36 +74,24 @@ void cog_set_keep_awake(bool) {}
 void cog_vibrate(float, float) {}
 
 // File systems
-void cog_fs_complete_read(cog_fs_request, cog_fs_result, cog_bytes) {}
-void cog_fs_complete_stat(cog_fs_request, cog_fs_result, cog_fs_entry) {}
 void cog_fs_complete_list(cog_fs_request, cog_fs_result, const cog_fs_entry *, uint32_t) {}
 void cog_fs_complete(cog_fs_request, cog_fs_result) {}
 cog_fs cog_fs_create_disk(const char *) { return (cog_fs){}; }
 cog_fs cog_fs_create_memory(cog_bytes) { return (cog_fs){}; }
 cog_fs cog_fs_create_pack(const char *) { return (cog_fs){}; }
-cog_fs cog_fs_create(const cog_fs_reader *, void *) { return (cog_fs){}; }
-void cog_fs_destroy(cog_fs) {}
 cog_fs_rw cog_fs_rw_create_disk(const char *, const char *) { return (cog_fs_rw){}; }
 cog_fs_rw cog_fs_rw_create(const cog_fs_writer *, void *) { return (cog_fs_rw){}; }
 void cog_fs_rw_destroy(cog_fs_rw) {}
-void cog_fs_mount_read_only(cog_fs, const char *, int32_t) {}
 cog_fs cog_fs_get_default(void) { return (cog_fs){}; }
 void cog_fs_mount_read_write(cog_fs_rw, const char *, int32_t) {}
-void cog_fs_unmount(cog_fs) {}
 void cog_fs_rw_unmount(cog_fs_rw) {}
 
 // Files
-cog_file cog_file_read(const char *) { return (cog_file){}; }
-cog_file cog_file_stat(const char *) { return (cog_file){}; }
 cog_file cog_file_list(const char *) { return (cog_file){}; }
 cog_file cog_file_write(const char *, cog_bytes) { return (cog_file){}; }
 cog_file cog_file_remove(const char *) { return (cog_file){}; }
-cog_file_state cog_file_poll(cog_file) { return 0; }
 void cog_resource_read(cog_resource, const char *, cog_resource_read_fn, void *) {}
-cog_bytes cog_file_get_data(cog_file) { return (cog_bytes){}; }
-cog_fs_entry cog_file_get_info(cog_file) { return (cog_fs_entry){}; }
 const cog_fs_entry *cog_file_get_entries(cog_file, uint32_t *) { return NULL; }
-void cog_file_close(cog_file) {}
 
 // Tests
 int cog_test_run(const cog_test_desc *, cog_test_fn, void *) { return 0; }

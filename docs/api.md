@@ -569,7 +569,8 @@ typedef struct cog_fs_entry {
 } cog_fs_entry;
 
 // Callbacks of a game-provided file system. Each operation is started by the engine and finished by the
-// backend calling the matching cog_fs_complete_* function, at once or later, from any thread.
+// backend calling the matching cog_fs_complete_* function, at once or later, from any thread. The path it is given
+// stays valid until then.
 typedef struct cog_fs_reader {
     COG_THREADSAFE void (*read)(void *payload, cog_fs_request request, const char *path);
     COG_THREADSAFE void (*stat)(void *payload, cog_fs_request request, const char *path);

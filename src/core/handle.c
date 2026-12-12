@@ -34,8 +34,12 @@ static cog_handle_slot *live_slot(cog_handles *handles, uint64_t id) {
     return slot->counter == counter_of(id) ? slot : nullptr;
 }
 
-static void fail_stale(const cog_handles *handles, uint64_t id, const char *call) {
+void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call) {
     if (!handles->silent) cog_fail_at_call(call, "%s 0x%016" PRIx64 " is stale", handles->name, id);
+}
+
+static void fail_stale(const cog_handles *handles, uint64_t id, const char *call) {
+    if (call) cog_handle_fail_stale(handles, id, call);
 }
 
 // A slot never used before, at the end of the table. Under the table's mutex.
