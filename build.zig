@@ -88,6 +88,25 @@ const test_programs = [_]Sources{
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };
 
+/// cogtool's test program, built only for a desktop host.
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{"cogtool_tests.c"} };
+
+/// The desktop hosts cogtool is built for (architecture.md, Targets).
+const tool_hosts = [_]std.Target.Query{
+    .{ .cpu_arch = .aarch64, .os_tag = .macos },
+    .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
+    .{ .cpu_arch = .aarch64, .os_tag = .windows, .abi = .gnu },
+    .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu },
+    .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu },
+};
+
+/// Whether `t` is one of the desktop hosts cogtool is built for.
+fn isToolHost(t: std.Target) bool {
+    if (OsDir.android.builds(t)) return false;
+    for (tool_hosts) |q| if (q.cpu_arch == t.cpu.arch and q.os_tag == t.os.tag) return true;
+    return false;
+}
+
 const Sources = struct {
     dir: []const u8,
     files: []const []const u8,
@@ -163,12 +182,16 @@ pub fn build(b: *std.Build) !void {
         else => null,
     };
     if (dynamic) |lib| b.installArtifact(lib);
+    // cogtool, on a desktop host.
+    const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
+    if (cogtool) |exe| b.installArtifact(exe);
 
-    addTests(b, options, static);
+    addTests(b, options, static, cogtool);
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
     addZip(b, options, static, dynamic);
+    addToolsZips(b);
     webBuild(b, options);
     addExamples(b, options, static);
     // Last, since it reaches every compile step the ones above made.
@@ -307,33 +330,47 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 
 /// `zig build test`: builds each module's test program against the static
 /// library and runs it, passing `-Dtest-filter` on as its first argument.
-/// `-Dkcov` runs each one under kcov and merges the reports into
-/// `zig-out/kcov/` (architecture.md, Testing).
-fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
+/// cogtool's runs on a desktop host only, given `cogtool` built for it and the
+/// fixture folder after the filter. `-Dkcov` runs each one under kcov and
+/// merges the reports into `zig-out/kcov/` (architecture.md, Testing).
+fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
     const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (kcov) kcovMerge(b, step) else null;
     for (test_programs) |p| {
-        const mod = b.createModule(.{
-            .target = o.target,
-            .optimize = o.optimize,
-            .link_libc = true,
-        });
-        // Unit tests may include their module's private header.
-        for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
-        mod.addIncludePath(b.path("tests"));
-        if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
-        mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
-        mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
-        // libcog.a with wgpu-native's members, which a Compile artifact lacks.
-        mod.addObjectFile(libcog);
-        linkWgpuNeeds(mod, o.target.result);
-        const exe = targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod);
-        const run = if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+        const run = testRun(b, o, libcog, p, merge);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
+    if (cogtool) |exe| {
+        const run = testRun(b, o, libcog, cogtool_tests, merge);
+        run.addArg(filter orelse "");
+        run.addArtifactArg(exe);
+        run.addDirectoryArg(b.path("tests/cogtool/fixture"));
+        step.dependOn(&run.step);
+    }
+}
+
+/// The run of the test program `p`, built against the static library, under
+/// kcov when `merge` is given.
+fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
+    const mod = b.createModule(.{
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+    });
+    // Unit tests may include their module's private header.
+    for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addIncludePath(b.path("tests"));
+    if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
+    mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
+    mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
+    // libcog.a with wgpu-native's members, which a Compile artifact lacks.
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    const exe = targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod);
+    return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
 }
 
 /// The kcov run merging the reports of those `kcovRun` adds to it, installed
@@ -850,29 +887,8 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         _ = stage.addCopyFile(f.source, f.path);
         paths.append(a, f.path) catch @panic("OOM");
     }
-
-    // Only the listed files, without directory entries or extra attributes.
-    const pack = b.addSystemCommand(&.{ "zip", "-q", "-X", "-D" });
-    pack.setCwd(stage.getDirectory());
-    const zip = pack.addOutputFileArg(name);
-    pack.addArgs(paths.items);
-    step.dependOn(&b.addInstallFile(zip, name).step);
-
-    const listing = b.addSystemCommand(&.{ "unzip", "-Z1" });
-    listing.addFileArg(zip);
-    listing.expectStdOutEqual(b.fmt("{s}\n", .{std.mem.join(a, "\n", paths.items) catch @panic("OOM")}));
-    check.dependOn(&listing.step);
-
-    const unzip = b.addSystemCommand(&.{ "unzip", "-q" });
-    unzip.addFileArg(zip);
-    unzip.addArg("-d");
-    const unzipped = unzip.addOutputDirectoryArg("zip");
-    const runs = std.zig.system.getExternalExecutor(b.graph.io, &t, .{
-        .host_cpu_arch = b.graph.host.result.cpu.arch,
-        .host_os_tag = b.graph.host.result.os.tag,
-        .link_mode = .dynamic,
-        .link_libc = true,
-    }) == .native;
+    const unzipped = packZip(b, stage.getDirectory(), name, paths.items, step, check);
+    const runs = runsNatively(b, t);
     for (lines.items) |line| {
         // MSVC's line links in CI's windows-msvc job.
         if (line.toolchain == .cl) continue;
@@ -902,6 +918,42 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
             check.dependOn(&run.step);
         }
     }
+}
+
+/// Packs `paths` from the folder `stage` into the zip `name`, which `step`
+/// installs into the prefix, with only the listed files, without directory
+/// entries or extra attributes. `check` checks it holds exactly those, except
+/// on a Windows host, whose unzip ends its lines in CRLF; CI's Linux job checks
+/// the same zips. Gives the folder it unzips into.
+fn packZip(b: *std.Build, stage: std.Build.LazyPath, name: []const u8, paths: []const []const u8, step: *std.Build.Step, check: *std.Build.Step) std.Build.LazyPath {
+    const pack = b.addSystemCommand(&.{ "zip", "-q", "-X", "-D" });
+    pack.setCwd(stage);
+    const zip = pack.addOutputFileArg(name);
+    pack.addArgs(paths);
+    step.dependOn(&b.addInstallFile(zip, name).step);
+
+    if (b.graph.host.result.os.tag != .windows) {
+        const listing = b.addSystemCommand(&.{ "unzip", "-Z1" });
+        listing.addFileArg(zip);
+        listing.expectStdOutEqual(b.fmt("{s}\n", .{std.mem.join(b.allocator, "\n", paths) catch @panic("OOM")}));
+        check.dependOn(&listing.step);
+    }
+
+    // Overwriting without asking: Windows' unzip finds its files there already.
+    const unzip = b.addSystemCommand(&.{ "unzip", "-q", "-o" });
+    unzip.addFileArg(zip);
+    unzip.addArg("-d");
+    return unzip.addOutputDirectoryArg("zip");
+}
+
+/// Whether the host this builds on runs `t`'s programs itself.
+fn runsNatively(b: *std.Build, t: std.Target) bool {
+    return std.zig.system.getExternalExecutor(b.graph.io, &t, .{
+        .host_cpu_arch = b.graph.host.result.cpu.arch,
+        .host_os_tag = b.graph.host.result.os.tag,
+        .link_mode = .dynamic,
+        .link_libc = true,
+    }) == .native;
 }
 
 /// Where the macOS zip holds the framework stubs.
@@ -1070,6 +1122,69 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     return text.items;
 }
 
+/// cogtool for `target`, a command-line program in C that links libc alone.
+fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) *std.Build.Step.Compile {
+    const t = target.result;
+    const mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
+    // The pack format's path rules, shared with platform's reader.
+    mod.addIncludePath(b.path("src"));
+    // Its commands, and the system's own file.
+    const files: []const []const u8 = if (OsDir.windows.builds(t)) &.{ "cogtool.c", "windows.c" } else &.{ "cogtool.c", "posix.c" };
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = files, .flags = &cogtool_flags });
+    // CommandLineToArgvW, which gives the arguments in UTF-16.
+    if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
+    return b.addExecutable(.{ .name = "cogtool", .root_module = mod });
+}
+
+/// The flags cogtool compiles with, held to no warnings.
+const cogtool_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
+
+/// `zig build tools-zip`: packs cogtool, built in ReleaseFast for each
+/// desktop host whatever `-Dtarget` and `-Doptimize` say, into
+/// `cog-tools-<version>-<host>.zip` in the install prefix, beside cog's
+/// licence as NOTICES.txt (architecture.md, Libraries). `zig build
+/// check-tools-zip` checks each zip holds exactly those, its program built for
+/// its host's OS and CPU, and runs the one for the host this builds on.
+/// Needs the host's zip and unzip.
+fn addToolsZips(b: *std.Build) void {
+    const step = b.step("tools-zip", "Pack cogtool for each desktop host into its tools zip");
+    const check = b.step("check-tools-zip", "Check each tools zip's contents and its program's host, and run the host's own");
+    const version = cogVersion(b);
+    const checker = b.addExecutable(.{
+        .name = "check-tools",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/tools.c"), .flags = &c_flags });
+    // cogtool's own code is all cog's, so its notices are cog's licence.
+    const notices_txt = b.addWriteFiles().add("NOTICES.txt", readRoot(b, "LICENSE"));
+    for (tool_hosts) |query| {
+        const target = b.resolveTargetQuery(withOldestOs(query));
+        const host = targetName(b, target.result);
+        const exe = cogtoolExe(b, target, .fast);
+        const program = exe.out_filename;
+        const stage = b.addWriteFiles();
+        _ = stage.addCopyFile(exe.getEmittedBin(), program);
+        _ = stage.addCopyFile(notices_txt, "NOTICES.txt");
+        const name = b.fmt("cog-tools-{s}-{s}.zip", .{ version, host });
+        const unzipped = packZip(b, stage.getDirectory(), name, &.{ program, "NOTICES.txt" }, step, check);
+
+        const kind = b.addRunArtifact(checker);
+        kind.addFileArg(unzipped.path(b, program));
+        kind.addArg(host);
+        kind.expectExitCode(0);
+        check.dependOn(&kind.step);
+
+        // The host's own runs: with no arguments it prints its usage and exits with 2.
+        if (runsNatively(b, target.result)) {
+            const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{name}));
+            run.addFileArg(unzipped.path(b, program));
+            run.expectExitCode(2);
+            run.expectStdErrMatch("cogtool: usage: ");
+            check.dependOn(&run.step);
+        }
+    }
+}
+
 /// The line between NOTICES.txt's parts.
 const notice_rule = "------------------------------------------------------------------------";
 
@@ -1085,12 +1200,17 @@ fn noticesText(b: *std.Build, t: std.Target) []const u8 {
     return text.items;
 }
 
-/// The name of `t` in its zips' names, as wgpu-native's release zips name
-/// theirs; null for a target cog publishes none for.
+/// The name of `t` in its zips' names; null for a target cog publishes none for.
 fn zipTarget(b: *std.Build, t: std.Target) ?[]const u8 {
-    if (t.cpu.arch == .wasm32 and t.os.tag == .wasi) return "web-wasm32";
-    if (wgpuZip(t) == null) return null;
+    if (wgpuZip(t) == null and !OsDir.web.builds(t)) return null;
     if (t.os.tag == .linux and !t.abi.isAndroid() and t.abi != .gnu) return null;
+    return targetName(b, t);
+}
+
+/// The name of `t` in cog's zips, the tools zips' too: its OS and CPU, as
+/// wgpu-native's release zips name theirs.
+fn targetName(b: *std.Build, t: std.Target) []const u8 {
+    if (t.cpu.arch == .wasm32 and t.os.tag == .wasi) return "web-wasm32";
     const os = if (t.abi.isAndroid()) "android" else @tagName(t.os.tag);
     return b.fmt("{s}-{t}{s}", .{ os, t.cpu.arch, if (t.abi == .simulator) "-simulator" else "" });
 }

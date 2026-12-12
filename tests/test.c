@@ -34,6 +34,10 @@ static struct test **last_child = &first_child;
 // This program's path, for its children.
 static const char *program;
 
+// The arguments after the filter, for test_arg.
+static char **args;
+static int arg_count;
+
 // How a child ends when it calls abort(): 128 + SIGABRT, as a shell reports it.
 constexpr int aborted_exit_code = 134;
 
@@ -264,9 +268,9 @@ struct test_counts test_run(const struct test *test, const char *filter, FILE *o
     return counts;
 }
 
-static bool spawn_failed(const char *file, int line, const char *name, const char *why) {
+static bool spawn_failed(const char *file, int line, const char *what, const char *why) {
     current->outcome = TEST_FAILED;
-    say("%s:%d: SPAWN(%s) failed: %s\n", file, line, name, why);
+    say("%s:%d: %s failed: %s\n", file, line, what, why);
     return false;
 }
 
@@ -279,37 +283,62 @@ static void keep_output(struct test_child *child, size_t *length, const char *by
     child->output[*length] = '\0';
 }
 
-#if defined(__wasm__)
-bool test_spawn(const char *name, struct test_child *child, const char *, int) {
-    *child = (struct test_child){.exit_code = -1};
-    test_skip("SPAWN(%s): no child processes on the web", name);
-    return false;
+#if defined(_WIN32)
+// Appends arg, in UTF-8, to the command line of room characters at *at, quoted
+// as the C runtime splits it; false if it does not fit.
+static bool append_argument(wchar_t *command, size_t room, size_t *at, const char *arg) {
+    wchar_t wide[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, arg, -1, wide, 4096) == 0) return false;
+    size_t n = *at;
+#define PUT(c)                                                                            \
+    do {                                                                                  \
+        if (n + 1 >= room) return false;                                                  \
+        command[n++] = (c);                                                               \
+    } while (0)
+    if (n > 0) PUT(L' ');
+    PUT(L'"');
+    for (const wchar_t *c = wide;; c++) {
+        size_t backslashes = 0;
+        for (; *c == L'\\'; c++) backslashes++;
+        // Backslashes double before a quote, the closing one included, and the quote is escaped.
+        if (*c == L'\0' || *c == L'"') backslashes = backslashes * 2 + (*c == L'"');
+        for (size_t i = 0; i < backslashes; i++) PUT(L'\\');
+        if (*c == L'\0') break;
+        PUT(*c);
+    }
+    PUT(L'"');
+#undef PUT
+    command[n] = L'\0';
+    *at = n;
+    return true;
 }
-#else
-bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {
+#endif
+
+// Runs argv[0] with its arguments and waits for it to end, filling *child;
+// `what` names the call in a failure.
+static bool run_process(const char *const *argv, struct test_child *child, const char *what, const char *file,
+                        int line) {
     *child = (struct test_child){.exit_code = -1};
+#if defined(__wasm__)
+    (void)argv, (void)file, (void)line;
+    test_skip("%s: no child processes on the web", what);
+    return false;
+#else
     size_t length = 0;
     char buffer[512];
 #if defined(_WIN32)
+    static wchar_t command[32768], path[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, argv[0], -1, path, 4096) == 0)
+        return spawn_failed(file, line, what, "its path is too long");
+    size_t at = 0;
+    for (const char *const *arg = argv; *arg; arg++)
+        if (!append_argument(command, sizeof command / sizeof *command, &at, *arg))
+            return spawn_failed(file, line, what, "its command line is too long");
+
     SECURITY_ATTRIBUTES inherited = {.nLength = sizeof inherited, .bInheritHandle = TRUE};
     HANDLE read_end, write_end;
-    if (!CreatePipe(&read_end, &write_end, &inherited, 0)) return spawn_failed(file, line, name, "CreatePipe");
+    if (!CreatePipe(&read_end, &write_end, &inherited, 0)) return spawn_failed(file, line, what, "CreatePipe");
     SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
-
-    // "<this program>" --child <name>
-    wchar_t path[MAX_PATH], command[MAX_PATH + 128];
-    DWORD path_length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    size_t name_length = strlen(name);
-    if (path_length == 0 || path_length == MAX_PATH || name_length > 100) {
-        CloseHandle(read_end), CloseHandle(write_end);
-        return spawn_failed(file, line, name, "its command line is too long");
-    }
-    wcscpy(command, L"\"");
-    wcscat(command, path);
-    wcscat(command, L"\" --child ");
-    size_t at = wcslen(command);
-    for (size_t i = 0; i <= name_length; i++) command[at + i] = (wchar_t)(unsigned char)name[i];
-
     STARTUPINFOW startup = {
         .cb = sizeof startup,
         .dwFlags = STARTF_USESTDHANDLES,
@@ -322,7 +351,7 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     CloseHandle(write_end);
     if (!started) {
         CloseHandle(read_end);
-        return spawn_failed(file, line, name, "CreateProcess");
+        return spawn_failed(file, line, what, "CreateProcess");
     }
     DWORD got;
     while (ReadFile(read_end, buffer, sizeof buffer, &got, nullptr) && got > 0) keep_output(child, &length, buffer, got);
@@ -340,21 +369,20 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     child->exit_code = (int)code;
 #else
     int pipe_ends[2];
-    if (pipe(pipe_ends) != 0) return spawn_failed(file, line, name, strerror(errno));
+    if (pipe(pipe_ends) != 0) return spawn_failed(file, line, what, strerror(errno));
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_addclose(&actions, pipe_ends[0]);
     posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDOUT_FILENO);
     posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDERR_FILENO);
     posix_spawn_file_actions_addclose(&actions, pipe_ends[1]);
-    char *argv[] = {(char *)program, "--child", (char *)name, nullptr};
     pid_t pid;
-    int error = posix_spawn(&pid, program, &actions, nullptr, argv, environ);
+    int error = posix_spawn(&pid, argv[0], &actions, nullptr, (char *const *)argv, environ);
     posix_spawn_file_actions_destroy(&actions);
     close(pipe_ends[1]);
     if (error) {
         close(pipe_ends[0]);
-        return spawn_failed(file, line, name, strerror(error));
+        return spawn_failed(file, line, what, strerror(error));
     }
     for (ssize_t got; (got = read(pipe_ends[0], buffer, sizeof buffer)) != 0;) {
         if (got > 0) keep_output(child, &length, buffer, (size_t)got);
@@ -363,14 +391,42 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     close(pipe_ends[0]);
     int status;
     while (waitpid(pid, &status, 0) < 0)
-        if (errno != EINTR) return spawn_failed(file, line, name, strerror(errno));
+        if (errno != EINTR) return spawn_failed(file, line, what, strerror(errno));
     if (WIFEXITED(status)) child->exit_code = WEXITSTATUS(status);
 #endif
     child->aborted = child->exit_code == aborted_exit_code;
     if (child->aborted) child->exit_code = -1;
     return true;
+#endif
 }
 
+bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {
+    char what[160];
+    snprintf(what, sizeof what, "SPAWN(%s)", name);
+    const char *path = program;
+#if defined(_WIN32)
+    // Windows runs this very file, whatever the program was started as.
+    wchar_t wide[MAX_PATH];
+    static char module[4 * MAX_PATH];
+    DWORD wide_length = GetModuleFileNameW(nullptr, wide, MAX_PATH);
+    if (wide_length == 0 || wide_length == MAX_PATH ||
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, module, sizeof module, nullptr, nullptr) == 0) {
+        *child = (struct test_child){.exit_code = -1};
+        return spawn_failed(file, line, what, "its path is too long");
+    }
+    path = module;
+#endif
+    const char *argv[] = {path, "--child", name, nullptr};
+    return run_process(argv, child, what, file, line);
+}
+
+bool test_run_program(const char *const *argv, struct test_child *child, const char *file, int line) {
+    char what[160];
+    snprintf(what, sizeof what, "RUN_PROGRAM(%s)", argv[0]);
+    return run_process(argv, child, what, file, line);
+}
+
+#if !defined(__wasm__)
 // A child's abort() ends it by this exit, quietly: no crash report, core dump,
 // abort dialog or Windows Error Reporting.
 static void exit_aborted(int) {
@@ -397,6 +453,10 @@ static int run_child(const char *name) {
     return outcome == TEST_FAILED ? 1 : 0;
 }
 
+const char *test_arg(int i) {
+    return i >= 0 && i < arg_count ? args[i] : nullptr;
+}
+
 // The program's name without its directories, for the counts' line.
 static const char *program_name(const char *path) {
     const char *name = path;
@@ -409,6 +469,7 @@ int main(int argc, char **argv) {
     program = argc > 0 ? argv[0] : "";
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return run_child(argv[2]);
     const char *filter = argc > 1 ? argv[1] : nullptr;
+    if (argc > 2) args = argv + 2, arg_count = argc - 2;
     struct test_counts counts = test_run(first, filter, stdout);
     printf("%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
            counts.passed, counts.failed, counts.skipped);

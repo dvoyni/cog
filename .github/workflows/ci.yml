@@ -1,8 +1,8 @@
 # cog's CI (architecture.md, Testing): one job per system, each building what
 # it tests and running the harness. setup-zig installs build.zig.zon's
 # minimum_zig_version, the one Zig build.zig accepts. Linux and macOS build
-# the zips between them and upload them; a v* tag publishes them as a release
-# once every job has passed.
+# the zips between them and upload them, Linux the tools zips too; a v* tag
+# publishes them as a release once every job has passed.
 name: ci
 
 on:
@@ -56,6 +56,11 @@ jobs:
               zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # cogtool for every desktop host, each in a tools zip of its own, which
+      # the upload below takes beside the target zips (architecture.md, Libraries).
+      - name: Tools zips
+        if: ${{ !cancelled() }}
+        run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
       # The zips link without Zig (architecture.md, Testing): gcc links a
       # program with each Linux zip's README lines and runs it, arm64's
       # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
@@ -161,6 +166,15 @@ jobs:
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
         run: zig build test -Dtarget="$TARGET" -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # Its tests run the x86_64 cogtool, so check-tools-zip runs the arm64
+      # one from its tools zip; -Dtarget only spares configuring for arm64,
+      # which has no wgpu-native. Git Bash lacks zip and unzip, and the Linux
+      # job checks the zips' listings.
+      - name: Tools zips
+        if: ${{ !cancelled() }}
+        run: |
+          choco install zip unzip --no-progress -y
+          zig build check-tools-zip -Dtarget="$TARGET" 2>&1 | tee -a zig-build.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
