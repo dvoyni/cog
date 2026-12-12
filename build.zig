@@ -26,6 +26,13 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// `COG_API` marks them, so the dynamic library exports cog's API only.
 const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden" };
 
+/// Each module's test program, by directory under `tests/`. Every program is
+/// built with the harness's `tests/test.c`, which holds its main
+/// (architecture.md, Testing).
+const test_programs = [_]Sources{
+    .{ .dir = "harness", .files = &.{"harness_tests.c"} },
+};
+
 const Sources = struct {
     dir: []const u8,
     files: []const []const u8,
@@ -85,6 +92,8 @@ pub fn build(b: *std.Build) void {
         .windows, .linux, .macos => b.installArtifact(cogLibrary(b, options, .dynamic)),
         else => {},
     }
+
+    addTests(b, options, static);
 }
 
 const Options = struct {
@@ -92,6 +101,30 @@ const Options = struct {
     optimize: std.builtin.Optimize,
     single_thread: bool,
 };
+
+/// `zig build test`: builds each module's test program against the static
+/// library and runs it, passing `-Dtest-filter` on as its first argument.
+fn addTests(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) void {
+    const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
+    const step = b.step("test", "Build and run every module's test program");
+    for (test_programs) |p| {
+        const mod = b.createModule(.{
+            .target = o.target,
+            .optimize = o.optimize,
+            .link_libc = true,
+        });
+        // Unit tests may include their module's private header.
+        for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
+        mod.addIncludePath(b.path("tests"));
+        if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
+        mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
+        mod.linkLibrary(cog);
+        const run = b.addRunArtifact(b.addExecutable(.{ .name = b.fmt("test-{s}", .{p.dir}), .root_module = mod }));
+        if (filter) |f| run.addArg(f);
+        step.dependOn(&run.step);
+    }
+}
 
 /// cog's sources for the target, as one kind of library.
 fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Build.Step.Compile {
