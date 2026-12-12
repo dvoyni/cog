@@ -3,8 +3,9 @@
 // and Threading).
 //
 // One lock guards the queue and every unfinished job's record. A job's handle holds its record until the job is done;
-// then the record is freed and the handle holds the job's progress in its place, since api.md has no call releasing a
-// job and its handle answers done for good. Idle workers and waiters with nothing to run park on one word, bumped
+// then the record is freed and the handle holds the job's progress in its place, since a job never released answers
+// done for good. Releasing a job retires its handle at once; a running one's record stays in the queue, detached, and
+// is freed when the job finishes. Idle workers and waiters with nothing to run park on one word, bumped
 // whenever items are queued or a job is done.
 //
 // An item that returns false waits for the next round, in its job's again list. A thread left with nothing else to
@@ -38,6 +39,7 @@ struct record {
     uint32_t again_count, ready;
     size_t again_capacity;
     bool returned_false; // some item has, so waiting on the job is an error
+    bool released;       // its handle is retired, so finishing frees the record and puts nothing
     record *queued_next;  // the next unfinished job in the queue
 };
 
@@ -130,12 +132,13 @@ static uint32_t start_round(void) {
     return ready;
 }
 
-// Unqueues a finished job, puts its progress into its handle, frees its record, and wakes the waiters. Under the lock.
+// Unqueues a finished job, puts its progress into its handle unless released, frees its record, and wakes the waiters.
+// Under the lock.
 static void finish_job(record *j) {
     unqueue(j);
     cog_free(j->again);
-    if (fits_in_pointer(j->progress)) {
-        cog_handle_put(&handles, j->id, done_value(j->progress), __func__);
+    if (j->released || fits_in_pointer(j->progress)) {
+        if (!j->released) cog_handle_put(&handles, j->id, done_value(j->progress), __func__);
         cog_free(j);
     }
     __atomic_fetch_add(&jobs.signal, 1, __ATOMIC_SEQ_CST);
@@ -339,6 +342,20 @@ void cog_job_cancel(cog_job job) {
     if (j && j->next < j->count) {
         j->count = j->next;
         if (finished(j)) finish_job(j);
+    }
+    cog_mutex_unlock(&jobs.lock);
+}
+
+void cog_job_release(cog_job job) {
+    cog_mutex_lock(&jobs.lock);
+    void *held = cog_handle_retire(&handles, job.id, __func__);
+    if (is_record(held)) {
+        record *j = held;
+        // A finished job's record is still held only where its progress did not fit the handle.
+        if (finished(j))
+            cog_free(j);
+        else
+            j->released = true;
     }
     cog_mutex_unlock(&jobs.lock);
 }

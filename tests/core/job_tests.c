@@ -1,5 +1,5 @@
 // Jobs on the workers: items run once each, items that return false and run again, waits that run items themselves,
-// progress, cancelling, the thread arena's reset around each item, and handle 0.
+// progress, cancelling, releasing, the thread arena's reset around each item, and handle 0.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -9,6 +9,7 @@
 #include "cog.h"
 #include "core/threads.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // Workers are what most tests here need: single-thread mode and a machine of one core have none.
@@ -277,6 +278,121 @@ TEST(a_finished_jobs_handle_reads_done_with_full_progress_later_without_a_log) {
 TEST(a_job_id_no_run_returned_is_stale_and_logged) {
     EXPECT_ERROR("cog_job_is_done: job 0x");
     CHECK(!cog_job_is_done((cog_job){0x123456789}));
+}
+
+// ---- releasing
+
+TEST(a_released_finished_jobs_handle_is_stale_reads_zero_values_and_logs_each_call_setting_the_last_error) {
+    cog_job job = cog_job_run(count_inner, nullptr, 50, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+    EXPECT_ERROR("cog_job_is_done: job 0x");
+    CHECK(!cog_job_is_done(job));
+    CHECK(strstr(cog_get_last_error(), "cog_job_is_done: job 0x") != nullptr);
+    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
+    EXPECT_ERROR("cog_job_get_progress: job 0x");
+    CHECK_EQ_UINT(0, cog_job_get_progress(job));
+    CHECK(strstr(cog_get_last_error(), "cog_job_get_progress: job 0x") != nullptr);
+}
+
+static _Atomic uint32_t detached_returns;
+
+static bool held_then_counted(void *, uint32_t) {
+#if !defined(__wasm__)
+    pass_gate();
+#endif
+    detached_returns++;
+    return true;
+}
+
+TEST(a_released_running_job_runs_every_item_to_the_end_without_a_log_and_gives_up_its_slot) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    enum { count = 200 };
+    close_gate();
+    detached_returns = 0;
+    uint32_t workers = cog_job_get_worker_count();
+    cog_job job = cog_job_run(held_then_counted, nullptr, count, COG_JOB_HIGH);
+    CHECK(wait_at_gate(workers));
+    cog_job_release(job);
+    open_gate();
+    for (int i = 0; i < 5000 && detached_returns < count; i++) sleep_ms(1);
+    CHECK_EQ_UINT(count, detached_returns);
+    CHECK_EQ_UINT(count, at_gate);
+    // The next job takes the slot back under a new counter.
+    cog_job next = cog_job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
+    CHECK_EQ_UINT((uint32_t)job.id, (uint32_t)next.id);
+    CHECK(next.id > job.id);
+    cog_job_wait(next);
+    cog_job_release(next);
+#endif
+}
+
+// What a test's own sink heard at COG_LOG_ERROR: how many errors, and the last.
+static struct {
+    int count;
+    char last[256];
+} heard;
+
+static void record_error(void *, cog_log_level level, const char *message) {
+    if (level != COG_LOG_ERROR) return;
+    heard.count++;
+    snprintf(heard.last, sizeof heard.last, "%s", message);
+}
+
+TEST(releasing_job_0_does_nothing_silently_and_releasing_a_job_twice_logs_one_stale_use) {
+    cog_job_release((cog_job){});
+    cog_job job = cog_job_run(count_inner, nullptr, 1, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+    heard.count = 0;
+    cog_on_log(record_error, nullptr);
+    cog_job_release(job);
+    CHECK_EQ_INT(1, heard.count);
+    CHECK(strstr(heard.last, "cog_job_release: job 0x") != nullptr);
+    CHECK(strstr(heard.last, "is stale") != nullptr);
+    CHECK(strstr(cog_get_last_error(), "cog_job_release: job 0x") != nullptr);
+}
+
+enum { million = 1000000, few_slots = 4 };
+
+TEST(a_million_jobs_run_and_released_one_after_another_keep_a_few_slots_and_never_repeat_a_handle) {
+    uint32_t slots[few_slots];
+    uint64_t last[few_slots];
+    uint32_t used = 0, beyond = 0, repeats = 0;
+    for (uint32_t i = 0; i < million; i++) {
+        // Most have no items, done at once, so the test takes a moment; every 1024th runs one.
+        cog_job job = cog_job_run(count_inner, nullptr, i % 1024 == 0, COG_JOB_HIGH);
+        cog_job_wait(job);
+        cog_job_release(job);
+        // A slot's handles come back under a counter grown past the one before, so they only rise.
+        uint32_t slot = (uint32_t)job.id, at = 0;
+        while (at < used && slots[at] != slot) at++;
+        if (at == used) {
+            if (used == few_slots) {
+                beyond++;
+                continue;
+            }
+            slots[used++] = slot;
+        } else if (job.id <= last[at]) {
+            repeats++;
+        }
+        last[at] = job.id;
+    }
+    CHECK_EQ_UINT(0, beyond);
+    CHECK_EQ_UINT(0, repeats);
+}
+
+TEST(a_job_never_released_reads_done_with_its_count_while_others_are_released_without_a_log) {
+    cog_job kept = cog_job_run(count_inner, nullptr, 70, COG_JOB_HIGH);
+    cog_job_wait(kept);
+    for (int i = 0; i < 200; i++) {
+        cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+        cog_job_wait(job);
+        cog_job_release(job);
+    }
+    CHECK(cog_job_is_done(kept));
+    CHECK_EQ_UINT(70, cog_job_get_progress(kept));
 }
 
 // ---- items that return false
