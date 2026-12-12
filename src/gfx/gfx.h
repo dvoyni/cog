@@ -21,10 +21,11 @@ typedef struct cog_wgsl_location {
     uint32_t line;
 } cog_wgsl_location;
 
-// Finds the source at path, true with its text, which stays valid until cog_wgsl_preprocess returns; false if there
-// is none. Paths come as written in #include, "cog:wgsl/scene" or "lib/util.wgsl", or resolved from "./" and "../"
+// Finds the source at path: COG_FILE_READY with its text, which stays valid until cog_wgsl_preprocess returns;
+// COG_FILE_NOT_FOUND if there is none, and COG_FILE_FAILED if it could not be read, each an error at its #include
+// line. Paths come as written in #include, "cog:wgsl/scene" or "lib/util.wgsl", or resolved from "./" and "../"
 // against the including source's directory, never above the root of the paths.
-typedef bool (*cog_wgsl_lookup_fn)(void *payload, const char *path, cog_bytes *text);
+typedef cog_file_state (*cog_wgsl_lookup_fn)(void *payload, const char *path, cog_bytes *text);
 
 // What preprocessing gave: the module and its line map, or the error. Everything it points to is its own.
 typedef struct cog_wgsl {
@@ -41,11 +42,37 @@ typedef struct cog_wgsl {
     cog_arena *arena;                // holds all of it
 } cog_wgsl;
 
-// Preprocesses root_text, named root, which is where the root's own "./" and "../" resolve. defines are "NAME", a
+// Preprocesses root_text, named root, which is where the root's own "./" and "../" resolve: the part before '#' for a
+// sub-id, and the root of the paths for "" or NULL. defines are "NAME", a
 // flag, or "NAME=VALUE", overriding the #const of that name with VALUE as written; the last of one name wins, and a
 // value for a name no source declares is ignored. Never NULL; free it with cog_wgsl_destroy.
 COG_THREADSAFE cog_wgsl *cog_wgsl_preprocess(const char *root, cog_bytes root_text, const char *const *defines,
                                              uint32_t define_count, cog_wgsl_lookup_fn lookup, void *payload);
 COG_THREADSAFE void cog_wgsl_destroy(cog_wgsl *wgsl);
+
+// Gives found the path of each #include line in text, a source named name, resolved as cog_wgsl_preprocess resolves
+// it, the root's against its name's part before '#'; a path it would refuse is left out, for it to report.
+typedef void (*cog_wgsl_found_fn)(void *payload, const char *path);
+COG_THREADSAFE void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgsl_found_fn found,
+                                           void *payload);
+
+// Shader includes read through the file space (architecture.md, Graphics, Shaders and pipelines). Preprocessing runs
+// as a background job item that never waits on a read: it scans each source as it arrives for its #include lines,
+// reads each path not yet asked for once, with cog_file_read, and preprocesses in memory once every source is in, so
+// it finishes in single-thread mode too, as frames are stepped. cog: sources need no reads: embedded finds them.
+typedef struct cog_wgsl_reading cog_wgsl_reading;
+
+// Starts preprocessing root_text, the source of the shader created into id's handle, NULL for an unmanaged shader's:
+// id names the root, and its "./" and "../" resolve as cog_wgsl_preprocess's root's do. A path the file space refuses,
+// absolute or with "..", is not found. embedded is called from the job for each cog: path, NULL for none; a source it
+// gives is copied. Everything given is copied. Never NULL; close it with cog_wgsl_reading_close.
+COG_THREADSAFE cog_wgsl_reading *cog_wgsl_read(const char *id, cog_bytes root_text, const char *const *defines,
+                                               uint32_t define_count, cog_wgsl_lookup_fn embedded, void *payload);
+
+// The preprocessed shader, or its error, once every source is in; NULL until then. It stays the reading's.
+COG_THREADSAFE const cog_wgsl *cog_wgsl_reading_poll(cog_wgsl_reading *reading);
+
+// Frees the reading and its result, or abandons it while reads are pending, closing them. NULL does nothing.
+COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
 
 #endif // COG_GFX_H
