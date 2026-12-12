@@ -20,6 +20,15 @@
 #undef STB_VORBIS_HEADER_ONLY
 
 #define MA_API static
+#if defined(__APPLE__)
+// Frameworks loaded at run time may fail Apple's notarization, so they are
+// linked (architecture.md, Platform code).
+#define MA_NO_RUNTIME_LINKING
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE && !defined(__OBJC__)
+#error "miniaudio's iOS build compiles from ios/miniaudio.m, as Objective-C"
+#endif
+#endif
 #if defined(__wasm__)
 // The browser plays the sound; on the web only the decoders run here
 // (architecture.md, External libraries).
