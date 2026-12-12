@@ -91,11 +91,11 @@ typedef enum cog_job_priority { COG_JOB_HIGH, COG_JOB_BACKGROUND } cog_job_prior
 typedef COG_THREADSAFE bool (*cog_job_fn)(void *payload, uint32_t index);   // true = item finished
 
 COG_API COG_THREADSAFE cog_job  cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priority priority);
-COG_API COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs high-priority items meanwhile
+COG_API COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs the job's items and other high-priority ones meanwhile
 COG_API COG_THREADSAFE bool     cog_job_is_done(cog_job job);
 COG_API COG_THREADSAFE uint32_t cog_job_get_progress(cog_job job);        // items finished so far
 COG_API COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already started finish, those returning false too; no new ones start
-COG_API COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work
+COG_API COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work; 0.004 by default
 COG_API COG_THREADSAFE uint32_t cog_job_get_worker_count(void);           // 0 in single-thread mode
 COG_API COG_THREADSAFE uint32_t cog_job_get_thread_index(void);           // 0 = main thread, 1..n = workers
 

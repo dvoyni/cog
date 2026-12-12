@@ -4,9 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Jobs
-void cog_set_background_budget(float) {}
-
 // Resources
 cog_resource cog_resource_id(const char *) { return (cog_resource){}; }
 cog_resource cog_new_resource_id(void) { return (cog_resource){}; }
