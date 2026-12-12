@@ -61,6 +61,14 @@ jobs:
           name: zips-linux
           path: zig-out/*.zip
           if-no-files-found: error
+      # Coverage (architecture.md, Testing), kept to a run that is still passing.
+      - name: Coverage
+        run: sudo apt-get install -y kcov && zig build test -Dkcov 2>&1 | tee -a zig-build.log
+      - uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: zig-out/kcov/kcov-merged/cobertura.xml
+          disable_search: true
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

@@ -795,7 +795,7 @@ CI:
 | macOS | `macos-latest` | macOS, iOS | Unit and engine tests on the runner's paravirtual Metal, with posted `NSEvent`s; iOS offscreen tests spawned in the Simulator, or a minimal Simulator app if a spawned process gets no Metal; an example linked by Apple clang against both libraries |
 
 - Every push and pull request runs every job, each building what it tests with the pinned Zig. A `v*` tag publishes the zips only once every job passes. The arm64 jobs test Linux and Windows on arm64, and the Android x86_64 build the emulator runs is the published one.
-- **Coverage:** the Linux job runs its tests under kcov and uploads to Codecov. kcov reads the tests' debug info, so it needs no instrumentation; Zig ships no runtime for clang's. `codecov.yml` leaves out what never runs there, `vendor/`, `tests/`, `examples/` and the other systems' per-OS directories, so the figure is of the code that job runs.
+- **Coverage:** the Linux job runs its tests under kcov with `zig build test -Dkcov`, which merges every test program's report into `zig-out/kcov/`, and uploads to Codecov. kcov reads the tests' debug info, so it needs no instrumentation; Zig ships no runtime for clang's. It passes each program's exit code through, so a failing test still fails the job. `codecov.yml` leaves out what never runs there, `vendor/`, `tests/`, `examples/` and the other systems' per-OS directories, so the figure is of the code that job runs.
 
 Before each release:
 

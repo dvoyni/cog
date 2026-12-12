@@ -286,9 +286,13 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 
 /// `zig build test`: builds each module's test program against the static
 /// library and runs it, passing `-Dtest-filter` on as its first argument.
+/// `-Dkcov` runs each one under kcov and merges the reports into
+/// `zig-out/kcov/` (architecture.md, Testing).
 fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
+    const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
     const step = b.step("test", "Build and run every module's test program");
+    const merge = if (kcov) kcovMerge(b, step) else null;
     for (test_programs) |p| {
         const mod = b.createModule(.{
             .target = o.target,
@@ -304,10 +308,32 @@ fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
         // libcog.a with wgpu-native's members, which a Compile artifact lacks.
         mod.addObjectFile(libcog);
         linkWgpuNeeds(mod, o.target.result);
-        const run = b.addRunArtifact(targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod));
+        const exe = targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod);
+        const run = if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
+}
+
+/// The kcov run merging the reports of those `kcovRun` adds to it, installed
+/// into `zig-out/kcov/` by `step`.
+fn kcovMerge(b: *std.Build, step: *std.Build.Step) *std.Build.Step.Run {
+    const merge = b.addSystemCommand(&.{ "kcov", "--merge" });
+    merge.has_side_effects = true;
+    const merged = merge.addOutputDirectoryArg("kcov");
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = merged, .install_dir = .prefix, .install_subdir = "kcov" }).step);
+    return merge;
+}
+
+/// Runs `exe` under kcov on the files under the build root, adding its
+/// report to `merge`. Like any test run, it runs every time, from a clean report.
+fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ "kcov", "--clean" });
+    run.has_side_effects = true;
+    run.addPrefixedDirectoryArg("--include-path=", b.path("."));
+    merge.addDirectoryArg(run.addOutputDirectoryArg(exe.name));
+    run.addArtifactArg(exe);
+    return run;
 }
 
 /// cog's sources for the target, as one kind of library.
