@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "error.c", "log.c", "random.c", "sync.c", "stubs.c" } },
+    .{ .dir = "core", .files = &.{ "arena.c", "error.c", "log.c", "memory.c", "random.c", "sync.c", "stubs.c" } },
     .{ .dir = "core/posix", .files = &.{ "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "time.c", "wait.c" } },
@@ -71,7 +71,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" }
 /// (architecture.md, Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
-    .{ .dir = "core", .files = &.{ "error_tests.c", "log_tests.c", "log_ndebug_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
 };
 
@@ -621,8 +621,17 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
 
     // The libraries build() installs: libcog.a with wgpu-native's members, and the dynamic one.
-    addSymbolCheck(b, step, checker, nm, static, false);
-    if (dynamic) |lib| addSymbolCheck(b, step, checker, nm, lib.getEmittedBin(), t.ofmt == .elf);
+    const globals = [_][]const u8{ "--extern-only", "--defined-only" };
+    addSymbolCheck(b, step, checker, nm, static, &globals, &.{});
+    // A stripped ELF library keeps its exports only in the dynamic table.
+    if (dynamic) |lib| addSymbolCheck(b, step, checker, nm, lib.getEmittedBin(), if (t.ofmt == .elf) &(globals ++ .{"--dynamic"}) else &globals, &.{});
+
+    // The vendored libraries allocate through cog's allocator, so their
+    // members in libcog.a call no malloc, calloc, realloc or free.
+    var members: std.ArrayList([]const u8) = .empty;
+    members.append(b.allocator, "allocations") catch @panic("OOM");
+    for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
 
     // The game's own copies compile apart, so an edit to cog only relinks them.
     const game = b.addObject(.{
@@ -672,16 +681,16 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     }
 }
 
-/// Fails `step` on any vendored library's symbol that `lib` defines globally.
-fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, nm: std.Build.LazyPath, lib: std.Build.LazyPath, dynamic_elf: bool) void {
+/// Runs `checker` with `checker_args` and nm's output for `lib` with
+/// `nm_args`, failing `step` where it fails (tests/vendor/symbols.c).
+fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, nm: std.Build.LazyPath, lib: std.Build.LazyPath, nm_args: []const []const u8, checker_args: []const []const u8) void {
     const list = b.addRunFile(nm);
-    list.addArgs(&.{ "--extern-only", "--defined-only" });
-    // A stripped ELF library keeps its exports only in the dynamic table.
-    if (dynamic_elf) list.addArg("--dynamic");
+    list.addArgs(nm_args);
     list.addFileArg(lib);
     // nm says on stderr when a library has no such symbols at all.
     _ = list.captureStdErr(.{});
     const check = b.addRunArtifact(checker);
+    check.addArgs(checker_args);
     check.addFileArg(list.captureStdOut(.{}));
     step.dependOn(&check.step);
 }

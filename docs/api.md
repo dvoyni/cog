@@ -87,6 +87,7 @@ COG_THREADSAFE cog_arena *cog_get_thread_arena(void);   // the calling thread's 
 
 #define COG_ARENA_ALLOC(arena, type)          ((type *)cog_arena_alloc((arena), sizeof(type), _Alignof(type)))
 #define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
+// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms with alignof.
 ```
 
 ### Jobs
