@@ -35,6 +35,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden" };
 /// (architecture.md, Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
+    .{ .dir = "math", .files = &.{"math_tests.c"} },
 };
 
 const Sources = struct {
@@ -248,8 +249,9 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
     };
 }
 
-/// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, and against
-/// the libraries, which must export exactly their functions, as stubs returning zero values while they are stubs.
+/// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
+/// bodies as C++, and against the libraries, which must export exactly their functions, as stubs returning zero
+/// values while they are stubs.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
     const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
     const headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
@@ -269,11 +271,12 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     if (update_api_diff) diff.addArg("--update");
     step.dependOn(&diff.step);
 
-    // The headers compile as a C11 game's, alone for math, and as a C++ game's.
+    // The headers compile as a C11 game's, alone for math, and as a C++ game's, math alone with every body called.
     const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
     step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
     step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
 
     // Every function's address links against each library, and every stub returns its zero value.
     const calls = b.addRunArtifact(api_check);
