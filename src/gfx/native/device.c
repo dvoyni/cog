@@ -202,10 +202,12 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
     make_screen();
 }
 
-void cog_gfx_open_offscreen(cog_size size) {
-    make_instance();
-    wgpuAdapterRelease(make_device(nullptr));
-    gpu.view_format = WGPUTextureFormat_BGRA8UnormSrgb;
+// Makes the offscreen target at size, in place of the one before, if any: the handle stays.
+static void make_offscreen_target(cog_size size) {
+    if (gpu.screen.texture) {
+        wgpuTextureViewRelease(gpu.screen.view);
+        wgpuTextureRelease(gpu.screen.texture);
+    }
     gpu.screen.texture = wgpuDeviceCreateTexture(
         gpu.device, &(WGPUTextureDescriptor){
                         .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
@@ -217,6 +219,14 @@ void cog_gfx_open_offscreen(cog_size size) {
                         .sampleCount = 1,
                     });
     gpu.screen.view = wgpuTextureCreateView(gpu.screen.texture, nullptr);
+}
+
+void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
+    make_instance();
+    wgpuAdapterRelease(make_device(nullptr));
+    gpu.view_format = WGPUTextureFormat_BGRA8UnormSrgb;
+    gpu.pixels = pixels;
+    make_offscreen_target(pixels());
     make_screen();
 }
 
@@ -286,7 +296,18 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
 }
 
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
-    return gpu.screen.texture ? begin_frame(gpu.screen_handle) : (cog_gfx_texture){};
+    if (!gpu.screen.texture) return (cog_gfx_texture){};
+    cog_size size = gpu.pixels();
+    if ((uint32_t)size.w != wgpuTextureGetWidth(gpu.screen.texture) ||
+        (uint32_t)size.h != wgpuTextureGetHeight(gpu.screen.texture))
+        make_offscreen_target(size);
+    return begin_frame(gpu.screen_handle);
+}
+
+cog_size cog_gfx_target_size(void) {
+    if (!rendering) return (cog_size){};
+    WGPUTexture target = gpu.screen.texture;
+    return (cog_size){(int32_t)wgpuTextureGetWidth(target), (int32_t)wgpuTextureGetHeight(target)};
 }
 
 void cog_gfx_present_offscreen(void) {

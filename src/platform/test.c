@@ -1,6 +1,11 @@
-// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, and cog_test_step
-// (api.md, Tests; architecture.md, Testing; platform.h). Each system's cog_test_run starts its engine between
-// cog_test_begin and cog_test_body.
+// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step and
+// the window's injected events (api.md, Tests; architecture.md, Testing; platform.h). Each system's cog_test_run starts
+// its engine between cog_test_begin and cog_test_body.
+//
+// An injected event is reported or recorded at once, as the system's window code does when its event comes: so the
+// next step's update sees it, and an injected resize resizes the surface, or offscreen the target, which follow the
+// size reported. Offscreen, the target stands for the window: its size is reported as the window's, focused, at scale
+// 1, all of it safe.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
@@ -38,6 +43,10 @@ static double exact_frame_time(float frame_time) {
     return fabs(rate - whole) <= whole * whole_rate_tolerance ? 1 / whole : (double)frame_time;
 }
 
+static cog_rect whole(cog_size size) {
+    return (cog_rect){0, 0, (float)size.w, (float)size.h};
+}
+
 bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc) {
     static const char call[] = "cog_test_run";
     if (test.started) {
@@ -62,6 +71,9 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
     test.started = true;
     test.frame_time = desc->frame_time > 0 ? exact_frame_time(desc->frame_time) : default_frame_time;
     cog_hooks.clock = step_clock;
+    if (desc->offscreen)
+        cog_window_report(
+            &(cog_window_state){.size = desc->size, .focused = true, .scale = 1, .safe_area = whole(desc->size)});
     return true;
 }
 
@@ -72,14 +84,55 @@ int cog_test_body(cog_test_fn body, void *payload) {
     return code;
 }
 
+// Whether call may run: in cog_test_run's body, outside callbacks and jobs. If not, fails it.
+static bool in_body(const char *call) {
+    if (test.may_step && cog_job_get_thread_index() == 0) return true;
+    cog_fail_at_call(call, "valid only in cog_test_run's body, outside callbacks and jobs");
+    return false;
+}
+
 bool cog_test_step(void) {
-    if (!test.may_step || cog_job_get_thread_index() != 0) {
-        cog_fail_at_call(__func__, "valid only in cog_test_run's body, outside callbacks and jobs");
-        return false;
-    }
+    if (!in_body(__func__)) return false;
     test.may_step = false;
     test.steps++;
     bool running = cog_loop_step();
     test.may_step = true;
     return running;
+}
+
+// The state reported last, changed by change, reported anew, from the body.
+#define INJECT(call, change)                                                                                           \
+    do {                                                                                                               \
+        if (!in_body(call)) return;                                                                                    \
+        cog_window_state state = *cog_window_reported();                                                               \
+        change;                                                                                                        \
+        cog_window_report(&state);                                                                                     \
+    } while (0)
+
+void cog_test_window_resize(cog_size size) {
+    if (cog_size_ok(__func__, size)) INJECT(__func__, (state.size = size, state.safe_area = whole(size)));
+}
+
+void cog_test_window_focus(bool focused) {
+    INJECT(__func__, state.focused = focused);
+}
+
+void cog_test_window_minimize(bool minimized) {
+    INJECT(__func__, state.minimized = minimized);
+}
+
+void cog_test_window_scale(float scale) {
+    if (!(scale > 0 && isfinite(scale))) {
+        cog_fail_at_call(__func__, "scale is %g, not more than 0", (double)scale);
+        return;
+    }
+    INJECT(__func__, state.scale = scale);
+}
+
+void cog_test_window_safe_area(cog_rect area) {
+    INJECT(__func__, state.safe_area = area);
+}
+
+void cog_test_window_close(void) {
+    if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
 }

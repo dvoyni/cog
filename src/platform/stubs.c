@@ -5,7 +5,6 @@
 #include "cog_test.h"
 
 // Window
-cog_rect cog_get_window_safe_area(void) { return (cog_rect){}; }
 void cog_set_cursor(cog_cursor) {}
 void cog_set_cursor_visible(bool) {}
 void cog_set_cursor_locked(bool) {}
@@ -14,15 +13,9 @@ cog_size cog_get_display_size(void) { return (cog_size){}; }
 float cog_get_display_refresh_rate(void) { return 0; }
 
 // Window events and lifecycle
-void cog_on_window_close(cog_event_fn, void *) {}
-void cog_on_window_resize(cog_window_resize_fn, void *) {}
-void cog_on_window_focus(cog_window_focus_fn, void *) {}
 void cog_on_app_suspend(cog_event_fn, void *) {}
 void cog_on_app_resume(cog_event_fn, void *) {}
 void cog_on_app_low_memory(cog_event_fn, void *) {}
-bool cog_has_window_focus(void) { return false; }
-bool cog_is_window_minimized(void) { return false; }
-float cog_get_window_scale(void) { return 0; }
 
 // Input
 bool cog_is_key_down(cog_key) { return false; }
@@ -76,12 +69,6 @@ void cog_test_gamepad_disconnect(uint32_t) {}
 void cog_test_gamepad_button_down(uint32_t, cog_gamepad_button) {}
 void cog_test_gamepad_button_up(uint32_t, cog_gamepad_button) {}
 void cog_test_gamepad_axis(uint32_t, cog_gamepad_axis, float) {}
-void cog_test_window_resize(cog_size) {}
-void cog_test_window_focus(bool) {}
-void cog_test_window_close(void) {}
-void cog_test_window_minimize(bool) {}
-void cog_test_window_scale(float) {}
-void cog_test_window_safe_area(cog_rect) {}
 void cog_test_app_suspend(void) {}
 void cog_test_app_resume(void) {}
 void cog_test_app_low_memory(void) {}

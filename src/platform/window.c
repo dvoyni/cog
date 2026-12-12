@@ -1,6 +1,8 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
-// the update reads the state the system reported from the snapshot taken as it starts (api.md, Window; architecture.md, Window; platform.h).
+// the update reads the state the system reported from the snapshot taken as it starts, a report that changes the size
+// or the focus recording its event (api.md, Window, Window events and lifecycle; architecture.md, Window, Window events
+// and lifecycle; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -23,6 +25,7 @@ static struct {
     // The main thread's.
     bool open;
     char *taken_title;      // the title the last take gave, freed at the next
+    bool reported;          // the system has reported a state
     cog_window_state state; // as the system last reported
 } window;
 
@@ -97,6 +100,22 @@ bool cog_is_window_fullscreen(void) {
     return snapshot().state.fullscreen;
 }
 
+cog_rect cog_get_window_safe_area(void) {
+    return snapshot().state.safe_area;
+}
+
+bool cog_has_window_focus(void) {
+    return snapshot().state.focused;
+}
+
+bool cog_is_window_minimized(void) {
+    return snapshot().state.minimized;
+}
+
+float cog_get_window_scale(void) {
+    return snapshot().state.scale;
+}
+
 // Takes the changes asked since the last take into *changes, leaving none: false when there are none.
 static bool take_changes(cog_window_changes *changes) {
     cog_free(window.taken_title);
@@ -133,7 +152,19 @@ bool cog_window_is_open(void) {
 }
 
 void cog_window_report(const cog_window_state *state) {
+    cog_window_state last = window.state;
     window.state = *state;
+    if (!window.reported) {
+        window.reported = true;
+        return;
+    }
+    if (state->size.w != last.size.w || state->size.h != last.size.h)
+        cog_event_record((cog_event){COG_EVENT_RESIZE, .size = state->size});
+    if (state->focused != last.focused) cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
+}
+
+const cog_window_state *cog_window_reported(void) {
+    return &window.state;
 }
 
 void cog_window_snapshot(void) {

@@ -142,9 +142,11 @@ static void apply_queue(void) {
     queue.spare_capacity = capacity;
 }
 
-// Runs the updates due, each reading the callback anew, so one set meanwhile is the one called; each is followed by
-// the high-priority items it left where there are no workers. As a job's item, or inline.
+// Delivers the events taken, then runs the updates due, each reading the callback anew, so one set meanwhile is the
+// one called; each is followed by the high-priority items it left where there are no workers. As a job's item, or
+// inline.
 static bool run_updates(void *, uint32_t) {
+    cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
         cog_mutex_lock(&loop.lock);
         cog_update_fn fn = loop.update;
@@ -187,18 +189,23 @@ static uint32_t count_due(double now, bool before) {
         owed = most;
     }
     loop.counted += owed;
-    cog_mutex_lock(&loop.lock);
-    bool has_update = loop.update;
-    cog_mutex_unlock(&loop.lock);
-    // Without a callback, slots pass with nothing run.
-    return has_update ? (uint32_t)owed : 0;
+    return (uint32_t)owed;
 }
 
-// Step 4: starts the updates due, in a job on a worker, or inline where there is none.
+static bool has_update(void) {
+    cog_mutex_lock(&loop.lock);
+    bool has = loop.update;
+    cog_mutex_unlock(&loop.lock);
+    return has;
+}
+
+// Step 4: starts the updates due, in a job on a worker, or inline where there is none. Without a callback, slots pass
+// with nothing run, but a job still starts to deliver the events recorded.
 static void start_updates(bool before) {
     loop.due = count_due(cog_hooks.clock(), before);
-    if (!loop.due) return;
+    if (!loop.due || !(has_update() || cog_events_recorded())) return;
     cog_window_snapshot();
+    cog_events_take();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
     if (cog_job_get_worker_count() == 0) {
         run_updates(nullptr, 0);
@@ -231,8 +238,10 @@ void cog_loop_start(void) {
 // The default render: every scene with the forward pipeline, once scene draws.
 static void render_default(void *, cog_gfx_texture) {}
 
-// Step 3: the render callback given the frame's target, if there is one, then presenting it.
+// Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
+// presenting it.
 static void render(void) {
+    if (cog_window_reported()->minimized) return;
     cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
     if (!target.id) return;
     cog_mutex_lock(&loop.lock);

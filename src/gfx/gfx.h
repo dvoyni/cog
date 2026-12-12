@@ -187,14 +187,20 @@ cog_gfx_texture cog_gfx_acquire_window(void);
 void cog_gfx_present_window(void);
 
 // For cog_test_run offscreen, in place of the window's: makes the GPU instance, adapter and device with no surface,
-// and a render target of size in the screen format, BGRA8_SRGB, which the screen format then gives, and which can be
-// copied from and sampled. If any of them cannot be made, logs the reason and exits as cog_gfx_open_window does.
-void cog_gfx_open_offscreen(cog_size size);
+// and a render target of pixels' size now in the screen format, BGRA8_SRGB, which the screen format then gives, and
+// which can be copied from and sampled. If any of them cannot be made, logs the reason and exits as
+// cog_gfx_open_window does.
+void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 
-// cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made; presenting
-// ends a pass the render left open and submits the frame's commands.
+// cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made, made again
+// under the same handle once pixels gives another size; presenting ends a pass the render left open and submits the
+// frame's commands.
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
+
+// For tests: the size of the target the render callback draws into, the window's texture or the offscreen one; {0, 0}
+// outside the render callback.
+cog_size cog_gfx_target_size(void);
 
 // For tests: while set, making the device, or the window's surface, fails, giving this reason.
 extern const char *cog_gfx_device_failure;

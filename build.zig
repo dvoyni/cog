@@ -21,7 +21,7 @@ const sources = [_]Sources{
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
-    .{ .dir = "platform", .files = &.{ "files.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
+    .{ .dir = "platform", .files = &.{ "events.c", "files.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
     // The disk file systems: POSIX I/O, with each system's folders and names' case. Android's come with its own ticket.
     .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
     .{ .dir = "platform/apple", .files = &.{"disk.c"} },
@@ -85,7 +85,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "disk_tests.c", "files_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "disk_tests.c", "event_tests.c", "files_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "reflect_tests.c", "shader_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };

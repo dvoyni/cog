@@ -1,6 +1,11 @@
 // macOS's window: one NSWindow whose content view hosts a CAMetalLayer at the window's backing scale, for gfx's
 // surface, given the changes the setters asked (architecture.md, Window and Platform code). Sizes are in pixels and AppKit's in points, so each is converted at the backing scale.
 //
+// The window delegate reports the window's state whenever it may have changed, a resize, a change of backing scale,
+// minimising and restoring, gaining and losing key status, so that the shared code records the resize and focus
+// events; a close request is recorded as the close event, and the window stays open (architecture.md, Window events
+// and lifecycle).
+//
 // Fullscreen is macOS's own, a Space of its own, entered and left with toggleFullScreen: as the Go engine's AppKit
 // host did. AppKit animates the window in and out, ignoring or failing a toggle asked meanwhile, and applies a size
 // asked in fullscreen at once, losing it as the window leaves: so a change of fullscreen asked during the animation
@@ -61,7 +66,15 @@ static cog_size content_pixels(void) {
 }
 
 static void report(void) {
-    cog_window_report(&(cog_window_state){content_pixels(), state.fullscreen});
+    cog_size size = content_pixels();
+    cog_window_report(&(cog_window_state){
+        .size = size,
+        .fullscreen = state.fullscreen,
+        .focused = window.keyWindow,
+        .minimized = window.miniaturized,
+        .scale = (float)window.backingScaleFactor,
+        .safe_area = {0, 0, (float)size.w, (float)size.h},
+    });
 }
 
 // Resizable as asked, but always in fullscreen, where AppKit sizes the window to the screen, as SDL keeps it.
@@ -115,14 +128,15 @@ static void end_animation(void) {
         fit_content();
 }
 
-// Closing the window ends cog_run, as cog_quit does. Fullscreen's animation and the window's size are followed here.
+// A close request is the close event, whose default ends cog_run. The window's state, fullscreen's animation and its
+// size are followed here.
 @interface CogWindowDelegate : NSObject <NSWindowDelegate>
 @end
 
 @implementation CogWindowDelegate
 
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    cog_quit();
+    cog_event_record((cog_event){COG_EVENT_CLOSE});
     return NO;
 }
 
@@ -130,16 +144,31 @@ static void end_animation(void) {
     report();
 }
 
+// The layer follows the new scale; the surface follows the size in pixels reported.
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
+    window.contentView.layer.contentsScale = window.backingScaleFactor;
+    report();
+}
+
+- (void)windowDidMiniaturize:(NSNotification *)notification {
+    report();
+}
+
+- (void)windowDidDeminiaturize:(NSNotification *)notification {
     report();
 }
 
 // AppKit fails to take an inactive application's window into fullscreen, so fullscreen asked then is applied again
 // once the window becomes key.
 - (void)windowDidBecomeKey:(NSNotification *)notification {
+    report();
     if (!state.retry) return;
     state.retry = false;
     apply_fullscreen();
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification {
+    report();
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
@@ -223,11 +252,6 @@ void cog_macos_apply_window_changes(const cog_window_changes *changes) {
     apply_fullscreen();
 }
 
-cog_size cog_macos_window_pixels(void) {
-    NSSize pixels = [window convertRectToBacking:window.contentView.bounds].size;
-    return (cog_size){(int32_t)pixels.width, (int32_t)pixels.height};
-}
-
 uint32_t cog_macos_window_display(void) {
     return [window.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
@@ -252,6 +276,20 @@ uint32_t cog_macos_window_count(void) {
 
 void cog_macos_close_window(void) {
     [window performClose:nil];
+}
+
+void cog_macos_resize_window(cog_size size) {
+    NSRect frame = window.frame;
+    NSRect next = [window frameRectForContentRect:(NSRect){.size = to_points(size)}];
+    next.origin = NSMakePoint(frame.origin.x, NSMaxY(frame) - next.size.height);
+    [window setFrame:next display:YES];
+}
+
+void cog_macos_minimize_window(bool minimized) {
+    if (minimized)
+        [window miniaturize:nil];
+    else
+        [window deminiaturize:nil];
 }
 
 double cog_macos_refresh_rate(void) {
