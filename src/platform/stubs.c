@@ -61,8 +61,6 @@ void cog_vibrate(float, float) {}
 
 // File systems
 cog_fs cog_fs_create_disk(const char *) { return (cog_fs){}; }
-cog_fs cog_fs_create_memory(cog_bytes) { return (cog_fs){}; }
-cog_fs cog_fs_create_pack(const char *) { return (cog_fs){}; }
 cog_fs_rw cog_fs_rw_create_disk(const char *, const char *) { return (cog_fs_rw){}; }
 cog_fs cog_fs_get_default(void) { return (cog_fs){}; }
 

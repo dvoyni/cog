@@ -65,6 +65,17 @@ void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 // closed while pending included: suspending waits until none is left.
 uint32_t cog_file_writes_in_flight(void);
 
+// Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
+bool cog_file_path_ok(const char *call, const char *path);
+
+// A file system of reader's callbacks, as cog_fs_create makes, that is a pack file system: packs' own reads skip it.
+cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
+
+// A pack file system's own read of its pack: cog_file_read past every pack file system, so packs never wait on each
+// other, that calls settled once it is ready, not found or failed. settled runs without the file space's lock, on the
+// thread that settled it, which may be inside this call; it may close the file. 0 for a path cog_file_read refuses.
+cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
+
 // The window (architecture.md, Window). The setters only ask for it, from any thread. The system's begin_frame opens it
 // on the main thread at the start of the next frame, through cog_window_open_if_wanted; as updates start, the main
 // thread takes the snapshot they read, so cog_is_window_created reads true from the first update after the window
@@ -96,5 +107,32 @@ double cog_macos_refresh_rate(void);       // the display the window is on, in H
 void cog_macos_close_window(void);         // a close request, as from the close button: performClose:
 void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
 #endif
+
+// ---- Packs (architecture.md, Files: Pack files)
+
+// The pack format's reader, for memory packs and pack file systems, and for cogtool's writer to be checked against.
+// Every number is 32-bit unsigned, little-endian: the file count; per file its path's length, the UTF-8 path with no
+// terminator, its data's offset from the pack's start and its size; then the data.
+
+// One file of a pack: pointers into the pack's bytes.
+typedef struct cog_pack_file {
+    const char *path; // path_length bytes, not terminated
+    uint32_t path_length;
+    cog_bytes data;
+} cog_pack_file;
+
+// A pack's table of contents, sorted by path bytes.
+typedef struct cog_pack_toc {
+    cog_pack_file *files; // from cog_alloc; cog_free frees it
+    uint32_t count;
+} cog_pack_toc;
+
+// The longest reason cog_pack_read gives, terminator included.
+constexpr size_t cog_pack_reason_size = 160;
+
+// Reads pack's table of contents into *toc. False when the pack is malformed, with *toc empty and the reason in reason:
+// truncated; an offset or size past its end; a path empty, starting or ending with "/", with an empty component, "..",
+// or a NUL byte; a path twice; or a path that is a file and a directory both.
+bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
 
 #endif // COG_PLATFORM_H
