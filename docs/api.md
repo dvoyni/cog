@@ -192,7 +192,7 @@ Until 1.0, a minor release may break the API; a patch release never does.
 
 ### Resources
 
-Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it. An unmanaged resource is created into a handle from `cog_new_resource_id`. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
+Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it, and a container's loader into its sub-ids', `"<id>#<label>"`, each belonging to the id before its first `#`. An unmanaged resource is created into a handle from `cog_new_resource_id`. A create into any other handle, or into one holding a resource already, fails at the call, as does a get of an id holding a resource of another type, which gives 0. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
 
 ```c
 typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
