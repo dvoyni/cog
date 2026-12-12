@@ -96,6 +96,8 @@ A job runs a function `count` times, once per index, spread across worker thread
 
 Never wait on a job whose items can return false: in the single-threaded web build that hangs forever. Poll it instead. Such a wait is logged, and in single-thread mode it returns with the job unfinished.
 
+A job's handle answers until the game releases it with `cog_job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
+
 ```c
 typedef struct cog_job { uint64_t id; } cog_job;
 
@@ -109,6 +111,7 @@ COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting
 COG_THREADSAFE bool     cog_job_is_done(cog_job job);
 COG_THREADSAFE uint32_t cog_job_get_progress(cog_job job);        // items finished so far
 COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already started finish, those returning false too; no new ones start
+COG_THREADSAFE void     cog_job_release(cog_job job);             // asks no more of the job: its handle goes stale, and a running one runs to the end
 COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work
 COG_THREADSAFE uint32_t cog_job_get_worker_count(void);           // 0 in single-thread mode
 COG_THREADSAFE uint32_t cog_job_get_thread_index(void);           // 0 = main thread, 1..n = workers
