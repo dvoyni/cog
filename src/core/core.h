@@ -34,9 +34,11 @@ void cog_forget_logged_errors(void);
 // Windows, a table of condition variables keyed by address on Apple. Native only: the web has no threads to park.
 //
 // cog_wait parks the calling thread while *address holds expected. It may also return for no reason, so the caller
-// reads the word again. cog_wake_one and cog_wake_all wake one, or every, thread parked on address.
+// reads the word again. cog_wait_for parks the same way for at most about milliseconds; Windows' timer may stretch
+// it to its tick, some 16 ms. cog_wake_one and cog_wake_all wake one, or every, thread parked on address.
 
 void cog_wait(volatile uint32_t *address, uint32_t expected);
+void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t milliseconds);
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 

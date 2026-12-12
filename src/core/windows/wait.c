@@ -35,6 +35,11 @@ void cog_wait(volatile uint32_t *address, uint32_t expected) {
     synch.wait(address, &expected, sizeof expected, INFINITE);
 }
 
+void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t milliseconds) {
+    InitOnceExecuteOnce(&looked_up, look_up, nullptr, nullptr);
+    synch.wait(address, &expected, sizeof expected, milliseconds);
+}
+
 void cog_wake_one(volatile uint32_t *address) {
     InitOnceExecuteOnce(&looked_up, look_up, nullptr, nullptr);
     synch.wake_one((void *)address);

@@ -30,6 +30,15 @@ void cog_wait(volatile uint32_t *address, uint32_t expected) {
     pthread_mutex_unlock(&b->lock);
 }
 
+void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t milliseconds) {
+    struct bucket *b = bucket_of(address);
+    struct timespec timeout = {milliseconds / 1000, (long)(milliseconds % 1000) * 1000000};
+    pthread_mutex_lock(&b->lock);
+    if (__atomic_load_n(address, __ATOMIC_SEQ_CST) == expected)
+        pthread_cond_timedwait_relative_np(&b->parked, &b->lock, &timeout);
+    pthread_mutex_unlock(&b->lock);
+}
+
 void cog_wake_all(volatile uint32_t *address) {
     struct bucket *b = bucket_of(address);
     // Taking the lock orders the wake after any waiter's read; the broadcast can follow its release.

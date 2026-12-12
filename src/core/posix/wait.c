@@ -10,10 +10,17 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 void cog_wait(volatile uint32_t *address, uint32_t expected) {
     syscall(SYS_futex, address, FUTEX_WAIT_PRIVATE, expected, nullptr, nullptr, 0);
+}
+
+void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t milliseconds) {
+    // FUTEX_WAIT's timeout is relative.
+    struct timespec timeout = {milliseconds / 1000, (long)(milliseconds % 1000) * 1000000};
+    syscall(SYS_futex, address, FUTEX_WAIT_PRIVATE, expected, &timeout, nullptr, 0);
 }
 
 static void wake(volatile uint32_t *address, int count) {
