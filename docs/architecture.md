@@ -49,6 +49,7 @@ Render:
 - There is at most one window, and no functions to create or destroy it.
 - The engine starts with no window. The first call to any window setter, such as `cog_set_window_size` or `cog_set_window_fullscreen`, makes the window appear.
 - Until a size is set, the window opens at 1280×720 pixels, the size `cog_test_desc` gives an offscreen test by default.
+- Sizes are in pixels, the minimum size included: on a 2× display, a 1280×720 window is 640×360 points. The minimum size bounds the window's content, so a smaller size, set before or after it, is raised to it, and a window smaller than a new minimum grows to it. A size set in fullscreen is applied once the window leaves it.
 - Setters can be called from any thread. They only record the change; the main thread applies pending changes at the start of the next frame, creating the window first if there is none. If the same property is set several times before then, the last value wins.
 - Getters return the window's state as of the start of the current update, so a change made during an update shows up in the next one.
 - If the game never calls a window setter, the engine runs windowless: updates still run at their rate, and nothing is rendered.
@@ -58,6 +59,7 @@ Render:
 - On mobile the window is the app's full-screen surface, so size, minimum size and resizable are ignored; orientation can be locked to landscape or portrait. On desktop and web, orientation is ignored. On web the window is a canvas on the page.
 - The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
 - On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
+- On macOS, fullscreen is the system's own, a Space of its own, entered and left with an animation: `cog_is_window_fullscreen` reads true once the animation in ends and false once the animation out ends, and a change asked meanwhile waits for its end. macOS takes no window into fullscreen while another application is active, so there fullscreen is entered once the window becomes key.
 - Window icon and position come later.
 
 Cursor:

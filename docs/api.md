@@ -369,7 +369,7 @@ COG_THREADSAFE void cog_set_update_rate(float rate, float max_lag);
 
 ### Window
 
-One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot. See architecture.md.
+One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. See architecture.md.
 
 ```c
 typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, COG_ORIENTATION_PORTRAIT } cog_orientation;
@@ -377,9 +377,9 @@ typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, C
 // Window setters; the first one called creates the window
 COG_THREADSAFE void cog_set_window_title(const char *title);              // the string is copied; default: empty
 COG_THREADSAFE void cog_set_window_size(cog_size size);                   // desktop and web only; until set, the window opens at 1280×720 pixels
-COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none
+COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none; a smaller window grows to it
 COG_THREADSAFE void cog_set_window_resizable(bool resizable);             // desktop only; default: true
-COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);
+COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);          // reads true once the system has entered it
 COG_THREADSAFE void cog_set_window_orientation(cog_orientation orientation);   // mobile only; default: any
 
 COG_THREADSAFE bool     cog_is_window_created(void);

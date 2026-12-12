@@ -224,9 +224,9 @@ typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, C
 // Window setters; the first one called creates the window
 COG_API COG_THREADSAFE void cog_set_window_title(const char *title);              // the string is copied; default: empty
 COG_API COG_THREADSAFE void cog_set_window_size(cog_size size);                   // desktop and web only; until set, the window opens at 1280×720 pixels
-COG_API COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none
+COG_API COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none; a smaller window grows to it
 COG_API COG_THREADSAFE void cog_set_window_resizable(bool resizable);             // desktop only; default: true
-COG_API COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);
+COG_API COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);          // reads true once the system has entered it
 COG_API COG_THREADSAFE void cog_set_window_orientation(cog_orientation orientation);   // mobile only; default: any
 
 COG_API COG_THREADSAFE bool     cog_is_window_created(void);
