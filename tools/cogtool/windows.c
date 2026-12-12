@@ -97,6 +97,29 @@ entry *system_list(const char *folder, size_t *count) {
     return entries;
 }
 
+entry_kind system_kind(const char *path) {
+    wchar_t *wide = widen(path);
+    WIN32_FIND_DATAW found = {};
+    DWORD attributes = GetFileAttributesW(wide);
+    // A link's target decides what it is.
+    bool ok = attributes != INVALID_FILE_ATTRIBUTES &&
+              (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT) || follow(wide, &found));
+    // Kept for system_error.
+    DWORD error = GetLastError();
+    free(wide);
+    SetLastError(error);
+    if (!ok) return entry_missing;
+    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) attributes = found.dwFileAttributes;
+    return attributes & FILE_ATTRIBUTE_DIRECTORY ? entry_folder : entry_file;
+}
+
+bool system_make_folder(const char *path) {
+    wchar_t *wide = widen(path);
+    bool ok = CreateDirectoryW(wide, nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
+    free(wide);
+    return ok;
+}
+
 FILE *system_open(const char *path, const char *mode) {
     wchar_t *wide_path = widen(path), *wide_mode = widen(mode);
     FILE *file = _wfopen(wide_path, wide_mode);

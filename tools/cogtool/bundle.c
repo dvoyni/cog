@@ -1,0 +1,232 @@
+// cogtool bundle, which packages a built game for a platform (architecture.md, Shipping):
+//
+//     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
+//                    [--category <category>] [--icon <png>]... [--files <folder>] <binary>...
+//
+// What every platform shares: the flags, read and checked before anything is written, the files at the read-only
+// disk root with NOTICES.txt, and the icons (icons.c). Each platform writes its own layout and formats.
+
+#include "cogtool.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+struct platform {
+    const char *name;
+    const char *const *categories; // NULL where it takes no --category
+    const char *default_category;
+    size_t most_binaries;
+    bool needs_id_and_version; // where they are written into the app
+    // Writes the bundle into b->out; NULL until the platform's layout is built.
+    void (*write)(bundle *b);
+};
+
+// The Desktop Menu Specification's main categories.
+static const char *const linux_categories[] = {
+    "AudioVideo", "Audio",    "Video",  "Development", "Education", "Game",    "Graphics",
+    "Network",    "Office",   "Science", "Settings",   "System",    "Utility", nullptr,
+};
+
+// Apple's LSApplicationCategoryType values, without "public.app-category.".
+static const char *const macos_categories[] = {
+    "business",          "developer-tools",  "education",     "entertainment",   "finance",
+    "games",             "graphics-design",  "healthcare-fitness", "lifestyle",  "medical",
+    "music",             "news",             "photography",   "productivity",    "reference",
+    "social-networking", "sports",           "travel",        "utilities",       "video",
+    "weather",           "action-games",     "adventure-games", "arcade-games",  "board-games",
+    "card-games",        "casino-games",     "dice-games",    "educational-games", "family-games",
+    "kids-games",        "music-games",      "puzzle-games",  "racing-games",    "role-playing-games",
+    "simulation-games",  "sports-games",     "strategy-games", "trivia-games",   "word-games",
+    nullptr,
+};
+
+// Android's android:appCategory values.
+static const char *const android_categories[] = {
+    "accessibility", "audio", "game", "image", "maps", "news", "productivity", "social", "video", nullptr,
+};
+
+static const platform platforms[] = {
+    {"windows", nullptr, nullptr, 1, false, nullptr},
+    {"linux", linux_categories, "Game", 1, false, nullptr},
+    {"macos", macos_categories, "games", 1, true, nullptr},
+    {"ios", nullptr, nullptr, 1, true, nullptr},
+    // A library for each ABI: arm64-v8a and x86_64.
+    {"android", android_categories, "game", 2, true, nullptr},
+    {"web", nullptr, nullptr, 1, false, nullptr},
+};
+constexpr size_t platform_count = sizeof platforms / sizeof *platforms;
+
+static const char platform_names[] = "windows, linux, macos, ios, android or web";
+
+// ---- the flags
+
+typedef enum flag { flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files } flag;
+
+static const char *const flags[] = {"--out", "--cog", "--name", "--id", "--version", "--category", "--icon", "--files"};
+constexpr size_t flag_count = sizeof flags / sizeof *flags;
+
+const char *id_problem(const char *id) {
+    size_t words = 0;
+    for (const char *at = id;; at++) {
+        if (!((*at >= 'a' && *at <= 'z') || (*at >= 'A' && *at <= 'Z')))
+            return "each of its words must start with an ASCII letter";
+        while ((*at >= 'a' && *at <= 'z') || (*at >= 'A' && *at <= 'Z') || (*at >= '0' && *at <= '9')) at++;
+        words++;
+        if (*at == '\0') break;
+        if (*at != '.') return "its words may hold only ASCII letters and digits, joined by dots";
+    }
+    return words < 2 ? "it needs two or more words joined by dots" : nullptr;
+}
+
+// Fails unless name is one cogtool can name a file with on every host.
+static void check_name(const char *name) {
+    if (!name[0]) fail("--name: empty");
+    for (const char *at = name; *at; at++)
+        if ((unsigned char)*at < 0x20 || *at == 0x7f || strchr("/\\:*?\"<>|", *at))
+            fail("--name \"%s\": a file's name cannot hold '%c'", name, (unsigned char)*at < 0x20 ? '?' : *at);
+    if (name[0] == '.' || name[0] == ' ' || name[strlen(name) - 1] == '.' || name[strlen(name) - 1] == ' ')
+        fail("--name \"%s\": a file's name cannot start or end with a dot or a space", name);
+}
+
+// The category given, checked against p's list, or p's default.
+static const char *check_category(const platform *p, const char *category) {
+    if (!p->categories) {
+        if (category) fail("--category %s: %s bundles take no category", category, p->name);
+        return nullptr;
+    }
+    if (!category) return p->default_category;
+    for (const char *const *c = p->categories; *c; c++)
+        if (strcmp(*c, category) == 0) return category;
+    char list[2048] = "";
+    for (const char *const *c = p->categories; *c; c++) {
+        strcat(list, c == p->categories ? "" : c[1] ? ", " : " or ");
+        strcat(list, *c);
+    }
+    fail("--category %s: not one of %s's: %s", category, p->name, list);
+}
+
+// Fails naming flag and path unless path is a folder.
+static void check_folder(const char *flag, const char *path) {
+    entry_kind kind = system_kind(path);
+    if (kind == entry_missing) fail("%s %s: cannot find it: %s", flag, path, system_error());
+    if (kind != entry_folder) fail("%s %s: not a folder", flag, path);
+}
+
+bundle bundle_read(int argc, char **args) {
+    if (argc < 1) fail("bundle needs a platform: %s", platform_names);
+    bundle b = {};
+    for (size_t i = 0; i < platform_count; i++)
+        if (strcmp(args[0], platforms[i].name) == 0) b.platform = &platforms[i];
+    if (!b.platform) fail("bundle %s: not a platform; give %s", args[0], platform_names);
+    const platform *p = b.platform;
+
+    const char *values[flag_count] = {};
+    const char **icons = allocate((size_t)argc * sizeof *icons);
+    size_t icon_count = 0;
+    b.binaries = allocate((size_t)argc * sizeof *b.binaries);
+    for (int i = 1; i < argc; i++) {
+        if (strncmp(args[i], "--", 2) != 0) {
+            b.binaries[b.binary_count++] = args[i];
+            continue;
+        }
+        size_t f = 0;
+        while (f < flag_count && strcmp(args[i], flags[f]) != 0) f++;
+        if (f == flag_count)
+            fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon "
+                 "and --files",
+                 args[i]);
+        if (i + 1 == argc) fail("%s: needs a value", args[i]);
+        const char *value = args[++i];
+        if (f == flag_icon) {
+            icons[icon_count++] = value;
+        } else {
+            if (values[f]) fail("%s: given twice", flags[f]);
+            values[f] = value;
+        }
+    }
+
+    // What every bundle needs, then what this platform does.
+    for (flag f = flag_out; f <= flag_version; f++)
+        if (!values[f] && (f <= flag_name || p->needs_id_and_version))
+            fail("bundle %s needs %s", p->name, flags[f]);
+    b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
+    b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
+    check_name(b.name);
+    if (b.id) {
+        const char *problem = id_problem(b.id);
+        if (problem) fail("--id %s: %s", b.id, problem);
+    }
+    if (b.version && !b.version[0]) fail("--version: empty");
+    b.category = check_category(p, values[flag_category]);
+
+    // The binaries, the cog zip's folder, the files and the icons.
+    if (b.binary_count == 0) fail("bundle %s needs the game's binary", p->name);
+    if (b.binary_count > p->most_binaries)
+        fail("bundle %s takes %s, given %zu", p->name, p->most_binaries == 1 ? "one binary" : "a binary for each ABI",
+             b.binary_count);
+    for (size_t i = 0; i < b.binary_count; i++) {
+        entry_kind kind = system_kind(b.binaries[i]);
+        if (kind == entry_missing) fail("%s: cannot find it: %s", b.binaries[i], system_error());
+        if (kind != entry_file) fail("%s: not a file", b.binaries[i]);
+    }
+    check_folder("--cog", b.cog);
+    if (b.files) check_folder("--files", b.files);
+    b.shipped = shipped_files(b.files, b.cog, &b.shipped_count);
+    b.icons = icons_read(icons, icon_count);
+    free(icons);
+
+    entry_kind out = system_kind(b.out);
+    if (out != entry_missing && out != entry_folder) fail("--out %s: not a folder", b.out);
+    return b;
+}
+
+int bundle_command(int argc, char **args) {
+    bundle b = bundle_read(argc, args);
+    if (!b.platform->write) fail("bundle %s: not built yet", b.platform->name);
+    b.platform->write(&b);
+    return 0;
+}
+
+// ---- the files
+
+found_file *shipped_files(const char *files, const char *cog, size_t *count) {
+    found_file *found = nullptr;
+    *count = 0;
+    if (files) found = find_files(files, count);
+    char *notices = join(cog, "NOTICES.txt");
+    for (size_t i = 0; i < *count; i++)
+        if (strcmp(found[i].path, "NOTICES.txt") == 0)
+            fail("%s: in the place of %s, which every bundle carries beside the files; rename it", found[i].source,
+                 notices);
+    entry_kind kind = system_kind(notices);
+    if (kind == entry_missing)
+        fail("--cog %s: holds no NOTICES.txt; give the folder the target's cog zip was unpacked into", cog);
+    if (kind != entry_file) fail("%s: not a file", notices);
+    size_t capacity = *count;
+    found = grow(found, &capacity, *count, sizeof *found);
+    FILE *in = system_open(notices, "rb");
+    uint64_t size;
+    if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", notices, system_error());
+    fclose(in);
+    found[(*count)++] = (found_file){join("", "NOTICES.txt"), notices, size};
+    return found;
+}
+
+void copy_files(const found_file *files, size_t count, const char *root) {
+    make_folders(root);
+    for (size_t i = 0; i < count; i++) {
+        char *path = join(root, files[i].path);
+        // Its folder, made where missing.
+        char *slash = strrchr(path, '/');
+        if (slash > path + strlen(root)) {
+            *slash = '\0';
+            make_folders(path);
+            *slash = '/';
+        }
+        FILE *out = system_open(path, "wb");
+        if (!out) fail("%s: cannot write it: %s", path, system_error());
+        copy_file_into(out, path, &files[i]);
+        if (fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+        free(path);
+    }
+}

@@ -1,0 +1,90 @@
+// cogtool's tests' shared helpers: files in UTF-8 paths, a scratch folder per test, and cogtool's runs.
+
+#pragma once
+
+#include "test.h"
+
+#include <stdint.h>
+#include <stdio.h>
+
+// ---- the fixture
+
+// The fixture's files, in their pack's order, with their sizes, then the ones it leaves out: names starting with a dot.
+typedef struct fixture_file {
+    const char *path;
+    uint64_t size;
+} fixture_file;
+
+static const fixture_file packed[] = {
+    {"B.txt", 23},
+    {"a.txt", 25},
+    {"empty", 0},
+    {"nested.txt", 21},
+    {"nested/deep/data.bin", 37},
+    {"nested/z.txt", 4},
+    {"nested/\xc3\xa9.txt", 18},
+};
+constexpr int packed_count = sizeof packed / sizeof *packed;
+
+static const char *const left_out[] = {".hidden", ".dotdir/inside.txt", "nested/.secret"};
+constexpr int left_out_count = sizeof left_out / sizeof *left_out;
+
+// ---- files, in UTF-8 paths
+
+typedef char path_buffer[1024];
+
+#if defined(_WIN32)
+typedef wchar_t wide_buffer[1024];
+
+// path in UTF-16, in out.
+const wchar_t *wide(const char *path, wide_buffer out);
+#endif
+
+FILE *open_file(const char *path, const char *mode);
+
+// The whole file at path, from malloc, its size in *size; NULL if it cannot be read.
+uint8_t *read_file(const char *path, size_t *size);
+
+bool write_file(const char *path, const void *bytes, size_t size);
+bool exists(const char *path);
+void make_folder(const char *path);
+
+// ---- a scratch folder per test, removed at its end
+
+// The test's scratch folder.
+extern path_buffer scratch_root;
+
+// Makes a new folder for the test, with a space in its name for the command line to quote.
+void scratch(void);
+
+// The path of name in the scratch folder; a name ending in "/" is a folder, made here.
+const char *in_scratch(const char *name);
+
+// Removes the scratch folder and everything in it.
+void remove_scratch(void);
+
+// Defines a test whose body runs with a new scratch folder, removed once it ends, however it ends.
+#define SCRATCH_TEST(name)                                                                \
+    static void name##_in_scratch(void);                                                  \
+    TEST(name) {                                                                          \
+        scratch();                                                                        \
+        name##_in_scratch();                                                              \
+        remove_scratch();                                                                 \
+    }                                                                                     \
+    static void name##_in_scratch(void)
+
+// ---- running cogtool
+
+// Runs cogtool with its arguments, into *child; skips without cogtool's path.
+#define COGTOOL(child, ...)                                                               \
+    do {                                                                                  \
+        if (!test_arg(0)) SKIP("no cogtool given: zig build test passes its path");      \
+        const char *argv_[] = {test_arg(0), __VA_ARGS__, nullptr};                        \
+        RUN_PROGRAM(argv_, (child));                                                      \
+    } while (0)
+
+// Whether a run failed with exit code 1 or 2 and one line of output, "cogtool: " and the message.
+bool failed_in_one_line(const struct test_child *child, int exit_code);
+
+// The fixture folder's path, given by the build.
+const char *fixture(void);
