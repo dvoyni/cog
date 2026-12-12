@@ -11,7 +11,8 @@
 // written in, so checks sit in the test's body or in void helpers.
 //
 // The program runs the tests whose names contain its first argument, every
-// test without one, and ends with the counts of passed, failed and skipped
+// test without one or with "", and gives the arguments after it to its tests
+// through test_arg. It ends with the counts of passed, failed and skipped
 // tests. Any failure makes it exit with 1.
 //
 // While a test runs, the harness is cog's log sink: an error cog logs, at
@@ -117,6 +118,18 @@ struct test_child {
         if (!test_spawn(#name, (child), __FILE__, __LINE__)) return;                      \
     } while (0)
 
+// Runs the program at `argv[0]`, with the arguments after it up to a NULL,
+// each in UTF-8, and waits for it to end, filling `*child` as SPAWN does. It
+// fails the test if the program cannot be started, and skips it on the web.
+#define RUN_PROGRAM(argv, child)                                                          \
+    do {                                                                                  \
+        if (!test_run_program((argv), (child), __FILE__, __LINE__)) return;              \
+    } while (0)
+
+// The program's arguments after the filter, which its build passes it: the
+// i-th from 0, or NULL past the last.
+const char *test_arg(int i);
+
 // What the macros call.
 
 void test_register(struct test *test);
@@ -135,6 +148,7 @@ bool test_check_eq_ptr(const void *expected, const void *actual, const char *fil
 void test_expect_error(const char *text, const char *file, int line, const char *expr);
 void test_register_child(struct test *child);
 bool test_spawn(const char *name, struct test_child *child, const char *file, int line);
+bool test_run_program(const char *const *argv, struct test_child *child, const char *file, int line);
 
 // The runner, which the harness's own tests drive with tests of their own.
 

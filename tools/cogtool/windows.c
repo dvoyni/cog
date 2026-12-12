@@ -1,0 +1,144 @@
+// cogtool's system file on Windows (cogtool.h): names go through the wide API, converted from and to UTF-8, and
+// stdout and stderr write bytes as they are.
+
+#include "cogtool.h"
+
+#include <fcntl.h>
+#include <io.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include <windows.h>
+
+#include <shellapi.h>
+
+// text in UTF-16, from allocate.
+static wchar_t *widen(const char *text) {
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0);
+    if (length == 0) fail("%s: not UTF-8", text);
+    wchar_t *wide = allocate((size_t)length * sizeof *wide);
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, length);
+    return wide;
+}
+
+// wide in UTF-8, from allocate.
+static char *narrow(const wchar_t *wide) {
+    int length = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+    char *text = allocate((size_t)length);
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, length, nullptr, nullptr);
+    return text;
+}
+
+char **system_start(int *argc, char **) {
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    // A console shows the UTF-8 written to it.
+    SetConsoleOutputCP(CP_UTF8);
+    int count;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!wide) fail("cannot read the command line: %s", system_error());
+    *argc = count;
+    char **args = allocate((size_t)(count + 1) * sizeof *args);
+    for (int i = 0; i < count; i++) args[i] = narrow(wide[i]);
+    args[count] = nullptr;
+    LocalFree(wide);
+    return args;
+}
+
+// A reparse point's find data describes the link; its target's attributes and size are the file's.
+static bool follow(const wchar_t *path, WIN32_FIND_DATAW *found) {
+    HANDLE file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info;
+    bool ok = GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    if (!ok) return false;
+    found->dwFileAttributes = info.dwFileAttributes;
+    found->nFileSizeHigh = info.nFileSizeHigh;
+    found->nFileSizeLow = info.nFileSizeLow;
+    return true;
+}
+
+entry *system_list(const char *folder, size_t *count) {
+    char *pattern = join(folder, "*");
+    wchar_t *wide_pattern = widen(pattern);
+    free(pattern);
+    WIN32_FIND_DATAW found;
+    HANDLE find = FindFirstFileExW(wide_pattern, FindExInfoBasic, &found, FindExSearchNameMatch, nullptr,
+                                   FIND_FIRST_EX_LARGE_FETCH);
+    free(wide_pattern);
+    if (find == INVALID_HANDLE_VALUE) fail("%s: cannot list it: %s", folder, system_error());
+    entry *entries = nullptr;
+    size_t capacity = 0;
+    *count = 0;
+    do {
+        if (found.cFileName[0] == L'.') continue;
+        char *name = narrow(found.cFileName);
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            char *path = join(folder, name);
+            wchar_t *wide_path = widen(path);
+            if (!follow(wide_path, &found)) fail("%s: cannot read it: %s", path, system_error());
+            free(wide_path);
+            free(path);
+        }
+        entries = grow(entries, &capacity, *count, sizeof *entries);
+        bool folder_entry = found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+        uint64_t size = (uint64_t)found.nFileSizeHigh << 32 | found.nFileSizeLow;
+        entries[(*count)++] = (entry){name, folder_entry ? entry_folder : entry_file, folder_entry ? 0 : size};
+    } while (FindNextFileW(find, &found));
+    DWORD error = GetLastError();
+    FindClose(find);
+    if (error != ERROR_NO_MORE_FILES) {
+        SetLastError(error);
+        fail("%s: cannot list it: %s", folder, system_error());
+    }
+    return entries;
+}
+
+FILE *system_open(const char *path, const char *mode) {
+    wchar_t *wide_path = widen(path), *wide_mode = widen(mode);
+    FILE *file = _wfopen(wide_path, wide_mode);
+    free(wide_path);
+    free(wide_mode);
+    return file;
+}
+
+bool system_size(FILE *file, uint64_t *size) {
+    struct __stat64 info;
+    if (_fstat64(_fileno(file), &info) != 0) return false;
+    *size = (uint64_t)info.st_size;
+    return true;
+}
+
+bool system_replace(const char *from, const char *to) {
+    wchar_t *wide_from = widen(from), *wide_to = widen(to);
+    bool ok = MoveFileExW(wide_from, wide_to, MOVEFILE_REPLACE_EXISTING);
+    free(wide_from);
+    free(wide_to);
+    return ok;
+}
+
+void system_remove(const char *path) {
+    wchar_t *wide = widen(path);
+    DeleteFileW(wide);
+    free(wide);
+}
+
+const char *system_error(void) {
+    static char text[256];
+    DWORD error = GetLastError();
+    wchar_t wide[256];
+    DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0, wide,
+                                  256, nullptr);
+    // The system's message ends its line, which the failure's own line ends instead.
+    while (length > 0 && (wide[length - 1] == L'\r' || wide[length - 1] == L'\n' || wide[length - 1] == L'.')) length--;
+    if (length == 0) {
+        snprintf(text, sizeof text, "error %lu", (unsigned long)error);
+        return text;
+    }
+    wide[length] = L'\0';
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, text, sizeof text, nullptr, nullptr);
+    return text;
+}

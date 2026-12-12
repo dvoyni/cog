@@ -9,6 +9,7 @@
 // load, and is never held while calling into the file space.
 
 #include "platform/platform.h"
+#include "platform/pack_path.h"
 #include "core/core.h"
 #include "cog.h"
 
@@ -61,24 +62,6 @@ static uint32_t under(const cog_pack_toc *toc, const char *dir, size_t length, u
     return past(toc, dir, length, 0);
 }
 
-// What is wrong with a path of length bytes, or NULL when it is a valid relative path.
-static const char *path_problem(const char *path, uint32_t length) {
-    if (length == 0) return "is empty";
-    if (memchr(path, '\0', length)) return "holds a NUL byte";
-    if (path[0] == '/') return "starts with \"/\"";
-    if (path[length - 1] == '/') return "ends with \"/\"";
-    for (uint32_t i = 0; i + 1 < length; i++) {
-        if (path[i] == '.' && path[i + 1] == '.') return "contains \"..\"";
-        if (path[i] == '/' && path[i + 1] == '/') return "has an empty component";
-    }
-    return nullptr;
-}
-
-// How much of a path of length bytes a reason shows.
-static int shown(uint32_t length) {
-    return length < 64 ? (int)length : 64;
-}
-
 bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]) {
     *toc = (cog_pack_toc){};
     const uint8_t *bytes = pack.ptr;
@@ -104,14 +87,15 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
         at += 4 + (size_t)length;
         uint32_t offset = read_u32(bytes + at), data_size = read_u32(bytes + at + 4);
         at += 8;
-        const char *problem = path_problem(path, length);
+        const char *problem = cog_pack_path_problem(path, length);
+        int shown = cog_pack_path_shown(length);
         if (problem) {
-            snprintf(reason, cog_pack_reason_size, "file %u's path \"%.*s\" %s", i, shown(length), path, problem);
+            snprintf(reason, cog_pack_reason_size, "file %u's path \"%.*s\" %s", i, shown, path, problem);
             goto malformed;
         }
         if ((uint64_t)offset + data_size > size) {
-            snprintf(reason, cog_pack_reason_size, "\"%.*s\"'s %u bytes at %u run past the pack's %zu", shown(length),
-                     path, data_size, offset, size);
+            snprintf(reason, cog_pack_reason_size, "\"%.*s\"'s %u bytes at %u run past the pack's %zu", shown, path,
+                     data_size, offset, size);
             goto malformed;
         }
         read.files[i] = (cog_pack_file){path, length, {bytes + offset, data_size}};
@@ -125,7 +109,8 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
                               : under(&read, f->path, f->path_length, &first) > first ? "is a file and a directory"
                                                                                        : nullptr;
         if (problem) {
-            snprintf(reason, cog_pack_reason_size, "\"%.*s\" %s", shown(f->path_length), f->path, problem);
+            snprintf(reason, cog_pack_reason_size, "\"%.*s\" %s", cog_pack_path_shown(f->path_length), f->path,
+                     problem);
             goto malformed;
         }
     }

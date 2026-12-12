@@ -3,3 +3,6 @@
 # tests/headers/api.diff byte for byte, and the scripts run under bash.
 * text=auto eol=lf
 *.ttf binary
+# cogtool's fixture is packed byte for byte, its CRLF line included, and its
+# pack's checksum is the same on every system.
+tests/cogtool/fixture/** binary
