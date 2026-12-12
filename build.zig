@@ -136,6 +136,7 @@ pub fn build(b: *std.Build) !void {
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
+    webBuild(b, options);
 }
 
 const Options = struct {
@@ -288,6 +289,8 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
         .strip = !debug,
         // Trapping checks need no runtime in a library another toolchain links.
         .sanitize_c = if (debug) .trap else null,
+        // The web's stack protector would import WASI for its guard's random value.
+        .stack_protector = if (OsDir.web.builds(t)) false else null,
         // A game may link libcog.a into a shared library of its own.
         .pic = if (OsDir.web.builds(t)) null else true,
     });
@@ -404,13 +407,7 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
 /// values while they are stubs.
 fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
     const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
-    const headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
-
-    const api_check = b.addExecutable(.{
-        .name = "api_check",
-        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = .Debug, .link_libc = true }),
-    });
-    api_check.root_module.addCSourceFile(.{ .file = b.path("tests/headers/api_check.c"), .flags = &.{"-std=c23"} });
+    const api_check = apiCheck(b);
 
     // api.md's code blocks and the headers differ only as tests/headers/api.diff records.
     const diff = b.addRunArtifact(api_check);
@@ -435,7 +432,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const calls_c = calls.addOutputFileArg("calls.c");
     for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c"))
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
-    for (headers) |h| calls.addFileInput(b.path(h));
+    for (public_headers) |h| calls.addFileInput(b.path(h));
     step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
     const lib = dynamic orelse return;
     step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
@@ -455,6 +452,18 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     exports.addDirectoryArg(b.path("include"));
     if (o.target.result.os.tag == .macos) exports.addArg("--macho");
     step.dependOn(&exports.step);
+}
+
+const public_headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
+
+/// tests/headers/api_check.c, built for the host.
+fn apiCheck(b: *std.Build) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = "api_check",
+        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = .Debug, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path("tests/headers/api_check.c"), .flags = &.{"-std=c23"} });
+    return exe;
 }
 
 /// The cog library a header check program links, if any.
@@ -565,4 +574,134 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
     const check = b.addRunArtifact(checker);
     check.addFileArg(list.captureStdOut(.{}));
     step.dependOn(&check.step);
+}
+
+/// The web target (architecture.md, Build): cog.js installed beside libcog.a,
+/// and `zig build check-web`.
+fn webBuild(b: *std.Build, o: Options) void {
+    if (OsDir.web.builds(o.target.result))
+        b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
+    addWebChecks(b);
+}
+
+/// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
+/// modules' order and by name within one, with no bundler (architecture.md,
+/// Repository). They are read while configuring, which Zig repeats when a
+/// script is added, removed or changed, so a new script needs no change here.
+fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
+    const io = b.graph.io;
+    var js: std.ArrayList(u8) = .empty;
+    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from each module's src/<module>/web/*.js.\n") catch @panic("OOM");
+    // Zig tracks only paths that exist, so the nearest one that does notices a
+    // module's directory or its web/ being made.
+    b.dependOnDirectoryContents(b.path(root));
+    // `sources` names each module once at its top level.
+    for (sources) |s| if (std.mem.indexOfScalar(u8, s.dir, '/') == null) {
+        const module = b.fmt("{s}/{s}", .{ root, s.dir });
+        const web = b.fmt("{s}/web", .{module});
+        var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => {
+                if (b.root.access(io, module, .{})) b.dependOnDirectoryContents(b.path(module)) else |_| {}
+                continue;
+            },
+            else => std.process.fatal("{s}: {t}", .{ web, err }),
+        };
+        defer dir.close(io);
+        b.dependOnDirectoryContents(b.path(web));
+
+        var names: std.ArrayList([]const u8) = .empty;
+        var it = dir.iterate();
+        while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
+            if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
+                names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+        std.mem.sort([]const u8, names.items, {}, lessThan);
+
+        for (names.items) |name| {
+            const file = b.fmt("{s}/{s}", .{ web, name });
+            b.dependOnFileContents(b.path(file));
+            const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
+                std.process.fatal("{s}: {t}", .{ file, err });
+            js.print(b.allocator, "\n// {s}\n{s}{s}", .{ file, text, if (std.mem.endsWith(u8, text, "\n")) "" else "\n" }) catch @panic("OOM");
+        }
+    };
+    return b.addWriteFiles().add("cog.js", js.items);
+}
+
+fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// `zig build check-web`, for wasm32-wasi in Debug and ReleaseSmall whatever
+/// `-Dtarget` and `-Doptimize` say: a reactor linked from libcog.a as a game
+/// links game.wasm imports nothing from WASI, libcog.a leaves out the vendored
+/// code the browser stands in for, and cog.js joins a test tree's scripts in
+/// order. Needs llvm-nm or an nm that reads wasm.
+fn addWebChecks(b: *std.Build) void {
+    const step = b.step("check-web", "Check the web's libcog.a for WASI imports and left-out code, and cog.js's join");
+    const checker = b.addExecutable(.{
+        .name = "check-web",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
+    const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
+
+    // The table of every function in cog.h and cog_test.h. With no stubs to
+    // call, its main is empty, so the reactor's own code imports nothing.
+    const calls = b.addRunArtifact(apiCheck(b));
+    calls.addArg("calls");
+    calls.addDirectoryArg(b.path("include"));
+    const calls_c = calls.addOutputFileArg("calls.c");
+    for (public_headers) |h| calls.addFileInput(b.path(h));
+
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
+        const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null };
+        const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
+
+        // The game's toolchain is zig cc, with the flags a game's debug build needs.
+        const cc = b.addSystemCommand(&.{ b.graph.zig_exe, "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", "-std=c23" });
+        cc.addArgs(if (optimize == .debug) &.{ "-O0", "-fsanitize-trap=undefined", "-fno-stack-protector" } else &.{"-Os"});
+        cc.addPrefixedDirectoryArg("-I", b.path("include"));
+        cc.addFileArg(b.path("tests/build/web_reactor.c"));
+        cc.addFileArg(calls_c);
+        cc.addFileArg(libcog);
+        cc.addArg("-o");
+        const imports = b.addRunArtifact(checker);
+        imports.addArg("imports");
+        imports.addFileArg(cc.addOutputFileArg(b.fmt("reactor-{t}.wasm", .{optimize})));
+        step.dependOn(&imports.step);
+
+        // Members and symbols, local ones included: vendored code links
+        // internally. Only Debug's unstripped library keeps local names; both
+        // modes compile the vendored code with the same switches.
+        const members = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "t" });
+        members.addFileArg(libcog);
+        const symbols = b.addRunFile(nm);
+        symbols.addArg("--defined-only");
+        symbols.addFileArg(libcog);
+        // nm says on stderr when a member has no symbols at all.
+        _ = symbols.captureStdErr(.{});
+        const left_out = b.addRunArtifact(checker);
+        left_out.addArg("left-out");
+        left_out.addFileArg(members.captureStdOut(.{}));
+        left_out.addFileArg(symbols.captureStdOut(.{}));
+        step.dependOn(&left_out.step);
+    }
+
+    // tests/build/cogjs/src: two scripts in core, joined by name; gfx's with no
+    // final newline and a .txt beside it; platform, audio and scene with none.
+    const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
+        \\// cog.js, joined by cog's build from each module's src/<module>/web/*.js.
+        \\
+        \\// tests/build/cogjs/src/core/web/a.js
+        \\const a = 1;
+        \\
+        \\// tests/build/cogjs/src/core/web/b.js
+        \\const b = a + 1;
+        \\
+        \\// tests/build/cogjs/src/gfx/web/gfx.js
+        \\const gfx = b + 1;
+        \\
+    });
+    step.dependOn(&joined.step);
 }
