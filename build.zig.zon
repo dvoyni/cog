@@ -52,6 +52,7 @@
         "build.zig",
         "build.zig.zon",
         "include",
+        "LICENSE",
         "src",
         "vendor",
     },
