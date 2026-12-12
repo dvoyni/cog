@@ -88,8 +88,9 @@ const test_programs = [_]Sources{
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };
 
-/// cogtool's test program, built only for a desktop host.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{"cogtool_tests.c"} };
+/// cogtool's test program, built only for a desktop host, with cogtool's own
+/// files but its main.
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "scratch.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -339,22 +340,24 @@ fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*st
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (kcov) kcovMerge(b, step) else null;
     for (test_programs) |p| {
-        const run = testRun(b, o, libcog, p, merge);
+        const run = testRun(b, o, libcog, p, false, merge);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
     if (cogtool) |exe| {
-        const run = testRun(b, o, libcog, cogtool_tests, merge);
+        const run = testRun(b, o, libcog, cogtool_tests, true, merge);
         run.addArg(filter orelse "");
         run.addArtifactArg(exe);
         run.addDirectoryArg(b.path("tests/cogtool/fixture"));
+        run.addFileArg(b.path(cog_icon));
         step.dependOn(&run.step);
     }
 }
 
-/// The run of the test program `p`, built against the static library, under
-/// kcov when `merge` is given.
-fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
+/// The run of the test program `p`, built against the static library, and
+/// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
+/// given.
+fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
     const mod = b.createModule(.{
         .target = o.target,
         .optimize = o.optimize,
@@ -366,6 +369,11 @@ fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, me
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
     mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
+    // Its tests include cogtool's own header.
+    if (with_cogtool) {
+        mod.addIncludePath(b.path("tools/cogtool"));
+        addCogtool(b, mod, o.target.result, false);
+    }
     // libcog.a with wgpu-native's members, which a Compile artifact lacks.
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
@@ -808,6 +816,13 @@ const notices = [_]Notice{
     },
 };
 
+/// The third-party notices inside cogtool, beside cog's licence, which also
+/// covers cog's own icon: the stb libraries its icons are made with.
+const tool_notices = [_]Notice{
+    .{ .name = "stb_image and stb_image_write", .files = &.{"vendor/stb/LICENSE"} },
+    .{ .name = "stb_image_resize2", .files = &.{"vendor/stb_image_resize2/LICENSE"} },
+};
+
 const Notice = struct {
     name: []const u8,
     files: []const []const u8,
@@ -878,7 +893,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
     const text = b.addWriteFiles();
     files.appendSlice(a, &.{
-        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, t)) },
+        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t)) },
         .{ .path = "README.md", .source = text.add("README.md", readme(b, t, version, target, build_name, lines.items)) },
     }) catch @panic("OOM");
     const stage = b.addWriteFiles();
@@ -1124,25 +1139,38 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
 
 /// cogtool for `target`, a command-line program in C that links libc alone.
 fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) *std.Build.Step.Compile {
-    const t = target.result;
     const mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
-    // The pack format's path rules, shared with platform's reader.
-    mod.addIncludePath(b.path("src"));
-    // Its commands, and the system's own file.
-    const files: []const []const u8 = if (OsDir.windows.builds(t)) &.{ "cogtool.c", "windows.c" } else &.{ "cogtool.c", "posix.c" };
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = files, .flags = &cogtool_flags });
-    // CommandLineToArgvW, which gives the arguments in UTF-16.
-    if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
+    addCogtool(b, mod, target.result, true);
     return b.addExecutable(.{ .name = "cogtool", .root_module = mod });
 }
+
+/// Adds cogtool's files for `t` to `mod`, its main.c only `with_main`.
+fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: bool) void {
+    // The pack format's path rules, shared with platform's reader, and the
+    // stb libraries its icons are made with (icons.c).
+    mod.addIncludePath(b.path("src"));
+    mod.addIncludePath(b.path("vendor/stb"));
+    mod.addIncludePath(b.path("vendor/stb_image_resize2"));
+    // Its commands, and the system's own file.
+    const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "bundle.c", "cogtool.c", "icons.c", system }, .flags = &cogtool_flags });
+    if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
+    // CommandLineToArgvW, which gives the arguments in UTF-16.
+    if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
+}
+
+/// cog's own icon, which cogtool embeds for bundles given none
+/// (architecture.md, Repository).
+const cog_icon = "tools/cogtool/cog-icon.png";
 
 /// The flags cogtool compiles with, held to no warnings.
 const cogtool_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
 
 /// `zig build tools-zip`: packs cogtool, built in ReleaseFast for each
 /// desktop host whatever `-Dtarget` and `-Doptimize` say, into
-/// `cog-tools-<version>-<host>.zip` in the install prefix, beside cog's
-/// licence as NOTICES.txt (architecture.md, Libraries). `zig build
+/// `cog-tools-<version>-<host>.zip` in the install prefix, beside
+/// NOTICES.txt: cog's licence and the stb notices (architecture.md,
+/// Libraries). `zig build
 /// check-tools-zip` checks each zip holds exactly those, its program built for
 /// its host's OS and CPU, and runs the one for the host this builds on.
 /// Needs the host's zip and unzip.
@@ -1155,10 +1183,9 @@ fn addToolsZips(b: *std.Build) void {
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
     });
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/tools.c"), .flags = &c_flags });
-    // cogtool's own code is all cog's, so its notices are cog's licence.
-    const notices_txt = b.addWriteFiles().add("NOTICES.txt", readRoot(b, "LICENSE"));
     for (tool_hosts) |query| {
         const target = b.resolveTargetQuery(withOldestOs(query));
+        const notices_txt = b.addWriteFiles().add("NOTICES.txt", noticesText(b, &tool_notices, target.result));
         const host = targetName(b, target.result);
         const exe = cogtoolExe(b, target, .fast);
         const program = exe.out_filename;
@@ -1188,12 +1215,13 @@ fn addToolsZips(b: *std.Build) void {
 /// The line between NOTICES.txt's parts.
 const notice_rule = "------------------------------------------------------------------------";
 
-/// NOTICES.txt for `t`: cog's licence, then each notice its libraries hold.
-fn noticesText(b: *std.Build, t: std.Target) []const u8 {
+/// NOTICES.txt for `t`: cog's licence, then each of `list` that `t`'s
+/// builds hold.
+fn noticesText(b: *std.Build, list: []const Notice, t: std.Target) []const u8 {
     var text: std.ArrayList(u8) = .empty;
     const a = b.allocator;
     text.appendSlice(a, readRoot(b, "LICENSE")) catch @panic("OOM");
-    for (notices) |n| {
+    for (list) |n| {
         if (n.only) |os_dir| if (!os_dir.builds(t)) continue;
         for (n.files) |f| text.print(a, "\n{s}\n\n{s} ({s}):\n\n{s}", .{ notice_rule, n.name, std.fs.path.basename(f), readRoot(b, f) }) catch @panic("OOM");
     }

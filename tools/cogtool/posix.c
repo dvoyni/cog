@@ -40,6 +40,16 @@ entry *system_list(const char *folder, size_t *count) {
     return entries;
 }
 
+entry_kind system_kind(const char *path) {
+    struct stat info;
+    if (stat(path, &info) != 0) return entry_missing;
+    return S_ISREG(info.st_mode) ? entry_file : S_ISDIR(info.st_mode) ? entry_folder : entry_other;
+}
+
+bool system_make_folder(const char *path) {
+    return mkdir(path, 0755) == 0 || errno == EEXIST;
+}
+
 FILE *system_open(const char *path, const char *mode) {
     return fopen(path, mode);
 }

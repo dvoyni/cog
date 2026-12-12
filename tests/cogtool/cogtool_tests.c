@@ -5,7 +5,7 @@
 // ftruncate and fileno, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
-#include "test.h"
+#include "scratch.h"
 
 #include "cog.h"
 #include "core/core.h"
@@ -27,26 +27,6 @@
 
 // ---- the fixture
 
-// The fixture's files, in their pack's order, with their sizes, then the ones it leaves out: names starting with a dot.
-typedef struct fixture_file {
-    const char *path;
-    uint64_t size;
-} fixture_file;
-
-static const fixture_file packed[] = {
-    {"B.txt", 23},
-    {"a.txt", 25},
-    {"empty", 0},
-    {"nested.txt", 21},
-    {"nested/deep/data.bin", 37},
-    {"nested/z.txt", 4},
-    {"nested/\xc3\xa9.txt", 18},
-};
-constexpr int packed_count = sizeof packed / sizeof *packed;
-
-static const char *const left_out[] = {".hidden", ".dotdir/inside.txt", "nested/.secret"};
-constexpr int left_out_count = sizeof left_out / sizeof *left_out;
-
 // The fixture's pack's FNV-1a hash, the same on every system.
 constexpr uint64_t fixture_hash = 0x900ec6c974098f11;
 
@@ -56,62 +36,7 @@ static uint64_t fnv1a(const uint8_t *bytes, size_t size) {
     return hash;
 }
 
-// ---- files, in UTF-8 paths
-
-typedef char path_buffer[1024];
-
-#if defined(_WIN32)
-typedef wchar_t wide_buffer[1024];
-
-static const wchar_t *wide(const char *path, wide_buffer out) {
-    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, out, 1024) == 0) out[0] = L'\0';
-    return out;
-}
-#endif
-
-static FILE *open_file(const char *path, const char *mode) {
-#if defined(_WIN32)
-    wide_buffer w, m;
-    return _wfopen(wide(path, w), wide(mode, m));
-#else
-    return fopen(path, mode);
-#endif
-}
-
-// The whole file at path, from malloc, its size in *size; NULL if it cannot be read.
-static uint8_t *read_file(const char *path, size_t *size) {
-    FILE *f = open_file(path, "rb");
-    if (!f) return nullptr;
-    size_t capacity = 4096, length = 0;
-    uint8_t *bytes = malloc(capacity);
-    for (size_t got; (got = fread(bytes + length, 1, capacity - length, f)) > 0;)
-        if ((length += got) == capacity) bytes = realloc(bytes, capacity *= 2);
-    fclose(f);
-    *size = length;
-    return bytes;
-}
-
-static bool write_file(const char *path, const void *bytes, size_t size) {
-    FILE *f = open_file(path, "wb");
-    if (!f) return false;
-    bool ok = fwrite(bytes, 1, size, f) == size;
-    return fclose(f) == 0 && ok;
-}
-
-static bool exists(const char *path) {
-    FILE *f = open_file(path, "rb");
-    if (f) fclose(f);
-    return f != nullptr;
-}
-
-static void make_folder(const char *path) {
-#if defined(_WIN32)
-    wide_buffer w;
-    CreateDirectoryW(wide(path, w), nullptr);
-#else
-    mkdir(path, 0755);
-#endif
-}
+// ---- the pack
 
 // Sets a file's times to 2001's, far from the fixture's checkout.
 static void set_old_times(const char *path) {
@@ -123,98 +48,6 @@ static void set_old_times(const char *path) {
     struct utimbuf times = {1000000000, 1000000000};
     utime(path, &times);
 #endif
-}
-
-// ---- a scratch folder per test, removed at its end
-
-static path_buffer scratch_root;
-static path_buffer made[32];
-static int made_count;
-
-// Makes a new folder for the test, with a space in its name for the command line to quote.
-static void scratch(void) {
-#if defined(_WIN32)
-    wchar_t temp[MAX_PATH];
-    GetTempPathW(MAX_PATH, temp);
-    char root[4 * MAX_PATH];
-    WideCharToMultiByte(CP_UTF8, 0, temp, -1, root, sizeof root, nullptr, nullptr);
-    unsigned long id = GetCurrentProcessId();
-#else
-    const char *root = getenv("TMPDIR");
-    if (!root || !root[0]) root = "/tmp";
-    unsigned long id = (unsigned long)getpid();
-#endif
-    size_t length = strlen(root);
-    const char *separator = root[length - 1] == '/' || root[length - 1] == '\\' ? "" : "/";
-    static int count;
-    snprintf(scratch_root, sizeof scratch_root, "%s%scogtool test %lu-%d", root, separator, id, count++);
-    make_folder(scratch_root);
-    made_count = 0;
-}
-
-// The path of name in the scratch folder, remembered to be removed; a name ending in "/" is a folder, made here.
-static const char *in_scratch(const char *name) {
-    char *path = made[made_count++];
-    snprintf(path, sizeof(path_buffer), "%s/%s", scratch_root, name);
-    size_t length = strlen(path);
-    if (path[length - 1] == '/') {
-        path[length - 1] = '\0';
-        make_folder(path);
-    }
-    return path;
-}
-
-// Removes what the test made in the scratch folder, the last first, then the folder.
-static void remove_scratch(void) {
-    while (made_count > 0) {
-        const char *path = made[--made_count];
-#if defined(_WIN32)
-        wide_buffer w;
-        if (!DeleteFileW(wide(path, w))) RemoveDirectoryW(w);
-#else
-        if (remove(path) != 0) rmdir(path);
-#endif
-    }
-#if defined(_WIN32)
-    wide_buffer w;
-    RemoveDirectoryW(wide(scratch_root, w));
-#else
-    rmdir(scratch_root);
-#endif
-}
-
-// Defines a test whose body runs with a new scratch folder, removed once it ends, however it ends.
-#define SCRATCH_TEST(name)                                                                \
-    static void name##_in_scratch(void);                                                  \
-    TEST(name) {                                                                          \
-        scratch();                                                                        \
-        name##_in_scratch();                                                              \
-        remove_scratch();                                                                 \
-    }                                                                                     \
-    static void name##_in_scratch(void)
-
-// ---- running cogtool
-
-// Runs cogtool with up to three arguments, the rest NULL, into *child; skips without cogtool's path.
-#define COGTOOL(child, ...)                                                               \
-    do {                                                                                  \
-        if (!test_arg(0)) SKIP("no cogtool given: zig build test passes its path");      \
-        const char *argv_[] = {test_arg(0), __VA_ARGS__, nullptr};                        \
-        RUN_PROGRAM(argv_, (child));                                                      \
-    } while (0)
-
-// Whether a run failed with exit code 1 or 2 and one line of output, "cogtool: " and the message.
-static bool failed_in_one_line(const struct test_child *child, int exit_code) {
-    const char *newline = strchr(child->output, '\n');
-    bool ok = child->exit_code == exit_code && strncmp(child->output, "cogtool: ", 9) == 0 && newline &&
-              newline[1] == '\0';
-    if (!ok) printf("    exit %d, output \"%s\"\n", child->exit_code, child->output);
-    return ok;
-}
-
-// The fixture folder's path, given by the build.
-static const char *fixture(void) {
-    return test_arg(1);
 }
 
 // Packs the fixture into the scratch folder's name, giving the path.
