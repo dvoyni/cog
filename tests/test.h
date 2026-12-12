@@ -106,7 +106,7 @@ struct test {
 struct test_child {
     bool aborted;      // ended by abort()
     int exit_code;     // when it exited instead; -1 for any other end
-    char output[4096]; // its stdout and stderr together, cut to fit
+    char output[4096]; // its stdout and stderr together, lines ending in "\n" on every system, cut to fit
 };
 
 // Runs the TEST_CHILD `name` in a new process of this program and waits for it
