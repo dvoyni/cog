@@ -107,4 +107,28 @@ void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
 // Fails call for the stale handle id, unless the table is silent.
 void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call);
 
+// Resources (api.md, Resources; architecture.md, Resources), for the modules' gets and creates. An id keeps one
+// handle from its first use for the life of the process. Loading an id neither loaded nor in flight starts a request:
+// the patterns are matched once, then the loader runs once as a background job item, on its thread as the request's
+// work. The request's work is done once the loader and all the work held open on it have returned; the id is then
+// READY, or FAILED if it was failed or nothing was created under it. Unloading the id to 0 drops its request: a loader
+// not yet started is never called, and the creates of its running work are dropped.
+
+// Core's get, which every module's get wraps: the id's handle at once, starting the id's request and holding it as one
+// cog_resources_load would when it is not loaded. 0 for a NULL id, failing call.
+cog_resource cog_resource_get(const char *id, const char *call);
+
+// What a create that filled res records, from any thread: in a request's work, a create into its id's handle counts
+// as created under the id. False when the calling thread runs a dropped request's work, and the module drops what it
+// made. Outside any request's work it records nothing and gives true.
+bool cog_resource_created(cog_resource res);
+
+// A request whose work stays open after its loader returns, such as a read the loader started.
+typedef struct cog_resource_request cog_resource_request;
+
+// Holds open the request whose work the calling thread runs, so the id is not done until cog_resource_work_done is
+// called with what it gave; NULL outside any request's work.
+cog_resource_request *cog_resource_work_hold(void);
+void cog_resource_work_done(cog_resource_request *request);
+
 #endif // COG_CORE_H

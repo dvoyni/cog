@@ -222,13 +222,14 @@ typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float prog
 // Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
 // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
+// An id no pattern matches fails, and is logged.
 // read_file: the engine reads the file at path id first; false for generated resources.
 COG_THREADSAFE void cog_on_resource_request(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload);
 
 // Preloading: gets load on first use by themselves, holding the id as one load would.
 COG_THREADSAFE void               cog_resources_load(const char *const *ids, uint32_t count);     // reference count +1 each
-COG_THREADSAFE void               cog_resources_unload(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept
+COG_THREADSAFE void               cog_resources_unload(const char *const *ids, uint32_t count);   // -1; destroyed at 0, handles kept; an id not loaded is an error
 COG_THREADSAFE cog_resource_state cog_get_resource_state(const char *id);   // READY once its work is done and all it created is; FAILED if any fails. A sub-id gives its id's state
 
 #define COG_SOUND_STREAM_SIZE (1024 * 1024)   // built-in sound loaders: files larger than this are streamed
