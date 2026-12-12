@@ -5,13 +5,14 @@
 
 #include "scratch.h"
 
+#include "cogtool.h"
+
 #include <stdlib.h>
 #include <string.h>
 
 #if defined(_WIN32)
 #include <windows.h>
 #else
-#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -69,6 +70,33 @@ void make_folder(const char *path) {
 #endif
 }
 
+// ---- Mach-O
+
+static void put_le32(uint8_t *at, uint32_t value) {
+    at[0] = (uint8_t)value, at[1] = (uint8_t)(value >> 8), at[2] = (uint8_t)(value >> 16), at[3] = (uint8_t)(value >> 24);
+}
+
+bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, const char *library) {
+    uint8_t bytes[512] = {};
+    put_le32(bytes, 0xfeedfacf);
+    put_le32(bytes + 4, cpu);
+    put_le32(bytes + 12, file_type);
+    size_t size = 32;
+    if (library) {
+        // LC_LOAD_DYLIB: its kind and size, its name's offset, a timestamp and two versions, then the name, padded
+        // to 8 bytes.
+        size_t command_size = (24 + strlen(library) + 1 + 7) / 8 * 8;
+        put_le32(bytes + 16, 1);
+        put_le32(bytes + 20, (uint32_t)command_size);
+        put_le32(bytes + 32, 0x0c);
+        put_le32(bytes + 36, (uint32_t)command_size);
+        put_le32(bytes + 40, 24);
+        memcpy(bytes + 56, library, strlen(library));
+        size += command_size;
+    }
+    return write_file(path, bytes, size);
+}
+
 // ---- a scratch folder per test, removed at its end
 
 path_buffer scratch_root;
@@ -108,45 +136,9 @@ const char *in_scratch(const char *name) {
     return path;
 }
 
-// Removes the file or the folder at path, and everything in it.
-static void remove_tree(const char *path) {
-#if defined(_WIN32)
-    wide_buffer w;
-    if (DeleteFileW(wide(path, w))) return;
-    path_buffer pattern;
-    snprintf(pattern, sizeof pattern, "%s/*", path);
-    WIN32_FIND_DATAW found;
-    HANDLE find = FindFirstFileW(wide(pattern, w), &found);
-    if (find != INVALID_HANDLE_VALUE) {
-        do {
-            if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
-            char name[4 * MAX_PATH];
-            WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, name, sizeof name, nullptr, nullptr);
-            path_buffer inside;
-            snprintf(inside, sizeof inside, "%s/%s", path, name);
-            remove_tree(inside);
-        } while (FindNextFileW(find, &found));
-        FindClose(find);
-    }
-    RemoveDirectoryW(wide(path, w));
-#else
-    if (unlink(path) == 0) return;
-    DIR *dir = opendir(path);
-    if (dir) {
-        for (struct dirent *d; (d = readdir(dir));) {
-            if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0) continue;
-            path_buffer inside;
-            snprintf(inside, sizeof inside, "%s/%s", path, d->d_name);
-            remove_tree(inside);
-        }
-        closedir(dir);
-    }
-    rmdir(path);
-#endif
-}
-
 void remove_scratch(void) {
-    remove_tree(scratch_root);
+    // cogtool's own, which bundles replace an app with.
+    system_remove_tree(scratch_root);
 }
 
 // ---- running cogtool

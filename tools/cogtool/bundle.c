@@ -1,10 +1,11 @@
 // cogtool bundle, which packages a built game for a platform (architecture.md, Shipping):
 //
 //     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
-//                    [--category <category>] [--icon <png>]... [--files <folder>] <binary>...
+//                    [--category <category>] [--icon <png>]... [--files <folder>] [platform's flags] <binary>...
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
-// disk root with NOTICES.txt, and the icons (icons.c). Each platform writes its own layout and formats.
+// disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
+// its own layout and formats: macOS in macos.c.
 
 #include "cogtool.h"
 
@@ -17,6 +18,11 @@ struct platform {
     const char *default_category;
     size_t most_binaries;
     bool needs_id_and_version; // where they are written into the app
+    unsigned own_flags;        // the bits of the flags only it takes, by their flag
+    // The names it writes beside NOTICES.txt at the read-only disk root, which the files may not hold at their top.
+    const char *const *reserved;
+    // Checks what only it takes, once the rest is checked, before anything is written; NULL where there is nothing.
+    void (*check)(bundle *b);
     // Writes the bundle into b->out; NULL until the platform's layout is built.
     void (*write)(bundle *b);
 };
@@ -45,25 +51,34 @@ static const char *const android_categories[] = {
     "accessibility", "audio", "game", "image", "maps", "news", "productivity", "social", "video", nullptr,
 };
 
+// ---- the flags
+
+typedef enum flag {
+    flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
+    // Some platforms' own.
+    flag_sign, flag_notarize,
+} flag;
+
+static const char *const flags[] = {"--out",   "--cog",   "--name",  "--id",     "--version",
+                                    "--category", "--icon", "--files", "--sign", "--notarize"};
+constexpr size_t flag_count = sizeof flags / sizeof *flags;
+
 static const platform platforms[] = {
-    {"windows", nullptr, nullptr, 1, false, nullptr},
-    {"linux", linux_categories, "Game", 1, false, nullptr},
-    {"macos", macos_categories, "games", 1, true, nullptr},
-    {"ios", nullptr, nullptr, 1, true, nullptr},
+    {"windows", nullptr, nullptr, 1, false, 0, nullptr, nullptr, nullptr},
+    {"linux", linux_categories, "Game", 1, false, 0, nullptr, nullptr, nullptr},
+    // Its icon sits in Contents/Resources, beside the files.
+    {"macos", macos_categories, "games", 1, true, 1u << flag_sign | 1u << flag_notarize,
+     (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
+    {"ios", nullptr, nullptr, 1, true, 0, nullptr, nullptr, nullptr},
     // A library for each ABI: arm64-v8a and x86_64.
-    {"android", android_categories, "game", 2, true, nullptr},
-    {"web", nullptr, nullptr, 1, false, nullptr},
+    {"android", android_categories, "game", 2, true, 0, nullptr, nullptr, nullptr},
+    {"web", nullptr, nullptr, 1, false, 0, nullptr, nullptr, nullptr},
 };
 constexpr size_t platform_count = sizeof platforms / sizeof *platforms;
 
 static const char platform_names[] = "windows, linux, macos, ios, android or web";
 
-// ---- the flags
-
-typedef enum flag { flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files } flag;
-
-static const char *const flags[] = {"--out", "--cog", "--name", "--id", "--version", "--category", "--icon", "--files"};
-constexpr size_t flag_count = sizeof flags / sizeof *flags;
+// ---- checking the flags
 
 const char *id_problem(const char *id) {
     size_t words = 0;
@@ -133,8 +148,9 @@ bundle bundle_read(int argc, char **args) {
         while (f < flag_count && strcmp(args[i], flags[f]) != 0) f++;
         if (f == flag_count)
             fail("%s: not a flag of bundle, whose flags are --out, --cog, --name, --id, --version, --category, --icon "
-                 "and --files",
+                 "and --files, and some platforms' own",
                  args[i]);
+        if (f >= flag_sign && !(p->own_flags & 1u << f)) fail("%s: not a flag of bundle %s", args[i], p->name);
         if (i + 1 == argc) fail("%s: needs a value", args[i]);
         const char *value = args[++i];
         if (f == flag_icon) {
@@ -151,6 +167,7 @@ bundle bundle_read(int argc, char **args) {
             fail("bundle %s needs %s", p->name, flags[f]);
     b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
     b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
+    b.sign = values[flag_sign], b.notarize = values[flag_notarize];
     check_name(b.name);
     if (b.id) {
         const char *problem = id_problem(b.id);
@@ -172,11 +189,17 @@ bundle bundle_read(int argc, char **args) {
     check_folder("--cog", b.cog);
     if (b.files) check_folder("--files", b.files);
     b.shipped = shipped_files(b.files, b.cog, &b.shipped_count);
+    for (size_t i = 0; i < b.shipped_count; i++)
+        for (const char *const *name = p->reserved; name && *name; name++)
+            if (strcmp(b.shipped[i].path, *name) == 0)
+                fail("%s: in the place of the %s %s bundle writes beside the files; rename it", b.shipped[i].source,
+                     *name, p->name);
     b.icons = icons_read(icons, icon_count);
     free(icons);
 
     entry_kind out = system_kind(b.out);
     if (out != entry_missing && out != entry_folder) fail("--out %s: not a folder", b.out);
+    if (p->check) p->check(&b);
     return b;
 }
 
@@ -204,12 +227,16 @@ found_file *shipped_files(const char *files, const char *cog, size_t *count) {
     if (kind != entry_file) fail("%s: not a file", notices);
     size_t capacity = *count;
     found = grow(found, &capacity, *count, sizeof *found);
-    FILE *in = system_open(notices, "rb");
-    uint64_t size;
-    if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", notices, system_error());
-    fclose(in);
-    found[(*count)++] = (found_file){join("", "NOTICES.txt"), notices, size};
+    found[(*count)++] = file_at(notices, "NOTICES.txt");
     return found;
+}
+
+found_file file_at(const char *source, const char *path) {
+    FILE *in = system_open(source, "rb");
+    uint64_t size;
+    if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", source, system_error());
+    fclose(in);
+    return (found_file){join("", path), source, size};
 }
 
 void copy_files(const found_file *files, size_t count, const char *root) {

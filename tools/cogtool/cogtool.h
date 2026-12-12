@@ -33,7 +33,7 @@ int bundle_command(int argc, char **args);
 // A file under a folder.
 typedef struct found_file {
     char *path;   // relative to the folder, with forward slashes
-    char *source; // where it is read from
+    const char *source; // where it is read from
     uint64_t size;
 } found_file;
 
@@ -47,6 +47,15 @@ void copy_file_into(FILE *out, const char *out_path, const found_file *f);
 
 // Makes the folder at path, and each above it, where missing; fails naming the one it cannot make.
 void make_folders(const char *path);
+
+// Writes the size bytes at path, replacing what is there; fails naming it.
+void write_whole(const char *path, const void *bytes, size_t size);
+
+// The little-endian 32-bit number at at.
+uint32_t read_le32(const uint8_t *at);
+
+// The last part of path, after its last separator.
+const char *base_name(const char *path);
 
 // ---- icons, in icons.c
 
@@ -93,8 +102,10 @@ typedef struct platform platform;
 typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
+    const char *sign, *notarize; // a platform's own flags, NULL when not given
     const char **binaries;
     size_t binary_count;
+    const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
     icons icons;
     found_file *shipped; // the files at the read-only disk root, as shipped_files gives them
     size_t shipped_count;
@@ -113,8 +124,54 @@ const char *id_problem(const char *id);
 // NOTICES.txt of its own, and cog where it holds none.
 found_file *shipped_files(const char *files, const char *cog, size_t *count);
 
+// The file at source, to be copied to path, with its size; fails naming source where it cannot be read.
+found_file file_at(const char *source, const char *path);
+
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
+
+// ---- macOS, in macos.c
+
+// Checks what bundle macos alone takes: --notarize only with --sign, and both only on a Mac; the binary an arm64
+// Mach-O executable, and the cog zip's lib/libcog.dylib, as b->library, where it loads libcog.dylib; and no
+// AppIcon.icns at the top of the files, in the icon's place.
+void macos_check(bundle *b);
+
+// Writes <name>.app into b->out, replacing one there, and signs it on a Mac (architecture.md, Shipping: macOS).
+void macos_write(bundle *b);
+
+// ---- what macOS and iOS share, in apple.c
+
+// An Info.plist being written: a dict of keys and their values, nested dicts and arrays among them.
+typedef struct plist {
+    char *text; // from allocate
+    size_t length, capacity;
+    int depth; // of the dicts and arrays open
+} plist;
+
+// A plist whose top dict is open.
+plist plist_begin(void);
+
+// Adds a string or a bool, keyed in a dict; key is NULL in an array.
+void plist_string(plist *p, const char *key, const char *value);
+void plist_bool(plist *p, const char *key, bool value);
+
+// Opens a value of kind "dict" or "array", keyed as plist_string's are, and closes the last opened.
+void plist_open(plist *p, const char *key, const char *kind);
+void plist_close(plist *p, const char *kind);
+
+// Closes the top dict, writes the plist at path, failing naming it, and frees it.
+void plist_write(plist *p, const char *path);
+
+#if defined(__APPLE__)
+// Runs the program at argv[0], with its arguments up to a NULL, its output going to cogtool's; fails naming the
+// command unless it exits with 0.
+void apple_run(const char *const *argv);
+
+// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL, else with that identity, the
+// hardened runtime and a secure timestamp.
+void apple_sign(const char *path, const char *identity);
+#endif
 
 // ---- the system's file
 
@@ -152,6 +209,13 @@ bool system_replace(const char *from, const char *to);
 
 // Removes the file at path, if it can.
 void system_remove(const char *path);
+
+// Removes the file or the folder at path, with everything in it, links themselves and not what they point to; false
+// with system_error() saying why.
+bool system_remove_tree(const char *path);
+
+// Makes the file at path executable where the system marks it so; false with system_error() saying why.
+bool system_make_executable(const char *path);
 
 // Why the last system call failed, as the system says it.
 const char *system_error(void);

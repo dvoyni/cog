@@ -49,6 +49,15 @@ bool write_file(const char *path, const void *bytes, size_t size);
 bool exists(const char *path);
 void make_folder(const char *path);
 
+// ---- Mach-O
+
+// The CPU types and file types of Mach-O headers.
+enum : uint32_t { macho_arm64 = 0x0100000c, macho_x86_64 = 0x01000007, macho_execute = 2, macho_dylib = 6 };
+
+// Writes a 64-bit Mach-O's header at path, for cpu and of file_type, with no load commands but one loading the
+// library at library's path, where given.
+bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, const char *library);
+
 // ---- a scratch folder per test, removed at its end
 
 // The test's scratch folder.
