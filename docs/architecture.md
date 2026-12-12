@@ -48,6 +48,7 @@ Render:
 
 - There is at most one window, and no functions to create or destroy it.
 - The engine starts with no window. The first call to any window setter, such as `cog_set_window_size` or `cog_set_window_fullscreen`, makes the window appear.
+- Until a size is set, the window opens at 1280×720 pixels, the size `cog_test_desc` gives an offscreen test by default.
 - Setters can be called from any thread. They only record the change; the main thread applies pending changes at the start of the next frame, creating the window first if there is none. If the same property is set several times before then, the last value wins.
 - Getters return the window's state as of the start of the current update, so a change made during an update shows up in the next one.
 - If the game never calls a window setter, the engine runs windowless: updates still run at their rate, and nothing is rendered.
