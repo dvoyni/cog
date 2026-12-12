@@ -73,4 +73,11 @@ for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
 done
 ```
 
-What a Mac cannot run, the Linux and Windows tests on their own machines, CI runs on every push.
+Then Apple clang links a program with the macOS zips' README lines, and compiles `cog.h` as C++:
+
+```sh
+for zip in zig-out/cog-*-macos-aarch64-*.zip; do tests/build/zip_links.sh "$zip" cc clang; done
+clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
+```
+
+What a Mac cannot run, the Linux and Windows tests on their own machines and the zips' links with gcc, MSVC and `zig cc` on Linux, CI runs on every push.

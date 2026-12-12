@@ -1,0 +1,14 @@
+# What miniaudio takes from AudioToolbox, which re-exports them from
+# AudioToolboxCore.
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _AudioComponentFindNext, _AudioComponentInstanceDispose,
+                       _AudioComponentInstanceNew, _AudioOutputUnitStart, _AudioOutputUnitStop,
+                       _AudioUnitAddPropertyListener, _AudioUnitGetProperty,
+                       _AudioUnitGetPropertyInfo, _AudioUnitInitialize, _AudioUnitRender,
+                       _AudioUnitSetProperty ]
+...

@@ -56,6 +56,20 @@ jobs:
               zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # The zips link without Zig (architecture.md, Testing): gcc links a
+      # program with each Linux zip's README lines and runs it, arm64's
+      # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
+      - name: gcc
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          for zip in zig-out/cog-*-linux-x86_64-*.zip; do
+            tests/build/zip_links.sh "$zip" cc gcc
+          done
+          for zip in zig-out/cog-*-linux-aarch64-*.zip; do
+            RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu" tests/build/zip_links.sh "$zip" cc aarch64-linux-gnu-gcc
+          done
+          g++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
       - uses: actions/upload-artifact@v7
         with:
           name: zips-linux
@@ -181,6 +195,15 @@ jobs:
               zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # Apple clang links a program with the macOS zips' README lines and runs
+      # it, and clang++ compiles cog.h as C++.
+      - name: Apple clang
+        if: ${{ !cancelled() }}
+        run: |
+          for zip in zig-out/cog-*-macos-aarch64-*.zip; do
+            tests/build/zip_links.sh "$zip" cc clang
+          done
+          clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
       - uses: actions/upload-artifact@v7
         with:
           name: zips-macos
@@ -193,9 +216,51 @@ jobs:
           path: zig-build.log
           if-no-files-found: ignore
 
+  # The published macOS zips link on Linux with zig cc and no SDK: against
+  # libcog.dylib, and against libcog.a with the framework stubs
+  # (architecture.md, Build).
+  macos-from-linux:
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips-macos
+          path: zips
+      - run: |
+          for zip in zips/cog-*-macos-aarch64-*.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" "zig cc"
+          done
+
+  # MSVC links the published Windows zips' cog.dll through its import library
+  # and runs the program with the DLL beside it, and compiles cog.h as C++.
+  # Git Bash leaves cl's /options unconverted, and lacks unzip.
+  windows-msvc:
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      MSYS2_ARG_CONV_EXCL: '*'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips-linux
+          path: zips
+      - run: choco install unzip --no-progress -y
+      - run: |
+          for zip in zips/cog-*-windows-x86_64-*.zip; do
+            tests/build/zip_links.sh "$zip" cl
+          done
+          cl /nologo /std:c++14 /W4 /WX /EHsc /Iinclude /Zs tests/headers/cxx.cpp
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-arm64, windows, windows-arm64, macos]
+    needs: [linux, linux-arm64, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

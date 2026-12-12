@@ -402,8 +402,10 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox" } },
         // miniaudio's iOS build takes its audio session from AVFoundation.
         .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation" } },
-        // Zig builds LLVM's libunwind and links it statically.
-        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{"unwind"} },
+        // Zig builds LLVM's libunwind and links it statically. On glibc it
+        // stands in for libgcc_s's unwinder, the name gcc and clang know, and
+        // glibc before 2.34 keeps libpthread and libdl apart from libc.
+        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
         .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind" } },
         else => .{},
     };
@@ -790,14 +792,30 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     for (public_headers) |h| files.append(a, .{ .path = h, .source = b.path(h) }) catch @panic("OOM");
     files.append(a, .{ .path = "lib/libcog.a", .source = static }) catch @panic("OOM");
     var lines: std.ArrayList(LinkLine) = .empty;
-    lines.append(a, linkLine(b, t, "lib/libcog.a", null)) catch @panic("OOM");
+    lines.append(a, linkLine(b, t, .cc, "lib/libcog.a", null)) catch @panic("OOM");
+    const bin = if (dynamic) |lib| b.fmt("lib/{s}", .{lib.out_filename}) else null;
     if (dynamic) |lib| {
-        const bin = b.fmt("lib/{s}", .{lib.out_filename});
-        files.append(a, .{ .path = bin, .source = lib.getEmittedBin() }) catch @panic("OOM");
-        // A DLL links through its import library.
-        const link_to = if (t.os.tag == .windows) "lib/cog.lib" else bin;
-        if (t.os.tag == .windows) files.append(a, .{ .path = link_to, .source = lib.getEmittedImplib() }) catch @panic("OOM");
-        lines.append(a, linkLine(b, t, link_to, bin)) catch @panic("OOM");
+        const path = bin.?;
+        files.append(a, .{ .path = path, .source = lib.getEmittedBin() }) catch @panic("OOM");
+        if (t.os.tag == .windows) {
+            // A DLL links through its import library, MSVC's only way in,
+            // since libcog.a has the GNU ABI (architecture.md, Build).
+            const implib = "lib/cog.lib";
+            files.append(a, .{ .path = implib, .source = lib.getEmittedImplib() }) catch @panic("OOM");
+            lines.append(a, linkLine(b, t, .cc, implib, path)) catch @panic("OOM");
+            lines.append(a, linkLine(b, t, .cl, implib, path)) catch @panic("OOM");
+        } else lines.append(a, linkLine(b, t, .cc, path, path)) catch @panic("OOM");
+    }
+    // A game links for macOS on any host with zig cc: against the dylib alone,
+    // or against libcog.a with our framework stubs, one for each framework its
+    // line names, listing what libcog.a takes from it (architecture.md, Build).
+    if (t.os.tag == .macos) {
+        for (wgpuNeeds(t).frameworks) |f| files.append(a, .{
+            .path = b.fmt("{0s}/{1s}.framework/{1s}.tbd", .{ stubs_dir, f }),
+            .source = b.path(b.fmt("stubs/macos/{0s}.framework/{0s}.tbd", .{f})),
+        }) catch @panic("OOM");
+        lines.append(a, linkLine(b, t, .zig_cc, "lib/libcog.a", null)) catch @panic("OOM");
+        if (bin) |path| lines.append(a, linkLine(b, t, .zig_cc, path, path)) catch @panic("OOM");
     }
     if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
     const text = b.addWriteFiles();
@@ -835,62 +853,119 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         .link_libc = true,
     }) == .native;
     for (lines.items) |line| {
-        const cc = targetCc(b, o);
-        // The program reaches wgpu-native through libcog.a, so that its
-        // system libraries are needed.
-        if (line.beside == null) cc.addArg("-DCHECK_WGPU");
-        for (line.args) |arg| {
-            if (std.mem.eql(u8, arg, game_c))
-                cc.addFileArg(b.path("tests/build/zip.c"))
-            else if (std.mem.startsWith(u8, arg, "-I"))
-                cc.addPrefixedDirectoryArg("-I", unzipped.path(b, arg[2..]))
-            else if (std.mem.startsWith(u8, arg, "lib/"))
-                cc.addFileArg(unzipped.path(b, arg))
-            else
-                cc.addArg(arg);
+        // MSVC's line links in CI's windows-msvc job.
+        if (line.toolchain == .cl) continue;
+        // The stubs' line again, with every member of libcog.a forced in, so
+        // that a symbol the stubs lack fails here whichever member needs it.
+        const static_stubs = line.toolchain == .zig_cc and line.beside == null;
+        const wholes: []const bool = if (static_stubs) &.{ false, true } else &.{false};
+        for (wholes) |whole| {
+            const link = zipLink(b, o, line, unzipped, whole);
+            if (!runs) {
+                check.dependOn(&link.cc.step);
+                continue;
+            }
+            // A dynamically linked game ships with its library beside it.
+            const folder = b.addWriteFiles();
+            const game = folder.addCopyFile(link.program, line.output);
+            if (line.beside) |lib| _ = folder.addCopyFile(unzipped.path(b, lib), std.fs.path.basename(lib));
+            const run = std.Build.Step.Run.create(b, b.fmt("run zip-{t}-{s}{s}", .{
+                line.toolchain,
+                if (line.beside == null) "static" else "dynamic",
+                if (whole) "-whole" else "",
+            }));
+            run.addFileArg(game);
+            run.expectExitCode(0);
+            run.expectStdOutEqual("");
+            run.expectStdErrEqual("");
+            check.dependOn(&run.step);
         }
-        cc.addArg("-o");
-        const program = cc.addOutputFileArg(line.output);
-        if (!runs) {
-            check.dependOn(&cc.step);
-            continue;
-        }
-        // A dynamically linked game ships with its library beside it.
-        const folder = b.addWriteFiles();
-        const game = folder.addCopyFile(program, line.output);
-        if (line.beside) |lib| _ = folder.addCopyFile(unzipped.path(b, lib), std.fs.path.basename(lib));
-        const run = std.Build.Step.Run.create(b, b.fmt("run zip-{s}", .{if (line.beside == null) "static" else "dynamic"}));
-        run.addFileArg(game);
-        run.expectExitCode(0);
-        run.expectStdOutEqual("");
-        run.expectStdErrEqual("");
-        check.dependOn(&run.step);
     }
+}
+
+/// Where the macOS zip holds the framework stubs.
+const stubs_dir = "stubs";
+
+/// Links tests/build/zip.c against the unzipped zip with `line`, as a game
+/// does: its own `cc` is `zig cc` for the target, and `zig cc` stays as the
+/// line has it, without Apple's SDK. `whole` forces in all of libcog.a.
+fn zipLink(b: *std.Build, o: Options, line: LinkLine, unzipped: std.Build.LazyPath, whole: bool) struct { cc: *std.Build.Step.Run, program: std.Build.LazyPath } {
+    const cc = switch (line.toolchain) {
+        .cc => targetCc(b, o),
+        .zig_cc => zig_cc: {
+            const run = std.Build.Step.Run.create(b, "zig cc");
+            run.addArgs(&.{ b.graph.zig_exe, "cc" });
+            break :zig_cc run;
+        },
+        .cl => unreachable,
+    };
+    // The program reaches wgpu-native through libcog.a, so that its
+    // system libraries are needed.
+    if (line.beside == null) cc.addArg("-DCHECK_WGPU");
+    for (line.args) |arg| {
+        if (std.mem.eql(u8, arg, game_c))
+            cc.addFileArg(b.path("tests/build/zip.c"))
+        else if (std.mem.startsWith(u8, arg, "-I") or std.mem.startsWith(u8, arg, "-F"))
+            cc.addPrefixedDirectoryArg(arg[0..2], unzipped.path(b, arg[2..]))
+        else if (std.mem.startsWith(u8, arg, "lib/"))
+            cc.addPrefixedFileArg(if (whole) "-Wl,-force_load," else "", unzipped.path(b, arg))
+        else
+            cc.addArg(arg);
+    }
+    cc.addArg("-o");
+    return .{ .cc = cc, .program = cc.addOutputFileArg(line.output) };
 }
 
 /// The game's source in a README's line.
 const game_c = "game.c";
 
+/// The toolchains a README's lines name.
+const Toolchain = enum {
+    /// The game's own C compiler: gcc, clang, Apple clang or zig cc.
+    cc,
+    /// `zig cc` linking for macOS from any host, without Apple's SDK.
+    zig_cc,
+    /// MSVC, against the DLL's import library.
+    cl,
+
+    /// The command the line starts with.
+    fn command(toolchain: Toolchain) []const u8 {
+        return switch (toolchain) {
+            .cc => "cc",
+            .zig_cc => "zig cc",
+            .cl => "cl",
+        };
+    }
+};
+
 /// A README's line, linking a game against one of the zip's libraries.
 const LinkLine = struct {
+    toolchain: Toolchain,
     /// The dynamic library the game ships beside it, by its path in the zip;
     /// null for the static line.
     beside: ?[]const u8,
-    /// What follows the compiler's name, up to `-o`: flags, `game.c`,
-    /// `-Iinclude` and the library by their paths in the zip.
+    /// What follows the command, up to the output: flags, `game.c`,
+    /// `-Iinclude`, `-Fstubs` and the library by their paths in the zip.
     args: []const []const u8,
     /// What it writes.
     output: []const u8,
 };
 
-/// The line linking `game.c` against `library` for `t`, the static one
-/// unless the game ships the dynamic library `beside` it: the library, then
-/// for the static one wgpu-native's and miniaudio's needs, then libm on Linux
-/// and Android, where cog_math.h calls it.
-fn linkLine(b: *std.Build, t: std.Target, library: []const u8, beside: ?[]const u8) LinkLine {
+/// The line linking `game.c` against `library` for `t` with `toolchain`, the
+/// static one unless the game ships the dynamic library `beside` it: the
+/// library, then for the static one wgpu-native's and miniaudio's needs, then
+/// libm on Linux and Android, where cog_math.h calls it.
+fn linkLine(b: *std.Build, t: std.Target, toolchain: Toolchain, library: []const u8, beside: ?[]const u8) LinkLine {
     const static = beside == null;
     var args: std.ArrayList([]const u8) = .empty;
     const a = b.allocator;
+    // cog.h is C11, which MSVC takes only when asked.
+    if (toolchain == .cl) return .{
+        .toolchain = toolchain,
+        .beside = beside,
+        .args = b.dupeStrings(&.{ "/std:c11", "/Iinclude", game_c, library }),
+        .output = "game.exe",
+    };
     const web = OsDir.web.builds(t);
     // A web game is a reactor, and its debug build may import nothing from
     // WASI either (architecture.md, Build).
@@ -898,8 +973,10 @@ fn linkLine(b: *std.Build, t: std.Target, library: []const u8, beside: ?[]const 
     // An Android game is a shared library, its LOAD segments aligned to the
     // pages Google Play requires.
     if (t.abi.isAndroid()) args.appendSlice(a, &.{ "-shared", "-fPIC", b.fmt("-Wl,-z,max-page-size={d}", .{Ndk.page_size}) }) catch @panic("OOM");
+    if (toolchain == .zig_cc) args.appendSlice(a, &.{ "-target", b.fmt("{t}-macos", .{t.cpu.arch}) }) catch @panic("OOM");
     args.appendSlice(a, &.{ "-Iinclude", game_c, library }) catch @panic("OOM");
     if (static) {
+        if (toolchain == .zig_cc) args.append(a, "-F" ++ stubs_dir) catch @panic("OOM");
         const needs = wgpuNeeds(t);
         for (needs.frameworks) |f| args.appendSlice(a, &.{ "-framework", f }) catch @panic("OOM");
         for (needs.libs) |l| args.append(a, b.fmt("-l{s}", .{l})) catch @panic("OOM");
@@ -912,7 +989,7 @@ fn linkLine(b: *std.Build, t: std.Target, library: []const u8, beside: ?[]const 
         else => {},
     };
     const output = if (web) "game.wasm" else if (t.abi.isAndroid()) "libgame.so" else if (t.os.tag == .windows) "game.exe" else "game";
-    return .{ .beside = beside, .args = args.items, .output = output };
+    return .{ .toolchain = toolchain, .beside = beside, .args = args.items, .output = output };
 }
 
 /// Each zip's README: what it holds, and its lines.
@@ -925,7 +1002,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
         \\- `include/`: `cog.h`, `cog_math.h` and `cog_test.h`.
         \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
         \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
-        \\{s}
+        \\{s}{s}
         \\A game links one library with its own toolchain, adding the system libraries and frameworks below.
         \\
     , .{
@@ -934,18 +1011,40 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
         build_name,
         if (OsDir.web.builds(t)) "" else ", with wgpu-native",
         if (OsDir.web.builds(t)) "- `cog.js`: the glue `game.wasm` runs with, served beside it.\n" else "",
+        if (t.os.tag == .macos) "- `" ++ stubs_dir ++ "/`: the framework stubs, text files listing what `libcog.a` takes from Apple's frameworks.\n" else "",
     }) catch @panic("OOM");
     for (lines) |line| {
-        if (line.beside) |lib|
-            text.print(a, "\n## Dynamic linking\n\nThe game ships with `{s}` beside it.\n\n", .{std.fs.path.basename(lib)}) catch @panic("OOM")
-        else
-            text.appendSlice(a, "\n## Static linking\n\n") catch @panic("OOM");
-        text.appendSlice(a, "    cc") catch @panic("OOM");
+        switch (line.toolchain) {
+            .cc => if (line.beside) |lib|
+                text.print(a, "\n## Dynamic linking\n\nThe game ships with `{s}` beside it.\n\n", .{std.fs.path.basename(lib)}) catch @panic("OOM")
+            else
+                text.appendSlice(a, "\n## Static linking\n\n") catch @panic("OOM"),
+            .zig_cc => if (line.beside == null) text.appendSlice(a,
+                \\
+                \\## Linking from another host
+                \\
+                \\Without a Mac, `zig cc` links the game against either library with no SDK, `libcog.a` with the framework stubs.
+                \\
+                \\
+            ) catch @panic("OOM"),
+            .cl => text.appendSlice(a,
+                \\
+                \\## MSVC
+                \\
+                \\MSVC links the DLL through its import library: `libcog.a` has the GNU ABI, for MinGW-ABI toolchains only.
+                \\
+                \\
+            ) catch @panic("OOM"),
+        }
+        text.print(a, "    {s}", .{line.toolchain.command()}) catch @panic("OOM");
         for (line.args) |arg| {
             const quote = if (std.mem.indexOfScalar(u8, arg, '$') != null) "'" else "";
             text.print(a, " {s}{s}{s}", .{ quote, arg, quote }) catch @panic("OOM");
         }
-        text.print(a, " -o {s}\n", .{line.output}) catch @panic("OOM");
+        if (line.toolchain == .cl)
+            text.print(a, " /Fe{s}\n", .{line.output}) catch @panic("OOM")
+        else
+            text.print(a, " -o {s}\n", .{line.output}) catch @panic("OOM");
     }
     return text.items;
 }
