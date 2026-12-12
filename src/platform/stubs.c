@@ -5,8 +5,6 @@
 #include "cog_test.h"
 
 // Window
-cog_size cog_get_window_size(void) { return (cog_size){}; }
-bool cog_is_window_fullscreen(void) { return false; }
 cog_rect cog_get_window_safe_area(void) { return (cog_rect){}; }
 void cog_set_cursor(cog_cursor) {}
 void cog_set_cursor_visible(bool) {}
@@ -60,9 +58,6 @@ void cog_set_keep_awake(bool) {}
 void cog_vibrate(float, float) {}
 
 // File systems
-cog_fs cog_fs_create_disk(const char *) { return (cog_fs){}; }
-cog_fs_rw cog_fs_rw_create_disk(const char *, const char *) { return (cog_fs_rw){}; }
-cog_fs cog_fs_get_default(void) { return (cog_fs){}; }
 
 // Files
 void cog_resource_read(cog_resource, const char *, cog_resource_read_fn, void *) {}

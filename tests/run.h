@@ -15,7 +15,7 @@
 
 // Each update's number, from 0, and the time cog_run gives up on a test that never quits.
 static uint64_t updates;
-constexpr double give_up_after = 5;
+static double give_up_after = 5;
 static bool gave_up;
 
 // Counts the update, and quits once the test has run too long. False then.

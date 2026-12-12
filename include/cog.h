@@ -169,12 +169,17 @@ COG_API COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a hand
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
+// that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
                                                       bool reload);
 
 COG_API COG_THREADSAFE void cog_resource_fail(cog_resource res, const char *fmt, ...);   // fails the id; the reason is logged with it
 
-// Event: overall progress of everything in flight, 0..1; once more with loading false when done.
+// Event: overall progress of everything in flight, dependencies included, 0..1: the ids done loading, ready or failed,
+// over those that started loading since loading began, so it steps back as more start; once more with loading false
+// when done.
 typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float progress);
 
 // Registers the loader for ids matching pattern: a path where * matches any characters, including '/'
@@ -224,9 +229,9 @@ typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, C
 // Window setters; the first one called creates the window
 COG_API COG_THREADSAFE void cog_set_window_title(const char *title);              // the string is copied; default: empty
 COG_API COG_THREADSAFE void cog_set_window_size(cog_size size);                   // desktop and web only; until set, the window opens at 1280×720 pixels
-COG_API COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none
+COG_API COG_THREADSAFE void cog_set_window_min_size(cog_size size);               // desktop only; default: none; a smaller window grows to it
 COG_API COG_THREADSAFE void cog_set_window_resizable(bool resizable);             // desktop only; default: true
-COG_API COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);
+COG_API COG_THREADSAFE void cog_set_window_fullscreen(bool fullscreen);          // reads true once the system has entered it
 COG_API COG_THREADSAFE void cog_set_window_orientation(cog_orientation orientation);   // mobile only; default: any
 
 COG_API COG_THREADSAFE bool     cog_is_window_created(void);
@@ -427,6 +432,8 @@ COG_API COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
 // Read-write file systems
 // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
 COG_API COG_THREADSAFE cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root);
+// A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+// with the reason in cog_get_last_error.
 COG_API COG_THREADSAFE cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload);   // the struct is copied
 COG_API COG_THREADSAFE void      cog_fs_rw_destroy(cog_fs_rw fs);
 

@@ -18,13 +18,14 @@
 // 3. Unless an update is running: the target from cog_hooks.acquire, the render callback given it, then
 //    cog_hooks.present. With no target, as when windowless or minimised, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, each followed by the high-priority items it left.
+//    are no workers, each given the resource progress event first and followed by the high-priority items it left.
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
 
 // The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts,
-// and tests put a fake clock and surface in their place. NULL does nothing, and acquire's NULL renders nothing.
+// and tests put a fake clock and surface in their place: with a fake acquire, the window opens without gfx's device and
+// surface. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: cog_get_time unless replaced
     void (*begin_frame)(void);          // step 1
@@ -76,17 +77,38 @@ cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 // thread that settled it, which may be inside this call; it may close the file. 0 for a path cog_file_read refuses.
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
-// The window (architecture.md, Window). The setters only ask for it, from any thread. The system's begin_frame opens it
-// on the main thread at the start of the next frame, through cog_window_open_if_wanted; as updates start, the main
-// thread takes the snapshot they read, so cog_is_window_created reads true from the first update after the window
-// opened.
+// The window (architecture.md, Window). The setters record the changes asked, from any thread, and ask for the window.
+// The system's begin_frame opens it on the main thread at the start of the next frame and applies the changes asked
+// later, through cog_window_begin_frame, and reports the window's state whenever that changes with cog_window_report.
+// As updates start, the main thread takes the snapshot they read, so cog_is_window_created reads true from the first
+// update after the window opened, and the getters give the state the system reported last.
 
-// The main thread's. Once a setter has been called and while the window is not open, calls the system's open, which
-// makes the window and gives NULL, or why it could not; then the engine cannot go on, so this logs the reason at
-// COG_LOG_ERROR and exits the process with code 1.
-void cog_window_open_if_wanted(const char *(*open)(void));
+// The changes asked since the last take, each the last value set.
+typedef struct cog_window_changes {
+    const char *title; // NULL when not set; lives until the next take
+    cog_size size;     // in pixels; {0, 0} when not set
+    cog_size min_size; // likewise
+    bool resizable_set, resizable;
+    bool fullscreen_set, fullscreen;
+} cog_window_changes;
+
+// The window's state the getters read.
+typedef struct cog_window_state {
+    cog_size size; // the content's, in pixels
+    bool fullscreen;
+} cog_window_state;
+
+// The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
+// open with the changes asked so far, the size and resizability always set, to the defaults where the game set none;
+// open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this logs the reason at
+// COG_LOG_ERROR and exits the process with code 1. Once the window is open, calls apply with the changes asked since,
+// if any.
+void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
+
+// The main thread's: the window's state as it now is, for the next snapshot.
+void cog_window_report(const cog_window_state *state);
 
 // For tests: while set, opening the window fails, giving this reason, without calling the system's open.
 extern const char *cog_window_failure;
@@ -106,6 +128,19 @@ uint32_t cog_macos_window_count(void);     // the windows cog has open
 double cog_macos_refresh_rate(void);       // the display the window is on, in Hz
 void cog_macos_close_window(void);         // a close request, as from the close button: performClose:
 void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
+
+// What the NSWindow shows, as AppKit reads it.
+typedef struct cog_macos_window_info {
+    char title[64];                 // cut to fit
+    double scale;                   // the backing scale: pixels per point
+    double width, height;           // the content's size, in points
+    double min_width, min_height;   // contentMinSize, in points
+    bool resizable;                 // whether the style has NSWindowStyleMaskResizable
+    bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
+    bool key;                       // whether the window is key in the active application
+} cog_macos_window_info;
+
+void cog_macos_read_window(cog_macos_window_info *info);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)
@@ -134,5 +169,25 @@ constexpr size_t cog_pack_reason_size = 160;
 // truncated; an offset or size past its end; a path empty, starting or ending with "/", with an empty component, "..",
 // or a NUL byte; a path twice; or a path that is a file and a directory both.
 bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
+
+// ---- Disks (architecture.md, Files: Disk roots)
+
+// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc and without a
+// trailing slash: the folder the game's files ship in, and the OS's per-user data folder, which the apps' folders sit
+// in. NULL when the system cannot tell, failing call with why.
+char *cog_disk_files_folder(const char *call);
+char *cog_disk_user_folder(const char *call);
+
+// POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
+// database's, from cog_alloc and without a trailing slash; NULL when neither gives a home, failing call.
+char *cog_disk_home_folder(const char *call, const char *under);
+
+// Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
+// the system cannot look up, such as a missing one, leaves the operation to find out. Each system's own.
+bool cog_disk_same_case(char *full, size_t from);
+
+// Apple's: the folder an executable at path ships its files in, from cog_alloc. A macOS bundle's Contents/Resources
+// when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
+char *cog_disk_files_folder_of(const char *executable);
 
 #endif // COG_PLATFORM_H

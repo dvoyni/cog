@@ -49,6 +49,7 @@ Render:
 - There is at most one window, and no functions to create or destroy it.
 - The engine starts with no window. The first call to any window setter, such as `cog_set_window_size` or `cog_set_window_fullscreen`, makes the window appear.
 - Until a size is set, the window opens at 1280×720 pixels, the size `cog_test_desc` gives an offscreen test by default.
+- Sizes are in pixels, the minimum size included: on a 2× display, a 1280×720 window is 640×360 points. The minimum size bounds the window's content, so a smaller size, set before or after it, is raised to it, and a window smaller than a new minimum grows to it. A size set in fullscreen is applied once the window leaves it.
 - Setters can be called from any thread. They only record the change; the main thread applies pending changes at the start of the next frame, creating the window first if there is none. If the same property is set several times before then, the last value wins.
 - Getters return the window's state as of the start of the current update, so a change made during an update shows up in the next one.
 - If the game never calls a window setter, the engine runs windowless: updates still run at their rate, and nothing is rendered.
@@ -58,6 +59,7 @@ Render:
 - On mobile the window is the app's full-screen surface, so size, minimum size and resizable are ignored; orientation can be locked to landscape or portrait. On desktop and web, orientation is ignored. On web the window is a canvas on the page.
 - The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
 - On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
+- On macOS, fullscreen is the system's own, a Space of its own, entered and left with an animation: `cog_is_window_fullscreen` reads true once the animation in ends and false once the animation out ends, and a change asked meanwhile waits for its end. macOS takes no window into fullscreen while another application is active, so there fullscreen is entered once the window becomes key.
 - Window icon and position come later.
 
 Cursor:
@@ -168,6 +170,8 @@ Disk roots:
 
 - The root passed to a read-only disk file system is relative to where the game's files ship. An empty root means that place itself.
 - A read-write disk file system takes an app name and a root: `cog_fs_rw_create_disk(app_name, root)`. The root is relative to the app's user data folder, a folder named after the app inside the OS's per-user data folder. NULL as the app name means `cog-engine`. The engine creates folders as needed on the first write.
+- A disk root that is absolute or contains `..`, or an app name that is empty or contains `/` or `..`, makes the create return 0 and set the last error, so a file system never reaches outside its folder.
+- A native disk file system runs each operation as a background job item, so no call blocks; in single-thread mode it runs in a frame's background work, within the budget. A missing file answers not found; any other error of the system fails, logged with the path and the system's reason. A write goes to a hidden file beside its target, renamed over it once written, so a save is never left half written.
 - The app name must not change after release, or players lose their saves. Since several games can share a user account on desktop or an origin on web, every shipped game should pass its own.
 
 | Target | Read-only disk root is relative to | User data folder |
@@ -185,7 +189,7 @@ Mounting:
 - `cog_fs_mount_read_write(fs, mount_path, priority)` does the same for a writable file system, which then also receives writes under that path. A read-write mount is always readable too.
 - Mount paths keep file systems apart: saves mounted at `saves/` can never shadow an asset, because asset paths do not start with `saves/`.
 - `cog_fs_unmount` removes a mount, for example to drop a downloaded pack and free its memory.
-- At start, cog mounts a read-only disk file system at the root, with priority 0, rooted where the game's files ship, so a game reads its files with no setup. `cog_fs_get_default` gives it, so a game that wants another layout unmounts it.
+- At start, cog mounts a read-only disk file system at the root, with priority 0, rooted where the game's files ship, so a game reads its files with no setup. It is there from the first call, in `main()` before `cog_run` too: the first call that reads, writes or mounts makes it, so `cog_set_allocator` can still come first and every mount the game makes comes after it. `cog_fs_get_default` gives it, so a game that wants another layout unmounts it.
 
 Priority:
 
@@ -541,7 +545,7 @@ Getting and loading:
 - Every call works in `main()` before `cog_run` too, so a game can name its resources while it sets up.
 - Ids starting with `cog:` are reserved for embedded resources: built into the engine and always loaded. They are default textures and samplers, the built-in scene shaders, a default material, basic meshes (quad, plane, cube, sphere) and a default font. The full list is in api.md.
 - `cog_get_resource_state` gives one id's state, for example to start a level once its ids are ready, or to notice that one failed.
-- `cog_on_resource_progress` is an event with one overall progress value for everything in flight. It fires once per update while loading, then once with `loading` false. A game shows its loading screen from it.
+- `cog_on_resource_progress` is an event with one overall progress value for everything in flight, dependencies included: the ids done loading, ready or failed, over those that started loading since loading began, so it steps back as more start. It fires once per update while loading, then once with `loading` false. A game shows its loading screen from it.
 
 Loaders:
 
@@ -562,7 +566,7 @@ Loaders:
 - A loader is called with the id's handle and creates the id's resource into it. It runs as a background job item under the background budget, and returns nothing: the id is done once the loader, and every read it started, have returned, and ready once everything it created is ready.
 - A loader that needs another file reads it with `cog_resource_read(res, path, fn, payload)`, and `fn` does the rest: it gets the bytes, or the file's not-found or failed state. Reads started from `fn` count for the id too. A loader that needs other resources gets them, which loads them as its dependencies, and its creates wait for them.
 - A loader that finds its data wrong fails the id with `cog_resource_fail(res, reason)`, which logs the reason with the id. An id whose work ends without creating anything under it fails the same way.
-- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids', never an unmanaged resource, which would outlive the id.
+- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. A sub-id's id is the part before its first `#`, so an id of its own holds no `#`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids', never an unmanaged resource, which would outlive the id.
 - Registering a loader replaces the previous one for the same pattern; NULL removes it. Built-in loaders are ordinary registrations, so a game overrides them for all files with the same pattern, or for some files with a more specific one.
 
 Built-in loaders, all reading their file:
@@ -585,7 +589,7 @@ Sharing and lifetime:
 - When the count reaches 0, the id's resource and its sub-ids' are destroyed. Their handles stay the ids': until they are loaded again, calls with them do nothing, and loading the id again fills the same handles. If that happens while the id's work is still running, what it creates is dropped.
 - When an id fails, every resource it created is destroyed, its sub-ids' included, so a failed id leaves nothing half-loaded.
 - An id is ready only once its work is done and every resource it created is ready, its sub-ids' included, such as a texture decoded or a shader compiled. If one of them fails, even after the work is done, the id fails.
-- A loader may get or load the ids it depends on. The engine records them as dependencies of the id being loaded, and releases them when it is unloaded. Two models sharing a texture share it this way. Cycles are not allowed: a dependency that would close one fails the id that asked for it.
+- A loader may get or load the ids it depends on, from its call or from a read's callback. The engine records each as a dependency of the id being loaded, once, whether it was loaded already or not, holding it for that id, and releases it when that id is unloaded, or when the loader unloads it; any other unload a loader makes is the game's. Two models sharing a texture share it this way: it stays while either holds it. The loader never waits for a dependency: the handle comes at once, and the creates that take it wait for it. A loader's own sub-ids are not its dependencies: they load, unload and fail with its id anyway, so a container's loader getting one, such as `model.glb#mesh/0` to hand one of its resources to another, gets its handle and nothing more, and loading or unloading one there changes nothing. Cycles are not allowed: a dependency that would close one, an id getting itself included, fails the id that asked for it, and the cycle is logged.
 - Creating into a handle that is neither the loading id's nor one of its sub-ids', or into one that already holds a resource outside its own reload, is an error: the create returns handle 0 (see Errors). Creating into a handle from `cog_new_resource_id` makes an unmanaged resource.
 - Handles are 64-bit ids that are never reused: an id keeps its handle, and an unmanaged resource's handle goes stale when it is destroyed, so a handle never reaches a different resource. Using a stale handle is a no-op: nothing is drawn or played, and the use is logged. Calls with the handle of an id that is not loaded, or of an unmanaged resource lost with the device, do nothing and are not logged, as with one still loading. Handle 0 is ignored silently (see Errors).
 - A managed resource goes only when its id is unloaded: destroying it directly is an error, and does nothing (see Errors).
@@ -613,7 +617,7 @@ A call that cannot do what it was asked never stops the game: it reports the err
 
 At the call:
 
-- A call that can fail at the call returns handle 0 or false: every create function, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
+- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
 - A void call given bad arguments does nothing.
 - Either way, `cog_get_last_error` gives the reason: the calling thread's last error, or `""` if there was none. It stays until the same thread's next failing call; successful calls leave it. There are messages only, no error codes.
 - Every call ignores handle 0 silently, as `free` ignores NULL, so a failed create does not turn every later call into another error.
