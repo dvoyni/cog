@@ -25,7 +25,7 @@ cog_rng cog_rng_seed(uint64_t seed) {
 
 uint32_t cog_rng_u32(cog_rng *rng) {
     if (!rng) {
-        cog_log(COG_LOG_ERROR, "cog_rng_u32: rng is NULL");
+        cog_fail_at_call(__func__, "rng is NULL");
         return 0;
     }
     return next(rng);
@@ -33,7 +33,7 @@ uint32_t cog_rng_u32(cog_rng *rng) {
 
 float cog_rng_float(cog_rng *rng) {
     if (!rng) {
-        cog_log(COG_LOG_ERROR, "cog_rng_float: rng is NULL");
+        cog_fail_at_call(__func__, "rng is NULL");
         return 0;
     }
     // The top 24 bits, which a float holds exactly.
@@ -42,7 +42,7 @@ float cog_rng_float(cog_rng *rng) {
 
 int32_t cog_rng_range(cog_rng *rng, int32_t min, int32_t max) {
     if (!rng) {
-        cog_log(COG_LOG_ERROR, "cog_rng_range: rng is NULL");
+        cog_fail_at_call(__func__, "rng is NULL");
         return 0;
     }
     if (min > max) {

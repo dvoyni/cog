@@ -77,12 +77,14 @@ TEST(in_single_thread_mode_lock_and_unlock_do_nothing_and_try_lock_succeeds) {
 #else
 
 TEST(try_lock_takes_a_free_mutex_and_finds_a_taken_one_taken_without_an_error) {
+    EXPECT_ERROR("cog_mutex_unlock: mutex is NULL");
+    cog_mutex_unlock(nullptr);
     cog_mutex mutex = {};
     CHECK(cog_mutex_try_lock(&mutex));
     double before = cog_get_time();
     CHECK(!cog_mutex_try_lock(&mutex));
     CHECK(cog_get_time() - before < 0.01);
-    CHECK_EQ_STR("", cog_get_last_error());
+    CHECK_EQ_STR("cog_mutex_unlock: mutex is NULL", cog_get_last_error());
     cog_mutex_unlock(&mutex);
     CHECK(cog_mutex_try_lock(&mutex));
     cog_mutex_unlock(&mutex);
