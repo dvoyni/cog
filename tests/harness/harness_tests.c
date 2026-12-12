@@ -302,3 +302,14 @@ TEST(a_test_that_sets_its_own_sink_and_level_gets_the_harness_back) {
     CHECK_EQ_INT(TEST_PASSED, run(sets_its_own_sink));
     CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
 }
+
+TEST_CHILD(prints_two_lines) {
+    printf("one\ntwo\n");
+}
+
+TEST(a_childs_lines_end_in_a_newline_on_every_system) {
+    struct test_child child;
+    SPAWN(prints_two_lines, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("one\ntwo\n", child.output);
+}

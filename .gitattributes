@@ -1,0 +1,5 @@
+# Text checks out with LF on every system, Windows included, where git's
+# core.autocrlf would otherwise write CRLF: check-headers compares
+# tests/headers/api.diff byte for byte, and the scripts run under bash.
+* text=auto eol=lf
+*.ttf binary

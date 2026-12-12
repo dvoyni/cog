@@ -327,6 +327,11 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     DWORD got;
     while (ReadFile(read_end, buffer, sizeof buffer, &got, nullptr) && got > 0) keep_output(child, &length, buffer, got);
     CloseHandle(read_end);
+    // Windows' C runtime writes the child's "\n" as "\r\n"; its lines end in "\n" here, as everywhere else.
+    char *kept = child->output;
+    for (const char *c = child->output; *c; c++)
+        if (c[0] != '\r' || c[1] != '\n') *kept++ = *c;
+    *kept = '\0';
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 0;
     GetExitCodeProcess(process.hProcess, &code);
