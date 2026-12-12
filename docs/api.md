@@ -1378,6 +1378,7 @@ typedef struct cog_test_desc {
 typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the program's exit code
 
 // Called once, from main(), in place of cog_run. Starts the engine and calls body where a loop of steps can run.
+// Windowed, the window is shown before body runs: on a locked screen or a sleeping display, it waits for them.
 // Returns body's result; on iOS, where UIKit never gives control back, exits the process with it.
 int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
 

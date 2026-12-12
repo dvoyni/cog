@@ -8,8 +8,8 @@
 // thread, posting an application-defined event, as GLFW's empty event does. The main thread reads AppKit's events
 // itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's.
 //
-// cog_test_run opens a windowed test's window before the body, with no display link, and an offscreen test's target,
-// touching no AppKit at all.
+// cog_test_run opens a windowed test's window before the body, with no display link, and waits for the window server
+// to show it; an offscreen test's target touches no AppKit at all.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -72,18 +72,19 @@ static void make_application(void) {
     // AppKit holds back a posted event until its queue has been read once.
     [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
     // As SDL and the Go engine's AppKit host bring a window forward: activate alone, macOS 14's, never activates a
-    // process started with no terminal in front, and an inactive application's window cannot go fullscreen.
+    // process started with no terminal in front, and an inactive application's window cannot go fullscreen. It comes
+    // first, since called after activateIgnoringOtherApps: it leaves the application inactive, its window behind the
+    // application in front, which never lets it be seen.
+    if ([NSApp respondsToSelector:@selector(activate)]) [NSApp activate];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     [NSApp activateIgnoringOtherApps:YES];
 #pragma clang diagnostic pop
-    if ([NSApp respondsToSelector:@selector(activate)]) [NSApp activate];
 }
 
-// The display link's callback, on its own thread: wakes the main thread.
-static CVReturn tick(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *, CVOptionFlags, CVOptionFlags *,
-                     void *) {
-    if (__atomic_exchange_n(&tick_posted, true, __ATOMIC_ACQ_REL)) return kCVReturnSuccess;
+// Wakes the main thread with a tick's event, unless one waits in the queue already. From any thread.
+static void post_tick(void) {
+    if (__atomic_exchange_n(&tick_posted, true, __ATOMIC_ACQ_REL)) return;
     @autoreleasepool {
         [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                             location:NSZeroPoint
@@ -96,6 +97,12 @@ static CVReturn tick(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *,
                                                data2:0]
                  atStart:NO];
     }
+}
+
+// The display link's callback, on its own thread.
+static CVReturn tick(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *, CVOptionFlags, CVOptionFlags *,
+                     void *) {
+    post_tick();
     return kCVReturnSuccess;
 }
 
@@ -200,6 +207,23 @@ void cog_run(void) {
     end_loop();
 }
 
+// Waits until the window server shows the window, handing AppKit its events meanwhile, since a test's steps would
+// otherwise come before it and find the window occluded, drawing nothing. AppKit learns it from the window server as
+// it reads its events, and each change of the window's occlusion posts a tick to wake the wait. With no time limit: on
+// a locked screen or a sleeping display, it waits for them to come back.
+static void wait_until_shown(void) {
+    id observer = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                                                                  object:nil
+                                                                   queue:nil
+                                                              usingBlock:^(NSNotification *) {
+                                                                post_tick();
+                                                              }];
+    while (!cog_macos_window_shown()) @autoreleasepool {
+            handle(next_event(NSDate.distantFuture));
+        }
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+}
+
 int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
@@ -214,6 +238,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         cog_loop_start();
         cog_set_window_size(desc.size);
         cog_window_begin_frame(open_unpaced_window, cog_macos_apply_window_changes);
+        wait_until_shown();
     }
     int code;
     @autoreleasepool {

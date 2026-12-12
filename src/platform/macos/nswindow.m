@@ -228,6 +228,10 @@ cog_size cog_macos_window_pixels(void) {
     return (cog_size){(int32_t)pixels.width, (int32_t)pixels.height};
 }
 
+bool cog_macos_window_shown(void) {
+    return window.occlusionState & NSWindowOcclusionStateVisible;
+}
+
 uint32_t cog_macos_window_display(void) {
     return [window.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
