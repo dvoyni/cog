@@ -16,13 +16,13 @@ struct file {
     const char *path, *text;
 };
 
-static bool serve(void *payload, const char *path, cog_bytes *text) {
+static cog_file_state serve(void *payload, const char *path, cog_bytes *text) {
     for (const struct file *f = payload; f->path; f++)
         if (strcmp(f->path, path) == 0) {
             *text = (cog_bytes){f->text, strlen(f->text)};
-            return true;
+            return COG_FILE_READY;
         }
-    return false;
+    return COG_FILE_NOT_FOUND;
 }
 
 static cog_wgsl *run(const struct file *files, const char *const *defines, uint32_t count) {
@@ -287,10 +287,52 @@ TEST(a_missing_include_names_the_chain) {
     cog_wgsl_destroy(w);
 }
 
+// A lookup that fails to read a source is told apart from one that has none, at the #include line with its chain.
+static cog_file_state failing(void *, const char *, cog_bytes *) {
+    return COG_FILE_FAILED;
+}
+
+TEST(a_failed_lookup_is_its_own_error_naming_the_chain) {
+    const char *root = "\n#include ./a.wgsl\n";
+    cog_wgsl *w = cog_wgsl_preprocess("root.wgsl", (cog_bytes){root, strlen(root)}, nullptr, 0, failing, nullptr);
+    CHECK_ERROR(w, {"root.wgsl", 2});
+    CHECK_EQ_STR("root.wgsl:2: #include \"a.wgsl\" could not be read", w->error);
+    cog_wgsl_destroy(w);
+}
+
+// A sub-id names no directory: the root's own includes resolve against the part of its name before '#'.
+TEST(a_sub_ids_root_resolves_against_the_part_before_its_label) {
+    cog_wgsl *w = PREPROCESS(FILES({"shaders/lit.wgsl#A/B", "#include ./common.wgsl\n#include ../top.wgsl\n"},
+                                   {"shaders/common.wgsl", "#include ./x#y.wgsl\n"}, {"shaders/x#y.wgsl", "fn xy() {}\n"},
+                                   {"top.wgsl", "fn top() {}\n"}));
+    CHECK_LINES(w, "", "", "fn xy() {}", "", "fn top() {}");
+    cog_wgsl_destroy(w);
+}
+
+// The scan of a source's #include lines resolves each as preprocessing would, live or commented, and leaves out what
+// preprocessing would refuse.
+static void collect(void *payload, const char *path) {
+    char *paths = payload;
+    strcat(paths, path);
+    strcat(paths, ";");
+}
+
+TEST(scanning_a_source_gives_its_include_paths_resolved) {
+    char paths[256] = "";
+    const char *text = "#include ./a.wgsl\n/* #include ./no.wgsl */\n//#include ../b.wgsl\n#include c.wgsl // c\n"
+                       "#include ../../../above.wgsl\n#include\n#if X\n#include cog:wgsl/scene\n#endif\n";
+    cog_wgsl_scan_includes("d/e/root.wgsl#L/M", true, (cog_bytes){text, strlen(text)}, collect, paths);
+    CHECK_EQ_STR("d/e/a.wgsl;d/b.wgsl;c.wgsl;cog:wgsl/scene;", paths);
+    paths[0] = '\0';
+    cog_wgsl_scan_includes("d/e#f/x.wgsl", false, (cog_bytes){text, strlen(text)}, collect, paths);
+    CHECK_EQ_STR("d/e#f/a.wgsl;d/b.wgsl;c.wgsl;cog:wgsl/scene;", paths);
+}
+
 // Each source is one lookup, so a lookup that layers its sources replaces one included source and keeps the rest.
-static bool layered(void *payload, const char *path, cog_bytes *text) {
+static cog_file_state layered(void *payload, const char *path, cog_bytes *text) {
     const struct file *const *layers = payload;
-    return serve((void *)layers[0], path, text) || serve((void *)layers[1], path, text);
+    cog_file_state state = serve((void *)layers[0], path, text);
+    return state == COG_FILE_READY ? state : serve((void *)layers[1], path, text);
 }
 
 TEST(includes_come_through_the_lookup_given) {

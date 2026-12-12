@@ -722,13 +722,18 @@ static bool declare_const(struct pre *p, const char *line, const char *argument,
 // The path an #include names, or NULL after refusing. "./" and "../" resolve against the including source's
 // directory, element by element; anything else is a path as it is. The root of the paths is the only boundary, and
 // climbing above it is an error rather than a silent clamp.
-static const char *resolve_include(struct pre *p, const char *includer, const char *argument, cog_wgsl_location at) {
+// The root's own resolve against the part of its name before '#', since a sub-id's label names no directory.
+static const char *resolve_include(struct pre *p, const char *includer, bool root, const char *argument,
+                                   cog_wgsl_location at) {
     if (!*argument) {
         refuse(p, &at, nullptr, "#include with an empty path");
         return nullptr;
     }
     if (strncmp(argument, "./", 2) != 0 && strncmp(argument, "../", 3) != 0) return argument;
-    const char *slash = strrchr(includer, '/');
+    size_t base = root ? strcspn(includer, "#") : strlen(includer);
+    const char *slash = nullptr;
+    for (size_t i = 0; i < base; i++)
+        if (includer[i] == '/') slash = includer + i;
     const char *joined = slash ? format(p, "%.*s/%s", (int)(slash - includer), includer, argument) : argument;
     struct buf clean = {};
     if (joined[0] == '/') put(p, &clean, span_of("/"));
@@ -758,7 +763,7 @@ static bool emit_source(struct pre *p, struct frame *frame, cog_bytes text);
 
 // Resolves one #include and splices the source it names.
 static bool include(struct pre *p, struct frame *frame, const char *argument, cog_wgsl_location at) {
-    const char *name = resolve_include(p, frame->name, argument, at);
+    const char *name = resolve_include(p, frame->name, !frame->up, argument, at);
     if (!name) return false;
     // A cycle is an error: it is always a mistake, and going on would leave out whichever half the cycle cut.
     for (const struct frame *f = frame; f; f = f->up)
@@ -767,8 +772,9 @@ static bool include(struct pre *p, struct frame *frame, const char *argument, co
     // make every diamond a compile error, and once is what makes a shared source's #const one declaration.
     if (find_frame(p, name)) return true;
     cog_bytes text = {};
-    if (!p->lookup || !p->lookup(p->payload, name, &text))
-        return refuse(p, &at, nullptr, "#include \"%s\" not found", name);
+    cog_file_state state = p->lookup ? p->lookup(p->payload, name, &text) : COG_FILE_NOT_FOUND;
+    if (state == COG_FILE_NOT_FOUND) return refuse(p, &at, nullptr, "#include \"%s\" not found", name);
+    if (state != COG_FILE_READY) return refuse(p, &at, nullptr, "#include \"%s\" could not be read", name);
     struct frame *child = zeroed(p, sizeof *child);
     *child = (struct frame){.name = keep(p, name), .from = at, .up = frame};
     return emit_source(p, child, text);
@@ -950,6 +956,23 @@ cog_wgsl *cog_wgsl_preprocess(const char *root, cog_bytes root_text, const char 
     preprocess(&p, root, root_text, defines, define_count);
     cog_arena_destroy(p.scratch);
     return out;
+}
+
+void cog_wgsl_scan_includes(const char *name, bool root, cog_bytes text, cog_wgsl_found_fn found, void *payload) {
+    // A run of its own, whose refusals go nowhere.
+    cog_arena *scratch = cog_arena_create(block_size);
+    struct pre p = {.out = zeroed_in(scratch, sizeof *p.out), .scratch = scratch};
+    p.out->arena = scratch;
+    uint32_t count;
+    char **lines = split_lines(&p, text, &count);
+    blank_comments(lines, count);
+    for (uint32_t i = 0; i < count; i++) {
+        struct directive d = parse_directive(lines[i]);
+        if (d.kind != KIND_INCLUDE) continue;
+        const char *path = resolve_include(&p, name, root, dup(&p, d.argument), (cog_wgsl_location){name, i + 1});
+        if (path) found(payload, path);
+    }
+    cog_arena_destroy(scratch);
 }
 
 void cog_wgsl_destroy(cog_wgsl *wgsl) {
