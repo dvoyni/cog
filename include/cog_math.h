@@ -4,6 +4,7 @@
 #ifndef COG_MATH_H
 #define COG_MATH_H
 
+#include <math.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -38,7 +39,7 @@ static inline COG_THREADSAFE cog_vec2 cog_vec2_sub(cog_vec2 a, cog_vec2 b);
 static inline COG_THREADSAFE cog_vec2 cog_vec2_scale(cog_vec2 v, float s);
 static inline COG_THREADSAFE float    cog_vec2_dot(cog_vec2 a, cog_vec2 b);
 static inline COG_THREADSAFE float    cog_vec2_length(cog_vec2 v);
-static inline COG_THREADSAFE cog_vec2 cog_vec2_normalize(cog_vec2 v);
+static inline COG_THREADSAFE cog_vec2 cog_vec2_normalize(cog_vec2 v);   // a zero vector gives the zero vector, not NaN
 static inline COG_THREADSAFE cog_vec2 cog_vec2_lerp(cog_vec2 a, cog_vec2 b, float t);
 static inline COG_THREADSAFE cog_vec2 cog_vec2_rotate(cog_vec2 v, float angle);
 
@@ -49,7 +50,7 @@ static inline COG_THREADSAFE cog_vec3 cog_vec3_scale(cog_vec3 v, float s);
 static inline COG_THREADSAFE float    cog_vec3_dot(cog_vec3 a, cog_vec3 b);
 static inline COG_THREADSAFE cog_vec3 cog_vec3_cross(cog_vec3 a, cog_vec3 b);
 static inline COG_THREADSAFE float    cog_vec3_length(cog_vec3 v);
-static inline COG_THREADSAFE cog_vec3 cog_vec3_normalize(cog_vec3 v);
+static inline COG_THREADSAFE cog_vec3 cog_vec3_normalize(cog_vec3 v);   // a zero vector gives the zero vector, not NaN
 static inline COG_THREADSAFE cog_vec3 cog_vec3_lerp(cog_vec3 a, cog_vec3 b, float t);
 
 // cog_quat
@@ -77,114 +78,97 @@ static inline COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, c
 // Bodies
 
 static inline float cog_clamp(float value, float min, float max) {
-    (void)value, (void)min, (void)max;
-    return 0.0f;
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
 }
 
 static inline float cog_lerp(float a, float b, float t) {
-    (void)a, (void)b, (void)t;
-    return 0.0f;
+    return a + (b - a) * t;
 }
 
 static inline float cog_deg_to_rad(float deg) {
-    (void)deg;
-    return 0.0f;
+    return deg * (3.14159265358979323846f / 180.0f);
 }
 
 static inline float cog_rad_to_deg(float rad) {
-    (void)rad;
-    return 0.0f;
+    return rad * (180.0f / 3.14159265358979323846f);
 }
 
 static inline cog_vec2 cog_vec2_add(cog_vec2 a, cog_vec2 b) {
-    (void)a, (void)b;
-    cog_vec2 result = {0.0f, 0.0f};
+    cog_vec2 result = {a.x + b.x, a.y + b.y};
     return result;
 }
 
 static inline cog_vec2 cog_vec2_sub(cog_vec2 a, cog_vec2 b) {
-    (void)a, (void)b;
-    cog_vec2 result = {0.0f, 0.0f};
+    cog_vec2 result = {a.x - b.x, a.y - b.y};
     return result;
 }
 
 static inline cog_vec2 cog_vec2_scale(cog_vec2 v, float s) {
-    (void)v, (void)s;
-    cog_vec2 result = {0.0f, 0.0f};
+    cog_vec2 result = {v.x * s, v.y * s};
     return result;
 }
 
 static inline float cog_vec2_dot(cog_vec2 a, cog_vec2 b) {
-    (void)a, (void)b;
-    return 0.0f;
+    return a.x * b.x + a.y * b.y;
 }
 
 static inline float cog_vec2_length(cog_vec2 v) {
-    (void)v;
-    return 0.0f;
+    return sqrtf(cog_vec2_dot(v, v));
 }
 
 static inline cog_vec2 cog_vec2_normalize(cog_vec2 v) {
-    (void)v;
-    cog_vec2 result = {0.0f, 0.0f};
-    return result;
+    float length = cog_vec2_length(v);
+    return length == 0.0f ? v : cog_vec2_scale(v, 1.0f / length);
 }
 
 static inline cog_vec2 cog_vec2_lerp(cog_vec2 a, cog_vec2 b, float t) {
-    (void)a, (void)b, (void)t;
-    cog_vec2 result = {0.0f, 0.0f};
+    cog_vec2 result = {cog_lerp(a.x, b.x, t), cog_lerp(a.y, b.y, t)};
     return result;
 }
 
 static inline cog_vec2 cog_vec2_rotate(cog_vec2 v, float angle) {
-    (void)v, (void)angle;
-    cog_vec2 result = {0.0f, 0.0f};
+    float s = sinf(angle), c = cosf(angle);
+    cog_vec2 result = {v.x * c - v.y * s, v.x * s + v.y * c};
     return result;
 }
 
 static inline cog_vec3 cog_vec3_add(cog_vec3 a, cog_vec3 b) {
-    (void)a, (void)b;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
+    cog_vec3 result = {a.x + b.x, a.y + b.y, a.z + b.z};
     return result;
 }
 
 static inline cog_vec3 cog_vec3_sub(cog_vec3 a, cog_vec3 b) {
-    (void)a, (void)b;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
+    cog_vec3 result = {a.x - b.x, a.y - b.y, a.z - b.z};
     return result;
 }
 
 static inline cog_vec3 cog_vec3_scale(cog_vec3 v, float s) {
-    (void)v, (void)s;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
+    cog_vec3 result = {v.x * s, v.y * s, v.z * s};
     return result;
 }
 
 static inline float cog_vec3_dot(cog_vec3 a, cog_vec3 b) {
-    (void)a, (void)b;
-    return 0.0f;
+    return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 static inline cog_vec3 cog_vec3_cross(cog_vec3 a, cog_vec3 b) {
-    (void)a, (void)b;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
+    cog_vec3 result = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     return result;
 }
 
 static inline float cog_vec3_length(cog_vec3 v) {
-    (void)v;
-    return 0.0f;
+    return sqrtf(cog_vec3_dot(v, v));
 }
 
 static inline cog_vec3 cog_vec3_normalize(cog_vec3 v) {
-    (void)v;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
-    return result;
+    float length = cog_vec3_length(v);
+    return length == 0.0f ? v : cog_vec3_scale(v, 1.0f / length);
 }
 
 static inline cog_vec3 cog_vec3_lerp(cog_vec3 a, cog_vec3 b, float t) {
-    (void)a, (void)b, (void)t;
-    cog_vec3 result = {0.0f, 0.0f, 0.0f};
+    cog_vec3 result = {cog_lerp(a.x, b.x, t), cog_lerp(a.y, b.y, t), cog_lerp(a.z, b.z, t)};
     return result;
 }
 

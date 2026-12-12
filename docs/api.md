@@ -301,7 +301,7 @@ COG_THREADSAFE cog_vec2 cog_vec2_sub(cog_vec2 a, cog_vec2 b);
 COG_THREADSAFE cog_vec2 cog_vec2_scale(cog_vec2 v, float s);
 COG_THREADSAFE float    cog_vec2_dot(cog_vec2 a, cog_vec2 b);
 COG_THREADSAFE float    cog_vec2_length(cog_vec2 v);
-COG_THREADSAFE cog_vec2 cog_vec2_normalize(cog_vec2 v);
+COG_THREADSAFE cog_vec2 cog_vec2_normalize(cog_vec2 v);   // a zero vector gives the zero vector, not NaN
 COG_THREADSAFE cog_vec2 cog_vec2_lerp(cog_vec2 a, cog_vec2 b, float t);
 COG_THREADSAFE cog_vec2 cog_vec2_rotate(cog_vec2 v, float angle);
 
@@ -312,7 +312,7 @@ COG_THREADSAFE cog_vec3 cog_vec3_scale(cog_vec3 v, float s);
 COG_THREADSAFE float    cog_vec3_dot(cog_vec3 a, cog_vec3 b);
 COG_THREADSAFE cog_vec3 cog_vec3_cross(cog_vec3 a, cog_vec3 b);
 COG_THREADSAFE float    cog_vec3_length(cog_vec3 v);
-COG_THREADSAFE cog_vec3 cog_vec3_normalize(cog_vec3 v);
+COG_THREADSAFE cog_vec3 cog_vec3_normalize(cog_vec3 v);   // a zero vector gives the zero vector, not NaN
 COG_THREADSAFE cog_vec3 cog_vec3_lerp(cog_vec3 a, cog_vec3 b, float t);
 
 // cog_quat
