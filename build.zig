@@ -22,7 +22,7 @@ const sources = [_]Sources{
     .{ .dir = "core/windows", .files = &.{ "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
     .{ .dir = "platform", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{"stubs.c"} },
+    .{ .dir = "gfx", .files = &.{ "preprocessor.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{"stubs.c"} },
 };
@@ -73,6 +73,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "error_tests.c", "log_tests.c", "log_ndebug_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
+    .{ .dir = "gfx", .files = &.{"preprocessor_tests.c"} },
 };
 
 const Sources = struct {
