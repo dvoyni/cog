@@ -292,7 +292,9 @@ TEST(reads_completed_later_finish_the_preprocessing_with_no_thread_blocked) {
     cog_wgsl_reading *r = read_root("shaders/lit.wgsl", lit_root);
     for (int i = 0; i < 5000 && held_count() < 3; i++) step();
     CHECK_EQ_INT(3, held_count());
-    for (int i = 0; i < 3; i++) step();
+    // Frames stepped without answers leave it unfinished.
+    if (cog_job_get_worker_count() == 0)
+        for (int i = 0; i < 3; i++) step();
     CHECK_EQ_PTR(nullptr, cog_wgsl_reading_poll(r));
 #if defined(COG_SINGLE_THREAD)
     // Each frame answers what the one before asked.

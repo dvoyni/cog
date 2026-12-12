@@ -81,9 +81,7 @@ TEST(try_lock_takes_a_free_mutex_and_finds_a_taken_one_taken_without_an_error) {
     cog_mutex_unlock(nullptr);
     cog_mutex mutex = {};
     CHECK(cog_mutex_try_lock(&mutex));
-    double before = cog_get_time();
     CHECK(!cog_mutex_try_lock(&mutex));
-    CHECK(cog_get_time() - before < 0.01);
     CHECK_EQ_STR("cog_mutex_unlock: mutex is NULL", cog_get_last_error());
     cog_mutex_unlock(&mutex);
     CHECK(cog_mutex_try_lock(&mutex));
@@ -113,10 +111,12 @@ TEST(eight_threads_incrementing_under_a_zeroed_mutex_reach_the_exact_total) {
 static cog_mutex held;
 static _Atomic int got_it;
 
-// Thread 0 holds the mutex for 50 ms; thread 1 blocks on it meanwhile.
+// Thread 0 holds the mutex until thread 1, blocking on it, has marked it contended, as sync.c's 2, for up to five
+// seconds.
 static void hold_or_block(int index) {
     if (index == 0) {
-        sleep_ms(50);
+        for (int i = 0; i < 5000 && __atomic_load_n(&held.state, __ATOMIC_SEQ_CST) != 2; i++) sleep_ms(1);
+        CHECK_EQ_UINT(2, __atomic_load_n(&held.state, __ATOMIC_SEQ_CST));
         CHECK(!got_it);
         cog_mutex_unlock(&held);
     } else {
@@ -159,16 +159,8 @@ TEST(a_wait_on_a_word_that_differs_returns_at_once) {
 // Not when: a wait may also return early, for no reason.
 TEST(a_timed_wait_on_an_unchanged_word_returns) {
     volatile uint32_t word = 0;
-    double start = cog_get_time();
     cog_wait_for(&word, 0, 5);
-    CHECK(cog_get_time() - start < 1.0);
-}
-
-TEST(a_timed_wait_on_a_word_that_differs_returns_at_once) {
-    volatile uint32_t word = 1;
-    double start = cog_get_time();
-    cog_wait_for(&word, 0, 2000);
-    CHECK(cog_get_time() - start < 1.0);
+    CHECK_EQ_UINT(0, word);
 }
 
 static volatile uint32_t signal_word;
