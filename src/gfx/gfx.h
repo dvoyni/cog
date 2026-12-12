@@ -80,28 +80,82 @@ COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
 // the level of declarations, with no device. Comments, attributes split over lines and anything inside a function's
 // body change nothing; validating stays the device's.
 //
-// Its bindings are the module-scope variables with @group and @binding, of the kinds the slice draws with; any other
-// kind fails the reflection. Its entry points are the @vertex and @fragment functions. A vertex entry point's inputs
-// are its @location parameters and the @location members of its struct parameters, in the order they are declared.
+// Its bindings are the module-scope variables with @group and @binding: buffers, textures and samplers of the kinds
+// below, of the dimensions cog's textures have. Any other, such as a texture_1d or a texture_cube_array, fails the
+// reflection. Its entry points are the @vertex, @fragment and @compute functions. A vertex entry point's inputs are its
+// @location parameters and the @location members of its struct parameters, in the order they are declared.
 
 typedef enum cog_wgsl_kind {
-    COG_WGSL_UNIFORM,      // var<uniform>
-    COG_WGSL_STORAGE_READ, // var<storage> or var<storage, read>
-    COG_WGSL_TEXTURE,      // texture_2d<f32> or texture_2d_array<f32>, filterable
-    COG_WGSL_SAMPLER,      // sampler, filtering
+    COG_WGSL_UNIFORM,            // var<uniform>
+    COG_WGSL_STORAGE_READ,       // var<storage> or var<storage, read>
+    COG_WGSL_STORAGE_READ_WRITE, // var<storage, read_write>
+    COG_WGSL_TEXTURE,            // sampled: texture_2d<f32>, texture_depth_cube, texture_multisampled_2d<u32>...
+    COG_WGSL_STORAGE_TEXTURE,    // texture_storage_2d<rgba8unorm, write>, its _2d_array and _3d
+    COG_WGSL_SAMPLER,            // sampler, filtering: declarations don't show how a texture is sampled
+    COG_WGSL_SAMPLER_COMPARISON, // sampler_comparison
 } cog_wgsl_kind;
 
-typedef enum cog_wgsl_dimension { COG_WGSL_NO_DIMENSION, COG_WGSL_2D, COG_WGSL_2D_ARRAY } cog_wgsl_dimension;
+// A texture's or storage texture's view dimension.
+typedef enum cog_wgsl_dimension {
+    COG_WGSL_NO_DIMENSION,
+    COG_WGSL_2D,
+    COG_WGSL_2D_ARRAY,
+    COG_WGSL_CUBE,
+    COG_WGSL_3D,
+} cog_wgsl_dimension;
+
+// A sampled texture's sample type. An f32 one is filterable, since declarations don't show how it is sampled, but a
+// multisampled one, which WebGPU never filters.
+typedef enum cog_wgsl_sample {
+    COG_WGSL_NO_SAMPLE,
+    COG_WGSL_F32,
+    COG_WGSL_I32,
+    COG_WGSL_U32,
+    COG_WGSL_DEPTH, // texture_depth_*
+} cog_wgsl_sample;
+
+// A storage texture's texel format: WGSL's own, which every device takes.
+typedef enum cog_wgsl_texel {
+    COG_WGSL_NO_TEXEL,
+    COG_WGSL_RGBA8UNORM,
+    COG_WGSL_RGBA8SNORM,
+    COG_WGSL_RGBA8UINT,
+    COG_WGSL_RGBA8SINT,
+    COG_WGSL_RGBA16UINT,
+    COG_WGSL_RGBA16SINT,
+    COG_WGSL_RGBA16FLOAT,
+    COG_WGSL_R32UINT,
+    COG_WGSL_R32SINT,
+    COG_WGSL_R32FLOAT,
+    COG_WGSL_RG32UINT,
+    COG_WGSL_RG32SINT,
+    COG_WGSL_RG32FLOAT,
+    COG_WGSL_RGBA32UINT,
+    COG_WGSL_RGBA32SINT,
+    COG_WGSL_RGBA32FLOAT,
+    COG_WGSL_BGRA8UNORM,
+} cog_wgsl_texel;
+
+// A storage texture's access.
+typedef enum cog_wgsl_access { COG_WGSL_NO_ACCESS, COG_WGSL_READ, COG_WGSL_WRITE, COG_WGSL_READ_WRITE } cog_wgsl_access;
 
 typedef struct cog_wgsl_binding {
     uint32_t group, binding;
     const char *name;
     cog_wgsl_kind kind;
     const char *type;             // as declared, without spaces: "Camera", "array<vec4f>", "texture_2d<f32>", "sampler"
-    cog_wgsl_dimension dimension; // a texture's, NO_DIMENSION for the other kinds
+    cog_wgsl_dimension dimension; // a texture's or storage texture's, NO_DIMENSION for the other kinds
+    cog_wgsl_sample sample;       // a texture's, NO_SAMPLE for the other kinds
+    bool multisampled;            // a texture's
+    cog_wgsl_texel format;        // a storage texture's, NO_TEXEL for the other kinds
+    cog_wgsl_access access;       // a storage texture's, NO_ACCESS for the other kinds
 } cog_wgsl_binding;
 
-typedef enum cog_wgsl_stage { COG_WGSL_VERTEX, COG_WGSL_FRAGMENT } cog_wgsl_stage;
+// Whether binding is written: a read-write storage buffer, or a storage texture with write or read_write access. A
+// written binding is visible to the fragment and compute stages, every other binding to every stage.
+COG_THREADSAFE bool cog_wgsl_writable(const cog_wgsl_binding *binding);
+
+typedef enum cog_wgsl_stage { COG_WGSL_VERTEX, COG_WGSL_FRAGMENT, COG_WGSL_COMPUTE } cog_wgsl_stage;
 
 typedef struct cog_wgsl_input {
     uint32_t location;
@@ -112,7 +166,7 @@ typedef struct cog_wgsl_input {
 typedef struct cog_wgsl_entry {
     cog_wgsl_stage stage;
     const char *name;
-    const cog_wgsl_input *inputs; // a vertex entry point's; none for a fragment one
+    const cog_wgsl_input *inputs; // a vertex entry point's; none for the other stages
     uint32_t input_count;
 } cog_wgsl_entry;
 
@@ -157,8 +211,9 @@ const cog_gfx_shader_gpu *cog_gfx_shader_get_gpu(cog_gfx_shader shader);
 typedef enum cog_gfx_compiled { COG_GFX_COMPILED, COG_GFX_COMPILE_FAILED, COG_GFX_NO_DEVICE } cog_gfx_compiled;
 
 // The device's side of a shader, on the main thread: compiles text, the preprocessed module, and makes a bind group
-// layout for each of reflection's groups. COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE
-// while there is no device to compile on. cog_gfx_shader_release frees what it made; NULL does nothing.
+// layout for each of reflection's groups, or shares the one another shader declaring the group identically holds.
+// COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE while there is no device to compile on.
+// cog_gfx_shader_release frees what it made, letting go of its shared layouts; NULL does nothing.
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
                                         char *why, size_t why_size);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);

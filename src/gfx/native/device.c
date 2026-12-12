@@ -125,10 +125,17 @@ static WGPUAdapter request_adapter(WGPUSurface compatible) {
     return adapter.given;
 }
 
+// The device, with float32-filterable where the adapter has it, so 32-bit float textures can be bound to the
+// filterable bindings reflection gives every f32 texture.
 static WGPUDevice request_device(WGPUAdapter adapter) {
     if (cog_gfx_device_failure) cannot_go_on("no GPU device", cog_gfx_device_failure);
     answer device = unanswered;
-    WGPUDeviceDescriptor desc = {.uncapturedErrorCallbackInfo = {.callback = uncaptured_error}};
+    WGPUFeatureName features[] = {WGPUFeatureName_Float32Filterable};
+    WGPUDeviceDescriptor desc = {
+        .requiredFeatureCount = wgpuAdapterHasFeature(adapter, WGPUFeatureName_Float32Filterable) ? 1 : 0,
+        .requiredFeatures = features,
+        .uncapturedErrorCallbackInfo = {.callback = uncaptured_error},
+    };
     wgpuAdapterRequestDevice(adapter, &desc,
                              (WGPURequestDeviceCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                              .callback = device_given,
