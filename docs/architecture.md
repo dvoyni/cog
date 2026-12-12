@@ -51,7 +51,7 @@ Render:
 - Until a size is set, the window opens at 1280×720 pixels, the size `cog_test_desc` gives an offscreen test by default.
 - Sizes are in pixels, the minimum size included: on a 2× display, a 1280×720 window is 640×360 points. The minimum size bounds the window's content, so a smaller size, set before or after it, is raised to it, and a window smaller than a new minimum grows to it. A size set in fullscreen is applied once the window leaves it.
 - Setters can be called from any thread. They only record the change; the main thread applies pending changes at the start of the next frame, creating the window first if there is none. If the same property is set several times before then, the last value wins.
-- Getters return the window's state as of the start of the current update, so a change made during an update shows up in the next one.
+- Getters return the window's state as of the start of the current update's job: a change made during an update shows from the first update that starts after the next frame applies it. Updates the loop runs back to back to catch up share one job, and read one state.
 - If the game never calls a window setter, the engine runs windowless: updates still run at their rate, and nothing is rendered.
 - When the user closes the window, the main loop exits, as if `cog_quit` were called, unless the game handles closing itself (see Window events and lifecycle).
 - The window's title is empty until the game sets one.
