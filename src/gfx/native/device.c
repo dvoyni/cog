@@ -1,5 +1,5 @@
-// gfx's device natively: wgpu-native's instance, adapter and device, the window's surface, each frame's target and
-// commands, and passes (api.md, Handles and formats, Passes; architecture.md, Graphics, Main loop, Window and Errors).
+// gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
+// each frame's target and commands, and passes (api.md, Handles and formats, Passes; architecture.md, Graphics, Main loop, Window and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
 #include "core/core.h"
@@ -15,7 +15,8 @@ cog_handles cog_gfx_textures = {.name = "texture"};
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
 bool cog_gfx_window_occluded;
 
-// A texture handle's object: for the window's target, the frame's texture, NULL between frames.
+// A texture handle's object: for the window's target, the frame's texture, NULL between frames; for the offscreen
+// target, its texture for good.
 typedef struct texture {
     WGPUTexture texture;
     WGPUTextureView view;
@@ -25,12 +26,12 @@ static struct {
     WGPUInstance instance;
     WGPUDevice device;
     WGPUQueue queue;
-    WGPUSurface surface;
+    WGPUSurface surface;             // NULL offscreen
     WGPUSurfaceConfiguration config; // its size 0 until configured
     WGPUTextureFormat view_format;   // the sRGB format the target is drawn through
     bool reconfigure;                // the surface reported outdated
     cog_size (*pixels)(void);
-    texture screen; // the window's target, under screen_handle
+    texture screen; // the window's target or the offscreen one, under screen_handle
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
     WGPURenderPassEncoder pass; // the pass begun, if any
@@ -156,15 +157,33 @@ static WGPUTextureFormat pick_format(WGPUAdapter adapter) {
     return picked;
 }
 
-void cog_gfx_open_window(const cog_gfx_window *window) {
+static void make_instance(void) {
     gpu.instance = wgpuCreateInstance(nullptr);
     if (!gpu.instance) cannot_go_on("no GPU instance", "wgpu-native made none");
-    gpu.surface = make_surface(window);
-    WGPUAdapter adapter = request_adapter(gpu.surface);
+}
+
+// Makes the device and its queue on an adapter compatible with surface, if any: the adapter, to be released.
+static WGPUAdapter make_device(WGPUSurface compatible) {
+    WGPUAdapter adapter = request_adapter(compatible);
     gpu.device = request_device(adapter);
+    gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    return adapter;
+}
+
+// Makes the handle of the screen's target, and gives the screen format the format it is drawn through.
+static void make_screen(void) {
+    gpu.screen_handle.id = cog_handle_make(&cog_gfx_textures, &gpu.screen);
+    cog_gfx_format screen =
+        gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
+    __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
+}
+
+void cog_gfx_open_window(const cog_gfx_window *window) {
+    make_instance();
+    gpu.surface = make_surface(window);
+    WGPUAdapter adapter = make_device(gpu.surface);
     WGPUTextureFormat format = pick_format(adapter);
     wgpuAdapterRelease(adapter);
-    gpu.queue = wgpuDeviceGetQueue(gpu.device);
     gpu.pixels = window->pixels;
     gpu.config = (WGPUSurfaceConfiguration){
         .device = gpu.device,
@@ -175,10 +194,25 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
         .alphaMode = WGPUCompositeAlphaMode_Opaque,
         .presentMode = WGPUPresentMode_Fifo,
     };
-    gpu.screen_handle.id = cog_handle_make(&cog_gfx_textures, &gpu.screen);
-    cog_gfx_format screen =
-        gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
-    __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
+    make_screen();
+}
+
+void cog_gfx_open_offscreen(cog_size size) {
+    make_instance();
+    wgpuAdapterRelease(make_device(nullptr));
+    gpu.view_format = WGPUTextureFormat_BGRA8UnormSrgb;
+    gpu.screen.texture = wgpuDeviceCreateTexture(
+        gpu.device, &(WGPUTextureDescriptor){
+                        .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
+                                 WGPUTextureUsage_TextureBinding,
+                        .dimension = WGPUTextureDimension_2D,
+                        .size = {(uint32_t)size.w, (uint32_t)size.h, 1},
+                        .format = gpu.view_format,
+                        .mipLevelCount = 1,
+                        .sampleCount = 1,
+                    });
+    gpu.screen.view = wgpuTextureCreateView(gpu.screen.texture, nullptr);
+    make_screen();
 }
 
 // ---- Frames
@@ -244,6 +278,17 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
                                                                   .aspect = WGPUTextureAspect_All,
                                                               });
     return begin_frame(gpu.screen_handle);
+}
+
+cog_gfx_texture cog_gfx_acquire_offscreen(void) {
+    return gpu.screen.texture ? begin_frame(gpu.screen_handle) : (cog_gfx_texture){};
+}
+
+void cog_gfx_present_offscreen(void) {
+    if (!rendering) return;
+    end_frame();
+    // What finished is let go, since no present does it.
+    wgpuDevicePoll(gpu.device, false, nullptr);
 }
 
 void cog_gfx_present_window(void) {

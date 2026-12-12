@@ -685,7 +685,7 @@ typedef enum cog_gfx_format {
 } cog_gfx_format;
 
 COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // compressed formats vary by device
-COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists
+COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists, or a test's offscreen target
 
 // Event: the GPU device was lost and recreated. Managed resources reload by themselves;
 // unmanaged ones are lost, and the game creates them again into the same handles. Atlases keep their sprites: managed ones come back
@@ -1382,7 +1382,8 @@ typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the pro
 int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
 
 // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
-// and present. Time advances by frame_time. false once the engine has quit.
+// and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
+// slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
 bool cog_test_step(void);
 
 COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss

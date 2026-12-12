@@ -4,13 +4,14 @@
 #define COG_PLATFORM_H
 
 #include "cog.h"
+#include "cog_test.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 // The main loop (architecture.md, Main loop and Threading). Each system's driver runs cog_loop_frame on the main
-// thread, once per display frame: cog_run's own loop while windowless, the display link, requestAnimationFrame,
-// cog_test_step. A frame runs the four steps:
+// thread, once per display frame: cog_run's own loop while windowless, the display link, requestAnimationFrame. A
+// frame runs the four steps:
 //
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with cog_loop_queue, in order; then, where there are no workers, background items within the
@@ -45,6 +46,12 @@ bool cog_loop_frame(void);
 // Waits for the running update job, if any, to finish: for tests' steps, and for cog_run as it ends.
 void cog_loop_wait_for_update(void);
 
+// cog_test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
+// cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
+// work they queued; the background items within the budget; then, unless the engine has quit, render and present,
+// drawing what the updates left. False once the engine has quit, when it runs nothing.
+bool cog_loop_step(void);
+
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
 // word that moves when that changes sooner, as when an update ends or the game quits. A driver reads the word, then
 // the time, and sleeps until either changes, as cog_loop_sleep does.
@@ -60,11 +67,25 @@ void cog_loop_sleep(void);
 // frame, before the first update and render.
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
+// ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
+
+// Each system's cog_test_run, given its arguments: false, failing cog_test_run with why, when it has run before or its
+// arguments are wrong. Otherwise fills *desc from given, with the default size for {0, 0}, and puts the steps' clock in
+// cog_hooks, which reads the frame time times the steps begun. The system then starts its engine as desc says, with
+// cog_loop_start, and calls the body through cog_test_body.
+bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc *desc);
+
+// Calls body with payload, letting it step; its exit code.
+int cog_test_body(cog_test_fn body, void *payload);
+
 // ---- Files (architecture.md, Files)
 
 // The writes and removes the file space has started that their file systems have not completed, those the game
 // closed while pending included: suspending waits until none is left.
 uint32_t cog_file_writes_in_flight(void);
+
+// Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
+bool cog_size_ok(const char *call, cog_size size);
 
 // Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
 bool cog_file_path_ok(const char *call, const char *path);

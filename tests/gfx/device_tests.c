@@ -80,23 +80,13 @@ static void update_opening(void *) {
 // Renders counted, by the render callbacks.
 static uint64_t renders;
 
-// Runs with the window open. Where macOS gave it no frame to draw, since it is occluded, as behind other windows or on
-// a locked screen, the child says so instead of failing, and the test skips: false then.
-static const char never_drawn[] = "the window is occluded, so it was never drawn";
-
+// Runs with the window open; false where it was never drawn, as run.h's SPAWN_DRAWN tells.
 static bool run_drawn(void) {
     cog_run();
     if (!gave_up || __atomic_load_n(&renders, __ATOMIC_RELAXED) || !cog_gfx_window_occluded) return true;
     printf("%s\n", never_drawn);
     return false;
 }
-
-#define SPAWN_DRAWN(name, child)                                                                                       \
-    do {                                                                                                               \
-        SKIP_WITHOUT_WINDOW_SERVER();                                                                                  \
-        SPAWN(name, child);                                                                                            \
-        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn)) SKIP("%s", never_drawn);                  \
-    } while (0)
 
 // Renders wanted, and whether each was on the main thread, given a target, and left no last error.
 constexpr uint64_t renders_wanted = 10;

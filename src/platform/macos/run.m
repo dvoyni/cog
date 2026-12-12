@@ -1,11 +1,15 @@
 // cog_run on macOS: the main loop on the main thread, windowless until the first window setter, then paced by the
-// display link (api.md, Main loop; architecture.md, Main loop, Window, Platform code and Entry points).
+// display link; and cog_test_run, whose steps the test paces (api.md, Main loop, Tests; architecture.md, Main loop,
+// Window, Platform code, Entry points and Testing).
 //
 // While windowless, no NSApplication is made: frames run as updates fall due, sleeping between them, as on the other
 // systems. The first frame that finds a setter called makes the application and opens the window. From then on, a
 // CVDisplayLink paces the frames, since NSView.displayLink arrives in macOS 14, whose callback only wakes the main
 // thread, posting an application-defined event, as GLFW's empty event does. The main thread reads AppKit's events
 // itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's.
+//
+// cog_test_run opens a windowed test's window before the body, with no display link, and an offscreen test's target,
+// touching no AppKit at all.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -109,21 +113,29 @@ static const char *start_display_link(void) {
 }
 
 static void stop_display_link(void) {
+    if (!display_link) return;
     CVDisplayLinkStop(display_link);
     CVDisplayLinkRelease(display_link);
+    display_link = nullptr;
 }
 
 #pragma clang diagnostic pop
 
-// Makes the application, opens the window, with gfx's device and surface unless a test put its own surface in place,
-// and starts its display link: NULL, or why it could not.
-static const char *open_window(const cog_window_changes *changes) {
+// Makes the application and opens the window, with gfx's device and surface unless a test put its own surface in
+// place: NULL, or why it could not.
+static const char *open_unpaced_window(const cog_window_changes *changes) {
     if (!NSApp) make_application();
     const char *reason = cog_macos_open_window(changes);
     if (reason) return reason;
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = cog_macos_window_pixels});
-    return start_display_link();
+    return nullptr;
+}
+
+// cog_run's: the window, then its display link.
+static const char *open_window(const cog_window_changes *changes) {
+    const char *reason = open_unpaced_window(changes);
+    return reason ? reason : start_display_link();
 }
 
 // The next event in the queue, waiting for one until then, or nil.
@@ -146,7 +158,24 @@ static bool handle(NSEvent *event) {
 static void begin_frame(void) {
     cog_window_begin_frame(open_window, cog_macos_apply_window_changes);
     if (!cog_window_is_open()) return;
-    for (NSEvent *event; (event = next_event(NSDate.distantPast));) handle(event);
+    @autoreleasepool {
+        for (NSEvent *event; (event = next_event(NSDate.distantPast));) handle(event);
+    }
+}
+
+// The hooks of the window and its surface, but those a test put in place.
+static void use_window_hooks(void) {
+    cog_hooks.begin_frame = begin_frame;
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+}
+
+// Ends the loop: the last update waited for, and the window closed if it opened.
+static void end_loop(void) {
+    cog_loop_wait_for_update();
+    if (!cog_window_is_open()) return;
+    stop_display_link();
+    cog_macos_close_window_now();
 }
 
 // Waits for the display link's next tick, handing AppKit the events that come before it.
@@ -159,10 +188,7 @@ static void wait_for_tick(void) {
 }
 
 void cog_run(void) {
-    cog_hooks.begin_frame = begin_frame;
-    // The window's surface, unless a test put its own in place.
-    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
-    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+    use_window_hooks();
     cog_loop_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
@@ -171,11 +197,30 @@ void cog_run(void) {
         else
             cog_loop_sleep();
     }
-    cog_loop_wait_for_update();
-    if (cog_window_is_open()) {
-        stop_display_link();
-        cog_macos_close_window_now();
+    end_loop();
+}
+
+int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+    cog_test_desc desc;
+    if (!cog_test_begin(given, body, &desc)) return 1;
+    if (desc.offscreen) {
+        // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        cog_loop_start();
+        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(desc.size);
+    } else {
+        use_window_hooks();
+        cog_loop_start();
+        cog_set_window_size(desc.size);
+        cog_window_begin_frame(open_unpaced_window, cog_macos_apply_window_changes);
     }
+    int code;
+    @autoreleasepool {
+        code = cog_test_body(body, payload);
+    }
+    end_loop();
+    return code;
 }
 
 bool cog_macos_has_application(void) {

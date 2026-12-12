@@ -1,0 +1,314 @@
+// cog_test.h's driver: cog_test_run offscreen and windowed, steps on a fixed frame time, quitting, and the calls
+// refused (api.md, Tests; architecture.md, Testing). cog_test_run runs once per process, so each engine test runs its
+// body in a child.
+
+#include "gfx/gfx.h"
+#include "platform/platform.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// Steps refused outside cog_test_run's body.
+
+TEST(a_step_outside_cog_test_run_runs_nothing_and_fails) {
+    EXPECT_ERROR("cog_test_step: valid only in cog_test_run's body");
+    CHECK(!cog_test_step());
+}
+
+#if TARGET_OS_OSX
+
+#include <pthread.h>
+
+// What the callbacks counted: the updates finished, and the renders, which are always given a target.
+static uint64_t finished_updates, renders;
+
+static void finish_update(void *) {
+    __atomic_fetch_add(&finished_updates, 1, __ATOMIC_SEQ_CST);
+}
+
+static uint64_t updates_now(void) {
+    return __atomic_load_n(&finished_updates, __ATOMIC_SEQ_CST);
+}
+
+static void count_render(void *, cog_gfx_texture) {
+    renders++;
+}
+
+static void count_both(void) {
+    cog_on_update(finish_update, nullptr);
+    cog_on_render(count_render, nullptr);
+}
+
+// An offscreen run: its body, the window it never made, and its exit code.
+
+static bool on_the_main_thread, window_created, has_application;
+static uint32_t windows;
+
+static void update_reading_the_window(void *) {
+    window_created |= cog_is_window_created();
+}
+
+static int body_stepping_offscreen(void *payload) {
+    on_the_main_thread = pthread_main_np() == 1;
+    for (int i = 0; i < 3; i++) cog_test_step();
+    has_application = cog_macos_has_application();
+    windows = cog_macos_window_count();
+    return *(int *)payload;
+}
+
+TEST_CHILD(runs_offscreen) {
+    cog_on_update(update_reading_the_window, nullptr);
+    int code = 7;
+    CHECK_EQ_INT(7, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_offscreen, &code));
+    CHECK(on_the_main_thread);
+    CHECK(!window_created);
+    CHECK(!has_application);
+    CHECK_EQ_UINT(0, windows);
+}
+
+TEST(an_offscreen_run_calls_the_body_on_the_main_thread_makes_no_window_and_returns_its_exit_code) {
+    struct test_child child;
+    SPAWN(runs_offscreen, &child);
+    check_child(&child);
+}
+
+// Updates per step: one at the default rate, two at 120, each finished as the step returns.
+
+static void check_updates_per_step(int steps, uint64_t each) {
+    for (int i = 0; i < steps; i++) {
+        uint64_t before = updates_now();
+        CHECK(cog_test_step());
+        CHECK_EQ_UINT(each, updates_now() - before);
+    }
+}
+
+static void step_at_60_then_120(void) {
+    check_updates_per_step(5, 1);
+    cog_set_update_rate(120, 0);
+    check_updates_per_step(5, 2);
+}
+
+static int body_counting_updates(void *) {
+    step_at_60_then_120();
+    return 0;
+}
+
+TEST_CHILD(counts_updates_per_step) {
+    count_both();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_updates, nullptr));
+}
+
+TEST(each_step_runs_one_update_at_the_default_rate_and_two_at_120_finished_as_it_returns) {
+    struct test_child child;
+    SPAWN(counts_updates_per_step, &child);
+    check_child(&child);
+}
+
+static int body_counting_updates_from_the_start_at_120(void *) {
+    check_updates_per_step(3, 2);
+    return 0;
+}
+
+TEST_CHILD(counts_updates_at_120_from_the_start) {
+    count_both();
+    cog_set_update_rate(120, 0);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_updates_from_the_start_at_120,
+                                 nullptr));
+}
+
+TEST(at_rate_120_the_first_step_runs_two_updates_too) {
+    struct test_child child;
+    SPAWN(counts_updates_at_120_from_the_start, &child);
+    check_child(&child);
+}
+
+// Two runs of one test: the updates and renders of each step, written as "updates/renders " per step.
+
+static int body_writing_counts(void *) {
+    for (int i = 0; i < 12; i++) {
+        cog_test_step();
+        printf("%llu/%llu ", (unsigned long long)updates_now(), (unsigned long long)renders);
+    }
+    printf("\n");
+    return 0;
+}
+
+TEST_CHILD(writes_counts_per_step) {
+    count_both();
+    // 1.2 updates per step: those whose slots fall before each step's end.
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .frame_time = 1.0f / 50}, body_writing_counts,
+                                 nullptr));
+}
+
+TEST(two_runs_of_one_test_give_the_same_updates_and_renders_step_by_step) {
+    struct test_child first, second;
+    SPAWN(writes_counts_per_step, &first);
+    SPAWN(writes_counts_per_step, &second);
+    const char *counts = "2/1 3/2 4/3 5/4 6/5 8/6 9/7 10/8 11/9 12/10 14/11 15/12 \n";
+    CHECK_EQ_STR(counts, after_version(&first));
+    CHECK_EQ_STR(counts, after_version(&second));
+    CHECK_EQ_INT(0, first.exit_code);
+    CHECK_EQ_INT(0, second.exit_code);
+}
+
+// Offscreen renders: once per step, with a target a pass clears, in the screen format.
+
+static cog_gfx_format format_in_body;
+static bool errors_left;
+
+static void render_clearing(void *, cog_gfx_texture target) {
+    count_render(nullptr, target);
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    cog_gfx_pass_end();
+    errors_left |= *cog_get_last_error() != 0;
+}
+
+static void check_renders_per_step(void) {
+    for (uint64_t i = 1; i <= 5; i++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_UINT(i, renders);
+    }
+}
+
+static int body_rendering(void *) {
+    format_in_body = cog_gfx_get_screen_format();
+    check_renders_per_step();
+    return 0;
+}
+
+TEST_CHILD(renders_offscreen) {
+    cog_on_render(render_clearing, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 32}}, body_rendering, nullptr));
+    CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_in_body);
+    CHECK(!errors_left);
+}
+
+TEST(offscreen_each_step_renders_once_into_a_target_in_the_screen_format_bgra8_srgb) {
+    struct test_child child;
+    SPAWN(renders_offscreen, &child);
+    check_child(&child);
+}
+
+// Quitting from the update.
+
+static void quit_on_the_third_update(void *) {
+    if (__atomic_add_fetch(&finished_updates, 1, __ATOMIC_SEQ_CST) == 3) cog_quit();
+}
+
+static bool stepped[4];
+
+static int body_stepping_past_quit(void *) {
+    for (int i = 0; i < 4; i++) stepped[i] = cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(quits_from_the_update) {
+    cog_on_update(quit_on_the_third_update, nullptr);
+    cog_on_render(count_render, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_quit, nullptr));
+    CHECK(stepped[0]);
+    CHECK(stepped[1]);
+    CHECK(!stepped[2]);
+    CHECK(!stepped[3]);
+    // The step that quit rendered nothing after its update, and the one after ran nothing.
+    CHECK_EQ_UINT(3, updates_now());
+    CHECK_EQ_UINT(2, renders);
+}
+
+TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_nothing) {
+    struct test_child child;
+    SPAWN(quits_from_the_update, &child);
+    check_child(&child);
+}
+
+// The calls refused: a second run, a step from a callback, and wrong arguments.
+
+static int body_returning_0(void *) {
+    return 0;
+}
+
+static bool stepped_from_the_render = true;
+
+static void render_stepping(void *, cog_gfx_texture) {
+    stepped_from_the_render &= cog_test_step();
+}
+
+static int body_stepping_once(void *) {
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(runs_twice_and_steps_from_the_render) {
+    cog_on_render(render_stepping, nullptr);
+    CHECK_EQ_INT(1, cog_test_run(nullptr, body_returning_0, nullptr));
+    CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.offscreen = true}, nullptr, nullptr));
+    CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {0, 720}}, body_returning_0, nullptr));
+    CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.offscreen = true, .frame_time = -1}, body_returning_0, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_once, nullptr));
+    CHECK(!stepped_from_the_render);
+    CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.offscreen = true}, body_returning_0, nullptr));
+}
+
+TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_callback_fails) {
+    struct test_child child;
+    SPAWN(runs_twice_and_steps_from_the_render, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    int version = cog_get_version();
+    char expected[512];
+    snprintf(expected, sizeof expected,
+             "ERROR: cog_test_run: desc is NULL\n"
+             "ERROR: cog_test_run: body is NULL\n"
+             "ERROR: cog_test_run: {0, 720}: a side is 0 or less\n"
+             "ERROR: cog_test_run: frame_time is -1, not 0 or more\n"
+             "INFO: cog %d.%d.%d\n"
+             "ERROR: cog_test_step: valid only in cog_test_run's body, outside callbacks and jobs\n"
+             "ERROR: cog_test_run: runs once per process\n",
+             version / 1000000, version / 1000 % 1000, version % 1000);
+    CHECK_EQ_STR(expected, child.output);
+}
+
+// A windowed run: the window open before the body, at the desc's size, and steps rendering to its surface.
+
+static bool window_open_in_body;
+static double window_pixels_w, window_pixels_h;
+
+static int body_windowed(void *) {
+    window_open_in_body = cog_macos_window_count() == 1 && cog_macos_has_application();
+    cog_macos_window_info info;
+    cog_macos_read_window(&info);
+    window_pixels_w = info.width * info.scale;
+    window_pixels_h = info.height * info.scale;
+    for (int i = 0; i < 3; i++) {
+        cog_test_step();
+        if (cog_gfx_window_occluded) {
+            printf("%s\n", never_drawn);
+            return 0;
+        }
+    }
+    return 0;
+}
+
+TEST_CHILD(runs_windowed) {
+    cog_on_update(update_reading_the_window, nullptr);
+    cog_on_render(render_clearing, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_windowed, nullptr));
+    if (cog_gfx_window_occluded) return;
+    CHECK(window_open_in_body);
+    CHECK_EQ_FLOAT(320, window_pixels_w, 0);
+    CHECK_EQ_FLOAT(240, window_pixels_h, 0);
+    CHECK(window_created);
+    CHECK_EQ_UINT(3, renders);
+    CHECK(!errors_left);
+}
+
+TEST(a_windowed_run_opens_the_window_at_its_size_before_the_body_and_its_steps_render_to_the_surface_without_errors) {
+    struct test_child child;
+    SPAWN_DRAWN(runs_windowed, &child);
+    check_child(&child);
+}
+
+#endif

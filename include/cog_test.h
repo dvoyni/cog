@@ -24,7 +24,8 @@ typedef int (*cog_test_fn)(void *payload);   // the test's body; returns the pro
 COG_API int  cog_test_run(const cog_test_desc *desc, cog_test_fn body, void *payload);
 
 // One display frame: the injected events, every update due (waited for), background jobs within the budget, render
-// and present. Time advances by frame_time. false once the engine has quit.
+// and present, which draws what the updates left. Time advances by frame_time, and the updates due are those whose
+// slots fall within it. false once the engine has quit; the step whose update quit renders nothing.
 COG_API bool cog_test_step(void);
 
 COG_API COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
