@@ -29,22 +29,6 @@ void cog_set_background_budget(float) {}
 uint32_t cog_job_get_worker_count(void) { return 0; }
 uint32_t cog_job_get_thread_index(void) { return 0; }
 
-// Sync
-uint64_t cog_atomic_load(volatile uint64_t *) { return 0; }
-void cog_atomic_store(volatile uint64_t *, uint64_t) {}
-uint64_t cog_atomic_add(volatile uint64_t *, uint64_t) { return 0; }
-bool cog_atomic_cas(volatile uint64_t *, uint64_t, uint64_t) { return false; }
-void cog_mutex_lock(cog_mutex *) {}
-bool cog_mutex_try_lock(cog_mutex *) { return false; }
-void cog_mutex_unlock(cog_mutex *) {}
-
-// Time, random
-double cog_get_time(void) { return 0; }
-cog_rng cog_rng_seed(uint64_t) { return (cog_rng){}; }
-uint32_t cog_rng_u32(cog_rng *) { return 0; }
-float cog_rng_float(cog_rng *) { return 0; }
-int32_t cog_rng_range(cog_rng *, int32_t, int32_t) { return 0; }
-
 // Errors and version
 const char *cog_get_last_error(void) { return ""; }
 int cog_get_version(void) { return 0; }
