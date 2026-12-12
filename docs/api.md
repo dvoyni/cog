@@ -602,6 +602,8 @@ COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
 // Read-write file systems
 // root is relative to the app's user data folder; NULL app_name means "cog-engine". Web: an IndexedDB database named after the app.
 COG_THREADSAFE cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root);
+// A disk root that is absolute or contains .., or an app name that is empty or contains / or .., makes its create return 0,
+// with the reason in cog_get_last_error.
 COG_THREADSAFE cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload);   // the struct is copied
 COG_THREADSAFE void      cog_fs_rw_destroy(cog_fs_rw fs);
 

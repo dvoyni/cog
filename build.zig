@@ -22,8 +22,14 @@ const sources = [_]Sources{
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
     .{ .dir = "platform", .files = &.{ "files.c", "loop.c", "stubs.c" } },
+    // The disk file systems: POSIX I/O, with each system's folders and names' case. Android's come with its own ticket.
+    .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
+    .{ .dir = "platform/apple", .files = &.{"disk.c"} },
+    .{ .dir = "platform/linux", .files = &.{"disk.c"} },
     .{ .dir = "platform/native", .files = &.{"run.c"} },
-    .{ .dir = "platform/web", .files = &.{"run.c"} },
+    .{ .dir = "platform/web", .files = &.{ "run.c", "stubs.c" } },
+    .{ .dir = "platform/windows", .files = &.{"stubs.c"} },
+    .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "includes.c", "preprocessor.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
@@ -75,7 +81,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "disk_tests.c", "files_tests.c", "loop_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "includes_tests.c", "preprocessor_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c" } },
 };
@@ -85,6 +91,15 @@ const Sources = struct {
     files: []const []const u8,
     /// An OS or group whose own directory compiles these files instead.
     except: ?OsDir = null,
+
+    /// Whether these files compile for t: any directory but an `OsDir`'s, or
+    /// that OS's, unless `except` takes them.
+    fn buildsFor(s: Sources, t: std.Target) bool {
+        if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
+            if (!os_dir.builds(t)) return false;
+        if (s.except) |os_dir| if (os_dir.builds(t)) return false;
+        return true;
+    }
 };
 
 /// The directories that hold a module's code for one OS, or for several
@@ -361,9 +376,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
     // cog.h's COG_API exports what it marks while cog's dynamic library builds.
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
-        if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
-            if (!os_dir.builds(t)) continue;
-        if (s.except) |os_dir| if (os_dir.builds(t)) continue;
+        if (!s.buildsFor(t)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
@@ -584,7 +597,8 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     calls.addArg("calls");
     calls.addDirectoryArg(b.path("include"));
     const calls_c = calls.addOutputFileArg("calls.c");
-    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c"))
+    // An OS directory's stubs.c holds what that system still stubs where another implements it.
+    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result))
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
     for (public_headers) |h| calls.addFileInput(b.path(h));
     step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);

@@ -26,7 +26,7 @@ Where code and the docs disagree, the docs win: change the code, or change the d
 ## Working in the code
 
 - `build.zig`'s `sources` names each source file under `src/`, and `test_programs` each test file under `tests/<module>/`: a new file is added there, or it is not built.
-- Each module's unimplemented functions are one-line stubs in its `stubs.c`, one per line at column 0, since `check-headers` parses that file. Implementing a function moves it out of `stubs.c` into a real source.
+- Each module's unimplemented functions are one-line stubs in its `stubs.c`, one per line at column 0, since `check-headers` parses that file. Implementing a function moves it out of `stubs.c` into a real source. A function some systems implement before others stays stubbed for the rest in an OS directory's `stubs.c`, such as `src/platform/windows/stubs.c`, which `check-headers` reads only for its targets.
 
 ## Commands
 

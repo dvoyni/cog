@@ -167,6 +167,8 @@ Disk roots:
 
 - The root passed to a read-only disk file system is relative to where the game's files ship. An empty root means that place itself.
 - A read-write disk file system takes an app name and a root: `cog_fs_rw_create_disk(app_name, root)`. The root is relative to the app's user data folder, a folder named after the app inside the OS's per-user data folder. NULL as the app name means `cog-engine`. The engine creates folders as needed on the first write.
+- A disk root that is absolute or contains `..`, or an app name that is empty or contains `/` or `..`, makes the create return 0 and set the last error, so a file system never reaches outside its folder.
+- A native disk file system runs each operation as a background job item, so no call blocks; in single-thread mode it runs in a frame's background work, within the budget. A missing file answers not found; any other error of the system fails, logged with the path and the system's reason. A write goes to a hidden file beside its target, renamed over it once written, so a save is never left half written.
 - The app name must not change after release, or players lose their saves. Since several games can share a user account on desktop or an origin on web, every shipped game should pass its own.
 
 | Target | Read-only disk root is relative to | User data folder |
@@ -184,7 +186,7 @@ Mounting:
 - `cog_fs_mount_read_write(fs, mount_path, priority)` does the same for a writable file system, which then also receives writes under that path. A read-write mount is always readable too.
 - Mount paths keep file systems apart: saves mounted at `saves/` can never shadow an asset, because asset paths do not start with `saves/`.
 - `cog_fs_unmount` removes a mount, for example to drop a downloaded pack and free its memory.
-- At start, cog mounts a read-only disk file system at the root, with priority 0, rooted where the game's files ship, so a game reads its files with no setup. `cog_fs_get_default` gives it, so a game that wants another layout unmounts it.
+- At start, cog mounts a read-only disk file system at the root, with priority 0, rooted where the game's files ship, so a game reads its files with no setup. It is there from the first call, in `main()` before `cog_run` too: the first call that reads, writes or mounts makes it, so `cog_set_allocator` can still come first and every mount the game makes comes after it. `cog_fs_get_default` gives it, so a game that wants another layout unmounts it.
 
 Priority:
 

@@ -12,6 +12,9 @@
 // Backends are called without the lock, since they may complete inside the call. Errors are reported without it too,
 // since a log sink may reach the file space: handles are looked up under the lock with no call to fail, and a stale
 // one is reported once the lock is let go.
+//
+// The default mount is made by the first call that reaches the mounts, rather than as the library loads, since the
+// game's cog_set_allocator must come before cog's first allocation.
 
 #include "platform/platform.h"
 #include "core/core.h"
@@ -261,6 +264,40 @@ static void settle_list(file *f) {
     if (abandoned) discard(f);
 }
 
+// ---- the default mount
+
+// The read-only disk cog mounts at the root, priority 0 (architecture.md, Files: Mounting), and whether it is made.
+// Its lock is taken before the space's, never under it.
+static struct {
+    cog_mutex lock;
+    bool made;
+    cog_fs fs;
+} default_mount;
+
+// Whether the calling thread is making it, so a log sink that reaches the file space meanwhile goes on without it.
+static thread_local bool making_default;
+
+// Makes the default mount before the first read, write or mount, so that every mount the game makes comes after it.
+// Without the space's lock.
+static void mount_default(void) {
+    if (__atomic_load_n(&default_mount.made, __ATOMIC_ACQUIRE) || making_default) return;
+    making_default = true;
+    cog_mutex_lock(&default_mount.lock);
+    if (!default_mount.made) {
+        cog_fs fs = cog_fs_create_disk("");
+        cog_fs_mount_read_only(fs, "", 0);
+        default_mount.fs = fs;
+        __atomic_store_n(&default_mount.made, true, __ATOMIC_RELEASE);
+    }
+    cog_mutex_unlock(&default_mount.lock);
+    making_default = false;
+}
+
+cog_fs cog_fs_get_default(void) {
+    mount_default();
+    return default_mount.fs;
+}
+
 // ---- asking the mounts
 
 // Asks the first mount covering f's path after the one asked last, a list taking the mount paths beneath its
@@ -315,6 +352,7 @@ static void ask_next(file *f) {
 
 // Starts a read, a stat or a list of path's first length bytes.
 static cog_file start(operation operation, const char *path, size_t length) {
+    mount_default();
     file *f = cog_alloc_zero(sizeof *f);
     f->operation = operation;
     f->path = copy(path, length);
@@ -356,6 +394,7 @@ static cog_file change(const char *call, operation operation, const char *path, 
         memcpy(bytes, data.ptr, data.size);
         f->data = (cog_bytes){bytes, data.size};
     }
+    mount_default();
     cog_mutex_lock(&space.lock);
     file_system *fs = nullptr;
     const char *under_path = nullptr;
@@ -618,6 +657,7 @@ void cog_fs_rw_destroy(cog_fs_rw fs) {
 
 static void mount_at(const char *call, cog_handles *handles, uint64_t id, const char *mount_path, int32_t priority) {
     if (id == 0 || !path_ok(call, mount_path)) return;
+    mount_default();
     file_system *fs = lock_object(call, handles, id, false);
     if (!fs) return;
     mount(fs, mount_path, trimmed_length(mount_path), priority);
