@@ -98,6 +98,8 @@ Never wait on a job whose items can return false: in the single-threaded web bui
 
 A job's handle answers until the game releases it with `cog_job_release`: a finished job never released reads done with its count for good, and keeps 16 bytes for it, so a game that runs jobs every frame releases each once it no longer asks about it. Releasing a running job detaches it, as `pthread_detach` detaches a thread: its items run to the end, and its memory goes when it finishes. From the release on the handle is stale (see Handles): a call given it does nothing, returns its zero value and logs the stale use. Releasing job 0 does nothing; releasing a job twice is a stale use.
 
+The background budget is the main thread's time per frame for background work, 4 ms by default. It is soft: an item started within it finishes past it. With 0 no background item runs on the main thread, so in single-thread mode background jobs never progress; a negative budget does nothing and sets the last error.
+
 ```c
 typedef struct cog_job { uint64_t id; } cog_job;
 
@@ -107,12 +109,12 @@ typedef enum cog_job_priority { COG_JOB_HIGH, COG_JOB_BACKGROUND } cog_job_prior
 typedef COG_THREADSAFE bool (*cog_job_fn)(void *payload, uint32_t index);   // true = item finished
 
 COG_THREADSAFE cog_job  cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priority priority);
-COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs high-priority items meanwhile
+COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs the job's items and other high-priority ones meanwhile
 COG_THREADSAFE bool     cog_job_is_done(cog_job job);
 COG_THREADSAFE uint32_t cog_job_get_progress(cog_job job);        // items finished so far
 COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already started finish, those returning false too; no new ones start
 COG_THREADSAFE void     cog_job_release(cog_job job);             // asks no more of the job: its handle goes stale, and a running one runs to the end
-COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work
+COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work; 0.004 by default
 COG_THREADSAFE uint32_t cog_job_get_worker_count(void);           // 0 in single-thread mode
 COG_THREADSAFE uint32_t cog_job_get_thread_index(void);           // 0 = main thread, 1..n = workers
 ```

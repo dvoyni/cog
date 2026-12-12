@@ -49,6 +49,16 @@ void cog_wake_all(volatile uint32_t *address);
 uint32_t cog_cpu_count(void);
 bool cog_thread_start(void (*fn)(void *arg), void *arg);
 
+// Jobs (architecture.md, Main loop and Jobs), for the main loop, which calls them on the main thread. Where there are
+// no workers, in single-thread mode or on one core, cog_job_run_high_items runs the high-priority items the update
+// left, right after it; each that returns false is called again at the next call. cog_job_run_background is a frame's
+// background step: where there are no workers, it runs background items while less than the background budget has
+// passed since it began, by clock, so an item it starts within the budget finishes past it, and each that returns
+// false is called again in the next frame. With workers, which run both, both do nothing.
+
+void cog_job_run_high_items(void);
+void cog_job_run_background(double (*clock)(void));
+
 // Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
 // never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
 // and its slot's counter in bits 40 to 63, so the tag, never 0, keeps every id non-zero and the ids of two tables

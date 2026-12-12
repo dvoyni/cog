@@ -1,5 +1,6 @@
 // Jobs on the workers: items run once each, items that return false and run again, waits that run items themselves,
-// progress, cancelling, releasing, the thread arena's reset around each item, and handle 0.
+// progress, cancelling, releasing, the thread arena's reset around each item, handle 0, priorities, the background
+// budget and single-thread mode.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -7,6 +8,7 @@
 #include "test.h"
 
 #include "cog.h"
+#include "core/core.h"
 #include "core/threads.h"
 
 #include <stdio.h>
@@ -16,6 +18,12 @@
 #define NEED_WORKERS()                                                                                                 \
     do {                                                                                                               \
         if (cog_job_get_worker_count() == 0) SKIP("no worker threads: single-thread mode or one core");                \
+    } while (0)
+
+// The main thread's steps run items only where there are no workers to.
+#define NEED_NO_WORKERS()                                                                                              \
+    do {                                                                                                               \
+        if (cog_job_get_worker_count() != 0) SKIP("workers run the items: single-thread mode or one core only");       \
     } while (0)
 
 // Holds items until opened, and counts the items that came to it.
@@ -103,6 +111,13 @@ TEST(a_null_fn_returns_job_0_and_sets_the_last_error) {
     cog_job job = cog_job_run(nullptr, nullptr, 10, COG_JOB_HIGH);
     CHECK_EQ_UINT(0, job.id);
     CHECK(strstr(cog_get_last_error(), "cog_job_run: fn is NULL") != nullptr);
+}
+
+TEST(a_priority_neither_high_nor_background_returns_job_0_and_sets_the_last_error) {
+    EXPECT_ERROR("cog_job_run: priority 2 is not a cog_job_priority");
+    cog_job job = cog_job_run(count_call, &once, 10, (cog_job_priority)2);
+    CHECK_EQ_UINT(0, job.id);
+    CHECK(strstr(cog_get_last_error(), "cog_job_run: priority 2") != nullptr);
 }
 
 // ---- workers and thread indices
@@ -497,7 +512,7 @@ static void count_wait_errors(void *, cog_log_level level, const char *message) 
 }
 
 TEST(waiting_on_a_job_whose_item_returned_false_logs_once_sets_the_last_error_and_returns_once_done) {
-    // In single-thread mode such a wait returns with the job unfinished, which the next ticket brings.
+    // In single-thread mode such a wait returns with the job unfinished, tested below.
     NEED_WORKERS();
 #if !defined(__wasm__)
     memset(&again, 0, sizeof again);
@@ -642,4 +657,269 @@ TEST(an_item_returning_false_finds_its_earlier_thread_arena_memory_released_on_i
     CHECK(lost.same_thread);
     CHECK(lost.released);
 #endif
+}
+
+// ---- priorities
+
+enum { ordered_items = 50 };
+
+static struct {
+    volatile uint32_t opened;     // items of held_until_opened below this index pass
+    _Atomic uint32_t high_calls;  // high-priority items called so far
+    _Atomic uint32_t early;       // background items called while a high-priority one was left
+    _Atomic uint32_t on_waiter;   // background items called on the main thread
+} order;
+
+// Counted at the gate like held_at_gate's, but let through by index.
+static bool held_until_opened(void *, uint32_t index) {
+    at_gate++;
+#if !defined(__wasm__)
+    while (__atomic_load_n(&order.opened, __ATOMIC_SEQ_CST) <= index) sleep_ms(1);
+#endif
+    return true;
+}
+
+static bool count_high_call(void *, uint32_t) {
+    order.high_calls++;
+    return true;
+}
+
+static bool note_background_call(void *, uint32_t) {
+    if (order.high_calls < ordered_items) order.early++;
+    if (cog_job_get_thread_index() == 0) order.on_waiter++;
+    return true;
+}
+
+TEST(a_worker_takes_every_high_priority_item_before_a_background_one_queued_before_them) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    memset(&order, 0, sizeof order);
+    // Every worker held, then one let go, so the order is that one's.
+    uint32_t workers = cog_job_get_worker_count();
+    close_gate();
+    cog_job held = cog_job_run(held_until_opened, nullptr, workers, COG_JOB_HIGH);
+    CHECK(wait_at_gate(workers));
+    cog_job background = cog_job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
+    cog_job high = cog_job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
+    __atomic_store_n(&order.opened, 1, __ATOMIC_SEQ_CST);
+    bool done = poll_until_done(background) && poll_until_done(high);
+    __atomic_store_n(&order.opened, workers, __ATOMIC_SEQ_CST);
+    cog_job_wait(held);
+    CHECK(done);
+    CHECK_EQ_UINT(ordered_items, order.high_calls);
+    CHECK_EQ_UINT(0, order.early);
+#endif
+}
+
+TEST(a_thread_waiting_on_a_high_priority_job_runs_no_background_item) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    memset(&order, 0, sizeof order);
+    cog_job held;
+    CHECK(hold_workers(cog_job_get_worker_count(), &held));
+    cog_job background = cog_job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
+    cog_job high = cog_job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
+    cog_job_wait(high);
+    uint32_t background_progress = cog_job_get_progress(background);
+    open_gate();
+    cog_job_wait(held);
+    CHECK(cog_job_is_done(high));
+    CHECK_EQ_UINT(0, background_progress);
+    CHECK(poll_until_done(background));
+    CHECK_EQ_UINT(0, order.on_waiter);
+#endif
+}
+
+TEST(a_wait_on_a_background_job_runs_its_items_itself_when_no_worker_is_free) {
+    off_main_thread = 0;
+#if !defined(__wasm__)
+    cog_job held = {};
+    if (cog_job_get_worker_count() > 0) CHECK(hold_workers(cog_job_get_worker_count(), &held));
+#endif
+    cog_job job = cog_job_run(note_off_main_thread, nullptr, 100, COG_JOB_BACKGROUND);
+    cog_job_wait(job);
+#if !defined(__wasm__)
+    open_gate();
+    cog_job_wait(held);
+#endif
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(100, cog_job_get_progress(job));
+    CHECK_EQ_UINT(0, off_main_thread);
+}
+
+// ---- single-thread mode's waits and the high-priority items an update left
+
+TEST(in_single_thread_mode_items_run_at_index_0_and_a_waited_high_priority_job_is_done) {
+    NEED_NO_WORKERS();
+    off_main_thread = 0;
+    cog_job job = cog_job_run(note_off_main_thread, nullptr, 100, COG_JOB_HIGH);
+    cog_job_wait(job);
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(100, cog_job_get_progress(job));
+    CHECK_EQ_UINT(0, off_main_thread);
+    CHECK_EQ_UINT(0, cog_job_get_worker_count());
+}
+
+TEST(in_single_thread_mode_a_wait_on_a_job_whose_item_returned_false_logs_once_and_returns_it_unfinished) {
+#ifndef COG_SINGLE_THREAD
+    SKIP("single-thread mode only");
+#endif
+    memset(&again, 0, sizeof again);
+    wait_errors = 0;
+    other_errors = 0;
+    cog_on_log(count_wait_errors, nullptr);
+    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    cog_job_wait(job);
+    CHECK(!cog_job_is_done(job));
+    CHECK_EQ_UINT(0, cog_job_get_progress(job));
+    CHECK_EQ_UINT(1, wait_errors);
+    CHECK_EQ_UINT(0, other_errors);
+    CHECK(strstr(cog_get_last_error(), "cog_job_wait: job 0x") == cog_get_last_error());
+    // The items the update left run after it, those that return false once per call.
+    for (int i = 0; i < again_calls + 1 && !cog_job_is_done(job); i++) cog_job_run_high_items();
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+}
+
+TEST(without_workers_high_priority_items_left_unwaited_run_at_the_next_run_high_items_call) {
+    NEED_NO_WORKERS();
+    memset(&once, 0, sizeof once);
+    cog_job high = cog_job_run(count_call, &once, 100, COG_JOB_HIGH);
+    cog_job background = cog_job_run(count_call, &once, 1, COG_JOB_BACKGROUND);
+    CHECK_EQ_UINT(0, cog_job_get_progress(high));
+    cog_job_run_high_items();
+    CHECK(cog_job_is_done(high));
+    CHECK_EQ_UINT(100, cog_job_get_progress(high));
+    CHECK_EQ_UINT(0, cog_job_get_progress(background));
+    cog_job_wait(background);
+    CHECK(cog_job_is_done(background));
+}
+
+// ---- the background budget, on a clock the items move
+
+static _Atomic double fake_now;     // the clock's time, in seconds
+static volatile double item_seconds; // how far each item moves it
+
+static double fake_clock(void) {
+    return fake_now;
+}
+
+static bool take_item_seconds(void *, uint32_t) {
+    fake_now += item_seconds;
+    return true;
+}
+
+// Sets the budget, how long each item takes, and the clock's start.
+static void time_items(float budget, double seconds) {
+    cog_set_background_budget(budget);
+    item_seconds = seconds;
+    fake_now = 1000;
+}
+
+// Runs frames until job is done, up to 100, and gives how many.
+static uint32_t frames_until_done(cog_job job) {
+    uint32_t frames = 0;
+    while (!cog_job_is_done(job) && frames < 100) {
+        cog_job_run_background(fake_clock);
+        frames++;
+    }
+    return frames;
+}
+
+TEST(without_workers_a_frames_background_step_runs_items_until_the_budget_is_spent) {
+    NEED_NO_WORKERS();
+    time_items(4, 1);
+    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    CHECK_EQ_UINT(0, cog_job_get_progress(job));
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(4, cog_job_get_progress(job));
+    CHECK_EQ_FLOAT(1004, fake_now, 0);
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(8, cog_job_get_progress(job));
+    cog_job_run_background(fake_clock);
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(10, cog_job_get_progress(job));
+}
+
+TEST(without_workers_an_item_started_within_the_budget_finishes_past_it) {
+    NEED_NO_WORKERS();
+    time_items(4, 3);
+    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(2, cog_job_get_progress(job));
+    CHECK_EQ_FLOAT(1006, fake_now, 0);
+    CHECK_EQ_UINT(4, frames_until_done(job));
+}
+
+TEST(without_workers_two_background_jobs_together_take_one_budget_per_frame) {
+    NEED_NO_WORKERS();
+    time_items(4, 1);
+    cog_job first = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job second = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(4, cog_job_get_progress(first) + cog_job_get_progress(second));
+    // Items of 3 s cross the budget with the second.
+    item_seconds = 3;
+    double before = fake_now;
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(6, cog_job_get_progress(first) + cog_job_get_progress(second));
+    CHECK_EQ_FLOAT(before + 6, fake_now, 0);
+    frames_until_done(first);
+    frames_until_done(second);
+    CHECK_EQ_UINT(20, cog_job_get_progress(first) + cog_job_get_progress(second));
+}
+
+TEST(a_background_job_polled_across_frames_finishes_its_progress_reaching_its_count) {
+    time_items(4, 1);
+    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    uint32_t last = 0, decreases = 0, frames = 0;
+    for (; frames < 5000 && !cog_job_is_done(job); frames++) {
+        cog_job_run_background(fake_clock);
+        uint32_t progress = cog_job_get_progress(job);
+        if (progress < last) decreases++;
+        last = progress;
+#if !defined(__wasm__)
+        if (cog_job_get_worker_count() > 0) sleep_ms(1);
+#endif
+    }
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(10, cog_job_get_progress(job));
+    CHECK_EQ_UINT(0, decreases);
+    if (cog_job_get_worker_count() == 0) CHECK_EQ_UINT(3, frames);
+}
+
+TEST(without_workers_a_background_item_returning_false_is_called_again_in_the_next_frame) {
+    NEED_NO_WORKERS();
+    memset(&again, 0, sizeof again);
+    time_items(1000, 1);
+    cog_job job = cog_job_run(true_on_fourth_call, nullptr, 1, COG_JOB_BACKGROUND);
+    CHECK_EQ_UINT(again_calls, frames_until_done(job));
+    CHECK_EQ_UINT(again_calls, again.calls[0]);
+}
+
+TEST(a_negative_budget_changes_nothing_and_sets_the_last_error) {
+    EXPECT_ERROR("cog_set_background_budget: seconds is -1, not 0 or more");
+    time_items(4, 1);
+    cog_set_background_budget(-1);
+    CHECK(strstr(cog_get_last_error(), "cog_set_background_budget: seconds is -1") == cog_get_last_error());
+    if (cog_job_get_worker_count() != 0) return; // the budget shows only without workers
+    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(4, cog_job_get_progress(job));
+    frames_until_done(job);
+}
+
+TEST_CHILD(runs_a_background_step_on_the_default_budget) {
+    // Items of 1/1024 s, never setting the budget: 4 ms takes 4.096 of them, so the fifth crosses it.
+    item_seconds = 1.0 / 1024;
+    cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
+    cog_job_run_background(fake_clock);
+    CHECK_EQ_UINT(5, cog_job_get_progress(job));
+}
+
+TEST(without_workers_the_default_budget_is_4_ms) {
+    NEED_NO_WORKERS();
+    struct test_child child;
+    SPAWN(runs_a_background_step_on_the_default_budget, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
