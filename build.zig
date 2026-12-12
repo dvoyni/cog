@@ -32,8 +32,8 @@ const sources = [_]Sources{
     .{ .dir = "platform/web", .files = &.{ "run.c", "stubs.c" } },
     .{ .dir = "platform/windows", .files = &.{"stubs.c"} },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{ "includes.c", "preprocessor.c", "stubs.c" } },
-    .{ .dir = "gfx/native", .files = &.{"device.c"} },
+    .{ .dir = "gfx", .files = &.{ "includes.c", "preprocessor.c", "reflect.c", "shader.c", "stubs.c" } },
+    .{ .dir = "gfx/native", .files = &.{ "device.c", "shader.c" } },
     .{ .dir = "gfx/web", .files = &.{"device.c"} },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
@@ -86,7 +86,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "disk_tests.c", "files_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "device_tests.c", "includes_tests.c", "preprocessor_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "reflect_tests.c", "shader_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };
 
@@ -382,8 +382,9 @@ fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, wi
         .optimize = o.optimize,
         .link_libc = true,
     });
-    // Unit tests may include their module's private header.
+    // Unit tests may include their module's private header, gfx's native one with wgpu-native's headers.
     for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addIncludePath(b.path("vendor/webgpu"));
     mod.addIncludePath(b.path("tests"));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
     mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });

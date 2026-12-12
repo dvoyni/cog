@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/native/native.h"
 #include "cog.h"
 #include "wgpu.h"
 
@@ -45,6 +46,10 @@ static thread_local bool rendering;
 
 cog_gfx_format cog_gfx_get_screen_format(void) {
     return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
+}
+
+WGPUDevice cog_gfx_device(void) {
+    return gpu.device;
 }
 
 // A string view's length, for "%.*s".

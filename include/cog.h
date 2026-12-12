@@ -682,7 +682,7 @@ typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 COG_API COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl,
                                                               const char *const *defines, uint32_t define_count);
 COG_API COG_THREADSAFE cog_gfx_shader cog_gfx_shader_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_API COG_THREADSAFE cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader);   // PENDING while includes load and it compiles
+COG_API COG_THREADSAFE cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader);   // PENDING while includes load and it compiles, and until there is a device, as before the window opens
 COG_API COG_THREADSAFE void           cog_gfx_shader_destroy(cog_gfx_shader shader);
 
 // Named as in WebGPU. UNORM/SNORM read as floats 0..1 / -1..1; UINT/SINT as u32/i32; FLOAT16 as f32.
