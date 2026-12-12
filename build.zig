@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "arena.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c", "stubs.c" } },
+    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c", "stubs.c" } },
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },

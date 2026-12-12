@@ -112,21 +112,57 @@ void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
 // Fails call for the stale handle id, unless the table is silent.
 void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call);
 
-// Resources (api.md, Resources; architecture.md, Resources), for the modules' gets and creates. An id keeps one
-// handle from its first use for the life of the process. Loading an id neither loaded nor in flight starts a request:
-// the patterns are matched once, then the loader runs once as a background job item, on its thread as the request's
-// work. The request's work is done once the loader and all the work held open on it have returned; the id is then
-// READY, or FAILED if it was failed or nothing was created under it. Unloading the id to 0 drops its request: a loader
-// not yet started is never called, and the creates of its running work are dropped.
+// Resources (api.md, Resources; architecture.md, Resources), for the modules' gets and creates. Every resource sits in
+// one handle of core's table, which its create was given. An id's handle, its sub-ids' included, is reserved on its
+// first use and kept for the life of the process; a sub-id, "<id>#<label>", belongs to the id before its first '#', and
+// loads, unloads, fails and reads its state with it. A handle from cog_new_resource_id holds an unmanaged resource.
+//
+// Loading an id neither loaded nor in flight starts a request: the patterns are matched once, then the loader runs once
+// as a background job item, on its thread as the request's work. The request's work is done once the loader and all
+// the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if
+// it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
+// its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also
+// drops its request: a loader not yet started is never called, and the creates of its running work are dropped.
 
-// Core's get, which every module's get wraps: the id's handle at once, starting the id's request and holding it as one
-// cog_resources_load would when it is not loaded. 0 for a NULL id, failing call.
-cog_resource cog_resource_get(const char *id, const char *call);
+// A module's type of resource, such as a texture: its name in messages, and how one is destroyed. destroy runs on the
+// thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of core's
+// held; it may defer the work, such as to the main thread.
+typedef struct cog_resource_type {
+    const char *name;
+    void (*destroy)(void *object);
+} cog_resource_type;
 
-// What a create that filled res records, from any thread: in a request's work, a create into its id's handle counts
-// as created under the id. False when the calling thread runs a dropped request's work, and the module drops what it
-// made. Outside any request's work it records nothing and gives true.
-bool cog_resource_created(cog_resource res);
+// Core's get, which every module's get wraps: the id's handle at once, starting its id's request and holding it as one
+// cog_resources_load would when it is not loaded. 0 for a NULL id and, when type is given, for an id whose handle
+// holds a resource of another type, failing call. ready, when given, gets the object the handle holds once its id is
+// READY, NULL before.
+cog_resource cog_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready);
+
+// What a create does once it has made object, a resource of type that starts in state, PENDING or READY: puts it into
+// res, and gives what the create returns, res's handle or 0. Inside a request's work, res must be its id's handle or a
+// sub-id's, and outside any, a handle from cog_new_resource_id, holding nothing either way; for any other the create is
+// refused, giving 0 and failing call. A stale handle is refused the same way, handle 0 silently. Into a request's id
+// that was unloaded or failed since, the create is dropped silently, giving res's handle. Refused or dropped, object is
+// destroyed before this returns.
+uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+                          const char *call);
+
+// A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
+// once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
+// returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing
+// unless handle still holds object.
+void cog_resource_ready(uint64_t handle, const void *object);
+[[gnu::format(printf, 3, 4)]] void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, ...);
+
+// The object of type that handle holds, and its state when state is given. NULL and FAILED for 0 silently, and for a
+// stale handle or one holding another type, failing call. A handle holding nothing gives NULL silently, PENDING while
+// its id loads and FAILED otherwise. The object stays until its type's destroy is called with it.
+void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state);
+
+// The game's destroy of what handle holds, which must be of type: an unmanaged resource is destroyed, and its handle
+// retired, so it is stale after; destroying an id's resource is refused, failing call. 0 and a handle of an id holding
+// nothing do nothing silently; a stale handle fails call.
+void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call);
 
 // A request whose work stays open after its loader returns, such as a read the loader started.
 typedef struct cog_resource_request cog_resource_request;

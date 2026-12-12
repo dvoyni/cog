@@ -561,7 +561,7 @@ Loaders:
 - A loader is called with the id's handle and creates the id's resource into it. It runs as a background job item under the background budget, and returns nothing: the id is done once the loader, and every read it started, have returned, and ready once everything it created is ready.
 - A loader that needs another file reads it with `cog_resource_read(res, path, fn, payload)`, and `fn` does the rest: it gets the bytes, or the file's not-found or failed state. Reads started from `fn` count for the id too. A loader that needs other resources gets them, which loads them as its dependencies, and its creates wait for them.
 - A loader that finds its data wrong fails the id with `cog_resource_fail(res, reason)`, which logs the reason with the id. An id whose work ends without creating anything under it fails the same way.
-- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids', never an unmanaged resource, which would outlive the id.
+- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. A sub-id's id is the part before its first `#`, so an id of its own holds no `#`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids', never an unmanaged resource, which would outlive the id.
 - Registering a loader replaces the previous one for the same pattern; NULL removes it. Built-in loaders are ordinary registrations, so a game overrides them for all files with the same pattern, or for some files with a more specific one.
 
 Built-in loaders, all reading their file:
@@ -612,7 +612,7 @@ A call that cannot do what it was asked never stops the game: it reports the err
 
 At the call:
 
-- A call that can fail at the call returns handle 0 or false: every create function, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
+- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
 - A void call given bad arguments does nothing.
 - Either way, `cog_get_last_error` gives the reason: the calling thread's last error, or `""` if there was none. It stays until the same thread's next failing call; successful calls leave it. There are messages only, no error codes.
 - Every call ignores handle 0 silently, as `free` ignores NULL, so a failed create does not turn every later call into another error.
