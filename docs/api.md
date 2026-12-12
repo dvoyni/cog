@@ -108,7 +108,7 @@ COG_THREADSAFE cog_job  cog_job_run(cog_job_fn fn, void *payload, uint32_t count
 COG_THREADSAFE void     cog_job_wait(cog_job job);                // the waiting thread runs high-priority items meanwhile
 COG_THREADSAFE bool     cog_job_is_done(cog_job job);
 COG_THREADSAFE uint32_t cog_job_get_progress(cog_job job);        // items finished so far
-COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already running finish; no new ones start
+COG_THREADSAFE void     cog_job_cancel(cog_job job);              // items already started finish, those returning false too; no new ones start
 COG_THREADSAFE void     cog_set_background_budget(float seconds); // main-thread time per frame for background work
 COG_THREADSAFE uint32_t cog_job_get_worker_count(void);           // 0 in single-thread mode
 COG_THREADSAFE uint32_t cog_job_get_thread_index(void);           // 0 = main thread, 1..n = workers

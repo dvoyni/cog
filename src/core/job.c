@@ -1,17 +1,27 @@
-// Jobs: worker threads running items, waits that run items meanwhile, progress and cancelling (api.md, Jobs;
-// architecture.md, Jobs and Threading).
+// Jobs: worker threads running items, items that return false and run again later, waits that run items meanwhile,
+// progress, cancelling, and the thread arena's reset around each item (api.md, Jobs and Memory; architecture.md, Jobs
+// and Threading).
 //
 // One lock guards the queue and every unfinished job's record. A job's handle holds its record until the job is done;
 // then the record is freed and the handle holds the job's progress in its place, since api.md has no call releasing a
 // job and its handle answers done for good. Idle workers and waiters with nothing to run park on one word, bumped
 // whenever items are queued or a job is done.
 //
-// Every item finishes when called and priorities are not told apart yet: items that return false, background jobs
-// and single-thread mode's own rules are the next tickets'. In single-thread mode there are no workers, so a job's
-// items run on the thread that waits for it.
+// An item that returns false waits for the next round, in its job's again list. A thread left with nothing else to
+// run, while items wait, parks for again_delay_ms, or until the word moves, then starts the round, which makes every
+// waiting item ready to call; one thread at a time parks so, the others until the word moves. A cancelled job still
+// calls its waiting items until they return true: like running ones, they were started.
+//
+// Priorities are not told apart yet, and single-thread mode's own rules are the next ticket's. In single-thread mode
+// there are no workers, so a job's items run on the thread that waits for it, which starts each round at once.
 
 #include "core/core.h"
 #include "cog.h"
+
+#include <inttypes.h>
+
+// How long a thread left with only items that returned false waits before calling them again.
+constexpr uint32_t again_delay_ms = 1;
 
 typedef struct record record;
 
@@ -22,16 +32,22 @@ struct record {
     void *payload;
     uint32_t count;    // cut to next when cancelled, so no more items start
     uint32_t next;     // the next index to start
-    uint32_t running;  // items started and not yet finished
-    uint32_t progress; // items finished
-    record *queued_next; // while it has items to start: the next job in the queue
+    uint32_t running;  // items called and not yet returned
+    uint32_t progress; // items that returned true
+    uint32_t *again;   // indices that returned false: the first ready are callable, the rest wait for the next round
+    uint32_t again_count, ready;
+    size_t again_capacity;
+    bool returned_false; // some item has, so waiting on the job is an error
+    record *queued_next;  // the next unfinished job in the queue
 };
 
 static struct {
     cog_mutex lock;
-    record *queue; // the jobs with items to start, newest first, so a waiter's nested job comes before the outer one
+    record *queue; // the unfinished jobs, newest first, so a waiter's nested job comes before the outer one
     volatile uint32_t signal;
     uint32_t parked, parked_waiters; // threads parked on signal, and those of them inside cog_job_wait
+    uint32_t waiting;                // items that returned false and wait for the next round, across jobs
+    bool timing;                     // a thread is parked until the next round
     bool started;
     uint32_t workers;
 } jobs;
@@ -53,14 +69,26 @@ static bool is_record(void *held) {
     return held && !((uintptr_t)held & 1);
 }
 
-// Whether j has no item running and none left to start.
+// Whether j has no item running and none left to call.
 static bool finished(const record *j) {
-    return j->running == 0 && j->next == j->count;
+    return j->running == 0 && j->next == j->count && j->again_count == 0;
+}
+
+// Whether j has an item to call now.
+static bool startable(const record *j) {
+    return j->next < j->count || j->ready > 0;
 }
 
 static uint32_t held_progress(void *held) {
     if (!held) return 0;
     return is_record(held) ? ((record *)held)->progress : (uint32_t)((uintptr_t)held >> 1);
+}
+
+// The newest job with an item to call now, or NULL. Under the lock.
+static record *startable_job(void) {
+    record *j = jobs.queue;
+    while (j && !startable(j)) j = j->queued_next;
+    return j;
 }
 
 static void unqueue(record *j) {
@@ -72,16 +100,40 @@ static void unqueue(record *j) {
     }
 }
 
-// Starts j's next item and gives its index. Under the lock, j queued.
+// Starts one of j's items, a ready one called again before a new one, and gives its index. Under the lock, j
+// startable.
 static uint32_t take(record *j) {
-    uint32_t item = j->next++;
     j->running++;
-    if (j->next == j->count) unqueue(j);
+    if (j->ready == 0) return j->next++;
+    uint32_t item = j->again[--j->ready];
+    // The last waiting index fills the gap, which is now on the waiting side.
+    j->again[j->ready] = j->again[--j->again_count];
     return item;
 }
 
-// Puts a finished job's progress into its handle, frees its record, and wakes the waiters. Under the lock.
+// Puts item, which returned false, in j's again list for the next round. Under the lock.
+static void call_again(record *j, uint32_t item) {
+    if (j->again_count == j->again_capacity) {
+        j->again_capacity = j->again_capacity ? j->again_capacity * 2 : 4;
+        j->again = cog_realloc(j->again, j->again_capacity * sizeof *j->again);
+    }
+    j->again[j->again_count++] = item;
+    j->returned_false = true;
+    jobs.waiting++;
+}
+
+// Makes every item that returned false callable again, and gives how many. Under the lock.
+static uint32_t start_round(void) {
+    for (record *j = jobs.queue; j; j = j->queued_next) j->ready = j->again_count;
+    uint32_t ready = jobs.waiting;
+    jobs.waiting = 0;
+    return ready;
+}
+
+// Unqueues a finished job, puts its progress into its handle, frees its record, and wakes the waiters. Under the lock.
 static void finish_job(record *j) {
+    unqueue(j);
+    cog_free(j->again);
     if (fits_in_pointer(j->progress)) {
         cog_handle_put(&handles, j->id, done_value(j->progress), __func__);
         cog_free(j);
@@ -92,28 +144,19 @@ static void finish_job(record *j) {
 #endif
 }
 
-// Runs j's next item, giving up the lock meanwhile, and finishes j once it was the last. Under the lock, j queued.
-static void run_item(record *j) {
-    uint32_t item = take(j);
-    cog_mutex_unlock(&jobs.lock);
-    j->fn(j->payload, item);
-    cog_mutex_lock(&jobs.lock);
-    j->running--;
-    j->progress++;
-    if (finished(j)) finish_job(j);
-}
-
 #ifndef COG_SINGLE_THREAD
 
-static thread_local uint32_t thread_index;
-
-// Parks the calling thread until signal moves. Under the lock, which it gives up while parked.
-static void park(bool waiter) {
+// Parks the calling thread until signal moves, or for at most milliseconds unless 0. Under the lock, which it gives
+// up while parked.
+static void park(bool waiter, uint32_t milliseconds) {
     uint32_t signal = jobs.signal;
     jobs.parked++;
     jobs.parked_waiters += waiter;
     cog_mutex_unlock(&jobs.lock);
-    cog_wait(&jobs.signal, signal);
+    if (milliseconds)
+        cog_wait_for(&jobs.signal, signal, milliseconds);
+    else
+        cog_wait(&jobs.signal, signal);
     cog_mutex_lock(&jobs.lock);
     jobs.parked--;
     jobs.parked_waiters -= waiter;
@@ -128,15 +171,68 @@ static void wake(uint32_t n, uint32_t parked) {
     for (uint32_t i = 0; i < n; i++) cog_wake_one(&jobs.signal);
 }
 
-// Each worker runs the newest queued job's next item, parking while the queue is empty.
+// Moves signal and wakes n of the threads parked on it. Under the lock.
+static void wake_parked(uint32_t n) {
+    __atomic_fetch_add(&jobs.signal, 1, __ATOMIC_SEQ_CST);
+    wake(n, jobs.parked);
+}
+
+#endif
+
+// Runs one of j's items, giving up the lock meanwhile, and finishes j once it was the last. The item's thread-arena
+// memory is released when it returns, back to the mark taken before it, so the work it runs nested within keeps its
+// own. Under the lock, j startable.
+static void run_item(record *j) {
+    uint32_t item = take(j);
+    cog_mutex_unlock(&jobs.lock);
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    bool done = j->fn(j->payload, item);
+    cog_arena_reset_to(arena, mark);
+    cog_mutex_lock(&jobs.lock);
+    j->running--;
+    if (done) {
+        j->progress++;
+        if (finished(j)) finish_job(j);
+        return;
+    }
+    call_again(j, item);
+}
+
+// For a thread with no item to call: while items wait for the next round and no other thread is timing it, waits
+// again_delay_ms, or until signal moves, then starts the round, waking threads for the items it readied; otherwise
+// parks until signal moves. In single-thread mode the round starts at once. Under the lock.
+static void idle(bool waiter) {
+#ifdef COG_SINGLE_THREAD
+    (void)waiter;
+    start_round();
+#else
+    if (!jobs.waiting || jobs.timing) {
+        park(waiter, 0);
+        return;
+    }
+    jobs.timing = true;
+    park(waiter, again_delay_ms);
+    jobs.timing = false;
+    uint32_t ready = start_round();
+    if (ready > 1) wake_parked(ready - 1);
+#endif
+}
+
+#ifndef COG_SINGLE_THREAD
+
+static thread_local uint32_t thread_index;
+
+// Each worker runs the newest job's next item, idling while there is none.
 static void work(void *index) {
     thread_index = (uint32_t)(uintptr_t)index;
     cog_mutex_lock(&jobs.lock);
     for (;;) {
-        if (jobs.queue)
-            run_item(jobs.queue);
+        record *j = startable_job();
+        if (j)
+            run_item(j);
         else
-            park(false);
+            idle(false);
     }
 }
 
@@ -186,22 +282,38 @@ cog_job cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priori
 }
 
 void cog_job_wait(cog_job job) {
+    bool logged = false;
     cog_mutex_lock(&jobs.lock);
     for (;;) {
         void *held = cog_handle_get(&handles, job.id, __func__, nullptr);
         if (!is_record(held) || finished(held)) break;
-        // Its own items first, then any job's.
-        record *own = held, *j = own->next < own->count ? own : jobs.queue;
-        if (j) {
-            run_item(j);
+        record *own = held;
+        if (own->returned_false && !logged) {
+            // Logged outside the lock, since the game's log callback may run jobs.
+            logged = true;
+            cog_mutex_unlock(&jobs.lock);
+            cog_fail_at_call(__func__,
+                             "job 0x%016" PRIx64 " has an item that returned false, which would hang the web build: "
+                             "poll it with cog_job_is_done instead",
+                             job.id);
+            cog_mutex_lock(&jobs.lock);
             continue;
         }
+        // Its own items first, then any job's.
+        record *j = startable(own) ? own : startable_job();
+        if (j)
+            run_item(j);
 #ifdef COG_SINGLE_THREAD
-        break; // nothing else could run them
-#else
-        park(true);
+        else if (!jobs.waiting)
+            break; // nothing else could run them
 #endif
+        else
+            idle(true);
     }
+#ifndef COG_SINGLE_THREAD
+    // A thread that leaves never comes to time the next round, so a parked one does, should items wait for it.
+    if (jobs.waiting && !jobs.timing) wake_parked(1);
+#endif
     cog_mutex_unlock(&jobs.lock);
 }
 
@@ -225,9 +337,8 @@ void cog_job_cancel(cog_job job) {
     void *held = cog_handle_get(&handles, job.id, __func__, nullptr);
     record *j = is_record(held) ? held : nullptr;
     if (j && j->next < j->count) {
-        unqueue(j);
         j->count = j->next;
-        if (j->running == 0) finish_job(j);
+        if (finished(j)) finish_job(j);
     }
     cog_mutex_unlock(&jobs.lock);
 }

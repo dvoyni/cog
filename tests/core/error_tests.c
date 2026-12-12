@@ -35,10 +35,11 @@ static void hear(const char *prefix) {
 // ---- the last error
 
 #if !defined(__wasm__)
-static const char *read_by_new_thread;
+// A copy, since the text lives in the thread's own storage, gone once it ends.
+static char read_by_new_thread[64];
 
 static void read_last_error(int) {
-    read_by_new_thread = cog_get_last_error();
+    snprintf(read_by_new_thread, sizeof read_by_new_thread, "%s", cog_get_last_error());
 }
 #endif
 
@@ -48,7 +49,7 @@ TEST(a_new_thread_reads_no_last_error) {
 #else
     EXPECT_ERROR("test_call: this thread failed");
     cog_fail_at_call("test_call", "this thread failed");
-    read_by_new_thread = nullptr;
+    strcpy(read_by_new_thread, "unread");
     CHECK(run_threads(1, read_last_error));
     CHECK_EQ_STR("", read_by_new_thread);
 #endif

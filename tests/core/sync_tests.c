@@ -156,6 +156,21 @@ TEST(a_wait_on_a_word_that_differs_returns_at_once) {
     CHECK_EQ_UINT(1, word);
 }
 
+// Not when: a wait may also return early, for no reason.
+TEST(a_timed_wait_on_an_unchanged_word_returns) {
+    volatile uint32_t word = 0;
+    double start = cog_get_time();
+    cog_wait_for(&word, 0, 5);
+    CHECK(cog_get_time() - start < 1.0);
+}
+
+TEST(a_timed_wait_on_a_word_that_differs_returns_at_once) {
+    volatile uint32_t word = 1;
+    double start = cog_get_time();
+    cog_wait_for(&word, 0, 2000);
+    CHECK(cog_get_time() - start < 1.0);
+}
+
 static volatile uint32_t signal_word;
 static _Atomic int woken;
 

@@ -1,4 +1,5 @@
-// Jobs on the workers: items run once each, waits that run items themselves, progress, cancelling and handle 0.
+// Jobs on the workers: items run once each, items that return false and run again, waits that run items themselves,
+// progress, cancelling, the thread arena's reset around each item, and handle 0.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -50,6 +51,13 @@ static bool wait_at_gate(uint32_t n) {
 static bool poll_until_done(cog_job job) {
     for (int i = 0; i < 5000 && !cog_job_is_done(job); i++) sleep_ms(1);
     return cog_job_is_done(job);
+}
+
+// Holds n workers at the gate in the job *held, so only the others run items. False if they did not all come.
+static bool hold_workers(uint32_t n, cog_job *held) {
+    close_gate();
+    *held = cog_job_run(held_at_gate, nullptr, n, COG_JOB_HIGH);
+    return wait_at_gate(n);
 }
 #endif
 
@@ -269,4 +277,253 @@ TEST(a_finished_jobs_handle_reads_done_with_full_progress_later_without_a_log) {
 TEST(a_job_id_no_run_returned_is_stale_and_logged) {
     EXPECT_ERROR("cog_job_is_done: job 0x");
     CHECK(!cog_job_is_done((cog_job){0x123456789}));
+}
+
+// ---- items that return false
+
+enum { again_items = 16, again_calls = 4 };
+
+static struct {
+    _Atomic uint32_t calls[again_items];
+    _Atomic uint32_t busy[again_items];
+    _Atomic uint32_t overlaps, returned_true;
+} again;
+
+// Returns false three times, then true, each call taking a moment so that a second call at once would show.
+static bool true_on_fourth_call(void *, uint32_t index) {
+    if (again.busy[index]++ != 0) again.overlaps++;
+    uint32_t call = ++again.calls[index];
+#if !defined(__wasm__)
+    sleep_ms(1);
+#endif
+    again.busy[index]--;
+    if (call < again_calls) return false;
+    again.returned_true++;
+    return true;
+}
+
+TEST(an_item_returning_false_three_times_is_called_four_times_never_at_once_and_counted_once) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    memset(&again, 0, sizeof again);
+    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    uint32_t progress_ahead = 0;
+    for (int i = 0; i < 5000 && !cog_job_is_done(job); i++) {
+        uint32_t progress = cog_job_get_progress(job);
+        if (progress > again.returned_true) progress_ahead++;
+        sleep_ms(1);
+    }
+    CHECK(cog_job_is_done(job));
+    sleep_ms(20); // for calls that should not come
+    uint32_t wrong_calls = 0;
+    for (uint32_t i = 0; i < again_items; i++) wrong_calls += again.calls[i] != again_calls;
+    CHECK_EQ_UINT(0, wrong_calls);
+    CHECK_EQ_UINT(0, again.overlaps);
+    CHECK_EQ_UINT(0, progress_ahead);
+    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+#endif
+}
+
+static volatile uint32_t released;
+static _Atomic uint32_t calls_until_released;
+
+static bool false_until_released(void *, uint32_t) {
+    calls_until_released++;
+    return __atomic_load_n(&released, __ATOMIC_SEQ_CST) != 0;
+}
+
+TEST(while_an_item_waits_to_be_called_again_another_jobs_items_run_to_completion) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    released = 0;
+    calls_until_released = 0;
+    cog_job waiting = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
+    for (int i = 0; i < 5000 && calls_until_released == 0; i++) sleep_ms(1);
+    CHECK(calls_until_released > 0);
+    memset(&once, 0, sizeof once);
+    cog_job other = cog_job_run(count_call, &once, 1000, COG_JOB_HIGH);
+    CHECK(poll_until_done(other));
+    CHECK_EQ_UINT(1000, cog_job_get_progress(other));
+    CHECK(!cog_job_is_done(waiting));
+    CHECK_EQ_UINT(0, cog_job_get_progress(waiting));
+    __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
+    CHECK(poll_until_done(waiting));
+    CHECK_EQ_UINT(1, cog_job_get_progress(waiting));
+#endif
+}
+
+TEST(a_cancelled_jobs_item_that_returned_false_is_called_until_it_returns_true) {
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    released = 0;
+    calls_until_released = 0;
+    cog_job job = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
+    for (int i = 0; i < 5000 && calls_until_released == 0; i++) sleep_ms(1);
+    cog_job_cancel(job);
+    uint32_t calls = calls_until_released;
+    for (int i = 0; i < 5000 && calls_until_released < calls + 2; i++) sleep_ms(1);
+    CHECK(calls_until_released >= calls + 2);
+    CHECK(!cog_job_is_done(job));
+    __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
+    CHECK(poll_until_done(job));
+    CHECK_EQ_UINT(1, cog_job_get_progress(job));
+#endif
+}
+
+static _Atomic uint32_t wait_errors, other_errors;
+
+static void count_wait_errors(void *, cog_log_level level, const char *message) {
+    if (level < COG_LOG_ERROR) return;
+    if (strstr(message, "cog_job_wait") == message)
+        wait_errors++;
+    else
+        other_errors++;
+}
+
+TEST(waiting_on_a_job_whose_item_returned_false_logs_once_sets_the_last_error_and_returns_once_done) {
+    // In single-thread mode such a wait returns with the job unfinished, which the next ticket brings.
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    memset(&again, 0, sizeof again);
+    wait_errors = 0;
+    other_errors = 0;
+    cog_on_log(count_wait_errors, nullptr);
+    cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
+    cog_job_wait(job);
+    CHECK(cog_job_is_done(job));
+    CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
+    CHECK_EQ_UINT(1, wait_errors);
+    CHECK_EQ_UINT(0, other_errors);
+    CHECK(strstr(cog_get_last_error(), "cog_job_wait: job 0x") == cog_get_last_error());
+#endif
+}
+
+// ---- the thread arena
+
+enum { arena_items = 200 };
+
+static struct {
+    size_t first_mark[max_workers + 1]; // each thread's mark when its first item came, plus 1; 0 for none yet
+    _Atomic uint32_t moved;             // items that found their thread's mark moved since its first
+    _Atomic uint32_t out_of_range;
+} marks;
+
+// Notes the thread arena's mark it was called at, then allocates, every fifth item more than a block.
+static bool allocate_from_the_thread_arena(void *, uint32_t index) {
+    uint32_t thread = cog_job_get_thread_index();
+    if (thread > max_workers) {
+        marks.out_of_range++;
+        return true;
+    }
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    if (marks.first_mark[thread] == 0)
+        marks.first_mark[thread] = mark + 1;
+    else if (marks.first_mark[thread] != mark + 1)
+        marks.moved++;
+    size_t size = index % 5 == 0 ? 100 * 1024 : 100 + index;
+    memset(cog_arena_alloc(arena, size, 16), 0xcd, size);
+    return true;
+}
+
+TEST(the_thread_arenas_mark_is_the_same_before_and_after_each_item_call) {
+    memset(&marks, 0, sizeof marks);
+    cog_arena *arena = cog_get_thread_arena();
+    size_t before = cog_arena_mark(arena);
+    cog_arena_alloc(arena, 64, 8);
+    size_t outer = cog_arena_mark(arena);
+    cog_job job = cog_job_run(allocate_from_the_thread_arena, nullptr, arena_items, COG_JOB_HIGH);
+    cog_job_wait(job);
+    CHECK_EQ_UINT(arena_items, cog_job_get_progress(job));
+    CHECK_EQ_UINT(0, marks.out_of_range);
+    CHECK_EQ_UINT(0, marks.moved);
+    CHECK_EQ_UINT(outer, cog_arena_mark(arena));
+    if (marks.first_mark[0]) CHECK_EQ_UINT(outer + 1, marks.first_mark[0]);
+    cog_arena_reset_to(arena, before);
+}
+
+static struct {
+    _Atomic uint32_t inner_on_its_thread, damaged;
+    uint32_t thread;
+} nested;
+
+static bool allocate_on_the_outer_thread(void *, uint32_t index) {
+    if (cog_job_get_thread_index() == nested.thread) nested.inner_on_its_thread++;
+    size_t size = index % 5 == 0 ? 100 * 1024 : 4000;
+    memset(cog_arena_alloc(cog_get_thread_arena(), size, 16), 0xcd, size);
+    return true;
+}
+
+// Allocates and fills memory from its thread arena, waits on a job whose items allocate too, then checks it.
+static bool allocate_then_wait_on_allocating_items(void *, uint32_t) {
+    nested.thread = cog_job_get_thread_index();
+    cog_arena *arena = cog_get_thread_arena();
+    enum { size = 1000 };
+    unsigned char *mine = cog_arena_alloc(arena, size, 16);
+    memset(mine, 0xab, size);
+    size_t mark = cog_arena_mark(arena);
+    cog_job_wait(cog_job_run(allocate_on_the_outer_thread, nullptr, 50, COG_JOB_HIGH));
+    if (cog_arena_mark(arena) != mark) nested.damaged++;
+    for (int i = 0; i < size; i++) nested.damaged += mine[i] != 0xab;
+    return true;
+}
+
+TEST(an_item_waiting_on_items_run_on_its_thread_finds_its_thread_arena_memory_intact) {
+    memset(&nested, 0, sizeof nested);
+#if !defined(__wasm__)
+    // With every worker held, the main thread's wait runs the item, and the item's wait runs the inner items.
+    cog_job held;
+    CHECK(hold_workers(cog_job_get_worker_count(), &held));
+#endif
+    cog_job outer = cog_job_run(allocate_then_wait_on_allocating_items, nullptr, 1, COG_JOB_HIGH);
+    cog_job_wait(outer);
+#if !defined(__wasm__)
+    open_gate();
+    cog_job_wait(held);
+#endif
+    CHECK(cog_job_is_done(outer));
+    CHECK_EQ_UINT(50, nested.inner_on_its_thread);
+    CHECK_EQ_UINT(0, nested.damaged);
+}
+
+static struct {
+    _Atomic uint32_t calls;
+    size_t first_mark;
+    void *first_block;
+    uint32_t first_thread;
+    bool released, same_thread;
+} lost;
+
+static bool allocate_then_return_false_once(void *, uint32_t) {
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    void *block = cog_arena_alloc(arena, 1000, 16);
+    if (lost.calls++ == 0) {
+        lost.first_mark = mark;
+        lost.first_block = block;
+        lost.first_thread = cog_job_get_thread_index();
+        return false;
+    }
+    lost.same_thread = cog_job_get_thread_index() == lost.first_thread;
+    lost.released = mark == lost.first_mark && block == lost.first_block;
+    return true;
+}
+
+TEST(an_item_returning_false_finds_its_earlier_thread_arena_memory_released_on_its_next_call) {
+    // The item is polled, not waited on, so a worker calls it.
+    NEED_WORKERS();
+#if !defined(__wasm__)
+    memset(&lost, 0, sizeof lost);
+    // Every worker but one held, so that one makes both calls.
+    cog_job held;
+    CHECK(hold_workers(cog_job_get_worker_count() - 1, &held));
+    cog_job job = cog_job_run(allocate_then_return_false_once, nullptr, 1, COG_JOB_HIGH);
+    bool done = poll_until_done(job);
+    open_gate();
+    cog_job_wait(held);
+    CHECK(done);
+    CHECK_EQ_UINT(2, lost.calls);
+    CHECK(lost.same_thread);
+    CHECK(lost.released);
+#endif
 }
