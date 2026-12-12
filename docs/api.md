@@ -317,24 +317,24 @@ COG_THREADSAFE cog_vec3 cog_vec3_lerp(cog_vec3 a, cog_vec3 b, float t);
 
 // cog_quat
 COG_THREADSAFE cog_quat cog_quat_identity(void);
-COG_THREADSAFE cog_quat cog_quat_from_axis_angle(cog_vec3 axis, float angle);
+COG_THREADSAFE cog_quat cog_quat_from_axis_angle(cog_vec3 axis, float angle);   // counter-clockwise looking down the axis, which need not be unit; a zero axis gives the identity
 COG_THREADSAFE cog_quat cog_quat_from_euler(float pitch, float yaw, float roll);   // radians: yaw about Y, then pitch about X, then roll about Z
-COG_THREADSAFE cog_quat cog_quat_mul(cog_quat a, cog_quat b);
-COG_THREADSAFE cog_quat cog_quat_slerp(cog_quat a, cog_quat b, float t);
-COG_THREADSAFE cog_vec3 cog_quat_rotate(cog_quat q, cog_vec3 v);
+COG_THREADSAFE cog_quat cog_quat_mul(cog_quat a, cog_quat b);   // the Hamilton product: rotates by b, then by a
+COG_THREADSAFE cog_quat cog_quat_slerp(cog_quat a, cog_quat b, float t);   // the shorter way round
+COG_THREADSAFE cog_vec3 cog_quat_rotate(cog_quat q, cog_vec3 v);   // q need not be unit; a zero q leaves v as it is
 
 // cog_mat4
 COG_THREADSAFE cog_mat4 cog_mat4_identity(void);
-COG_THREADSAFE cog_mat4 cog_mat4_mul(cog_mat4 a, cog_mat4 b);
-COG_THREADSAFE cog_mat4 cog_mat4_invert(cog_mat4 m);
+COG_THREADSAFE cog_mat4 cog_mat4_mul(cog_mat4 a, cog_mat4 b);   // transforms by b, then by a
+COG_THREADSAFE cog_mat4 cog_mat4_invert(cog_mat4 m);   // a singular matrix gives zeros
 COG_THREADSAFE cog_mat4 cog_mat4_translate(cog_vec3 t);
 COG_THREADSAFE cog_mat4 cog_mat4_scale(cog_vec3 s);
-COG_THREADSAFE cog_mat4 cog_mat4_from_quat(cog_quat q);
-COG_THREADSAFE cog_mat4 cog_mat4_trs(cog_vec3 t, cog_quat r, cog_vec3 s);
-COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near_plane, float far_plane);
-COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near_plane, float far_plane);
-COG_THREADSAFE cog_mat4 cog_mat4_look_at(cog_vec3 eye, cog_vec3 target, cog_vec3 up);
-COG_THREADSAFE cog_vec3 cog_mat4_transform_point(cog_mat4 m, cog_vec3 p);
+COG_THREADSAFE cog_mat4 cog_mat4_from_quat(cog_quat q);   // q need not be unit; a zero q gives the identity
+COG_THREADSAFE cog_mat4 cog_mat4_trs(cog_vec3 t, cog_quat r, cog_vec3 s);   // translate × rotate × scale
+COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near_plane, float far_plane);   // fov_y is vertical; looks down -Z, the near plane at depth 0 and the far at 1
+COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near_plane, float far_plane);   // looks down -Z, the near plane at depth 0 and the far at 1
+COG_THREADSAFE cog_mat4 cog_mat4_look_at(cog_vec3 eye, cog_vec3 target, cog_vec3 up);   // the view matrix: eye to the origin, target onto -Z, up toward +Y; an up along the view falls back to +Y, then +Z
+COG_THREADSAFE cog_vec3 cog_mat4_transform_point(cog_mat4 m, cog_vec3 p);   // applies translation, without dividing by w
 COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direction);   // ignores translation
 ```
 
