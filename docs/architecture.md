@@ -597,7 +597,7 @@ Reloading:
 
 - The engine can request any loaded id again. Device loss does this, and hot reload of changed files can later.
 - The loader is called with the same handle, so the handles the game stored stay valid with nothing to match. It receives `reload` true, and must then not write game state: the handles are already known, and update may be reading them at the same time.
-- During a reload, a create into a handle whose resource is still alive, such as a sound after device loss, keeps it and drops the new data. Only lost resources are made again, and lost pixels: a sprite's insert during a reload after a loss refills the kept sprite. Dependencies got or loaded during a reload do not change reference counts.
+- During a reload, a create into a handle whose resource is still alive, such as a sound after device loss, keeps it and drops the new data. Only lost resources are made again, and lost pixels: a sprite's insert during a reload after a loss refills the kept sprite. Dependencies got, loaded or unloaded during a reload do not change reference counts: the reload holds what its id held already.
 - A reload that does not create an id it created before, or creates it with another type, logs an error, and that resource fails.
 - A reload makes a resource as its loader makes it, so a loader must make the same resource every time: a generated texture, for example, seeds its own random numbers.
 - A reload shows in `cog_on_resource_progress` like any loading, so the game's loading screen covers it.

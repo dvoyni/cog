@@ -1,8 +1,8 @@
 // Resources through core's private header: handles reserved by id, loaders registered by pattern, requests run as
 // background job items, gets that load on first use, creates into handles, sub-ids, an id's readiness and failure,
-// reference counts and CPU data. A test resource type, whose create, get, use and destroy stand in for the modules',
-// makes what the loaders create. Each test uses ids of its own, which stay for the life of the program, and removes
-// the loaders it registered.
+// reference counts, CPU data, dependencies, progress and reloads. A test resource type, whose create, get, use, update
+// and destroy stand in for the modules', and which can be marked lost, makes what the loaders create. Each test uses
+// ids of its own, which stay for the life of the program, and removes the loaders it registered.
 
 // threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -49,12 +49,12 @@ static cog_resource test_get(const char *id) {
 
 // What a module's call does with a handle: its object, NULL when it cannot be used.
 static int *test_use(uint64_t handle) {
-    return cog_resource_object(handle, &test_type, "test_use", nullptr);
+    return cog_resource_object(handle, &test_type, "test_use", nullptr, nullptr);
 }
 
 static cog_resource_state test_state(uint64_t handle) {
     cog_resource_state state;
-    cog_resource_object(handle, &test_type, "test_state", &state);
+    cog_resource_object(handle, &test_type, "test_state", &state, nullptr);
     return state;
 }
 
@@ -475,26 +475,34 @@ static bool held_at_gate(void *, uint32_t) {
 }
 #endif
 
-TEST(an_id_unloaded_to_0_before_its_loader_starts_is_never_called_and_loads_again_later) {
-    forget_calls();
-    cog_on_resource_request("early/*", false, note, (void *)0);
+// Runs body while every worker is held at a gate, so a loader's item it starts waits until it has returned: workers
+// take high-priority items first.
+static void with_workers_held(void (*body)(void)) {
 #if defined(__wasm__)
-    load("early/a");
-    unload("early/a");
+    body();
 #else
-    // Workers take high-priority items first, so holding them all keeps the loader's item waiting.
     uint32_t workers = cog_job_get_worker_count();
     gate_open = 0;
     at_gate = 0;
     cog_job gate = cog_job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
     for (int i = 0; i < 5000 && at_gate < workers; i++) sleep_ms(1);
-    load("early/a");
-    unload("early/a");
+    body();
     __atomic_store_n(&gate_open, 1, __ATOMIC_SEQ_CST);
     cog_job_wait(gate);
     cog_job_release(gate);
     CHECK_EQ_UINT(workers, at_gate);
 #endif
+}
+
+static void load_then_unload_early(void) {
+    load("early/a");
+    unload("early/a");
+}
+
+TEST(an_id_unloaded_to_0_before_its_loader_starts_is_never_called_and_loads_again_later) {
+    forget_calls();
+    cog_on_resource_request("early/*", false, note, (void *)0);
+    with_workers_held(load_then_unload_early);
     cog_job_run_background(nullptr);
     CHECK_EQ_INT(0, calls_of(0));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("early/a"));
@@ -765,12 +773,17 @@ static _Atomic uint64_t container_handles[3];
 static _Atomic(void *) container_objects[3];
 static _Atomic int container_calls;
 
-static void create_three(cog_resource res, const char *id, cog_resource_state state) {
+// The handle of a container's id, for i 0, or of its sub-id #a or #b, for 1 and 2.
+static cog_resource container_handle(const char *id, int i) {
     static const char *const labels[3] = {"", "#a", "#b"};
+    char sub[64];
+    snprintf(sub, sizeof sub, "%s%s", id, labels[i]);
+    return cog_resource_id(sub);
+}
+
+static void create_three(cog_resource res, const char *id, cog_resource_state state) {
     for (int i = 0; i < 3; i++) {
-        char sub[64];
-        snprintf(sub, sizeof sub, "%s%s", id, labels[i]);
-        container_handles[i] = create_as(i ? cog_resource_id(sub) : res, &test_type, state);
+        container_handles[i] = create_as(i ? container_handle(id, i) : res, &test_type, state);
         container_objects[i] = last_made;
     }
     container_calls++;
@@ -996,7 +1009,7 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     CHECK(test_use(res.id) == nullptr);
     CHECK(strstr(cog_get_last_error(), "holds a widget, not a test") != nullptr);
     cog_resource_destroy(res.id, &test_type, "test_destroy");
-    CHECK(cog_resource_object(res.id, &widget_type, "widget_use", nullptr) != nullptr);
+    CHECK(cog_resource_object(res.id, &widget_type, "widget_use", nullptr, nullptr) != nullptr);
     cog_resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
@@ -1454,4 +1467,504 @@ TEST(after_the_callback_is_removed_no_event_is_delivered) {
     CHECK_EQ_INT(0, events.count);
     unload("silent/a");
     forget_loader("silent/*");
+}
+
+// ---- reloading
+
+// Marks handle's test resource lost, as a module does with what a lost device held.
+static void test_lose(uint64_t handle) {
+    cog_resource_lost(handle, test_use(handle));
+}
+
+// The objects in the handles of id and its sub-ids #a and #b.
+static void objects_of(const char *id, void *objects[3]) {
+    for (int i = 0; i < 3; i++) objects[i] = test_use(container_handle(id, i).id);
+}
+
+// What reloading loaders saw: each call's reload flag, the handle given, and its sub-ids' gets inside it.
+static struct {
+    _Atomic int calls;
+    _Atomic bool reload[4];
+    _Atomic uint64_t res[4], got[4][2];
+} reloads;
+
+static void forget_reloads(void) {
+    memset(&reloads, 0, sizeof reloads);
+}
+
+// Notes its call and its sub-ids' gets, then creates them as create_three does: in the order #b, #a, the id on a
+// reload when its payload says so, in create_three's otherwise.
+static void reload_container(void *payload, cog_resource res, const char *id, cog_bytes, bool reload) {
+    int call = reloads.calls;
+    if (call < 4) {
+        char sub[64];
+        reloads.reload[call] = reload;
+        reloads.res[call] = res.id;
+        for (int i = 0; i < 2; i++) {
+            snprintf(sub, sizeof sub, "%s#%c", id, 'a' + i);
+            reloads.got[call][i] = test_get(sub).id;
+        }
+    }
+    if (reload && payload) {
+        test_create(container_handle(id, 2));
+        test_create(container_handle(id, 1));
+        test_create(res);
+    } else {
+        create_three(res, id, COG_RESOURCE_READY);
+    }
+    reloads.calls++;
+}
+
+static bool loader_called_twice(const void *) {
+    return reloads.calls >= 2;
+}
+
+// Reloads id and runs frames until its loader has been called again and the id has settled, giving its state.
+static cog_resource_state reload_and_settle(const char *id) {
+    cog_resource_reload(id);
+    run_until(loader_called_twice, nullptr);
+    return settle(id);
+}
+
+TEST(reloading_a_loaded_id_calls_its_loader_with_the_same_handle_and_reload_true_and_gets_keep_their_handles) {
+    forget_reloads();
+    cog_on_resource_request("rl/*", false, reload_container, nullptr);
+    load("rl/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("rl/a"));
+    uint64_t before[3];
+    for (int i = 0; i < 3; i++) before[i] = container_handle("rl/a", i).id;
+    void *objects[3];
+    objects_of("rl/a", objects);
+    cog_resource_reload("rl/a");
+    // Without workers, only a frame's background step runs the reload.
+    if (cog_job_get_worker_count() == 0) CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("rl/a"));
+    CHECK_EQ_UINT(before[1], test_get("rl/a#a").id);
+    run_until(loader_called_twice, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("rl/a"));
+    run_frames(20);
+    CHECK_EQ_INT(2, reloads.calls);
+    CHECK(!reloads.reload[0]);
+    CHECK(reloads.reload[1]);
+    CHECK_EQ_UINT(before[0], reloads.res[1]);
+    CHECK_EQ_UINT(before[1], reloads.got[1][0]);
+    CHECK_EQ_UINT(before[2], reloads.got[1][1]);
+    CHECK_EQ_UINT(before[0], test_get("rl/a").id);
+    CHECK_EQ_UINT(before[2], test_get("rl/a#b").id);
+    // Nothing was lost, so each resource is the one first made.
+    void *after[3];
+    objects_of("rl/a", after);
+    for (int i = 0; i < 3; i++) CHECK_EQ_PTR(objects[i], after[i]);
+    unload("rl/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("rl/a"));
+    forget_loader("rl/*");
+}
+
+TEST(a_reload_makes_lost_resources_again_in_their_handles_and_keeps_live_ones_dropping_their_creates_data) {
+    forget_reloads();
+    cog_on_resource_request("lost/*", false, reload_container, nullptr);
+    load("lost/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("lost/a"));
+    void *objects[3];
+    objects_of("lost/a", objects);
+    test_lose(cog_resource_id("lost/a#a").id);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(cog_resource_id("lost/a#a").id));
+    made = destroyed = 0;
+    CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("lost/a"));
+    void *after[3];
+    objects_of("lost/a", after);
+    CHECK_EQ_PTR(objects[0], after[0]);
+    CHECK_EQ_PTR(objects[2], after[2]);
+    CHECK(after[1] != nullptr && after[1] != objects[1]);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id("lost/a#a").id));
+    // Three made; the lost one and the two live ones' new data destroyed.
+    CHECK_EQ_INT(3, made);
+    CHECK_EQ_INT(3, destroyed);
+    unload("lost/a");
+    forget_loader("lost/*");
+}
+
+TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
+    forget_reloads();
+    forget_calls();
+    cog_on_resource_request("lostall/a", false, reload_container, nullptr);
+    cog_on_resource_request("lostall/b", false, note, (void *)0);
+    load("lostall/a");
+    load("lostall/b");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/b"));
+    void *objects[3];
+    objects_of("lostall/a", objects);
+    test_lose(cog_resource_id("lostall/a#b").id);
+    cog_resource_reload_lost();
+    run_until(loader_called_twice, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("lostall/a"));
+    run_frames(20);
+    CHECK_EQ_INT(2, reloads.calls);
+    CHECK_EQ_INT(1, calls_of(0));
+    CHECK(test_use(cog_resource_id("lostall/a#b").id) != objects[2]);
+    unload("lostall/a");
+    unload("lostall/b");
+    forget_loader("lostall/a");
+    forget_loader("lostall/b");
+}
+
+TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resource) {
+    forget_reloads();
+    cog_on_resource_request("order/*", false, reload_container, (void *)1);
+    load("order/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("order/a"));
+    uint64_t handles_before[3];
+    for (int i = 0; i < 3; i++) handles_before[i] = container_handle("order/a", i).id;
+    void *objects[3];
+    objects_of("order/a", objects);
+    test_lose(handles_before[2]);
+    CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("order/a"));
+    CHECK_EQ_UINT(handles_before[0], test_get("order/a").id);
+    CHECK_EQ_UINT(handles_before[1], test_get("order/a#a").id);
+    CHECK_EQ_UINT(handles_before[2], test_get("order/a#b").id);
+    void *after[3];
+    objects_of("order/a", after);
+    CHECK_EQ_PTR(objects[0], after[0]);
+    CHECK_EQ_PTR(objects[1], after[1]);
+    // The lost one is made again in its own handle, the first the reload created into.
+    CHECK(after[2] != nullptr && after[2] != objects[2]);
+    unload("order/a");
+    forget_loader("order/*");
+}
+
+// Creates the id and its sub-id #a, and #b too unless reloading; with a payload, #b as a widget when reloading.
+static void reload_missing(void *payload, cog_resource res, const char *id, cog_bytes, bool reload) {
+    test_create(res);
+    test_create(container_handle(id, 1));
+    if (!reload)
+        test_create(container_handle(id, 2));
+    else if (payload)
+        create_as(container_handle(id, 2), &widget_type, COG_RESOURCE_READY);
+    reloads.calls++;
+}
+
+// Loads id with reload_missing and payload as its loader, then reloads it hearing the errors naming its #b, and
+// checks the id failed with all it held.
+static void reload_failing(const char *id, void *payload) {
+    char sub[64];
+    snprintf(sub, sizeof sub, "%s#b", id);
+    forget_reloads();
+    cog_on_resource_request(id, false, reload_missing, payload);
+    load(id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(id));
+    static char quoted[64];
+    snprintf(quoted, sizeof quoted, "\"%s\"", sub);
+    hear(quoted);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, reload_and_settle(id));
+    CHECK_EQ_INT(1, errors_heard());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(cog_resource_id(sub).id));
+    CHECK(test_use(cog_resource_id(sub).id) == nullptr);
+    CHECK(test_use(cog_resource_id(id).id) == nullptr);
+    unload(id);
+    forget_loader(id);
+}
+
+TEST(a_reload_not_creating_one_of_its_resources_again_logs_one_error_naming_its_id_and_the_id_fails) {
+    reload_failing("miss/a", nullptr);
+    CHECK_EQ_STR("\"miss/a#b\": its reload did not create its test again", heard.last);
+}
+
+TEST(a_reload_creating_one_of_its_resources_with_another_type_logs_one_error_naming_its_id_and_the_id_fails) {
+    reload_failing("type/a", (void *)1);
+    CHECK_EQ_STR("\"type/a#b\": its reload created a widget where its test was", heard.last);
+}
+
+// Gets "deps/b", loads "deps/c", loads and unloads "deps/d", then creates.
+static void depend_each_way(void *, cog_resource res, const char *, cog_bytes, bool) {
+    test_get("deps/b");
+    load("deps/c");
+    load("deps/d");
+    unload("deps/d");
+    test_create(res);
+    reloads.calls++;
+}
+
+TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_count_unchanged) {
+    forget_reloads();
+    forget_calls();
+    cog_on_resource_request("deps/a", false, depend_each_way, nullptr);
+    cog_on_resource_request("deps/*", false, note, (void *)0);
+    load("deps/d");
+    load("deps/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/b"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/c"));
+    // The harness fails the test on any error logged, such as an unload of an id not loaded.
+    CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("deps/a"));
+    CHECK_EQ_INT(3, calls_of(0));
+    // One unload each ends what one load each began.
+    unload("deps/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/b"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/c"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("deps/d"));
+    unload("deps/d");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("deps/d"));
+    forget_loader("deps/a");
+    forget_loader("deps/*");
+}
+
+TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
+    record_events();
+    cog_on_resource_request("rprog/a", false, create_gated, (void *)0);
+    load("rprog/a");
+    CHECK(run_until(first_gated, nullptr));
+    open_gate(0);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("rprog/a"));
+    CHECK_EQ_INT(1, deliver());
+    CHECK(!events.loading[0]);
+    // Lost, so the reload makes it again, pending until the gate opens.
+    test_lose(gated[0].handle);
+    gated[0].handle = 0;
+    cog_resource_reload("rprog/a");
+    CHECK_EQ_INT(1, deliver());
+    CHECK(events.loading[1]);
+    CHECK_EQ_FLOAT(0, events.progress[1], 0);
+    CHECK(run_until(first_gated, nullptr));
+    run_frames(20);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("rprog/a"));
+    CHECK_EQ_INT(1, deliver());
+    CHECK(events.loading[2]);
+    open_gate(0);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("rprog/a"));
+    CHECK_EQ_INT(1, deliver());
+    CHECK(!events.loading[3]);
+    CHECK_EQ_FLOAT(1, events.progress[3], 0);
+    CHECK_EQ_INT(0, deliver());
+    unload("rprog/a");
+    cog_on_resource_progress(nullptr, nullptr);
+    forget_loader("rprog/a");
+}
+
+static void fail_counted(void *, cog_resource res, const char *, cog_bytes, bool) {
+    reloads.calls++;
+    cog_resource_fail(res, "no data");
+}
+
+TEST(requesting_a_reload_of_an_id_not_loaded_or_failed_does_nothing) {
+    forget_calls();
+    cog_on_resource_request("idle/*", false, note, (void *)0);
+    cog_resource_reload("idle/never");
+    load("idle/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("idle/a"));
+    unload("idle/a");
+    cog_resource_reload("idle/a");
+    cog_resource_reload("idle/a#sub");
+    cog_resource_reload("cog:textures/white");
+    cog_resource_reload(nullptr);
+    run_frames(20);
+    CHECK_EQ_INT(1, calls_of(0));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("idle/a"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("idle/never"));
+    forget_loader("idle/*");
+    // A failed id holds nothing to make again.
+    forget_reloads();
+    cog_on_resource_request("idle/f", false, fail_counted, nullptr);
+    EXPECT_ERROR("\"idle/f\": no data");
+    load("idle/f");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("idle/f"));
+    cog_resource_reload("idle/f");
+    run_frames(20);
+    CHECK_EQ_INT(1, reloads.calls);
+    unload("idle/f");
+    forget_loader("idle/f");
+}
+
+// A sub-id requested again from its own loader's first run, as a device lost while it runs: the reload waits for the
+// work's end, then runs once.
+static void reload_itself(void *, cog_resource res, const char *id, cog_bytes, bool reload) {
+    if (!reload) {
+        char sub[64];
+        snprintf(sub, sizeof sub, "%s#x", id);
+        cog_resource_reload(sub);
+        cog_resource_reload(id);
+    }
+    test_create(res);
+    reloads.calls++;
+}
+
+TEST(a_reload_requested_while_the_ids_loader_runs_runs_once_after_its_work) {
+    forget_reloads();
+    cog_on_resource_request("mid/*", false, reload_itself, nullptr);
+    load("mid/a");
+    run_until(loader_called_twice, nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("mid/a"));
+    run_frames(20);
+    CHECK_EQ_INT(2, reloads.calls);
+    unload("mid/a");
+    forget_loader("mid/*");
+}
+
+static void load_then_reload_soon(void) {
+    load("soon/a");
+    cog_resource_reload("soon/a");
+}
+
+TEST(a_reload_requested_before_the_ids_loader_starts_adds_nothing) {
+    forget_calls();
+    cog_on_resource_request("soon/*", false, note, (void *)0);
+    with_workers_held(load_then_reload_soon);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("soon/a"));
+    run_frames(20);
+    CHECK_EQ_INT(1, calls_of(0));
+    CHECK(!noted.reload);
+    unload("soon/a");
+    forget_loader("soon/*");
+}
+
+// Updates to test resources, as a module makes them: held while their handle reads reloading, and applied after its
+// reload's create, in order. Each applied update is noted with the object it reached.
+static struct {
+    cog_mutex lock;
+    struct {
+        uint64_t handle;
+        int value;
+    } held[8];
+    int held_count;
+    struct {
+        void *object;
+        int value;
+    } applied[8];
+    int applied_count;
+} updates;
+
+static void apply_update(void *object, int value) {
+    if (updates.applied_count < 8)
+        updates.applied[updates.applied_count++] = (typeof(updates.applied[0])){object, value};
+}
+
+// What a module's update does with a handle: its object, and whether to hold the update for it.
+static int *test_use_for_update(uint64_t handle, bool *reloading) {
+    return cog_resource_object(handle, &test_type, "test_update", nullptr, reloading);
+}
+
+static void test_update(uint64_t handle, int value) {
+    cog_mutex_lock(&updates.lock);
+    bool reloading;
+    int *object = test_use_for_update(handle, &reloading);
+    if (reloading) {
+        if (updates.held_count < 8) updates.held[updates.held_count++] = (typeof(updates.held[0])){handle, value};
+    } else {
+        apply_update(object, value);
+    }
+    cog_mutex_unlock(&updates.lock);
+}
+
+static bool test_reloading(uint64_t handle) {
+    bool reloading;
+    test_use_for_update(handle, &reloading);
+    return reloading;
+}
+
+// The test type's create, applying the updates held for its handle once it has landed, in order.
+static uint64_t test_create_applying(cog_resource res) {
+    cog_mutex_lock(&updates.lock);
+    uint64_t got = test_create(res);
+    int kept = 0;
+    for (int i = 0; i < updates.held_count; i++) {
+        if (updates.held[i].handle == res.id)
+            apply_update(test_use(res.id), updates.held[i].value);
+        else
+            updates.held[kept++] = updates.held[i];
+    }
+    updates.held_count = kept;
+    cog_mutex_unlock(&updates.lock);
+    return got;
+}
+
+static _Atomic bool held_while_reloading;
+
+// Creates the id and its sub-id #a; on a reload, first updates both, as the update might while the loader runs.
+static void reload_updated(void *, cog_resource res, const char *id, cog_bytes, bool reload) {
+    char sub[64];
+    snprintf(sub, sizeof sub, "%s#a", id);
+    cog_resource a = cog_resource_id(sub);
+    if (reload) {
+        test_update(res.id, 2);
+        test_update(a.id, 3);
+        test_update(res.id, 4);
+        held_while_reloading = test_reloading(res.id) && test_reloading(a.id) &&
+                               updates.applied_count == 1 && updates.held_count == 3;
+    }
+    test_create_applying(res);
+    test_create_applying(a);
+    reloads.calls++;
+}
+
+TEST(while_an_id_reloads_an_update_to_its_resource_is_held_and_applied_after_the_reloads_create_in_order) {
+    forget_reloads();
+    memset(&updates, 0, sizeof updates);
+    held_while_reloading = false;
+    cog_on_resource_request("upd/*", false, reload_updated, nullptr);
+    load("upd/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("upd/a"));
+    uint64_t root = cog_resource_id("upd/a").id, sub = cog_resource_id("upd/a#a").id;
+    void *first_root = test_use(root), *first_sub = test_use(sub);
+    test_update(root, 1);
+    // The id's resource is lost and made again; its sub-id's stays.
+    test_lose(root);
+    CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("upd/a"));
+    CHECK(held_while_reloading);
+    CHECK(!test_reloading(root));
+    CHECK(!test_reloading(sub));
+    test_update(root, 5);
+    void *made_again = test_use(root);
+    CHECK(made_again != first_root);
+    CHECK_EQ_PTR(first_sub, test_use(sub));
+    CHECK_EQ_INT(5, updates.applied_count);
+    CHECK_EQ_INT(0, updates.held_count);
+    const struct {
+        void *object;
+        int value;
+    } want[5] = {{first_root, 1}, {made_again, 2}, {made_again, 4}, {first_sub, 3}, {made_again, 5}};
+    for (int i = 0; i < 5; i++) {
+        CHECK_EQ_PTR(want[i].object, updates.applied[i].object);
+        CHECK_EQ_INT(want[i].value, updates.applied[i].value);
+    }
+    unload("upd/a");
+    forget_loader("upd/*");
+}
+
+TEST(a_create_into_an_unmanaged_handle_marked_lost_puts_its_resource_in_place_and_a_second_is_refused) {
+    cog_resource res = cog_new_resource_id();
+    CHECK_EQ_UINT(res.id, test_create(res));
+    void *first = test_use(res.id);
+    test_lose(res.id);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, test_state(res.id));
+    destroyed = 0;
+    CHECK_EQ_UINT(res.id, test_create(res));
+    CHECK_EQ_INT(1, destroyed);
+    CHECK(test_use(res.id) != first);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(res.id));
+    EXPECT_ERROR("holds a test already");
+    CHECK_EQ_UINT(0, test_create(res));
+    cog_resource_destroy(res.id, &test_type, "test_destroy");
+}
+
+TEST(cog_data_get_gives_the_kept_data_while_its_id_reloads) {
+    held.work = nullptr;
+    held.returned = false;
+    cog_on_resource_request("kept/*", false, create_data_and_hold, nullptr);
+    load("kept/a");
+    run_until(is_set, &held.returned);
+    cog_resource_work_done(held.work);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("kept/a"));
+    cog_bytes before = cog_data_get("kept/a");
+    CHECK_EQ_UINT(sizeof hello, before.size);
+    // The reload's work stays open until the test ends it.
+    held.returned = false;
+    cog_resource_reload("kept/a");
+    run_until(is_set, &held.returned);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("kept/a"));
+    CHECK_EQ_PTR(before.ptr, cog_data_get("kept/a").ptr);
+    cog_resource_work_done(held.work);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("kept/a"));
+    CHECK_EQ_PTR(before.ptr, cog_data_get("kept/a").ptr);
+    unload("kept/a");
+    forget_loader("kept/*");
 }
