@@ -513,6 +513,13 @@ static cog_resource_request *depend(cog_resource_request *r, entry *root, after 
     return add_ref(root, a);
 }
 
+// Whether id, whose root is root, is a sub-id of the id whose request's work this thread runs: gets, loads and unloads
+// of it there change nothing, as it loads, unloads and fails with that id anyway.
+static bool own_sub_id(const char *id, const entry *root) {
+    size_t length = strlen(id);
+    return current && root == current->entry && root_length(id, length) < length;
+}
+
 // Holds root, then gives up the lock, logs and runs root's loader as a background job item if that loads it, asking
 // nothing of the job after. Inside a request's work, root becomes a dependency of its id, unless the request was
 // dropped or its id failed, when nothing is held; outside any, the reference is the game's. Under the lock, which it
@@ -546,8 +553,8 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
     cog_resource res = {e->handle};
     if (ready && e->root->refs && e->root->state == COG_RESOURCE_READY) *ready = e->holder.object;
     // Gets come every frame, so the game's get of an id loaded already, or always, goes no further. A loader's get is a
-    // dependency, whether the id is loaded or not.
-    if (reserved(id) || (!current && e->root->refs))
+    // dependency, whether the id is loaded or not, unless it is a sub-id of its own.
+    if (reserved(id) || (!current && e->root->refs) || own_sub_id(id, e->root))
         cog_mutex_unlock(&registry.lock);
     else
         hold_and_unlock(e->root);
@@ -557,7 +564,11 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
 static void load_one(const char *id) {
     if (reserved(id)) return;
     cog_mutex_lock(&registry.lock);
-    hold_and_unlock(reserve(id)->root);
+    entry *root = reserve(id)->root;
+    if (own_sub_id(id, root))
+        cog_mutex_unlock(&registry.lock);
+    else
+        hold_and_unlock(root);
 }
 
 // Removes root from dependent's dependencies, if it is one. Under the lock.
@@ -570,14 +581,14 @@ static void undepend(entry *dependent, const entry *root) {
 }
 
 // Releases the id: inside a request's work, one of its id's dependencies stops being one, its reference going with
-// it; anything else is the game's unload.
+// it, and a sub-id of its own changes nothing; anything else is the game's unload.
 static void unload_one(const char *id) {
     if (reserved(id)) return;
     after a = {};
     cog_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     bool loaded = root && root->refs;
-    if (loaded) {
+    if (loaded && !own_sub_id(id, root)) {
         if (current && !dropped(current)) undepend(current->entry, root);
         release(root, &a);
     }

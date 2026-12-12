@@ -1285,15 +1285,38 @@ TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle
 }
 
 static const char *const self_gets[] = {"self/a", nullptr};
-static const char *const self_sub_gets[] = {"self/b#part", nullptr};
-
-TEST(an_id_getting_itself_or_a_sub_id_of_its_own_fails_with_one_error_naming_the_cycle) {
+TEST(an_id_getting_itself_fails_with_one_error_naming_the_cycle) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("self/a", get_then_create, (void *)self_gets, "self/a"));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"self/a\": depending on \"self/a\" would close a cycle: \"self/a\" -> \"self/a\"", heard.last);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("self/b", get_then_create, (void *)self_sub_gets, "self/b"));
-    CHECK_EQ_INT(1, heard.count);
-    CHECK_EQ_STR("\"self/b\": depending on \"self/b\" would close a cycle: \"self/b\" -> \"self/b\"", heard.last);
+}
+
+// A container's loader getting its own sub-ids, before and after creating into them, and loading and unloading one:
+// each get gives the sub-id's handle, noted in order.
+static _Atomic uint64_t own_got[2];
+
+static void get_own_sub_ids(void *, cog_resource res, const char *id, cog_bytes, bool) {
+    char sub[64];
+    snprintf(sub, sizeof sub, "%s#a", id);
+    own_got[0] = test_get(sub).id;
+    create_three(res, id, COG_RESOURCE_READY);
+    own_got[1] = test_get(sub).id;
+    const char *subs[] = {sub};
+    cog_resources_load(subs, 1);
+    cog_resources_unload(subs, 1);
+}
+
+TEST(a_loader_getting_loading_or_unloading_its_own_sub_ids_gets_their_handles_and_holds_nothing_unlogged) {
+    cog_on_resource_request("own/*", false, get_own_sub_ids, nullptr);
+    load("own/a");
+    // The harness fails the test on any error logged.
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("own/a"));
+    CHECK_EQ_UINT(cog_resource_id("own/a#a").id, own_got[0]);
+    CHECK_EQ_UINT(container_handles[1], own_got[1]);
+    unload("own/a");
+    // Nothing else held it.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("own/a"));
+    forget_loader("own/*");
 }
 
 static const char *const long_a_gets[] = {"long/b", nullptr};

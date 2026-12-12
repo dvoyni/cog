@@ -127,9 +127,10 @@ void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *
 // Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
 // loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
 // unload of it inside the work ends it. The work never waits for a dependency: creates that take one wait for it in
-// their modules. A dependency on the id itself, a sub-id of it included, or on an id depending on it, would close a
-// cycle: it fails the id that asked for it, logged with the cycle, and holds nothing. The work of a request dropped, or
-// whose id failed, holds nothing.
+// their modules. A get, load or unload of a sub-id of the request's own id changes nothing, since it loads, unloads and
+// fails with its id. A dependency on the id itself, or on an id depending on it, would close a cycle: it fails the id
+// that asked for it, logged with the cycle, and holds nothing. The work of a request dropped, or whose id failed, holds
+// nothing.
 
 // A module's type of resource, such as a texture: its name in messages, and how one is destroyed. destroy runs on the
 // thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of core's
