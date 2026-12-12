@@ -5,8 +5,6 @@
 #include "cog_test.h"
 
 // Window
-cog_size cog_get_window_size(void) { return (cog_size){}; }
-bool cog_is_window_fullscreen(void) { return false; }
 cog_rect cog_get_window_safe_area(void) { return (cog_rect){}; }
 void cog_set_cursor(cog_cursor) {}
 void cog_set_cursor_visible(bool) {}

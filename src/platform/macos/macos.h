@@ -3,10 +3,16 @@
 #ifndef COG_PLATFORM_MACOS_H
 #define COG_PLATFORM_MACOS_H
 
+#include "platform/platform.h"
+
 #include <stdint.h>
 
-// Makes the window, its view and the view's CAMetalLayer, and brings it forward: NULL, or why it could not.
-const char *cog_macos_open_window(void);
+// Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
+// it could not.
+const char *cog_macos_open_window(const cog_window_changes *changes);
+
+// Applies the changes asked since, to the open window.
+void cog_macos_apply_window_changes(const cog_window_changes *changes);
 
 // The display the window is on, for the display link.
 uint32_t cog_macos_window_display(void);

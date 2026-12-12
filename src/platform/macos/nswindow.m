@@ -1,6 +1,12 @@
 // macOS's window: one NSWindow whose content view hosts a CAMetalLayer at the window's backing scale, for gfx's
-// surface (architecture.md, Window and Platform code). It opens at 1280×720 pixels, as cog_test_desc does, since the
-// docs give no default size; applying the setters' values comes later.
+// surface, given the changes the setters asked (architecture.md, Window and Platform code). Sizes are in pixels and AppKit's in points, so each is converted at the backing scale.
+//
+// Fullscreen is macOS's own, a Space of its own, entered and left with toggleFullScreen: as the Go engine's AppKit
+// host did. AppKit animates the window in and out, ignoring or failing a toggle asked meanwhile, and applies a size
+// asked in fullscreen at once, losing it as the window leaves: so a change of fullscreen asked during the animation
+// waits for its end, and a size asked in fullscreen for the window to leave it. The window reads as fullscreen once
+// the animation in ends, and as not once the animation out ends. AppKit fails to take the window of an application
+// that is not active into fullscreen, so fullscreen still asked is applied again once the window becomes key.
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -10,7 +16,8 @@
 #include "platform/platform.h"
 #include "cog.h"
 
-constexpr double open_width = 1280, open_height = 720;
+#include <math.h>
+#include <string.h>
 
 // The content view, backed by a CAMetalLayer.
 @interface CogView : NSView
@@ -30,7 +37,85 @@ constexpr double open_width = 1280, open_height = 720;
 
 @end
 
-// Closing the window ends cog_run, as cog_quit does.
+static NSWindow *window;
+
+// What the game asked that AppKit may not show yet, and fullscreen's animation.
+static struct {
+    bool resizable;  // as asked
+    bool asked;      // whether fullscreen was last asked
+    bool in_space;   // from the animation into fullscreen starting to the animation out of it ending
+    bool animating;  // AppKit's animation into fullscreen or out of it runs, the game's or the user's
+    bool waiting;    // a change of fullscreen asked during the animation waits for its end
+    bool fullscreen; // as reported: from the animation in ending to the animation out ending
+    bool retry;      // AppKit failed to take the window into fullscreen, asked again once the window becomes key
+    cog_size kept;   // a size asked in fullscreen or while animating, which the window takes once out; {0, 0} none
+} state;
+
+static NSSize to_points(cog_size size) {
+    return [window convertRectFromBacking:NSMakeRect(0, 0, size.w, size.h)].size;
+}
+
+static cog_size content_pixels(void) {
+    NSSize size = [window convertRectToBacking:[window contentRectForFrameRect:window.frame]].size;
+    return (cog_size){(int32_t)lround(size.width), (int32_t)lround(size.height)};
+}
+
+static void report(void) {
+    cog_window_report(&(cog_window_state){content_pixels(), state.fullscreen});
+}
+
+// Resizable as asked, but always in fullscreen, where AppKit sizes the window to the screen, as SDL keeps it.
+static void apply_style(void) {
+    NSWindowStyleMask style = window.styleMask;
+    window.styleMask = state.resizable || state.in_space ? style | NSWindowStyleMaskResizable
+                                                         : style & ~NSWindowStyleMaskResizable;
+}
+
+static bool in_fullscreen(void) {
+    return window.styleMask & NSWindowStyleMaskFullScreen;
+}
+
+// Once out of fullscreen with no animation running: gives the content the size kept for it, or keeps the size it
+// has, raised to the minimum either way, its frame's top left corner kept in place.
+static void fit_content(void) {
+    if (state.animating || in_fullscreen()) return;
+    NSSize size = state.kept.w ? to_points(state.kept) : [window contentRectForFrameRect:window.frame].size;
+    NSSize min = window.contentMinSize;
+    state.kept = (cog_size){};
+    size = NSMakeSize(fmax(size.width, min.width), fmax(size.height, min.height));
+    NSRect frame = window.frame;
+    NSRect next = [window frameRectForContentRect:(NSRect){.size = size}];
+    if (next.size.width == frame.size.width && next.size.height == frame.size.height) return;
+    next.origin = NSMakePoint(frame.origin.x, NSMaxY(frame) - next.size.height);
+    [window setFrame:next display:YES];
+}
+
+// Takes the window into fullscreen or out of it as last asked, where it is shown and not already so, or, while an
+// animation runs, keeps the change for its end; then fits the content, once out.
+static void apply_fullscreen(void) {
+    if (state.animating) {
+        state.waiting = true;
+        return;
+    }
+    state.waiting = false;
+    bool was = in_fullscreen();
+    if (was != state.asked && window.visible) {
+        [window toggleFullScreen:nil];
+        state.animating = in_fullscreen() != was;
+    }
+    fit_content();
+}
+
+// The end of AppKit's animation: applies the change of fullscreen kept for it, or else fits the content.
+static void end_animation(void) {
+    state.animating = false;
+    if (state.waiting)
+        apply_fullscreen();
+    else
+        fit_content();
+}
+
+// Closing the window ends cog_run, as cog_quit does. Fullscreen's animation and the window's size are followed here.
 @interface CogWindowDelegate : NSObject <NSWindowDelegate>
 @end
 
@@ -41,34 +126,101 @@ constexpr double open_width = 1280, open_height = 720;
     return NO;
 }
 
+- (void)windowDidResize:(NSNotification *)notification {
+    report();
+}
+
+- (void)windowDidChangeBackingProperties:(NSNotification *)notification {
+    report();
+}
+
+// AppKit fails to take an inactive application's window into fullscreen, so fullscreen asked then is applied again
+// once the window becomes key.
+- (void)windowDidBecomeKey:(NSNotification *)notification {
+    if (!state.retry) return;
+    state.retry = false;
+    apply_fullscreen();
+}
+
+- (void)windowWillEnterFullScreen:(NSNotification *)notification {
+    state.animating = state.in_space = true;
+    apply_style();
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    state.fullscreen = true;
+    report();
+    end_animation();
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)sender {
+    state.in_space = false;
+    state.retry = true;
+    apply_style();
+    end_animation();
+}
+
+- (void)windowWillExitFullScreen:(NSNotification *)notification {
+    state.animating = true;
+}
+
+- (void)windowDidExitFullScreen:(NSNotification *)notification {
+    state.in_space = state.fullscreen = false;
+    apply_style();
+    report();
+    end_animation();
+}
+
+- (void)windowDidFailToExitFullScreen:(NSWindow *)sender {
+    end_animation();
+}
+
 @end
 
-static NSWindow *window;
 static CogWindowDelegate *window_delegate;
 
-const char *cog_macos_open_window(void) {
+// Applies all but fullscreen, which needs the window shown.
+static void apply_changes(const cog_window_changes *changes) {
+    if (changes->title) window.title = [NSString stringWithUTF8String:changes->title] ?: @"";
+    if (changes->resizable_set) {
+        state.resizable = changes->resizable;
+        apply_style();
+    }
+    if (changes->min_size.w) window.contentMinSize = to_points(changes->min_size);
+    if (changes->size.w) state.kept = changes->size;
+    if (changes->fullscreen_set) state.asked = changes->fullscreen;
+}
+
+const char *cog_macos_open_window(const cog_window_changes *changes) {
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                               NSWindowStyleMaskResizable;
-    NSRect pixels = NSMakeRect(0, 0, open_width, open_height);
-    window = [[NSWindow alloc] initWithContentRect:pixels
-                                         styleMask:style
-                                           backing:NSBackingStoreBuffered
-                                             defer:NO];
+    NSRect frame = NSMakeRect(0, 0, changes->size.w, changes->size.h);
+    window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     if (!window) return "AppKit made no NSWindow";
     // ARC releases it; closing must not release it again.
     window.releasedWhenClosed = NO;
     window_delegate = [CogWindowDelegate new];
     window.delegate = window_delegate;
     window.title = @"";
-    CogView *view = [[CogView alloc] initWithFrame:pixels];
+    // A window that is not resizable still goes fullscreen.
+    window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    CogView *view = [[CogView alloc] initWithFrame:frame];
     window.contentView = view;
     if (![view.layer isKindOfClass:[CAMetalLayer class]]) return "the window's view has no CAMetalLayer";
-    // The size is in pixels, the content rect in points.
-    [window setContentSize:[window convertRectFromBacking:pixels].size];
     view.layer.contentsScale = window.backingScaleFactor;
+    state = (typeof(state)){};
+    apply_changes(changes);
+    fit_content();
     [window center];
     [window makeKeyAndOrderFront:nil];
+    report();
+    apply_fullscreen();
     return nullptr;
+}
+
+void cog_macos_apply_window_changes(const cog_window_changes *changes) {
+    apply_changes(changes);
+    apply_fullscreen();
 }
 
 uint32_t cog_macos_window_display(void) {
@@ -99,4 +251,18 @@ void cog_macos_close_window(void) {
 
 double cog_macos_refresh_rate(void) {
     return (double)window.screen.maximumFramesPerSecond;
+}
+
+void cog_macos_read_window(cog_macos_window_info *info) {
+    *info = (cog_macos_window_info){};
+    strlcpy(info->title, window.title.UTF8String ?: "", sizeof info->title);
+    NSSize content = [window contentRectForFrameRect:window.frame].size, min = window.contentMinSize;
+    info->scale = window.backingScaleFactor;
+    info->width = content.width;
+    info->height = content.height;
+    info->min_width = min.width;
+    info->min_height = min.height;
+    info->resizable = window.styleMask & NSWindowStyleMaskResizable;
+    info->fullscreen = in_fullscreen();
+    info->key = NSApp.active && window.keyWindow;
 }

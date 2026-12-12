@@ -66,10 +66,13 @@ static void make_application(void) {
     [NSApp finishLaunching];
     // AppKit holds back a posted event until its queue has been read once.
     [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
-    if ([NSApp respondsToSelector:@selector(activate)])
-        [NSApp activate];
-    else
-        [NSApp activateIgnoringOtherApps:YES];
+    // As SDL and the Go engine's AppKit host bring a window forward: activate alone, macOS 14's, never activates a
+    // process started with no terminal in front, and an inactive application's window cannot go fullscreen.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+    if ([NSApp respondsToSelector:@selector(activate)]) [NSApp activate];
 }
 
 // The display link's callback, on its own thread: wakes the main thread.
@@ -112,9 +115,9 @@ static void stop_display_link(void) {
 #pragma clang diagnostic pop
 
 // Makes the application, opens the window and starts its display link: NULL, or why it could not.
-static const char *open_window(void) {
+static const char *open_window(const cog_window_changes *changes) {
     if (!NSApp) make_application();
-    const char *reason = cog_macos_open_window();
+    const char *reason = cog_macos_open_window(changes);
     return reason ? reason : start_display_link();
 }
 
@@ -133,10 +136,11 @@ static bool handle(NSEvent *event) {
     return false;
 }
 
-// Step 1: the window opened if a setter asked for it, and the events waiting handed to AppKit.
+// Step 1: the window opened if a setter asked for it, the changes asked applied, and the events waiting handed to
+// AppKit.
 static void begin_frame(void) {
-    cog_window_open_if_wanted(open_window);
-    if (!NSApp) return;
+    cog_window_begin_frame(open_window, cog_macos_apply_window_changes);
+    if (!cog_window_is_open()) return;
     for (NSEvent *event; (event = next_event(NSDate.distantPast));) handle(event);
 }
 
