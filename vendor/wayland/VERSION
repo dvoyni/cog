@@ -1,0 +1,7 @@
+Wayland's client headers, and wayland-scanner's client header and private code for each protocol below.
+wayland-version.h is made from its .h.in as Wayland's build makes it.
+https://gitlab.freedesktop.org/wayland/wayland 1.26.0, commit 87cc8a8728a923fc57938faa81ba0e74f34ecdc7: the headers, wayland.xml and wayland-scanner
+https://gitlab.freedesktop.org/wayland/wayland-protocols 1.50, commit 3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8: the other protocols
+Protocols: wayland, xdg-shell, xdg-decoration-unstable-v1, fifo-v1, text-input-unstable-v3, cursor-shape-v1,
+tablet-v2 (which cursor-shape-v1 refers to), relative-pointer-unstable-v1, pointer-constraints-unstable-v1,
+fractional-scale-v1, viewporter, idle-inhibit-unstable-v1

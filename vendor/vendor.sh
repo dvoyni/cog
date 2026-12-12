@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# Rewrites vendor/ from the pinned upstreams below, so that running it again
+# on an unchanged pin leaves `git status` clean. Each folder gets its
+# upstream's files, its licence and a VERSION file naming where they came from.
+#
+# Needs bash, curl, unzip, shasum, python3, and a C compiler with expat's
+# headers and library for wayland-scanner (a Mac has both with Xcode; on
+# Debian, libexpat1-dev). Every download goes into an empty directory of its
+# own under a temporary one, which is removed at the end.
+
+set -euo pipefail
+
+MINIAUDIO_REV=877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 # 0.11.26
+STB_REV=21866938dc8288aec83f31bb02e655a0d3847cd7 # stb_image 2.34, stb_truetype 1.28, stb_vorbis 1.25, stb_image_write 1.19
+STB_IMAGE_RESIZE_REV=a4f303e34a92d1410d510cbe85a1781ce4b8c9fd # stb_image_resize2 2.51
+
+# One of the fork's non-Windows zips: the Windows ones have CRLF line ends.
+WGPU_RELEASE=v29.0.1.1-cog.3
+WGPU_ZIP=wgpu-macos-aarch64-release.zip
+WGPU_ZIP_SHA256=555ca10612bcb5092755be921035d2c14309c2aa6d089ba1154ffa7ee8713871
+WGPU_NATIVE_REV=12d57339b456941128c7b8961cc24d739c70cecc # the release's commit, for the licences
+WEBGPU_HEADERS_REV=673658bc2bd70ec39fc55ebe6bb0173cf6d0a603 # wgpu-native's ffi/webgpu-headers there
+
+LIBX11_REV=b8d5a7046a98a244ee8ca3c9c07fd617c800dde2 # libX11-1.8.14
+XORGPROTO_REV=6d3907b6d5dc4aa7d7ee6ee5d7d8714e7466630b # xorgproto-2026.1
+LIBXEXT_REV=2a694ba264ccdb205909909abfe8b136f9156ebe # libXext-1.3.7
+LIBXCURSOR_REV=8ae6cf61b18ecddf26f72a07bbfbd1ea9f022c36 # libXcursor-1.2.3
+LIBXFIXES_REV=70d5b0e37f8a759f3dbc218f22954347ceed094a # libXfixes-6.0.2
+LIBXI_REV=9ea632ab9dce9ad6630ef7db9d1850ea3d0a2419 # libXi-1.8.4
+LIBXRANDR_REV=540c3ceef2be3e513b18002a858c7a9591dd749a # libXrandr-1.5.5
+LIBXRENDER_REV=f30d654658ebf17d41141ed3ec2abf607d8a512e # libXrender-0.9.13
+LIBXSCRNSAVER_REV=60c957ba8a727d01b376da0142aef7e18aa86fe1 # libXScrnSaver-1.2.5
+LIBXTST_REV=b95aac652cd77f66c4b472aa840b30c337b77715 # libXtst-1.2.6
+XKBCOMMON_REV=0d62b9dd1598fae61c7432501ee038446a4f9cf8 # xkbcommon-1.13.3
+WAYLAND_VERSION=1.26.0
+WAYLAND_REV=87cc8a8728a923fc57938faa81ba0e74f34ecdc7 # 1.26.0
+WAYLAND_PROTOCOLS_REV=3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8 # 1.50
+
+GAMECONTROLLERDB_REV=7593c5fe37f730b9a0dba7f60e1cb2d22ee6e4de
+
+JETBRAINS_MONO_RELEASE=v2.304
+JETBRAINS_MONO_ZIP_SHA256=6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+FONTTOOLS_WHEEL=fonttools-4.69.1-py3-none-any.whl
+FONTTOOLS_WHEEL_SHA256=20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835
+
+VENDOR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+# get URL FILE: downloads URL to FILE, making FILE's directory.
+get() {
+	mkdir -p "$(dirname "$2")"
+	curl -sSfL "$1" -o "$2"
+}
+
+# text URL FILE: downloads the text file at URL to FILE with LF line ends,
+# so that a checkout matches what this script writes whatever git's autocrlf.
+text() {
+	get "$1" "$2.crlf"
+	tr -d '\r' < "$2.crlf" > "$2"
+	rm "$2.crlf"
+}
+
+# raw BASE DEST PATH...: copies the text file at BASE/PATH into DEST, for each PATH.
+raw() {
+	local base=$1 dest=$2 path
+	shift 2
+	for path in "$@"; do
+		text "$base/$path" "$dest/$(basename "$path")"
+	done
+}
+
+# github REPO REV DEST PATH...: copies each PATH of REPO at REV into DEST.
+github() { raw "https://raw.githubusercontent.com/$1/$2" "${@:3}"; }
+
+# gitlab REPO REV DEST PATH...: the same for freedesktop.org's GitLab.
+gitlab() { raw "https://gitlab.freedesktop.org/$1/-/raw/$2" "${@:3}"; }
+
+# checksum FILE SHA256: stops unless FILE has that SHA-256.
+checksum() {
+	echo "$2  $1" | shasum -a 256 -c --status || { echo "$1: SHA-256 is not $2" >&2; exit 1; }
+}
+
+# fresh NAME: empties vendor/NAME and prints its path.
+fresh() {
+	rm -rf "${VENDOR:?}/$1"
+	mkdir -p "$VENDOR/$1"
+	echo "$VENDOR/$1"
+}
+
+miniaudio() {
+	local d
+	d=$(fresh miniaudio)
+	github mackron/miniaudio $MINIAUDIO_REV "$TMP/miniaudio" miniaudio.h LICENSE
+	cp "$TMP/miniaudio/LICENSE" "$d/"
+	# MA_API static gives every other symbol internal linkage, but not this one variable.
+	local lock='ma_atomic_spinlock ma_atomic_global_lock;'
+	if [ "$(grep -c -x "$lock" "$TMP/miniaudio/miniaudio.h")" != 1 ]; then
+		echo "miniaudio.h: '$lock' is not there once" >&2
+		exit 1
+	fi
+	sed "s/^$lock\$/static $lock/" "$TMP/miniaudio/miniaudio.h" > "$d/miniaudio.h"
+	cat > "$d/VERSION" <<- EOF
+		miniaudio 0.11.26, with its MP3 and WAV decoders
+		https://github.com/mackron/miniaudio commit $MINIAUDIO_REV
+		Changed by vendor/vendor.sh: ma_atomic_global_lock is static, since MA_API static leaves it global.
+	EOF
+}
+
+stb() {
+	local d
+	d=$(fresh stb)
+	github nothings/stb $STB_REV "$d" stb_image.h stb_image_write.h stb_truetype.h stb_vorbis.c LICENSE
+	cat > "$d/VERSION" <<- EOF
+		stb_image 2.34, stb_image_write 1.19, stb_truetype 1.28 and stb_vorbis 1.25
+		https://github.com/nothings/stb commit $STB_REV
+	EOF
+
+	d=$(fresh stb_image_resize2)
+	github nothings/stb_image_resize $STB_IMAGE_RESIZE_REV "$d" stb_image_resize2.h LICENSE
+	cat > "$d/VERSION" <<- EOF
+		stb_image_resize2 2.51
+		https://github.com/nothings/stb_image_resize commit $STB_IMAGE_RESIZE_REV
+	EOF
+}
+
+webgpu() {
+	local d dl=$TMP/wgpu
+	d=$(fresh webgpu)
+	get "https://github.com/dvoyni/wgpu-native/releases/download/$WGPU_RELEASE/$WGPU_ZIP" "$dl/$WGPU_ZIP"
+	checksum "$dl/$WGPU_ZIP" $WGPU_ZIP_SHA256
+	unzip -q -j "$dl/$WGPU_ZIP" include/webgpu/webgpu.h include/webgpu/wgpu.h -d "$d"
+	if grep -q $'\r' "$d/webgpu.h" "$d/wgpu.h"; then
+		echo "$WGPU_ZIP: the headers have CRLF line ends" >&2
+		exit 1
+	fi
+	github dvoyni/wgpu-native $WGPU_NATIVE_REV "$d" LICENSE.MIT LICENSE.APACHE
+	text "https://raw.githubusercontent.com/webgpu-native/webgpu-headers/$WEBGPU_HEADERS_REV/LICENSE" "$d/LICENSE.webgpu-headers"
+	cat > "$d/VERSION" <<- EOF
+		webgpu.h and wgpu.h from wgpu-native $WGPU_RELEASE, the fork's release, taken from $WGPU_ZIP
+		https://github.com/dvoyni/wgpu-native/releases/tag/$WGPU_RELEASE
+		https://github.com/dvoyni/wgpu-native commit $WGPU_NATIVE_REV: wgpu.h, LICENSE.MIT and LICENSE.APACHE
+		https://github.com/webgpu-native/webgpu-headers commit $WEBGPU_HEADERS_REV: webgpu.h and LICENSE.webgpu-headers
+	EOF
+}
+
+x11() {
+	local d inc ext
+	d=$(fresh x11)
+	inc=$d/include/X11
+	ext=$inc/extensions
+
+	# xlib REPO REV NAME DEST HEADER...: copies each header of xorg/lib/REPO at
+	# REV into DEST, and its licence to COPYING.NAME.
+	xlib() {
+		gitlab "xorg/lib/$1" "$2" "$4" "${@:5}"
+		text "https://gitlab.freedesktop.org/xorg/lib/$1/-/raw/$2/COPYING" "$d/COPYING.$3"
+	}
+
+	xlib libx11 $LIBX11_REV libX11 "$inc" \
+		include/X11/XKBlib.h include/X11/Xlib.h include/X11/Xlibint.h include/X11/Xresource.h \
+		include/X11/Xutil.h include/X11/cursorfont.h
+	gitlab xorg/lib/libx11 $LIBX11_REV "$TMP" include/X11/XlibConf.h.in
+	sed -e 's/#undef XTHREADS/#define XTHREADS 1/' -e 's/#undef XUSE_MTSAFE_API/#define XUSE_MTSAFE_API 1/' \
+		"$TMP/XlibConf.h.in" > "$inc/XlibConf.h"
+
+	gitlab xorg/proto/xorgproto $XORGPROTO_REV "$inc" \
+		include/X11/X.h include/X11/Xatom.h include/X11/Xdefs.h include/X11/Xfuncproto.h \
+		include/X11/Xfuncs.h include/X11/Xmd.h include/X11/Xosdefs.h include/X11/Xproto.h \
+		include/X11/Xprotostr.h include/X11/Xthreads.h include/X11/keysym.h include/X11/keysymdef.h
+	gitlab xorg/proto/xorgproto $XORGPROTO_REV "$ext" \
+		include/X11/extensions/XI.h include/X11/extensions/XI2.h include/X11/extensions/XKB.h \
+		include/X11/extensions/XKBstr.h include/X11/extensions/randr.h include/X11/extensions/render.h \
+		include/X11/extensions/saver.h include/X11/extensions/shapeconst.h \
+		include/X11/extensions/xfixeswire.h include/X11/extensions/xtestconst.h
+	local proto
+	for proto in x11proto xextproto inputproto kbproto randrproto renderproto scrnsaverproto fixesproto; do
+		text "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/raw/$XORGPROTO_REV/COPYING-$proto" \
+			"$d/COPYING.xorgproto-$proto"
+	done
+
+	xlib libxext $LIBXEXT_REV libXext "$ext" \
+		include/X11/extensions/Xext.h include/X11/extensions/Xge.h include/X11/extensions/shape.h
+	xlib libxcursor $LIBXCURSOR_REV libXcursor "$TMP" include/X11/Xcursor/Xcursor.h.in
+	mkdir -p "$inc/Xcursor"
+	sed -e "s/#undef XCURSOR_LIB_MAJOR/#define XCURSOR_LIB_MAJOR 1/" \
+		-e "s/#undef XCURSOR_LIB_MINOR/#define XCURSOR_LIB_MINOR 2/" \
+		-e "s/#undef XCURSOR_LIB_REVISION/#define XCURSOR_LIB_REVISION 3/" \
+		"$TMP/Xcursor.h.in" > "$inc/Xcursor/Xcursor.h"
+	xlib libxfixes $LIBXFIXES_REV libXfixes "$ext" include/X11/extensions/Xfixes.h
+	xlib libxi $LIBXI_REV libXi "$ext" include/X11/extensions/XInput.h include/X11/extensions/XInput2.h
+	xlib libxrandr $LIBXRANDR_REV libXrandr "$ext" include/X11/extensions/Xrandr.h
+	xlib libxrender $LIBXRENDER_REV libXrender "$ext" include/X11/extensions/Xrender.h
+	xlib libxscrnsaver $LIBXSCRNSAVER_REV libXScrnSaver "$ext" include/X11/extensions/scrnsaver.h
+	xlib libxtst $LIBXTST_REV libXtst "$ext" include/X11/extensions/XTest.h
+
+	cat > "$d/VERSION" <<- EOF
+		Headers of X11 and the extensions cog's X11 code uses. XlibConf.h and Xcursor.h are made from their .h.in files as their builds make them.
+		https://gitlab.freedesktop.org/xorg/lib/libx11 libX11-1.8.14, commit $LIBX11_REV
+		https://gitlab.freedesktop.org/xorg/proto/xorgproto xorgproto-2026.1, commit $XORGPROTO_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxext libXext-1.3.7, commit $LIBXEXT_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxcursor libXcursor-1.2.3, commit $LIBXCURSOR_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxfixes libXfixes-6.0.2, commit $LIBXFIXES_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxi libXi-1.8.4, commit $LIBXI_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxrandr libXrandr-1.5.5, commit $LIBXRANDR_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxrender libXrender-0.9.13, commit $LIBXRENDER_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxscrnsaver libXScrnSaver-1.2.5, commit $LIBXSCRNSAVER_REV
+		https://gitlab.freedesktop.org/xorg/lib/libxtst libXtst-1.2.6, commit $LIBXTST_REV
+	EOF
+}
+
+xkbcommon() {
+	local d
+	d=$(fresh xkbcommon)
+	github xkbcommon/libxkbcommon $XKBCOMMON_REV "$d/include/xkbcommon" \
+		include/xkbcommon/xkbcommon.h include/xkbcommon/xkbcommon-compat.h \
+		include/xkbcommon/xkbcommon-compose.h include/xkbcommon/xkbcommon-keysyms.h \
+		include/xkbcommon/xkbcommon-names.h
+	github xkbcommon/libxkbcommon $XKBCOMMON_REV "$d" LICENSE
+	cat > "$d/VERSION" <<- EOF
+		xkbcommon 1.13.3
+		https://github.com/xkbcommon/libxkbcommon commit $XKBCOMMON_REV
+	EOF
+}
+
+wayland() {
+	local d src=$TMP/wayland protocols=$TMP/wayland-protocols scanner=$TMP/wayland-scanner v xml name
+	d=$(fresh wayland)
+
+	gitlab wayland/wayland $WAYLAND_REV "$d/include" \
+		src/wayland-client.h src/wayland-client-core.h src/wayland-util.h cursor/wayland-cursor.h
+	gitlab wayland/wayland $WAYLAND_REV "$src" \
+		src/scanner.c src/wayland-util.c src/wayland-util.h src/wayland-private.h \
+		src/wayland-server-core.h src/wayland-version.h.in protocol/wayland.xml COPYING
+	cp "$src/COPYING" "$d/COPYING"
+	IFS=. read -r -a v <<< "$WAYLAND_VERSION"
+	sed -e "s/@WAYLAND_VERSION_MAJOR@/${v[0]}/g" -e "s/@WAYLAND_VERSION_MINOR@/${v[1]}/g" \
+		-e "s/@WAYLAND_VERSION_MICRO@/${v[2]}/g" -e "s/@WAYLAND_VERSION@/$WAYLAND_VERSION/g" \
+		"$src/wayland-version.h.in" > "$d/include/wayland-version.h"
+	cp "$d/include/wayland-version.h" "$src/"
+
+	# wayland-scanner, built from the same commit as the headers, so its output is pinned too.
+	echo '#define HAVE_STRNDUP 1' > "$src/config.h"
+	cc -std=c99 -D_GNU_SOURCE -include "$src/config.h" -I"$src" "$src/scanner.c" "$src/wayland-util.c" \
+		-lexpat -o "$scanner"
+
+	mkdir -p "$d/protocols"
+	"$scanner" client-header "$src/wayland.xml" "$d/include/wayland-client-protocol.h"
+	"$scanner" private-code "$src/wayland.xml" "$d/protocols/wayland-protocol.c"
+
+	gitlab wayland/wayland-protocols $WAYLAND_PROTOCOLS_REV "$protocols" \
+		stable/xdg-shell/xdg-shell.xml \
+		unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
+		staging/fifo/fifo-v1.xml \
+		unstable/text-input/text-input-unstable-v3.xml \
+		staging/cursor-shape/cursor-shape-v1.xml \
+		stable/tablet/tablet-v2.xml \
+		unstable/relative-pointer/relative-pointer-unstable-v1.xml \
+		unstable/pointer-constraints/pointer-constraints-unstable-v1.xml \
+		staging/fractional-scale/fractional-scale-v1.xml \
+		stable/viewporter/viewporter.xml \
+		unstable/idle-inhibit/idle-inhibit-unstable-v1.xml \
+		COPYING
+	cp "$protocols/COPYING" "$d/COPYING.wayland-protocols"
+	for xml in "$protocols"/*.xml; do
+		name=$(basename "$xml" .xml)
+		"$scanner" client-header "$xml" "$d/include/$name-client-protocol.h"
+		"$scanner" private-code "$xml" "$d/protocols/$name-protocol.c"
+	done
+
+	cat > "$d/VERSION" <<- EOF
+		Wayland's client headers, and wayland-scanner's client header and private code for each protocol below.
+		wayland-version.h is made from its .h.in as Wayland's build makes it.
+		https://gitlab.freedesktop.org/wayland/wayland $WAYLAND_VERSION, commit $WAYLAND_REV: the headers, wayland.xml and wayland-scanner
+		https://gitlab.freedesktop.org/wayland/wayland-protocols 1.50, commit $WAYLAND_PROTOCOLS_REV: the other protocols
+		Protocols: wayland, xdg-shell, xdg-decoration-unstable-v1, fifo-v1, text-input-unstable-v3, cursor-shape-v1,
+		tablet-v2 (which cursor-shape-v1 refers to), relative-pointer-unstable-v1, pointer-constraints-unstable-v1,
+		fractional-scale-v1, viewporter, idle-inhibit-unstable-v1
+	EOF
+}
+
+gamecontrollerdb() {
+	local d
+	d=$(fresh gamecontrollerdb)
+	github mdqinc/SDL_GameControllerDB $GAMECONTROLLERDB_REV "$d" gamecontrollerdb.txt LICENSE
+	cat > "$d/VERSION" <<- EOF
+		SDL_GameControllerDB
+		https://github.com/mdqinc/SDL_GameControllerDB commit $GAMECONTROLLERDB_REV
+	EOF
+}
+
+jetbrains_mono() {
+	local d dl=$TMP/jetbrains-mono py=$TMP/fonttools zip=JetBrainsMono-${JETBRAINS_MONO_RELEASE#v}.zip
+	d=$(fresh jetbrains_mono)
+	get "https://github.com/JetBrains/JetBrainsMono/releases/download/$JETBRAINS_MONO_RELEASE/$zip" "$dl/$zip"
+	checksum "$dl/$zip" $JETBRAINS_MONO_ZIP_SHA256
+	unzip -q "$dl/$zip" fonts/ttf/JetBrainsMono-Regular.ttf OFL.txt -d "$dl/unzipped"
+	cp "$dl/unzipped/OFL.txt" "$d/"
+
+	get "https://files.pythonhosted.org/packages/py3/f/fonttools/$FONTTOOLS_WHEEL" "$py/wheel/$FONTTOOLS_WHEEL"
+	checksum "$py/wheel/$FONTTOOLS_WHEEL" $FONTTOOLS_WHEEL_SHA256
+	python3 -m venv "$py/venv"
+	"$py/venv/bin/pip" install -q --no-deps --no-index "$py/wheel/$FONTTOOLS_WHEEL"
+
+	# Latin-1 with kerning, the copyright and licence names kept, and no hinting, which stb_truetype ignores.
+	local args=(fonts/ttf/JetBrainsMono-Regular.ttf --unicodes=U+0020-007E,U+00A0-00FF --layout-features=kern
+		--name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names
+		--output-file=JetBrainsMono-Latin1.ttf)
+	(cd "$dl/unzipped" && "$py/venv/bin/pyftsubset" "${args[@]}")
+	mv "$dl/unzipped/JetBrainsMono-Latin1.ttf" "$d/"
+
+	cat > "$d/VERSION" <<- EOF
+		JetBrains Mono $JETBRAINS_MONO_RELEASE, Regular, subset to Latin-1 by vendor/vendor.sh with fontTools 4.69.1:
+		pyftsubset ${args[*]}
+		https://github.com/JetBrains/JetBrainsMono/releases/tag/$JETBRAINS_MONO_RELEASE, $zip with SHA-256 $JETBRAINS_MONO_ZIP_SHA256
+	EOF
+}
+
+miniaudio
+stb
+webgpu
+x11
+xkbcommon
+wayland
+gamecontrollerdb
+jetbrains_mono
