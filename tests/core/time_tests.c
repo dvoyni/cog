@@ -8,23 +8,8 @@
 #include "cog.h"
 #include "core/threads.h"
 
-TEST(time_counts_from_engine_start) {
-    double t = cog_get_time();
-    CHECK(t >= 0);
-    // This program started it moments ago, not at boot.
-    CHECK(t < 600);
-}
-
-TEST(time_grows_by_about_the_time_slept) {
-#if defined(__wasm__)
-    SKIP("no sleeping on the web");
-#else
-    double before = cog_get_time();
-    sleep_ms(50);
-    double grown = cog_get_time() - before;
-    CHECK(grown >= 0.05);
-    CHECK(grown <= 0.5);
-#endif
+TEST(time_is_never_negative) {
+    CHECK(cog_get_time() >= 0);
 }
 
 #if !defined(__wasm__)

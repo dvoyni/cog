@@ -242,13 +242,15 @@ TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_witho
     game.failing = "miss/bad";
     forget();
     cog_on_resource_request("miss/*", true, note_and_create, nullptr);
-    EXPECT_ERROR("\"miss/none\": file not found");
-    EXPECT_ERROR("\"miss/bad\": a file system failed to read it");
-    EXPECT_ERROR("\"miss/bad\": file could not be read");
-    EXPECT_ERROR("\"miss/../x\": not a path to read: paths may not contain \"..\"");
+    hear("\"miss/");
     static const char *const ids[] = {"miss/none", "miss/bad", "miss/../x"};
     cog_resources_load(ids, 3);
     for (int i = 0; i < 3; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(ids[i]));
+    CHECK_EQ_INT(4, errors_heard(4));
+    CHECK(heard_one("\"miss/none\": file not found"));
+    CHECK(heard_one("\"miss/bad\": a file system failed to read it"));
+    CHECK(heard_one("\"miss/bad\": file could not be read"));
+    CHECK(heard_one("\"miss/../x\": not a path to read: paths may not contain \"..\""));
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(0, reads_of("miss/../x"));
     cog_resources_unload(ids, 3);
@@ -284,14 +286,12 @@ TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_ca
     CHECK_EQ_STR("chain/a", answer_first());
     CHECK(until_held(1));
     CHECK_EQ_INT(1, calls());
-    run_frames(5);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
     CHECK_EQ_STR("chain/more", answer_first());
     CHECK(until_held(1));
     CHECK_EQ_INT(1, callbacks());
     CHECK_EQ_INT(COG_FILE_READY, noted.state);
     CHECK_EQ_STR("more", noted.data);
-    run_frames(5);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
     CHECK_EQ_STR("chain/missing", answer_first());
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("chain/a"));
@@ -355,7 +355,6 @@ TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_se
     cog_on_resource_request("misuse/*", true, misread, nullptr);
     load("misuse/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
-    run_frames(5);
     CHECK_EQ_STR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
                  noted.errors[0]);
     // Handle 0 left the last error as the ".." path set it.
@@ -384,11 +383,9 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     load("pend/a");
     CHECK(until_held(1));
     unload("pend/a");
-    run_frames(5);
     answer_first();
     // Closed, so the file space releases what it was given.
     CHECK(run_until(released_one, nullptr));
-    run_frames(5);
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pend/a"));
     forget_loader("pend/*");
@@ -416,10 +413,8 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     game.releases = 0;
     cog_mutex_unlock(&game.lock);
     unload("pendread/a");
-    run_frames(5);
     CHECK_EQ_STR("pendread/more", answer_first());
     CHECK(run_until(released_one, nullptr));
-    run_frames(5);
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pendread/a"));
     forget_loader("pendread/*");

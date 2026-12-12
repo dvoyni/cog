@@ -356,6 +356,21 @@ TEST(a_bundled_executable_ships_its_files_in_contents_resources_and_an_unbundled
 #endif
 }
 
+#if HAS_DISKS
+// What a test's own sink heard in place of the harness's, which comes back when the test ends: how many errors, and
+// the first two.
+static struct {
+    _Atomic int count;
+    char said[2][PATH_MAX + 64];
+} heard;
+
+static void hear(void *, cog_log_level level, const char *message) {
+    if (level < COG_LOG_ERROR) return;
+    int n = heard.count++;
+    if (n < 2) snprintf(heard.said[n], sizeof heard.said[n], "%s", message);
+}
+#endif
+
 TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_logged_with_the_path_and_the_reason) {
     NEEDS_DISKS();
 #if HAS_DISKS
@@ -370,9 +385,15 @@ TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_l
 
     char reason[PATH_MAX + 64];
     snprintf(reason, sizeof reason, "%s/%s/empty\": could not read it: Is a directory", exe_folder, fixtures);
-    EXPECT_ERROR(reason);
-    EXPECT_ERROR("\"empty\": a file system failed to read it");
+    heard.count = 0;
+    cog_on_log(hear, nullptr);
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_read("empty")));
+    // The file space logs the failure after the read settles, on the thread completing it.
+    for (int i = 0; i < 5000 && heard.count < 2; i++) sleep_ms(1);
+    cog_on_log(nullptr, nullptr);
+    CHECK_EQ_INT(2, heard.count);
+    CHECK(strstr(heard.said[0], reason) != nullptr);
+    CHECK_EQ_STR("\"empty\": a file system failed to read it", heard.said[1]);
 #endif
 }
 

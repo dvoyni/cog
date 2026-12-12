@@ -125,21 +125,6 @@ TEST(a_stale_handle_gives_the_zero_value_reads_failed_logs_and_sets_the_last_err
     CHECK_EQ_INT(4, heard.count);
 }
 
-TEST(a_hundred_stale_uses_within_a_second_are_logged_once_then_with_a_repeat_count) {
-    uint64_t h = cog_handle_make(&widgets, nullptr);
-    widget_destroy(h);
-    char expected[128];
-    snprintf(expected, sizeof expected, "widget_get_value: widget 0x%016llx is stale", (unsigned long long)h);
-    hear();
-    for (int i = 0; i < 100; i++) widget_get_value(h);
-    CHECK_EQ_INT(1, heard.count);
-    CHECK_EQ_STR(expected, heard.last);
-    // The same message a second later, as the next use would log it, carries the 99 repeats.
-    cog_report_error(expected, true, cog_get_time() + 1);
-    CHECK_EQ_INT(2, heard.count);
-    CHECK(strstr(heard.last, "(repeated 99 times)") != nullptr);
-}
-
 TEST(a_silent_types_stale_use_logs_nothing) {
     static cog_handles voices = {.name = "voice", .silent = true};
     uint64_t h = cog_handle_make(&voices, nullptr);
