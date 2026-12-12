@@ -38,3 +38,12 @@ bool cog_gfx_make(cog_gfx_object *, char *) {
 }
 
 void cog_gfx_unmake(cog_gfx_object *) {}
+
+// The web's adapter info comes with cog.js's webgpu.h.
+const char *cog_gfx_adapter_vendor(void) {
+    return "";
+}
+
+const char *cog_gfx_adapter_name(void) {
+    return "";
+}

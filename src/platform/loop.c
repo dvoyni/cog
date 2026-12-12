@@ -233,6 +233,12 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
+    cog_device_start();
+}
+
+void cog_loop_stop(void) {
+    cog_loop_wait_for_update();
+    cog_device_stop();
 }
 
 // The default render: every scene with the forward pipeline, once scene draws.

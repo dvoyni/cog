@@ -176,9 +176,9 @@ static void use_window_hooks(void) {
     if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
 }
 
-// Ends the loop: the last update waited for, and the window closed if it opened.
+// Ends the loop: the last update waited for, what the engine held let go, and the window closed if it opened.
 static void end_loop(void) {
-    cog_loop_wait_for_update();
+    cog_loop_stop();
     if (!cog_window_is_open()) return;
     stop_display_link();
     cog_macos_close_window_now();
