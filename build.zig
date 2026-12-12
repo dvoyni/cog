@@ -63,7 +63,7 @@ const OsDir = enum {
     }
 };
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const t = target.result;
@@ -73,24 +73,30 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
+        .wgpu = try wgpuNative(b, t),
     };
 
     // libcog.a on every target: Zig's cog.lib on Windows is the DLL's import library's name.
-    const static = cogLibrary(b, options, .static);
-    b.getInstallStep().dependOn(&b.addInstallArtifact(static, .{ .dest_sub_path = "libcog.a" }).step);
+    const static = staticLibcog(b, options, cogLibrary(b, options, .static));
+    b.getInstallStep().dependOn(&b.addInstallLibFile(static, "libcog.a").step);
 
     // iOS takes a dynamic library only as a signed framework, and the web
     // links nothing dynamically, so only these get one. Android's OS is Linux.
-    switch (t.os.tag) {
-        .windows, .linux, .macos => b.installArtifact(cogLibrary(b, options, .dynamic)),
-        else => {},
-    }
+    const dynamic = switch (t.os.tag) {
+        .windows, .linux, .macos => cogLibrary(b, options, .dynamic),
+        else => null,
+    };
+    if (dynamic) |lib| b.installArtifact(lib);
+
+    wgpuCheck(b, options, static, dynamic);
 }
 
 const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
+    /// wgpu-native's static library for the target; null on the web.
+    wgpu: ?std.Build.LazyPath,
 };
 
 /// cog's sources for the target, as one kind of library.
@@ -116,5 +122,88 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
             if (!os_dir.builds(t)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
-    return b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
+    const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
+    if (linkage == .dynamic) if (o.wgpu) |wgpu| {
+        mod.addObjectFile(wgpu);
+        linkWgpuNeeds(mod, t);
+        // The dynamic library exports cog's API only: a version script on
+        // Linux and Android; on Windows, COG_API's dllexport alone. Zig's
+        // Mach-O linker ignores export lists, harmless under two-level namespaces.
+        if (t.os.tag == .linux)
+            lib.setVersionScript(b.addWriteFiles().add("cog.map", "{ global: cog_*; local: *; };\n"));
+    };
+    return lib;
+}
+
+/// libcog.a: cog's own archive with wgpu-native's members appended, since
+/// linkers skip an archive nested in another.
+fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Build.LazyPath {
+    const wgpu = o.wgpu orelse return cog.getEmittedBin();
+    const format = if (o.target.result.os.tag.isDarwin()) "--format=darwin" else "--format=gnu";
+    // `L` adds an archive's members rather than the archive itself.
+    const ar = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", format, "qcL" });
+    const libcog = ar.addOutputFileArg("libcog.a");
+    ar.addFileArg(cog.getEmittedBin());
+    ar.addFileArg(wgpu);
+    return libcog;
+}
+
+/// The system libraries wgpu-native needs, linked into what links it.
+/// Android's libandroid comes with the NDK's sysroot.
+fn linkWgpuNeeds(mod: *std.Build.Module, t: std.Target) void {
+    switch (t.os.tag) {
+        .macos => for ([_][]const u8{ "Metal", "QuartzCore", "Foundation" }) |f| mod.linkFramework(f, .{}),
+        // Zig builds LLVM's libunwind and links it statically.
+        .linux => mod.linkSystemLibrary("unwind", .{}),
+        .windows => for ([_][]const u8{ "ws2_32", "userenv", "unwind" }) |l| mod.linkSystemLibrary(l, .{}),
+        else => {},
+    }
+}
+
+/// `zig build check-wgpu`: a C program linked against libcog.a and the
+/// system libraries alone gets the pinned wgpu-native, and the dynamic
+/// library, where there is one, hides wgpu-native's symbols.
+fn wgpuCheck(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile) void {
+    if (o.wgpu == null) return;
+    const step = b.step("check-wgpu", "Check that libcog carries wgpu-native, and the dynamic one hides it");
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("tests/build/wgpu.c"), .flags = &c_flags });
+    mod.addObjectFile(static);
+    linkWgpuNeeds(mod, o.target.result);
+    const run = b.addRunArtifact(b.addExecutable(.{ .name = "check-wgpu", .root_module = mod }));
+    // libcog.dylib exports wgpu-native's symbols, which the docs accept.
+    if (dynamic) |lib| if (!o.target.result.os.tag.isDarwin()) run.addArtifactArg(lib);
+    run.expectExitCode(0);
+    step.dependOn(&run.step);
+}
+
+/// wgpu-native's release build for the target, fetched from its zip on first
+/// use. Debug cog takes it too. The web needs none: cog.js stands in.
+fn wgpuNative(b: *std.Build, t: std.Target) !?std.Build.LazyPath {
+    if (OsDir.web.builds(t)) return null;
+    const zip = wgpuZip(t) orelse
+        std.process.fatal("wgpu-native has no release zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
+    const dep = try b.dependencyLazy(zip, .{});
+    return dep.path("lib/libwgpu_native.a");
+}
+
+/// The build.zig.zon name of the target's wgpu-native zip. Each matches its
+/// target exactly: CPU, OS and, on Windows, the GNU ABI.
+fn wgpuZip(t: std.Target) ?[]const u8 {
+    const arch = t.cpu.arch;
+    return switch (t.os.tag) {
+        .windows => if (arch == .x86_64 and t.abi == .gnu) "wgpu_windows_x86_64" else null,
+        .linux => if (t.abi.isAndroid()) switch (arch) {
+            .aarch64 => "wgpu_android_aarch64",
+            .x86_64 => "wgpu_android_x86_64",
+            else => null,
+        } else switch (arch) {
+            .aarch64 => "wgpu_linux_aarch64",
+            .x86_64 => "wgpu_linux_x86_64",
+            else => null,
+        },
+        .macos => if (arch == .aarch64) "wgpu_macos_aarch64" else null,
+        .ios => if (arch != .aarch64) null else if (t.abi == .simulator) "wgpu_ios_aarch64_simulator" else "wgpu_ios_aarch64",
+        else => null,
+    };
 }

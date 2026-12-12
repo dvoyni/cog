@@ -4,7 +4,50 @@
     .fingerprint = 0x84632ff88a98f467, // Changing this has security and trust implications.
     // Advice only: build.zig stops any Zig but 0.17.1.
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    // wgpu-native's release build for each native target, all from one
+    // release of our fork; build.zig fetches only its target's own.
+    .dependencies = .{
+        .wgpu_windows_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-windows-x86_64-gnu-release.zip",
+            .hash = "N-V-__8AANLCGgP00RT4Gxvvdys4Hho9GnY0Y0OcIf-6DB-p",
+            .lazy = true,
+        },
+        .wgpu_linux_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-linux-x86_64-release.zip",
+            .hash = "N-V-__8AAK_TrwNkAFy4R1mruVSeiAYV87P5rS_zCog9bp86",
+            .lazy = true,
+        },
+        .wgpu_linux_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-linux-aarch64-release.zip",
+            .hash = "N-V-__8AAB_-rAMWY3iuF_zWl6Ap5x_MtelmsiL3N669UKIg",
+            .lazy = true,
+        },
+        .wgpu_macos_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-macos-aarch64-release.zip",
+            .hash = "N-V-__8AAINLfQLAW92igQtn6L5aQUiZx2YJCXQSRXDhGxJy",
+            .lazy = true,
+        },
+        .wgpu_ios_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-ios-aarch64-release.zip",
+            .hash = "N-V-__8AANvDeQIAagvO773UdUhR9XZpc18XNTHxEA1PEKBQ",
+            .lazy = true,
+        },
+        .wgpu_ios_aarch64_simulator = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-ios-aarch64-simulator-release.zip",
+            .hash = "N-V-__8AAMP5eAKR4zt7w4qkcxDaD-6DLaW8HoFCXqeBqRMl",
+            .lazy = true,
+        },
+        .wgpu_android_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-android-aarch64-release.zip",
+            .hash = "N-V-__8AAK2W2wOt7mbpTQ7XN6VspoxiSSdD1j9aBwGi5Jyk",
+            .lazy = true,
+        },
+        .wgpu_android_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-android-x86_64-release.zip",
+            .hash = "N-V-__8AALlh2wPrsTzcfsNoiC_S_w5M41b4Jb0RRWIjrzuk",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
