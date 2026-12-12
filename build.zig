@@ -106,7 +106,7 @@ const OsDir = enum {
 };
 
 pub fn build(b: *std.Build) !void {
-    const target = b.standardTargetOptions(.{});
+    const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
     const optimize = b.standardOptimizeOption(.{});
     const t = target.result;
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
@@ -116,6 +116,7 @@ pub fn build(b: *std.Build) !void {
         .target = target,
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
+        .ndk = androidNdk(b, t),
         .wgpu = try wgpuNative(b, t),
     };
 
@@ -141,9 +142,114 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
+    /// Android's NDK; null on every other target.
+    ndk: ?Ndk,
     /// wgpu-native's static library for the target; null on the web.
     wgpu: ?std.Build.LazyPath,
 };
+
+/// The query with the oldest OS version in architecture.md's Targets filled
+/// in where the triple gives none, since Zig's defaults are newer.
+fn withOldestOs(query: std.Target.Query) std.Target.Query {
+    var q = query;
+    switch (q.os_tag orelse return q) {
+        // Without an ABI Zig takes musl, which has no version to fill.
+        .linux => if (q.abi) |abi| {
+            if (abi.isGnu() and q.glibc_version == null) q.glibc_version = .{ .major = 2, .minor = 28, .patch = 0 };
+            if (abi.isAndroid() and q.android_api_level == null) q.android_api_level = 29;
+        },
+        .windows => if (q.os_version_min == null) {
+            q.os_version_min = .{ .windows = .win10 };
+        },
+        else => {},
+    }
+    return q;
+}
+
+/// What an Android target takes from the NDK: its sysroot alone.
+const Ndk = struct {
+    /// Zig's libc file for the target's API level.
+    libc_file: std.Build.LazyPath,
+    /// The API level's start files and stub libraries, libandroid's among them.
+    lib_dir: []const u8,
+
+    /// The libc file's name, which `zig cc` takes through `ZIG_LIBC`.
+    const libc_name = "libc.txt";
+    /// The page size every LOAD segment is aligned to.
+    const page_size = 16 * 1024;
+};
+
+/// Finds the NDK for an Android target through `-Dndk`, then
+/// `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, and writes Zig's libc file for
+/// its sysroot (architecture.md, SDKs). Without one the build stops here,
+/// before anything compiles.
+fn androidNdk(b: *std.Build, t: std.Target) ?Ndk {
+    const option = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
+    if (!t.abi.isAndroid()) return null;
+    const root = option orelse env: {
+        // Zig's configure cache does not track the environment.
+        b.graph.poisonCache();
+        const env = &b.graph.environ_map;
+        break :env env.get("ANDROID_NDK_HOME") orelse env.get("ANDROID_NDK_ROOT");
+    } orelse std.process.fatal(
+        "Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>",
+        .{},
+    );
+    // The NDK ships one host folder for macOS, Intel and Apple silicon alike.
+    const host = switch (b.graph.host.result.os.tag) {
+        .macos => "darwin-x86_64",
+        .linux => "linux-x86_64",
+        .windows => "windows-x86_64",
+        else => |os| std.process.fatal("Android's NDK has no sysroot for a {t} host", .{os}),
+    };
+    const sysroot = b.pathJoin(&.{ root, "toolchains", "llvm", "prebuilt", host, "sysroot" });
+    const triple = std.zig.target.linuxTriple(b.allocator, &t) catch @panic("OOM");
+    const api = t.os.version_range.linux.android;
+    const lib_dir = b.pathJoin(&.{ sysroot, "usr", "lib", triple, b.fmt("{d}", .{api}) });
+    std.Io.Dir.cwd().access(b.graph.io, lib_dir, .{}) catch
+        std.process.fatal("the NDK at {s} has no sysroot for {s} at API {d}: {s} is missing", .{ root, triple, api, lib_dir });
+    // Zig has no Android libc of its own, and `zig libc` cannot write this
+    // file; Zig 0.17 wants cc_dir, which on Android is crt_dir.
+    const libc: std.zig.LibCInstallation = .{
+        .include_dir = b.pathJoin(&.{ sysroot, "usr", "include" }),
+        .sys_include_dir = b.pathJoin(&.{ sysroot, "usr", "include", triple }),
+        .crt_dir = lib_dir,
+        .cc_dir = lib_dir,
+    };
+    var file: std.Io.Writer.Allocating = .init(b.allocator);
+    libc.render(&file.writer) catch @panic("OOM");
+    return .{ .libc_file = b.addWriteFiles().add(Ndk.libc_name, file.written()), .lib_dir = lib_dir };
+}
+
+/// Builds `compile` against the NDK's sysroot on Android. Android loads
+/// position-independent code only, an executable links dynamically, as the
+/// sysroot's start files expect, and every LOAD segment is aligned to 16 KB
+/// pages, which Google Play requires.
+fn useNdk(o: Options, compile: *std.Build.Step.Compile) void {
+    const ndk = o.ndk orelse return;
+    compile.setLibCFile(ndk.libc_file);
+    compile.root_module.addLibraryPath(.{ .cwd_relative = ndk.lib_dir });
+    compile.root_module.pic = true;
+    if (compile.kind == .exe) compile.linkage = .dynamic;
+    compile.link_z_max_page_size = Ndk.page_size;
+}
+
+/// What `useNdk` does, for a `zig cc` command linking an executable.
+fn ndkCc(o: Options, cc: *std.Build.Step.Run) void {
+    const ndk = o.ndk orelse return;
+    // zig cc takes the libc file only through the environment, relative
+    // here to the folder the build writes it in.
+    cc.setCwd(ndk.libc_file.dirname());
+    cc.setEnvironmentVariable("ZIG_LIBC", Ndk.libc_name);
+    cc.addArgs(&.{ "-fPIC", "-dynamic", "-L", ndk.lib_dir, cc.step.owner.fmt("-Wl,-z,max-page-size={d}", .{Ndk.page_size}) });
+}
+
+/// A test or check program for the target, built from `mod`.
+fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{ .name = name, .root_module = mod });
+    useNdk(o, exe);
+    return exe;
+}
 
 /// `zig build test`: builds each module's test program against the static
 /// library and runs it, passing `-Dtest-filter` on as its first argument.
@@ -165,7 +271,7 @@ fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
         // libcog.a with wgpu-native's members, which a Compile artifact lacks.
         mod.addObjectFile(libcog);
         linkWgpuNeeds(mod, o.target.result);
-        const run = b.addRunArtifact(b.addExecutable(.{ .name = b.fmt("test-{s}", .{p.dir}), .root_module = mod }));
+        const run = b.addRunArtifact(targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod));
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
@@ -195,6 +301,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
+    useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
         mod.addObjectFile(wgpu);
         linkWgpuNeeds(mod, t);
@@ -231,7 +338,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
         .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation" } },
         // Zig builds LLVM's libunwind and links it statically.
-        .linux => .{ .libs = &.{"unwind"} },
+        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{"unwind"} },
         .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind" } },
         else => .{},
     };
@@ -254,7 +361,7 @@ fn wgpuCheck(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*s
     mod.addCSourceFile(.{ .file = b.path("tests/build/wgpu.c"), .flags = &c_flags });
     mod.addObjectFile(static);
     linkWgpuNeeds(mod, o.target.result);
-    const run = b.addRunArtifact(b.addExecutable(.{ .name = "check-wgpu", .root_module = mod }));
+    const run = b.addRunArtifact(targetExe(b, o, "check-wgpu", mod));
     // libcog.dylib exports wgpu-native's symbols, which the docs accept.
     if (dynamic) |lib| if (!o.target.result.os.tag.isDarwin()) run.addArtifactArg(lib);
     run.expectExitCode(0);
@@ -336,6 +443,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     // The dynamic library exports exactly the headers' functions. Windows' DLL exports are left to its CI job.
     const nm_args: []const []const u8 = switch (o.target.result.os.tag) {
         .macos => &.{ "nm", "-gU" },
+        // Android, whose OS is Linux, too.
         .linux => &.{ "nm", "-D", "--defined-only" },
         else => return,
     };
@@ -371,7 +479,7 @@ fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.La
         },
         .dynamic => |l| mod.linkLibrary(l),
     }
-    const run = b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = mod }));
+    const run = b.addRunArtifact(targetExe(b, o, name, mod));
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
@@ -405,11 +513,13 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     });
     for (vendor_include_dirs) |dir| game.root_module.addIncludePath(b.path(dir));
     game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c") });
+    useNdk(o, game);
 
     // The game's toolchain is zig cc here, linking for the same target. Zig
     // finds Apple's SDK itself only for the native target.
     const clash = b.addSystemCommand(&.{ b.graph.zig_exe, "cc" });
     if (!o.target.query.isNative()) clash.addArgs(&.{ "-target", t.zigTriple(b.allocator) catch @panic("OOM") });
+    ndkCc(o, clash);
     clash.addFileArg(game.getEmittedBin());
     // wgpu-native's Windows archive repeats its raw-dylib import members, so it
     // cannot be forced in whole even alone: there only cog's own part of
