@@ -5,4 +5,3 @@
 #include "cog.h"
 
 // Resources
-void cog_on_resource_progress(cog_resource_progress_fn, void *) {}

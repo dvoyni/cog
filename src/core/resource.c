@@ -1,15 +1,17 @@
 // Resources: handles reserved by id for life, sub-ids, loaders registered by pattern, requests run as background job
-// items, gets that load on first use, creates into handles, an id's readiness and failure, and reference counts
-// (api.md, Resources; architecture.md, Resources).
+// items, gets that load on first use, creates into handles, an id's readiness and failure, reference counts,
+// dependencies between ids and the progress event (api.md, Resources; architecture.md, Resources).
 //
-// One lock guards the patterns, the ids, their requests and what every handle holds. Each handle of the table holds a
-// holder: the resource put into it, and the id whose handle it is, or none for an unmanaged one. An id's entry, made
-// with its handle on its first use, is found by name; a sub-id's entry links to its id's, its root, which keeps the
-// count, the state and the request of both. A request lives from its load until its work ends: it starts with one
-// piece of work open, the loader's, and each hold opens one more. Unloading the id to 0 drops its request, which is
-// then no longer the id's active one: it only waits for its work to end, changing nothing of the id. Messages are
-// logged, and resources destroyed, once the lock is given up, since the game's log callback and a module's destroy
-// may call back in.
+// One lock guards the patterns, the ids, their requests and what every handle holds. Each handle of the table holds
+// a holder: the resource put into it, and the id whose handle it is, or none for an unmanaged one. An id's entry,
+// made with its handle on its first use, is found by name; a sub-id's entry links to its id's, its root, which
+// keeps the count, the state and the request of both. A request lives from its load until its work ends: it starts
+// with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0 drops its request,
+// which is then no longer the id's active one: it only waits for its work to end, changing nothing of the id. The
+// ids a request's work gets or loads are its id's dependencies, each holding one reference for it until it is
+// unloaded; they form no cycle. An id is in flight, for progress, while it is loaded and PENDING; unloaded, it
+// reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since the game's log
+// callback and a module's destroy may call back in.
 
 #include "core/core.h"
 #include "cog.h"
@@ -62,6 +64,10 @@ struct entry {
     cog_resource_state state;     // while loaded
     cog_resource_request *active; // the request in flight, or NULL
     uint32_t pending;             // resources put under it still pending
+    entry **deps;                 // the ids it depends on, each holding a reference for it
+    uint32_t dep_count, dep_capacity;
+    uint32_t visit;               // the last cycle search that passed it
+    entry *toward;                // the dependency it found the searched id through
 };
 
 // A resource to destroy.
@@ -89,6 +95,11 @@ static struct {
     uint64_t registrations;
     entry **by_name; // open addressing, a power of 2 long
     uint32_t name_count, name_capacity;
+    uint32_t searches; // cycle searches made, each marking the entries it passes
+    // Progress: ids that went in flight since loading began, and those of them no longer in flight.
+    uint32_t started, finished;
+    cog_resource_progress_fn progress;
+    void *progress_payload;
 } registry;
 
 static cog_handles handles = {.name = "resource"};
@@ -348,10 +359,16 @@ static void finish(after *a) {
     cog_free(a->doomed);
 }
 
+// Counts root as no longer in flight if it was, before it leaves PENDING: ready, failed or unloaded. Under the lock.
+static void land(const entry *root) {
+    registry.finished += root->state == COG_RESOURCE_PENDING;
+}
+
 // Fails root unless it failed already, noting in a what to log and to destroy: every resource under it. Under the
 // lock.
 [[gnu::format(printf, 3, 4)]] static void fail_root(entry *root, after *a, const char *fmt, ...) {
     if (root->state == COG_RESOURCE_FAILED) return;
+    land(root);
     root->state = COG_RESOURCE_FAILED;
     va_list args;
     va_start(args, fmt);
@@ -362,8 +379,10 @@ static void finish(after *a) {
 
 // Makes root READY once its work is done and nothing under it is pending. Under the lock.
 static void maybe_ready(entry *root) {
-    if (root->refs && !root->active && root->state == COG_RESOURCE_PENDING && !root->pending)
+    if (root->refs && !root->active && root->state == COG_RESOURCE_PENDING && !root->pending) {
+        land(root);
         root->state = COG_RESOURCE_READY;
+    }
 }
 
 cog_resource cog_resource_id(const char *id) {
@@ -423,21 +442,88 @@ static bool run_loader(void *payload, uint32_t) {
     return true;
 }
 
-// Adds a reference to root, starting its request on its load from 0 references, then gives up the lock, logs and runs
-// the request's loader as a background job item, asking nothing of the job after. Under the lock, which it gives up.
-static void load_and_unlock(entry *root) {
-    after a = {};
-    cog_resource_request *r = nullptr;
-    if (!reserved(root->id) && !root->refs++) {
-        root->state = COG_RESOURCE_PENDING;
-        pattern *p = match(root->id, a.tie);
-        if (p) {
-            r = root->active = cog_alloc(sizeof *r);
-            *r = (cog_resource_request){.entry = root, .fn = p->fn, .payload = p->payload, .open = 1};
-        } else {
-            fail_root(root, &a, "\"%s\": no loader's pattern matches it", root->id);
+// Adds a reference to root, starting its request on its load from 0 references, which it gives to be run once the lock
+// is given up. Under the lock.
+static cog_resource_request *add_ref(entry *root, after *a) {
+    if (root->refs++) return nullptr;
+    root->state = COG_RESOURCE_PENDING;
+    registry.started++;
+    pattern *p = match(root->id, a->tie);
+    if (!p) {
+        fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
+        return nullptr;
+    }
+    cog_resource_request *r = root->active = cog_alloc(sizeof *r);
+    *r = (cog_resource_request){.entry = root, .fn = p->fn, .payload = p->payload, .open = 1};
+    return r;
+}
+
+// Drops a reference to root; at 0, drops its request, destroys every resource under it and releases its dependencies.
+// Under the lock.
+static void release(entry *root, after *a) {
+    if (--root->refs) return;
+    root->active = nullptr;
+    land(root);
+    root->state = COG_RESOURCE_FAILED;
+    empty_all(root, a);
+    // No cycle leads back here.
+    for (uint32_t i = 0; i < root->dep_count; i++) release(root->deps[i], a);
+    cog_free(root->deps);
+    root->deps = nullptr;
+    root->dep_count = root->dep_capacity = 0;
+}
+
+// Whether from is to, or depends on it through its dependencies, passing each id once per search, marked with search.
+// Each id on the path found notes the next in toward. Under the lock.
+static bool reaches(entry *from, const entry *to, uint32_t search) {
+    if (from == to) return true;
+    from->visit = search;
+    for (uint32_t i = 0; i < from->dep_count; i++) {
+        entry *dep = from->deps[i];
+        if (dep->visit != search && reaches(dep, to, search)) {
+            from->toward = dep;
+            return true;
         }
     }
+    return false;
+}
+
+// Makes root a dependency of the id whose request r is, holding a reference to it for that id, unless it is one
+// already, and gives the request to run if that loads it. When root is r's id, or depends on it, which would close a
+// cycle, it fails r's id instead, naming the cycle. Under the lock.
+static cog_resource_request *depend(cog_resource_request *r, entry *root, after *a) {
+    entry *dependent = r->entry;
+    for (uint32_t i = 0; i < dependent->dep_count; i++)
+        if (dependent->deps[i] == root) return nullptr;
+    if (reaches(root, dependent, ++registry.searches)) {
+        char cycle[message_size];
+        int n = snprintf(cycle, sizeof cycle, "\"%s\"", dependent->id);
+        for (const entry *e = root; n >= 0 && (size_t)n < sizeof cycle; e = e->toward) {
+            n += snprintf(cycle + n, sizeof cycle - (size_t)n, " -> \"%s\"", e->id);
+            if (e == dependent) break;
+        }
+        fail_root(dependent, a, "\"%s\": depending on \"%s\" would close a cycle: %s", dependent->id, root->id, cycle);
+        return nullptr;
+    }
+    if (dependent->dep_count == dependent->dep_capacity) {
+        dependent->dep_capacity = dependent->dep_capacity ? dependent->dep_capacity * 2 : 4;
+        dependent->deps = cog_realloc(dependent->deps, dependent->dep_capacity * sizeof *dependent->deps);
+    }
+    dependent->deps[dependent->dep_count++] = root;
+    return add_ref(root, a);
+}
+
+// Holds root, then gives up the lock, logs and runs root's loader as a background job item if that loads it, asking
+// nothing of the job after. Inside a request's work, root becomes a dependency of its id, unless the request was
+// dropped or its id failed, when nothing is held; outside any, the reference is the game's. Under the lock, which it
+// gives up.
+static void hold_and_unlock(entry *root) {
+    after a = {};
+    cog_resource_request *r = nullptr;
+    if (!current)
+        r = add_ref(root, &a);
+    else if (!dropped(current) && current->entry->state != COG_RESOURCE_FAILED)
+        r = depend(current, root, &a);
     cog_mutex_unlock(&registry.lock);
     finish(&a);
     if (r) cog_job_release(cog_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
@@ -459,28 +545,41 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
     }
     cog_resource res = {e->handle};
     if (ready && e->root->refs && e->root->state == COG_RESOURCE_READY) *ready = e->holder.object;
-    // Gets come every frame, so one of an id loaded already, or always, goes no further.
-    if (e->root->refs || reserved(id))
+    // Gets come every frame, so the game's get of an id loaded already, or always, goes no further. A loader's get is a
+    // dependency, whether the id is loaded or not.
+    if (reserved(id) || (!current && e->root->refs))
         cog_mutex_unlock(&registry.lock);
     else
-        load_and_unlock(e->root);
+        hold_and_unlock(e->root);
     return res;
 }
 
 static void load_one(const char *id) {
+    if (reserved(id)) return;
     cog_mutex_lock(&registry.lock);
-    load_and_unlock(reserve(id)->root);
+    hold_and_unlock(reserve(id)->root);
 }
 
+// Removes root from dependent's dependencies, if it is one. Under the lock.
+static void undepend(entry *dependent, const entry *root) {
+    for (uint32_t i = 0; i < dependent->dep_count; i++) {
+        if (dependent->deps[i] != root) continue;
+        dependent->deps[i] = dependent->deps[--dependent->dep_count];
+        return;
+    }
+}
+
+// Releases the id: inside a request's work, one of its id's dependencies stops being one, its reference going with
+// it; anything else is the game's unload.
 static void unload_one(const char *id) {
     if (reserved(id)) return;
     after a = {};
     cog_mutex_lock(&registry.lock);
     entry *root = find_root(id);
     bool loaded = root && root->refs;
-    if (loaded && --root->refs == 0) {
-        root->active = nullptr;
-        empty_all(root, &a);
+    if (loaded) {
+        if (current && !dropped(current)) undepend(current->entry, root);
+        release(root, &a);
     }
     cog_mutex_unlock(&registry.lock);
     finish(&a);
@@ -542,6 +641,24 @@ void cog_resource_fail(cog_resource res, const char *fmt, ...) {
     }
     cog_mutex_unlock(&registry.lock);
     finish(&a);
+}
+
+void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload) {
+    cog_mutex_lock(&registry.lock);
+    registry.progress = fn;
+    registry.progress_payload = payload;
+    cog_mutex_unlock(&registry.lock);
+}
+
+void cog_resource_deliver_progress(void) {
+    cog_mutex_lock(&registry.lock);
+    uint32_t started = registry.started, finished = registry.finished;
+    bool loading = finished < started;
+    if (!loading) registry.started = registry.finished = 0;
+    cog_resource_progress_fn fn = registry.progress;
+    void *payload = registry.progress_payload;
+    cog_mutex_unlock(&registry.lock);
+    if (fn && started) fn(payload, loading, loading ? (float)finished / (float)started : 1.0f);
 }
 
 cog_resource_request *cog_resource_work_hold(void) {
