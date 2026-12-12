@@ -576,6 +576,7 @@ Built-in loaders, all reading their file:
 Sharing and lifetime:
 
 - Loading an id that is already loaded or in flight only increments its reference count; the loader runs once.
+- Unloading an id that is not loaded is an error: it does nothing, and sets the last error (see Errors).
 - When the count reaches 0, the id's resource and its sub-ids' are destroyed. Their handles stay the ids': until they are loaded again, calls with them do nothing, and loading the id again fills the same handles. If that happens while the id's work is still running, what it creates is dropped.
 - When an id fails, every resource it created is destroyed, its sub-ids' included, so a failed id leaves nothing half-loaded.
 - An id is ready only once its work is done and every resource it created is ready, its sub-ids' included, such as a texture decoded or a shader compiled. If one of them fails, even after the work is done, the id fails.
