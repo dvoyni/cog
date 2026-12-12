@@ -1,0 +1,76 @@
+# cog
+
+Before any work, if there is an `AGENTS.local.md` beside this file, read and follow it. In a git worktree, where what git ignores is missing, look for it at the root of the main checkout, the first that `git worktree list` names.
+
+Read and follow `AGENT-RULES.md`, beside this file: this folder's rules.
+
+## What this is
+
+cog is a C game engine for standalone games on desktop, mobile and the web. A game includes its three public headers, `include/cog.h`, `include/cog_math.h` and `include/cog_test.h`, and links one of its libraries, static or dynamic, with its own toolchain. Zig builds the libraries for six platforms: Windows, Linux, macOS, iOS, Android and the web. Its modules are core, math, platform, gfx, audio and scene, under `src/<module>/`.
+
+Prior art, read when a design or a port needs it:
+
+- the Go engine on `main` at `6986f91c`: `git show 6986f91c:<path>`;
+- v1, under `_legacy/` at the `v1-final` tag: `git show v1-final:_legacy/<path>`, or `git worktree add ../cog_v1 v1-final` for the whole tree.
+
+## The contract
+
+Three docs under `docs/` are the contract the code is built to:
+
+- `spec-v0.1.0.md` frames the build: the order, the test seams and the release gate. It restates no decision: where it and the other two disagree, they win and the spec is corrected.
+- `api.md` is the three headers, written by hand in its order. A change to `cog.h`, `cog_math.h` or `cog_test.h` changes `api.md` in the same commit, and a change to `api.md` changes the headers in the same commit. `zig build check-headers` compares them; when their difference changes on purpose, `zig build check-headers -Dupdate-api-diff` rewrites `tests/headers/api.diff`, which that commit carries too.
+- `architecture.md` is the behaviour the tests check. Before adding a file, read its Repository section, where each kind of code goes; before changing the build, its Build section.
+
+Where code and the docs disagree, the docs win: change the code, or change the doc in the same commit as the code.
+
+## Working in the code
+
+- `build.zig`'s `sources` names each source file under `src/`, and `test_programs` each test file under `tests/<module>/`: a new file is added there, or it is not built.
+- Each module's unimplemented functions are one-line stubs in its `stubs.c`, one per line at column 0, since `check-headers` parses that file. Implementing a function moves it out of `stubs.c` into a real source.
+
+## Commands
+
+The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: the first build fetches wgpu-native for its target, so it needs the network. `zig build --help` lists every step and option.
+
+- `zig build` builds `libcog.a`, and the dynamic library where the target has one, into `zig-out/lib`. Its options:
+  - `-Dtarget=<triple>`, one target per run: `aarch64-macos`, `aarch64-ios`, `aarch64-ios-simulator`, `x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-windows-gnu`, `aarch64-linux-android`, `x86_64-linux-android` or `wasm32-wasi`; the host when left out. The oldest OS version is filled in when the triple leaves it out.
+  - `-Doptimize=Debug|ReleaseFast|ReleaseSmall`; Debug when left out.
+  - `-Dsingle-thread` builds the web's single-thread mode natively; the web always has it.
+  - `-Dsdk=<path>` builds the Apple targets against that SDK instead of the one `xcrun` finds, which needs Xcode.
+  - `-Dndk=<path to the NDK>` builds the Android targets against that NDK's sysroot; without it, `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, names it.
+- `zig build test` builds every module's test program and runs it on the host; `-Dtest-filter=<text>` runs only the tests whose names contain it. With a foreign `-Dtarget` the programs build and their runs fail, "unable to execute binaries from the target". `-Dkcov` runs them under kcov and merges the report into `zig-out/kcov/kcov-merged/cobertura.xml`, as CI's Linux job does for Codecov; it needs kcov, so Linux.
+- `zig build check-headers` checks the headers against `api.md`, C11, C++ and the libraries.
+- `zig build check-wgpu` checks that `libcog.a` carries wgpu-native and the dynamic library hides it.
+- `zig build check-vendor` checks the vendored libraries' internal linkage, and `zig build check-web` the web's `libcog.a` for WASI imports. Both read the libraries with `llvm-nm`, else `nm`: macOS's reads them all, and on Linux CI installs llvm.
+- `zig build zip check-zip -Dtarget=<triple> -Doptimize=<Debug or the release mode>` packs `zig-out/cog-<version>-<target>-<debug|release>.zip` and checks it, linking a program with its README's lines. The release mode is ReleaseFast, and ReleaseSmall for `wasm32-wasi`. It needs the host's `zip` and `unzip`.
+- `zig build examples` builds every example under `examples/` for `-Dtarget` into `zig-out/examples`; `zig build run-<name>` builds one for the host and runs it, such as `zig build run-minimal`.
+
+## The suite
+
+The suite is what CI runs (`.github/workflows/ci.yml`), and it passes before work is handed over. On a Mac, for the host:
+
+```sh
+zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal
+zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast
+zig build test check-headers check-wgpu -Dsingle-thread
+zig build test -Doptimize=ReleaseSmall
+```
+
+Then every zip, as CI's Linux and macOS jobs build them, with an NDK passed or set as Commands says:
+
+```sh
+for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
+  release=ReleaseFast
+  if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
+  for optimize in Debug "$release"; do
+    zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize"
+  done
+done
+for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
+  for optimize in Debug ReleaseFast; do
+    zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize"
+  done
+done
+```
+
+What a Mac cannot run, the Linux and Windows tests on their own machines, CI runs on every push.
