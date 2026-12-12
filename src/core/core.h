@@ -40,4 +40,48 @@ void cog_wait(volatile uint32_t *address, uint32_t expected);
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 
+// Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
+// never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
+// and its slot's counter in bits 40 to 63, so the tag, never 0, keeps every id non-zero and the ids of two tables
+// apart. A slot's counter grows each time its handle retires; a slot whose counter is at its end retires with it.
+//
+// A handle is live from cog_handle_make until cog_handle_retire, and stale after. A live handle may hold no object:
+// one made before its object, or whose object was put away without retiring it. A call given that empty handle does
+// nothing and logs nothing; one given a stale handle does nothing and fails the call, "<call>: <name> <id> is stale",
+// unless the table is silent. Handle 0 is ignored silently, as free ignores NULL.
+//
+// A table starts zeroed, but for its name and silence; it is never freed.
+
+#include "cog.h"
+
+typedef struct cog_handle_slot cog_handle_slot;
+
+typedef struct cog_handles {
+    const char *name;       // the type's name in messages, such as "job"
+    bool silent;            // stale uses log nothing, for objects that end by themselves, such as voices
+    uint32_t first_counter; // the counter each new slot starts at: 0, or near its end in tests
+    // The table's own.
+    cog_mutex mutex;
+    uint32_t tag; // 0 until the first handle is made
+    cog_handle_slot *slots;
+    uint32_t count, capacity;
+    uint32_t free; // the first free slot's index plus 1, or 0 for none
+} cog_handles;
+
+// The largest counter a slot reaches.
+constexpr uint32_t cog_handle_last_counter = (1u << 24) - 1;
+
+// A new live handle holding object, which may be NULL.
+uint64_t cog_handle_make(cog_handles *handles, void *object);
+
+// The object id holds: NULL for 0, an empty handle and a stale one, failing call for a stale one. *failed, when
+// given, says whether id is 0 or stale, for state functions, which read failed for them.
+void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
+
+// Puts object, or NULL for none, into the live handle id. False for 0, silently, and for a stale handle, failing call.
+bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char *call);
+
+// Retires id for good, and gives the object it held. NULL for 0, silently, and for a stale handle, failing call.
+void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
+
 #endif // COG_CORE_H
