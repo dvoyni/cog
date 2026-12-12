@@ -271,6 +271,16 @@ TEST(an_error_unlike_the_declared_one_fails_its_test) {
     CHECK(strstr(message, "EXPECT_ERROR(\"not a PNG\") failed"));
 }
 
+static void fails_at_a_call(void) {
+    EXPECT_ERROR("cog_rng_u32: rng is NULL");
+    cog_rng_u32(nullptr);
+}
+
+TEST(a_test_hears_the_error_the_test_before_it_logged_within_the_second) {
+    CHECK_EQ_INT(TEST_PASSED, run(fails_at_a_call));
+    CHECK_EQ_INT(TEST_PASSED, run(fails_at_a_call));
+}
+
 static void logs_below_error(void) {
     cog_log(COG_LOG_WARN, "a warning");
     cog_log(COG_LOG_INFO, "some news");

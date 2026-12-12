@@ -29,10 +29,6 @@ void cog_set_background_budget(float) {}
 uint32_t cog_job_get_worker_count(void) { return 0; }
 uint32_t cog_job_get_thread_index(void) { return 0; }
 
-// Errors and version
-const char *cog_get_last_error(void) { return ""; }
-int cog_get_version(void) { return 0; }
-
 // Resources
 cog_resource cog_resource_id(const char *) { return (cog_resource){}; }
 cog_resource cog_new_resource_id(void) { return (cog_resource){}; }

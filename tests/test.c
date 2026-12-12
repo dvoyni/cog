@@ -3,6 +3,7 @@
 #include "test.h"
 
 #include "cog.h"
+#include "core/core.h"
 
 #include <inttypes.h>
 #include <stdarg.h>
@@ -225,6 +226,8 @@ static enum test_outcome run_with(const struct test *test, char *message, size_t
     current = &run;
     unlock();
     if (harness_sinks) install_sink();
+    // Each test's errors are logged at their first failure, however recently the test before failed the same way.
+    cog_forget_logged_errors();
     test->fn();
     if (harness_sinks) install_sink();
     lock();

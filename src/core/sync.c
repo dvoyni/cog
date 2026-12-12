@@ -3,36 +3,36 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Whether p can take an atomic, logging why not under the call's name.
+// Whether p can take an atomic, failing the call if not.
 static bool atomic_ok(const char *call, volatile uint64_t *p) {
     if (!p) {
-        cog_log(COG_LOG_ERROR, "%s: p is NULL", call);
+        cog_fail_at_call(call, "p is NULL");
         return false;
     }
     if ((uintptr_t)p % 8 != 0) {
-        cog_log(COG_LOG_ERROR, "%s: p (%p) is not 8-byte aligned", call, (void *)p);
+        cog_fail_at_call(call, "p (%p) is not 8-byte aligned", (void *)p);
         return false;
     }
     return true;
 }
 
 uint64_t cog_atomic_load(volatile uint64_t *p) {
-    if (!atomic_ok("cog_atomic_load", p)) return 0;
+    if (!atomic_ok(__func__, p)) return 0;
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);
 }
 
 void cog_atomic_store(volatile uint64_t *p, uint64_t v) {
-    if (!atomic_ok("cog_atomic_store", p)) return;
+    if (!atomic_ok(__func__, p)) return;
     __atomic_store_n(p, v, __ATOMIC_SEQ_CST);
 }
 
 uint64_t cog_atomic_add(volatile uint64_t *p, uint64_t v) {
-    if (!atomic_ok("cog_atomic_add", p)) return 0;
+    if (!atomic_ok(__func__, p)) return 0;
     return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST);
 }
 
 bool cog_atomic_cas(volatile uint64_t *p, uint64_t expected, uint64_t desired) {
-    if (!atomic_ok("cog_atomic_cas", p)) return false;
+    if (!atomic_ok(__func__, p)) return false;
     return __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }
 
@@ -42,7 +42,7 @@ enum { unlocked, locked, contended };
 
 void cog_mutex_lock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_log(COG_LOG_ERROR, "cog_mutex_lock: mutex is NULL");
+        cog_fail_at_call(__func__, "mutex is NULL");
         return;
     }
 #ifndef COG_SINGLE_THREAD
@@ -59,7 +59,7 @@ void cog_mutex_lock(cog_mutex *mutex) {
 
 bool cog_mutex_try_lock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_log(COG_LOG_ERROR, "cog_mutex_try_lock: mutex is NULL");
+        cog_fail_at_call(__func__, "mutex is NULL");
         return false;
     }
 #ifdef COG_SINGLE_THREAD
@@ -72,7 +72,7 @@ bool cog_mutex_try_lock(cog_mutex *mutex) {
 
 void cog_mutex_unlock(cog_mutex *mutex) {
     if (!mutex) {
-        cog_log(COG_LOG_ERROR, "cog_mutex_unlock: mutex is NULL");
+        cog_fail_at_call(__func__, "mutex is NULL");
         return;
     }
 #ifndef COG_SINGLE_THREAD
