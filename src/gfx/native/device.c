@@ -1,5 +1,6 @@
 // gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
-// each frame's target and commands, and passes (api.md, Handles and formats, Passes; architecture.md, Graphics, Main loop, Window and Errors).
+// each frame's target and commands, the GPU objects of buffers, textures and samplers, and passes (api.md, Handles and
+// formats, Buffers, Textures, Samplers, Passes; architecture.md, Graphics, Main loop, Window and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
 #include "core/core.h"
@@ -172,6 +173,7 @@ static WGPUAdapter make_device(WGPUSurface compatible) {
     WGPUAdapter adapter = request_adapter(compatible);
     gpu.device = request_device(adapter);
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    cog_gfx_upload_waiting();
     return adapter;
 }
 
@@ -324,6 +326,184 @@ void cog_gfx_present_window(void) {
     wgpuTextureViewRelease(gpu.screen.view);
     wgpuTextureRelease(gpu.screen.texture);
     gpu.screen = (texture){};
+}
+
+// ---- Buffers, textures and samplers
+
+bool cog_gfx_has_device(void) {
+    return gpu.device;
+}
+
+bool cog_gfx_rendering(void) {
+    return rendering;
+}
+
+static WGPUTextureFormat texture_format(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_R8: return WGPUTextureFormat_R8Unorm;
+    case COG_GFX_FORMAT_RG8: return WGPUTextureFormat_RG8Unorm;
+    case COG_GFX_FORMAT_RGBA8: return WGPUTextureFormat_RGBA8Unorm;
+    case COG_GFX_FORMAT_RGBA8_SRGB: return WGPUTextureFormat_RGBA8UnormSrgb;
+    case COG_GFX_FORMAT_BGRA8: return WGPUTextureFormat_BGRA8Unorm;
+    case COG_GFX_FORMAT_BGRA8_SRGB: return WGPUTextureFormat_BGRA8UnormSrgb;
+    case COG_GFX_FORMAT_RGB10A2: return WGPUTextureFormat_RGB10A2Unorm;
+    case COG_GFX_FORMAT_R16F: return WGPUTextureFormat_R16Float;
+    case COG_GFX_FORMAT_RG16F: return WGPUTextureFormat_RG16Float;
+    case COG_GFX_FORMAT_RGBA16F: return WGPUTextureFormat_RGBA16Float;
+    case COG_GFX_FORMAT_R32F: return WGPUTextureFormat_R32Float;
+    case COG_GFX_FORMAT_RG32F: return WGPUTextureFormat_RG32Float;
+    case COG_GFX_FORMAT_RGBA32F: return WGPUTextureFormat_RGBA32Float;
+    case COG_GFX_FORMAT_R32U: return WGPUTextureFormat_R32Uint;
+    default: return WGPUTextureFormat_Undefined;
+    }
+}
+
+static WGPUBufferUsage buffer_usage(uint32_t usage) {
+    WGPUBufferUsage wgpu = WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+    if (usage & COG_GFX_BUFFER_VERTEX) wgpu |= WGPUBufferUsage_Vertex;
+    if (usage & COG_GFX_BUFFER_INDEX) wgpu |= WGPUBufferUsage_Index;
+    if (usage & COG_GFX_BUFFER_UNIFORM) wgpu |= WGPUBufferUsage_Uniform;
+    if (usage & COG_GFX_BUFFER_STORAGE) wgpu |= WGPUBufferUsage_Storage;
+    if (usage & COG_GFX_BUFFER_INDIRECT) wgpu |= WGPUBufferUsage_Indirect;
+    return wgpu;
+}
+
+static WGPUAddressMode address_mode(cog_gfx_address address) {
+    switch (address) {
+    case COG_GFX_ADDRESS_CLAMP: return WGPUAddressMode_ClampToEdge;
+    case COG_GFX_ADDRESS_MIRROR: return WGPUAddressMode_MirrorRepeat;
+    default: return WGPUAddressMode_Repeat;
+    }
+}
+
+static WGPUFilterMode filter_mode(cog_gfx_filter filter) {
+    return filter == COG_GFX_FILTER_NEAREST ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
+}
+
+// The device's first error since the scope was pushed: wgpu-native answers before popping returns.
+typedef struct scope_answer {
+    bool failed;
+    char *why;
+} scope_answer;
+
+static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message, void *to, void *) {
+    scope_answer *answer = to;
+    if (answer->failed || status != WGPUPopErrorScopeStatus_Success || type == WGPUErrorType_NoError) return;
+    answer->failed = true;
+    snprintf(answer->why, cog_gfx_why_size, "%s error: %.*s", error_name(type), length(message), message.data);
+}
+
+// Catches the device's errors from here to caught, in place of the uncaptured error callback.
+static void catch_errors(void) {
+    wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_Validation);
+    wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_OutOfMemory);
+}
+
+// Whether no error came since catch_errors: false, with why, if one did.
+static bool caught(char *why) {
+    scope_answer answer = {.why = why};
+    for (int i = 0; i < 2; i++)
+        wgpuDevicePopErrorScope(gpu.device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
+                                                                            .callback = scope_popped,
+                                                                            .userdata1 = &answer});
+    return !answer.failed;
+}
+
+// Mapped at creation, a buffer's size is a multiple of 4.
+static uint64_t buffer_size(const cog_gfx_object *object) {
+    return (object->size + 3) & ~(uint64_t)3;
+}
+
+static void make_buffer(cog_gfx_object *object) {
+    object->gpu = wgpuDeviceCreateBuffer(gpu.device, &(WGPUBufferDescriptor){
+                                                         .usage = buffer_usage(object->usage),
+                                                         .size = buffer_size(object),
+                                                         .mappedAtCreation = object->data != nullptr,
+                                                     });
+}
+
+static void fill_buffer(cog_gfx_object *object) {
+    if (!object->data) return;
+    void *mapped = wgpuBufferGetMappedRange(object->gpu, 0, buffer_size(object));
+    if (mapped) memcpy(mapped, object->data, object->size);
+    wgpuBufferUnmap(object->gpu);
+}
+
+static WGPUExtent3D texture_size(const cog_gfx_object *object) {
+    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h, 1};
+}
+
+static void make_texture(cog_gfx_object *object) {
+    object->gpu = wgpuDeviceCreateTexture(
+        gpu.device, &(WGPUTextureDescriptor){
+                        .usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc,
+                        .dimension = WGPUTextureDimension_2D,
+                        .size = texture_size(object),
+                        .format = texture_format(object->texture.format),
+                        .mipLevelCount = 1,
+                        .sampleCount = 1,
+                    });
+}
+
+static void fill_texture(cog_gfx_object *object) {
+    object->view = wgpuTextureCreateView(object->gpu, nullptr);
+    if (!object->data) return;
+    WGPUExtent3D size = texture_size(object);
+    wgpuQueueWriteTexture(gpu.queue, &(WGPUTexelCopyTextureInfo){.texture = object->gpu, .aspect = WGPUTextureAspect_All},
+                          object->data, object->size,
+                          &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)(object->size / size.height),
+                                                       .rowsPerImage = size.height},
+                          &size);
+}
+
+static void make_sampler(cog_gfx_object *object) {
+    const cog_gfx_sampler_desc *desc = &object->sampler;
+    WGPUAddressMode address = address_mode(desc->address);
+    object->gpu = wgpuDeviceCreateSampler(gpu.device, &(WGPUSamplerDescriptor){
+                                                          .addressModeU = address,
+                                                          .addressModeV = address,
+                                                          .addressModeW = address,
+                                                          .magFilter = filter_mode(desc->filter),
+                                                          .minFilter = filter_mode(desc->filter),
+                                                          .mipmapFilter = desc->mip_filter == COG_GFX_FILTER_NEAREST
+                                                                              ? WGPUMipmapFilterMode_Nearest
+                                                                              : WGPUMipmapFilterMode_Linear,
+                                                          .lodMaxClamp = 32,
+                                                          .maxAnisotropy = 1,
+                                                      });
+}
+
+bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
+    catch_errors();
+    switch (object->kind) {
+    case COG_GFX_KIND_BUFFER: make_buffer(object); break;
+    case COG_GFX_KIND_TEXTURE: make_texture(object); break;
+    case COG_GFX_KIND_SAMPLER: make_sampler(object); break;
+    }
+    if (!caught(why)) {
+        cog_gfx_unmake(object);
+        return false;
+    }
+    if (!object->gpu) {
+        snprintf(why, cog_gfx_why_size, "the device made none");
+        return false;
+    }
+    // Filled once the device took it, since an object it refused cannot be.
+    if (object->kind == COG_GFX_KIND_BUFFER) fill_buffer(object);
+    if (object->kind == COG_GFX_KIND_TEXTURE) fill_texture(object);
+    return true;
+}
+
+void cog_gfx_unmake(cog_gfx_object *object) {
+    if (object->view) wgpuTextureViewRelease(object->view);
+    if (object->gpu) {
+        switch (object->kind) {
+        case COG_GFX_KIND_BUFFER: wgpuBufferRelease(object->gpu); break;
+        case COG_GFX_KIND_TEXTURE: wgpuTextureRelease(object->gpu); break;
+        case COG_GFX_KIND_SAMPLER: wgpuSamplerRelease(object->gpu); break;
+        }
+    }
+    object->gpu = object->view = nullptr;
 }
 
 // ---- Passes

@@ -662,7 +662,7 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 
 ## gfx
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued; every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
 
 ### Handles and formats
 

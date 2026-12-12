@@ -9,25 +9,13 @@ bool cog_gfx_is_format_supported(cog_gfx_format) { return false; }
 void cog_on_gfx_lost(cog_event_fn, void *) {}
 
 // Buffers
-cog_gfx_buffer cog_gfx_buffer_create(cog_resource, uint32_t, cog_bytes) { return (cog_gfx_buffer){}; }
 void cog_gfx_buffer_update(cog_gfx_buffer, uint64_t, cog_bytes) {}
 cog_gfx_buffer cog_gfx_buffer_get(const char *) { return (cog_gfx_buffer){}; }
-void cog_gfx_buffer_destroy(cog_gfx_buffer) {}
 
 // Textures
-cog_gfx_texture cog_gfx_texture_create(cog_resource, const cog_gfx_texture_desc *) { return (cog_gfx_texture){}; }
 cog_gfx_texture cog_gfx_texture_create_image(cog_resource, cog_bytes, bool) { return (cog_gfx_texture){}; }
 void cog_gfx_texture_update(cog_gfx_texture, const cog_gfx_texture_region *, cog_bytes) {}
 void cog_gfx_texture_generate_mips(cog_gfx_texture) {}
-cog_size cog_gfx_texture_get_size(cog_gfx_texture) { return (cog_size){}; }
-cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture) { return 0; }
-cog_gfx_texture cog_gfx_texture_get(const char *) { return (cog_gfx_texture){}; }
-void cog_gfx_texture_destroy(cog_gfx_texture) {}
-
-// Samplers
-cog_gfx_sampler cog_gfx_sampler_create(cog_resource, const cog_gfx_sampler_desc *) { return (cog_gfx_sampler){}; }
-cog_gfx_sampler cog_gfx_sampler_get(const char *) { return (cog_gfx_sampler){}; }
-void cog_gfx_sampler_destroy(cog_gfx_sampler) {}
 
 // Atlases
 cog_gfx_atlas cog_gfx_atlas_create(cog_resource, const cog_gfx_atlas_desc *) { return (cog_gfx_atlas){}; }
