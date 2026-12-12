@@ -1,0 +1,15 @@
+# cog rules
+
+## Upstream forks
+
+- A change in a forked upstream repository (wgpu-native and the rest, checked out in `cog_locals`, the folder beside the main checkout) follows that upstream's own `CONTRIBUTING.md`, read on the upstream's `main` before each PR is opened or pushed to, since each upstream sets its own rules and changes them, whether the PR edits `CHANGELOG.md` included. Where the file says nothing of the changelog, a change to the public API adds an entry under `[Unreleased]`, in the form the file already uses, and a bug fix or an improvement that leaves the public API as it is adds none; its PR describes it.
+- A fork change built on its own branch elsewhere, such as a scratchpad worktree, is also brought onto the local `cog_locals/<fork>` checkout, uncommitted, before it is handed over: the owner reads its diffs there before /complete. /complete stashes that copy before merging the branch into the fork's main.
+- Under an umbrella, the next child taken is the first open, unblocked ticket of cog's own (core, gfx, a platform's code, the build) before any upstream fork's: a fork ticket is taken only when none of ours is unblocked, so a fork change that unblocks one of ours is followed by ours.
+
+## APIs
+
+- A rule of an API that its user could trip over is documented on the calls it governs, in `api.md`'s section for them, and in `architecture.md`, not only decided: a job whose items can return false is never waited on, since the single-threaded web build would hang, written under `cog_job_wait` in api.md's Jobs and in architecture.md's Jobs.
+
+## Design
+
+- Before a design accepts that something cannot work, it looks at how the prior art `AGENTS.md` names achieved the same thing: the Go engine on `main` at `6986f91c`, and v1 under `_legacy/` at `v1-final`. v1 drew the frame being captured offscreen and then onto the window, so its screenshots worked on DX12, where copying the back buffer does not.
