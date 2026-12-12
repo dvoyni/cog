@@ -193,7 +193,7 @@ pub fn build(b: *std.Build) !void {
     addZip(b, options, static, dynamic);
     addToolsZips(b);
     webBuild(b, options);
-    addExamples(b, options, static);
+    addExamples(b, options, static, cogtool);
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
@@ -1382,16 +1382,19 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 
 /// `zig build examples` and `zig build run-<name>`: each folder under
 /// `examples/` is an example of its name, made of its C files and built for
-/// `-Dtarget` as a game links (architecture.md, Repository). Folders are read
-/// while configuring, which Zig repeats when one is added or its files change,
-/// so a new example needs no change here.
-fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
+/// `-Dtarget` as a game links (architecture.md, Repository), into
+/// `zig-out/examples/<name>/` with the files it ships (`exampleFolder`).
+/// Folders are read while configuring, which Zig repeats when one is added or
+/// its files change, so a new example needs no change here.
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
     const io = b.graph.io;
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
     const dest: std.Build.InstallDir = .{ .custom = "examples" };
-    if (web) step.dependOn(&b.addInstallFileWithDir(cogJs(b, "src"), dest, "cog.js").step);
+    const cog_js = if (web) cogJs(b, "src") else null;
+    // The host's cogtool packs the examples' data: the build's own when it is for the host.
+    const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
 
     var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
         // cog as another package's dependency comes without its examples.
@@ -1431,18 +1434,56 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
             b.addExecutable(.{ .name = name, .root_module = mod });
         useNdk(o, compile);
         if (web) compile.wasi_exec_model = .reactor;
-        step.dependOn(&b.addInstallArtifact(compile, .{ .dest_dir = .{ .override = dest } }).step);
+        const folder = exampleFolder(b, path, compile, cog_js, packer);
+        step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
 
         const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
         if (compile.kind == .exe and !web) {
-            // Zig refuses a foreign -Dtarget's program, saying why.
-            const run = b.addRunArtifact(compile);
-            run.expectExitCode(0);
-            run_step.dependOn(&run.step);
+            run_step.dependOn(&exampleRun(b, compile, folder).step);
         } else {
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
+}
+
+/// The folder an example ships as, which a bundle's `--files` would take with
+/// its program (architecture.md, Shipping): its program; the example's
+/// `files/` as it is; its `data/` packed into `data.pack` by `packer`, the
+/// host's cogtool; and cog.js on the web. Its program finds the rest beside
+/// it, where the read-only disk root is when not bundled (architecture.md,
+/// Files).
+fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compile, cog_js: ?std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+    const io = b.graph.io;
+    const out = b.addWriteFiles();
+    _ = out.addCopyFile(compile.getEmittedBin(), compile.out_filename);
+    if (cog_js) |js| _ = out.addCopyFile(js, "cog.js");
+    const files = b.fmt("{s}/files", .{path});
+    if (b.root.access(io, files, .{})) {
+        _ = out.addCopyDirectory(b.path(files), "", .{});
+    } else |_| {}
+    const data = b.fmt("{s}/data", .{path});
+    if (b.root.access(io, data, .{})) {
+        const pack = b.addRunArtifact(packer);
+        pack.addArg("pack");
+        // A copy, whose path changes with what it holds: the folder's own, as
+        // an argument, would leave the pack as it was when a file changes.
+        pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path(data), "", .{}));
+        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), "data.pack");
+    } else |_| {}
+    return out.getDirectory();
+}
+
+/// Runs an example's program from its folder, which every run repeats. On
+/// macOS and Linux its saves go to a home of the build's own in its cache,
+/// `examples-home`, kept from run to run, never to the user's.
+fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath) *std.Build.Step.Run {
+    const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
+    run.addFileArg(folder.path(b, compile.out_filename));
+    run.setCwd(.cache_root);
+    run.setEnvironmentVariable("HOME", "examples-home");
+    // Linux's user data folder, else under HOME.
+    run.removeEnvironmentVariable("XDG_DATA_HOME");
+    return run;
 }
 
 /// The C files in `path`, by name, which configuring watches for new ones.
