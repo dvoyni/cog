@@ -16,7 +16,11 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{"build_checks.c"} },
+    .{ .dir = "core", .files = &.{"stubs.c"} },
+    .{ .dir = "platform", .files = &.{"stubs.c"} },
+    .{ .dir = "gfx", .files = &.{"stubs.c"} },
+    .{ .dir = "audio", .files = &.{"stubs.c"} },
+    .{ .dir = "scene", .files = &.{"stubs.c"} },
 };
 
 /// The include directories of cog's own sources.
@@ -75,6 +79,7 @@ pub fn build(b: *std.Build) !void {
     const optimize = b.standardOptimizeOption(.{});
     const t = target.result;
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
+    const update_api_diff = b.option(bool, "update-api-diff", "check-headers: write tests/headers/api.diff instead of checking it") orelse false;
 
     const options: Options = .{
         .target = target,
@@ -97,6 +102,7 @@ pub fn build(b: *std.Build) !void {
 
     addTests(b, options, static);
     wgpuCheck(b, options, static, dynamic);
+    addHeaderChecks(b, options, static, dynamic, update_api_diff);
 }
 
 const Options = struct {
@@ -240,4 +246,89 @@ fn wgpuZip(t: std.Target) ?[]const u8 {
         .ios => if (arch != .aarch64) null else if (t.abi == .simulator) "wgpu_ios_aarch64_simulator" else "wgpu_ios_aarch64",
         else => null,
     };
+}
+
+/// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, and against
+/// the libraries, which must export exactly their functions, as stubs returning zero values while they are stubs.
+fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
+    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
+    const headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
+
+    const api_check = b.addExecutable(.{
+        .name = "api_check",
+        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = .Debug, .link_libc = true }),
+    });
+    api_check.root_module.addCSourceFile(.{ .file = b.path("tests/headers/api_check.c"), .flags = &.{"-std=c23"} });
+
+    // api.md's code blocks and the headers differ only as tests/headers/api.diff records.
+    const diff = b.addRunArtifact(api_check);
+    diff.addArg("diff");
+    diff.addFileArg(b.path("docs/api.md"));
+    diff.addDirectoryArg(b.path("include"));
+    diff.addFileArg(b.path("tests/headers/api.diff"));
+    if (update_api_diff) diff.addArg("--update");
+    step.dependOn(&diff.step);
+
+    // The headers compile as a C11 game's, alone for math, and as a C++ game's.
+    const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
+    step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
+    step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
+
+    // Every function's address links against each library, and every stub returns its zero value.
+    const calls = b.addRunArtifact(api_check);
+    calls.addArg("calls");
+    calls.addDirectoryArg(b.path("include"));
+    const calls_c = calls.addOutputFileArg("calls.c");
+    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c"))
+        calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
+    for (headers) |h| calls.addFileInput(b.path(h));
+    step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
+    const lib = dynamic orelse return;
+    step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
+
+    // The dynamic library exports exactly the headers' functions. Windows' DLL exports are left to its CI job.
+    const nm_args: []const []const u8 = switch (o.target.result.os.tag) {
+        .macos => &.{ "nm", "-gU" },
+        .linux => &.{ "nm", "-D", "--defined-only" },
+        else => return,
+    };
+    const nm = b.addSystemCommand(nm_args);
+    nm.addArtifactArg(lib);
+    const exports = b.addRunArtifact(api_check);
+    exports.addArg("exports");
+    exports.addFileArg(nm.captureStdOut(.{}));
+    exports.addDirectoryArg(b.path("include"));
+    if (o.target.result.os.tag == .macos) exports.addArg("--macho");
+    step.dependOn(&exports.step);
+}
+
+/// The cog library a header check program links, if any.
+const HeaderLink = union(enum) {
+    none,
+    /// libcog.a, with wgpu-native's members.
+    static: std.Build.LazyPath,
+    dynamic: *std.Build.Step.Compile,
+};
+
+/// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
+/// host, where it must succeed and print nothing.
+fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: HeaderLink) *std.Build.Step.Run {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFile(.{ .file = file, .flags = flags });
+    switch (link) {
+        .none => {},
+        .static => |a| {
+            mod.addObjectFile(a);
+            linkWgpuNeeds(mod, o.target.result);
+        },
+        .dynamic => |l| mod.linkLibrary(l),
+    }
+    const run = b.addRunArtifact(b.addExecutable(.{ .name = name, .root_module = mod }));
+    run.expectExitCode(0);
+    run.expectStdOutEqual("");
+    run.expectStdErrEqual("");
+    run.skip_foreign_checks = true;
+    return run;
 }
