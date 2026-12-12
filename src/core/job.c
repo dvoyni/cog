@@ -17,6 +17,10 @@
 // priority, then other jobs' high-priority items, never their background ones; since it may take none of what it is
 // woken for, every wake that matters to workers counts the parked waiters in.
 //
+// Nothing is logged under the lock, since the game's log sink may run jobs: a stale handle, a wait on a job whose item
+// returned false and workers that did not start are reported once it is let go. Running out of memory, which ends the
+// process, is the one exception.
+//
 // In single-thread mode there are no workers. A wait runs its job's items inline, and returns with the job unfinished
 // once an item has returned false. The main loop calls cog_job_run_high_items after the update for the high-priority
 // items left, and cog_job_run_background each frame for the background ones within the budget; each starts its own
@@ -153,7 +157,8 @@ static void finish_job(record *j) {
     unqueue(j);
     cog_free(j->again);
     if (j->released || fits_in_pointer(j->progress)) {
-        if (!j->released) cog_handle_put(&handles, j->id, done_value(j->progress), __func__);
+        // Unreleased, its handle is live, so the put reports nothing under the lock.
+        if (!j->released) cog_handle_put(&handles, j->id, done_value(j->progress), nullptr);
         cog_free(j);
     }
     __atomic_fetch_add(&jobs.signal, 1, __ATOMIC_SEQ_CST);
@@ -264,14 +269,15 @@ static uint32_t start_workers(void) {
 #else
     if (__atomic_load_n(&jobs.started, __ATOMIC_ACQUIRE)) return jobs.workers;
     cog_mutex_lock(&jobs.lock);
+    uint32_t wanted = 0;
     if (!jobs.started) {
-        uint32_t wanted = cog_cpu_count() - 1;
+        wanted = cog_cpu_count() - 1;
         while (jobs.workers < wanted && cog_thread_start(work, (void *)(uintptr_t)(jobs.workers + 1))) jobs.workers++;
-        if (jobs.workers < wanted)
-            cog_log(COG_LOG_ERROR, "jobs: %u of %u worker threads could not start", wanted - jobs.workers, wanted);
         __atomic_store_n(&jobs.started, true, __ATOMIC_RELEASE);
     }
     cog_mutex_unlock(&jobs.lock);
+    if (jobs.workers < wanted)
+        cog_log(COG_LOG_ERROR, "jobs: %u of %u worker threads could not start", wanted - jobs.workers, wanted);
     return jobs.workers;
 #endif
 }
@@ -289,8 +295,9 @@ cog_job cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priori
     if (count == 0) return (cog_job){cog_handle_make(&handles, done_value(0))};
     record *j = cog_alloc(sizeof *j);
     *j = (record){.fn = fn, .payload = payload, .count = count, .priority = priority};
-    cog_mutex_lock(&jobs.lock);
+    // Before the lock, since a full handle table is logged; no other thread has the id until it is returned.
     uint64_t id = j->id = cog_handle_make(&handles, j);
+    cog_mutex_lock(&jobs.lock);
     j->queued_next = jobs.queue[priority];
     jobs.queue[priority] = j;
     __atomic_fetch_add(&jobs.signal, 1, __ATOMIC_SEQ_CST);
@@ -305,11 +312,31 @@ cog_job cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priori
     return (cog_job){id};
 }
 
+// Whether held, what job's handle gave, means job is stale: a job's handle is never empty, so NULL is job 0 or a stale
+// job.
+static bool is_stale(cog_job job, void *held) {
+    return !held && job.id != 0;
+}
+
+// What job's handle holds: NULL for job 0 and a stale job, setting *stale for a stale one, which unlock_reporting
+// reports once the lock is let go. Under the lock.
+static void *held_by(cog_job job, bool *stale) {
+    void *held = cog_handle_get(&handles, job.id, nullptr, nullptr);
+    *stale = is_stale(job, held);
+    return held;
+}
+
+// Lets the lock go, then fails call for job's stale use, if any.
+static void unlock_reporting(cog_job job, bool stale, const char *call) {
+    cog_mutex_unlock(&jobs.lock);
+    if (stale) cog_handle_fail_stale(&handles, job.id, call);
+}
+
 void cog_job_wait(cog_job job) {
-    bool logged = false;
+    bool logged = false, stale;
     cog_mutex_lock(&jobs.lock);
     for (;;) {
-        void *held = cog_handle_get(&handles, job.id, __func__, nullptr);
+        void *held = held_by(job, &stale);
         if (!is_record(held) || finished(held)) break;
         record *own = held;
         if (own->returned_false && !logged) {
@@ -341,38 +368,42 @@ void cog_job_wait(cog_job job) {
     // A thread that leaves never comes to time the next round, so a parked one does, should items wait for it.
     if (jobs.waiting && !jobs.timing) wake_parked(1);
 #endif
-    cog_mutex_unlock(&jobs.lock);
+    unlock_reporting(job, stale, __func__);
 }
 
 bool cog_job_is_done(cog_job job) {
+    bool stale;
     cog_mutex_lock(&jobs.lock);
-    void *held = cog_handle_get(&handles, job.id, __func__, nullptr);
+    void *held = held_by(job, &stale);
     bool done = held && (!is_record(held) || finished(held));
-    cog_mutex_unlock(&jobs.lock);
+    unlock_reporting(job, stale, __func__);
     return done;
 }
 
 uint32_t cog_job_get_progress(cog_job job) {
+    bool stale;
     cog_mutex_lock(&jobs.lock);
-    uint32_t progress = held_progress(cog_handle_get(&handles, job.id, __func__, nullptr));
-    cog_mutex_unlock(&jobs.lock);
+    uint32_t progress = held_progress(held_by(job, &stale));
+    unlock_reporting(job, stale, __func__);
     return progress;
 }
 
 void cog_job_cancel(cog_job job) {
+    bool stale;
     cog_mutex_lock(&jobs.lock);
-    void *held = cog_handle_get(&handles, job.id, __func__, nullptr);
+    void *held = held_by(job, &stale);
     record *j = is_record(held) ? held : nullptr;
     if (j && j->next < j->count) {
         j->count = j->next;
         if (finished(j)) finish_job(j);
     }
-    cog_mutex_unlock(&jobs.lock);
+    unlock_reporting(job, stale, __func__);
 }
 
 void cog_job_release(cog_job job) {
     cog_mutex_lock(&jobs.lock);
-    void *held = cog_handle_retire(&handles, job.id, __func__);
+    void *held = cog_handle_retire(&handles, job.id, nullptr);
+    bool stale = is_stale(job, held);
     if (is_record(held)) {
         record *j = held;
         // A finished job's record is still held only where its progress did not fit the handle.
@@ -381,7 +412,7 @@ void cog_job_release(cog_job job) {
         else
             j->released = true;
     }
-    cog_mutex_unlock(&jobs.lock);
+    unlock_reporting(job, stale, __func__);
 }
 
 void cog_set_background_budget(float seconds) {

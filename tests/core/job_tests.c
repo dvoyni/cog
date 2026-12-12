@@ -369,6 +369,58 @@ TEST(releasing_job_0_does_nothing_silently_and_releasing_a_job_twice_logs_one_st
     CHECK(strstr(cog_get_last_error(), "cog_job_release: job 0x") != nullptr);
 }
 
+// Runs a job of ten items, waits on it and releases it, as a log sink writing its log out on a job would.
+static void run_a_job(void) {
+    cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+}
+
+static void record_error_running_a_job(void *, cog_log_level level, const char *message) {
+    record_error(nullptr, level, message);
+    if (level >= COG_LOG_ERROR) run_a_job();
+}
+
+typedef void (*stale_call)(cog_job job);
+
+static void call_is_done(cog_job job) {
+    cog_job_is_done(job);
+}
+
+static void call_get_progress(cog_job job) {
+    cog_job_get_progress(job);
+}
+
+TEST(a_log_sink_running_jobs_hears_each_job_calls_stale_use_once_a_second_with_the_last_error_set) {
+    static const struct {
+        stale_call call;
+        const char *message;
+    } calls[] = {
+        {call_is_done, "cog_job_is_done: job 0x"}, {call_get_progress, "cog_job_get_progress: job 0x"},
+        {cog_job_cancel, "cog_job_cancel: job 0x"}, {cog_job_wait, "cog_job_wait: job 0x"},
+        {cog_job_release, "cog_job_release: job 0x"},
+    };
+    enum { call_count = sizeof calls / sizeof calls[0] };
+    cog_job job = cog_job_run(count_inner, nullptr, 10, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+    heard.count = 0;
+    cog_on_log(record_error_running_a_job, nullptr);
+    for (int i = 0; i < call_count; i++) {
+        calls[i].call(job);
+        CHECK_EQ_INT(i + 1, heard.count);
+        CHECK(strstr(heard.last, calls[i].message) == heard.last);
+        CHECK(strstr(heard.last, "is stale") != nullptr);
+        CHECK(strstr(cog_get_last_error(), calls[i].message) == cog_get_last_error());
+    }
+    // Repeats within the second are not logged, but still set the last error.
+    for (int i = 0; i < call_count; i++) {
+        calls[i].call(job);
+        CHECK_EQ_INT(call_count, heard.count);
+        CHECK(strstr(cog_get_last_error(), calls[i].message) == cog_get_last_error());
+    }
+}
+
 enum { million = 1000000, few_slots = 4 };
 
 TEST(a_million_jobs_run_and_released_one_after_another_keep_a_few_slots_and_never_repeat_a_handle) {
@@ -503,12 +555,14 @@ TEST(a_cancelled_jobs_item_that_returned_false_is_called_until_it_returns_true) 
 
 static _Atomic uint32_t wait_errors, other_errors;
 
+// Counts the errors cog_job_wait logs and the others, running a job on each as a sink writing its log out on one would.
 static void count_wait_errors(void *, cog_log_level level, const char *message) {
     if (level < COG_LOG_ERROR) return;
     if (strstr(message, "cog_job_wait") == message)
         wait_errors++;
     else
         other_errors++;
+    run_a_job();
 }
 
 TEST(waiting_on_a_job_whose_item_returned_false_logs_once_sets_the_last_error_and_returns_once_done) {
