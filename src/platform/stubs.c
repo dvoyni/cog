@@ -4,13 +4,6 @@
 #include "core/core.h"
 #include "cog_test.h"
 
-// Main loop
-void cog_run(void) {}
-void cog_quit(void) {}
-void cog_on_update(cog_update_fn, void *) {}
-void cog_on_render(cog_render_fn, void *) {}
-void cog_set_update_rate(float, float) {}
-
 // Window
 void cog_set_window_title(const char *) {}
 void cog_set_window_size(cog_size) {}

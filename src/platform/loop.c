@@ -1,0 +1,254 @@
+// The main loop's frame, shared by every system: its four steps, updates at a fixed rate in a job, caught up to a lag
+// limit, render between them, and the main thread's work queue (api.md, Main loop; architecture.md, Main loop and
+// Threading; platform.h).
+//
+// The callbacks and the rate are set from any thread under one lock; the rest belongs to the main thread, except the
+// updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so the updates due
+// at a frame are the slots passed since the last counted, however late the frame or long the previous update. Changing
+// the rate moves the origin to the next slot under the old rate and counts again from there.
+
+#include "core/core.h"
+#include "platform/platform.h"
+#include "cog.h"
+
+#include <math.h>
+#include <stddef.h>
+#include <string.h>
+
+constexpr double default_rate = 60, default_max_lag = 0.25;
+
+// How far below a whole slot a time may fall and still reach it, so frames at k / 60 s count slots at 1 / 30 s
+// exactly despite rounding.
+constexpr double slot_tolerance = 1e-6;
+
+cog_loop_hooks cog_hooks = {.clock = cog_get_time};
+
+volatile uint32_t cog_loop_signal;
+
+static struct {
+    cog_mutex lock; // guards the callbacks and the rate set
+    cog_update_fn update;
+    void *update_payload;
+    cog_render_fn render;
+    void *render_payload;
+    double rate, max_lag; // as set: 0 for the default
+    // Atomics.
+    bool quit;
+    bool updating; // the update job runs
+    // The main thread's.
+    double origin;   // when slot 0 fell due, under rate_used
+    double rate_used;
+    uint64_t counted; // slots run or dropped since origin
+    uint32_t due;     // the updates the running job runs
+} loop;
+
+// One queued piece of work, its data's copy after it, aligned.
+typedef struct queued {
+    void (*fn)(void *data);
+    size_t size; // the entry's, header and padding included
+} queued;
+
+// A size rounded up to keep what follows aligned for any C type.
+static size_t aligned(size_t size) {
+    return (size + alignof(max_align_t) - 1) / alignof(max_align_t) * alignof(max_align_t);
+}
+
+// The work queued for the next frame, under the lock, swapped with the spare buffer, the main thread's own, as a frame
+// takes it.
+static struct {
+    cog_mutex lock;
+    unsigned char *bytes;
+    size_t length, capacity;
+    unsigned char *spare;
+    size_t spare_capacity;
+} queue;
+
+static void bump_signal(void) {
+    __atomic_fetch_add(&cog_loop_signal, 1, __ATOMIC_SEQ_CST);
+#ifndef COG_SINGLE_THREAD
+    // A driver may sleep on it; in single-thread mode nothing sleeps while game code runs.
+    cog_wake_all(&cog_loop_signal);
+#endif
+}
+
+void cog_quit(void) {
+    __atomic_store_n(&loop.quit, true, __ATOMIC_SEQ_CST);
+    bump_signal();
+}
+
+static bool quitting(void) {
+    return __atomic_load_n(&loop.quit, __ATOMIC_SEQ_CST);
+}
+
+static bool updating(void) {
+    return __atomic_load_n(&loop.updating, __ATOMIC_ACQUIRE);
+}
+
+void cog_on_update(cog_update_fn fn, void *payload) {
+    cog_mutex_lock(&loop.lock);
+    loop.update = fn;
+    loop.update_payload = payload;
+    cog_mutex_unlock(&loop.lock);
+}
+
+void cog_on_render(cog_render_fn fn, void *payload) {
+    cog_mutex_lock(&loop.lock);
+    loop.render = fn;
+    loop.render_payload = payload;
+    cog_mutex_unlock(&loop.lock);
+}
+
+void cog_set_update_rate(float rate, float max_lag) {
+    if (!(rate >= 0 && isfinite(rate))) {
+        cog_fail_at_call(__func__, "rate is %g, not 0 or more", (double)rate);
+        return;
+    }
+    if (!(max_lag >= 0 && isfinite(max_lag))) {
+        cog_fail_at_call(__func__, "max_lag is %g, not 0 or more", (double)max_lag);
+        return;
+    }
+    cog_mutex_lock(&loop.lock);
+    loop.rate = rate;
+    loop.max_lag = max_lag;
+    cog_mutex_unlock(&loop.lock);
+}
+
+void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size) {
+    size_t entry = aligned(sizeof(queued)) + aligned(size);
+    cog_mutex_lock(&queue.lock);
+    if (queue.length + entry > queue.capacity) {
+        queue.capacity = queue.capacity * 2 > queue.length + entry ? queue.capacity * 2 : queue.length + entry;
+        queue.bytes = cog_realloc(queue.bytes, queue.capacity);
+    }
+    unsigned char *at = queue.bytes + queue.length;
+    *(queued *)at = (queued){fn, entry};
+    if (size) memcpy(at + aligned(sizeof(queued)), data, size);
+    queue.length += entry;
+    cog_mutex_unlock(&queue.lock);
+}
+
+// Step 2's first half: the work queued before it, in order. What it queues in turn waits for the next frame.
+static void apply_queue(void) {
+    cog_mutex_lock(&queue.lock);
+    unsigned char *bytes = queue.bytes;
+    size_t length = queue.length, capacity = queue.capacity;
+    queue.bytes = queue.spare;
+    queue.capacity = queue.spare_capacity;
+    queue.length = 0;
+    cog_mutex_unlock(&queue.lock);
+    for (size_t at = 0; at < length; at += ((queued *)(bytes + at))->size)
+        ((queued *)(bytes + at))->fn(bytes + at + aligned(sizeof(queued)));
+    queue.spare = bytes;
+    queue.spare_capacity = capacity;
+}
+
+// Runs the updates due, each reading the callback anew, so one set meanwhile is the one called; each is followed by
+// the high-priority items it left where there are no workers. As a job's item, or inline.
+static bool run_updates(void *, uint32_t) {
+    for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
+        cog_mutex_lock(&loop.lock);
+        cog_update_fn fn = loop.update;
+        void *payload = loop.update_payload;
+        cog_mutex_unlock(&loop.lock);
+        if (!fn) break;
+        fn(payload);
+        cog_job_run_high_items();
+    }
+    __atomic_store_n(&loop.updating, false, __ATOMIC_RELEASE);
+    bump_signal();
+    return true;
+}
+
+// The update rate and lag limit in use: the defaults for 0.
+static void get_rate(double *rate, double *max_lag) {
+    cog_mutex_lock(&loop.lock);
+    *rate = loop.rate > 0 ? loop.rate : default_rate;
+    *max_lag = loop.max_lag > 0 ? loop.max_lag : default_max_lag;
+    cog_mutex_unlock(&loop.lock);
+}
+
+// How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped.
+static uint32_t count_due(double now) {
+    double rate, max_lag;
+    get_rate(&rate, &max_lag);
+    if (rate != loop.rate_used) {
+        loop.origin += (double)loop.counted / loop.rate_used;
+        loop.counted = 0;
+        loop.rate_used = rate;
+    }
+    double passed = floor((now - loop.origin) * rate + slot_tolerance) + 1;
+    uint64_t owed = passed > (double)loop.counted ? (uint64_t)passed - loop.counted : 0;
+    uint64_t most = (uint64_t)fmin(UINT32_MAX, fmax(1, floor(max_lag * rate + slot_tolerance)));
+    if (owed > most) {
+        loop.counted += owed - most;
+        owed = most;
+    }
+    loop.counted += owed;
+    cog_mutex_lock(&loop.lock);
+    bool has_update = loop.update;
+    cog_mutex_unlock(&loop.lock);
+    // Without a callback, slots pass with nothing run.
+    return has_update ? (uint32_t)owed : 0;
+}
+
+// Step 4: starts the updates due, in a job on a worker, or inline where there is none.
+static void start_updates(void) {
+    loop.due = count_due(cog_hooks.clock());
+    if (!loop.due) return;
+    __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
+    if (cog_job_get_worker_count() == 0) {
+        run_updates(nullptr, 0);
+        return;
+    }
+    // Asked nothing of: the updating flag tells when it ends.
+    cog_job_release(cog_job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
+}
+
+void cog_loop_wait_for_update(void) {
+#ifndef COG_SINGLE_THREAD
+    // Not cog_job_wait, which would run the update on this thread if no worker had taken it yet.
+    for (;;) {
+        uint32_t signal = __atomic_load_n(&cog_loop_signal, __ATOMIC_SEQ_CST);
+        if (!updating()) return;
+        cog_wait(&cog_loop_signal, signal);
+    }
+#endif
+}
+
+void cog_loop_start(void) {
+    int version = cog_get_version();
+    cog_log(COG_LOG_INFO, "cog %d.%d.%d", version / 1000000, version / 1000 % 1000, version % 1000);
+    double rate, max_lag;
+    get_rate(&rate, &max_lag);
+    loop.origin = cog_hooks.clock();
+    loop.rate_used = rate;
+}
+
+// The default render: every scene with the forward pipeline, once scene draws.
+static void render_default(void *, cog_gfx_texture) {}
+
+bool cog_loop_frame(void) {
+    if (quitting()) return false;
+    if (cog_hooks.begin_frame) cog_hooks.begin_frame();
+    apply_queue();
+    cog_job_run_background(cog_hooks.clock);
+    if (updating()) return !quitting();
+    cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
+    if (target.id) {
+        cog_mutex_lock(&loop.lock);
+        cog_render_fn render = loop.render ? loop.render : render_default;
+        void *payload = loop.render_payload;
+        cog_mutex_unlock(&loop.lock);
+        render(payload, target);
+        if (cog_hooks.present) cog_hooks.present();
+    }
+    if (!quitting()) start_updates();
+    return !quitting();
+}
+
+double cog_loop_next_frame_time(void) {
+    if (quitting()) return -INFINITY;
+    // A running update's end moves the signal; until then, a frame a step on runs the background work.
+    if (updating()) return cog_hooks.clock() + 1 / loop.rate_used;
+    return loop.origin + (double)loop.counted / loop.rate_used;
+}

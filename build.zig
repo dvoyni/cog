@@ -21,7 +21,9 @@ const sources = [_]Sources{
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
-    .{ .dir = "platform", .files = &.{ "files.c", "stubs.c" } },
+    .{ .dir = "platform", .files = &.{ "files.c", "loop.c", "stubs.c" } },
+    .{ .dir = "platform/native", .files = &.{"run.c"} },
+    .{ .dir = "platform/web", .files = &.{"run.c"} },
     .{ .dir = "gfx", .files = &.{ "preprocessor.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{"stubs.c"} },
@@ -73,7 +75,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{"files_tests.c"} },
+    .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c" } },
     .{ .dir = "gfx", .files = &.{"preprocessor_tests.c"} },
 };
 
