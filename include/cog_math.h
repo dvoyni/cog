@@ -69,8 +69,8 @@ static inline COG_THREADSAFE cog_mat4 cog_mat4_translate(cog_vec3 t);
 static inline COG_THREADSAFE cog_mat4 cog_mat4_scale(cog_vec3 s);
 static inline COG_THREADSAFE cog_mat4 cog_mat4_from_quat(cog_quat q);
 static inline COG_THREADSAFE cog_mat4 cog_mat4_trs(cog_vec3 t, cog_quat r, cog_vec3 s);
-static inline COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near, float far);
-static inline COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near, float far);
+static inline COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near_plane, float far_plane);
+static inline COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near_plane, float far_plane);
 static inline COG_THREADSAFE cog_mat4 cog_mat4_look_at(cog_vec3 eye, cog_vec3 target, cog_vec3 up);
 static inline COG_THREADSAFE cog_vec3 cog_mat4_transform_point(cog_mat4 m, cog_vec3 p);
 static inline COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direction);   // ignores translation
@@ -248,14 +248,14 @@ static inline cog_mat4 cog_mat4_trs(cog_vec3 t, cog_quat r, cog_vec3 s) {
     return result;
 }
 
-static inline cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near, float far) {
-    (void)fov_y, (void)aspect, (void)near, (void)far;
+static inline cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near_plane, float far_plane) {
+    (void)fov_y, (void)aspect, (void)near_plane, (void)far_plane;
     cog_mat4 result = {{0.0f}};
     return result;
 }
 
-static inline cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near, float far) {
-    (void)left, (void)right, (void)bottom, (void)top, (void)near, (void)far;
+static inline cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near_plane, float far_plane) {
+    (void)left, (void)right, (void)bottom, (void)top, (void)near_plane, (void)far_plane;
     cog_mat4 result = {{0.0f}};
     return result;
 }

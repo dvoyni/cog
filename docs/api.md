@@ -331,8 +331,8 @@ COG_THREADSAFE cog_mat4 cog_mat4_translate(cog_vec3 t);
 COG_THREADSAFE cog_mat4 cog_mat4_scale(cog_vec3 s);
 COG_THREADSAFE cog_mat4 cog_mat4_from_quat(cog_quat q);
 COG_THREADSAFE cog_mat4 cog_mat4_trs(cog_vec3 t, cog_quat r, cog_vec3 s);
-COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near, float far);
-COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near, float far);
+COG_THREADSAFE cog_mat4 cog_mat4_perspective(float fov_y, float aspect, float near_plane, float far_plane);
+COG_THREADSAFE cog_mat4 cog_mat4_ortho(float left, float right, float bottom, float top, float near_plane, float far_plane);
 COG_THREADSAFE cog_mat4 cog_mat4_look_at(cog_vec3 eye, cog_vec3 target, cog_vec3 up);
 COG_THREADSAFE cog_vec3 cog_mat4_transform_point(cog_mat4 m, cog_vec3 p);
 COG_THREADSAFE cog_vec3 cog_mat4_transform_direction(cog_mat4 m, cog_vec3 direction);   // ignores translation
@@ -1172,7 +1172,7 @@ typedef struct cog_camera {
     cog_camera_projection projection;
     float           fov_y;          // perspective: vertical field of view, radians; 0 = default 60 degrees
     float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
-    float           near, far;      // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
+    float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
     cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1

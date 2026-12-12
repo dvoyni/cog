@@ -916,7 +916,7 @@ typedef struct cog_camera {
     cog_camera_projection projection;
     float           fov_y;          // perspective: vertical field of view, radians; 0 = default 60 degrees
     float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
-    float           near, far;      // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
+    float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
     cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
