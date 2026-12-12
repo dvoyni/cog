@@ -147,6 +147,7 @@ pub fn build(b: *std.Build) !void {
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
     webBuild(b, options);
+    addExamples(b, options, static);
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
@@ -813,4 +814,87 @@ fn addWebChecks(b: *std.Build) void {
         \\
     });
     step.dependOn(&joined.step);
+}
+
+/// The flags an example compiles with: a game's, held to no warnings.
+const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
+
+/// `zig build examples` and `zig build run-<name>`: each folder under
+/// `examples/` is an example of its name, made of its C files and built for
+/// `-Dtarget` as a game links (architecture.md, Repository). Folders are read
+/// while configuring, which Zig repeats when one is added or its files change,
+/// so a new example needs no change here.
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath) void {
+    const io = b.graph.io;
+    const t = o.target.result;
+    const web = OsDir.web.builds(t);
+    const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
+    const dest: std.Build.InstallDir = .{ .custom = "examples" };
+    if (web) step.dependOn(&b.addInstallFileWithDir(cogJs(b, "src"), dest, "cog.js").step);
+
+    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
+        // cog as another package's dependency comes without its examples.
+        error.FileNotFound => return,
+        else => std.process.fatal("examples: {t}", .{err}),
+    };
+    defer dir.close(io);
+    b.dependOnDirectoryContents(b.path("examples"));
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("examples: {t}", .{err})) |entry| {
+        if (entry.kind != .directory) continue;
+        const name = b.dupe(entry.name);
+        const path = b.fmt("examples/{s}", .{name});
+        const files = cFiles(b, path);
+        if (files.len == 0) continue;
+
+        const mod = b.createModule(.{
+            .target = o.target,
+            .optimize = o.optimize,
+            .link_libc = true,
+            // A web game's debug build must import nothing from WASI, as
+            // cogLibrary's (architecture.md, Build).
+            .sanitize_c = if (web and o.optimize == .debug) .trap else null,
+            .stack_protector = if (web) false else null,
+        });
+        // The public headers alone, as a game has them, so a private one fails to build.
+        mod.addIncludePath(b.path("include"));
+        mod.addCSourceFiles(.{ .root = b.path(path), .files = files, .flags = &example_flags });
+        mod.addObjectFile(libcog);
+        linkWgpuNeeds(mod, t);
+
+        // What a game ships (architecture.md, Libraries): a shared library on
+        // Android, a reactor module beside cog.js on the web, else an executable.
+        const compile = if (t.abi.isAndroid())
+            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+        else
+            b.addExecutable(.{ .name = name, .root_module = mod });
+        useNdk(o, compile);
+        if (web) compile.wasi_exec_model = .reactor;
+        step.dependOn(&b.addInstallArtifact(compile, .{ .dest_dir = .{ .override = dest } }).step);
+
+        const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
+        if (compile.kind == .exe and !web) {
+            // Zig refuses a foreign -Dtarget's program, saying why.
+            const run = b.addRunArtifact(compile);
+            run.expectExitCode(0);
+            run_step.dependOn(&run.step);
+        } else {
+            run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
+        }
+    }
+}
+
+/// The C files in `path`, by name, which configuring watches for new ones.
+fn cFiles(b: *std.Build, path: []const u8) []const []const u8 {
+    const io = b.graph.io;
+    b.dependOnDirectoryContents(b.path(path));
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch |err| std.process.fatal("{s}: {t}", .{ path, err });
+    defer dir.close(io);
+    var files: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry|
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".c"))
+            files.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    std.mem.sort([]const u8, files.items, {}, lessThan);
+    return files.items;
 }
