@@ -9,7 +9,11 @@
 // itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's.
 //
 // cog_test_run opens a windowed test's window before the body, with no display link, and an offscreen test's target,
-// touching no AppKit at all.
+// touching no AppKit at all, so offscreen the display getters give zeros.
+//
+// The display getters read the main screen from cog_run's start, and the window's screen from its opening, again
+// whenever the window changes screens or the screens' parameters change, when the display link moves to the window's
+// display too.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -28,7 +32,8 @@ constexpr short tick_subtype = 0x636f;
 constexpr double tick_timeout = 0.1;
 
 // ⌘Q and the Dock's Quit are the close event, as the close button is, rather than ending the process at once: with
-// no close callback, they end cog_run as cog_quit does.
+// no close callback, they end cog_run as cog_quit does. A change of the screens' parameters, such as a display's
+// mode, reports the display anew.
 @interface CogApplicationDelegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -37,6 +42,10 @@ constexpr double tick_timeout = 0.1;
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     cog_event_record((cog_event){COG_EVENT_CLOSE});
     return NSTerminateCancel;
+}
+
+- (void)applicationDidChangeScreenParameters:(NSNotification *)notification {
+    cog_macos_follow_display();
 }
 
 @end
@@ -113,6 +122,15 @@ static const char *start_display_link(void) {
     return nullptr;
 }
 
+void cog_macos_follow_display(void) {
+    cog_macos_report_display();
+    if (display_link) CVDisplayLinkSetCurrentCGDisplay(display_link, cog_macos_window_display());
+}
+
+uint32_t cog_macos_display_link_display(void) {
+    return display_link ? CVDisplayLinkGetCurrentCGDisplay(display_link) : 0;
+}
+
 static void stop_display_link(void) {
     if (!display_link) return;
     CVDisplayLinkStop(display_link);
@@ -133,6 +151,7 @@ static const char *open_unpaced_window(const cog_window_changes *changes) {
     if (!NSApp) make_application();
     const char *reason = cog_macos_open_window(changes);
     if (reason) return reason;
+    cog_macos_report_display();
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = reported_pixels});
     return nullptr;
@@ -195,6 +214,7 @@ static void wait_for_tick(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    cog_macos_report_display();
     cog_loop_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;

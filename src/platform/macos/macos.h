@@ -14,8 +14,16 @@ const char *cog_macos_open_window(const cog_window_changes *changes);
 // Applies the changes asked since, to the open window.
 void cog_macos_apply_window_changes(const cog_window_changes *changes);
 
-// The display the window is on, for the display link.
+// The display the window is on, or the main display when it is on none, for the display link.
 uint32_t cog_macos_window_display(void);
+
+// Reports the display of the screen the window is on, or of the main screen when there is no window: its frame times
+// its backing scale, in pixels, and its maximumFramesPerSecond.
+void cog_macos_report_display(void);
+
+// run.m's, when the window may be on another display or a display's mode changed: the display reported anew, and the
+// display link, if any, moved to the window's display, so frames follow it.
+void cog_macos_follow_display(void);
 
 // Closes the window for good, as cog_run ends.
 void cog_macos_close_window_now(void);
