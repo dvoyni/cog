@@ -1,0 +1,508 @@
+// Loaders' reads through cog.h: loaders registered with read_file given their file, missing, failed and invalid files
+// failing the id, cog_resource_read's reads and their callbacks, reads closed by an unload, the built-in "*" loader's
+// CPU data, and reloads reading again. Files come from a game file system mounted alone at the root. Frames' background
+// steps and reloads come through core's private header, as the main loop and device loss give them.
+
+// threads.h's nanosleep and sysconf, which glibc declares under -std=c23 only when asked, before the first header.
+#define _DEFAULT_SOURCE
+
+#include "test.h"
+
+#include "cog.h"
+#include "core/core.h"
+#include "core/threads.h"
+#include "core/resources.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// ---- a game file system, as a game would write one
+
+typedef struct game_file {
+    const char *path;
+    const char *text;
+} game_file;
+
+constexpr int held_capacity = 8;
+constexpr int read_capacity = 32;
+
+static struct {
+    cog_mutex lock;
+    const game_file *files;
+    int file_count;
+    const char *failing; // a path it answers COG_FS_ERROR
+    bool later;          // holds its reads for answer_held instead of answering inside the call
+    struct {
+        cog_fs_request request;
+        char path[64];
+    } held[held_capacity];
+    int held_count;
+    char read[read_capacity][64]; // every path it was asked to read, in order
+    int read_count;
+    int releases;
+} game;
+
+static cog_fs game_fs;
+
+static void answer(cog_fs_request request, const char *path) {
+    cog_fs_result result = COG_FS_NOT_FOUND;
+    cog_bytes data = {};
+    if (game.failing && strcmp(game.failing, path) == 0) result = COG_FS_ERROR;
+    for (int i = 0; i < game.file_count && result == COG_FS_NOT_FOUND; i++) {
+        if (strcmp(game.files[i].path, path) != 0) continue;
+        result = COG_FS_OK;
+        data = (cog_bytes){game.files[i].text, strlen(game.files[i].text)};
+    }
+    cog_fs_complete_read(request, result, data);
+}
+
+static void game_read(void *, cog_fs_request request, const char *path) {
+    cog_mutex_lock(&game.lock);
+    if (game.read_count < read_capacity) snprintf(game.read[game.read_count++], sizeof game.read[0], "%s", path);
+    bool hold = game.later && game.held_count < held_capacity;
+    if (hold) {
+        game.held[game.held_count].request = request;
+        snprintf(game.held[game.held_count++].path, sizeof game.held[0].path, "%s", path);
+    }
+    cog_mutex_unlock(&game.lock);
+    if (!hold) answer(request, path);
+}
+
+static void game_stat(void *, cog_fs_request request, const char *) {
+    cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+}
+
+static void game_list(void *, cog_fs_request request, const char *) {
+    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+}
+
+static void game_release(void *, cog_fs_request) {
+    cog_mutex_lock(&game.lock);
+    game.releases++;
+    cog_mutex_unlock(&game.lock);
+}
+
+static const cog_fs_reader game_reader = {game_read, game_stat, game_list, game_release, nullptr};
+
+// Mounts a new game file system holding files alone at the root, the last test's destroyed and the default unmounted.
+static void begin(const game_file *files, int count) {
+    cog_fs_unmount(cog_fs_get_default());
+    cog_fs_destroy(game_fs);
+    cog_mutex_lock(&game.lock);
+    game.files = files;
+    game.file_count = count;
+    game.failing = nullptr;
+    game.later = false;
+    game.held_count = game.read_count = game.releases = 0;
+    cog_mutex_unlock(&game.lock);
+    game_fs = cog_fs_create(&game_reader, nullptr);
+    cog_fs_mount_read_only(game_fs, "", 0);
+}
+
+#define BEGIN(files) begin((files), sizeof(files) / sizeof *(files))
+
+// How many reads of path the file system was asked for.
+static int reads_of(const char *path) {
+    int n = 0;
+    cog_mutex_lock(&game.lock);
+    for (int i = 0; i < game.read_count; i++) n += strcmp(game.read[i], path) == 0;
+    cog_mutex_unlock(&game.lock);
+    return n;
+}
+
+static int held_count(void) {
+    cog_mutex_lock(&game.lock);
+    int n = game.held_count;
+    cog_mutex_unlock(&game.lock);
+    return n;
+}
+
+// Answers the oldest read held, if any, and gives its path, or "" for none.
+static const char *answer_first(void) {
+    static char path[64];
+    cog_mutex_lock(&game.lock);
+    bool any = game.held_count > 0;
+    cog_fs_request request = game.held[0].request;
+    snprintf(path, sizeof path, "%s", any ? game.held[0].path : "");
+    if (any) memmove(&game.held[0], &game.held[1], (size_t)--game.held_count * sizeof game.held[0]);
+    cog_mutex_unlock(&game.lock);
+    if (any) answer(request, path);
+    return path;
+}
+
+// ---- frames
+
+static bool has_held(const void *count) {
+    return held_count() >= *(const int *)count;
+}
+
+// Runs frames until the file system holds count reads, and gives whether it does.
+static bool until_held(int count) {
+    return run_until(has_held, &count);
+}
+
+static bool bytes_are(cog_bytes bytes, const char *text) {
+    return bytes.size == strlen(text) && memcmp(bytes.ptr, text, bytes.size) == 0;
+}
+
+// ---- loaders that note their calls
+
+static struct {
+    cog_mutex lock;
+    int calls, callbacks;
+    char file[64];      // the file the loader was given
+    bool had_file;      // its bytes were not empty
+    bool reload;
+    char errors[2][128]; // the last errors a loader found after its calls, in turn
+    cog_file_state state; // the last callback's
+    char data[64];        // and its bytes
+} noted;
+
+static void forget(void) {
+    cog_mutex_lock(&noted.lock);
+    noted.calls = noted.callbacks = 0;
+    noted.file[0] = noted.errors[0][0] = noted.errors[1][0] = noted.data[0] = '\0';
+    noted.had_file = noted.reload = false;
+    cog_mutex_unlock(&noted.lock);
+}
+
+static int calls(void) {
+    cog_mutex_lock(&noted.lock);
+    int n = noted.calls;
+    cog_mutex_unlock(&noted.lock);
+    return n;
+}
+
+static int callbacks(void) {
+    cog_mutex_lock(&noted.lock);
+    int n = noted.callbacks;
+    cog_mutex_unlock(&noted.lock);
+    return n;
+}
+
+static void note_call(cog_bytes file, bool reload) {
+    cog_mutex_lock(&noted.lock);
+    noted.calls++;
+    snprintf(noted.file, sizeof noted.file, "%.*s", (int)file.size, (const char *)file.ptr);
+    noted.had_file |= file.ptr || file.size;
+    noted.reload |= reload;
+    cog_mutex_unlock(&noted.lock);
+}
+
+static void note_callback(cog_file_state state, cog_bytes data) {
+    cog_mutex_lock(&noted.lock);
+    noted.callbacks++;
+    noted.state = state;
+    snprintf(noted.data, sizeof noted.data, "%.*s", (int)data.size, (const char *)data.ptr);
+    cog_mutex_unlock(&noted.lock);
+}
+
+static void note_error(int turn) {
+    cog_mutex_lock(&noted.lock);
+    snprintf(noted.errors[turn], sizeof noted.errors[turn], "%s", cog_get_last_error());
+    cog_mutex_unlock(&noted.lock);
+}
+
+// Notes its call, then makes the file's bytes the id's CPU data.
+static void note_and_create(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_data_create(res, file);
+}
+
+// ---- loaders given their file
+
+TEST(a_read_file_loader_is_called_once_with_its_files_bytes_and_one_without_read_file_gets_none_and_reads_nothing) {
+    static const game_file files[] = {{"levels/1.json", "{\"level\": 1}"}, {"gen/noise_256", "never read"}};
+    BEGIN(files);
+    forget();
+    cog_on_resource_request("levels/*.json", true, note_and_create, nullptr);
+    load("levels/1.json");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("levels/1.json"));
+    CHECK_EQ_INT(1, calls());
+    CHECK_EQ_STR("{\"level\": 1}", noted.file);
+    CHECK_EQ_INT(1, reads_of("levels/1.json"));
+    CHECK(bytes_are(cog_data_get("levels/1.json"), "{\"level\": 1}"));
+    unload("levels/1.json");
+    forget_loader("levels/*.json");
+
+    forget();
+    cog_on_resource_request("gen/noise_*", false, note_and_create, nullptr);
+    load("gen/noise_256");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("gen/noise_256"));
+    CHECK_EQ_INT(1, calls());
+    CHECK(!noted.had_file);
+    CHECK_EQ_INT(0, reads_of("gen/noise_256"));
+    unload("gen/noise_256");
+    forget_loader("gen/noise_*");
+}
+
+TEST(a_missing_file_a_failed_read_and_an_id_with_dotdot_fail_the_id_logged_without_calling_its_loader) {
+    static const game_file files[] = {{"miss/bad", "unread"}};
+    BEGIN(files);
+    game.failing = "miss/bad";
+    forget();
+    cog_on_resource_request("miss/*", true, note_and_create, nullptr);
+    EXPECT_ERROR("\"miss/none\": file not found");
+    EXPECT_ERROR("\"miss/bad\": a file system failed to read it");
+    EXPECT_ERROR("\"miss/bad\": file could not be read");
+    EXPECT_ERROR("\"miss/../x\": not a path to read: paths may not contain \"..\"");
+    static const char *const ids[] = {"miss/none", "miss/bad", "miss/../x"};
+    cog_resources_load(ids, 3);
+    for (int i = 0; i < 3; i++) CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(ids[i]));
+    CHECK_EQ_INT(0, calls());
+    CHECK_EQ_INT(0, reads_of("miss/../x"));
+    cog_resources_unload(ids, 3);
+    forget_loader("miss/*");
+}
+
+// ---- cog_resource_read
+
+static void second_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
+    note_callback(state, data);
+    // The callback decides: a missing file gets a default.
+    cog_data_create(res, state == COG_FILE_READY ? data : (cog_bytes){"default", 7});
+}
+
+static void first_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
+    note_callback(state, data);
+    cog_resource_read(res, "chain/missing", second_read, nullptr);
+}
+
+static void read_on(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_resource_read(res, "chain/more", first_read, nullptr);
+}
+
+TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_callbacks_have_returned) {
+    static const game_file files[] = {{"chain/a", "a"}, {"chain/more", "more"}};
+    BEGIN(files);
+    game.later = true;
+    forget();
+    cog_on_resource_request("chain/*", true, read_on, nullptr);
+    load("chain/a");
+    CHECK(until_held(1));
+    CHECK_EQ_STR("chain/a", answer_first());
+    CHECK(until_held(1));
+    CHECK_EQ_INT(1, calls());
+    run_frames(5);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
+    CHECK_EQ_STR("chain/more", answer_first());
+    CHECK(until_held(1));
+    CHECK_EQ_INT(1, callbacks());
+    CHECK_EQ_INT(COG_FILE_READY, noted.state);
+    CHECK_EQ_STR("more", noted.data);
+    run_frames(5);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
+    CHECK_EQ_STR("chain/missing", answer_first());
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("chain/a"));
+    CHECK_EQ_INT(2, callbacks());
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, noted.state);
+    CHECK(bytes_are(cog_data_get("chain/a"), "default"));
+    unload("chain/a");
+    forget_loader("chain/*");
+}
+
+static void get_in_callback(void *, cog_resource res, cog_file_state state, cog_bytes data) {
+    note_callback(state, data);
+    cog_data_get("depgen/x");
+    cog_data_create(res, data);
+}
+
+static void read_then_get(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_resource_read(res, "deps/extra", get_in_callback, nullptr);
+}
+
+TEST(a_get_made_in_a_reads_callback_is_a_dependency_of_the_id_released_when_it_is_unloaded) {
+    static const game_file files[] = {{"deps/a", "a"}, {"deps/extra", "extra"}};
+    BEGIN(files);
+    forget();
+    cog_on_resource_request("deps/*", true, read_then_get, nullptr);
+    cog_on_resource_request("depgen/*", false, note_and_create, nullptr);
+    load("deps/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("depgen/x"));
+    CHECK(bytes_are(cog_data_get("deps/a"), "extra"));
+    unload("deps/a");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("depgen/x"));
+    forget_loader("deps/*");
+    forget_loader("depgen/*");
+}
+
+static cog_resource other_handle;
+
+// Reads with another id's handle, then with a path holding "..", then with handle 0, noting the errors in turn, then
+// creates its own.
+static void misread(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_resource_read(other_handle, "misuse/file", first_read, nullptr);
+    note_error(0);
+    cog_resource_read(res, "../file", first_read, nullptr);
+    cog_resource_read((cog_resource){}, "misuse/file", first_read, nullptr);
+    note_error(1);
+    cog_data_create(res, file);
+}
+
+TEST(cog_resource_read_outside_its_ids_loader_or_with_dotdot_does_nothing_and_sets_the_last_error_and_0_is_ignored) {
+    static const game_file files[] = {{"misuse/a", "a"}, {"misuse/file", "file"}};
+    BEGIN(files);
+    forget();
+    other_handle = cog_resource_id("misuse/other");
+    EXPECT_ERROR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks");
+    EXPECT_ERROR("cog_resource_read: \"../file\": paths may not contain \"..\"");
+    cog_resource_read(other_handle, "misuse/file", first_read, nullptr);
+    CHECK(strstr(cog_get_last_error(), "cog_resource_read: \"misuse/other\" reads files only") != nullptr);
+    cog_on_resource_request("misuse/*", true, misread, nullptr);
+    load("misuse/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("misuse/a"));
+    run_frames(5);
+    CHECK_EQ_STR("cog_resource_read: \"misuse/other\" reads files only from its id's loader or read callbacks",
+                 noted.errors[0]);
+    // Handle 0 left the last error as the ".." path set it.
+    CHECK_EQ_STR("cog_resource_read: \"../file\": paths may not contain \"..\"", noted.errors[1]);
+    CHECK_EQ_INT(0, callbacks());
+    CHECK_EQ_INT(0, reads_of("misuse/file"));
+    unload("misuse/a");
+    forget_loader("misuse/*");
+}
+
+// ---- unloading while reads are pending
+
+static bool released_one(const void *) {
+    cog_mutex_lock(&game.lock);
+    bool released = game.releases > 0;
+    cog_mutex_unlock(&game.lock);
+    return released;
+}
+
+TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is_never_called) {
+    static const game_file files[] = {{"pend/a", "a"}};
+    BEGIN(files);
+    game.later = true;
+    forget();
+    cog_on_resource_request("pend/*", true, note_and_create, nullptr);
+    load("pend/a");
+    CHECK(until_held(1));
+    unload("pend/a");
+    run_frames(5);
+    answer_first();
+    // Closed, so the file space releases what it was given.
+    CHECK(run_until(released_one, nullptr));
+    run_frames(5);
+    CHECK_EQ_INT(0, calls());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pend/a"));
+    forget_loader("pend/*");
+}
+
+static void read_more(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_resource_read(res, "pendread/more", second_read, nullptr);
+}
+
+TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never_called) {
+    static const game_file files[] = {{"pendread/a", "a"}, {"pendread/more", "more"}};
+    BEGIN(files);
+    game.later = true;
+    forget();
+    cog_on_resource_request("pendread/*", true, read_more, nullptr);
+    load("pendread/a");
+    CHECK(until_held(1));
+    answer_first();
+    CHECK(until_held(1));
+    CHECK_EQ_INT(1, calls());
+    // The loader's own file was released once it returned.
+    CHECK(run_until(released_one, nullptr));
+    cog_mutex_lock(&game.lock);
+    game.releases = 0;
+    cog_mutex_unlock(&game.lock);
+    unload("pendread/a");
+    run_frames(5);
+    CHECK_EQ_STR("pendread/more", answer_first());
+    CHECK(run_until(released_one, nullptr));
+    run_frames(5);
+    CHECK_EQ_INT(0, callbacks());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pendread/a"));
+    forget_loader("pendread/*");
+}
+
+// ---- the built-in "*" loader
+
+TEST(with_only_the_built_in_loaders_cog_data_get_gives_empty_bytes_at_once_then_the_files_and_empty_after_an_unload) {
+    static const game_file files[] = {{"config.txt", "volume=7"}};
+    BEGIN(files);
+    cog_bytes at_once = cog_data_get("config.txt");
+    CHECK_EQ_UINT(0, at_once.size);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("config.txt"));
+    CHECK(bytes_are(cog_data_get("config.txt"), "volume=7"));
+    CHECK_EQ_INT(1, reads_of("config.txt"));
+    unload("config.txt");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("config.txt"));
+    // The get loads it again, giving empty bytes until it is ready.
+    CHECK_EQ_UINT(0, cog_data_get("config.txt").size);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("config.txt"));
+    unload("config.txt");
+}
+
+TEST(a_games_own_star_loader_replaces_the_built_in_one_and_a_more_specific_pattern_wins_over_either) {
+    static const game_file files[] = {{"star/a.txt", "a"}, {"special/b.txt", "b"}};
+    BEGIN(files);
+    cog_on_resource_request("special/*", false, note_and_create, nullptr);
+    forget();
+    load("special/b.txt");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("special/b.txt"));
+    CHECK_EQ_INT(1, calls());
+    CHECK_EQ_INT(0, reads_of("special/b.txt"));
+    unload("special/b.txt");
+
+    cog_on_resource_request("*", true, note_and_create, nullptr);
+    forget();
+    load("star/a.txt");
+    load("special/b.txt");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("star/a.txt"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("special/b.txt"));
+    CHECK_EQ_INT(2, calls());
+    CHECK_EQ_INT(0, reads_of("special/b.txt"));
+    CHECK(bytes_are(cog_data_get("star/a.txt"), "a"));
+    unload("star/a.txt");
+    unload("special/b.txt");
+    forget_loader("special/*");
+    restore_builtin_loader();
+}
+
+// ---- reloads
+
+static void reload_read(void *, cog_resource res, cog_file_state state, cog_bytes data) {
+    note_callback(state, data);
+    cog_data_create(res, data);
+}
+
+static void read_extra(void *, cog_resource res, const char *, cog_bytes file, bool reload) {
+    note_call(file, reload);
+    cog_resource_read(res, "re/extra", reload_read, nullptr);
+}
+
+static bool second_callback(const void *) {
+    return callbacks() >= 2;
+}
+
+TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads_run_again) {
+    static const game_file files[] = {{"re/a", "a"}, {"re/extra", "extra"}};
+    BEGIN(files);
+    forget();
+    cog_on_resource_request("re/*", true, read_extra, nullptr);
+    load("re/a");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
+    CHECK_EQ_INT(1, reads_of("re/a"));
+    CHECK_EQ_INT(1, reads_of("re/extra"));
+    cog_resource_reload("re/a");
+    CHECK(run_until(second_callback, nullptr));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
+    CHECK_EQ_INT(2, calls());
+    CHECK(noted.reload);
+    CHECK_EQ_STR("a", noted.file);
+    CHECK_EQ_INT(2, reads_of("re/a"));
+    CHECK_EQ_INT(2, reads_of("re/extra"));
+    CHECK(bytes_are(cog_data_get("re/a"), "extra"));
+    unload("re/a");
+    forget_loader("re/*");
+}

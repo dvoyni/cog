@@ -1,6 +1,7 @@
 // Resources: handles reserved by id for life, sub-ids, loaders registered by pattern, requests run as background job
 // items, gets that load on first use, creates into handles, an id's readiness and failure, reference counts,
-// dependencies between ids, the progress event and reloads (api.md, Resources; architecture.md, Resources).
+// dependencies between ids, the progress event, reloads, and the reads of loaders' files (api.md, Resources and Files;
+// architecture.md, Resources).
 //
 // One lock guards the patterns, the ids, their requests and what every handle holds. Each handle of the table holds
 // a holder: the resource put into it, and the id whose handle it is, or none for an unmanaged one. An id's entry,
@@ -13,8 +14,15 @@
 // its id holding a resource as awaiting its create, and the work's end fails the id if one still awaits. An id is in
 // flight, for progress, while it is loaded and PENDING; unloaded, it reads FAILED. Messages are logged, and resources
 // destroyed, once the lock is given up, since the game's log callback and a module's destroy may call back in.
+//
+// A read, of a loader's own file or one cog_resource_read asked for, starts its file through the file space and a
+// background job item of its own holding one piece of its request's work open, which returns false while the file is
+// pending, so it blocks no thread. Once its file settles it calls the loader or the read's callback
+// as the request's work, unless the request was dropped, and closes the file; a dropped request's read closes its file
+// at its next call, pending or not.
 
 #include "core/core.h"
+#include "platform/platform.h"
 #include "cog.h"
 
 #include <inttypes.h>
@@ -29,6 +37,7 @@ typedef struct pattern {
     char *text;
     uint32_t literals; // its characters but the stars, how specific it is
     uint64_t order;    // when it was last registered; the later of two equally specific ones wins
+    bool read_file;    // the id's file is read for its loader
     cog_resource_loader_fn fn;
     void *payload;
 } pattern;
@@ -39,9 +48,10 @@ struct cog_resource_request {
     entry *entry; // a root
     cog_resource_loader_fn fn;
     void *payload;
-    uint32_t open; // work not yet returned: the loader's, and each hold's
-    bool created;  // something was created under the id
-    bool reload;   // the id is loaded already, and its loader runs again
+    uint32_t open;  // work not yet returned: the loader's, its file's read first, and each hold's
+    bool created;   // something was created under the id
+    bool reload;    // the id is loaded already, and its loader runs again
+    bool read_file; // the loader is given the id's file, read first
 };
 
 // What a handle holds.
@@ -187,12 +197,8 @@ static char *copy_string(const char *text, size_t length) {
     return copy;
 }
 
-void cog_on_resource_request(const char *pattern_text, bool, cog_resource_loader_fn fn, void *payload) {
-    if (!pattern_text) {
-        cog_fail_at_call(__func__, "pattern is NULL");
-        return;
-    }
-    cog_mutex_lock(&registry.lock);
+// Registers fn for pattern_text, as cog_on_resource_request does. Under the lock.
+static void put_pattern(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
     pattern *p = find_pattern(pattern_text);
     if (!fn && p) {
         cog_free(p->text);
@@ -209,9 +215,26 @@ void cog_on_resource_request(const char *pattern_text, bool, cog_resource_loader
                            .literals = literals_of(pattern_text)};
         }
         p->order = ++registry.registrations;
+        p->read_file = read_file;
         p->fn = fn;
         p->payload = payload;
     }
+}
+
+// Registers the built-in loaders, ordinary registrations made before the game's first: the "*" loader making CPU data.
+// Under the lock.
+static void register_builtins(void) {
+    if (!registry.registrations) put_pattern("*", true, cog_data_load, nullptr);
+}
+
+void cog_on_resource_request(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {
+    if (!pattern_text) {
+        cog_fail_at_call(__func__, "pattern is NULL");
+        return;
+    }
+    cog_mutex_lock(&registry.lock);
+    register_builtins();
+    put_pattern(pattern_text, read_file, fn, payload);
     cog_mutex_unlock(&registry.lock);
 }
 
@@ -415,15 +438,22 @@ cog_resource cog_new_resource_id(void) {
 // ---- requests
 
 // Starts root's request, a reload or not, its loader matched now, and gives it to be run once the lock is given up;
-// with no loader matching, fails root instead. Under the lock.
+// with no loader matching, or one reading its file for an id that is no path, fails root instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
+    register_builtins();
     pattern *p = match(root->id, a->tie);
     if (!p) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
     }
+    const char *problem = p->read_file ? cog_file_path_problem(root->id) : nullptr;
+    if (problem) {
+        fail_root(root, a, "\"%s\": not a path to read: %s", root->id, problem);
+        return nullptr;
+    }
     cog_resource_request *r = root->active = cog_alloc(sizeof *r);
-    *r = (cog_resource_request){.entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .reload = reload};
+    *r = (cog_resource_request){
+        .entry = root, .fn = p->fn, .payload = p->payload, .open = 1, .reload = reload, .read_file = p->read_file};
     return r;
 }
 
@@ -488,28 +518,96 @@ static void end_work(cog_resource_request *r) {
     run_request(owed);
 }
 
-// The job item running r's loader, unless the id was unloaded first.
-static bool run_loader(void *payload, uint32_t) {
-    cog_resource_request *r = payload;
+// Calls r's loader with file, as r's work, unless the id was unloaded first.
+static void call_loader(cog_resource_request *r, cog_bytes file) {
     cog_mutex_lock(&registry.lock);
     bool run = !dropped(r);
     // A loader starting now makes what a reload asked for before it would.
     if (run) r->entry->owed = false;
     cog_mutex_unlock(&registry.lock);
-    if (run) {
-        cog_resource_request *outer = current;
-        current = r;
-        entry *root = r->entry;
-        r->fn(r->payload, (cog_resource){root->handle}, root->id, (cog_bytes){}, r->reload);
-        current = outer;
-    }
+    if (!run) return;
+    cog_resource_request *outer = current;
+    current = r;
+    entry *root = r->entry;
+    r->fn(r->payload, (cog_resource){root->handle}, root->id, file, r->reload);
+    current = outer;
+}
+
+// The job item running r's loader, for a loader given no file.
+static bool run_loader(void *payload, uint32_t) {
+    cog_resource_request *r = payload;
+    call_loader(r, (cog_bytes){});
     end_work(r);
     return true;
 }
 
-// Runs r's loader as a background job item, asking nothing of the job after; nothing for NULL.
+// A read holding a piece of its request's work open: the loader's own file's, or one cog_resource_read asked for.
+typedef struct resource_read {
+    cog_resource_request *request;
+    uint64_t res; // the handle fn is given
+    cog_resource_read_fn fn;
+    void *payload;
+    cog_file file;
+} resource_read;
+
+// The read callback of the loader's own file, as its request's work: the loader gets the file, ready; otherwise the id
+// fails.
+static void read_loader_file(void *, cog_resource, cog_file_state state, cog_bytes data) {
+    cog_resource_request *r = current;
+    if (state == COG_FILE_READY) {
+        call_loader(r, data);
+        return;
+    }
+    after a = {};
+    cog_mutex_lock(&registry.lock);
+    if (!dropped(r))
+        fail_root(r->entry, &a, "\"%s\": %s", r->entry->id,
+                  state == COG_FILE_NOT_FOUND ? "file not found" : "file could not be read");
+    cog_mutex_unlock(&registry.lock);
+    finish(&a);
+}
+
+// The job item of a read: returns false while its file is pending and its request is not dropped. Once settled, or
+// dropped, it gives the file to its callback as the request's work unless dropped, closes it and ends its piece of the
+// request's work.
+static bool run_read(void *payload, uint32_t) {
+    resource_read *read = payload;
+    cog_resource_request *r = read->request;
+    cog_file_state state = cog_file_poll(read->file);
+    cog_mutex_lock(&registry.lock);
+    bool gone = dropped(r);
+    cog_mutex_unlock(&registry.lock);
+    if (state == COG_FILE_PENDING && !gone) return false;
+    if (!gone) {
+        cog_resource_request *outer = current;
+        current = r;
+        cog_bytes data = state == COG_FILE_READY ? cog_file_get_data(read->file) : (cog_bytes){};
+        read->fn(read->payload, (cog_resource){read->res}, state, data);
+        current = outer;
+    }
+    cog_file_close(read->file);
+    cog_free(read);
+    end_work(r);
+    return true;
+}
+
+// Starts a read of path, a valid one, for r, and a background job item waiting for it, asking nothing of the job after.
+// Its piece of r's work is open already.
+static void start_read(cog_resource_request *r, uint64_t res, const char *path, cog_resource_read_fn fn,
+                       void *payload) {
+    resource_read *read = cog_alloc(sizeof *read);
+    *read = (resource_read){.request = r, .res = res, .fn = fn, .payload = payload, .file = cog_file_read(path)};
+    cog_job_release(cog_job_run(run_read, read, 1, COG_JOB_BACKGROUND));
+}
+
+// Runs r's loader as a background job item, after reading its id's file when its pattern asked for it; nothing for
+// NULL.
 static void run_request(cog_resource_request *r) {
-    if (r) cog_job_release(cog_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
+    if (!r) return;
+    if (r->read_file)
+        start_read(r, r->entry->handle, r->entry->id, read_loader_file, nullptr);
+    else
+        cog_job_release(cog_job_run(run_loader, r, 1, COG_JOB_BACKGROUND));
 }
 
 // Adds a reference to root, starting its request on its load from 0 references, which it gives to be run once the lock
@@ -748,6 +846,23 @@ cog_resource_request *cog_resource_work_hold(void) {
 
 void cog_resource_work_done(cog_resource_request *request) {
     if (request) end_work(request);
+}
+
+void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload) {
+    if (!res.id || !cog_file_path_ok(__func__, path)) return;
+    if (!fn) {
+        cog_fail_at_call(__func__, "\"%s\": fn is NULL", path);
+        return;
+    }
+    after a = {};
+    cog_mutex_lock(&registry.lock);
+    holder *h = holder_of(res.id, &a, __func__);
+    bool own = h && current && h->entry && h->entry->root == current->entry;
+    if (h && !own) refuse(&a, __func__, h, res.id, " reads files only from its id's loader or read callbacks");
+    cog_mutex_unlock(&registry.lock);
+    finish(&a);
+    // The caller's own piece of the work keeps its request until it returns.
+    if (own) start_read(cog_resource_work_hold(), res.id, path, fn, payload);
 }
 
 // ---- creates

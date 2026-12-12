@@ -1,5 +1,5 @@
-// CPU data: bytes kept in memory as a resource, created into a handle like any other and got by id (api.md,
-// Resources; architecture.md, Resources).
+// CPU data: bytes kept in memory as a resource, created into a handle like any other and got by id, and the built-in
+// "*" loader that makes it from a file (api.md, Resources; architecture.md, Resources).
 
 #include "core/core.h"
 #include "cog.h"
@@ -29,4 +29,8 @@ cog_bytes cog_data_get(const char *id) {
     cog_resource_get(id, &data_type, __func__, &object);
     const data *d = object;
     return d ? (cog_bytes){d->bytes, d->size} : (cog_bytes){};
+}
+
+void cog_data_load(void *, cog_resource res, const char *, cog_bytes file, bool) {
+    cog_data_create(res, file);
 }
