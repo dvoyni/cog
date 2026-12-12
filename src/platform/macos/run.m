@@ -27,14 +27,15 @@ constexpr short tick_subtype = 0x636f;
 // stops, as while the display sleeps.
 constexpr double tick_timeout = 0.1;
 
-// ⌘Q and the Dock's Quit end cog_run as cog_quit does, rather than ending the process at once.
+// ⌘Q and the Dock's Quit are the close event, as the close button is, rather than ending the process at once: with
+// no close callback, they end cog_run as cog_quit does.
 @interface CogApplicationDelegate : NSObject <NSApplicationDelegate>
 @end
 
 @implementation CogApplicationDelegate
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    cog_quit();
+    cog_event_record((cog_event){COG_EVENT_CLOSE});
     return NSTerminateCancel;
 }
 
@@ -121,6 +122,11 @@ static void stop_display_link(void) {
 
 #pragma clang diagnostic pop
 
+// The surface's size, the window's or a test's target's: the size reported last.
+static cog_size reported_pixels(void) {
+    return cog_window_reported()->size;
+}
+
 // Makes the application and opens the window, with gfx's device and surface unless a test put its own surface in
 // place: NULL, or why it could not.
 static const char *open_unpaced_window(const cog_window_changes *changes) {
@@ -128,7 +134,7 @@ static const char *open_unpaced_window(const cog_window_changes *changes) {
     const char *reason = cog_macos_open_window(changes);
     if (reason) return reason;
     if (cog_hooks.acquire == cog_gfx_acquire_window)
-        cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = cog_macos_window_pixels});
+        cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = reported_pixels});
     return nullptr;
 }
 
@@ -208,7 +214,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
         cog_loop_start();
-        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(desc.size);
+        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
         cog_loop_start();

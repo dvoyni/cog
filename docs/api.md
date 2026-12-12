@@ -412,7 +412,7 @@ COG_THREADSAFE float    cog_get_display_refresh_rate(void); // Hz; a game that w
 
 ### Window events and lifecycle
 
-Events are callbacks, called on the update's thread at the start of the next update, before the update callback, in the order they happened. They are never called concurrently. State is read with getters from the update snapshot. See architecture.md.
+Events are callbacks, called on the update's thread at the start of the next update, before the update callback, in the order they happened, each to the callback set when it is delivered; with no update callback, they are still delivered when an update would have run. Resize comes whenever the size in pixels changes, but not as the window opens. They are never called concurrently. State is read with getters from the update snapshot. See architecture.md.
 
 ```c
 typedef void (*cog_event_fn)(void *payload);
@@ -1365,7 +1365,7 @@ void cog_node_set_text_outline(cog_node node, cog_color color, float width);   /
 
 ## Tests
 
-Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Every build of the libraries has these calls, so games may test their own code with them. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. Every build of the libraries has these calls, so games may test their own code with them. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

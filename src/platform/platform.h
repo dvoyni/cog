@@ -16,10 +16,12 @@
 // 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with cog_loop_queue, in order; then, where there are no workers, background items within the
 //    budget, by cog_hooks.clock.
-// 3. Unless an update is running: the target from cog_hooks.acquire, the render callback given it, then
-//    cog_hooks.present. With no target, as when windowless or minimised, nothing renders.
+// 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
+//    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, each given the resource progress event first and followed by the high-priority items it left.
+//    are no workers, the events recorded before it delivered at its start, each update given the resource progress
+//    event first and followed by the high-priority items it left. With no update callback, a job runs only to deliver
+//    events.
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -78,6 +80,27 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
 
+// ---- Events (architecture.md, Window events and lifecycle)
+
+// The main thread records events as they happen. As the update job starts, the main thread takes those recorded so
+// far, and the job delivers them at its start, before the update callback, in order, each to the callback set as it is
+// delivered: an event with no callback is dropped, but a close with none quits.
+
+typedef enum cog_event_kind { COG_EVENT_CLOSE, COG_EVENT_RESIZE, COG_EVENT_FOCUS } cog_event_kind;
+
+typedef struct cog_event {
+    cog_event_kind kind;
+    union {
+        cog_size size; // resize's, in pixels
+        bool focused;  // focus's
+    };
+} cog_event;
+
+void cog_event_record(cog_event event); // the main thread's
+bool cog_events_recorded(void);         // the main thread's: whether any is recorded and not yet taken
+void cog_events_take(void);             // the main thread's, while no update runs
+void cog_events_deliver(void);          // the update job's, at its start
+
 // ---- Files (architecture.md, Files)
 
 // The writes and removes the file space has started that their file systems have not completed, those the game
@@ -121,6 +144,10 @@ typedef struct cog_window_changes {
 typedef struct cog_window_state {
     cog_size size; // the content's, in pixels
     bool fullscreen;
+    bool focused;
+    bool minimized;
+    float scale;        // the display's scale factor: pixels per point
+    cog_rect safe_area; // in pixels; the whole window on desktop
 } cog_window_state;
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
@@ -132,8 +159,14 @@ void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), voi
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
 
-// The main thread's: the window's state as it now is, for the next snapshot.
+// The main thread's: the window's state as it now is, for the next snapshot. From the second report on, a size or a
+// focus unlike the last reported records a resize or a focus event, so each system reports whenever its window may
+// have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);
+
+// The main thread's: the state reported last, which the surface's size follows and render reads, nothing rendering
+// while minimised.
+const cog_window_state *cog_window_reported(void);
 
 // For tests: while set, opening the window fails, giving this reason, without calling the system's open.
 extern const char *cog_window_failure;
@@ -153,6 +186,9 @@ uint32_t cog_macos_window_count(void);     // the windows cog has open
 double cog_macos_refresh_rate(void);       // the display the window is on, in Hz
 void cog_macos_close_window(void);         // a close request, as from the close button: performClose:
 void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
+void cog_macos_resize_window(cog_size size); // the content, in pixels, as the user resizes it: its event comes at once
+// As the minimise button and the Dock's restore: the event comes once AppKit's animation ends, as an AppKit event.
+void cog_macos_minimize_window(bool minimized);
 
 // What the NSWindow shows, as AppKit reads it.
 typedef struct cog_macos_window_info {
