@@ -5,7 +5,6 @@
 #include "cog.h"
 
 #include <inttypes.h>
-#include <stdlib.h>
 
 struct cog_handle_slot {
     void *object;
@@ -44,8 +43,7 @@ static uint32_t new_slot(cog_handles *handles) {
     if (handles->count == handles->capacity) {
         if (handles->capacity > UINT32_MAX / 2) cog_log(COG_LOG_FATAL, "%s: every handle slot is taken", handles->name);
         uint32_t capacity = handles->capacity ? handles->capacity * 2 : 64;
-        cog_handle_slot *slots = realloc(handles->slots, capacity * sizeof *slots);
-        if (!slots) cog_log(COG_LOG_FATAL, "%s: out of memory for %" PRIu32 " handles", handles->name, capacity);
+        cog_handle_slot *slots = cog_realloc(handles->slots, capacity * sizeof *slots);
         handles->slots = slots;
         handles->capacity = capacity;
     }

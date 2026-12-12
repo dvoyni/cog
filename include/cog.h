@@ -74,8 +74,14 @@ COG_API COG_THREADSAFE cog_arena *cog_get_thread_arena(void);   // the calling t
 // A job item that returns false loses its thread-arena memory; state that must last until the next call
 // belongs elsewhere.
 
+#ifndef __cplusplus
 #define COG_ARENA_ALLOC(arena, type)          ((type *)cog_arena_alloc((arena), sizeof(type), _Alignof(type)))
 #define COG_ARENA_ALLOC_ARRAY(arena, type, n) ((type *)cog_arena_alloc((arena), sizeof(type) * (n), _Alignof(type)))
+#else
+#define COG_ARENA_ALLOC(arena, type)          (static_cast<type *>(cog_arena_alloc((arena), sizeof(type), alignof(type))))
+#define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type) * (n), alignof(type))))
+#endif
+// The arena macros work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms with alignof.
 
 typedef struct cog_job { uint64_t id; } cog_job;
 

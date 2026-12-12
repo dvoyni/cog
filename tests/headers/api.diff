@@ -26,6 +26,13 @@
 -typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
 +// typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
 @@
++#ifndef __cplusplus
+@@
++#else
++#define COG_ARENA_ALLOC(arena, type) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type), alignof(type))))
++#define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type) * (n), alignof(type))))
++#endif
+@@
 -#define COG_ASSERT(cond) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
 +#ifndef NDEBUG
 +#define COG_ASSERT(cond) ((cond) ? (void)0 : cog_log(COG_LOG_FATAL, "assertion failed: %s at %s:%d", #cond, __FILE__, __LINE__)) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing

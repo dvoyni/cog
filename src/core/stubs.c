@@ -4,21 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Memory
-void *cog_alloc(size_t) { return NULL; }
-void *cog_alloc_zero(size_t) { return NULL; }
-void *cog_realloc(void *, size_t) { return NULL; }
-void cog_free(void *) {}
-void cog_set_allocator(const cog_allocator *) {}
-cog_arena *cog_arena_create(size_t) { return NULL; }
-void cog_arena_destroy(cog_arena *) {}
-void *cog_arena_alloc(cog_arena *, size_t, size_t) { return NULL; }
-void *cog_arena_alloc_zero(cog_arena *, size_t, size_t) { return NULL; }
-size_t cog_arena_mark(const cog_arena *) { return 0; }
-void cog_arena_reset_to(cog_arena *, size_t) {}
-void cog_arena_reset(cog_arena *) {}
-cog_arena *cog_get_thread_arena(void) { return NULL; }
-
 // Jobs
 cog_job cog_job_run(cog_job_fn, void *, uint32_t, cog_job_priority) { return (cog_job){}; }
 void cog_job_wait(cog_job) {}
