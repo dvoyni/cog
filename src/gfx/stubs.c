@@ -55,10 +55,7 @@ cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_tex
 uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
 
 // Shaders
-cog_gfx_shader cog_gfx_shader_create(cog_resource, const char *, const char *const *, uint32_t) { return (cog_gfx_shader){}; }
 cog_gfx_shader cog_gfx_shader_get(const char *) { return (cog_gfx_shader){}; }
-cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader) { return 0; }
-void cog_gfx_shader_destroy(cog_gfx_shader) {}
 
 // Pipelines
 cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource, const cog_gfx_pipeline_desc *) { return (cog_gfx_pipeline){}; }

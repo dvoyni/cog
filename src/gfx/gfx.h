@@ -76,6 +76,93 @@ COG_THREADSAFE const cog_wgsl *cog_wgsl_reading_poll(cog_wgsl_reading *reading);
 // Frees the reading and its result, or abandons it while reads are pending, closing them. NULL does nothing.
 COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
 
+// Reflection (architecture.md, Graphics, Shaders and pipelines): what a preprocessed WGSL module declares, read in C at
+// the level of declarations, with no device. Comments, attributes split over lines and anything inside a function's
+// body change nothing; validating stays the device's.
+//
+// Its bindings are the module-scope variables with @group and @binding, of the kinds the slice draws with; any other
+// kind fails the reflection. Its entry points are the @vertex and @fragment functions. A vertex entry point's inputs
+// are its @location parameters and the @location members of its struct parameters, in the order they are declared.
+
+typedef enum cog_wgsl_kind {
+    COG_WGSL_UNIFORM,      // var<uniform>
+    COG_WGSL_STORAGE_READ, // var<storage> or var<storage, read>
+    COG_WGSL_TEXTURE,      // texture_2d<f32> or texture_2d_array<f32>, filterable
+    COG_WGSL_SAMPLER,      // sampler, filtering
+} cog_wgsl_kind;
+
+typedef enum cog_wgsl_dimension { COG_WGSL_NO_DIMENSION, COG_WGSL_2D, COG_WGSL_2D_ARRAY } cog_wgsl_dimension;
+
+typedef struct cog_wgsl_binding {
+    uint32_t group, binding;
+    const char *name;
+    cog_wgsl_kind kind;
+    const char *type;             // as declared, without spaces: "Camera", "array<vec4f>", "texture_2d<f32>", "sampler"
+    cog_wgsl_dimension dimension; // a texture's, NO_DIMENSION for the other kinds
+} cog_wgsl_binding;
+
+typedef enum cog_wgsl_stage { COG_WGSL_VERTEX, COG_WGSL_FRAGMENT } cog_wgsl_stage;
+
+typedef struct cog_wgsl_input {
+    uint32_t location;
+    const char *name; // the parameter's, or the struct member's
+    const char *type; // as declared, without spaces
+} cog_wgsl_input;
+
+typedef struct cog_wgsl_entry {
+    cog_wgsl_stage stage;
+    const char *name;
+    const cog_wgsl_input *inputs; // a vertex entry point's; none for a fragment one
+    uint32_t input_count;
+} cog_wgsl_entry;
+
+// What reflecting gave: everything it points to is its own.
+typedef struct cog_wgsl_reflection {
+    const cog_wgsl_binding *bindings; // in the order the module declares them
+    uint32_t binding_count;
+    const cog_wgsl_entry *entries; // in the order the module declares them
+    uint32_t entry_count;
+    uint32_t group_count; // groups 0 to the last a binding is in, a bind group layout each; 0 for none
+    const char *error;    // NULL, or the declaration it cannot read, and why
+    uint32_t error_line;  // the module's line of it, from 1
+    cog_arena *arena;     // holds all of it
+} cog_wgsl_reflection;
+
+// Reflects the module text. Never NULL; free it with cog_wgsl_reflection_destroy, which ignores NULL.
+COG_THREADSAFE cog_wgsl_reflection *cog_wgsl_reflect(cog_bytes text);
+COG_THREADSAFE void cog_wgsl_reflection_destroy(cog_wgsl_reflection *reflection);
+
+// The binding named name in reflection, NULL for none and for a NULL reflection.
+COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_reflection *reflection, const char *name);
+
+// Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines). A shader's source is preprocessed,
+// reflected and compiled on the main thread, at step 2 of the next frame, once there is a device; until then it
+// waits, reading PENDING. Its includes are the cog: sources registered here, which need no file system.
+
+// Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
+// replaces its text. Both stay valid for good.
+COG_THREADSAFE void cog_gfx_embed_wgsl(const char *path, const char *text);
+
+// A ready shader's reflection, for pipelines and for scene's materials, which find bindings by name in it: NULL until
+// the shader is ready, and for 0 and a failed shader. It stays valid until the shader is destroyed.
+COG_THREADSAFE const cog_wgsl_reflection *cog_gfx_shader_reflection(cog_gfx_shader shader);
+
+// A shader's GPU objects, each system's: natively the module, its bind group layouts and its pipeline layout.
+typedef struct cog_gfx_shader_gpu cog_gfx_shader_gpu;
+
+// A ready shader's GPU objects, for pipelines, on the main thread: NULL until the shader is ready, and for 0 and a
+// failed shader. They stay valid until the shader is destroyed.
+const cog_gfx_shader_gpu *cog_gfx_shader_get_gpu(cog_gfx_shader shader);
+
+typedef enum cog_gfx_compiled { COG_GFX_COMPILED, COG_GFX_COMPILE_FAILED, COG_GFX_NO_DEVICE } cog_gfx_compiled;
+
+// The device's side of a shader, on the main thread: compiles text, the preprocessed module, and makes a bind group
+// layout for each of reflection's groups. COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE
+// while there is no device to compile on. cog_gfx_shader_release frees what it made; NULL does nothing.
+cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
+                                        char *why, size_t why_size);
+void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
+
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing), natively: the web's come with cog.js's webgpu.h. All of it is the main thread's.
 

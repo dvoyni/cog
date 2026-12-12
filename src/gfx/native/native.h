@@ -1,0 +1,26 @@
+// gfx's native private header: what its native sources share through wgpu-native, and what its tests reach. All of
+// it is the main thread's.
+
+#ifndef COG_GFX_NATIVE_H
+#define COG_GFX_NATIVE_H
+
+#include "gfx/gfx.h"
+#include "wgpu.h"
+
+// The device, NULL until cog_gfx_open_window or cog_gfx_open_offscreen has made it.
+WGPUDevice cog_gfx_device(void);
+
+// A compiled shader's GPU objects: its module, a bind group layout for each group from 0 to its last, a skipped one
+// empty, and the pipeline layout of them all that every pipeline made from it shares.
+struct cog_gfx_shader_gpu {
+    WGPUShaderModule module;
+    WGPUPipelineLayout layout;
+    uint32_t group_count;
+    WGPUBindGroupLayout groups[];
+};
+
+// The layout entry of a reflected binding: visible to every stage, a buffer of no minimum size, a filterable float
+// texture and a filtering sampler.
+WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding);
+
+#endif // COG_GFX_NATIVE_H
