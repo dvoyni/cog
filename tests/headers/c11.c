@@ -1,0 +1,30 @@
+// cog_test.h, and with it cog.h and cog_math.h, as a C11 game sees them: built with -std=c11 -Wall -Wextra
+// -Wpedantic -Werror, using every macro.
+
+#include "cog_test.h"
+
+#if COG_VERSION != COG_VERSION_NUM(0, 1, 0)
+#error "COG_VERSION is not 0.1.0"
+#endif
+
+static int body(void *payload) {
+    (void)payload;
+    return 0;
+}
+
+int main(void) {
+    int value = 1;
+    cog_bytes bytes = COG_BYTES(value);
+    COG_ASSERT(bytes.size == sizeof value);
+
+    cog_gfx_bind bind = {0};
+    bind.data = bytes;
+    COG_GFX_SET_GROUP(1, bind, bind);
+
+    int *one = COG_ARENA_ALLOC(cog_get_thread_arena(), int);
+    int *many = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), int, 4);
+    (void)one, (void)many;
+
+    cog_test_desc desc = {0};
+    return cog_test_run(&desc, body, NULL);
+}
