@@ -79,7 +79,7 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "includes_tests.c", "preprocessor_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "tree_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };
 
 const Sources = struct {

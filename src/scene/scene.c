@@ -6,6 +6,10 @@
 // handle stale; a slot whose counter wraps to 0 is never used again, and no live node has counter 0, so no handle is 0.
 // Freed slots are reused last freed first, so siblings keep their creation order by a sequence number of their own.
 //
+// Each node keeps its world transform once computed. A change to a node's local transform or parent marks it and its
+// subtree, and a read computes the marked nodes from its node up to the first unmarked one, top down; the rest of a
+// subtree waits for its own reads. A marked node's subtree is always marked too, so marking stops where it finds one.
+//
 // Node and scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and
 // render reads them, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
@@ -34,6 +38,7 @@ typedef struct node {
     // Slots, or none. Children in creation order. A free slot's next_sibling is the next free one.
     uint32_t parent, first_child, last_child, prev_sibling, next_sibling;
     bool visible;
+    bool marked; // its world transform is to be computed again
     uint32_t layers;
     uint64_t user_data;
     uint32_t kinds;                         // a bit per cog_scene_kind it carries
@@ -41,6 +46,7 @@ typedef struct node {
     cog_vec3 position;
     cog_quat rotation;
     cog_vec3 scale;
+    cog_mat4 world; // its world transform, unless marked
 } node;
 
 static cog_handles scenes = {.name = "scene"};
@@ -53,6 +59,7 @@ static struct {
     uint32_t count, capacity;
     uint32_t first_free;
     uint64_t created; // nodes created so far
+    uint64_t computed; // world transforms computed so far
 } pool = {.first_free = none};
 
 static cog_node handle_of(uint32_t slot) {
@@ -129,6 +136,7 @@ static uint32_t new_node(scene *s, uint32_t parent) {
         .layers = 1,
         .rotation = cog_quat_identity(),
         .scale = {1, 1, 1},
+        .marked = true,
     };
     if (parent != none) link(slot, parent);
     return slot;
@@ -190,6 +198,43 @@ static void unlink(uint32_t slot) {
     else p->first_child = n->next_sibling;
     if (n->next_sibling != none) pool.nodes[n->next_sibling].prev_sibling = n->prev_sibling;
     else p->last_child = n->prev_sibling;
+}
+
+// Marks top's world transform and its subtree's to be computed again, skipping subtrees already marked.
+static void mark(uint32_t top) {
+    for (uint32_t slot = top, next; slot != none; slot = next) {
+        node *n = &pool.nodes[slot];
+        next = none;
+        if (!n->marked) {
+            n->marked = true;
+            next = n->first_child;
+        }
+        // Without a child to go down to, the next sibling of slot or of the nearest node above it, below top.
+        while (next == none && slot != top) {
+            next = pool.nodes[slot].next_sibling;
+            if (next == none) slot = pool.nodes[slot].parent;
+        }
+    }
+}
+
+// slot's world transform, computing it and the marked nodes above it first.
+static cog_mat4 world_of(uint32_t slot) {
+    if (!pool.nodes[slot].marked) return pool.nodes[slot].world;
+    uint32_t depth = 0;
+    for (uint32_t above = slot; above != none && pool.nodes[above].marked; above = pool.nodes[above].parent) depth++;
+    cog_arena *arena = cog_get_thread_arena();
+    size_t start = cog_arena_mark(arena);
+    uint32_t *path = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, depth);
+    for (uint32_t i = 0, above = slot; i < depth; i++, above = pool.nodes[above].parent) path[i] = above;
+    while (depth) {
+        node *n = &pool.nodes[path[--depth]];
+        cog_mat4 local = cog_mat4_trs(n->position, n->rotation, n->scale);
+        n->world = n->parent != none ? cog_mat4_mul(pool.nodes[n->parent].world, local) : local;
+        n->marked = false;
+        pool.computed++;
+    }
+    cog_arena_reset_to(arena, start);
+    return pool.nodes[slot].world;
 }
 
 // Scenes.
@@ -293,6 +338,7 @@ void cog_node_set_parent(cog_node id, cog_node parent_id) {
     if (n->parent == parent) return;
     unlink(slot);
     link(slot, parent);
+    mark(slot);
 }
 
 cog_node cog_node_get_parent(cog_node id) {
@@ -350,22 +396,59 @@ bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
     return true;
 }
 
+// Transforms.
+
+// The node id names, as find gives it, with its subtree marked for the local transform the caller sets.
+static node *moving(cog_node id, const char *call) {
+    node *n = find(id, call);
+    if (n) mark((uint32_t)id.id);
+    return n;
+}
+
 void cog_node_set_transform(cog_node id, cog_vec3 position, cog_quat rotation, cog_vec3 scale) {
-    node *n = find(id, __func__);
+    node *n = moving(id, __func__);
     if (!n) return;
     n->position = position;
     n->rotation = rotation;
     n->scale = scale;
 }
 
+void cog_node_set_position(cog_node id, cog_vec3 position) {
+    node *n = moving(id, __func__);
+    if (n) n->position = position;
+}
+
+void cog_node_set_rotation(cog_node id, cog_quat rotation) {
+    node *n = moving(id, __func__);
+    if (n) n->rotation = rotation;
+}
+
+void cog_node_set_scale(cog_node id, cog_vec3 scale) {
+    node *n = moving(id, __func__);
+    if (n) n->scale = scale;
+}
+
+cog_vec3 cog_node_get_position(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? n->position : (cog_vec3){};
+}
+
+cog_quat cog_node_get_rotation(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? n->rotation : (cog_quat){};
+}
+
+cog_vec3 cog_node_get_scale(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? n->scale : (cog_vec3){};
+}
+
 cog_mat4 cog_node_get_world_transform(cog_node id) {
-    if (!find(id, __func__)) return (cog_mat4){};
-    cog_mat4 world = cog_mat4_identity();
-    for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent) {
-        node *p = &pool.nodes[slot];
-        world = cog_mat4_mul(cog_mat4_trs(p->position, p->rotation, p->scale), world);
-    }
-    return world;
+    return find(id, __func__) ? world_of((uint32_t)id.id) : (cog_mat4){};
+}
+
+uint64_t cog_scene_world_transforms_computed(void) {
+    return pool.computed;
 }
 
 // Attachments.
