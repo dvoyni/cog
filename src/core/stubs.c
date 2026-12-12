@@ -5,14 +5,7 @@
 #include "cog.h"
 
 // Jobs
-cog_job cog_job_run(cog_job_fn, void *, uint32_t, cog_job_priority) { return (cog_job){}; }
-void cog_job_wait(cog_job) {}
-bool cog_job_is_done(cog_job) { return false; }
-uint32_t cog_job_get_progress(cog_job) { return 0; }
-void cog_job_cancel(cog_job) {}
 void cog_set_background_budget(float) {}
-uint32_t cog_job_get_worker_count(void) { return 0; }
-uint32_t cog_job_get_thread_index(void) { return 0; }
 
 // Resources
 cog_resource cog_resource_id(const char *) { return (cog_resource){}; }

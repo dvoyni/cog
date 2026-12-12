@@ -1,5 +1,5 @@
-// Threads and sleeping for core's tests, on POSIX and Windows. The web has neither: its tests skip first. On
-// Linux, a test including it defines _DEFAULT_SOURCE before its first header, for nanosleep.
+// Threads, the core count and sleeping for core's tests, on POSIX and Windows. The web has none of them: its tests
+// skip first. On Linux, a test including it defines _DEFAULT_SOURCE before its first header, for nanosleep and sysconf.
 
 #pragma once
 
@@ -10,6 +10,7 @@
 #else
 #include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 typedef void (*thread_fn)(int index);
@@ -59,6 +60,15 @@ static bool run_threads(int count, thread_fn fn) {
     for (int i = 0; i < n; i++) pthread_join(handles[i], nullptr);
 #endif
     return n == count;
+}
+
+// The CPU cores the system has online, as the system reports them.
+static int core_count(void) {
+#if defined(_WIN32)
+    return (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+#else
+    return (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
 }
 
 static void sleep_ms(int ms) {

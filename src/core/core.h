@@ -40,6 +40,13 @@ void cog_wait(volatile uint32_t *address, uint32_t expected);
 void cog_wake_one(volatile uint32_t *address);
 void cog_wake_all(volatile uint32_t *address);
 
+// Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
+// the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
+// it could not start.
+
+uint32_t cog_cpu_count(void);
+bool cog_thread_start(void (*fn)(void *arg), void *arg);
+
 // Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
 // never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
 // and its slot's counter in bits 40 to 63, so the tag, never 0, keeps every id non-zero and the ids of two tables
