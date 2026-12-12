@@ -211,8 +211,9 @@ COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a handle for a
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state.
-// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them. One
-// that would close a cycle, its own id or a sub-id of it included, fails its id, and the cycle is logged.
+// Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
+// Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
+// that would close a cycle, its own id included, fails its id, and the cycle is logged.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
                                                       bool reload);
 
