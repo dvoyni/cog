@@ -1254,13 +1254,14 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     cog_on_resource_request("long/c", false, get_then_create, (void *)long_c_gets);
     hear("\"long/");
     load("long/a");
+    // Each id is loaded by the loader before it, so it is settled only once that one is.
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("long/a"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("long/b"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("long/c"));
     CHECK_EQ_INT(1, errors_heard(1));
     CHECK_EQ_STR("\"long/c\": depending on \"long/a\" would close a cycle: "
                  "\"long/c\" -> \"long/a\" -> \"long/b\" -> \"long/c\"",
                  heard.last);
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle("long/a"));
-    CHECK_EQ_INT(COG_RESOURCE_READY, settle("long/b"));
     unload("long/a");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/b"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/c"));
