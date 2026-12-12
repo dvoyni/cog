@@ -30,22 +30,12 @@ void cog_scene_draw(cog_scene, const cog_scene_pass *) {}
 const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
 const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
-void cog_node_set_parent(cog_node, cog_node) {}
-cog_node cog_node_get_parent(cog_node) { return (cog_node){}; }
-cog_node cog_node_get_first_child(cog_node) { return (cog_node){}; }
-cog_node cog_node_get_next_sibling(cog_node) { return (cog_node){}; }
 void cog_node_set_position(cog_node, cog_vec3) {}
 void cog_node_set_rotation(cog_node, cog_quat) {}
 void cog_node_set_scale(cog_node, cog_vec3) {}
 cog_vec3 cog_node_get_position(cog_node) { return (cog_vec3){}; }
 cog_quat cog_node_get_rotation(cog_node) { return (cog_quat){}; }
 cog_vec3 cog_node_get_scale(cog_node) { return (cog_vec3){}; }
-void cog_node_set_visible(cog_node, bool) {}
-bool cog_node_is_visible(cog_node) { return false; }
-void cog_node_set_layers(cog_node, uint32_t) {}
-uint32_t cog_node_get_layers(cog_node) { return 0; }
-void cog_node_set_user_data(cog_node, uint64_t) {}
-uint64_t cog_node_get_user_data(cog_node) { return 0; }
 bool cog_scene_raycast(cog_scene, cog_ray, uint32_t, cog_scene_hit *) { return false; }
 uint32_t cog_scene_raycast_all(cog_scene, cog_ray, uint32_t, cog_scene_hit *, uint32_t) { return 0; }
 void cog_scene_debug_line(cog_scene, cog_vec3, cog_vec3, cog_color, float) {}

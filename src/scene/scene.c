@@ -4,7 +4,7 @@
 // Every scene's nodes share one pool of slots, so a node's handle, its slot index in bits 0 to 31 and its slot's counter
 // in bits 32 to 63, leads straight to its data. A slot's counter grows as its node is destroyed, which makes the old
 // handle stale; a slot whose counter wraps to 0 is never used again, and no live node has counter 0, so no handle is 0.
-// Freed slots are reused last freed first.
+// Freed slots are reused last freed first, so siblings keep their creation order by a sequence number of their own.
 //
 // Node and scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and
 // render reads them, never at once. So nothing here locks, and a call from a background job's item does nothing.
@@ -30,8 +30,12 @@ typedef struct scene {
 typedef struct node {
     scene *scene;     // NULL for a free slot
     uint32_t counter; // the live node's; for a free slot, the next node's
+    uint64_t created; // the node's place in creation order, across all scenes
     // Slots, or none. Children in creation order. A free slot's next_sibling is the next free one.
     uint32_t parent, first_child, last_child, prev_sibling, next_sibling;
+    bool visible;
+    uint32_t layers;
+    uint64_t user_data;
     uint32_t kinds;                         // a bit per cog_scene_kind it carries
     uint32_t records[COG_SCENE_KIND_COUNT]; // its record's index in each kind's table it carries
     cog_vec3 position;
@@ -48,6 +52,7 @@ static struct {
     node *nodes;
     uint32_t count, capacity;
     uint32_t first_free;
+    uint64_t created; // nodes created so far
 } pool = {.first_free = none};
 
 static cog_node handle_of(uint32_t slot) {
@@ -82,6 +87,21 @@ static scene *find_scene(cog_scene id, const char *call) {
     return cog_handle_get(&scenes, id.id, call, nullptr);
 }
 
+// Puts slot among parent's children at its place in creation order.
+static void link(uint32_t slot, uint32_t parent) {
+    node *n = &pool.nodes[slot], *p = &pool.nodes[parent];
+    uint32_t prev = p->last_child;
+    while (prev != none && pool.nodes[prev].created > n->created) prev = pool.nodes[prev].prev_sibling;
+    uint32_t next = prev != none ? pool.nodes[prev].next_sibling : p->first_child;
+    n->parent = parent;
+    n->prev_sibling = prev;
+    n->next_sibling = next;
+    if (prev != none) pool.nodes[prev].next_sibling = slot;
+    else p->first_child = slot;
+    if (next != none) pool.nodes[next].prev_sibling = slot;
+    else p->last_child = slot;
+}
+
 // A new node of s under parent, or none, last among its children.
 static uint32_t new_node(scene *s, uint32_t parent) {
     uint32_t slot = pool.first_free, counter = 1;
@@ -99,20 +119,18 @@ static uint32_t new_node(scene *s, uint32_t parent) {
     *n = (node){
         .scene = s,
         .counter = counter,
-        .parent = parent,
+        .created = pool.created++,
+        .parent = none,
         .first_child = none,
         .last_child = none,
         .prev_sibling = none,
         .next_sibling = none,
+        .visible = true,
+        .layers = 1,
         .rotation = cog_quat_identity(),
         .scale = {1, 1, 1},
     };
-    if (parent == none) return slot;
-    node *p = &pool.nodes[parent];
-    n->prev_sibling = p->last_child;
-    if (p->last_child != none) pool.nodes[p->last_child].next_sibling = slot;
-    else p->first_child = slot;
-    p->last_child = slot;
+    if (parent != none) link(slot, parent);
     return slot;
 }
 
@@ -138,11 +156,12 @@ static void detach(uint32_t slot, cog_scene_kind kind) {
     pool.nodes[(uint32_t)table->nodes[index].id].records[kind] = index;
 }
 
-// Frees a node's slot once its children are gone, with its records unless its whole scene goes, tables and all.
+// Frees a node's slot once its children are gone, with the records its kind bits name unless its whole scene goes,
+// tables and all.
 static void free_slot(uint32_t slot, bool scene_goes) {
-    if (!scene_goes)
-        for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) detach(slot, kind);
     node *n = &pool.nodes[slot];
+    if (!scene_goes)
+        for (uint32_t kinds = n->kinds; kinds; kinds &= kinds - 1) detach(slot, (cog_scene_kind)__builtin_ctz(kinds));
     n->scene = nullptr;
     if (++n->counter == 0) return;
     n->next_sibling = pool.first_free;
@@ -238,6 +257,97 @@ bool cog_node_is_valid(cog_node id) {
 cog_scene cog_node_get_scene(cog_node id) {
     node *n = find(id, __func__);
     return n ? n->scene->handle : (cog_scene){};
+}
+
+// Tree.
+
+// slot's handle, or 0 for none.
+static cog_node handle_or_0(uint32_t slot) {
+    return slot != none ? handle_of(slot) : (cog_node){};
+}
+
+void cog_node_set_parent(cog_node id, cog_node parent_id) {
+    node *n = find(id, __func__);
+    if (!n) return;
+    if (n->parent == none) {
+        cog_fail_at_call(__func__, "node 0x%016" PRIx64 " is its scene's root, which cannot be moved", id.id);
+        return;
+    }
+    uint32_t slot = (uint32_t)id.id, parent = n->scene->root;
+    if (parent_id.id) {
+        node *p = find(parent_id, __func__);
+        if (!p) return;
+        if (p->scene != n->scene) {
+            cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is in another scene than node 0x%016" PRIx64,
+                             parent_id.id, id.id);
+            return;
+        }
+        parent = (uint32_t)parent_id.id;
+        for (uint32_t above = parent; above != none; above = pool.nodes[above].parent)
+            if (above == slot) {
+                cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is node 0x%016" PRIx64 " or under it",
+                                 parent_id.id, id.id);
+                return;
+            }
+    }
+    if (n->parent == parent) return;
+    unlink(slot);
+    link(slot, parent);
+}
+
+cog_node cog_node_get_parent(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? handle_or_0(n->parent) : (cog_node){};
+}
+
+cog_node cog_node_get_first_child(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? handle_or_0(n->first_child) : (cog_node){};
+}
+
+cog_node cog_node_get_next_sibling(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? handle_or_0(n->next_sibling) : (cog_node){};
+}
+
+// Visibility, layers and user data.
+
+void cog_node_set_visible(cog_node id, bool visible) {
+    node *n = find(id, __func__);
+    if (n) n->visible = visible;
+}
+
+bool cog_node_is_visible(cog_node id) {
+    node *n = find(id, __func__);
+    return n && n->visible;
+}
+
+void cog_node_set_layers(cog_node id, uint32_t mask) {
+    node *n = find(id, __func__);
+    if (n) n->layers = mask;
+}
+
+uint32_t cog_node_get_layers(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? n->layers : 0;
+}
+
+void cog_node_set_user_data(cog_node id, uint64_t value) {
+    node *n = find(id, __func__);
+    if (n) n->user_data = value;
+}
+
+uint64_t cog_node_get_user_data(cog_node id) {
+    node *n = find(id, __func__);
+    return n ? n->user_data : 0;
+}
+
+bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
+    node *n = live(id);
+    if (!n || !(n->layers & (layers ? layers : 1))) return false;
+    for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent)
+        if (!pool.nodes[slot].visible) return false;
+    return true;
 }
 
 void cog_node_set_transform(cog_node id, cog_vec3 position, cog_quat rotation, cog_vec3 scale) {
