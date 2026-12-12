@@ -31,10 +31,10 @@ COG_API bool cog_test_step(void);
 COG_API COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
 // Injected events: queued as if the system sent them; the next step's update sees them.
-COG_API void cog_test_key_down(cog_key key);
+COG_API void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 COG_API void cog_test_key_up(cog_key key);
 COG_API void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
-COG_API void cog_test_mouse_move(cog_vec2 position);                // window pixels
+COG_API void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 COG_API void cog_test_mouse_button_down(cog_mouse_button button);
 COG_API void cog_test_mouse_button_up(cog_mouse_button button);
 COG_API void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user

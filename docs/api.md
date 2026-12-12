@@ -1389,10 +1389,10 @@ bool cog_test_step(void);
 COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
 // Injected events: queued as if the system sent them; the next step's update sees them.
-void cog_test_key_down(cog_key key);
+void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 void cog_test_key_up(cog_key key);
 void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
-void cog_test_mouse_move(cog_vec2 position);                // window pixels
+void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 void cog_test_mouse_button_down(cog_mouse_button button);
 void cog_test_mouse_button_up(cog_mouse_button button);
 void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user

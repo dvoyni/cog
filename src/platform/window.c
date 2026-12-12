@@ -1,8 +1,8 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
 // the update reads the state the system reported from the snapshot taken as it starts, a report that changes the size
-// or the focus recording its event (api.md, Window, Window events and lifecycle; architecture.md, Window, Window events
-// and lifecycle; platform.h).
+// or the focus recording its event, and one losing focus releasing the input still down (api.md, Window, Window events
+// and lifecycle; architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -160,7 +160,9 @@ void cog_window_report(const cog_window_state *state) {
     }
     if (state->size.w != last.size.w || state->size.h != last.size.h)
         cog_event_record((cog_event){COG_EVENT_RESIZE, .size = state->size});
-    if (state->focused != last.focused) cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
+    if (state->focused == last.focused) return;
+    cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
+    if (!state->focused) cog_input_release_all();
 }
 
 const cog_window_state *cog_window_reported(void) {

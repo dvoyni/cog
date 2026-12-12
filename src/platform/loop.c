@@ -143,8 +143,8 @@ static void apply_queue(void) {
 }
 
 // Delivers the events taken, then runs the updates due, each reading the callback anew, so one set meanwhile is the
-// one called; each is followed by the high-priority items it left where there are no workers. As a job's item, or
-// inline.
+// one called, and taking the input snapshot as it starts; each is followed by the high-priority items it left where
+// there are no workers. As a job's item, or inline.
 static bool run_updates(void *, uint32_t) {
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
@@ -153,6 +153,7 @@ static bool run_updates(void *, uint32_t) {
         void *payload = loop.update_payload;
         cog_mutex_unlock(&loop.lock);
         if (!fn) break;
+        cog_input_snapshot();
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();

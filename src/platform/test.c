@@ -1,11 +1,11 @@
 // cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step and
-// the window's injected events (api.md, Tests; architecture.md, Testing; platform.h). Each system's cog_test_run starts
-// its engine between cog_test_begin and cog_test_body.
+// the injected input and window events (api.md, Tests; architecture.md, Testing; platform.h). Each system's
+// cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
-// An injected event is reported or recorded at once, as the system's window code does when its event comes: so the
-// next step's update sees it, and an injected resize resizes the surface, or offscreen the target, which follow the
-// size reported. Offscreen, the target stands for the window: its size is reported as the window's, focused, at scale
-// 1, all of it safe.
+// An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
+// a mouse move's delta being the move from the last position: so the next step's update sees it, and an injected
+// resize resizes the surface, or offscreen the target, which follow the size reported. Offscreen, the target stands for
+// the window: its size is reported as the window's, focused, at scale 1, all of it safe.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
@@ -135,4 +135,37 @@ void cog_test_window_safe_area(cog_rect area) {
 
 void cog_test_window_close(void) {
     if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
+}
+
+void cog_test_key_down(cog_key key) {
+    if (in_body(__func__) && cog_key_ok(__func__, key)) cog_input_key(key, true);
+}
+
+void cog_test_key_up(cog_key key) {
+    if (in_body(__func__) && cog_key_ok(__func__, key)) cog_input_key(key, false);
+}
+
+void cog_test_text(const char *utf8) {
+    if (!in_body(__func__)) return;
+    if (!utf8) {
+        cog_fail_at_call(__func__, "utf8 is NULL");
+        return;
+    }
+    cog_input_text(utf8);
+}
+
+void cog_test_mouse_move(cog_vec2 position) {
+    if (in_body(__func__)) cog_input_mouse_move(position);
+}
+
+void cog_test_mouse_button_down(cog_mouse_button button) {
+    if (in_body(__func__) && cog_mouse_button_ok(__func__, button)) cog_input_mouse_button(button, true);
+}
+
+void cog_test_mouse_button_up(cog_mouse_button button) {
+    if (in_body(__func__) && cog_mouse_button_ok(__func__, button)) cog_input_mouse_button(button, false);
+}
+
+void cog_test_mouse_wheel(cog_vec2 notches) {
+    if (in_body(__func__)) cog_input_mouse_wheel(notches);
 }
