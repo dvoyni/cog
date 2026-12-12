@@ -5,13 +5,6 @@
 #include "cog_test.h"
 
 // Window
-void cog_set_window_title(const char *) {}
-void cog_set_window_size(cog_size) {}
-void cog_set_window_min_size(cog_size) {}
-void cog_set_window_resizable(bool) {}
-void cog_set_window_fullscreen(bool) {}
-void cog_set_window_orientation(cog_orientation) {}
-bool cog_is_window_created(void) { return false; }
 cog_size cog_get_window_size(void) { return (cog_size){}; }
 bool cog_is_window_fullscreen(void) { return false; }
 cog_rect cog_get_window_safe_area(void) { return (cog_rect){}; }

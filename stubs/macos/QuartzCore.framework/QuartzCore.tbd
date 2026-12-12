@@ -1,7 +1,10 @@
-# QuartzCore, which wgpu-native reaches only through the Objective-C runtime,
-# so that dyld loads it.
+# What libcog.a takes from QuartzCore: platform's CAMetalLayer class, and
+# what wgpu-native reaches through the Objective-C runtime, so that dyld loads it.
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
 install-name:    '/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore'
+exports:
+  - targets:         [ arm64-macos ]
+    objc-classes:    [ CAMetalLayer ]
 ...

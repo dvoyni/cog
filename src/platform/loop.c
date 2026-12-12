@@ -195,6 +195,7 @@ static uint32_t count_due(double now) {
 static void start_updates(void) {
     loop.due = count_due(cog_hooks.clock());
     if (!loop.due) return;
+    cog_window_snapshot();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
     if (cog_job_get_worker_count() == 0) {
         run_updates(nullptr, 0);
@@ -252,3 +253,4 @@ double cog_loop_next_frame_time(void) {
     if (updating()) return cog_hooks.clock() + 1 / loop.rate_used;
     return loop.origin + (double)loop.counted / loop.rate_used;
 }
+
