@@ -168,7 +168,8 @@ COG_API COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a hand
 // cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
 // file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
-// reload: the id is being recreated (device loss) into the same handles, so do not write game state.
+// reload: the id is being recreated (device loss) into the same handles, so do not write game state; its gets,
+// loads and unloads then change no reference counts.
 // Ids it gets or loads are its dependencies, held until it is unloaded or unloads them; it never waits for them.
 // Its own sub-ids are not: they load, unload and fail with its id, so getting one only gives its handle. A dependency
 // that would close a cycle, its own id included, fails its id, and the cycle is logged.
