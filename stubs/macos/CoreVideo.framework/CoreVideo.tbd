@@ -1,0 +1,10 @@
+# What libcog.a takes from CoreVideo (architecture.md, Build: Cross-compiled).
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _CVDisplayLinkCreateWithCGDisplay, _CVDisplayLinkRelease,
+                       _CVDisplayLinkSetOutputCallback, _CVDisplayLinkStart, _CVDisplayLinkStop ]
+...

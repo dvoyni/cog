@@ -21,8 +21,10 @@ const sources = [_]Sources{
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
-    .{ .dir = "platform", .files = &.{ "files.c", "loop.c", "stubs.c" } },
-    .{ .dir = "platform/native", .files = &.{"run.c"} },
+    .{ .dir = "platform", .files = &.{ "files.c", "loop.c", "stubs.c", "window.c" } },
+    .{ .dir = "platform/macos", .files = &.{ "nswindow.m", "run.m" } },
+    .{ .dir = "platform/native", .files = &.{"run.c"}, .except = .macos },
+    .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{"run.c"} },
     .{ .dir = "gfx", .files = &.{ "preprocessor.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
@@ -75,7 +77,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{"preprocessor_tests.c"} },
 };
 
@@ -394,7 +396,8 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 
 /// The system frameworks and libraries wgpu-native needs in what links it,
 /// and on Apple those of miniaudio, which links them rather than loading them
-/// at run time. Android's libandroid comes with the NDK's sysroot.
+/// at run time, and of platform's AppKit code on macOS. Android's libandroid
+/// comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
     libs: []const []const u8 = &.{},
@@ -402,7 +405,7 @@ const WgpuNeeds = struct {
 
 fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
-        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox" } },
+        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo" } },
         // miniaudio's iOS build takes its audio session from AVFoundation.
         .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation" } },
         // Zig builds LLVM's libunwind and links it statically. On glibc it

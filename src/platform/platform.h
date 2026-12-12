@@ -46,14 +46,49 @@ void cog_loop_wait_for_update(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
 // word that moves when that changes sooner, as when an update ends or the game quits. A driver reads the word, then
-// the time, and sleeps until either changes.
+// the time, and sleeps until either changes, as cog_loop_sleep does.
 double cog_loop_next_frame_time(void);
 extern volatile uint32_t cog_loop_signal;
+
+// Sleeps until the next frame has something to do, or the signal moves. Native only: nothing sleeps on the web.
+void cog_loop_sleep(void);
 
 // Queues fn to run on the main thread at step 2 of the next frame, after the work queued before it, with a copy of
 // size bytes from data, aligned for any C type; the copy lives until fn returns. From any thread: resource uploads
 // and their updates, and whatever else belongs on the main thread. Work queued before cog_run is applied in its first
 // frame, before the first update and render.
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
+
+// The window (architecture.md, Window). The setters only ask for it, from any thread. The system's begin_frame opens it
+// on the main thread at the start of the next frame, through cog_window_open_if_wanted; as updates start, the main
+// thread takes the snapshot they read, so cog_is_window_created reads true from the first update after the window
+// opened.
+
+// The main thread's. Once a setter has been called and while the window is not open, calls the system's open, which
+// makes the window and gives NULL, or why it could not; then the engine cannot go on, so this logs the reason at
+// COG_LOG_ERROR and exits the process with code 1.
+void cog_window_open_if_wanted(const char *(*open)(void));
+bool cog_window_is_open(void);  // the main thread's
+void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
+
+// For tests: while set, opening the window fails, giving this reason, without calling the system's open.
+extern const char *cog_window_failure;
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+#if TARGET_OS_OSX
+// macOS's window, from AppKit's code in platform/macos/. All are the main thread's.
+
+void *cog_macos_metal_layer(void); // the CAMetalLayer the window's view hosts, for gfx's surface; NULL before it opens
+
+// For tests.
+bool cog_macos_has_application(void);      // whether NSApplication has been made
+uint32_t cog_macos_window_count(void);     // the windows cog has open
+double cog_macos_refresh_rate(void);       // the display the window is on, in Hz
+void cog_macos_close_window(void);         // a close request, as from the close button: performClose:
+void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
+#endif
 
 #endif // COG_PLATFORM_H
