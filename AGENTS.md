@@ -44,7 +44,7 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
 - `zig build check-vendor` checks the vendored libraries' internal linkage, and `zig build check-web` the web's `libcog.a` for WASI imports. Both read the libraries with `llvm-nm`, else `nm`: macOS's reads them all, and on Linux CI installs llvm.
 - `zig build zip check-zip -Dtarget=<triple> -Doptimize=<Debug or the release mode>` packs `zig-out/cog-<version>-<target>-<debug|release>.zip` and checks it, linking a program with its README's lines. The release mode is ReleaseFast, and ReleaseSmall for `wasm32-wasi`. It needs the host's `zip` and `unzip`.
 - `zig build tools-zip check-tools-zip` packs `cogtool` for each desktop host into `zig-out/cog-tools-<version>-<host>.zip` and checks them, whatever `-Dtarget` and `-Doptimize` say, running the one for this host. It needs the host's `zip` and `unzip`. `zig build` installs `cogtool` into `zig-out/bin` where the target is a desktop host, and `zig build test` runs its tests there.
-- `zig build examples` builds every example under `examples/` for `-Dtarget` into `zig-out/examples`; `zig build run-<name>` builds one for the host and runs it, such as `zig build run-minimal`.
+- `zig build examples` builds every example under `examples/` for `-Dtarget` into `zig-out/examples/<name>/`, beside the files it ships: its `files/` as they are and its `data/` packed into `data.pack`; `zig build run-<name>` builds one for the host and runs it there, such as `zig build run-minimal`, its saves kept in `.zig-cache/examples-home`.
 
 ## The suite
 
