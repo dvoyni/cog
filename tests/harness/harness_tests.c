@@ -1,0 +1,218 @@
+// The harness's own tests: each runs a fixture test apart from itself and
+// checks its outcome and what it printed.
+
+#include "test.h"
+
+#include <math.h>
+#include <string.h>
+
+static char message[1024];
+static int line; // the line of a fixture's check
+static bool ran_past; // whether a fixture went on after its check
+
+static enum test_outcome run(void (*fn)(void)) {
+    struct test fixture = {"fixture", fn, nullptr};
+    ran_past = false;
+    return test_run_one(&fixture, message, sizeof message);
+}
+
+// Whether the message starts with "<this file>:<line>: <check>".
+static bool says_where(const char *check) {
+    char expected[512];
+    snprintf(expected, sizeof expected, "%s:%d: %s", __FILE__, line, check);
+    return strncmp(message, expected, strlen(expected)) == 0;
+}
+
+static void check_true(void) {
+    CHECK(1 + 1 == 2);
+    ran_past = true;
+}
+
+TEST(check_passes_when_its_condition_holds) {
+    CHECK_EQ_INT(TEST_PASSED, run(check_true));
+    CHECK(ran_past);
+    CHECK_EQ_STR("", message);
+}
+
+static void check_false(void) {
+    line = __LINE__ + 1;
+    CHECK(1 + 1 == 3);
+    ran_past = true;
+}
+
+TEST(check_fails_naming_file_line_and_expression) {
+    CHECK_EQ_INT(TEST_FAILED, run(check_false));
+    CHECK(says_where("CHECK(1 + 1 == 3) failed\n"));
+}
+
+TEST(a_failed_check_ends_its_test) {
+    run(check_false);
+    CHECK(!ran_past);
+}
+
+static void int_equal(void) {
+    CHECK_EQ_INT(-7, -3 - 4);
+    ran_past = true;
+}
+
+static void int_unequal(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_INT(-7, 2 + 3);
+}
+
+TEST(int_equality_prints_both_values) {
+    CHECK_EQ_INT(TEST_PASSED, run(int_equal));
+    CHECK(ran_past);
+    CHECK_EQ_INT(TEST_FAILED, run(int_unequal));
+    CHECK(says_where("CHECK_EQ_INT(-7, 2 + 3) failed\n  expected: -7\n  actual:   5\n"));
+}
+
+static void uint_equal(void) {
+    CHECK_EQ_UINT(UINT64_MAX, UINT64_MAX);
+    ran_past = true;
+}
+
+static void uint_unequal(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_UINT(UINT64_MAX, 1u);
+}
+
+TEST(uint_equality_prints_both_values) {
+    CHECK_EQ_INT(TEST_PASSED, run(uint_equal));
+    CHECK(ran_past);
+    CHECK_EQ_INT(TEST_FAILED, run(uint_unequal));
+    CHECK(says_where("CHECK_EQ_UINT(UINT64_MAX, 1u) failed\n"
+                     "  expected: 18446744073709551615\n  actual:   1\n"));
+}
+
+static void float_within(void) {
+    CHECK_EQ_FLOAT(1.0, 1.0009, 0.001);
+    CHECK_EQ_FLOAT(1.0, 0.9991, 0.001);
+    CHECK_EQ_FLOAT(0.1 + 0.2, 0.3, 1e-9);
+    CHECK_EQ_FLOAT(INFINITY, INFINITY, 0.0);
+    ran_past = true;
+}
+
+static void float_outside(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_FLOAT(1.0, 1.25, 0.001);
+}
+
+static void float_below(void) {
+    CHECK_EQ_FLOAT(1.0, 0.75, 0.001);
+}
+
+static void float_nan(void) {
+    CHECK_EQ_FLOAT(NAN, NAN, INFINITY);
+}
+
+TEST(float_equality_passes_within_its_tolerance) {
+    CHECK_EQ_INT(TEST_PASSED, run(float_within));
+    CHECK(ran_past);
+}
+
+TEST(float_equality_fails_outside_its_tolerance_printing_both_values) {
+    CHECK_EQ_INT(TEST_FAILED, run(float_outside));
+    CHECK(says_where("CHECK_EQ_FLOAT(1.0, 1.25) failed\n"
+                     "  expected: 1 (within 0.001)\n  actual:   1.25\n"));
+    CHECK_EQ_INT(TEST_FAILED, run(float_below));
+    CHECK_EQ_INT(TEST_FAILED, run(float_nan));
+}
+
+static void str_equal(void) {
+    char built[] = {'c', 'o', 'g', '\0'};
+    CHECK_EQ_STR("cog", built);
+    CHECK_EQ_STR(nullptr, nullptr);
+    ran_past = true;
+}
+
+static void str_unequal(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_STR("cog", "dog");
+}
+
+static void str_null(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_STR("cog", nullptr);
+}
+
+TEST(str_equality_prints_both_values) {
+    CHECK_EQ_INT(TEST_PASSED, run(str_equal));
+    CHECK(ran_past);
+    CHECK_EQ_INT(TEST_FAILED, run(str_unequal));
+    CHECK(says_where("CHECK_EQ_STR(\"cog\", \"dog\") failed\n"
+                     "  expected: \"cog\"\n  actual:   \"dog\"\n"));
+    CHECK_EQ_INT(TEST_FAILED, run(str_null));
+    CHECK(says_where("CHECK_EQ_STR(\"cog\", nullptr) failed\n"
+                     "  expected: \"cog\"\n  actual:   NULL\n"));
+}
+
+static int cells[2];
+
+static void ptr_equal(void) {
+    CHECK_EQ_PTR(&cells[0], cells);
+    ran_past = true;
+}
+
+static void ptr_unequal(void) {
+    line = __LINE__ + 1;
+    CHECK_EQ_PTR(&cells[0], &cells[1]);
+}
+
+TEST(ptr_equality_prints_both_values) {
+    CHECK_EQ_INT(TEST_PASSED, run(ptr_equal));
+    CHECK(ran_past);
+    CHECK_EQ_INT(TEST_FAILED, run(ptr_unequal));
+    char values[128];
+    snprintf(values, sizeof values, "  expected: %p\n  actual:   %p\n", (void *)&cells[0],
+             (void *)&cells[1]);
+    CHECK(says_where("CHECK_EQ_PTR(&cells[0], &cells[1]) failed\n"));
+    CHECK(strstr(message, values));
+}
+
+static void skipped(void) {
+    SKIP("no %s on this machine", "GPU");
+    ran_past = true;
+}
+
+TEST(skip_ends_its_test_with_its_reason) {
+    CHECK_EQ_INT(TEST_SKIPPED, run(skipped));
+    CHECK(!ran_past);
+    CHECK_EQ_STR("no GPU on this machine\n", message);
+}
+
+static void pass(void) {}
+
+static void fail(void) {
+    CHECK(false);
+}
+
+static void skip(void) {
+    SKIP("lacking");
+}
+
+static struct test fixtures[] = {
+    {"alpha_passes", pass, &fixtures[1]},
+    {"alpha_fails", fail, &fixtures[2]},
+    {"beta_skips", skip, &fixtures[3]},
+    {"beta_passes", pass, &fixtures[4]},
+    {"gamma_passes", pass, nullptr},
+};
+
+static bool counted(const char *filter, int passed, int failed, int skipped) {
+    struct test_counts counts = test_run(fixtures, filter, nullptr);
+    return counts.passed == passed && counts.failed == failed && counts.skipped == skipped;
+}
+
+TEST(a_run_counts_passed_failed_and_skipped_apart) {
+    CHECK(counted(nullptr, 3, 1, 1));
+    CHECK(counted("", 3, 1, 1));
+}
+
+TEST(a_filter_runs_the_tests_whose_names_contain_it) {
+    CHECK(counted("alpha", 1, 1, 0));
+    CHECK(counted("beta", 1, 0, 1));
+    CHECK(counted("_passes", 3, 0, 0));
+    CHECK(counted("gamma_passes", 1, 0, 0));
+    CHECK(counted("delta", 0, 0, 0));
+}
