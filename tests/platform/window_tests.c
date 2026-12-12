@@ -1,34 +1,14 @@
 // The window under cog_run: windowless without a setter; on macOS, the window the first setter opens, frames from the
 // display link, its close and quit, and a window that cannot be made (api.md, Window; architecture.md, Main loop and
-// Window). cog_run runs once per process, so each test runs its body in a child, whose window stays brief.
+// Window), each in a child.
 
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "run.h"
 #include "test.h"
 
 #include <string.h>
-
-// Each update's number, from 0, and the time cog_run gives up on a test that never quits.
-static uint64_t updates;
-constexpr double give_up_after = 5;
-static bool gave_up;
-
-// Counts the update, and quits once the test has run too long. False then.
-static bool count_update(void) {
-    updates++;
-    if (cog_get_time() < give_up_after) return true;
-    gave_up = true;
-    cog_quit();
-    return false;
-}
-
-static void check_child(struct test_child *child) {
-    // The first line is the version's; anything after it is a failure's.
-    const char *rest = strchr(child->output, '\n');
-    CHECK_EQ_STR("", rest ? rest + 1 : child->output);
-    CHECK_EQ_INT(0, child->exit_code);
-}
 
 // Windowless.
 
@@ -58,20 +38,6 @@ TEST(without_a_window_setter_the_game_runs_windowless_and_no_application_is_made
 }
 
 #if TARGET_OS_OSX
-
-#include <dlfcn.h>
-
-// Whether this process may open windows: a login session with the window server, which a process started over SSH
-// lacks. CoreGraphics' call, looked up since AppKit has loaded it but the tests do not link it.
-static bool has_window_server(void) {
-    const void *(*session)(void) = (const void *(*)(void))dlsym(RTLD_DEFAULT, "CGSessionCopyCurrentDictionary");
-    return session && session();
-}
-
-#define SKIP_WITHOUT_WINDOW_SERVER()                                                                                   \
-    do {                                                                                                               \
-        if (!has_window_server()) SKIP("no window server session to open a window in");                               \
-    } while (0)
 
 // The update that calls the first setter, the first that read the window created, and the windows open at the frame
 // after the setter's and when the test ends, counted on the main thread.

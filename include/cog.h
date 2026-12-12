@@ -747,8 +747,8 @@ typedef struct cog_gfx_pass {
     cog_gfx_attachment depth;      // texture 0 = no depth
 } cog_gfx_pass;
 
-COG_API void cog_gfx_pass_begin(const cog_gfx_pass *pass);
-COG_API void cog_gfx_pass_end(void);
+COG_API void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
+COG_API void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
 
 // One binding: set exactly one of buffer, texture, sampler, data.
 typedef struct cog_gfx_bind {

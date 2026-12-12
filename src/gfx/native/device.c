@@ -1,0 +1,300 @@
+// gfx's device natively: wgpu-native's instance, adapter and device, the window's surface, each frame's target and
+// commands, and passes (api.md, Handles and formats, Passes; architecture.md, Graphics, Main loop, Window and Errors).
+// All of it is the main thread's, but the screen format, which any thread reads.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "cog.h"
+#include "webgpu.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+cog_handles cog_gfx_textures = {.name = "texture"};
+const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
+
+// A texture handle's object: for the window's target, the frame's texture, NULL between frames.
+typedef struct texture {
+    WGPUTexture texture;
+    WGPUTextureView view;
+} texture;
+
+static struct {
+    WGPUInstance instance;
+    WGPUDevice device;
+    WGPUQueue queue;
+    WGPUSurface surface;
+    WGPUSurfaceConfiguration config; // its size 0 until configured
+    WGPUTextureFormat view_format;   // the sRGB format the target is drawn through
+    bool reconfigure;                // the surface reported outdated
+    cog_size (*pixels)(void);
+    texture screen; // the window's target, under screen_handle
+    cog_gfx_texture screen_handle;
+    WGPUCommandEncoder encoder; // the frame's, while rendering
+    WGPURenderPassEncoder pass; // the pass begun, if any
+} gpu;
+
+// A cog_gfx_format, which updates read.
+static uint32_t screen_format;
+
+// The main thread's, from acquiring a target to presenting it: while the render callback runs.
+static thread_local bool rendering;
+
+cog_gfx_format cog_gfx_get_screen_format(void) {
+    return (cog_gfx_format)__atomic_load_n(&screen_format, __ATOMIC_ACQUIRE);
+}
+
+// A string view's length, for "%.*s".
+static int length(WGPUStringView text) {
+    if (!text.data) return 0;
+    return (int)(text.length == WGPU_STRLEN ? strlen(text.data) : text.length);
+}
+
+[[noreturn]] static void cannot_go_on(const char *what, const char *why) {
+    cog_log(COG_LOG_ERROR, "cog_run: %s: %s", what, why);
+    exit(1);
+}
+
+static const char *error_name(WGPUErrorType type) {
+    switch (type) {
+    case WGPUErrorType_Validation: return "validation";
+    case WGPUErrorType_OutOfMemory: return "out of memory";
+    case WGPUErrorType_Internal: return "internal";
+    default: return "unknown";
+    }
+}
+
+static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
+    cog_fail_later("the GPU device: %s error: %.*s", error_name(type), length(message), message.data);
+}
+
+// ---- Making the device
+
+static WGPUSurface make_surface(const cog_gfx_window *window) {
+    if (cog_gfx_surface_failure) cannot_go_on("the window's surface cannot be made", cog_gfx_surface_failure);
+    WGPUSurfaceSourceMetalLayer metal = {.chain.sType = WGPUSType_SurfaceSourceMetalLayer, .layer = window->metal_layer};
+    WGPUSurface surface = nullptr;
+    if (window->metal_layer)
+        surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = &metal.chain});
+    if (!surface) cannot_go_on("the window's surface cannot be made", "wgpu-native made none from the window");
+    return surface;
+}
+
+// A request's answer, which wgpu-native gives before the request returns.
+typedef struct answer {
+    void *given; // the adapter or device, NULL if refused
+    char why[256];
+} answer;
+
+static const answer unanswered = {.why = "the request was not answered"};
+
+static void answer_with(answer *answer, void *given, WGPUStringView why) {
+    answer->given = given;
+    snprintf(answer->why, sizeof answer->why, "%.*s", length(why), why.data);
+}
+
+static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStringView why, void *to, void *) {
+    answer_with(to, adapter, why);
+}
+
+static void device_given(WGPURequestDeviceStatus, WGPUDevice device, WGPUStringView why, void *to, void *) {
+    answer_with(to, device, why);
+}
+
+static WGPUAdapter request_adapter(WGPUSurface compatible) {
+    answer adapter = unanswered;
+    wgpuInstanceRequestAdapter(gpu.instance, &(WGPURequestAdapterOptions){.compatibleSurface = compatible},
+                               (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
+                                                                .callback = adapter_given,
+                                                                .userdata1 = &adapter});
+    if (!adapter.given) cannot_go_on("no GPU adapter", adapter.why);
+    return adapter.given;
+}
+
+static WGPUDevice request_device(WGPUAdapter adapter) {
+    if (cog_gfx_device_failure) cannot_go_on("no GPU device", cog_gfx_device_failure);
+    answer device = unanswered;
+    WGPUDeviceDescriptor desc = {.uncapturedErrorCallbackInfo = {.callback = uncaptured_error}};
+    wgpuAdapterRequestDevice(adapter, &desc,
+                             (WGPURequestDeviceCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
+                                                             .callback = device_given,
+                                                             .userdata1 = &device});
+    if (!device.given) cannot_go_on("no GPU device", device.why);
+    return device.given;
+}
+
+// The sRGB variant of a plain format, or Undefined.
+static WGPUTextureFormat srgb_variant(WGPUTextureFormat format) {
+    switch (format) {
+    case WGPUTextureFormat_BGRA8Unorm: return WGPUTextureFormat_BGRA8UnormSrgb;
+    case WGPUTextureFormat_RGBA8Unorm: return WGPUTextureFormat_RGBA8UnormSrgb;
+    default: return WGPUTextureFormat_Undefined;
+    }
+}
+
+static bool offers(const WGPUSurfaceCapabilities *caps, WGPUTextureFormat format) {
+    for (size_t i = 0; i < caps->formatCount; i++)
+        if (caps->formats[i] == format) return true;
+    return false;
+}
+
+// The surface's format: BGRA8_SRGB, else RGBA8_SRGB, else the first plain one with an sRGB variant to view it
+// through. Sets the format the target is drawn through.
+static WGPUTextureFormat pick_format(WGPUAdapter adapter) {
+    WGPUSurfaceCapabilities caps = {};
+    wgpuSurfaceGetCapabilities(gpu.surface, adapter, &caps);
+    WGPUTextureFormat picked = offers(&caps, WGPUTextureFormat_BGRA8UnormSrgb)   ? WGPUTextureFormat_BGRA8UnormSrgb
+                               : offers(&caps, WGPUTextureFormat_RGBA8UnormSrgb) ? WGPUTextureFormat_RGBA8UnormSrgb
+                                                                                 : WGPUTextureFormat_Undefined;
+    gpu.view_format = picked;
+    for (size_t i = 0; !picked && i < caps.formatCount; i++)
+        if ((gpu.view_format = srgb_variant(caps.formats[i]))) picked = caps.formats[i];
+    wgpuSurfaceCapabilitiesFreeMembers(caps);
+    if (!picked) cannot_go_on("the window's surface cannot be made", "it offers no sRGB format, nor one to view as sRGB");
+    return picked;
+}
+
+void cog_gfx_open_window(const cog_gfx_window *window) {
+    gpu.instance = wgpuCreateInstance(nullptr);
+    if (!gpu.instance) cannot_go_on("no GPU instance", "wgpu-native made none");
+    gpu.surface = make_surface(window);
+    WGPUAdapter adapter = request_adapter(gpu.surface);
+    gpu.device = request_device(adapter);
+    WGPUTextureFormat format = pick_format(adapter);
+    wgpuAdapterRelease(adapter);
+    gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    gpu.pixels = window->pixels;
+    gpu.config = (WGPUSurfaceConfiguration){
+        .device = gpu.device,
+        .format = format,
+        .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
+        .viewFormatCount = format == gpu.view_format ? 0 : 1,
+        .viewFormats = &gpu.view_format,
+        .alphaMode = WGPUCompositeAlphaMode_Opaque,
+        .presentMode = WGPUPresentMode_Fifo,
+    };
+    gpu.screen_handle.id = cog_handle_make(&cog_gfx_textures, &gpu.screen);
+    cog_gfx_format screen =
+        gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
+    __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
+}
+
+// ---- Frames
+
+// Configures the surface at the window's size when it was outdated or no longer has it: false while the window has
+// no area.
+static bool fit_surface(void) {
+    cog_size size = gpu.pixels();
+    if (size.w <= 0 || size.h <= 0) return false;
+    if (!gpu.reconfigure && (uint32_t)size.w == gpu.config.width && (uint32_t)size.h == gpu.config.height) return true;
+    gpu.config.width = (uint32_t)size.w;
+    gpu.config.height = (uint32_t)size.h;
+    wgpuSurfaceConfigure(gpu.surface, &gpu.config);
+    gpu.reconfigure = false;
+    return true;
+}
+
+// Starts a frame drawing into target, whose texture is acquired: the render callback runs until end_frame.
+static cog_gfx_texture begin_frame(cog_gfx_texture target) {
+    gpu.encoder = wgpuDeviceCreateCommandEncoder(gpu.device, nullptr);
+    rendering = true;
+    return target;
+}
+
+static void end_pass(void) {
+    if (!gpu.pass) return;
+    wgpuRenderPassEncoderEnd(gpu.pass);
+    wgpuRenderPassEncoderRelease(gpu.pass);
+    gpu.pass = nullptr;
+}
+
+// Ends the frame begin_frame started, with a pass the render left begun, and submits its commands.
+static void end_frame(void) {
+    rendering = false;
+    end_pass();
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
+    wgpuQueueSubmit(gpu.queue, 1, &commands);
+    wgpuCommandBufferRelease(commands);
+    wgpuCommandEncoderRelease(gpu.encoder);
+    gpu.encoder = nullptr;
+}
+
+cog_gfx_texture cog_gfx_acquire_window(void) {
+    if (!gpu.surface || !fit_surface()) return (cog_gfx_texture){};
+    WGPUSurfaceTexture acquired = {};
+    wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
+    switch (acquired.status) {
+    case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal: break;
+    case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal: gpu.reconfigure = true; break;
+    case WGPUSurfaceGetCurrentTextureStatus_Outdated:
+    case WGPUSurfaceGetCurrentTextureStatus_Lost: gpu.reconfigure = true; [[fallthrough]];
+    default:
+        if (acquired.texture) wgpuTextureRelease(acquired.texture);
+        return (cog_gfx_texture){};
+    }
+    gpu.screen.texture = acquired.texture;
+    gpu.screen.view = wgpuTextureCreateView(acquired.texture, &(WGPUTextureViewDescriptor){
+                                                                  .format = gpu.view_format,
+                                                                  .dimension = WGPUTextureViewDimension_2D,
+                                                                  .mipLevelCount = 1,
+                                                                  .arrayLayerCount = 1,
+                                                                  .aspect = WGPUTextureAspect_All,
+                                                              });
+    return begin_frame(gpu.screen_handle);
+}
+
+void cog_gfx_present_window(void) {
+    if (!rendering) return;
+    end_frame();
+    wgpuSurfacePresent(gpu.surface);
+    wgpuTextureViewRelease(gpu.screen.view);
+    wgpuTextureRelease(gpu.screen.texture);
+    gpu.screen = (texture){};
+}
+
+// ---- Passes
+
+// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
+static bool may_draw(const char *call) {
+    if (!rendering) cog_fail_at_call(call, "valid only inside the render callback");
+    return rendering;
+}
+
+void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
+    static const char call[] = "cog_gfx_pass_begin";
+    if (!may_draw(call)) return;
+    if (!pass) {
+        cog_fail_at_call(call, "pass is NULL");
+        return;
+    }
+    if (gpu.pass) {
+        cog_fail_at_call(call, "a pass is begun already: end it first");
+        return;
+    }
+    WGPURenderPassColorAttachment colors[4] = {};
+    size_t count = 0;
+    for (size_t i = 0; i < 4; i++) {
+        const cog_gfx_attachment *color = &pass->color[i];
+        if (!color->texture.id) continue;
+        texture *target = cog_handle_get(&cog_gfx_textures, color->texture.id, call, nullptr);
+        // A stale texture failed the call; one with no texture yet does nothing.
+        if (!target || !target->view) return;
+        cog_vec4 clear = color->clear;
+        colors[i] = (WGPURenderPassColorAttachment){
+            .view = target->view,
+            .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
+            .loadOp = color->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
+            .storeOp = WGPUStoreOp_Store,
+            .clearValue = {clear.x, clear.y, clear.z, clear.w},
+        };
+        count = i + 1;
+    }
+    if (!count) return;
+    gpu.pass = wgpuCommandEncoderBeginRenderPass(
+        gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count, .colorAttachments = colors});
+}
+
+void cog_gfx_pass_end(void) {
+    if (may_draw("cog_gfx_pass_end")) end_pass();
+}

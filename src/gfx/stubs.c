@@ -6,7 +6,6 @@
 
 // Handles and formats
 bool cog_gfx_is_format_supported(cog_gfx_format) { return false; }
-cog_gfx_format cog_gfx_get_screen_format(void) { return 0; }
 void cog_on_gfx_lost(cog_event_fn, void *) {}
 
 // Buffers
@@ -66,10 +65,6 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource, const cog_gfx_pipeline_de
 cog_gfx_pipeline cog_gfx_pipeline_get(const char *) { return (cog_gfx_pipeline){}; }
 cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline) { return 0; }
 void cog_gfx_pipeline_destroy(cog_gfx_pipeline) {}
-
-// Passes
-void cog_gfx_pass_begin(const cog_gfx_pass *) {}
-void cog_gfx_pass_end(void) {}
 
 // Drawing
 void cog_gfx_set_pipeline(cog_gfx_pipeline) {}

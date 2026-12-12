@@ -989,8 +989,8 @@ typedef struct cog_gfx_pass {
     cog_gfx_attachment depth;      // texture 0 = no depth
 } cog_gfx_pass;
 
-void cog_gfx_pass_begin(const cog_gfx_pass *pass);
-void cog_gfx_pass_end(void);
+void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
+void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
 ```
 
 ### Drawing

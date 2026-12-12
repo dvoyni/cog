@@ -1,0 +1,240 @@
+// The device and the window's surface under cog_run: the screen format, the render callback's target cleared by a
+// pass, passes refused outside the render callback, given a stale texture or begun twice, and a device or surface that
+// cannot be made (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "cog.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// Passes refused outside the render callback.
+
+// Calls cog_gfx_pass_begin in every update for a little over a second, checking the last error each time.
+constexpr double refusing_for = 1.2;
+static bool refused_every_time = true;
+
+static void update_beginning_passes(void *) {
+    if (!count_update()) return;
+    cog_gfx_pass_begin(&(cog_gfx_pass){});
+    refused_every_time &= strcmp(cog_get_last_error(), "cog_gfx_pass_begin: valid only inside the render callback") == 0;
+    if (cog_get_time() >= refusing_for) cog_quit();
+}
+
+TEST_CHILD(begins_passes_from_the_update) {
+    cog_on_update(update_beginning_passes, nullptr);
+    cog_run();
+    CHECK(!gave_up);
+    CHECK(refused_every_time);
+}
+
+TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged_once_a_second_with_its_repeats) {
+    struct test_child child;
+    SPAWN(begins_passes_from_the_update, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // Two logs: the first update's, then the next a second later, with the repeats in between.
+    const char *first = "ERROR: cog_gfx_pass_begin: valid only inside the render callback\n";
+    const char *logs = after_version(&child);
+    CHECK(strncmp(logs, first, strlen(first)) == 0);
+    unsigned repeats = 0;
+    char end = 0;
+    int read = sscanf(logs + strlen(first),
+                      "ERROR: cog_gfx_pass_begin: valid only inside the render callback (repeated %u times)%c", &repeats,
+                      &end);
+    CHECK_EQ_INT(2, read);
+    CHECK_EQ_INT('\n', end);
+    CHECK(repeats >= 50);
+    CHECK_EQ_STR("", strchr(logs + strlen(first), '\n') + 1);
+}
+
+#if TARGET_OS_OSX
+
+#include <pthread.h>
+
+// The screen format.
+
+// Read by the update before the setter's, and by the first that reads the window created.
+static cog_gfx_format format_before_setter = COG_GFX_FORMAT_RGBA32F, format_once_created;
+
+static void update_reading_the_format(void *) {
+    if (!count_update()) return;
+    if (updates == 1) {
+        format_before_setter = cog_gfx_get_screen_format();
+        cog_set_window_title("cog");
+    } else if (cog_is_window_created()) {
+        format_once_created = cog_gfx_get_screen_format();
+        cog_quit();
+    }
+}
+
+TEST_CHILD(reads_the_screen_format) {
+    cog_on_update(update_reading_the_format, nullptr);
+    cog_run();
+    CHECK(!gave_up);
+    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, format_before_setter);
+    CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_once_created);
+}
+
+TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_after_it_opened) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(reads_the_screen_format, &child);
+    check_child(&child);
+}
+
+// The render callback's target, cleared.
+
+// Opens the window from the first update.
+static void update_opening(void *) {
+    if (count_update() && updates == 1) cog_set_window_title("cog");
+}
+
+// Renders counted, and whether each was on the main thread, given a target, and left no last error.
+constexpr uint64_t renders_wanted = 10;
+static uint64_t renders;
+static bool renders_on_the_main_thread = true, targets_given = true, errors_left;
+
+static void render_clearing(void *, cog_gfx_texture target) {
+    renders_on_the_main_thread &= pthread_main_np() == 1;
+    targets_given &= target.id != 0;
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
+    cog_gfx_pass_end();
+    errors_left |= *cog_get_last_error() != 0;
+    __atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED);
+}
+
+static void update_until_rendered(void *payload) {
+    update_opening(payload);
+    if (__atomic_load_n(&renders, __ATOMIC_RELAXED) >= renders_wanted) cog_quit();
+}
+
+TEST_CHILD(clears_the_target) {
+    cog_on_update(update_until_rendered, nullptr);
+    cog_on_render(render_clearing, nullptr);
+    cog_run();
+    CHECK(!gave_up);
+    CHECK(renders >= renders_wanted);
+    CHECK(renders_on_the_main_thread);
+    CHECK(targets_given);
+    CHECK(!errors_left);
+}
+
+TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_errors) {
+    SKIP_WITHOUT_DRAWN_WINDOW();
+    struct test_child child;
+    SPAWN(clears_the_target, &child);
+    check_child(&child);
+}
+
+// A stale texture, and no attachment.
+
+static bool stale_refused, stale_not_begun;
+
+static void render_stale_then_empty(void *, cog_gfx_texture target) {
+    if (__atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED)) return;
+    uint64_t stale = cog_handle_make(&cog_gfx_textures, nullptr);
+    cog_handle_retire(&cog_gfx_textures, stale, "test");
+    char expected[96];
+    snprintf(expected, sizeof expected, "cog_gfx_pass_begin: texture 0x%016llx is stale", (unsigned long long)stale);
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
+    stale_refused = strcmp(cog_get_last_error(), expected) == 0;
+    // Nothing was begun: ending does nothing, and a pass on the target begins.
+    cog_gfx_pass_end();
+    cog_gfx_pass_begin(&(cog_gfx_pass){});
+    cog_gfx_pass_end();
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
+    cog_gfx_pass_end();
+    stale_not_begun = strcmp(cog_get_last_error(), expected) == 0;
+    cog_quit();
+}
+
+TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
+    cog_on_update(update_opening, nullptr);
+    cog_on_render(render_stale_then_empty, nullptr);
+    cog_run();
+    CHECK(!gave_up);
+    CHECK(stale_refused);
+    CHECK(stale_not_begun);
+}
+
+TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachment_does_nothing_silently) {
+    SKIP_WITHOUT_DRAWN_WINDOW();
+    struct test_child child;
+    SPAWN(begins_a_stale_pass_and_an_empty_one, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // The stale texture's log alone.
+    const char *logs = after_version(&child);
+    const char *stale = "ERROR: cog_gfx_pass_begin: texture 0x";
+    CHECK(strncmp(logs, stale, strlen(stale)) == 0);
+    const char *end = strstr(logs, " is stale\n");
+    CHECK(end);
+    CHECK_EQ_STR("", end + strlen(" is stale\n"));
+}
+
+// One pass at a time, and one left begun.
+
+static bool second_refused;
+
+static void render_twice_begun(void *, cog_gfx_texture target) {
+    if (__atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED)) return;
+    cog_gfx_pass pass = {.color[0].texture = target};
+    cog_gfx_pass_begin(&pass);
+    cog_gfx_pass_begin(&pass);
+    second_refused = strcmp(cog_get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
+    cog_quit();
+}
+
+TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
+    cog_on_update(update_opening, nullptr);
+    cog_on_render(render_twice_begun, nullptr);
+    cog_run();
+    CHECK(!gave_up);
+    CHECK(second_refused);
+}
+
+TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_callback) {
+    SKIP_WITHOUT_DRAWN_WINDOW();
+    struct test_child child;
+    SPAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // The second begin's log alone: the device found nothing wrong with the frame.
+    CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: a pass is begun already: end it first\n", after_version(&child));
+}
+
+// A device or surface that cannot be made.
+
+static void run_opening_the_window(void) {
+    cog_set_window_title("cog");
+    cog_run();
+}
+
+TEST_CHILD(fails_to_make_the_device) {
+    cog_gfx_device_failure = "forced by a test";
+    run_opening_the_window();
+}
+
+TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(fails_to_make_the_device, &child);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_run: no GPU device: forced by a test\n", after_version(&child));
+}
+
+TEST_CHILD(fails_to_make_the_surface) {
+    cog_gfx_surface_failure = "forced by a test";
+    run_opening_the_window();
+}
+
+TEST(a_surface_that_cannot_be_made_logs_why_and_exits_with_1) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(fails_to_make_the_surface, &child);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_run: the window's surface cannot be made: forced by a test\n", after_version(&child));
+}
+
+#endif

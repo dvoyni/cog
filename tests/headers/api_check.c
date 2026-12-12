@@ -7,9 +7,10 @@
 //   api_check calls <include dir> <output .c> <stubs.c>...
 //       Writes a program that takes the address of every function in cog.h and cog_test.h, calls every function
 //       the stub files still define with zero arguments, and fails unless each returns its zero value.
-//   api_check exports <symbols> <include dir> [--macho]
+//   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>]
 //       Fails unless the symbols, one per line as nm prints them, are exactly cog.h's and cog_test.h's functions.
-//       --macho strips Mach-O's leading underscore and passes the two symbols the linker defines in every dylib.
+//       --macho strips Mach-O's leading underscore and passes the two symbols the linker defines in every dylib, and
+//       those wgpu-native's archive defines, as nm prints them: Zig's Mach-O linker ignores export lists.
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -397,19 +398,37 @@ static int run_calls(int argc, char **argv) {
 
 // ---- exports
 
-static int run_exports(int argc, char **argv) {
-    if (argc < 4) return 2;
-    bool macho = argc > 4 && strcmp(argv[4], "--macho") == 0;
-    functions fs = api_functions(argv[3]);
-    list declared = fs.names, exported = {};
-    list lines = lines_of(read_file(argv[2]));
+// wgpu-native's tens of thousands of symbols are searched sorted, rather than through contains.
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+// The symbols nm printed, one per line after its address and type; a Mach-O one without its leading underscore. An
+// archive's member headers, ending in ':', are left out.
+static list symbols_of(const char *path, bool macho) {
+    list symbols = {}, lines = lines_of(read_file(path));
     for (size_t i = 0; i < lines.count; i++) {
         char *l = trim(lines.items[i]);
-        if (!*l) continue;
+        if (!*l || ends_with(l, ":")) continue;
         char *symbol = strrchr(l, ' ');
         symbol = symbol ? symbol + 1 : l;
         if (macho && *symbol == '_') symbol++;
+        push(&symbols, symbol);
+    }
+    return symbols;
+}
+
+static int run_exports(int argc, char **argv) {
+    if (argc < 4) return 2;
+    bool macho = argc > 5 && strcmp(argv[4], "--macho") == 0;
+    functions fs = api_functions(argv[3]);
+    list declared = fs.names, exported = {};
+    list linked = symbols_of(argv[2], macho), wgpu = macho ? symbols_of(argv[5], true) : (list){};
+    if (wgpu.count) qsort(wgpu.items, wgpu.count, sizeof *wgpu.items, compare_names);
+    for (size_t i = 0; i < linked.count; i++) {
+        char *symbol = linked.items[i];
         if (macho && (strcmp(symbol, "_mh_dylib_header") == 0 || strcmp(symbol, "__dso_handle") == 0)) continue;
+        if (wgpu.count && bsearch(&symbol, wgpu.items, wgpu.count, sizeof *wgpu.items, compare_names)) continue;
         push(&exported, symbol);
     }
     int failures = 0;

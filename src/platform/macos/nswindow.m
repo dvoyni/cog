@@ -71,6 +71,11 @@ const char *cog_macos_open_window(void) {
     return nullptr;
 }
 
+cog_size cog_macos_window_pixels(void) {
+    NSSize pixels = [window convertRectToBacking:window.contentView.bounds].size;
+    return (cog_size){(int32_t)pixels.width, (int32_t)pixels.height};
+}
+
 uint32_t cog_macos_window_display(void) {
     return [window.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }

@@ -27,6 +27,8 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{"run.c"} },
     .{ .dir = "gfx", .files = &.{ "includes.c", "preprocessor.c", "stubs.c" } },
+    .{ .dir = "gfx/native", .files = &.{"device.c"} },
+    .{ .dir = "gfx/web", .files = &.{"device.c"} },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
 };
@@ -44,7 +46,7 @@ const vendor_sources = [_]Sources{
     .{ .dir = "gfx", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/native", .files = &.{"stb_image.c"} },
 };
-const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb" };
+const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb", "vendor/webgpu" };
 
 /// wayland-scanner's private code in `vendor/wayland/protocols/`, one file per protocol.
 const wayland_protocols = [_][]const u8{
@@ -78,7 +80,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "includes_tests.c", "preprocessor_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "device_tests.c", "includes_tests.c", "preprocessor_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "tree_tests.c" } },
 };
 
@@ -607,7 +609,15 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     exports.addArg("exports");
     exports.addFileArg(nm.captureStdOut(.{}));
     exports.addDirectoryArg(b.path("include"));
-    if (o.target.result.os.tag == .macos) exports.addArg("--macho");
+    // Zig's Mach-O linker ignores export lists, so libcog.dylib exports wgpu-native's symbols too.
+    if (o.target.result.os.tag == .macos) if (o.wgpu) |wgpu| {
+        exports.addArg("--macho");
+        const wgpu_nm = b.addSystemCommand(&.{ "nm", "-gU" });
+        wgpu_nm.addFileArg(wgpu);
+        // nm says on stderr when a member has no symbols at all.
+        _ = wgpu_nm.captureStdErr(.{});
+        exports.addFileArg(wgpu_nm.captureStdOut(.{}));
+    };
     step.dependOn(&exports.step);
 }
 
@@ -705,6 +715,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         clash.addFileArg(whole);
         clash.addArg("-Wl,--no-whole-archive");
     }
+    // There cog's part calls into wgpu-native, taken from its archive as usual.
+    if (t.os.tag == .windows) if (o.wgpu) |wgpu| clash.addFileArg(wgpu);
     // All of libcog.a brings all of wgpu-native, and so its system libraries.
     const needs = wgpuNeeds(t);
     for (needs.frameworks) |f| clash.addArgs(&.{ "-framework", f });

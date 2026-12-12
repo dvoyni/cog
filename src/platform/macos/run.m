@@ -11,6 +11,7 @@
 #import <CoreVideo/CoreVideo.h>
 
 #include "core/core.h"
+#include "gfx/gfx.h"
 #include "platform/macos/macos.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -111,11 +112,14 @@ static void stop_display_link(void) {
 
 #pragma clang diagnostic pop
 
-// Makes the application, opens the window and starts its display link: NULL, or why it could not.
+// Makes the application, opens the window with gfx's device and surface, and starts its display link: NULL, or why
+// it could not.
 static const char *open_window(void) {
     if (!NSApp) make_application();
     const char *reason = cog_macos_open_window();
-    return reason ? reason : start_display_link();
+    if (reason) return reason;
+    cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_macos_metal_layer(), .pixels = cog_macos_window_pixels});
+    return start_display_link();
 }
 
 // The next event in the queue, waiting for one until then, or nil.
@@ -151,6 +155,9 @@ static void wait_for_tick(void) {
 
 void cog_run(void) {
     cog_hooks.begin_frame = begin_frame;
+    // The window's surface, unless a test put its own in place.
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
     cog_loop_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
