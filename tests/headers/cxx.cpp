@@ -19,6 +19,9 @@ static int body(void *payload) {
 
 int main() {
     int value = 1;
+    // Offscreen and quiet, so the check prints nothing and opens no window.
     cog_test_desc desc = {};
+    desc.offscreen = true;
+    cog_set_log_level(COG_LOG_WARN);
     return cog_test_run(&desc, body, &value);
 }

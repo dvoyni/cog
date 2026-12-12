@@ -60,8 +60,6 @@ void cog_vibrate(float, float) {}
 // File systems
 
 // Tests
-int cog_test_run(const cog_test_desc *, cog_test_fn, void *) { return 0; }
-bool cog_test_step(void) { return false; }
 void cog_test_lose_device(void) {}
 void cog_test_key_down(cog_key) {}
 void cog_test_key_up(cog_key) {}

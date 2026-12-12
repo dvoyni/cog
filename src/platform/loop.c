@@ -168,8 +168,9 @@ static void get_rate(double *rate, double *max_lag) {
     cog_mutex_unlock(&loop.lock);
 }
 
-// How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped.
-static uint32_t count_due(double now) {
+// How many updates are due at now, counting them as run, with those beyond max_lag's worth dropped. With before, only
+// the slots before now are due, not one falling at it: a test's step runs those of the frame time it advances over.
+static uint32_t count_due(double now, bool before) {
     double rate, max_lag;
     get_rate(&rate, &max_lag);
     if (rate != loop.rate_used) {
@@ -177,7 +178,8 @@ static uint32_t count_due(double now) {
         loop.counted = 0;
         loop.rate_used = rate;
     }
-    double passed = floor((now - loop.origin) * rate + slot_tolerance) + 1;
+    double slots = (now - loop.origin) * rate;
+    double passed = before ? ceil(slots - slot_tolerance) : floor(slots + slot_tolerance) + 1;
     uint64_t owed = passed > (double)loop.counted ? (uint64_t)passed - loop.counted : 0;
     uint64_t most = (uint64_t)fmin(UINT32_MAX, fmax(1, floor(max_lag * rate + slot_tolerance)));
     if (owed > most) {
@@ -193,8 +195,8 @@ static uint32_t count_due(double now) {
 }
 
 // Step 4: starts the updates due, in a job on a worker, or inline where there is none.
-static void start_updates(void) {
-    loop.due = count_due(cog_hooks.clock());
+static void start_updates(bool before) {
+    loop.due = count_due(cog_hooks.clock(), before);
     if (!loop.due) return;
     cog_window_snapshot();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
@@ -229,22 +231,38 @@ void cog_loop_start(void) {
 // The default render: every scene with the forward pipeline, once scene draws.
 static void render_default(void *, cog_gfx_texture) {}
 
+// Step 3: the render callback given the frame's target, if there is one, then presenting it.
+static void render(void) {
+    cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
+    if (!target.id) return;
+    cog_mutex_lock(&loop.lock);
+    cog_render_fn fn = loop.render ? loop.render : render_default;
+    void *payload = loop.render_payload;
+    cog_mutex_unlock(&loop.lock);
+    fn(payload, target);
+    if (cog_hooks.present) cog_hooks.present();
+}
+
 bool cog_loop_frame(void) {
     if (quitting()) return false;
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
     if (updating()) return !quitting();
-    cog_gfx_texture target = cog_hooks.acquire ? cog_hooks.acquire() : (cog_gfx_texture){};
-    if (target.id) {
-        cog_mutex_lock(&loop.lock);
-        cog_render_fn render = loop.render ? loop.render : render_default;
-        void *payload = loop.render_payload;
-        cog_mutex_unlock(&loop.lock);
-        render(payload, target);
-        if (cog_hooks.present) cog_hooks.present();
-    }
-    if (!quitting()) start_updates();
+    render();
+    if (!quitting()) start_updates(false);
+    return !quitting();
+}
+
+bool cog_loop_step(void) {
+    if (quitting()) return false;
+    if (cog_hooks.begin_frame) cog_hooks.begin_frame();
+    apply_queue();
+    start_updates(true);
+    cog_loop_wait_for_update();
+    apply_queue();
+    cog_job_run_background(cog_hooks.clock);
+    if (!quitting()) render();
     return !quitting();
 }
 

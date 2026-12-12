@@ -25,6 +25,9 @@ int main(void) {
     int *many = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), int, 4);
     (void)one, (void)many;
 
+    // Offscreen and quiet, so the check prints nothing and opens no window.
     cog_test_desc desc = {0};
+    desc.offscreen = true;
+    cog_set_log_level(COG_LOG_WARN);
     return cog_test_run(&desc, body, NULL);
 }

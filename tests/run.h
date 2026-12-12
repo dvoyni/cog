@@ -55,4 +55,15 @@ static inline bool has_window_server(void) {
         if (!has_window_server()) SKIP("no window server session to open a window in");                               \
     } while (0)
 
+// Where macOS gave a child's window no frame to draw, since it is occluded, as behind other windows or on a locked
+// screen, the child prints this instead of failing, and SPAWN_DRAWN skips the test.
+static const char never_drawn[] = "the window is occluded, so it was never drawn";
+
+#define SPAWN_DRAWN(name, child)                                                                                       \
+    do {                                                                                                               \
+        SKIP_WITHOUT_WINDOW_SERVER();                                                                                  \
+        SPAWN(name, child);                                                                                            \
+        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn)) SKIP("%s", never_drawn);                  \
+    } while (0)
+
 #endif

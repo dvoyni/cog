@@ -50,19 +50,18 @@ void cog_set_window_title(const char *title) {
     cog_free(replaced);
 }
 
-// Whether both of size's sides are more than 0; if not, fails call.
-static bool size_ok(const char *call, cog_size size) {
+bool cog_size_ok(const char *call, cog_size size) {
     if (size.w > 0 && size.h > 0) return true;
     cog_fail_at_call(call, "{%" PRId32 ", %" PRId32 "}: a side is 0 or less", size.w, size.h);
     return false;
 }
 
 void cog_set_window_size(cog_size size) {
-    if (size_ok(__func__, size)) CHANGE(window.changes.size = size);
+    if (cog_size_ok(__func__, size)) CHANGE(window.changes.size = size);
 }
 
 void cog_set_window_min_size(cog_size size) {
-    if (size_ok(__func__, size)) CHANGE(window.changes.min_size = size);
+    if (cog_size_ok(__func__, size)) CHANGE(window.changes.min_size = size);
 }
 
 void cog_set_window_resizable(bool resizable) {
