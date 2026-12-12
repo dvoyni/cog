@@ -13,6 +13,11 @@
 // The program runs the tests whose names contain its first argument, every
 // test without one, and ends with the counts of passed, failed and skipped
 // tests. Any failure makes it exit with 1.
+//
+// While a test runs, the harness is cog's log sink: an error cog logs, at
+// COG_LOG_ERROR or above, fails the test unless the test declared it with
+// EXPECT_ERROR. A test that sets its own sink or log level gets the harness's
+// back once it ends.
 
 #pragma once
 
@@ -28,10 +33,13 @@ struct test {
 
 // Defines a test named `name`, registered before main runs. Registration is a
 // constructor, which Mach-O, ELF, PE/COFF and wasm32-wasi all run.
-#define TEST(name)                                                                        \
+#define TEST(name) TEST_DEFINE(name, test_register)
+
+// Defines a body named `name` and registers it with `registrar`.
+#define TEST_DEFINE(name, registrar)                                                      \
     static void test_fn_##name(void);                                                     \
     static struct test test_##name = {#name, test_fn_##name, nullptr};                   \
-    [[gnu::constructor]] static void test_register_##name(void) { test_register(&test_##name); } \
+    [[gnu::constructor]] static void test_register_##name(void) { registrar(&test_##name); } \
     static void test_fn_##name(void)
 
 // Fails the test unless `cond` holds, naming the file, line and expression.
@@ -84,6 +92,31 @@ struct test {
         return;                                                                           \
     } while (0)
 
+// Declares an error the test expects cog to log: any logged error whose
+// message contains `text` passes, and the test fails if none comes by its end.
+#define EXPECT_ERROR(text) test_expect_error((text), __FILE__, __LINE__, #text)
+
+// A body a test runs in a child process with SPAWN, registered by name like a
+// test but never run as one. The child logs to cog's console: the harness's
+// sink is not installed there, so EXPECT_ERROR fails. Its checks work, and a
+// failed one makes the child exit with 1.
+#define TEST_CHILD(name) TEST_DEFINE(name, test_register_child)
+
+// How a child process ended, and what it wrote.
+struct test_child {
+    bool aborted;      // ended by abort()
+    int exit_code;     // when it exited instead; -1 for any other end
+    char output[4096]; // its stdout and stderr together, cut to fit
+};
+
+// Runs the TEST_CHILD `name` in a new process of this program and waits for it
+// to end, filling `*child`. It fails the test if the child cannot be started,
+// and skips it where there are no processes to start: the web.
+#define SPAWN(name, child)                                                                \
+    do {                                                                                  \
+        if (!test_spawn(#name, (child), __FILE__, __LINE__)) return;                      \
+    } while (0)
+
 // What the macros call.
 
 void test_register(struct test *test);
@@ -99,6 +132,9 @@ bool test_check_eq_str(const char *expected, const char *actual, const char *fil
 bool test_check_eq_ptr(const void *expected, const void *actual, const char *file, int line,
                        const char *expected_expr, const char *actual_expr);
 [[gnu::format(printf, 1, 2)]] void test_skip(const char *fmt, ...);
+void test_expect_error(const char *text, const char *file, int line, const char *expr);
+void test_register_child(struct test *child);
+bool test_spawn(const char *name, struct test_child *child, const char *file, int line);
 
 // The runner, which the harness's own tests drive with tests of their own.
 
