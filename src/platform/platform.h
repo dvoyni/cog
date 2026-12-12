@@ -56,4 +56,10 @@ extern volatile uint32_t cog_loop_signal;
 // frame, before the first update and render.
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
+// ---- Files (architecture.md, Files)
+
+// The writes and removes the file space has started that their file systems have not completed, those the game
+// closed while pending included: suspending waits until none is left.
+uint32_t cog_file_writes_in_flight(void);
+
 #endif // COG_PLATFORM_H
