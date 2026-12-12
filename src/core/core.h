@@ -67,7 +67,8 @@ void cog_job_run_background(double (*clock)(void));
 // A handle is live from cog_handle_make until cog_handle_retire, and stale after. A live handle may hold no object:
 // one made before its object, or whose object was put away without retiring it. A call given that empty handle does
 // nothing and logs nothing; one given a stale handle does nothing and fails the call, "<call>: <name> <id> is stale",
-// unless the table is silent. Handle 0 is ignored silently, as free ignores NULL.
+// unless the table is silent. Handle 0 is ignored silently, as free ignores NULL. A NULL call fails nothing, for a
+// caller that holds a lock a log sink may need: it reports the stale handle with cog_handle_fail_stale once it lets go.
 //
 // A table starts zeroed, but for its name and silence; it is never freed.
 
@@ -102,5 +103,8 @@ bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char 
 
 // Retires id for good, and gives the object it held. NULL for 0, silently, and for a stale handle, failing call.
 void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
+
+// Fails call for the stale handle id, unless the table is silent.
+void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call);
 
 #endif // COG_CORE_H

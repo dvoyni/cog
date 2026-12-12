@@ -218,7 +218,7 @@ One file space:
 
 Rules:
 
-- Every operation is asynchronous and returns a `cog_file` the caller polls. A backend may complete at once, inside its callback, or later from any thread.
+- Every operation is asynchronous and returns a `cog_file` the caller polls. A backend may complete at once, inside its callback, or later from any thread; the path it was given stays valid until it completes.
 - Data a backend hands over on a read stays valid until the engine releases it, which happens when the game closes the file. A memory pack can hand out pointers into the pack without copying.
 - Destroying a file system unmounts it at once, but its backend is destroyed only after its pending requests complete.
 - Paths use forward slashes, are relative, are case-sensitive, and may not contain `..`. On disks that ignore case, as macOS's and Windows' do by default, the disk file system checks each name's exact case and answers not found on a mismatch, so a game that runs on one system finds its files on all.
