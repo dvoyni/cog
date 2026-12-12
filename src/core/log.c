@@ -68,9 +68,12 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
     if (fn) {
         fn(payload, level, message);
     } else {
+#if !defined(__wasm__)
         // One write per line, so lines from several threads never interleave.
         message[length] = '\n';
         fwrite(line, 1, (size_t)prefix + length + 1, stderr);
+#endif
+        // On the web, stderr would import WASI: the console is cog.js's, through an import of its own (#1613).
     }
 
     if (level == COG_LOG_FATAL) abort();
