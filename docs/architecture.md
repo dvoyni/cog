@@ -520,7 +520,7 @@ Threads and sound:
 
 - Render pipelines run on the main thread, inside the render callback.
 - `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, so 3D sound follows the scene without the game doing anything.
-- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, or from `main()` before `cog_run`, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one does nothing (see Errors).
+- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, or from `main()` before `cog_run`, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one's item, or from an item of a job one started, whatever its priority, does nothing (see Errors).
 
 ## Resources
 

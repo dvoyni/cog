@@ -26,7 +26,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/web", .files = &.{"run.c"} },
     .{ .dir = "gfx", .files = &.{ "includes.c", "preprocessor.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
-    .{ .dir = "scene", .files = &.{"stubs.c"} },
+    .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
 };
 
 /// The include directories of cog's own sources.
@@ -77,6 +77,7 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "files_tests.c", "loop_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "includes_tests.c", "preprocessor_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c" } },
 };
 
 const Sources = struct {

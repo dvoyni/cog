@@ -977,3 +977,36 @@ TEST(without_workers_the_default_budget_is_4_ms) {
     SPAWN(runs_a_background_step_on_the_default_budget, &child);
     CHECK_EQ_INT(0, child.exit_code);
 }
+
+// What a background job's item, and the item of a high-priority job it starts and waits for, saw of
+// cog_job_in_background_item.
+static bool in_background, in_nested_high, in_background_after_wait;
+
+static bool note_in_high(void *, uint32_t) {
+    in_nested_high = cog_job_in_background_item();
+    return true;
+}
+
+static bool note_in_background(void *, uint32_t) {
+    in_background = cog_job_in_background_item();
+    cog_job inner = cog_job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
+    cog_job_wait(inner);
+    cog_job_release(inner);
+    in_background_after_wait = cog_job_in_background_item();
+    return true;
+}
+
+TEST(a_background_jobs_items_and_the_items_of_jobs_they_start_run_in_a_background_item_and_nothing_else_does) {
+    CHECK(!cog_job_in_background_item());
+    cog_job job = cog_job_run(note_in_background, nullptr, 1, COG_JOB_BACKGROUND);
+    cog_job_wait(job);
+    cog_job_release(job);
+    CHECK(in_background);
+    CHECK(in_nested_high);
+    CHECK(in_background_after_wait);
+    CHECK(!cog_job_in_background_item());
+    job = cog_job_run(note_in_high, nullptr, 1, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+    CHECK(!in_nested_high);
+}

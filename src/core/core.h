@@ -59,6 +59,11 @@ bool cog_thread_start(void (*fn)(void *arg), void *arg);
 void cog_job_run_high_items(void);
 void cog_job_run_background(double (*clock)(void));
 
+// Whether the calling thread is running an item of a background job, or of a job started inside such an item, whatever
+// its priority: work a background job started. An item of a job started elsewhere, such as the update's, run by a
+// thread waiting inside a background item, is not.
+bool cog_job_in_background_item(void);
+
 // Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
 // never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
 // and its slot's counter in bits 40 to 63, so the tag, never 0, keeps every id non-zero and the ids of two tables

@@ -1103,7 +1103,7 @@ COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 
 ## scene
 
-A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads them, never at the same time. A node function called from a background job does nothing. See architecture.md.
+A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads them, never at the same time. A node function called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
 
 ```c
 typedef struct cog_scene { uint64_t id; } cog_scene;

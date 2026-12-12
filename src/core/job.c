@@ -55,6 +55,7 @@ struct record {
     bool returned_false; // some item has, so waiting on the job is an error
     bool released;       // its handle is retired, so finishing frees the record and puts nothing
     cog_job_priority priority;
+    bool background;     // a background job's, or started inside one's item: its items run in a background item
     record *queued_next; // the next unfinished job in its priority's queue
 };
 
@@ -202,6 +203,13 @@ static void wake_parked(uint32_t n) {
 
 #endif
 
+// Whether the calling thread runs an item of a background job, or of a job started inside one's item.
+static thread_local bool in_background_item;
+
+bool cog_job_in_background_item(void) {
+    return in_background_item;
+}
+
 // Runs one of j's items, giving up the lock meanwhile, and finishes j once it was the last. The item's thread-arena
 // memory is released when it returns, back to the mark taken before it, so the work it runs nested within keeps its
 // own. Under the lock, j startable.
@@ -210,7 +218,10 @@ static void run_item(record *j) {
     cog_mutex_unlock(&jobs.lock);
     cog_arena *arena = cog_get_thread_arena();
     size_t mark = cog_arena_mark(arena);
+    bool outer = in_background_item;
+    in_background_item = j->background;
     bool done = j->fn(j->payload, item);
+    in_background_item = outer;
     cog_arena_reset_to(arena, mark);
     cog_mutex_lock(&jobs.lock);
     j->running--;
@@ -294,7 +305,13 @@ cog_job cog_job_run(cog_job_fn fn, void *payload, uint32_t count, cog_job_priori
     start_workers();
     if (count == 0) return (cog_job){cog_handle_make(&handles, done_value(0))};
     record *j = cog_alloc(sizeof *j);
-    *j = (record){.fn = fn, .payload = payload, .count = count, .priority = priority};
+    *j = (record){
+        .fn = fn,
+        .payload = payload,
+        .count = count,
+        .priority = priority,
+        .background = priority == COG_JOB_BACKGROUND || in_background_item,
+    };
     // Before the lock, since a full handle table is logged; no other thread has the id until it is returned.
     uint64_t id = j->id = cog_handle_make(&handles, j);
     cog_mutex_lock(&jobs.lock);
