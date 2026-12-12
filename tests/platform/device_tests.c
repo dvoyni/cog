@@ -3,6 +3,7 @@
 // opener, and keep-awake's IOKit assertion (api.md, Platform info, Device; architecture.md, Platform info and device).
 // Engine tests run in a child each.
 
+#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -115,16 +116,18 @@ TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) 
 }
 
 // The GPU fields: "" before the device, the adapter's after, offscreen and windowed. The GPU's name is the one
-// system_profiler gives, as "Apple M2 Pro".
+// system_profiler gives, as "Apple M2 Pro", where it names a chipset; a virtual Mac's names none, and there it is the
+// one the adapter reports.
 
 // Copied, since the strings are the engine's only until cog_test_run returns.
-static char vendor_after[64], name_after[128];
+static char vendor_after[64], name_after[128], adapter_name[128];
 
 static int body_reading_the_gpu(void *) {
     cog_test_step();
     cog_platform_info info = cog_get_platform_info();
     snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
     snprintf(name_after, sizeof name_after, "%s", info.gpu_name);
+    snprintf(adapter_name, sizeof adapter_name, "%s", cog_gfx_adapter_name());
     return 0;
 }
 
@@ -136,8 +139,12 @@ static void check_the_gpu_around(const cog_test_desc *desc) {
     CHECK_EQ_STR("Apple", vendor_after);
     char chipset[128];
     first_line("system_profiler SPDisplaysDataType | sed -n 's/^ *Chipset Model: //p'", chipset, sizeof chipset);
-    CHECK(*chipset);
-    CHECK_EQ_STR(chipset, name_after);
+    if (*chipset) {
+        CHECK_EQ_STR(chipset, name_after);
+    } else {
+        CHECK(*name_after);
+        CHECK_EQ_STR(adapter_name, name_after);
+    }
 }
 
 TEST_CHILD(reads_the_gpu_offscreen) {
