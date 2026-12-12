@@ -60,9 +60,6 @@ void cog_set_keep_awake(bool) {}
 void cog_vibrate(float, float) {}
 
 // File systems
-cog_fs cog_fs_create_disk(const char *) { return (cog_fs){}; }
-cog_fs_rw cog_fs_rw_create_disk(const char *, const char *) { return (cog_fs_rw){}; }
-cog_fs cog_fs_get_default(void) { return (cog_fs){}; }
 
 // Files
 void cog_resource_read(cog_resource, const char *, cog_resource_read_fn, void *) {}

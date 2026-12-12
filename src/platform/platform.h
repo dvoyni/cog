@@ -135,4 +135,24 @@ constexpr size_t cog_pack_reason_size = 160;
 // or a NUL byte; a path twice; or a path that is a file and a directory both.
 bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reason_size]);
 
+// ---- Disks (architecture.md, Files: Disk roots)
+
+// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc and without a
+// trailing slash: the folder the game's files ship in, and the OS's per-user data folder, which the apps' folders sit
+// in. NULL when the system cannot tell, failing call with why.
+char *cog_disk_files_folder(const char *call);
+char *cog_disk_user_folder(const char *call);
+
+// POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
+// database's, from cog_alloc and without a trailing slash; NULL when neither gives a home, failing call.
+char *cog_disk_home_folder(const char *call, const char *under);
+
+// Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
+// the system cannot look up, such as a missing one, leaves the operation to find out. Each system's own.
+bool cog_disk_same_case(char *full, size_t from);
+
+// Apple's: the folder an executable at path ships its files in, from cog_alloc. A macOS bundle's Contents/Resources
+// when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
+char *cog_disk_files_folder_of(const char *executable);
+
 #endif // COG_PLATFORM_H
