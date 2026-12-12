@@ -16,7 +16,7 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{"stubs.c"} },
+    .{ .dir = "core", .files = &.{ "log.c", "stubs.c" } },
     .{ .dir = "platform", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{"stubs.c"} },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
@@ -35,6 +35,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden" };
 /// (architecture.md, Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
+    .{ .dir = "core", .files = &.{ "log_tests.c", "log_ndebug_tests.c" } },
 };
 
 const Sources = struct {

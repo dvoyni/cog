@@ -3,6 +3,8 @@
 
 #include "test.h"
 
+#include "cog.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -215,4 +217,78 @@ TEST(a_filter_runs_the_tests_whose_names_contain_it) {
     CHECK(counted("_passes", 3, 0, 0));
     CHECK(counted("gamma_passes", 1, 0, 0));
     CHECK(counted("delta", 0, 0, 0));
+}
+
+static void logs_an_error(void) {
+    cog_log(COG_LOG_ERROR, "cog_file_read: \"%s\": no such file", "save.dat");
+    ran_past = true;
+}
+
+TEST(an_undeclared_error_fails_its_test_naming_it) {
+    CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
+    CHECK(ran_past);
+    CHECK_EQ_STR("unexpected error: cog_file_read: \"save.dat\": no such file\n", message);
+}
+
+static void logs_two_errors(void) {
+    cog_log(COG_LOG_ERROR, "first");
+    cog_log(COG_LOG_ERROR, "second");
+}
+
+TEST(undeclared_errors_past_the_first_are_counted) {
+    CHECK_EQ_INT(TEST_FAILED, run(logs_two_errors));
+    CHECK_EQ_STR("unexpected error: first\n  and 1 more\n", message);
+}
+
+static void declares_the_error(void) {
+    EXPECT_ERROR("no such file");
+    logs_an_error();
+}
+
+TEST(a_declared_error_passes) {
+    CHECK_EQ_INT(TEST_PASSED, run(declares_the_error));
+    CHECK_EQ_STR("", message);
+}
+
+static void declares_an_error_that_never_comes(void) {
+    line = __LINE__ + 1;
+    EXPECT_ERROR("no such file");
+}
+
+TEST(a_declared_error_that_never_comes_fails_its_test) {
+    CHECK_EQ_INT(TEST_FAILED, run(declares_an_error_that_never_comes));
+    CHECK(says_where("EXPECT_ERROR(\"no such file\") failed: no such error was logged\n"));
+}
+
+static void declares_another_error(void) {
+    EXPECT_ERROR("not a PNG");
+    logs_an_error();
+}
+
+TEST(an_error_unlike_the_declared_one_fails_its_test) {
+    CHECK_EQ_INT(TEST_FAILED, run(declares_another_error));
+    CHECK(strstr(message, "unexpected error: cog_file_read: \"save.dat\": no such file\n"));
+    CHECK(strstr(message, "EXPECT_ERROR(\"not a PNG\") failed"));
+}
+
+static void logs_below_error(void) {
+    cog_log(COG_LOG_WARN, "a warning");
+    cog_log(COG_LOG_INFO, "some news");
+}
+
+TEST(messages_below_error_pass) {
+    CHECK_EQ_INT(TEST_PASSED, run(logs_below_error));
+}
+
+static void swallow(void *, cog_log_level, const char *) {}
+
+static void sets_its_own_sink(void) {
+    cog_on_log(swallow, nullptr);
+    cog_set_log_level(COG_LOG_FATAL);
+    logs_an_error();
+}
+
+TEST(a_test_that_sets_its_own_sink_and_level_gets_the_harness_back) {
+    CHECK_EQ_INT(TEST_PASSED, run(sets_its_own_sink));
+    CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
 }

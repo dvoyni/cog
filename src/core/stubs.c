@@ -45,11 +45,6 @@ uint32_t cog_rng_u32(cog_rng *) { return 0; }
 float cog_rng_float(cog_rng *) { return 0; }
 int32_t cog_rng_range(cog_rng *, int32_t, int32_t) { return 0; }
 
-// Logging
-void cog_log(cog_log_level, const char *, ...) {}
-void cog_set_log_level(cog_log_level) {}
-void cog_on_log(cog_log_fn, void *) {}
-
 // Errors and version
 const char *cog_get_last_error(void) { return ""; }
 int cog_get_version(void) { return 0; }

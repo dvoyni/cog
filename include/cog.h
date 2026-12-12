@@ -125,7 +125,7 @@ typedef enum cog_log_level {
 typedef COG_THREADSAFE void (*cog_log_fn)(void *payload, cog_log_level level, const char *message);
 
 COG_API COG_THREADSAFE void cog_log(cog_log_level level, const char *fmt, ...);
-COG_API COG_THREADSAFE void cog_set_log_level(cog_log_level min_level);
+COG_API COG_THREADSAFE void cog_set_log_level(cog_log_level min_level);   // drops messages below min_level; COG_LOG_INFO until set
 COG_API COG_THREADSAFE void cog_on_log(cog_log_fn fn, void *payload);   // replaces the default output
 
 #ifndef NDEBUG

@@ -2,27 +2,86 @@
 
 #include "test.h"
 
+#include "cog.h"
+
 #include <inttypes.h>
 #include <stdarg.h>
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
-// The registered tests, in the order their constructors ran.
+#if !defined(__wasm__)
+#include <signal.h>
+#endif
+
+#if defined(_WIN32)
+#include <windows.h>
+#elif !defined(__wasm__)
+#include <errno.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+
+// The registered tests and children, each in the order their constructors ran.
 static struct test *first;
 static struct test **last = &first;
+static struct test *first_child;
+static struct test **last_child = &first_child;
 
-// The test running now: its outcome so far and the messages it printed.
+// This program's path, for its children.
+static const char *program;
+
+// How a child ends when it calls abort(): 128 + SIGABRT, as a shell reports it.
+constexpr int aborted_exit_code = 134;
+
+constexpr int max_expected = 8;
+
+// An error a test declared with EXPECT_ERROR, and whether it came.
+struct expected {
+    const char *text, *file, *expr;
+    int line;
+    bool seen;
+};
+
+// The test running now: its outcome so far and the messages it printed, and
+// what the harness's sink heard while it ran.
 struct run {
+    const char *name;
     enum test_outcome outcome;
     char *message;
     size_t size, length;
+    // The sink's, which cog may call from any thread: guarded by log_lock.
+    struct expected expected[max_expected];
+    int expected_count;
+    char unexpected[512]; // the first error logged that the test did not declare
+    int unexpected_count;
 };
 
 static struct run *current;
+static atomic_flag log_lock = ATOMIC_FLAG_INIT;
+
+static void lock(void) {
+    while (atomic_flag_test_and_set_explicit(&log_lock, memory_order_acquire)) {}
+}
+
+static void unlock(void) {
+    atomic_flag_clear_explicit(&log_lock, memory_order_release);
+}
+
+static void append(struct test ***tail, struct test *test) {
+    test->next = nullptr;
+    **tail = test;
+    *tail = &test->next;
+}
 
 void test_register(struct test *test) {
-    test->next = nullptr;
-    *last = test;
-    last = &test->next;
+    append(&last, test);
+}
+
+void test_register_child(struct test *child) {
+    append(&last_child, child);
 }
 
 // Appends to the running test's message, as much as fits.
@@ -106,14 +165,77 @@ void test_skip(const char *fmt, ...) {
     say("\n");
 }
 
-enum test_outcome test_run_one(const struct test *test, char *message, size_t size) {
-    struct run run = {TEST_PASSED, message, size, 0};
+void test_expect_error(const char *text, const char *file, int line, const char *expr) {
+    lock();
+    if (current->expected_count < max_expected) {
+        current->expected[current->expected_count++] = (struct expected){text, file, expr, line, false};
+    } else {
+        current->outcome = TEST_FAILED;
+        say("%s:%d: EXPECT_ERROR(%s) failed: more than %d in one test\n", file, line, expr, max_expected);
+    }
+    unlock();
+}
+
+// cog's log sink while a test runs: it checks each error against the test's declarations.
+static void harness_sink(void *, cog_log_level level, const char *message) {
+    if (level < COG_LOG_ERROR) return;
+    lock();
+    if (current) {
+        if (level == COG_LOG_FATAL) {
+            // cog aborts once this returns: the test's name and the message are all that is left to say.
+            fprintf(stderr, "FATAL %s: %s\n", current->name, message);
+        } else {
+            bool declared = false;
+            for (int i = 0; i < current->expected_count; i++)
+                if (strstr(message, current->expected[i].text)) current->expected[i].seen = declared = true;
+            if (!declared && current->unexpected_count++ == 0)
+                snprintf(current->unexpected, sizeof current->unexpected, "%s", message);
+        }
+    }
+    unlock();
+}
+
+// Makes the harness cog's log sink, at the default level, whatever the test set.
+static void install_sink(void) {
+    cog_on_log(harness_sink, nullptr);
+    cog_set_log_level(COG_LOG_INFO);
+}
+
+// Fails the running test for what the sink heard: errors it did not declare, and declared ones that never came.
+static void check_log(void) {
+    if (current->unexpected_count > 0) {
+        current->outcome = TEST_FAILED;
+        say("unexpected error: %s\n", current->unexpected);
+        if (current->unexpected_count > 1) say("  and %d more\n", current->unexpected_count - 1);
+    }
+    for (int i = 0; i < current->expected_count; i++) {
+        struct expected *e = &current->expected[i];
+        if (e->seen) continue;
+        current->outcome = TEST_FAILED;
+        say("%s:%d: EXPECT_ERROR(%s) failed: no such error was logged\n", e->file, e->line, e->expr);
+    }
+}
+
+// Runs a test or a child with the harness as cog's log sink, or with cog's own console.
+static enum test_outcome run_with(const struct test *test, char *message, size_t size, bool harness_sinks) {
+    struct run run = {.name = test->name, .outcome = TEST_PASSED, .message = message, .size = size};
     if (size > 0) message[0] = '\0';
+    lock();
     struct run *outer = current;
     current = &run;
+    unlock();
+    if (harness_sinks) install_sink();
     test->fn();
+    if (harness_sinks) install_sink();
+    lock();
+    check_log();
     current = outer;
+    unlock();
     return run.outcome;
+}
+
+enum test_outcome test_run_one(const struct test *test, char *message, size_t size) {
+    return run_with(test, message, size, true);
 }
 
 struct test_counts test_run(const struct test *test, const char *filter, FILE *out) {
@@ -139,6 +261,134 @@ struct test_counts test_run(const struct test *test, const char *filter, FILE *o
     return counts;
 }
 
+static bool spawn_failed(const char *file, int line, const char *name, const char *why) {
+    current->outcome = TEST_FAILED;
+    say("%s:%d: SPAWN(%s) failed: %s\n", file, line, name, why);
+    return false;
+}
+
+// Keeps what fits of a child's output.
+static void keep_output(struct test_child *child, size_t *length, const char *bytes, size_t n) {
+    size_t room = sizeof child->output - 1 - *length;
+    if (n > room) n = room;
+    memcpy(child->output + *length, bytes, n);
+    *length += n;
+    child->output[*length] = '\0';
+}
+
+#if defined(__wasm__)
+bool test_spawn(const char *name, struct test_child *child, const char *, int) {
+    *child = (struct test_child){.exit_code = -1};
+    test_skip("SPAWN(%s): no child processes on the web", name);
+    return false;
+}
+#else
+bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {
+    *child = (struct test_child){.exit_code = -1};
+    size_t length = 0;
+    char buffer[512];
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES inherited = {.nLength = sizeof inherited, .bInheritHandle = TRUE};
+    HANDLE read_end, write_end;
+    if (!CreatePipe(&read_end, &write_end, &inherited, 0)) return spawn_failed(file, line, name, "CreatePipe");
+    SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
+
+    // "<this program>" --child <name>
+    wchar_t path[MAX_PATH], command[MAX_PATH + 128];
+    DWORD path_length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    size_t name_length = strlen(name);
+    if (path_length == 0 || path_length == MAX_PATH || name_length > 100) {
+        CloseHandle(read_end), CloseHandle(write_end);
+        return spawn_failed(file, line, name, "its command line is too long");
+    }
+    wcscpy(command, L"\"");
+    wcscat(command, path);
+    wcscat(command, L"\" --child ");
+    size_t at = wcslen(command);
+    for (size_t i = 0; i <= name_length; i++) command[at + i] = (wchar_t)(unsigned char)name[i];
+
+    STARTUPINFOW startup = {
+        .cb = sizeof startup,
+        .dwFlags = STARTF_USESTDHANDLES,
+        .hStdInput = GetStdHandle(STD_INPUT_HANDLE),
+        .hStdOutput = write_end,
+        .hStdError = write_end,
+    };
+    PROCESS_INFORMATION process;
+    BOOL started = CreateProcessW(path, command, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process);
+    CloseHandle(write_end);
+    if (!started) {
+        CloseHandle(read_end);
+        return spawn_failed(file, line, name, "CreateProcess");
+    }
+    DWORD got;
+    while (ReadFile(read_end, buffer, sizeof buffer, &got, nullptr) && got > 0) keep_output(child, &length, buffer, got);
+    CloseHandle(read_end);
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+    child->exit_code = (int)code;
+#else
+    int pipe_ends[2];
+    if (pipe(pipe_ends) != 0) return spawn_failed(file, line, name, strerror(errno));
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addclose(&actions, pipe_ends[0]);
+    posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDERR_FILENO);
+    posix_spawn_file_actions_addclose(&actions, pipe_ends[1]);
+    char *argv[] = {(char *)program, "--child", (char *)name, nullptr};
+    pid_t pid;
+    int error = posix_spawn(&pid, program, &actions, nullptr, argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(pipe_ends[1]);
+    if (error) {
+        close(pipe_ends[0]);
+        return spawn_failed(file, line, name, strerror(error));
+    }
+    for (ssize_t got; (got = read(pipe_ends[0], buffer, sizeof buffer)) != 0;) {
+        if (got > 0) keep_output(child, &length, buffer, (size_t)got);
+        else if (errno != EINTR) break;
+    }
+    close(pipe_ends[0]);
+    int status;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) return spawn_failed(file, line, name, strerror(errno));
+    if (WIFEXITED(status)) child->exit_code = WEXITSTATUS(status);
+#endif
+    child->aborted = child->exit_code == aborted_exit_code;
+    if (child->aborted) child->exit_code = -1;
+    return true;
+}
+
+// A child's abort() ends it by this exit, quietly: no crash report, core dump,
+// abort dialog or Windows Error Reporting.
+static void exit_aborted(int) {
+    _Exit(aborted_exit_code);
+}
+#endif
+
+// A child's main: runs the TEST_CHILD `name`, printing its failures, if any.
+static int run_child(const char *name) {
+    const struct test *child = first_child;
+    while (child && strcmp(child->name, name) != 0) child = child->next;
+    if (!child) {
+        printf("no TEST_CHILD named %s\n", name);
+        return 2;
+    }
+#if !defined(__wasm__)
+    signal(SIGABRT, exit_aborted);
+#endif
+    // What the child prints survives its abort.
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    char message[4096];
+    enum test_outcome outcome = run_with(child, message, sizeof message, false);
+    fputs(message, stdout);
+    return outcome == TEST_FAILED ? 1 : 0;
+}
+
 // The program's name without its directories, for the counts' line.
 static const char *program_name(const char *path) {
     const char *name = path;
@@ -148,6 +398,8 @@ static const char *program_name(const char *path) {
 }
 
 int main(int argc, char **argv) {
+    program = argc > 0 ? argv[0] : "";
+    if (argc == 3 && strcmp(argv[1], "--child") == 0) return run_child(argv[2]);
     const char *filter = argc > 1 ? argv[1] : nullptr;
     struct test_counts counts = test_run(first, filter, stdout);
     printf("%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
