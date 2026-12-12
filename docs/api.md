@@ -594,8 +594,8 @@ COG_THREADSAFE void cog_fs_complete(cog_fs_request request, cog_fs_result result
 
 // Read-only file systems. Destroying one unmounts it; it is freed once no request is pending.
 COG_THREADSAFE cog_fs cog_fs_create_disk(const char *root);    // native: a folder; web: HTTP from a base URL, fetching each read; cannot list
-COG_THREADSAFE cog_fs cog_fs_create_memory(cog_bytes pack);    // a pack file in memory; must stay valid until destroyed
-COG_THREADSAFE cog_fs cog_fs_create_pack(const char *path);    // a pack read through the file space on its first operation, then held in memory
+COG_THREADSAFE cog_fs cog_fs_create_memory(cog_bytes pack);    // a pack file in memory; must stay valid until destroyed; 0 if malformed
+COG_THREADSAFE cog_fs cog_fs_create_pack(const char *path);    // a pack read through the file space on its first operation, past every pack file system, then held in memory
 COG_THREADSAFE cog_fs cog_fs_create(const cog_fs_reader *reader, void *payload);   // the struct is copied
 COG_THREADSAFE void   cog_fs_destroy(cog_fs fs);
 

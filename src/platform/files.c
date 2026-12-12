@@ -7,7 +7,7 @@
 // next mount after the one asked, from the thread that completed it; a list merges its entries once no mount is left.
 // A write or a remove asks the one mount it goes to. A file system holds its backend until every request it was given
 // has completed and every read's data it handed over has been released, so destroying it unmounts it at once and
-// destroys the backend last.
+// destroys the backend last. A pack file system's own read skips every pack file system and tells it once it settles.
 //
 // Backends are called without the lock, since they may complete inside the call. Errors are reported without it too,
 // since a log sink may reach the file space: handles are looked up under the lock with no call to fail, and a stale
@@ -33,6 +33,7 @@ typedef struct file_system {
     void (*write)(void *payload, cog_fs_request request, const char *path, cog_bytes data);
     void (*remove)(void *payload, cog_fs_request request, const char *path);
     void *payload;
+    bool pack;      // a pack file system's, which a pack's own read skips
     uint32_t held;  // requests not yet completed, and reads' data not yet released
     bool destroyed; // its handle is retired, so the last hold let go destroys it
     // Its mount, while mounted: mounts list it.
@@ -52,6 +53,10 @@ typedef struct file {
     char *path; // a list's without a trailing slash
     cog_file_state state;
     bool abandoned; // closed while pending, its handle retired: its completion frees it
+    // A pack's own read's: called once it settles. Such a read skips pack file systems.
+    void (*settled)(void *payload, cog_file file);
+    void *settled_payload;
+    uint64_t id;
     // The mount asked last: the next is the first after it. asked holds its data once a read is ready.
     file_system *asked;
     int32_t asked_priority;
@@ -279,7 +284,7 @@ static void ask_next(file *f) {
         file_system *m = space.mounts[i];
         bool after_asked = !f->asked || m->priority < f->asked_priority ||
                            (m->priority == f->asked_priority && m->order < f->asked_order);
-        if (!after_asked) continue;
+        if (!after_asked || (f->settled && m->pack)) continue;
         path = under(m, f->path);
         if (path) {
             fs = m;
@@ -297,6 +302,7 @@ static void ask_next(file *f) {
         if (!list) f->state = COG_FILE_NOT_FOUND;
         cog_mutex_unlock(&space.lock);
         if (list) settle_list(f);
+        else if (f->settled) f->settled(f->settled_payload, (cog_file){f->id});
         return;
     }
     f->asked = fs;
@@ -313,30 +319,44 @@ static void ask_next(file *f) {
     fn(payload, request, path);
 }
 
-// Starts a read, a stat or a list of path's first length bytes.
-static cog_file start(operation operation, const char *path, size_t length) {
+// Starts a read, a stat or a list of path's first length bytes, a pack's own read when settled is given.
+static cog_file start(operation operation, const char *path, size_t length, void (*settled)(void *, cog_file),
+                      void *payload) {
     file *f = cog_alloc_zero(sizeof *f);
     f->operation = operation;
     f->path = copy(path, length);
     f->state = COG_FILE_PENDING;
-    cog_file result = {cog_handle_make(&files, f)};
+    f->settled = settled;
+    f->settled_payload = payload;
+    f->id = cog_handle_make(&files, f);
+    // A pack's read may be settled and closed inside.
+    cog_file result = {f->id};
     ask_next(f);
     return result;
 }
 
 cog_file cog_file_read(const char *path) {
     if (!path_ok(__func__, path)) return (cog_file){};
-    return start(operation_read, path, strlen(path));
+    return start(operation_read, path, strlen(path), nullptr, nullptr);
+}
+
+bool cog_file_path_ok(const char *call, const char *path) {
+    return path_ok(call, path);
+}
+
+cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload) {
+    if (!path_ok(__func__, path)) return (cog_file){};
+    return start(operation_read, path, strlen(path), settled, payload);
 }
 
 cog_file cog_file_stat(const char *path) {
     if (!path_ok(__func__, path)) return (cog_file){};
-    return start(operation_stat, path, strlen(path));
+    return start(operation_stat, path, strlen(path), nullptr, nullptr);
 }
 
 cog_file cog_file_list(const char *path) {
     if (!path_ok(__func__, path)) return (cog_file){};
-    return start(operation_list, path, trimmed_length(path));
+    return start(operation_list, path, trimmed_length(path), nullptr, nullptr);
 }
 
 // Starts a write of data, or a remove, at the highest-priority read-write mount covering path. With none, it fails
@@ -460,6 +480,7 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
         f->state = COG_FILE_NOT_FOUND;
     }
     bool abandoned = f->abandoned;
+    bool settled = f->settled != nullptr;
     cog_mutex_unlock(&space.lock);
 
     if (failed_path) {
@@ -470,6 +491,7 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     if (finished) finish(fs);
     if (asks_next) ask_next(f);
     else if (abandoned) discard(f);
+    else if (settled) f->settled(f->settled_payload, (cog_file){f->id});
 }
 
 void cog_fs_complete_read(cog_fs_request request, cog_fs_result result, cog_bytes data) {
@@ -591,6 +613,13 @@ static file_system *create(const char *call, const char *noun, const cog_fs_read
 cog_fs cog_fs_create(const cog_fs_reader *reader, void *payload) {
     file_system *fs = create(__func__, "reader", reader, nullptr, payload);
     return (cog_fs){fs ? cog_handle_make(&file_systems, fs) : 0};
+}
+
+cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload) {
+    file_system *fs = create(__func__, "reader", reader, nullptr, payload);
+    if (!fs) return (cog_fs){};
+    fs->pack = true;
+    return (cog_fs){cog_handle_make(&file_systems, fs)};
 }
 
 cog_fs_rw cog_fs_rw_create(const cog_fs_writer *writer, void *payload) {
