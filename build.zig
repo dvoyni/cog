@@ -16,7 +16,11 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "log.c", "stubs.c" } },
+    .{ .dir = "core", .files = &.{ "log.c", "random.c", "sync.c", "stubs.c" } },
+    .{ .dir = "core/posix", .files = &.{ "time.c", "wait.c" } },
+    .{ .dir = "core/apple", .files = &.{"wait.c"} },
+    .{ .dir = "core/windows", .files = &.{ "time.c", "wait.c" } },
+    .{ .dir = "core/web", .files = &.{"time.c"} },
     .{ .dir = "platform", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{"stubs.c"} },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
@@ -64,7 +68,7 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden" };
 /// (architecture.md, Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
-    .{ .dir = "core", .files = &.{ "log_tests.c", "log_ndebug_tests.c" } },
+    .{ .dir = "core", .files = &.{ "log_tests.c", "log_ndebug_tests.c", "random_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
 };
 

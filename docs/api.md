@@ -124,11 +124,11 @@ COG_THREADSAFE uint64_t cog_atomic_add(volatile uint64_t *p, uint64_t v);
 COG_THREADSAFE bool     cog_atomic_cas(volatile uint64_t *p, uint64_t expected, uint64_t desired);
 
 // Mutex. Zero-initialised means unlocked; there is no init or destroy.
-// Does nothing in single-thread mode.
+// Does nothing in single-thread mode, where try-lock returns true.
 typedef struct cog_mutex { uint32_t state; } cog_mutex;
 
 COG_THREADSAFE void cog_mutex_lock(cog_mutex *mutex);
-COG_THREADSAFE bool cog_mutex_try_lock(cog_mutex *mutex);
+COG_THREADSAFE bool cog_mutex_try_lock(cog_mutex *mutex);   // false at once while the mutex is taken, which is not an error
 COG_THREADSAFE void cog_mutex_unlock(cog_mutex *mutex);
 ```
 
@@ -140,10 +140,10 @@ COG_THREADSAFE double cog_get_time(void);   // seconds, monotonic, since engine 
 // PCG32. Each caller owns its own generator, used by one thread at a time.
 typedef struct cog_rng { uint64_t state, inc; } cog_rng;
 
-COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);
+COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_srandom_r(seed, 54): every seed selects stream 54
                uint32_t cog_rng_u32(cog_rng *rng);
-               float    cog_rng_float(cog_rng *rng);                          // 0 to 1
-               int32_t  cog_rng_range(cog_rng *rng, int32_t min, int32_t max);  // inclusive
+               float    cog_rng_float(cog_rng *rng);                          // 0 up to, not including, 1
+               int32_t  cog_rng_range(cog_rng *rng, int32_t min, int32_t max);  // min to max, both included, without bias; in either order
 ```
 
 ### Logging
