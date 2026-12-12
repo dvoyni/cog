@@ -1,0 +1,15 @@
+.{
+    .name = .cog,
+    .version = "0.1.0",
+    .fingerprint = 0x84632ff88a98f467, // Changing this has security and trust implications.
+    // Advice only: build.zig stops any Zig but 0.17.1.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "include",
+        "src",
+        "vendor",
+    },
+}
