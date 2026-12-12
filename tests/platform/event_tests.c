@@ -14,6 +14,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#if TARGET_OS_OSX
+#include <unistd.h>
+#endif
+
 // Injections refused outside cog_test_run's body, and their wrong arguments.
 
 TEST(an_injection_outside_cog_test_run_records_nothing_and_fails) {
@@ -493,14 +497,25 @@ static double backing_scale;
 static uint64_t renders_while_minimised, renders_restored_real, updates_while_minimised;
 static bool steps_on_close[2], step_after_terminate, step_without_callback;
 static uint64_t closes_real;
+static const char *never_came = ""; // what the window server never gave, if anything
 
 static void count_close_real(void *) {
     closes_real++;
 }
 
+// How many steps a wait on the window server runs, a millisecond apart, before it gives up, as core's settle does: a
+// guard against a hang where the window server never answers, not a measure of time.
+constexpr int window_server_polls = 5000;
+
 // Steps until the window reads minimised as asked: AppKit minimises with an animation, whose end comes as an event.
-static void step_until_minimised(bool minimised) {
-    while (cog_is_window_minimized() != minimised && cog_test_step()) {}
+// False if it never does within the polls, or the engine quits first.
+static bool step_until_minimised(bool minimised) {
+    for (int i = 0; i < window_server_polls; i++) {
+        if (cog_is_window_minimized() == minimised) return true;
+        if (!cog_test_step()) return false;
+        usleep(1000);
+    }
+    return cog_is_window_minimized() == minimised;
 }
 
 static int body_driving_the_real_window(void *) {
@@ -515,13 +530,19 @@ static int body_driving_the_real_window(void *) {
     real_resized = read_in_update;
 
     cog_macos_minimize_window(true);
-    step_until_minimised(true);
+    if (!step_until_minimised(true)) {
+        never_came = "the window never read minimised after miniaturize:";
+        return 1;
+    }
     uint64_t renders_at = renders, updates_at = updates_heard;
     for (int i = 0; i < 3; i++) cog_test_step();
     renders_while_minimised = renders - renders_at;
     updates_while_minimised = updates_heard - updates_at;
     cog_macos_minimize_window(false);
-    step_until_minimised(false);
+    if (!step_until_minimised(false)) {
+        never_came = "the window never read restored after deminiaturize:";
+        return 1;
+    }
     renders_at = renders;
     for (int i = 0; i < 3; i++) cog_test_step();
     renders_restored_real = renders - renders_at;
@@ -541,7 +562,9 @@ TEST_CHILD(drives_the_real_window) {
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
     use_fake_surface();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_driving_the_real_window, nullptr));
+    int code = cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_driving_the_real_window, nullptr);
+    CHECK_EQ_STR("", never_came);
+    CHECK_EQ_INT(0, code);
     CHECK(backing_scale >= 1);
     CHECK_EQ_FLOAT(backing_scale, real_scale, 0);
     CHECK(strstr(heard, "resize 400x300 "));
