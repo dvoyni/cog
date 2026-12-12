@@ -247,7 +247,7 @@ A job is work split into items and spread across threads, and for background job
 - **Update and render:** never run at the same time, so render reads game state directly, with no frame data or handoff between threads. Update and render therefore do not overlap on the CPU; the update job does overlap with presenting and waiting for the display. Render may use high-priority jobs for CPU work such as culling; only gfx calls are bound to the main thread.
 - **Background jobs:** may run during render, so they must not change state that render reads. They produce resources, which are handles.
 - **Main-thread-only work:** GPU, window and platform calls happen only on the main thread. Update code reaches them through command queues, and reads input from a snapshot taken at the start of its update. Render code calls gfx directly, since it runs on the main thread.
-- **Thread-safe public API:** functions marked `COG_THREADSAFE` in `cog.h` may be called from any thread at once. The rest, such as arena and random-generator functions, must not be used on the same object by two threads at once. A function whose effect belongs on the main thread records it in a queue and returns at once; it never blocks the caller. Creating a resource, for example, allocates its handle under a lock, copies the data and queues the GPU or audio upload. The handle is usable immediately and draws or plays nothing until the upload is applied.
+- **Thread-safe public API:** functions marked `COG_THREADSAFE` in `cog.h` may be called from any thread at once. The rest, such as arena and random-generator functions, must not be used on the same object by two threads at once. A function whose effect belongs on the main thread records it in a queue and returns at once; it never blocks the caller. Creating a resource, for example, fills the handle it is given, copies the data and queues the GPU or audio upload. The handle is usable immediately and draws or plays nothing until the upload is applied.
 - **Sync primitives:** the public API offers atomics and a mutex for game data shared between job items. Internally the engine also uses threads and a wait-and-wake primitive to park idle workers. In single-thread mode the mutex does nothing.
 - **Locks on the main thread:** the main thread only holds locks for very short sections. In a threaded web build the browser's main thread cannot block, so a lock taken there spins.
 - **Single-thread mode:** the same API on one thread. The update job runs inline after rendering, and other jobs run inline on the thread that waits for them. Used wherever threads are unavailable.
@@ -271,7 +271,7 @@ gfx is a simplified layer over WebGPU, public so games can do custom rendering; 
 Resources:
 
 - Five GPU handle types: buffer, texture, sampler, shader and pipeline. There are no bind group, layout or command buffer objects. Atlases, sprites and fonts are built on textures, and readbacks are polled results.
-- Every create function takes a resource id first; `NULL` makes the resource unmanaged (see Resources).
+- Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see Resources).
 - Creating, updating and destroying resources is thread-safe and queued: the handle is usable at once, and the work is applied on the main thread before the next render. Inside the render callback, it applies at once.
 - WebGPU applies all buffer and texture updates of a frame before that frame's draws. Updating one buffer several times during a render therefore leaves only the last contents for every draw. Per-draw data belongs in `data` bindings.
 - Destroying a resource still used by the GPU is safe: it is freed once the GPU is done with it.
@@ -287,6 +287,7 @@ Shaders and pipelines:
 - Shader sources go through a preprocessor first: `#include`, `#define` flags, `#const` values and `#if` conditions over the flags. Directives can be written `//#`, so a file stays valid WGSL in an editor. Each file is included once, so shared files never declare things twice, and every line keeps its number, so errors point into the right file.
 - The same file gives several variants through defines passed at creation, such as `SKINNED` or `MAX_LIGHTS=16u`. Each variant is its own shader.
 - Includes are read through the file system, which is asynchronous, so a shader is created at once but becomes ready later. It can be used at once: pipelines made from it draw nothing until it is ready. If preprocessing or compiling fails, the errors are logged with file and line, and the shader fails (see Errors). A managed shader's id is ready only once the shader is, as for every object a loader creates (see Resources).
+- A shader keeps only its reflection: its source is freed once it has compiled, and a reload compiles it again from its loader.
 - Includes starting with `cog:` name embedded WGSL sources, such as the scene's shader declarations; they need no file system.
 - A game using gfx directly knows its own `@group` and `@binding` numbers and passes them as slots. Finding bindings by name is internal: scene uses it to resolve material bindings once a shader is ready.
 - gfx reflects a shader itself, parsing the preprocessed WGSL in C at the level of declarations. For every module-scope resource it reads its group, binding, name, kind and type: a uniform or storage buffer, read or read-write; a texture's sample type and dimension; a storage texture's format and access; a sampler, comparing or not. For each entry point it reads its stage and name, and a vertex entry point's `@location` inputs. Validating stays the device's. Each shader's bind group layouts are built explicitly and shared by every pipeline made from it. A writable storage binding is visible to the fragment and compute stages, and every other binding to every stage. Groups 0 and 2 come from cog's own `cog:wgsl/*` declarations, so every scene pipeline shares them.
@@ -324,7 +325,7 @@ Atlases:
 - It grows by pages: the layers of one 2D texture array, whose handle never changes. WebGPU guarantees 8192-pixel textures and 256 layers, which bounds the page size and the page count. An image larger than a page is refused.
 - A sprite is one image in an atlas, together with how it is meant to be drawn: its pivot, its 9-slice borders and whether it wraps, all set when it is inserted. Trimming transparent borders is not done. Scene draws sprites; the atlas only stores them.
 - Sprites are inserted from raw pixels in the atlas format, or from a PNG or JPEG file decoded in the background. An insert returns the sprite at once; its upload follows. Destroying a sprite frees its space for later inserts.
-- A sprite is a resource like any other. Inserted with an id it is managed: it belongs to that id and goes when the id is unloaded. Inserted with `NULL`, the game destroys it. Its atlas may belong to another id; a sprite sheet's frames are sub-ids of the sheet.
+- A sprite is a resource like any other. Inserted into an id's handle it is managed: it belongs to that id and goes when the id is unloaded. Inserted into a handle from `cog_new_resource_id`, it is unmanaged, and the game destroys it. Its atlas may belong to another id; a sprite sheet's frames are sub-ids of the sheet.
 - Filtering never bleeds: each sprite gets a border copied from its own edge pixels.
 - Mipmaps never bleed: with N levels, sprites start on multiples of 2^(N-1) pixels and get at least 2^(N-1) pixels of padding, so even the smallest level keeps neighbours apart. Mips are regenerated for changed pages once per frame, not per insert.
 - Wrapping cannot use the sampler's repeat inside an atlas. A sprite inserted with the wrap flag gets its padding filled from its opposite edges, so filtering across the seam is right, and the shader wraps the UV inside the sprite's region, keeping the unwrapped derivatives so mip selection stays right. The built-in sprite shader does this per instance, so tiled sprites still batch.
@@ -354,7 +355,7 @@ Fonts:
 
 Three concepts:
 
-- **Sound:** audio data, a resource created with a resource id like any other. Sounds are created from an encoded file: Ogg Vorbis, MP3 or WAV. Ogg Vorbis is the recommended format.
+- **Sound:** audio data, a resource created into a handle like any other. Sounds are created from an encoded file: Ogg Vorbis, MP3 or WAV. Ogg Vorbis is the recommended format.
 - **Voice:** one playing instance of a sound. Playing a sound five times gives five voices. Most voices are fire-and-forget: a voice ends by itself unless it loops, and its handle then goes stale, so later calls on it do nothing.
 - **Bus:** a mixing group with its own volume and pause, such as music, effects or UI. Buses form a tree under the master bus, so "music at 50%" or "pause all effects in the pause menu" is one call. Voices and buses are runtime objects, not resources, so they take no resource id.
 
@@ -504,6 +505,7 @@ Time and animation:
 
 - Each scene has a clock. `cog_scene_prepare` advances it by the real time since the previous frame, multiplied by the scene's time scale. A time scale of 0 pauses the scene. A scene that is not rendered keeps its time.
 - An animation is a resource: a block of data on the GPU plus a duration. Scene does not interpret the data; the material's shader does. So built-in and user animations are the same thing: `cog:shaders/sprite` reads the flipbook format, `cog:shaders/lit` will read the skeletal format, and a user shader can define its own, such as vertex animation textures or a waving flag.
+- An animation's data also stays in CPU memory, since keyframes are small: scene packs every animation's data into group 0, and packs it again after a device loss.
 - Playing an animation only stores its start time, taken from the scene clock, with its speed and whether it loops. Shaders get the scene time and each node's animation fields, and compute the frame or pose from the time since the start. Nothing changes on the CPU while an animation plays.
 - Playing a new animation can fade from the previous one over a given time; shaders get both animations and the fade. Changing the speed moves the stored start time, so the animation continues from the same point instead of jumping.
 - `cog_node_get_animation_time` computes on the CPU how far into its animation a node is, for game logic such as footstep sounds.
@@ -514,7 +516,7 @@ Threads and sound:
 
 - Render pipelines run on the main thread, inside the render callback.
 - `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, so 3D sound follows the scene without the game doing anything.
-- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one does nothing (see Errors).
+- Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, or from `main()` before `cog_run`, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one does nothing (see Errors).
 
 ## Resources
 
@@ -525,10 +527,10 @@ Every resource (buffer, texture, sampler, shader, pipeline, sprite, sound and so
 
 Getting and loading:
 
-- `cog_gfx_texture_get(id)`, `cog_sound_get(id)` and the other gets give an id's handle at once, and start loading the id if it is not loaded. The first get holds the id as one `cog_resources_load` would; later gets add nothing. A get returns 0 only when the id already holds a resource of another type. So a game names what it uses, and never waits for a load or stores a handle itself.
+- `cog_gfx_texture_get(id)`, `cog_sound_get(id)` and the other gets give an id's handle at once, and start loading the id if it is not loaded. A get that starts the load holds the id as one `cog_resources_load` would; a get of an id already loaded or loading adds nothing. A get returns 0 only when the id already holds a resource of another type. So a game names what it uses, and never waits for a load or stores a handle itself.
 - `cog_resources_load` loads ids ahead of their use, such as a level's assets behind a loading screen, and `cog_resources_unload` releases them. Ids are names chosen by the game, not necessarily paths.
 - `cog_resource_id(id)` gives an id's handle without loading anything, for a loader creating under a sub-id.
-- Using a resource before it is ready is never an error. Draws, plays and bindings skip it, so a node given a sprite still loading is in its scene but draws nothing until the sprite is ready. Creates that take other resources wait for them: an insert into an atlas, a material from a shader, a pipeline. Queries give empty values until it is ready. A resource that fails is logged once, when it fails.
+- Using a resource before it is ready is never an error. A draw that needs it, through its mesh, material, bindings or pipeline, is skipped, so a node given a sprite still loading is in its scene but draws nothing until the sprite is ready. A voice played before its sound is ready starts once the sound is. Creates that take other resources wait for them: an insert into an atlas, a material from a shader, a pipeline, a flipbook from its frames. Queries give empty values until it is ready. A resource that fails is logged once, when it fails.
 - Every call works in `main()` before `cog_run` too, so a game can name its resources while it sets up.
 - Ids starting with `cog:` are reserved for embedded resources: built into the engine and always loaded. They are default textures and samplers, the built-in scene shaders, a default material, basic meshes (quad, plane, cube, sphere) and a default font. The full list is in api.md.
 - `cog_get_resource_state` gives one id's state, for example to start a level once its ids are ready, or to notice that one failed.
@@ -547,12 +549,13 @@ Loaders:
 | `gen/noise_*` | generated resources, registered without `read_file` |
 | `*` | everything no other pattern matches |
 
+- With the built-in `*` loader removed, an id that no pattern matches fails, and is logged.
 - Patterns are matched once, when a request starts. Two patterns with the same number of literal characters that both match an id are ambiguous; this is logged, and the later registration wins.
 - With `read_file`, the engine treats the id as a path, reads the file first and passes its bytes to the loader; if the file is missing, the id fails without calling the loader. Without it, the loader gets no file, for generated resources such as a noise texture with an id like `gen/noise_256`.
 - A loader is called with the id's handle and creates the id's resource into it. It runs as a background job item under the background budget, and returns nothing: the id is done once the loader, and every read it started, have returned, and ready once everything it created is ready.
 - A loader that needs another file reads it with `cog_resource_read(res, path, fn, payload)`, and `fn` does the rest: it gets the bytes, or the file's not-found or failed state. Reads started from `fn` count for the id too. A loader that needs other resources gets them, which loads them as its dependencies, and its creates wait for them.
 - A loader that finds its data wrong fails the id with `cog_resource_fail(res, reason)`, which logs the reason with the id. An id whose work ends without creating anything under it fails the same way.
-- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids'.
+- A file holding many resources, such as a glTF model or a sprite sheet, is a container. Its loader creates each of them in one pass into the handle of a sub-id, `cog_resource_id("<id>#<label>")`, such as `hero.glb#mesh/0` or `run.png#frame/3`. Sub-ids belong to their id: they load, unload, fail and reload with it, and getting or loading a sub-id loads its id. A loader creates only into its id's handle and its sub-ids', never an unmanaged resource, which would outlive the id.
 - Registering a loader replaces the previous one for the same pattern; NULL removes it. Built-in loaders are ordinary registrations, so a game overrides them for all files with the same pattern, or for some files with a more specific one.
 
 Built-in loaders, all reading their file:
@@ -576,7 +579,8 @@ Sharing and lifetime:
 - An id is ready only once its work is done and every resource it created is ready, its sub-ids' included, such as a texture decoded or a shader compiled. If one of them fails, even after the work is done, the id fails.
 - A loader may get or load the ids it depends on. The engine records them as dependencies of the id being loaded, and releases them when it is unloaded. Two models sharing a texture share it this way. Cycles are not allowed: a dependency that would close one fails the id that asked for it.
 - Creating into a handle that is neither the loading id's nor one of its sub-ids', or into one that already holds a resource outside its own reload, is an error: the create returns handle 0 (see Errors). Creating into a handle from `cog_new_resource_id` makes an unmanaged resource.
-- Handles are 64-bit ids that are never reused: an id keeps its handle, and an unmanaged resource's handle goes stale when it is destroyed, so a handle never reaches a different resource. Using a stale handle is a no-op: nothing is drawn or played, and the use is logged. Handle 0 is ignored silently (see Errors).
+- Handles are 64-bit ids that are never reused: an id keeps its handle, and an unmanaged resource's handle goes stale when it is destroyed, so a handle never reaches a different resource. Using a stale handle is a no-op: nothing is drawn or played, and the use is logged. Calls with the handle of an id that is not loaded, or of an unmanaged resource lost with the device, do nothing and are not logged, as with one still loading. Handle 0 is ignored silently (see Errors).
+- A managed resource goes only when its id is unloaded: destroying it directly is an error, and does nothing (see Errors).
 
 Reloading:
 
@@ -584,12 +588,15 @@ Reloading:
 - The loader is called with the same handle, so the handles the game stored stay valid with nothing to match. It receives `reload` true, and must then not write game state: the handles are already known, and update may be reading them at the same time.
 - During a reload, a create into a handle whose resource is still alive, such as a sound after device loss, keeps it and drops the new data. Only lost resources are made again, and lost pixels: a sprite's insert during a reload after a loss refills the kept sprite. Dependencies got or loaded during a reload do not change reference counts.
 - A reload that does not create an id it created before, or creates it with another type, logs an error, and that resource fails.
+- A reload makes a resource as its loader makes it, so a loader must make the same resource every time: a generated texture, for example, seeds its own random numbers.
 - A reload shows in `cog_on_resource_progress` like any loading, so the game's loading screen covers it.
 
 Device loss:
 
 - When the GPU device is lost, for example when a mobile browser drops a background tab's GPU process, the engine creates a new device and requests again every loaded id that owns GPU objects. If no new device can be created, the engine logs the error and exits, as at startup (see Errors).
 - Unmanaged GPU resources are lost: until the game creates them again, calls with their handles do nothing. `cog_on_gfx_lost` tells the game to create them again, into the same handles, so nothing holding them changes.
+- A loss keeps what cog holds on the CPU: materials and their bindings, nodes and their instance data, animations' data, sounds, CPU data, atlas layouts, and fonts, which rasterize again. It loses what only the GPU held. A managed resource comes back as its loader makes it, without the changes made after loading: buffer and texture updates and the mips made from them, sprite and mesh updates, and anything the GPU wrote, such as a render target's contents or a compute pass's results. `cog_on_gfx_lost` is where a game makes those changes again.
+- An update to a resource that is still loading, or reloading after a loss, is held and applied after the loader's data, in order, so changes made again in `cog_on_gfx_lost` are never overwritten by the reload.
 - Atlases keep their layout and sprites, and their textures are made again, empty. A managed sprite's id is requested again like any id, and its insert refills the kept sprite's pixels rather than being dropped; an insert whose size differs from the kept sprite fails it, and is logged. Unmanaged sprites are the game's to refill from `cog_on_gfx_lost`. Font atlases are refilled by their fonts.
 
 ## Errors

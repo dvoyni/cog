@@ -186,7 +186,7 @@ Until 1.0, a minor release may break the API; a patch release never does.
 
 ### Resources
 
-Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it. An unmanaged resource is created into a handle from `cog_new_resource_id`. Using a resource before it is ready is never an error: draws skip it, and creates that take it wait for it. See architecture.md.
+Every resource is created into a handle that exists before it does. An id, a name the game chooses, usually a path, gets its handle the first time it is used and keeps it for the life of the process: gets return it at once and load the id on first use, and the id's loader creates into it. An unmanaged resource is created into a handle from `cog_new_resource_id`. Using a resource before it is ready is never an error: draws skip it, creates that take it wait for it, and updates to it are held until it exists. See architecture.md.
 
 ```c
 typedef struct cog_resource { uint64_t id; } cog_resource;   // a handle a resource of any type is created into
@@ -203,7 +203,7 @@ COG_THREADSAFE cog_resource cog_new_resource_id(void);         // a handle for a
 // A loader creates the id's resource into res, and a container's resources into its sub-ids' handles,
 // cog_resource_id("<id>#<label>"). It runs as a background job item and returns nothing: the id is done once the
 // loader and every read it started (cog_resource_read) have returned, and ready once everything it created is.
-// file: the bytes of the file at path id, when the loader was registered with read_file; otherwise empty.
+// file: the bytes of the file at path id, valid during the call, when the loader was registered with read_file; otherwise empty.
 // reload: the id is being recreated (device loss) into the same handles, so do not write game state.
 typedef COG_THREADSAFE void (*cog_resource_loader_fn)(void *payload, cog_resource res, const char *id, cog_bytes file,
                                                       bool reload);
@@ -640,7 +640,7 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 
 ## gfx
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued; every create function takes a resource id first, `NULL` for unmanaged (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued; every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
 
 ### Handles and formats
 
@@ -668,6 +668,8 @@ COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 /
 // Event: the GPU device was lost and recreated. Managed resources reload by themselves;
 // unmanaged ones are lost, and the game creates them again into the same handles. Atlases keep their sprites: managed ones come back
 // through their ids, and the game refills unmanaged ones with cog_gfx_sprite_update. Font atlases are refilled by their fonts.
+// Changes made after loading (buffer, texture, sprite and mesh updates, what the GPU wrote) are lost with the device:
+// make them again here. Updates to a resource still reloading are held and applied after its loader's data.
 COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
 ```
 
@@ -786,7 +788,7 @@ typedef struct cog_gfx_sprite_desc {
 } cog_gfx_sprite_desc;
 
 // pixels: tightly packed, in the atlas format. Returns at once; the upload follows.
-// id: a sprite is a resource, managed with an id, belonging to it, and unmanaged with NULL; its atlas may be another id's.
+// res: a sprite is a resource, managed in an id's handle and unmanaged in one from cog_new_resource_id; its atlas may be another id's.
 COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                                      const cog_gfx_sprite_desc *desc);
 // file: PNG or JPEG, decoded in the background; channels are kept in order (R, RG or RGBA)
@@ -884,7 +886,7 @@ WGSL's `enable`, `requires` and `diagnostic` directives are moved to the top. Ev
 ```c
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
-// wgsl: copied. Relative includes resolve against the id, or the file system's root when id is NULL.
+// wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
 // defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
 // Preprocessing and compile errors are logged with file and line, and the shader fails.
 COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl,
@@ -1070,7 +1072,7 @@ typedef struct cog_voice_desc {
     float    max_distance;   // no further attenuation beyond here; 0 = default 100
 } cog_voice_desc;
 
-COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; 0 if the sound failed
+COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed
 COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);
 COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);
 COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);
@@ -1122,8 +1124,8 @@ COG_THREADSAFE cog_mesh cog_mesh_get(const char *id);        // loads on first u
 COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
 
 // e.g. position, normal, uv, color:
-//   cog_mesh_create("hero", (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
-//                   COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
+//   cog_mesh_create(res, (cog_mesh_layout){{ COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_SNORM16X4,
+//                COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_UNORM8X4 }}, vertices, indices);
 
 // Materials: a shader following the scene shader contract, its render state and its bindings.
 // Built-in shaders are shader resources with reserved ids: "cog:shaders/unlit", "cog:shaders/lit" (metallic-roughness), "cog:shaders/sprite",
@@ -1190,7 +1192,7 @@ bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_posit
 
 // Animations: data on the GPU plus a duration; the material's shader interprets the data, from the time
 // since the animation started. Nothing changes on the CPU while one plays.
-COG_THREADSAFE cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration);   // any format the shader reads
+COG_THREADSAFE cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration);   // any format the shader reads; kept in CPU memory
 // Built-in formats, read by the built-in shaders. Skeletal: designed with the glTF loader.
 // Flipbook: frames are sprites of one atlas, played on a sprite node (see Helpers).
 // durations: seconds per frame; NULL = 1 / fps for every frame.
