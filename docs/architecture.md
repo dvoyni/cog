@@ -312,6 +312,7 @@ Passes and drawing:
 
 - Drawing happens only in the render callback, on the main thread, and goes straight into WebGPU's command encoder: there is no recording and replaying.
 - A pass names its render targets: up to four color attachments and one depth attachment, each a texture with a mip level, a layer or cube face, an optional MSAA resolve texture, and clear or keep.
+- One pass is begun at a time: beginning another before `cog_gfx_pass_end` fails, and a pass the render callback leaves begun is ended when it returns.
 - The window is the `target` texture the render callback receives. Pipelines that draw to it use `cog_gfx_get_screen_format`.
 - The window's target is always an sRGB format, so shaders write linear colour, blending happens in linear space and the hardware encodes. Natively it is the surface's first sRGB format, BGRA8_SRGB before RGBA8_SRGB: BGRA8_SRGB on Windows, Linux, macOS and iOS, RGBA8_SRGB on Android. Where a surface offers no sRGB format, a plain one is drawn through an sRGB view. On web the canvas takes the browser's preferred plain format, with its sRGB variant as a view format, and the target is the sRGB view. If none of these works, the engine cannot start (see Errors). Games do not choose the screen format; HDR, on the Roadmap, brings RGBA16F.
 - Colours given as `cog_color` are sRGB-encoded, as colour pickers and CSS give them, with linear alpha; cog makes them linear wherever they reach a shader or a clear. Light and ambient colours are linear `cog_vec3`, since they are intensities.

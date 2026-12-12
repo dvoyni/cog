@@ -3,6 +3,7 @@
 #ifndef COG_GFX_H
 #define COG_GFX_H
 
+#include "core/core.h"
 #include "cog.h"
 
 // The WGSL preprocessor (api.md, Shaders): a root source, the sources it includes and a list of defines become one
@@ -74,5 +75,39 @@ COG_THREADSAFE const cog_wgsl *cog_wgsl_reading_poll(cog_wgsl_reading *reading);
 
 // Frees the reading and its result, or abandons it while reads are pending, closing them. NULL does nothing.
 COG_THREADSAFE void cog_wgsl_reading_close(cog_wgsl_reading *reading);
+
+// The device and the window's surface (architecture.md, Graphics, Main loop, Window and Errors), natively: the web's
+// come with cog.js's webgpu.h. All of it is the main thread's.
+
+// What the system's window gives gfx to draw into: its native surface, and its size now.
+typedef struct cog_gfx_window {
+    void *metal_layer;        // macOS and iOS: the CAMetalLayer the window's view hosts
+    cog_size (*pixels)(void); // the window's drawable size in pixels now
+} cog_gfx_window;
+
+// Called by the system's window code once the window has opened: makes the GPU instance, adapter and device, and the
+// window's surface, configured opaque, as a copy source, at the window's size, in its first sRGB format, BGRA8_SRGB
+// before RGBA8_SRGB, or in a plain format drawn through an sRGB view where it offers none. If any of them cannot be
+// made, the engine cannot go on: logs the reason at COG_LOG_ERROR and exits the process with code 1. The device's
+// uncaptured errors are logged at COG_LOG_ERROR.
+void cog_gfx_open_window(const cog_gfx_window *window);
+
+// cog_hooks' acquire and present for the window. Acquiring gives the frame's target, the window's texture, or 0 to
+// render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
+// outdated, or no longer the window's size, is configured again at the window's size. Presenting ends a pass the render
+// left open, submits the frame's commands and presents the target.
+cog_gfx_texture cog_gfx_acquire_window(void);
+void cog_gfx_present_window(void);
+
+// For tests: while set, making the device, or the window's surface, fails, giving this reason.
+extern const char *cog_gfx_device_failure;
+extern const char *cog_gfx_surface_failure;
+
+// For tests: whether the last acquire found the window occluded, as behind other windows or on a locked screen, where
+// macOS gives no frame to draw. The main thread's.
+extern bool cog_gfx_window_occluded;
+
+// The texture handles: the window's target, and for tests, which make stale ones.
+extern cog_handles cog_gfx_textures;
 
 #endif // COG_GFX_H

@@ -24,7 +24,8 @@
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
 
 // The hooks a frame calls. The system's window, events, input and surface code fills them before the loop starts,
-// and tests put a fake clock and surface in their place. NULL does nothing, and acquire's NULL renders nothing.
+// and tests put a fake clock and surface in their place: with a fake acquire, the window opens without gfx's device and
+// surface. NULL does nothing, and acquire's NULL renders nothing.
 typedef struct cog_loop_hooks {
     double (*clock)(void);              // the loop's time, in seconds: cog_get_time unless replaced
     void (*begin_frame)(void);          // step 1
@@ -140,7 +141,6 @@ typedef struct cog_macos_window_info {
     double min_width, min_height;   // contentMinSize, in points
     bool resizable;                 // whether the style has NSWindowStyleMaskResizable
     bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
-    bool key;                       // whether the window is key in the active application
 } cog_macos_window_info;
 
 void cog_macos_read_window(cog_macos_window_info *info);
