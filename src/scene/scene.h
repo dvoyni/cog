@@ -42,6 +42,10 @@ const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind,
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_node node, uint32_t layers);
 
+// How many world transforms have been computed so far, across every scene: for tests, which see a read of an unchanged
+// node compute none.
+uint64_t cog_scene_world_transforms_computed(void);
+
 // Cameras.
 
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
