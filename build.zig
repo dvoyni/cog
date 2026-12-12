@@ -34,7 +34,9 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio", .files = &.{"miniaudio.c"} },
+    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = .ios },
+    // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
+    .{ .dir = "audio/ios", .files = &.{"miniaudio.m"} },
     .{ .dir = "gfx", .files = &.{"stb_truetype.c"} },
     .{ .dir = "gfx/native", .files = &.{"stb_image.c"} },
 };
@@ -61,7 +63,8 @@ const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommo
 
 /// The flags every cog source compiles with. Symbols are hidden unless
 /// `COG_API` marks them, so the dynamic library exports cog's API only.
-const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden" };
+/// Objective-C files compile with ARC; C ignores the flag.
+const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
 
 /// Each module's test program, by directory under `tests/`. Every program is
 /// built with the harness's `tests/test.c`, which holds its main
@@ -75,6 +78,8 @@ const test_programs = [_]Sources{
 const Sources = struct {
     dir: []const u8,
     files: []const []const u8,
+    /// An OS or group whose own directory compiles these files instead.
+    except: ?OsDir = null,
 };
 
 /// The directories that hold a module's code for one OS, or for several
@@ -122,6 +127,7 @@ pub fn build(b: *std.Build) !void {
         .single_thread = single_thread or OsDir.web.builds(t),
         .ndk = androidNdk(b, t),
         .wgpu = try wgpuNative(b, t),
+        .apple_sdk = appleSdk(b, t),
     };
 
     // libcog.a on every target: Zig's cog.lib on Windows is the DLL's import library's name.
@@ -141,6 +147,8 @@ pub fn build(b: *std.Build) !void {
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
     webBuild(b, options);
+    // Last, since it reaches every compile step the ones above made.
+    if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
 
 const Options = struct {
@@ -151,6 +159,8 @@ const Options = struct {
     ndk: ?Ndk,
     /// wgpu-native's static library for the target; null on the web.
     wgpu: ?std.Build.LazyPath,
+    /// Apple's SDK on macOS and iOS; null elsewhere.
+    apple_sdk: ?AppleSdk,
 };
 
 /// The query with the oldest OS version in architecture.md's Targets filled
@@ -165,6 +175,12 @@ fn withOldestOs(query: std.Target.Query) std.Target.Query {
         },
         .windows => if (q.os_version_min == null) {
             q.os_version_min = .{ .windows = .win10 };
+        },
+        .macos => if (q.os_version_min == null) {
+            q.os_version_min = .{ .semver = .{ .major = 13, .minor = 0, .patch = 0 } };
+        },
+        .ios => if (q.os_version_min == null) {
+            q.os_version_min = .{ .semver = .{ .major = 15, .minor = 0, .patch = 0 } };
         },
         else => {},
     }
@@ -305,6 +321,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
     for (sources ++ vendor_sources) |s| {
         if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
             if (!os_dir.builds(t)) continue;
+        if (s.except) |os_dir| if (os_dir.builds(t)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
     const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
@@ -334,8 +351,9 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
     return libcog;
 }
 
-/// The system frameworks and libraries wgpu-native needs in what links it.
-/// Android's libandroid comes with the NDK's sysroot.
+/// The system frameworks and libraries wgpu-native needs in what links it,
+/// and on Apple those of miniaudio, which links them rather than loading them
+/// at run time. Android's libandroid comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
     libs: []const []const u8 = &.{},
@@ -343,7 +361,9 @@ const WgpuNeeds = struct {
 
 fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
-        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation" } },
+        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox" } },
+        // miniaudio's iOS build takes its audio session from AVFoundation.
+        .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation" } },
         // Zig builds LLVM's libunwind and links it statically.
         .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{"unwind"} },
         .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind" } },
@@ -356,6 +376,90 @@ fn linkWgpuNeeds(mod: *std.Build.Module, t: std.Target) void {
     const needs = wgpuNeeds(t);
     for (needs.frameworks) |f| mod.linkFramework(f, .{});
     for (needs.libs) |l| mod.linkSystemLibrary(l, .{});
+}
+
+/// Apple's SDK for a macOS or iOS target. With a target given, Zig looks for
+/// none itself, so the build passes its paths to everything it compiles for
+/// the target (architecture.md, Build).
+const AppleSdk = struct {
+    path: []const u8,
+    /// Zig's libc file for iOS, for which Zig ships no libc; null on macOS.
+    libc_file: ?std.Build.LazyPath,
+
+    fn sub(sdk: AppleSdk, b: *std.Build, dir: []const u8) std.Build.LazyPath {
+        return .{ .cwd_relative = b.pathJoin(&.{ sdk.path, dir }) };
+    }
+
+    /// Gives every compile step for `t` the SDK: its frameworks and libraries
+    /// to link, framework headers as system headers, UIKit's SubFrameworks,
+    /// and after Zig's own libc headers the SDK's, which AppKit's umbrella
+    /// header reaches beyond them.
+    fn useInCompiles(sdk: AppleSdk, b: *std.Build, t: std.Target) void {
+        var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
+        for (b.top_level_steps.values()) |tls| sdk.useInStep(b, t, &tls.step, &seen);
+    }
+
+    fn useInStep(sdk: AppleSdk, b: *std.Build, t: std.Target, step: *std.Build.Step, seen: *std.AutoHashMapUnmanaged(*std.Build.Step, void)) void {
+        if ((seen.fetchPut(b.allocator, step, {}) catch @panic("OOM")) != null) return;
+        for (step.dependencies.items) |dep| sdk.useInStep(b, t, dep, seen);
+        const compile = step.cast(std.Build.Step.Compile) orelse return;
+        const mod = compile.root_module;
+        const mt = (mod.resolved_target orelse return).result;
+        if (mt.os.tag != t.os.tag or mt.abi != t.abi) return;
+        const frameworks = sdk.sub(b, "System/Library/Frameworks");
+        mod.addFrameworkPath(frameworks);
+        mod.addSystemFrameworkPath(frameworks);
+        mod.addSystemFrameworkPath(sdk.sub(b, "System/Library/SubFrameworks"));
+        mod.addLibraryPath(sdk.sub(b, "usr/lib"));
+        mod.addAfterIncludePath(sdk.sub(b, "usr/include"));
+        compile.setLibCFile(sdk.libc_file);
+    }
+
+    /// `zig cc`, a game's toolchain, linking against the SDK: iOS's libc
+    /// file comes through `ZIG_LIBC`, as zig cc takes no flag for it.
+    fn zigCc(sdk: AppleSdk, b: *std.Build) *std.Build.Step.Run {
+        const cc = std.Build.Step.Run.create(b, "zig cc");
+        if (sdk.libc_file) |libc| {
+            cc.addArg("env");
+            cc.addPrefixedFileArg("ZIG_LIBC=", libc);
+        }
+        cc.addArgs(&.{ b.graph.zig_exe, "cc" });
+        cc.addPrefixedDirectoryArg("-F", sdk.sub(b, "System/Library/Frameworks"));
+        cc.addPrefixedDirectoryArg("-L", sdk.sub(b, "usr/lib"));
+        return cc;
+    }
+};
+
+/// The SDK `-Dsdk` names, else the one `xcrun` finds for the target, on
+/// macOS and iOS; null elsewhere. With neither, an Apple target stops here.
+fn appleSdk(b: *std.Build, t: std.Target) ?AppleSdk {
+    const option = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
+    const name = switch (t.os.tag) {
+        .macos => "macosx",
+        .ios => if (t.abi == .simulator) "iphonesimulator" else "iphoneos",
+        else => return null,
+    };
+    const path = option orelse xcrun: {
+        // xcrun's answer follows the selected Xcode, which the configure
+        // cache cannot track, so configuring runs again on every build.
+        b.graph.poisonCache();
+        var code: u8 = undefined;
+        const out = b.runAllowFail(&.{ "xcrun", "--sdk", name, "--show-sdk-path" }, &code, .ignore) catch
+            std.process.fatal("Apple targets need Apple's SDK, and xcrun found no {s} SDK: install Xcode, or pass -Dsdk=<path>", .{name});
+        break :xcrun std.mem.trimEnd(u8, out, "\n");
+    };
+    // Zig's own libc file format, as `zig libc -target aarch64-ios` writes it.
+    const libc_file = if (t.os.tag != .ios) null else b.addWriteFiles().add("libc.txt", b.fmt(
+        \\include_dir={0s}/usr/include
+        \\sys_include_dir={0s}/usr/include
+        \\cc_dir=
+        \\crt_dir={0s}/usr/lib
+        \\msvc_lib_dir=
+        \\kernel32_lib_dir=
+        \\darwin_sdk_dir={0s}
+        \\
+    , .{path}));
+    return .{ .path = path, .libc_file = libc_file };
 }
 
 /// `zig build check-wgpu`: a C program linked against libcog.a and the
@@ -525,12 +629,13 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         .root_module = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true }),
     });
     for (vendor_include_dirs) |dir| game.root_module.addIncludePath(b.path(dir));
-    game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c") });
+    // Its miniaudio compiles as Objective-C on iOS, as cog's does.
+    game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c"), .language = if (t.os.tag == .ios) .objective_c else null });
     useNdk(o, game);
 
-    // The game's toolchain is zig cc here, linking for the same target. Zig
-    // finds Apple's SDK itself only for the native target.
-    const clash = b.addSystemCommand(&.{ b.graph.zig_exe, "cc" });
+    // The game's toolchain is zig cc here, linking for the same target, with
+    // Apple's SDK on Apple targets.
+    const clash = if (o.apple_sdk) |sdk| sdk.zigCc(b) else b.addSystemCommand(&.{ b.graph.zig_exe, "cc" });
     if (!o.target.query.isNative()) clash.addArgs(&.{ "-target", t.zigTriple(b.allocator) catch @panic("OOM") });
     ndkCc(o, clash);
     clash.addFileArg(game.getEmittedBin());
@@ -659,7 +764,7 @@ fn addWebChecks(b: *std.Build) void {
 
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
-        const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null };
+        const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
         const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
 
         // The game's toolchain is zig cc, with the flags a game's debug build needs.
