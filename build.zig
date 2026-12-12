@@ -90,7 +90,7 @@ const test_programs = [_]Sources{
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "scratch.c" } };
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "macos_tests.c", "scratch.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -187,7 +187,7 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    addTests(b, options, static, cogtool);
+    addTests(b, options, static, dynamic, cogtool);
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
@@ -331,10 +331,12 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 
 /// `zig build test`: builds each module's test program against the static
 /// library and runs it, passing `-Dtest-filter` on as its first argument.
-/// cogtool's runs on a desktop host only, given `cogtool` built for it and the
-/// fixture folder after the filter. `-Dkcov` runs each one under kcov and
-/// merges the reports into `zig-out/kcov/` (architecture.md, Testing).
-fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
+/// cogtool's runs on a desktop host only, given `cogtool` built for it, the
+/// fixture folder and cog's own icon after the filter, and on macOS the game
+/// its bundles are made of, linked statically and against `dynamic`, then
+/// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
+/// into `zig-out/kcov/` (architecture.md, Testing).
+fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
     const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
     const step = b.step("test", "Build and run every module's test program");
@@ -350,8 +352,23 @@ fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*st
         run.addArtifactArg(exe);
         run.addDirectoryArg(b.path("tests/cogtool/fixture"));
         run.addFileArg(b.path(cog_icon));
+        if (o.target.result.os.tag == .macos) {
+            run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }));
+            run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }));
+            run.addArtifactArg(dynamic.?);
+        }
         step.dependOn(&run.step);
     }
+}
+
+/// The game cogtool's macOS tests bundle, `tests/cogtool/bundled.c`, linked
+/// as a game links (architecture.md, Repository), statically or against the
+/// dynamic library, which it finds beside it by the rpath of the macOS zip's
+/// link line.
+fn bundledGame(b: *std.Build, o: Options, link: GameLink) *std.Build.Step.Compile {
+    const mod = gameModule(b, o, b.path("tests/cogtool/bundled.c"), &example_flags, link);
+    if (link == .dynamic) mod.addRPathSpecial("@executable_path");
+    return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
 }
 
 /// The run of the test program `p`, built against the static library, and
@@ -682,17 +699,17 @@ fn apiCheck(b: *std.Build) *std.Build.Step.Compile {
     return exe;
 }
 
-/// The cog library a header check program links, if any.
-const HeaderLink = union(enum) {
+/// The cog library a program built as a game links, if any.
+const GameLink = union(enum) {
     none,
     /// libcog.a, with wgpu-native's members.
     static: std.Build.LazyPath,
     dynamic: *std.Build.Step.Compile,
 };
 
-/// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
-/// host, where it must succeed and print nothing.
-fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: HeaderLink) *std.Build.Step.Run {
+/// The module of a program built from `file` as a game builds, with the public
+/// headers alone, linked against a cog library if one is given.
+fn gameModule(b: *std.Build, o: Options, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Module {
     const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
     mod.addIncludePath(b.path("include"));
     mod.addCSourceFile(.{ .file = file, .flags = flags });
@@ -704,7 +721,13 @@ fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.La
         },
         .dynamic => |l| mod.linkLibrary(l),
     }
-    const run = b.addRunArtifact(targetExe(b, o, name, mod));
+    return mod;
+}
+
+/// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
+/// host, where it must succeed and print nothing.
+fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
+    const run = b.addRunArtifact(targetExe(b, o, name, gameModule(b, o, file, flags, link)));
     run.expectExitCode(0);
     run.expectStdOutEqual("");
     run.expectStdErrEqual("");
@@ -1153,7 +1176,7 @@ fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: b
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "bundle.c", "cogtool.c", "icons.c", system }, .flags = &cogtool_flags });
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "apple.c", "bundle.c", "cogtool.c", "icons.c", "macos.c", system }, .flags = &cogtool_flags });
     if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
     // CommandLineToArgvW, which gives the arguments in UTF-16.
     if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });

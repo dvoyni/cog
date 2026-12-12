@@ -126,6 +126,23 @@ void copy_file_into(FILE *out, const char *out_path, const found_file *f) {
     fclose(in);
 }
 
+uint32_t read_le32(const uint8_t *at) {
+    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+}
+
+void write_whole(const char *path, const void *bytes, size_t size) {
+    FILE *out = system_open(path, "wb");
+    if (!out) fail("%s: cannot write it: %s", path, system_error());
+    if (fwrite(bytes, 1, size, out) != size || fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+}
+
+const char *base_name(const char *path) {
+    const char *base = path;
+    for (const char *at = path; *at; at++)
+        if (*at == '/' || *at == '\\') base = at + 1;
+    return base;
+}
+
 void make_folders(const char *path) {
     char *prefix = join("", path);
     size_t length = strlen(prefix);
@@ -200,10 +217,6 @@ int pack_command(const char *folder, const char *out_path) {
 
 // ---- list
 
-static uint32_t read_u32(const uint8_t *at) {
-    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
-}
-
 // Reads size bytes of the table of the pack at path, failing where the pack ends first.
 static void take(FILE *in, const char *path, void *bytes, size_t size, uint32_t file) {
     if (fread(bytes, 1, size, in) == size) return;
@@ -226,17 +239,17 @@ int list_command(const char *path) {
     if (size < 4) fail("%s: not a pack: it is %u bytes, too short for its file count", path, (unsigned)size);
     uint8_t numbers[8];
     take(in, path, numbers, 4, 0);
-    uint32_t count = read_u32(numbers);
+    uint32_t count = read_le32(numbers);
     listed *files = nullptr;
     size_t capacity = 0;
     for (uint32_t i = 0; i < count; i++) {
         take(in, path, numbers, 4, i);
-        uint32_t length = read_u32(numbers);
+        uint32_t length = read_le32(numbers);
         if (length > size) fail("%s: not a pack: its table is cut off at file %u", path, i);
         char *name = allocate(length);
         take(in, path, name, length, i);
         take(in, path, numbers, 8, i);
-        uint32_t offset = read_u32(numbers), data_size = read_u32(numbers + 4);
+        uint32_t offset = read_le32(numbers), data_size = read_le32(numbers + 4);
         const char *problem = cog_pack_path_problem(name, length);
         int shown = cog_pack_path_shown(length);
         if (problem) fail("%s: not a pack: file %u's path \"%.*s\" %s", path, i, shown, name, problem);

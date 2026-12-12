@@ -149,6 +149,52 @@ void system_remove(const char *path) {
     free(wide);
 }
 
+// Removes wide's tree; a link, a reparse point, is removed itself.
+static bool remove_wide_tree(const wchar_t *wide) {
+    DWORD attributes = GetFileAttributesW(wide);
+    if (attributes == INVALID_FILE_ATTRIBUTES) return false;
+    // A read-only file refuses DeleteFileW.
+    if (attributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(wide, attributes & ~FILE_ATTRIBUTE_READONLY);
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) return DeleteFileW(wide);
+    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) return RemoveDirectoryW(wide);
+    size_t length = wcslen(wide);
+    wchar_t *pattern = allocate((length + 3) * sizeof *pattern);
+    swprintf(pattern, length + 3, L"%ls\\*", wide);
+    WIN32_FIND_DATAW found;
+    HANDLE find = FindFirstFileW(pattern, &found);
+    free(pattern);
+    if (find == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    do {
+        if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
+        size_t inside_length = length + 1 + wcslen(found.cFileName) + 1;
+        wchar_t *inside = allocate(inside_length * sizeof *inside);
+        swprintf(inside, inside_length, L"%ls\\%ls", wide, found.cFileName);
+        ok = remove_wide_tree(inside);
+        free(inside);
+    } while (ok && FindNextFileW(find, &found));
+    DWORD error = ok ? GetLastError() : 0;
+    FindClose(find);
+    if (ok && error != ERROR_NO_MORE_FILES) {
+        SetLastError(error);
+        return false;
+    }
+    return ok && RemoveDirectoryW(wide);
+}
+
+bool system_remove_tree(const char *path) {
+    wchar_t *wide = widen(path);
+    bool ok = remove_wide_tree(wide);
+    DWORD error = GetLastError();
+    free(wide);
+    SetLastError(error);
+    return ok;
+}
+
+bool system_make_executable(const char *) {
+    return true;
+}
+
 const char *system_error(void) {
     static char text[256];
     DWORD error = GetLastError();

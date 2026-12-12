@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 char **system_start(int *, char **argv) {
     return argv;
@@ -67,6 +68,36 @@ bool system_replace(const char *from, const char *to) {
 
 void system_remove(const char *path) {
     remove(path);
+}
+
+bool system_remove_tree(const char *path) {
+    struct stat info;
+    if (lstat(path, &info) != 0) return false;
+    if (!S_ISDIR(info.st_mode)) return unlink(path) == 0;
+    DIR *dir = opendir(path);
+    if (!dir) return false;
+    bool ok = true;
+    for (;;) {
+        errno = 0;
+        struct dirent *d = readdir(dir);
+        if (!d) {
+            ok = ok && errno == 0;
+            break;
+        }
+        if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0) continue;
+        char *inside = join(path, d->d_name);
+        ok = system_remove_tree(inside);
+        free(inside);
+        if (!ok) break;
+    }
+    int error = errno;
+    closedir(dir);
+    errno = error;
+    return ok && rmdir(path) == 0;
+}
+
+bool system_make_executable(const char *path) {
+    return chmod(path, 0755) == 0;
 }
 
 const char *system_error(void) {

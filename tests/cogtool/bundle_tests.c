@@ -244,14 +244,17 @@ SCRATCH_TEST(bundle_read_takes_every_input_checked) {
     CHECK_EQ_STR("NOTICES.txt", b.shipped[1].path);
     CHECK(!exists(args[2]));
 
+    const char *executable = in_scratch("arm64 game");
+    CHECK(write_macho(executable, macho_arm64, macho_execute, nullptr));
     char *macos[] = {"macos",   "--out", (char *)in_scratch("out"), "--cog",     (char *)cog_zip(), "--name",
                      "Game",    "--id",  "com.example.game",        "--version", "1.2.3",           "--category",
-                     "puzzle-games", (char *)binary()};
+                     "puzzle-games", (char *)executable};
     b = bundle_read(sizeof macos / sizeof *macos, macos);
     CHECK_EQ_STR("com.example.game", b.id);
     CHECK_EQ_STR("1.2.3", b.version);
     CHECK_EQ_STR("puzzle-games", b.category);
     CHECK_EQ_STR(cog_icon_name, b.icons.sources[0].name);
+    CHECK_EQ_PTR(nullptr, b.library);
 }
 
 // ---- icons
