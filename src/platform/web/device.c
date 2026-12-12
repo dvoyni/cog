@@ -1,0 +1,10 @@
+// Platform info and the device calls on the web, whose own answers come with #1631: until then it tells nothing
+// and does nothing.
+
+#include "platform/platform.h"
+
+void cog_system_read_info(cog_system_info *) {}
+uint64_t cog_system_ram_available(void) { return 0; }
+void cog_system_open_url(const char *) {}
+void cog_system_keep_awake(bool) {}
+void cog_system_vibrate(float, float) {}

@@ -8,5 +8,5 @@
 void cog_run(void) {
     cog_loop_start();
     while (cog_loop_frame()) cog_loop_sleep();
-    cog_loop_wait_for_update();
+    cog_loop_stop();
 }

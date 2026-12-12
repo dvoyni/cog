@@ -49,14 +49,6 @@ float cog_gamepad_get_axis(uint32_t, cog_gamepad_axis) { return 0; }
 void cog_gamepad_rumble(uint32_t, float, float, float) {}
 void cog_on_gamepad_connect(cog_gamepad_fn, void *) {}
 
-// Platform info
-cog_platform_info cog_get_platform_info(void) { return (cog_platform_info){}; }
-
-// Device
-void cog_open_url(const char *) {}
-void cog_set_keep_awake(bool) {}
-void cog_vibrate(float, float) {}
-
 // File systems
 
 // Tests

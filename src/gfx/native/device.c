@@ -37,6 +37,11 @@ static struct {
     WGPURenderPassEncoder pass; // the pass begun, if any
 } gpu;
 
+// The adapter's vendor and name, written once as the device is made, then published by adapter_known, an atomic, for
+// any thread to read.
+static char adapter_vendor[64], adapter_name[128];
+static bool adapter_known;
+
 // A cog_gfx_format, which updates read.
 static uint32_t screen_format;
 
@@ -162,10 +167,33 @@ static void make_instance(void) {
     if (!gpu.instance) cannot_go_on("no GPU instance", "wgpu-native made none");
 }
 
+// Keeps the adapter's vendor and name. wgpu-native's Metal adapter names no vendor, but cog runs on Apple's GPUs alone
+// there, its Macs being arm64's.
+static void keep_adapter_info(WGPUAdapter adapter) {
+    WGPUAdapterInfo info = {};
+    wgpuAdapterGetInfo(adapter, &info);
+    if (length(info.vendor))
+        snprintf(adapter_vendor, sizeof adapter_vendor, "%.*s", length(info.vendor), info.vendor.data);
+    else if (info.backendType == WGPUBackendType_Metal)
+        snprintf(adapter_vendor, sizeof adapter_vendor, "Apple");
+    snprintf(adapter_name, sizeof adapter_name, "%.*s", length(info.device), info.device.data);
+    wgpuAdapterInfoFreeMembers(info);
+    __atomic_store_n(&adapter_known, true, __ATOMIC_RELEASE);
+}
+
+const char *cog_gfx_adapter_vendor(void) {
+    return __atomic_load_n(&adapter_known, __ATOMIC_ACQUIRE) ? adapter_vendor : "";
+}
+
+const char *cog_gfx_adapter_name(void) {
+    return __atomic_load_n(&adapter_known, __ATOMIC_ACQUIRE) ? adapter_name : "";
+}
+
 // Makes the device and its queue on an adapter compatible with surface, if any: the adapter, to be released.
 static WGPUAdapter make_device(WGPUSurface compatible) {
     WGPUAdapter adapter = request_adapter(compatible);
     gpu.device = request_device(adapter);
+    keep_adapter_info(adapter);
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
     return adapter;
 }

@@ -109,6 +109,11 @@ void cog_gfx_open_offscreen(cog_size size);
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
 
+// The GPU adapter's vendor and name, for cog_get_platform_info: "" until the device exists, then fixed. From any
+// thread.
+const char *cog_gfx_adapter_vendor(void);
+const char *cog_gfx_adapter_name(void);
+
 // For tests: while set, making the device, or the window's surface, fails, giving this reason.
 extern const char *cog_gfx_device_failure;
 extern const char *cog_gfx_surface_failure;

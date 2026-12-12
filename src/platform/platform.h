@@ -67,6 +67,54 @@ void cog_loop_sleep(void);
 // frame, before the first update and render.
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
+// Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, then lets go of
+// what the engine held while it ran, as keep-awake.
+void cog_loop_stop(void);
+
+// ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
+// shares: the strings' storage, the GPU fields, the locale tag's form, the arguments' checks, and the device calls
+// queued to the main thread. Each system answers the cog_system_ calls in files of its own.
+
+// What a system tells of itself, read once. What it does not tell stays "" or 0.
+typedef struct cog_system_info {
+    char os_name[32];
+    char os_version[32];
+    char device_vendor[64];
+    char device_name[64];
+    char cpu_name[128];
+    char locale[36]; // the user's first preferred language, in the system's form: "en-US", "en_US.UTF-8"
+    uint32_t cpu_cores;
+    uint64_t ram_total;
+} cog_system_info;
+
+// Each system's, from any thread: fills *info, all zero when given, as the first cog_get_platform_info asks.
+void cog_system_read_info(cog_system_info *info);
+
+// The locale tag's form, every system's, made in place: the system's name up to any encoding or modifier, "_" made
+// "-", so "en_US.UTF-8" and "en-US" both give "en-US"; "C" and "POSIX", which name no language, give "".
+void cog_locale_make_tag(char *locale);
+
+// Each system's, from any thread: the RAM available now, in bytes; 0 when it cannot tell.
+uint64_t cog_system_ram_available(void);
+
+// Each system's, on the main thread: opens url, not NULL nor empty, in the system browser, logging why it could not.
+void cog_system_open_url(const char *url);
+
+// Each system's, on the main thread: holds the screen awake, or lets it sleep as the OS would; called again with the
+// same value, does nothing.
+void cog_system_keep_awake(bool awake);
+
+// Each system's, on the main thread: vibrates, the arguments checked; nothing where there is no vibration.
+void cog_system_vibrate(float strength, float seconds);
+
+// Where cog_open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
+extern void (*cog_url_opener)(const char *url);
+
+// The main thread's, as the engine starts and stops, from cog_loop_start and cog_loop_stop: keep-awake taken, as the
+// game wants it, and let go.
+void cog_device_start(void);
+void cog_device_stop(void);
+
 // ---- Tests (architecture.md, Testing). The thread's that cog_test_run was called on.
 
 // Each system's cog_test_run, given its arguments: false, failing cog_test_run with why, when it has run before or its
@@ -165,6 +213,10 @@ typedef struct cog_macos_window_info {
 } cog_macos_window_info;
 
 void cog_macos_read_window(cog_macos_window_info *info);
+
+// Whether IOKit's list of this process's power assertions holds PreventUserIdleDisplaySleep, keep-awake's. From any
+// thread.
+bool cog_macos_display_kept_awake(void);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)
