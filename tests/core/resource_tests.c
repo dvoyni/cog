@@ -12,6 +12,7 @@
 #include "cog.h"
 #include "core/core.h"
 #include "core/threads.h"
+#include "core/resources.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -101,55 +102,8 @@ static void note(void *payload, cog_resource res, const char *id, cog_bytes file
     test_create(res);
 }
 
-static void sleep_a_little(void) {
-#if !defined(__wasm__)
-    sleep_ms(1);
-#endif
-}
-
-// Runs frames' background steps, which the workers do where there are some, until done(arg) holds, for up to five
-// seconds, and gives whether it does.
-static bool run_until(bool (*done)(const void *arg), const void *arg) {
-    for (int i = 0; i < 5000; i++) {
-        cog_job_run_background(nullptr);
-        if (done(arg)) return true;
-        sleep_a_little();
-    }
-    return false;
-}
-
-// Runs count frames' background steps, a little apart.
-static void run_frames(int count) {
-    for (int i = 0; i < count; i++) {
-        cog_job_run_background(nullptr);
-        sleep_a_little();
-    }
-}
-
-static bool is_settled(const void *id) {
-    return cog_get_resource_state(id) != COG_RESOURCE_PENDING;
-}
-
-// Runs frames until id is no longer pending, for up to five seconds, and gives its state.
-static cog_resource_state settle(const char *id) {
-    run_until(is_settled, id);
-    return cog_get_resource_state(id);
-}
-
 static bool is_set(const void *flag) {
     return *(const _Atomic bool *)flag;
-}
-
-static void forget_loader(const char *pattern) {
-    cog_on_resource_request(pattern, false, nullptr, nullptr);
-}
-
-static void load(const char *id) {
-    cog_resources_load(&id, 1);
-}
-
-static void unload(const char *id) {
-    cog_resources_unload(&id, 1);
 }
 
 // What a test's own sink heard: how many errors whose message starts with `prefix`, and the last of them. The
@@ -234,6 +188,7 @@ TEST(with_architectures_table_registered_each_id_reaches_the_loader_the_table_na
         unload(cases[i].id);
     }
     register_table(nullptr);
+    restore_builtin_loader();
     CHECK_EQ_INT(0, wrong);
 }
 
@@ -288,7 +243,9 @@ TEST(a_better_pattern_registered_mid_request_does_not_move_it_and_a_null_fn_remo
     unload("mid/x.dat");
 
     EXPECT_ERROR("\"mid/y.dat\": no loader's pattern matches it");
+    forget_loader("*");
     load("mid/y.dat");
+    restore_builtin_loader();
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("mid/y.dat"));
     CHECK_EQ_INT(1, calls_of(0));
     unload("mid/y.dat");
@@ -565,9 +522,11 @@ TEST(an_id_never_loaded_reads_failed_unlogged) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("never/b"));
 }
 
-TEST(an_id_no_loader_matches_reads_failed_and_is_logged) {
+TEST(with_the_built_in_loader_removed_an_id_no_loader_matches_reads_failed_and_is_logged) {
     EXPECT_ERROR("\"nomatch/a\": no loader's pattern matches it");
+    forget_loader("*");
     CHECK(test_get("nomatch/a").id != 0);
+    restore_builtin_loader();
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("nomatch/a"));
     unload("nomatch/a");
 }
@@ -1442,8 +1401,10 @@ TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     record_events();
     cog_on_resource_request("gone/a", false, create_gated, (void *)0);
     EXPECT_ERROR("\"gone/none\": no loader's pattern matches it");
+    forget_loader("*");
     load("gone/a");
     load("gone/none");
+    restore_builtin_loader();
     CHECK(run_until(first_gated, nullptr));
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[0]);

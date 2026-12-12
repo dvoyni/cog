@@ -68,6 +68,10 @@ uint32_t cog_file_writes_in_flight(void);
 // Whether path may name a file or a mount: not NULL, not absolute, without "..". If not, it fails call with the reason.
 bool cog_file_path_ok(const char *call, const char *path);
 
+// Why the path, not NULL, may not name a file or a mount, such as "paths may not contain \"..\"", or NULL when it may:
+// for a failure found later, which starts with the path or id.
+const char *cog_file_path_problem(const char *path);
+
 // A file system of reader's callbacks, as cog_fs_create makes, that is a pack file system: packs' own reads skip it.
 cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 

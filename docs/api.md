@@ -229,7 +229,8 @@ typedef void (*cog_resource_progress_fn)(void *payload, bool loading, float prog
 // (e.g. "*.png", "levels/*.json", "ui/logo.png"). The most specific match wins: the most literal characters.
 // Replaces a previous loader for the same pattern, built-in ones included; NULL fn removes it.
 // An id no pattern matches fails, and is logged.
-// read_file: the engine reads the file at path id first; false for generated resources.
+// read_file: the engine reads the file at path id first; false for generated resources. A file not found or failed,
+// or an id that is no valid path, fails the id without calling the loader.
 COG_THREADSAFE void cog_on_resource_request(const char *pattern, bool read_file, cog_resource_loader_fn fn, void *payload);
 COG_THREADSAFE void cog_on_resource_progress(cog_resource_progress_fn fn, void *payload);
 
@@ -643,8 +644,11 @@ COG_THREADSAFE cog_file cog_file_remove(const char *path);                 // fi
 
 COG_THREADSAFE cog_file_state cog_file_poll(cog_file file);   // file 0 reads COG_FILE_FAILED
 
-// Inside a loader: reads a file through the file space for res's id. fn gets the bytes, valid during the call, or the
-// NOT_FOUND or FAILED state, and does the rest; reads it starts count for the id too.
+// Inside a loader: reads a file through the file space for res's id. fn runs as a background job item, as the loader
+// does, and gets the bytes, valid during the call, or the NOT_FOUND or FAILED state, and does the rest; the reads it
+// starts and the ids it gets count for the id too. Unloading the id while the read is pending closes it, and fn is
+// not called. Outside res's id's loader and read callbacks, or with a path that is absolute or contains .., it does
+// nothing and sets the last error.
 typedef COG_THREADSAFE void (*cog_resource_read_fn)(void *payload, cog_resource res, cog_file_state state, cog_bytes data);
 COG_THREADSAFE void cog_resource_read(cog_resource res, const char *path, cog_resource_read_fn fn, void *payload);
 

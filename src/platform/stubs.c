@@ -59,9 +59,6 @@ void cog_vibrate(float, float) {}
 
 // File systems
 
-// Files
-void cog_resource_read(cog_resource, const char *, cog_resource_read_fn, void *) {}
-
 // Tests
 int cog_test_run(const cog_test_desc *, cog_test_fn, void *) { return 0; }
 bool cog_test_step(void) { return false; }

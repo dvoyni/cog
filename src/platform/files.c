@@ -117,21 +117,21 @@ static size_t trimmed_length(const char *path) {
 
 // ---- paths
 
+const char *cog_file_path_problem(const char *path) {
+    if (path[0] == '/') return "paths may not start with \"/\"";
+    if (strstr(path, "..")) return "paths may not contain \"..\"";
+    return nullptr;
+}
+
 // Whether path may name a file or a mount, failing call with the reason if not.
 static bool path_ok(const char *call, const char *path) {
     if (!path) {
         cog_fail_at_call(call, "path is NULL");
         return false;
     }
-    if (path[0] == '/') {
-        cog_fail_at_call(call, "\"%s\": paths may not start with \"/\"", path);
-        return false;
-    }
-    if (strstr(path, "..")) {
-        cog_fail_at_call(call, "\"%s\": paths may not contain \"..\"", path);
-        return false;
-    }
-    return true;
+    const char *problem = cog_file_path_problem(path);
+    if (problem) cog_fail_at_call(call, "\"%s\": %s", path, problem);
+    return !problem;
 }
 
 // The part of path under fs's mount path, matched by whole components, or NULL when the mount does not cover it.
