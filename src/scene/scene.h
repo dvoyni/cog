@@ -38,6 +38,10 @@ void *cog_scene_get_record(cog_node node, cog_scene_kind kind, const char *call)
 // scene's table of kind, NULL if scene cannot be used.
 const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
 
+// Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
+// layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
+bool cog_scene_node_drawn(cog_node node, uint32_t layers);
+
 // Cameras.
 
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
