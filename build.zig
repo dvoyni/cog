@@ -39,7 +39,7 @@ const sources = [_]Sources{
     .{ .dir = "audio", .files = &.{ "sound.c", "voice.c" }, .except = .web },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/web", .files = &.{"stubs.c"} },
-    .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
+    .{ .dir = "scene", .files = &.{ "camera.c", "embedded.c", "material.c", "mesh.c", "render.c", "scene.c", "stubs.c" } },
 };
 
 /// The include directories of cog's own sources.
@@ -90,7 +90,7 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "includes_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "camera_tests.c", "draw_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
     .{ .dir = "audio", .files = &.{"sound_tests.c"} },
 };
 

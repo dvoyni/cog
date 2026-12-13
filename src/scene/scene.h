@@ -13,7 +13,9 @@
 // into its place. A node holds a bit per kind it carries and the index of its record in that kind's table. Adding a
 // kind is a new entry here and its record's size in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA, // a cog_camera
+    COG_SCENE_CAMERA,   // a cog_camera
+    COG_SCENE_MESH,     // a cog_mesh
+    COG_SCENE_MATERIAL, // a cog_material
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -51,5 +53,37 @@ uint64_t cog_scene_world_transforms_computed(void);
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit" and "cog:meshes/quad", made once, by the first
+// scene call that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene"
+// is registered before main().
+COG_THREADSAFE void cog_scene_embed(void);
+
+// Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
+// index buffer, each part of it, made on the main thread; it turns READY once they are.
+
+// What drawing reads of a ready mesh.
+typedef struct cog_scene_mesh {
+    cog_mesh_layout layout;
+    uint32_t offsets[16]; // each location's, implied by the layout
+    uint32_t stride;
+    uint32_t vertex_count, index_count; // index_count 0: not indexed
+    cog_gfx_buffer vertices, indices;   // indices 0: not indexed
+} cog_scene_mesh;
+
+// A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
+// thread's: it stays valid until the frame ends.
+const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
+
+// Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader and its render state; it
+// turns READY with its shader, and FAILED with it.
+
+// The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
+// first time it is asked for and kept with the material, and the material's instance size in *instance_size. 0 while
+// the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
+// pass: its shader lacks the pass's entry points, or reads a location mesh does not have, which is logged once. The
+// render callback's.
+cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
+                                             cog_gfx_format color, uint32_t *instance_size, const char *call);
 
 #endif // COG_SCENE_H

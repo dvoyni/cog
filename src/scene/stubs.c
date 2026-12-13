@@ -8,15 +8,9 @@
 void cog_scene_set_time_scale(cog_scene, float) {}
 double cog_scene_get_time(cog_scene) { return 0; }
 void cog_scene_set_ambient_light(cog_scene, cog_vec3) {}
-cog_mesh cog_mesh_create(cog_resource, cog_mesh_layout, cog_bytes, cog_bytes) { return (cog_mesh){}; }
 void cog_mesh_update(cog_mesh, cog_bytes, cog_bytes) {}
 cog_box cog_mesh_get_bounds(cog_mesh) { return (cog_box){}; }
-cog_mesh cog_mesh_get(const char *) { return (cog_mesh){}; }
-void cog_mesh_destroy(cog_mesh) {}
-cog_material cog_material_create(cog_resource, const cog_material_desc *) { return (cog_material){}; }
 void cog_material_set_binding(cog_material, const char *, cog_gfx_bind) {}
-cog_material cog_material_get(const char *) { return (cog_material){}; }
-void cog_material_destroy(cog_material) {}
 bool cog_node_get_camera_ray(cog_node, cog_vec2, cog_ray *) { return false; }
 bool cog_node_get_camera_target_pixel(cog_node, cog_vec3, cog_vec2 *) { return false; }
 cog_animation cog_animation_create(cog_resource, cog_bytes, float) { return (cog_animation){}; }
@@ -24,9 +18,7 @@ cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
 cog_animation cog_animation_get(const char *) { return (cog_animation){}; }
 void cog_animation_destroy(cog_animation) {}
-void cog_scene_render_forward(cog_scene, cog_gfx_texture) {}
 void cog_scene_prepare(cog_scene) {}
-void cog_scene_draw(cog_scene, const cog_scene_pass *) {}
 const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
 const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
@@ -38,10 +30,6 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_mesh(cog_node, cog_mesh) {}
-void cog_node_set_material(cog_node, cog_material) {}
-cog_mesh cog_node_get_mesh(cog_node) { return (cog_mesh){}; }
-cog_material cog_node_get_material(cog_node) { return (cog_material){}; }
 void cog_node_set_material_instance_data(cog_node, uint32_t, cog_bytes) {}
 void cog_node_set_light(cog_node, const cog_light *) {}
 void cog_node_set_sound_emitter(cog_node, cog_voice) {}
