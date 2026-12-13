@@ -837,6 +837,8 @@ TEST(a_resource_failing_after_its_id_is_ready_fails_the_id_logged_once_and_destr
     unload("late/a");
 }
 
+static _Atomic bool failed_returned;
+
 static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
@@ -844,12 +846,17 @@ static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes
     cog_resource_fail(res, "wrong");
     // Created after the id failed, so dropped.
     saw.returned[0] = test_create(res);
+    failed_returned = true;
 }
 
 TEST(an_id_its_loader_fails_has_everything_it_created_destroyed_and_later_creates_dropped) {
     forget_saw();
     destroyed = 0;
+    failed_returned = false;
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("failall/*", create_then_fail, nullptr, "failall/a"));
+    // The id fails, and its error is logged, before the loader's thread destroys what it created and the dropped create
+    // returns.
+    CHECK(run_until(is_set, &failed_returned));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"failall/a\": wrong", heard.last);
     CHECK_EQ_INT(2, destroyed);
@@ -1071,10 +1078,23 @@ TEST(cog_data_create_copies_empty_bytes_and_refuses_a_null_pointer_with_a_size) 
 
 // ---- dependencies
 
-// A loader that gets each id of its payload, a NULL-ended list, then creates the id's resource.
+// A loader that gets each id of its payload, a NULL-ended list, then creates the id's resource, counting its returns.
+static _Atomic int gets_returned;
+
 static void get_then_create(void *payload, cog_resource res, const char *, cog_bytes, bool) {
     for (const char *const *id = payload; *id; id++) test_get(*id);
     test_create(res);
+    gets_returned++;
+}
+
+static bool gets_returned_at_least(const void *count) {
+    return gets_returned >= *(const int *)count;
+}
+
+// Runs frames until count get_then_create loaders have returned: one whose id fails as it gets reads FAILED while it
+// still runs, and the create it drops is destroyed on its thread, which a later test's count would otherwise see.
+static bool until_gets_returned(int count) {
+    return run_until(gets_returned_at_least, &count);
 }
 
 // Loaders whose ids stay pending until the test makes them ready: each creates a pending resource, noted under its
@@ -1266,11 +1286,13 @@ static const char *const cycle_b_gets[] = {"cycle/a", nullptr};
 TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle_and_a_is_ready) {
     cog_on_resource_request("cycle/a", false, get_then_create, (void *)cycle_a_gets);
     cog_on_resource_request("cycle/b", false, get_then_create, (void *)cycle_b_gets);
+    gets_returned = 0;
     hear("\"cycle/");
     load("cycle/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("cycle/a"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("cycle/b"));
     CHECK_EQ_INT(1, errors_heard(1));
+    CHECK(until_gets_returned(2));
     CHECK_EQ_STR("\"cycle/b\": depending on \"cycle/a\" would close a cycle: \"cycle/b\" -> \"cycle/a\" -> \"cycle/b\"",
                  heard.last);
     // b's failure destroyed what it created; a still holds it, until a goes.
@@ -1283,7 +1305,9 @@ TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle
 
 static const char *const self_gets[] = {"self/a", nullptr};
 TEST(an_id_getting_itself_fails_with_one_error_naming_the_cycle) {
+    gets_returned = 0;
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("self/a", get_then_create, (void *)self_gets, "self/a"));
+    CHECK(until_gets_returned(1));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"self/a\": depending on \"self/a\" would close a cycle: \"self/a\" -> \"self/a\"", heard.last);
 }
@@ -1324,6 +1348,7 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     cog_on_resource_request("long/a", false, get_then_create, (void *)long_a_gets);
     cog_on_resource_request("long/b", false, get_then_create, (void *)long_b_gets);
     cog_on_resource_request("long/c", false, get_then_create, (void *)long_c_gets);
+    gets_returned = 0;
     hear("\"long/");
     load("long/a");
     // Each id is loaded by the loader before it, so it is settled only once that one is.
@@ -1334,6 +1359,7 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     CHECK_EQ_STR("\"long/c\": depending on \"long/a\" would close a cycle: "
                  "\"long/c\" -> \"long/a\" -> \"long/b\" -> \"long/c\"",
                  heard.last);
+    CHECK(until_gets_returned(3));
     unload("long/a");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/b"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/c"));
@@ -1679,6 +1705,8 @@ TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_cou
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/b"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/c"));
+    // Loaded first but settled by nothing else, so its loader's call is counted only once it has.
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/d"));
     // The harness fails the test on any error logged, such as an unload of an id not loaded.
     CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("deps/a"));
     CHECK_EQ_INT(3, calls_of(0));
