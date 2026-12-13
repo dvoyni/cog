@@ -19,6 +19,29 @@ TEST(a_step_outside_cog_test_run_runs_nothing_and_fails) {
     CHECK(!cog_test_step());
 }
 
+// A child's output, read after its version's line: the lines the system logged are dropped, the child's and cog's
+// kept.
+
+TEST(a_childs_output_after_its_version_drops_the_lines_the_system_logged_and_keeps_cogs) {
+    struct test_child child = {};
+    snprintf(child.output, sizeof child.output, "%s",
+             "cog 0.1.0\n"
+             "2026-12-13 09:32:32.200 test-platform[10292:28752] TSM AdjustCapsLockLED - Auto\n"
+             "ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+             "2026-12-13 09:32:32.201 test-platform[10292:a0b] another\n"
+             "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+             "2026-12-13 09:32:32 test-platform[10292:28752] no milliseconds\n"
+             "2026-12-13 09:32:32.202 test-platform: no process id\n"
+             "2026-12-13 09:32:32.203 test-platform[10292:28752] at the end, unended");
+    const char *kept = "ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+                       "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+                       "2026-12-13 09:32:32 test-platform[10292:28752] no milliseconds\n"
+                       "2026-12-13 09:32:32.202 test-platform: no process id\n";
+    CHECK_EQ_STR(kept, after_version(&child));
+    CHECK_EQ_STR(kept, after_version(&child));
+    CHECK_EQ_INT(0, strncmp("cog 0.1.0\n", child.output, strlen("cog 0.1.0\n")));
+}
+
 #if TARGET_OS_OSX
 
 #include <pthread.h>
