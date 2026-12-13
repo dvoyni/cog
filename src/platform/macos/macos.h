@@ -10,8 +10,9 @@
 @class NSCursor, NSEvent, NSWindow;
 
 // Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
-// it could not.
-const char *cog_macos_open_window(const cog_window_changes *changes);
+// it could not. A windowed test run's window floats: above every other application's normal window and on every
+// Space, shown without becoming key, and never going fullscreen.
+const char *cog_macos_open_window(const cog_window_changes *changes, bool floating);
 
 // Applies the changes asked since, to the open window.
 void cog_macos_apply_window_changes(const cog_window_changes *changes);

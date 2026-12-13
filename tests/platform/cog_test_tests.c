@@ -311,4 +311,35 @@ TEST(a_windowed_run_opens_the_window_at_its_size_before_the_body_and_its_steps_r
     check_child(&child);
 }
 
+// A windowed run's window floats above other applications' normal windows and joins every Space, so the window server
+// shows it while the user works in another application. On a fake surface, so no GPU device is made.
+
+static cog_macos_window_info floating;
+
+static cog_gfx_texture acquire_fake(void) {
+    return (cog_gfx_texture){1};
+}
+
+static void present_nothing(void) {}
+
+static int body_reading_the_window(void *) {
+    cog_macos_read_window(&floating);
+    return 0;
+}
+
+TEST_CHILD(floats_the_window) {
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
+    CHECK(floating.above_normal);
+    CHECK(floating.on_every_space);
+}
+
+TEST(a_windowed_runs_window_sits_above_normal_windows_and_joins_every_space) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(floats_the_window, &child);
+    check_child(&child);
+}
+
 #endif

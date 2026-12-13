@@ -90,9 +90,10 @@ static inline bool on_github_actions(void) {
     return actions && strcmp(actions, "true") == 0;
 }
 
-// Where macOS gave a child's window no frame to draw, since it is occluded, as behind other windows, the child prints
-// this instead of failing, and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output
-// fail on it.
+// Where macOS gave a child's window no frame to draw, since it is occluded, the child prints this instead of failing,
+// and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. A windowed
+// test's window floats above other applications' windows, so only another floating window covers it, such as another
+// test's, which opens at the same place where test programs run side by side.
 static const char never_drawn[] = "the window is occluded, so it was never drawn";
 
 #define SPAWN_DRAWN(name, child)                                                                                       \

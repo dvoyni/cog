@@ -373,6 +373,8 @@ typedef struct cog_macos_window_info {
     double min_width, min_height;   // contentMinSize, in points
     bool resizable;                 // whether the style has NSWindowStyleMaskResizable
     bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
+    bool above_normal;              // whether its level is above NSNormalWindowLevel, other applications' windows'
+    bool on_every_space;            // whether it joins every Space, full-screen applications' too
     uint32_t screen;                // the index in NSScreen.screens of the screen it is on; UINT32_MAX for none
 } cog_macos_window_info;
 
