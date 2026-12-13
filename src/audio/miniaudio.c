@@ -1,8 +1,9 @@
 // miniaudio, with its MP3 and WAV decoders and stb_vorbis, compiled into cog
 // with internal linkage, so that a game with its own copies links without a
 // clash (architecture.md, Libraries). Internal linkage reaches no other file,
-// so the audio code that calls them belongs in this one. Both allocate through
-// cog's allocator (architecture.md, Errors).
+// so the audio code that calls them belongs in this one, at its end: sounds'
+// decoding and the mix (audio.h). Both allocate through cog's allocator
+// (architecture.md, Errors).
 
 #include "cog.h"
 
@@ -28,6 +29,8 @@
 #undef STB_VORBIS_HEADER_ONLY
 
 #define MA_API static
+// cog decodes sounds itself, from memory, and reads no files.
+#define MA_NO_RESOURCE_MANAGER
 #if defined(__APPLE__)
 // Frameworks loaded at run time may fail Apple's notarization, so they are
 // linked (architecture.md, Platform code).
@@ -55,8 +58,16 @@
 #define MA_DR_MP3_MALLOC(size) cog_alloc(size)
 #define MA_DR_MP3_REALLOC(ptr, size) cog_realloc((ptr), (size))
 #define MA_DR_MP3_FREE(ptr) cog_free(ptr)
+#if defined(__linux__) && !defined(__ANDROID__)
+// miniaudio's ALSA backend frees by name what ALSA allocated, which goes back
+// to libc, not to cog's allocator: through a function of another file, so
+// that this one calls none of malloc's family itself.
+#include "audio/linux/linux.h"
+#define free(ptr) cog_audio_free_from_system(ptr)
+#endif
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#undef free
 
 // stb_vorbis calls malloc's family by name, with no switch to replace them.
 // The standard headers that declare them were included above, so these
@@ -65,3 +76,241 @@
 #define realloc(ptr, size) cog_realloc((ptr), (size))
 #define free(ptr) cog_free(ptr)
 #include "stb_vorbis.c"
+#undef malloc
+#undef realloc
+#undef free
+
+// ---- cog's code calling them.
+
+#include "audio/audio.h"
+#include "core/core.h"
+#include "platform/platform.h"
+
+#include <inttypes.h>
+
+bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+    config.encodingFormat = ma_encoding_format_wav;
+    ma_decoder decoder;
+    if (ma_decoder_init_memory(sound->file, sound->file_size, &config, &decoder) != MA_SUCCESS) {
+        snprintf(why, cog_audio_why_size, "not a WAV file");
+        return false;
+    }
+    ma_uint32 channels, sample_rate;
+    ma_uint64 length = 0, read = 0;
+    ma_decoder_get_data_format(&decoder, nullptr, &channels, &sample_rate, nullptr, 0);
+    ma_decoder_get_length_in_pcm_frames(&decoder, &length);
+    float *frames = cog_alloc((length ? length : 1) * channels * sizeof *frames);
+    ma_result result = ma_decoder_read_pcm_frames(&decoder, frames, length, &read);
+    ma_decoder_uninit(&decoder);
+    if (result != MA_SUCCESS && result != MA_AT_END) {
+        cog_free(frames);
+        snprintf(why, cog_audio_why_size, "the WAV file does not decode: %s", ma_result_description(result));
+        return false;
+    }
+    sound->frames = frames;
+    sound->frame_count = read;
+    sound->channels = channels;
+    sound->sample_rate = sample_rate;
+    return true;
+}
+
+#if !defined(__wasm__)
+
+// The mix: miniaudio's engine, with its spatializer off, since cog computes gain and pan itself (architecture.md,
+// Audio). Voices queued from any thread join it as it next renders, on the device's thread or a test's, which alone
+// reads its engine and voices from then on, until it stops on the main thread.
+
+constexpr uint32_t mix_channels = 2, mix_rate_without_device = 48000;
+
+// A voice in the engine: the reader of its sound's frames, and its engine sound.
+typedef struct playing {
+    ma_audio_buffer_ref source;
+    ma_sound sound;
+} playing;
+
+typedef enum mix_mode { STOPPED, ON_DEVICE, WITHOUT_DEVICE } mix_mode;
+
+static struct {
+    cog_mutex lock; // guards the mode and the voices queued, which other threads hand the mix
+    mix_mode mode;
+    bool output_asked;       // its output's opening is queued, or done
+    cog_audio_voice *queued; // the last queued first
+    // The rendering thread's.
+    bool open; // the engine is
+    ma_engine engine;
+    cog_audio_voice *voices; // started, or waiting for their sound
+} mix;
+
+// Moves the voices queued to the mix's, in the order they were queued.
+static void take_queued(void) {
+    cog_mutex_lock(&mix.lock);
+    cog_audio_voice *queued = mix.queued;
+    mix.queued = nullptr;
+    cog_mutex_unlock(&mix.lock);
+    while (queued) {
+        cog_audio_voice *next = queued->next;
+        queued->next = mix.voices;
+        mix.voices = queued;
+        queued = next;
+    }
+}
+
+// Starts voice's sound in the engine: false if miniaudio could not, logged.
+static bool start(cog_audio_voice *voice) {
+    const cog_audio_sound *sound = voice->sound;
+    playing *p = cog_alloc(sizeof *p);
+    ma_audio_buffer_ref_init(ma_format_f32, sound->channels, sound->frames, sound->frame_count, &p->source);
+    p->source.sampleRate = sound->sample_rate;
+    // miniaudio's pitch resampler delays a sound by a frame even at pitch 1, so it runs only where the sound's rate is
+    // not the mix's; pitches come with #1543.
+    ma_result result = ma_sound_init_from_data_source(
+        &mix.engine, &p->source, MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH, nullptr, &p->sound);
+    if (result != MA_SUCCESS) {
+        ma_audio_buffer_ref_uninit(&p->source);
+        cog_free(p);
+        cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
+                       ma_result_description(result));
+        return false;
+    }
+    voice->playing = p;
+    ma_sound_start(&p->sound);
+    return true;
+}
+
+// Brings voice up to date before a render: its sound taken once its id has created it, and started once READY.
+// Whether it ends instead: its sound failed, or went.
+static bool ends_before_render(cog_audio_voice *voice) {
+    if (!voice->sound) {
+        cog_resource_state state;
+        voice->sound = cog_audio_sound_take(voice->sound_handle, "cog_sound_play", &state);
+        if (!voice->sound) return state != COG_RESOURCE_PENDING;
+    }
+    if (__atomic_load_n(&voice->sound->released, __ATOMIC_ACQUIRE)) return true;
+    uint32_t state = __atomic_load_n(&voice->sound->state, __ATOMIC_ACQUIRE);
+    if (state == COG_RESOURCE_FAILED) return true;
+    return !(voice->playing || state == COG_RESOURCE_PENDING || start(voice));
+}
+
+static void end(cog_audio_voice *voice) {
+    playing *p = voice->playing;
+    if (p) {
+        ma_sound_uninit(&p->sound);
+        ma_audio_buffer_ref_uninit(&p->source);
+        cog_free(p);
+    }
+    cog_audio_voice_end(voice);
+}
+
+static bool at_end(cog_audio_voice *voice) {
+    return voice->playing && ma_sound_at_end(&((playing *)voice->playing)->sound);
+}
+
+// Ends the mix's voices for which ends holds.
+static void end_where(bool (*ends)(cog_audio_voice *voice)) {
+    for (cog_audio_voice **at = &mix.voices; *at;) {
+        cog_audio_voice *voice = *at;
+        if (ends(voice)) {
+            *at = voice->next;
+            end(voice);
+        } else {
+            at = &voice->next;
+        }
+    }
+}
+
+// Renders the next frames: the voices queued joined and brought up to date, the engine read, and the voices it
+// played to their end ended.
+static void render(float *samples, uint32_t frames) {
+    take_queued();
+    end_where(ends_before_render);
+    ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
+    end_where(at_end);
+}
+
+static void render_to_device(ma_device *, void *samples, const void *, ma_uint32 frames) {
+    render(samples, frames);
+}
+
+// Opens the default output and starts rendering to it, or logs why not. The main thread's.
+static void open_output(void *) {
+#ifdef COG_SINGLE_THREAD
+    // The device's thread would call into cog, whose locks single-thread mode leaves out.
+    cog_log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
+#else
+    ma_engine_config config = ma_engine_config_init();
+    config.channels = mix_channels;
+    config.dataCallback = render_to_device;
+    config.noAutoStart = MA_TRUE;
+    ma_result result = ma_engine_init(&config, &mix.engine);
+    if (result == MA_SUCCESS) {
+        mix.open = true;
+        result = ma_engine_start(&mix.engine);
+    }
+    if (result != MA_SUCCESS) cog_log(COG_LOG_WARN, "audio: no output, so no sound: %s", ma_result_description(result));
+#endif
+}
+
+void cog_audio_start(bool device) {
+    if (!device) {
+        ma_engine_config config = ma_engine_config_init();
+        config.channels = mix_channels;
+        config.sampleRate = mix_rate_without_device;
+        config.noDevice = MA_TRUE;
+        ma_result result = ma_engine_init(&config, &mix.engine);
+        if (result != MA_SUCCESS) cog_log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
+        mix.open = true;
+    }
+    cog_mutex_lock(&mix.lock);
+    mix.mode = device ? ON_DEVICE : WITHOUT_DEVICE;
+    bool open_now = device && mix.queued;
+    mix.output_asked = open_now;
+    cog_mutex_unlock(&mix.lock);
+    if (open_now) open_output(nullptr);
+}
+
+void cog_audio_mix_add(cog_audio_voice *voice) {
+    cog_mutex_lock(&mix.lock);
+    voice->next = mix.queued;
+    mix.queued = voice;
+    bool ask = mix.mode == ON_DEVICE && !mix.output_asked;
+    mix.output_asked |= ask;
+    cog_mutex_unlock(&mix.lock);
+    if (ask) cog_loop_queue(open_output, nullptr, 0);
+}
+
+uint32_t cog_audio_render(float *samples, uint32_t frames) {
+    render(samples, frames);
+    return frames;
+}
+
+static bool always(cog_audio_voice *) {
+    return true;
+}
+
+void cog_audio_stop(void) {
+    cog_mutex_lock(&mix.lock);
+    mix.mode = STOPPED;
+    mix.output_asked = false;
+    cog_mutex_unlock(&mix.lock);
+    if (!mix.open) return;
+    // The device's thread renders no more once it stops, and the engine's sounds go before it.
+    ma_engine_stop(&mix.engine);
+    take_queued();
+    end_where(always);
+    ma_engine_uninit(&mix.engine);
+    mix.open = false;
+}
+
+#else
+
+// On the web, WebAudio mixes (#1628), and a test's mix comes from an OfflineAudioContext (#1630): until then sounds
+// and voices are stubs there, nothing starts a mix, and none renders.
+
+void cog_audio_start(bool) {}
+void cog_audio_stop(void) {}
+uint32_t cog_audio_render(float *, uint32_t) {
+    return 0;
+}
+
+#endif

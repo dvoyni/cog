@@ -390,6 +390,7 @@ Decoded or streamed:
 Playing:
 
 - Every audio function can be called from any thread. Calls are queued and applied by the audio backend; nothing waits.
+- Natively, the mix is miniaudio's engine, rendered on its output's own thread, which applies the queued calls before each render. The output opens once the first voice is played, so a game that plays nothing opens none. Native single-thread mode, whose locks do nothing, opens no output: its voices play nothing.
 - Volume changes and stops take a fade time, so the game needs no per-frame ramping, and starting or stopping never clicks. Fades are linear in amplitude, on every platform.
 - Spatial voices are positioned in 3D relative to the listener, usually set from the camera, or kept in place by a scene node with a listener attachment. Volume falls off between the voice's minimum and maximum distance, and the voice is panned by direction.
 - cog computes a spatial voice's gain and pan itself, from the listener and the voice, with the same code on every platform, so a sound plays alike natively and on web. The backends receive only volume and pan: natively, miniaudio's spatializer is off and cog applies its own gain per channel; on web, a voice is its source, a gain node, a channel splitter with a gain per side and a merger, then its bus.

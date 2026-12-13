@@ -22,4 +22,3 @@ void cog_test_lose_device(void) {}
 void cog_test_app_suspend(void) {}
 void cog_test_app_resume(void) {}
 void cog_test_app_low_memory(void) {}
-uint32_t cog_test_audio_render(float *, uint32_t) { return 0; }
