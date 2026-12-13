@@ -214,21 +214,22 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
 void cog_audio_voice_end(cog_audio_voice *voice);
 
 // ---- The mix (miniaudio.c). Calls queue what they change, and the thread that renders the mix applies it before
-// each render: the output device's, or a test's with cog_audio_render. Nothing waits on it.
+// each render: its output's, or a test's with cog_audio_render. Nothing waits on it. It runs at 48 kHz, which an
+// output at another rate converts.
 
 // Starts the mix, from cog_loop_start: to the system's default output, opened once the first voice is played, or with
 // device false, as a test with no_audio asks, without one, rendered only by cog_audio_render. Its frames are
-// interleaved stereo floats, at 48 kHz without a device.
+// interleaved stereo floats.
 void cog_audio_start(bool device);
 
-// Stops the mix as the loop stops, ending its voices.
+// Stops the mix as the loop stops, closing its output and ending its voices.
 void cog_audio_stop(void);
 
 // Queues voice to start in the mix, once its sound is READY: the mix owns it from here.
 void cog_audio_mix_add(cog_audio_voice *voice);
 
-// What buses do in the mix, the rendering thread's. Makes bus's node, mixed into its parent's, or into the output for
-// the master; logged if miniaudio could not.
+// What buses do in the mix, the rendering thread's. Makes bus's node, mixed into its parent's, or into the engine's
+// endpoint for the master; logged if miniaudio could not.
 void cog_audio_mix_bus_make(cog_audio_bus *bus);
 
 // Moves bus's node into its parent's.
@@ -243,8 +244,42 @@ void cog_audio_mix_bus_unmake(cog_audio_bus *bus);
 // Ends the voices on bus before they next render, their handles going stale.
 void cog_audio_mix_end_voices_on(const cog_audio_bus *bus);
 
-// Renders the next frames of a mix started without a device into samples, on the thread that started it: the frames
-// written.
+// Renders the mix's next frames into samples, on the one thread rendering it: its output's, or without one the
+// thread that started it. Silence while the app is suspended, the voices holding their places. The frames written.
 uint32_t cog_audio_render(float *samples, uint32_t frames);
+
+// The main thread's, as the loop suspends and resumes: the mix holds while suspended, its output closed, and goes on
+// at the resume, on the default output opened anew. Pauses the game set stay as they were.
+void cog_audio_suspend(void);
+void cog_audio_resume(void);
+
+// ---- Outputs (miniaudio.c, with each system's notices in its own directory). The mix plays on the system's default
+// output while it has one; otherwise a warning is logged, once until an output opens again, and a silent stand-in
+// pulls the mix at the pace of real time, so voices still advance and end (architecture.md, Audio). When the system
+// tells that its outputs changed, the main thread closes the output and opens the default anew, which moves the mix to
+// a new default, onto an output that appeared, or onto the stand-in when the last went.
+
+typedef struct cog_audio_outputs {
+    // Opens and starts the system's default output, or the silent stand-in where silent holds, which then pulls the
+    // mix from its own thread through cog_audio_render: false, with why, if it does not open. NULL where nothing may
+    // render from another thread, as in native single-thread mode, where the mix opens nothing.
+    bool (*open)(bool silent, char why[cog_audio_why_size]);
+    // Stops and closes what open opened: its thread renders no more once it returns.
+    void (*close)(void);
+    // Starts or stops the system's notices that its outputs changed, from the mix's start to its stop: NULL for a
+    // system that sends none, whose default output miniaudio follows by itself.
+    void (*watch)(bool watching);
+} cog_audio_outputs;
+
+// miniaudio's devices, on the system's backend and on its null backend; tests put their own.
+extern cog_audio_outputs cog_audio_output;
+
+// The system's notice, from any thread, that its outputs changed: one appeared or went, or the default is another.
+// The next frame moves the mix to the default output, unless no voice has asked for one yet or the app is suspended,
+// whose resume opens the default anew.
+void cog_audio_output_changed(void);
+
+// macOS's notices (macos/outputs.c): Core Audio's, as its default output changes.
+void cog_audio_macos_watch(bool watching);
 
 #endif // COG_AUDIO_H

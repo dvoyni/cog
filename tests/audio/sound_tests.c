@@ -322,15 +322,13 @@ TEST(a_sound_still_loading_plays_at_once_logging_nothing_and_starts_in_the_mix_r
 }
 
 // Under cog_run, the default output plays a voice to its end, decoded or streamed, its stream decoded ahead by background
-// job items. Opening an output may make sound, so this runs only on GitHub Actions' disposable runner; a runner with
-// no output skips it, as does single-thread mode, which opens none. With no time limit: it ends once the voice has, or
-// once the mix reports it has no output.
-
-static const char no_output[] = "audio: no output, so no sound";
+// job items; on a runner with no output, miniaudio's null backend does, silently. Opening an output may make sound, so
+// this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none. With no time
+// limit: it ends once the voice has.
 
 static cog_sound on_device;
 static cog_voice device_voice;
-static bool device_played, had_no_output;
+static bool device_played;
 
 static void update_playing_on_the_device(void *) {
     if (!device_voice.id) {
@@ -341,22 +339,11 @@ static void update_playing_on_the_device(void *) {
     }
 }
 
-// The console's output, and the end of the run once the mix reports no output.
-static void log_hearing_no_output(void *, cog_log_level level, const char *message) {
-    fprintf(level >= COG_LOG_WARN ? stderr : stdout, "%s\n", message);
-    if (strstr(message, no_output)) {
-        __atomic_store_n(&had_no_output, true, __ATOMIC_SEQ_CST);
-        cog_quit();
-    }
-}
-
 static void play_on_the_device(bool stream) {
-    cog_on_log(log_hearing_no_output, nullptr);
     on_device = cog_sound_create(cog_new_resource_id(), make_wav(), stream);
     cog_on_update(update_playing_on_the_device, nullptr);
     cog_run();
-    if (__atomic_load_n(&had_no_output, __ATOMIC_SEQ_CST)) printf("%s\n", no_output);
-    else CHECK(device_played);
+    CHECK(device_played);
 }
 
 TEST_CHILD(plays_on_the_device) {
@@ -374,7 +361,6 @@ TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end_decoded_or_stream
 #endif
     struct test_child child;
     SPAWN(plays_on_the_device, &child);
-    if (strstr(child.output, no_output)) SKIP("%s", no_output);
     CHECK_EQ_INT(0, child.exit_code);
     SPAWN(streams_on_the_device, &child);
     CHECK_EQ_INT(0, child.exit_code);
