@@ -24,14 +24,8 @@ void cog_gfx_sprite_destroy(cog_gfx_sprite) {}
 cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite) { return 0; }
 
 // Fonts
-cog_gfx_font cog_gfx_font_create(cog_resource, cog_bytes, const cog_gfx_font_desc *) { return (cog_gfx_font){}; }
-cog_gfx_font cog_gfx_font_get(const char *) { return (cog_gfx_font){}; }
-void cog_gfx_font_destroy(cog_gfx_font) {}
 void cog_gfx_font_set_fallback(cog_gfx_font, cog_gfx_font) {}
-cog_gfx_atlas cog_gfx_font_get_atlas(cog_gfx_font) { return (cog_gfx_atlas){}; }
-cog_resource_state cog_gfx_font_get_state(cog_gfx_font) { return 0; }
 void cog_gfx_font_preload(cog_gfx_font, const char *) {}
-cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font) { return (cog_gfx_font_metrics){}; }
 cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_text_style *) { return (cog_vec2){}; }
 uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
 

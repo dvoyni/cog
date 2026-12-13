@@ -239,6 +239,11 @@ typedef struct cog_resource_request cog_resource_request;
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
 
+// Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
+// its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and
+// its reloads call fn again. Gets, loads and unloads of it change nothing. Embedding an id again does nothing.
+void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
+
 // The built-in "*" loader, data.c's: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
 

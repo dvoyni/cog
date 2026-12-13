@@ -463,6 +463,99 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
+// cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as cog_resource_put_part
+// puts it into res, a handle from cog_new_resource_id, which its owner destroys with itself. Refusals fail call.
+cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
+
+// Makes a sprite's pixels, size's in its atlas's format, into pixels; NULL pixels when it never will, so it can let go
+// of payload.
+typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
+
+// cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
+// cog_resource_put_part puts it into res, a handle from cog_new_resource_id, whose pixels a background job item makes
+// with make: placed at once, reading PENDING until they are written. make is called exactly once, refused or not.
+// Refusals fail call.
+cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
+                                         const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
+                                         const char *call);
+
+// Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
+// stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
+// A font, font.c's, is a resource holding a face, its metrics and an R8 atlas of its own, part of it, without mips.
+// A glyph, by its glyph index, is rasterized the first time it is asked for, by a background job item, into a sprite
+// inserted into the font's atlas. "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is
+// embedded with cog_resource_embed by the first font call.
+
+typedef struct cog_gfx_face cog_gfx_face;
+
+// Reads file as a font, which must outlive the face: NULL with why, a phrase, when stb_truetype cannot read it. The
+// table directory is checked to lie inside the file; the tables themselves are trusted (architecture.md, Errors, Data).
+cog_gfx_face *cog_gfx_face_open(cog_bytes file, char *why, size_t why_size);
+void cog_gfx_face_close(cog_gfx_face *face);
+
+// The face's metrics from its hhea table, in ems: ascent above the baseline and descent below it, both positive, and
+// the line height, the two and the line gap.
+cog_gfx_font_metrics cog_gfx_face_metrics(const cog_gfx_face *face);
+
+// How many glyphs the face has, its glyph indices running from 0 below it; and the glyph index of a Unicode code point
+// in its character map, 0, the missing glyph, for one it lacks.
+uint32_t cog_gfx_face_glyph_count(const cog_gfx_face *face);
+uint32_t cog_gfx_face_glyph_index(const cog_gfx_face *face, uint32_t codepoint);
+
+// A glyph rasterized at raster_size pixels to the em, in its box: the pixels its outline touches, grown by a padding
+// on every side.
+typedef struct cog_gfx_glyph_raster {
+    cog_size size;   // {0, 0} for a glyph that draws nothing, such as a space, and for a glyph index the face lacks
+    int32_t x, y;    // its top left pixel from the pen on the baseline, +Y down
+    uint8_t *pixels; // size.w × size.h bytes, row by row, from cog_alloc, the caller's to free; NULL for none
+} cog_gfx_glyph_raster;
+
+// glyph's box alone, padded by padding, its pixels NULL: what layout needs, at once.
+cog_gfx_glyph_raster cog_gfx_face_box(const cog_gfx_face *face, uint32_t glyph, float raster_size, int32_t padding);
+
+// An SDF's byte on the outline's edge: above it inside, below it outside.
+constexpr uint8_t cog_gfx_sdf_edge = 128;
+
+// The padding of an SDF of spread pixels: the field reaches spread pixels beyond the outline, so ends inside its box.
+static inline int32_t cog_gfx_sdf_padding(float spread) {
+    return (int32_t)__builtin_ceilf(spread);
+}
+
+// glyph's SDF: stb_truetype's coverage raster at twice raster_size, thresholded at half, gives each pixel its signed
+// distance to the edge through an exact distance transform, averaged over the 2 × 2 pixels of each SDF pixel, never
+// stbtt_GetGlyphSDF, which breaks CFF outlines and leaves seams where contours overlap. It reads cog_gfx_sdf_edge on
+// the edge, falling to 0 spread pixels outside it and rising to 255 spread pixels inside it, in a box padded by
+// cog_gfx_sdf_padding(spread).
+cog_gfx_glyph_raster cog_gfx_face_sdf(const cog_gfx_face *face, uint32_t glyph, float raster_size, float spread);
+
+// glyph's antialiased coverage, 255 inside, in a box padded by padding.
+cog_gfx_glyph_raster cog_gfx_face_coverage(const cog_gfx_face *face, uint32_t glyph, float raster_size,
+                                           int32_t padding);
+
+// The distance transform of cog_gfx_face_sdf, sdf.c's: from coverage, 2 × size.w by 2 × size.h bytes, writes size.w
+// × size.h SDF bytes of spread SDF pixels into sdf.
+void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spread, uint8_t *sdf);
+
+extern const cog_resource_type cog_gfx_font_resource;
+
+// What rasterizes a font's glyphs: its face, NULL for 0 and a font that failed, which stays valid until the font is
+// destroyed; the pixels to its em; and the spread of its SDF, in pixels.
+typedef struct cog_gfx_font_face {
+    const cog_gfx_face *face;
+    float raster_size;
+    float spread;
+} cog_gfx_font_face;
+cog_gfx_font_face cog_gfx_font_get_face(cog_gfx_font font);
+
+// The sprite of font's glyph, by its glyph index, at once and the same each time. The first ask inserts it into the
+// font's atlas, placed and reading PENDING, its pivot on the pen at the baseline, and starts a background job item
+// rasterizing its SDF, which is then uploaded. 0 for a glyph that draws nothing, such as a space, for a glyph index
+// the font lacks or one with no room left in the atlas, and for 0 and a font that failed.
+cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph);
+
+// For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
+extern uint32_t cog_gfx_glyphs_rasterized;
+
 // The device's, all the main thread's. Whether it has been made; whether the render callback runs; and making and
 // releasing an object's GPU object: false with the device's reason in why when it refused it.
 constexpr size_t cog_gfx_why_size = 512;

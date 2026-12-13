@@ -1619,6 +1619,43 @@ TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
     forget_loader("lostall/b");
 }
 
+static bool loader_called_again(const void *) {
+    return calls_of(0) == 2;
+}
+
+TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_again_by_it_once_lost) {
+    forget_calls();
+    static const char id[] = "cog:test/embedded";
+    // A pattern matching it is never asked.
+    cog_on_resource_request("cog:*", false, note, (void *)1);
+    cog_resource_embed(id, note, (void *)0);
+    CHECK_EQ_INT(1, calls_of(0));
+    CHECK_EQ_UINT(cog_resource_id(id).id, noted.res[0]);
+    CHECK(!noted.reload);
+    void *object = test_use(cog_resource_id(id).id);
+    CHECK(object != nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
+    // Embedding it again, getting, loading and unloading it change nothing.
+    cog_resource_embed(id, note, (void *)2);
+    CHECK_EQ_UINT(cog_resource_id(id).id, test_get(id).id);
+    load(id);
+    unload(id);
+    unload(id);
+    cog_job_run_background(nullptr);
+    CHECK(test_use(cog_resource_id(id).id) == object);
+    // Lost, it is reloaded by its own loader into the same handle.
+    test_lose(cog_resource_id(id).id);
+    cog_resource_reload_lost();
+    run_until(loader_called_again, nullptr);
+    while (test_state(cog_resource_id(id).id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
+    CHECK(test_use(cog_resource_id(id).id) != object);
+    CHECK(noted.reload);
+    CHECK_EQ_INT(0, calls_of(1));
+    CHECK_EQ_INT(0, calls_of(2));
+    forget_loader("cog:*");
+}
+
 TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resource) {
     forget_reloads();
     cog_on_resource_request("order/*", false, reload_container, (void *)1);
