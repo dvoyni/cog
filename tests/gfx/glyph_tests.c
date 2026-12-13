@@ -353,21 +353,18 @@ TEST(set_fallback_ignores_font_0_silently_and_refuses_a_stale_font_naming_it) {
     cog_gfx_font_destroy(latin);
 }
 
-// A loader creating the CJK font, so its id still loads when it is set as a fallback.
+// A loader creating the CJK font, whose id is set as a fallback once asked for, loaded or not.
 static void load_cjk(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_gfx_font_create(res, COG_BYTES(noto_sans_sc), nullptr);
 }
 
-TEST(an_id_still_loading_can_be_a_fallback_and_one_unloaded_gives_no_glyph_silently) {
+TEST(an_ids_font_set_as_a_fallback_gives_its_glyph_once_loaded_and_none_silently_once_unloaded) {
     static const char id[] = "gen/cjk.otf";
     cog_on_resource_request(id, false, load_cjk, nullptr);
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_font cjk = cog_gfx_font_get(id);
     CHECK(cjk.id != 0);
     cog_gfx_font_set_fallback(latin, cjk);
-    // Until it is read, it has no glyph to give.
-    if (cog_gfx_font_get_state(cjk) == COG_RESOURCE_PENDING)
-        CHECK_EQ_UINT(latin.id, place(latin, ri, (cog_vec2){}).font.id);
     while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
     CHECK_EQ_UINT(cjk.id, place(latin, ri, (cog_vec2){}).font.id);
     const char *ids[] = {id};

@@ -958,6 +958,33 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     cog_resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
+// A read with a NULL call, as a background item makes, reads a stale handle and one holding another type as FAILED and
+// fails nothing; with a call, the same reads fail it.
+TEST(a_read_with_a_null_call_of_a_stale_handle_or_one_holding_another_type_reads_failed_and_logs_nothing) {
+    cog_resource stale = cog_new_resource_id(), widget = cog_new_resource_id();
+    create_as(stale, &test_type, COG_RESOURCE_READY);
+    cog_resource_destroy(stale.id, &test_type, "test_destroy");
+    create_as(widget, &widget_type, COG_RESOURCE_READY);
+    char before[256];
+    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    cog_resource_state state = COG_RESOURCE_READY;
+    CHECK(cog_resource_object(stale.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
+    state = COG_RESOURCE_READY;
+    CHECK(cog_resource_object(widget.id, &test_type, nullptr, &state, nullptr) == nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, state);
+    CHECK_EQ_STR(before, cog_get_last_error());
+
+    EXPECT_ERROR("test_state: resource 0x");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(stale.id));
+    CHECK(strstr(cog_get_last_error(), "test_state: resource 0x") != nullptr);
+    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
+    EXPECT_ERROR("test_state: resource 0x");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, test_state(widget.id));
+    CHECK(strstr(cog_get_last_error(), "holds a widget, not a test") != nullptr);
+    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+}
+
 // Why a module's call refuses handle, as a play of a failed sound is refused: "" where the read logged why itself, and
 // "not FAILED" for a handle that does not read FAILED.
 static char refused[cog_resource_why_size];
