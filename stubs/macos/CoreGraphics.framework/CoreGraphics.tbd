@@ -1,0 +1,9 @@
+# What libcog.a takes from CoreGraphics (architecture.md, Build: Cross-compiled).
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _CGAssociateMouseAndMouseCursorPosition, _CGWarpMouseCursorPosition ]
+...

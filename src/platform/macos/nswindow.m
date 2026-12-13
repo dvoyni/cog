@@ -40,6 +40,10 @@
     return [CAMetalLayer layer];
 }
 
+- (void)resetCursorRects {
+    [self addCursorRect:self.bounds cursor:cog_macos_cursor_shown()];
+}
+
 @end
 
 static NSWindow *window;
@@ -166,6 +170,7 @@ static void end_animation(void) {
 // once the window becomes key.
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     report();
+    cog_macos_cursor_focus(true);
     if (!state.retry) return;
     state.retry = false;
     apply_fullscreen();
@@ -173,6 +178,7 @@ static void end_animation(void) {
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     report();
+    cog_macos_cursor_focus(false);
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
@@ -247,12 +253,14 @@ const char *cog_macos_open_window(const cog_window_changes *changes) {
     [window center];
     [window makeKeyAndOrderFront:nil];
     report();
+    cog_macos_apply_cursor(changes);
     apply_fullscreen();
     return nullptr;
 }
 
 void cog_macos_apply_window_changes(const cog_window_changes *changes) {
     apply_changes(changes);
+    cog_macos_apply_cursor(changes);
     apply_fullscreen();
 }
 
@@ -284,10 +292,15 @@ void cog_macos_report_display(void) {
 }
 
 void cog_macos_close_window_now(void) {
+    cog_macos_cursor_focus(false);
     window.delegate = nil;
     [window close];
     window = nil;
     window_delegate = nil;
+}
+
+NSWindow *cog_macos_window(void) {
+    return window;
 }
 
 void *cog_macos_metal_layer(void) {

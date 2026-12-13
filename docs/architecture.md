@@ -64,9 +64,11 @@ Render:
 
 Cursor:
 
-- The cursor setters change the cursor over the window. They do not create the window.
-- The shape is one of a few standard system cursors. Custom image cursors come later.
+- The cursor setters change the cursor over the window. They do not create the window: set before it opens, they apply as it opens, like the window's setters at the start of the next frame.
+- The shape is one of a few standard system cursors. Custom image cursors come later. A hidden cursor keeps its shape for when it shows again.
 - A locked cursor is hidden and held in place, and mouse delta keeps reporting movement: what mouse-look needs. The user or the OS can release the lock, for example with Esc on web or when focus is lost, so the game checks `cog_is_cursor_locked` and locks again when it wants.
+- A lock is held only while the window has focus. One asked without focus waits for it; losing focus lets the lock go and forgets it, so `cog_is_cursor_locked` reads false from the next update until the game locks again.
+- On macOS, the content view's cursor rect shows the cursor: the shape's `NSCursor`, or an invisible one while hidden or locked, so hiding covers the window only. The two resize cursors are macOS 15's `frameResizeCursorFromPosition:inDirections:` where it exists; on macOS 13 and 14 they, and wait everywhere, come from HIServices' cursor files as SDL loads them, else the arrow. A lock warps the cursor to the content's centre and detaches it from the mouse with `CGAssociateMouseAndMouseCursorPosition(false)`, as SDL's relative mode does.
 
 Display:
 

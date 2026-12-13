@@ -191,11 +191,12 @@ cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 // thread that settled it, which may be inside this call; it may close the file. 0 for a path cog_file_read refuses.
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
-// The window (architecture.md, Window). The setters record the changes asked, from any thread, and ask for the window.
-// The system's begin_frame opens it on the main thread at the start of the next frame and applies the changes asked
-// later, through cog_window_begin_frame, and reports the window's state whenever that changes with cog_window_report.
-// As updates start, the main thread takes the snapshot they read, so cog_is_window_created reads true from the first
-// update after the window opened, and the getters give the state the system reported last.
+// The window (architecture.md, Window). The setters record the changes asked, from any thread, and the window's
+// setters ask for the window, the cursor's do not. The system's begin_frame opens it on the main thread at the start of
+// the next frame and applies the changes asked later, through cog_window_begin_frame, and reports the window's state
+// whenever that changes with cog_window_report. As updates start, the main thread takes the snapshot they read, so
+// cog_is_window_created reads true from the first update after the window opened, and the getters give the state the
+// system reported last.
 
 // The changes asked since the last take, each the last value set.
 typedef struct cog_window_changes {
@@ -204,6 +205,12 @@ typedef struct cog_window_changes {
     cog_size min_size; // likewise
     bool resizable_set, resizable;
     bool fullscreen_set, fullscreen;
+    // The cursor over the window. A lock is held only while the window has focus: one asked without it waits for it.
+    // A focus loss reported asks the lock off, so a lock asked before it is let go.
+    bool cursor_set;
+    cog_cursor cursor;
+    bool cursor_visible_set, cursor_visible;
+    bool cursor_locked_set, cursor_locked;
 } cog_window_changes;
 
 // The window's state the getters read.
@@ -244,6 +251,10 @@ void cog_display_report(const cog_display_state *display);
 // The main thread's: the state reported last, which the surface's size follows and render reads, nothing rendering
 // while minimised.
 const cog_window_state *cog_window_reported(void);
+
+// The main thread's: whether the system holds the cursor's lock, as cog_is_cursor_locked reads it from the next
+// snapshot.
+void cog_window_report_cursor_locked(bool locked);
 
 // For tests: while set, opening the window fails, giving this reason, without calling the system's open.
 extern const char *cog_window_failure;
@@ -291,6 +302,16 @@ uint32_t cog_macos_screen_count(void);                                  // NSScr
 void cog_macos_read_screen(uint32_t index, cog_macos_screen_info *info); // NSScreen.screens[index]; 0: the main one
 void cog_macos_move_window_to_screen(uint32_t index); // the window centred on NSScreen.screens[index]'s visible frame
 uint32_t cog_macos_display_link_display(void);         // the display the display link follows; 0 without one
+
+// The cursor over the window, as cog shows it.
+typedef struct cog_macos_cursor_info {
+    cog_cursor shape; // the shape shown, or kept while hidden
+    bool visible;     // whether the cursor rect shows the shape rather than an invisible cursor
+    bool locked;      // whether the lock is held: the cursor detached from the mouse
+    double x, y;      // NSEvent's mouseLocation from the content's centre, in points
+} cog_macos_cursor_info;
+
+void cog_macos_read_cursor(cog_macos_cursor_info *info);
 
 // Whether IOKit's list of this process's power assertions holds PreventUserIdleDisplaySleep, keep-awake's. From any
 // thread.
