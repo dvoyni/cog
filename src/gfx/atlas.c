@@ -519,12 +519,20 @@ static bool fill(void *payload, uint32_t) {
         return true;
     }
     if (!s->placed_in) {
+        // The atlas is looked up silently: one gone while the sprite still waits fails the sprite, logged as its
+        // failure, and one gone after the sprite was destroyed, whose wait ends with it, is no error.
         cog_resource_state state;
-        const char *call = s->image ? "cog_gfx_atlas_insert_image" : "cog_gfx_atlas_insert";
-        atlas *a = cog_resource_object(s->atlas, &cog_gfx_atlas_resource, call, &state, nullptr);
+        atlas *a = cog_resource_object(s->atlas, &cog_gfx_atlas_resource, nullptr, &state, nullptr);
         if (!a && state == COG_RESOURCE_PENDING) return false;
         if (s->image && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
-        char why[256] = "it failed, or its id was unloaded";
+        cog_mutex_lock(&lock);
+        gone = s->gone;
+        cog_mutex_unlock(&lock);
+        if (gone) {
+            unref_sprite(s);
+            return true;
+        }
+        char why[256] = "it failed, was destroyed, or its id was unloaded";
         if (!a || (s->image && !decode_image(a, s, why, sizeof why)) || !place(a, s, s->bytes, why, sizeof why)) {
             fail_waiting(s, why);
             return true;
