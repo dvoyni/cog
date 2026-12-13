@@ -658,7 +658,7 @@ typedef struct cog_gfx_text_style {
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
 } cog_gfx_text_style;
 
-typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems
+typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
 
 typedef struct cog_gfx_text_glyph {
     cog_gfx_sprite sprite;        // 0 for spaces

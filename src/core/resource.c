@@ -10,10 +10,12 @@
 // with one piece of work open, the loader's, and each hold opens one more. Unloading the id to 0 drops its request,
 // which is then no longer the id's active one: it only waits for its work to end, changing nothing of the id. The
 // ids a request's work gets or loads are its id's dependencies, each holding one reference for it until it is
-// unloaded; they form no cycle. A reload is a request too, flagged so its work holds nothing; it marks each handle of
-// its id holding a resource as awaiting its create, and the work's end fails the id if one still awaits. An id is in
-// flight, for progress, while it is loaded and PENDING; unloaded, it reads FAILED. Messages are logged, and resources
-// destroyed, once the lock is given up, since the game's log callback and a module's destroy may call back in.
+// unloaded; they form no cycle. An embedded "cog:" id is loaded once, for good, its request run at once by the loader
+// it was embedded with, which its reloads run too; gets, loads and unloads of it do nothing. A reload is a request
+// too, flagged so its work holds nothing; it marks each handle of its id holding a resource as awaiting its create,
+// and the work's end fails the id if one still awaits. An id is in flight, for progress, while it is loaded and
+// PENDING; unloaded, it reads FAILED. Messages are logged, and resources destroyed, once the lock is given up, since
+// the game's log callback and a module's destroy may call back in.
 //
 // A read, of a loader's own file or one cog_resource_read asked for, starts its file through the file space and a
 // background job item of its own holding one piece of its request's work open, which returns false while the file is
@@ -85,6 +87,8 @@ struct entry {
     bool reloading;               // it is PENDING with a reload, until it leaves PENDING
     bool owed;                    // a reload was asked for while its request was active, to start once its work ends,
                                   // unless its loader starts after
+    cog_resource_loader_fn embed; // an embedded id's own loader, which no pattern replaces, or NULL
+    void *embed_payload;
 };
 
 // A resource to destroy.
@@ -437,11 +441,15 @@ cog_resource cog_new_resource_id(void) {
 
 // ---- requests
 
-// Starts root's request, a reload or not, its loader matched now, and gives it to be run once the lock is given up;
-// with no loader matching, or one reading its file for an id that is no path, fails root instead. Under the lock.
+// Starts root's request, a reload or not, its loader matched now, or an embedded id's own, and gives it to be run once
+// the lock is given up; with no loader matching, or one reading its file for an id that is no path, fails root
+// instead. Under the lock.
 static cog_resource_request *start_request(entry *root, bool reload, after *a) {
-    register_builtins();
-    pattern *p = match(root->id, a->tie);
+    pattern embedded = {.fn = root->embed, .payload = root->embed_payload}, *p = &embedded;
+    if (!p->fn) {
+        register_builtins();
+        p = match(root->id, a->tie);
+    }
     if (!p) {
         fail_root(root, a, "\"%s\": no loader's pattern matches it", root->id);
         return nullptr;
@@ -781,6 +789,23 @@ void cog_resources_load(const char *const *ids, uint32_t count) {
 
 void cog_resources_unload(const char *const *ids, uint32_t count) {
     each_id(ids, count, __func__, unload_one);
+}
+
+void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload) {
+    after a = {};
+    cog_resource_request *r = nullptr;
+    cog_mutex_lock(&registry.lock);
+    entry *root = reserve(id)->root;
+    if (!root->embed) {
+        root->embed = fn;
+        root->embed_payload = payload;
+        r = add_ref(root, &a);
+    }
+    cog_mutex_unlock(&registry.lock);
+    finish(&a);
+    if (!r) return;
+    call_loader(r, (cog_bytes){});
+    end_work(r);
 }
 
 cog_resource_state cog_get_resource_state(const char *id) {
