@@ -905,6 +905,8 @@ Directives, on their own line, starting with `#` or `//#` (the second keeps a fi
 
 WGSL's `enable`, `requires` and `diagnostic` directives are moved to the top. Every line keeps its number, so errors point into the right file and line.
 
+A shader's bind group layouts hold every binding it declares. An `f32` texture binding is filterable, unless it is multisampled, so an R32F, RG32F or RGBA32F texture binds only where the device has `float32-filterable`, which cog requests wherever the adapter offers it. A texture of a dimension cog's textures don't have, such as `texture_1d` or `texture_cube_array`, or a storage texture of a format outside WGSL's own, fails the shader.
+
 ```c
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 

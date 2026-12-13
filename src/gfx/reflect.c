@@ -24,7 +24,7 @@ typedef struct token {
 
 // A declaration's attributes, as far as reflection reads them.
 typedef struct attributes {
-    bool group, binding, location, builtin, vertex, fragment;
+    bool group, binding, location, builtin, vertex, fragment, compute;
     uint32_t group_value, binding_value, location_value;
 } attributes;
 
@@ -275,12 +275,113 @@ static void read_attributes(reader *r, attributes *a) {
             a->builtin |= name.len == 7 && memcmp(name.ptr, "builtin", 7) == 0;
             a->vertex |= name.len == 6 && memcmp(name.ptr, "vertex", 6) == 0;
             a->fragment |= name.len == 8 && memcmp(name.ptr, "fragment", 8) == 0;
+            a->compute |= name.len == 7 && memcmp(name.ptr, "compute", 7) == 0;
             if (is(r, "(")) skip_group(r);
         }
     }
 }
 
 // ---- declarations
+
+// The sampled textures, by the name before their template.
+static const struct {
+    const char *name;
+    cog_wgsl_dimension dimension;
+    bool depth, multisampled;
+} sampled_textures[] = {
+    {"texture_2d", COG_WGSL_2D},
+    {"texture_2d_array", COG_WGSL_2D_ARRAY},
+    {"texture_cube", COG_WGSL_CUBE},
+    {"texture_3d", COG_WGSL_3D},
+    {"texture_multisampled_2d", COG_WGSL_2D, false, true},
+    {"texture_depth_2d", COG_WGSL_2D, true},
+    {"texture_depth_2d_array", COG_WGSL_2D_ARRAY, true},
+    {"texture_depth_cube", COG_WGSL_CUBE, true},
+    {"texture_depth_multisampled_2d", COG_WGSL_2D, true, true},
+};
+
+static const struct {
+    const char *name;
+    cog_wgsl_dimension dimension;
+} storage_textures[] = {
+    {"texture_storage_2d", COG_WGSL_2D},
+    {"texture_storage_2d_array", COG_WGSL_2D_ARRAY},
+    {"texture_storage_3d", COG_WGSL_3D},
+};
+
+// WGSL's names of cog_wgsl_texel's formats, by their value.
+static const char *const texels[] = {
+    [COG_WGSL_RGBA8UNORM] = "rgba8unorm", [COG_WGSL_RGBA8SNORM] = "rgba8snorm", [COG_WGSL_RGBA8UINT] = "rgba8uint",
+    [COG_WGSL_RGBA8SINT] = "rgba8sint", [COG_WGSL_RGBA16UINT] = "rgba16uint", [COG_WGSL_RGBA16SINT] = "rgba16sint",
+    [COG_WGSL_RGBA16FLOAT] = "rgba16float", [COG_WGSL_R32UINT] = "r32uint", [COG_WGSL_R32SINT] = "r32sint",
+    [COG_WGSL_R32FLOAT] = "r32float", [COG_WGSL_RG32UINT] = "rg32uint", [COG_WGSL_RG32SINT] = "rg32sint",
+    [COG_WGSL_RG32FLOAT] = "rg32float", [COG_WGSL_RGBA32UINT] = "rgba32uint", [COG_WGSL_RGBA32SINT] = "rgba32sint",
+    [COG_WGSL_RGBA32FLOAT] = "rgba32float", [COG_WGSL_BGRA8UNORM] = "bgra8unorm",
+};
+
+// WGSL's access modes, by cog_wgsl_access's value.
+static const char *const accesses[] = {
+    [COG_WGSL_READ] = "read", [COG_WGSL_WRITE] = "write", [COG_WGSL_READ_WRITE] = "read_write"};
+
+// The index of name in names, a table of count, or 0 for none: the tables' 0 is their NO_ value.
+static uint32_t lookup(const char *name, const char *const *names, uint32_t count) {
+    for (uint32_t i = 1; i < count; i++)
+        if (names[i] && strcmp(names[i], name) == 0) return i;
+    return 0;
+}
+
+// A type split at its template: its name and up to two arguments, "" where it has fewer; false for more, or text after
+// the template. A type has no spaces, so "texture_storage_2d<r32float,write>" gives texture_storage_2d, r32float and
+// write. A trailing comma is WGSL's.
+typedef struct split_type {
+    char name[48], args[2][24];
+    uint32_t count;
+} split_type;
+
+static bool split(const char *type, split_type *t) {
+    *t = (split_type){};
+    size_t len = strcspn(type, "<");
+    if (len >= sizeof t->name) return false;
+    memcpy(t->name, type, len);
+    if (!type[len]) return true;
+    const char *p = type + len + 1;
+    while (*p != '>') {
+        size_t arg = strcspn(p, ",>");
+        if (t->count == 2 || arg >= sizeof t->args[0] || !p[arg]) return false;
+        memcpy(t->args[t->count++], p, arg);
+        p += arg;
+        if (*p == ',') p++;
+    }
+    return p[1] == '\0';
+}
+
+// A texture's kind, dimension, sample type, format and access from its type; false if it is none reflection reads.
+static bool classify_texture(const char *type, cog_wgsl_binding *b) {
+    split_type t;
+    if (!split(type, &t)) return false;
+    for (size_t i = 0; i < sizeof sampled_textures / sizeof sampled_textures[0]; i++) {
+        if (strcmp(t.name, sampled_textures[i].name) != 0) continue;
+        b->kind = COG_WGSL_TEXTURE;
+        b->dimension = sampled_textures[i].dimension;
+        b->multisampled = sampled_textures[i].multisampled;
+        if (sampled_textures[i].depth) {
+            b->sample = COG_WGSL_DEPTH;
+            return t.count == 0;
+        }
+        static const char *const samples[] = {[COG_WGSL_F32] = "f32", [COG_WGSL_I32] = "i32", [COG_WGSL_U32] = "u32"};
+        b->sample = lookup(t.args[0], samples, sizeof samples / sizeof samples[0]);
+        return t.count == 1 && b->sample;
+    }
+    for (size_t i = 0; i < sizeof storage_textures / sizeof storage_textures[0]; i++) {
+        if (strcmp(t.name, storage_textures[i].name) != 0) continue;
+        b->kind = COG_WGSL_STORAGE_TEXTURE;
+        b->dimension = storage_textures[i].dimension;
+        b->format = lookup(t.args[0], texels, sizeof texels / sizeof texels[0]);
+        b->access = lookup(t.args[1], accesses, sizeof accesses / sizeof accesses[0]);
+        return t.count == 2 && b->format && b->access;
+    }
+    return false;
+}
 
 // The kind of a binding declared in space, with access, of type; false if it is not one reflection reads.
 static bool classify(const char *space, const char *access, const char *type, cog_wgsl_binding *b) {
@@ -289,19 +390,25 @@ static bool classify(const char *space, const char *access, const char *type, co
         return !*access;
     }
     if (strcmp(space, "storage") == 0) {
-        b->kind = COG_WGSL_STORAGE_READ;
-        return !*access || strcmp(access, "read") == 0;
+        cog_wgsl_access mode = *access ? lookup(access, accesses, sizeof accesses / sizeof accesses[0]) : COG_WGSL_READ;
+        b->kind = mode == COG_WGSL_READ_WRITE ? COG_WGSL_STORAGE_READ_WRITE : COG_WGSL_STORAGE_READ;
+        return mode == COG_WGSL_READ || mode == COG_WGSL_READ_WRITE;
     }
     if (*space) return false;
     if (strcmp(type, "sampler") == 0) {
         b->kind = COG_WGSL_SAMPLER;
         return true;
     }
-    b->kind = COG_WGSL_TEXTURE;
-    b->dimension = strcmp(type, "texture_2d<f32>") == 0         ? COG_WGSL_2D
-                   : strcmp(type, "texture_2d_array<f32>") == 0 ? COG_WGSL_2D_ARRAY
-                                                                 : COG_WGSL_NO_DIMENSION;
-    return b->dimension != COG_WGSL_NO_DIMENSION;
+    if (strcmp(type, "sampler_comparison") == 0) {
+        b->kind = COG_WGSL_SAMPLER_COMPARISON;
+        return true;
+    }
+    return classify_texture(type, b);
+}
+
+bool cog_wgsl_writable(const cog_wgsl_binding *binding) {
+    return binding->kind == COG_WGSL_STORAGE_READ_WRITE ||
+           (binding->kind == COG_WGSL_STORAGE_TEXTURE && binding->access != COG_WGSL_READ);
 }
 
 // var<space, access> name: type = initializer; a binding when it has @group and @binding.
@@ -363,7 +470,7 @@ static void read_struct(reader *r) {
     r->structures = s;
 }
 
-// fn name(params) -> result { body }; an entry point when a is @vertex or @fragment.
+// fn name(params) -> result { body }; an entry point when a is @vertex, @fragment or @compute.
 static void read_fn(reader *r, const attributes *a) {
     const char *name = take_name(r, "fn");
     if (failed(r)) return;
@@ -377,9 +484,10 @@ static void read_fn(reader *r, const attributes *a) {
         else next(r);
     }
     if (is(r, "{")) skip_group(r);
-    if (failed(r) || !(a->vertex || a->fragment)) return;
+    if (failed(r) || !(a->vertex || a->fragment || a->compute)) return;
     parsed_entry *e = cog_arena_alloc_zero(r->arena, sizeof *e, alignof(parsed_entry));
-    e->entry = (cog_wgsl_entry){.stage = a->vertex ? COG_WGSL_VERTEX : COG_WGSL_FRAGMENT, .name = name};
+    cog_wgsl_stage stage = a->vertex ? COG_WGSL_VERTEX : a->fragment ? COG_WGSL_FRAGMENT : COG_WGSL_COMPUTE;
+    e->entry = (cog_wgsl_entry){.stage = stage, .name = name};
     if (a->vertex) e->params = params;
     append(r, &r->entries, e);
 }
