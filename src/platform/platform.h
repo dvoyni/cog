@@ -620,6 +620,44 @@ extern void *cog_windows_low_memory_notification;
 // with a wrong structure size, which Windows refuses, so the window cannot be made.
 void *cog_windows_window(void);
 extern bool cog_windows_class_refused;
+
+// Gamepads on Windows, from platform/windows/gamepads.c: XInput's four pads, handed to the Input section's backend
+// interface. XInput's layout is the standard one, so they map directly. All are the main thread's.
+
+// A pad's state as XInput gives it, XINPUT_GAMEPAD's fields.
+typedef struct cog_xinput_gamepad {
+    uint16_t buttons;                    // XINPUT_GAMEPAD_* bits, the Guide's 0x0400 among them
+    uint8_t left_trigger, right_trigger; // 0 to 255
+    int16_t left_thumb_x, left_thumb_y, right_thumb_x, right_thumb_y; // -32768 to 32767, +Y up
+} cog_xinput_gamepad;
+
+// XInput's calls, which a test may put in place of xinput1_4.dll's own before cog_windows_gamepads_start.
+typedef struct cog_xinput_calls {
+    // XInputGetStateEx's, ordinal 100, which gives the Guide: whether a pad is at index, its state in gamepad.
+    bool (*get_state)(uint32_t index, cog_xinput_gamepad *gamepad);
+    // XInputGetCapabilities': whether a pad is at index, its XINPUT_DEVSUBTYPE_* and XINPUT_CAPS_* flags.
+    bool (*get_capabilities)(uint32_t index, uint8_t *subtype, uint16_t *flags);
+    // XInputSetState's: the left motor's speed and the right's, 0 to 65535.
+    void (*set_state)(uint32_t index, uint16_t left_motor, uint16_t right_motor);
+} cog_xinput_calls;
+
+// xinput1_4.dll's calls, loaded at cog_windows_gamepads_start, unless a test put its own in place; with no DLL, none
+// finds a pad.
+extern cog_xinput_calls cog_windows_xinput;
+
+// Opens the gamepads' hidden top-level window, which hears devices plugged in and out as WM_DEVICECHANGE, so pads work
+// without a game window, and connects the pads present: cog_run's, as it starts. Stop disconnects them, their motors
+// stopped, and closes the window.
+void cog_windows_gamepads_start(void);
+void cog_windows_gamepads_stop(void);
+
+// Each frame's, at step 1, once started: takes the hidden window's messages; after a device change, looks for pads at
+// the empty indices, since polling one is slow; reads every connected pad, disconnecting those gone, and connects
+// those left out while a slot is free; and stops a rumble whose duration has passed in the engine's time.
+void cog_windows_read_gamepads(void);
+
+// For tests: the hidden window's HWND, NULL until started and once stopped.
+void *cog_windows_gamepad_window(void);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)
