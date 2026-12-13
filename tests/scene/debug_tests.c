@@ -328,24 +328,36 @@ static bool add_from_item(void *, uint32_t index) {
     return true;
 }
 
+// Single-thread mode has no thread beside the main one, and its mutex does nothing (architecture.md, Jobs), so only
+// job items add lines there.
+#ifndef COG_SINGLE_THREAD
 static void *add_from_thread(void *) {
     row_line(-20, blue, 0);
     return nullptr;
 }
+#endif
 
 static void add_from_elsewhere(void *) {
     cog_job job = cog_job_run(add_from_item, nullptr, 2, COG_JOB_HIGH);
+#ifndef COG_SINGLE_THREAD
     pthread_t thread;
     pthread_create(&thread, nullptr, add_from_thread, nullptr);
+#endif
     cog_job_wait(job);
     cog_job_release(job);
+#ifndef COG_SINGLE_THREAD
     pthread_join(thread, nullptr);
+#endif
 }
 
 static void drawing_from_elsewhere(void) {
     make_debug_scene(0);
     CHECK(settle_debug());
+#ifdef COG_SINGLE_THREAD
+    PROBE({AT(0, 20), GREEN}, {AT(0, 40), GREEN});
+#else
     PROBE({AT(0, 20), GREEN}, {AT(0, 40), GREEN}, {AT(0, -20), BLUE});
+#endif
 }
 
 BODY(drawing_from_elsewhere)
