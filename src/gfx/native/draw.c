@@ -1,6 +1,7 @@
 // Drawing on wgpu-native's device (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and drawing): the
-// pipeline, vertex buffers and bindings set in the render callback, and draws into the pass begun, each making the
-// bind groups its pipeline's shader declares from the bindings set. All of it is the main thread's.
+// pipeline, vertex buffers and bindings set in the render callback, the viewport and scissor of the pass begun, and
+// draws into it, each making the bind groups its pipeline's shader declares from the bindings set, never of a texture
+// the pass renders into. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends: a ready pipeline's object, which stays until the frame ends,
 // and a hold on each ready buffer, texture and sampler, whose GPU object a destroy inside the render callback may
@@ -11,6 +12,8 @@
 #include "gfx/gfx.h"
 #include "gfx/native/native.h"
 #include "cog.h"
+
+#include <math.h>
 
 // A buffer, texture or sampler set: its object, held, or NULL while not ready.
 typedef struct held {
@@ -65,6 +68,12 @@ static held hold(uint64_t handle, cog_gfx_kind kind, const char *call) {
 // Whether h holds an object whose GPU object is still made.
 static bool made(const held *h) {
     return h->object && h->object->gpu;
+}
+
+// The pass encoded, NULL while the pass begun draws nothing, and outside one, failing call.
+static WGPURenderPassEncoder in_pass(const char *call) {
+    if (!cog_gfx_in_pass()) cog_fail_at_call(call, "valid only inside a pass: begin one first");
+    return cog_gfx_pass_begun();
 }
 
 // Whether p can draw into the pass begun, failing call if not.
@@ -170,6 +179,11 @@ static bool bindings_ready(const cog_gfx_pipeline_object *p, const char *call) {
                              declared->group, declared->binding, types[kind]->name, types[b->kind]->name);
             return false;
         }
+        if (kind == COG_GFX_KIND_TEXTURE && cog_gfx_pass_renders_into(b->resource.object)) {
+            cog_fail_at_call(call, "the binding \"%s\" at group %u, binding %u is a texture the pass renders into",
+                             declared->name, declared->group, declared->binding);
+            return false;
+        }
         ready &= made(&b->resource);
     }
     return ready;
@@ -204,11 +218,8 @@ static WGPUBindGroup make_group(const cog_gfx_pipeline_object *p, uint32_t g) {
 void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
     static const char call[] = "cog_gfx_draw";
     if (!cog_gfx_may_draw(call)) return;
-    WGPURenderPassEncoder pass = cog_gfx_pass_begun();
-    if (!pass) {
-        cog_fail_at_call(call, "valid only inside a pass: begin one first");
-        return;
-    }
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass) return;
     if (!draw.pipeline_set) {
         cog_fail_at_call(call, "no pipeline is set");
         return;
@@ -236,4 +247,24 @@ void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instanc
         wgpuBindGroupRelease(group);
     }
     wgpuRenderPassEncoderDraw(pass, vertex_count, instance_count, first_vertex, 0);
+}
+
+// The viewport and the scissor are WebGPU's own state of the pass, which each pass starts as the whole target.
+void cog_gfx_set_viewport(cog_rect rect) {
+    static const char call[] = "cog_gfx_set_viewport";
+    if (!cog_gfx_may_draw(call)) return;
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
+    wgpuRenderPassEncoderSetViewport(pass, rect.x, rect.y, rect.w, rect.h, 0, 1);
+}
+
+// The scissor's edges are rounded to whole pixels.
+void cog_gfx_set_scissor(cog_rect rect) {
+    static const char call[] = "cog_gfx_set_scissor";
+    if (!cog_gfx_may_draw(call)) return;
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
+    float left = roundf(rect.x), top = roundf(rect.y);
+    wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)left, (uint32_t)top, (uint32_t)(roundf(rect.x + rect.w) - left),
+                                        (uint32_t)(roundf(rect.y + rect.h) - top));
 }

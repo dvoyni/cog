@@ -1000,12 +1000,14 @@ COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeli
 
 ### Passes
 
+A pass draws into up to four colour attachments and a depth attachment, all of one size and one sample count: each a texture made with `render_target`, or the render callback's target, at one mip and one layer. A four-sample attachment has one mip and one layer, so with `resolve` set, `mip` and `layer` pick where in `resolve`, a plain texture of its format, it lands as the pass ends. A pass is checked as it begins, before anything is encoded: one refused for its attachments, such as one without `render_target`, a mip or layer out of range, sizes that differ or a resolve of another format or size, logs why and draws nothing until it ends; one with no attachment, or a texture not ready yet, draws nothing silently. The frame's other passes still draw. A texture a pass renders into cannot be sampled in it; a later pass samples it.
+
 ```c
 typedef struct cog_gfx_attachment {
     cog_gfx_texture texture;   // a render-target texture, or the render callback's target
     uint32_t        mip;
-    uint32_t        layer;     // array layer or cube face
-    cog_gfx_texture resolve;   // MSAA: texture to resolve into; 0 = none
+    uint32_t        layer;     // array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice
+    cog_gfx_texture resolve;   // MSAA: texture to resolve into, at mip and layer; 0 = none
     bool            keep;      // false: clear first; true: keep the contents
     cog_vec4        clear;     // clear color; for depth, clear.x
 } cog_gfx_attachment;
@@ -1016,12 +1018,12 @@ typedef struct cog_gfx_pass {
 } cog_gfx_pass;
 
 void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
-void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
+void cog_gfx_pass_end(void);                         // fails with no pass begun; a pass the render callback leaves begun ends with it
 ```
 
 ### Drawing
 
-Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which.
+Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. Inside a pass refused at its begin, they all do nothing, silently.
 
 ```c
 // One binding: set exactly one of buffer, texture, sampler, data.
@@ -1040,8 +1042,8 @@ void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
 void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
 void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
 void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
-void cog_gfx_set_viewport(cog_rect rect);   // pixels; default: the whole target
-void cog_gfx_set_scissor(cog_rect rect);    // pixels; default: the whole target
+void cog_gfx_set_viewport(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
+void cog_gfx_set_scissor(cog_rect rect);    // as the viewport; its edges rounded to whole pixels
 
 #define COG_GFX_SET_GROUP(group, ...) \
     cog_gfx_set_group((group), (cog_gfx_bind[]){ __VA_ARGS__ }, \

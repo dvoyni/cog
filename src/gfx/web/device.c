@@ -35,6 +35,14 @@ void cog_gfx_set_binding(cog_gfx_slot, cog_gfx_bind) {
     cog_fail_at_call("cog_gfx_set_binding", "valid only inside the render callback");
 }
 
+void cog_gfx_set_viewport(cog_rect) {
+    cog_fail_at_call("cog_gfx_set_viewport", "valid only inside the render callback");
+}
+
+void cog_gfx_set_scissor(cog_rect) {
+    cog_fail_at_call("cog_gfx_set_scissor", "valid only inside the render callback");
+}
+
 void cog_gfx_draw(uint32_t, uint32_t, uint32_t) {
     cog_fail_at_call("cog_gfx_draw", "valid only inside the render callback");
 }

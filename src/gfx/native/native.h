@@ -55,11 +55,17 @@ bool cog_gfx_caught(char why[cog_gfx_why_size]);
 // Whether a drawing call may run: inside the render callback. Otherwise it fails call.
 bool cog_gfx_may_draw(const char *call);
 
-// The pass begun in the render callback, NULL outside one.
+// Whether a pass is begun in the render callback, encoded or not; and its encoder, NULL outside one, and while the one
+// begun draws nothing, refused or waiting for a texture.
+bool cog_gfx_in_pass(void);
 WGPURenderPassEncoder cog_gfx_pass_begun(void);
 
-// What the pass begun draws into; all NONE outside one.
+// What the pass encoded draws into, and the size of its attachments; all NONE and {0, 0} outside one.
 cog_gfx_targets cog_gfx_pass_targets(void);
+cog_size cog_gfx_pass_size(void);
+
+// Whether the pass encoded renders into texture, as an attachment or a resolve.
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture);
 
 // Forgets what draws were given, draw.c's: called as each pass ends, and the frame with it.
 void cog_gfx_draw_reset(void);

@@ -338,6 +338,12 @@ cog_size cog_gfx_texture_get_size(cog_gfx_texture texture) {
     return object && state == COG_RESOURCE_READY ? cog_gfx_mip_size(&object->texture, 0) : (cog_size){};
 }
 
+cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call) {
+    cog_resource_state state;
+    cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    return object && state == COG_RESOURCE_READY && object->gpu ? object : nullptr;
+}
+
 cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture) {
     cog_resource_state state;
     cog_resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);

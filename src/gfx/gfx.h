@@ -406,6 +406,10 @@ typedef struct cog_gfx_object {
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
 extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
 
+// The texture handle holds once it is ready and made, the render callback's target's included: NULL while it is not,
+// and for 0 and a failed one silently, and for a stale one, failing call. The main thread's.
+cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call);
+
 // A pixel's bytes in an uncompressed colour format, or 0 for the depth and compressed formats, which an atlas or a
 // colour target cannot have yet.
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
@@ -460,6 +464,40 @@ void cog_gfx_release(void *object);
 
 // Makes the uploads waiting for the device: device.c's, once it has made it.
 void cog_gfx_upload_waiting(void);
+
+// Passes (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing), on the main thread. A pass is
+// checked before anything is encoded, since one WebGPU validation error would lose the whole frame's commands.
+
+// Where one attachment draws: a ready texture at a mip and a layer, an array layer, a cube face or a 3D slice; or, for
+// a multisampled texture resolved, its only mip and layer, and the resolve texture at mip and layer.
+typedef struct cog_gfx_attached {
+    cog_gfx_object *texture; // NULL for an attachment unused
+    uint32_t mip, layer;
+    cog_gfx_object *resolve; // NULL for none
+    bool keep;
+    cog_vec4 clear;
+} cog_gfx_attached;
+
+// A pass as cog_gfx_pass_check resolved it: its attachments, the four colour ones then the depth one, what the
+// pipelines drawing in it must match, and the size every attachment has.
+constexpr int cog_gfx_depth_attached = 4;
+typedef struct cog_gfx_pass_plan {
+    cog_gfx_attached attached[5];
+    cog_gfx_targets targets;
+    cog_size size;
+} cog_gfx_pass_plan;
+
+// Resolves pass into *plan: false, drawing nothing, silently for one with no attachment and while a texture it names
+// is not ready, as one whose id still loads; and failing call, naming the attachment at fault, for a stale texture,
+// one without render_target, a depth format as a colour attachment or the reverse, a mip or layer out of range, a
+// resolve of another format or size, into a 3D texture or from an unresolvable format or texture, attachments of
+// different sizes or samples, more colour bytes a sample than WebGPU's 32, a depth clear outside 0 to 1, or two
+// attachments writing one mip and layer.
+bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const char *call);
+
+// Whether rect, in pixels from the target's top left, has no negative size and lies inside a target of size: failing
+// call if not.
+bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
 
 // Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
 // cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. The
