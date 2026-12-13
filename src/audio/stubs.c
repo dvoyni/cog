@@ -5,7 +5,6 @@
 #include "cog.h"
 
 // audio
-float cog_sound_get_duration(cog_sound) { return 0; }
 void cog_voice_set_position(cog_voice, cog_vec3) {}
 cog_bus cog_bus_create(cog_bus) { return (cog_bus){}; }
 void cog_bus_destroy(cog_bus) {}

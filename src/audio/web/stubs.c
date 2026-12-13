@@ -6,6 +6,7 @@
 #include "cog.h"
 
 cog_sound cog_sound_create(cog_resource, cog_bytes, bool) { return (cog_sound){}; }
+float cog_sound_get_duration(cog_sound) { return 0; }
 cog_resource_state cog_sound_get_state(cog_sound) { return 0; }
 cog_sound cog_sound_get(const char *) { return (cog_sound){}; }
 void cog_sound_destroy(cog_sound) {}

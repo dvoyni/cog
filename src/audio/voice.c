@@ -1,7 +1,7 @@
 // Voices: a sound played from any thread, its voice's handle returned at once and the voice queued to the mix, which
 // ends it, its handle going stale; the calls that change a voice, queued for the mix to apply before its next render;
-// and what a voice renders (api.md, audio; architecture.md, Audio, Resources and Errors; audio.h). Buses come with
-// #1544, spatial voices with #1545.
+// and what a voice renders, from its decoded sound's frames or its streamed sound's stream (api.md, audio;
+// architecture.md, Audio, Resources and Errors; audio.h). Buses come with #1544, spatial voices with #1545.
 
 #include "audio/audio.h"
 #include "core/core.h"
@@ -119,6 +119,7 @@ bool cog_voice_is_playing(cog_voice voice) {
 
 void cog_audio_voice_end(cog_audio_voice *voice) {
     cog_handle_retire(&voices, voice->handle, nullptr);
+    if (voice->stream) cog_audio_stream_drop(voice->stream);
     if (voice->sound) cog_audio_sound_drop(voice->sound);
     cog_free(voice);
 }
@@ -214,8 +215,16 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
     uint32_t written = 0;
     while (written < frames && !voice->ended) {
         // The frame after this one: the first again for a loop, silence past the end otherwise.
-        const float *at = sound->frames + voice->frame * channels;
-        const float *next = voice->frame + 1 < count ? at + channels : voice->loop ? sound->frames : nullptr;
+        const bool last = voice->frame + 1 >= count && !voice->loop;
+        const float *at, *next;
+        if (!voice->stream) {
+            at = sound->frames + voice->frame * channels;
+            next = last ? nullptr : voice->frame + 1 < count ? at + channels : sound->frames;
+        } else if (!cog_audio_stream_frames(voice->stream, last, &at, &next)) {
+            // Its stream has not decoded them yet: silence, holding its place and its fade until it has.
+            memset(out + written * 2, 0, (size_t)(frames - written) * 2 * sizeof *out);
+            return frames;
+        }
         float t = (float)voice->between, gain = next_gain(voice);
         for (uint32_t side = 0; side < 2; side++) {
             uint32_t c = channels == 1 ? 0 : side;
@@ -228,6 +237,7 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
         if (voice->between >= 1) {
             double whole = floor(voice->between), to = (double)voice->frame + whole;
             voice->between -= whole;
+            if (voice->stream) cog_audio_stream_advance(voice->stream, (uint64_t)whole);
             if (to >= (double)count) {
                 if (!voice->loop) voice->ended = true;
                 to = voice->loop ? fmod(to, (double)count) : (double)count - 1;

@@ -1,0 +1,338 @@
+// Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
+// either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
+// apart, bytes of no format, a streamed sound destroyed while it plays, and the built-in loaders choosing to stream by
+// size (api.md, audio and Resources; architecture.md, Audio, Resources and Testing). Every engine test runs without an
+// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
+//
+// The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
+// with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
+
+#include "audio/audio.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "mix.h"
+#include "run.h"
+#include "test.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#if TARGET_OS_OSX
+
+static const unsigned char sine_ogg[] = {
+#embed "fixtures/sine.ogg"
+};
+
+static const unsigned char sine_mp3[] = {
+#embed "fixtures/sine.mp3"
+};
+
+constexpr double sine_hz = 440, pi = 3.14159265358979323846;
+
+// ---- What the tests share.
+
+// The test waveform, stereo, longer than a streamed voice's ring at the mix's rate, so its reads wrap around it.
+constexpr uint32_t long_frames = 40000;
+static float waveform[long_frames * 2];
+
+static cog_bytes long_wav(void) {
+    for (uint32_t i = 0; i < long_frames * 2; i++) waveform[i] = waveform_at(i);
+    return wav_of(waveform, long_frames, 2);
+}
+
+// The first index of count samples rendered from at that differs from the waveform's from its frame `from`, its frames
+// repeating after `frames` of them, or count.
+static uint32_t first_unlike(uint32_t at, uint32_t from, uint32_t frames, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        if (fabsf(rendered[at + i] - waveform[(from * 2 + i) % (frames * 2)]) > 1e-6f) return i;
+    return count;
+}
+
+// The frequency of the sine rendered in side's channel from frame `from` to frame `to`, from its rising zero
+// crossings, each placed between its two frames.
+static double frequency_of(uint32_t side, uint32_t from, uint32_t to) {
+    double first = -1, last = -1;
+    uint32_t crossings = 0;
+    for (uint32_t i = from; i + 1 < to; i++) {
+        float a = rendered[i * 2 + side], b = rendered[(i + 1) * 2 + side];
+        if (a >= 0 || b < 0) continue;
+        double at = i + a / (a - b);
+        if (first < 0) first = at;
+        last = at;
+        crossings++;
+    }
+    return crossings > 1 ? (crossings - 1) * (double)rate / (last - first) : 0;
+}
+
+// The sound handle holds, as audio's private header has it, its reference given back: it stays while the test holds
+// the sound's handle.
+static const cog_audio_sound *sound_of(cog_sound sound) {
+    cog_resource_state state;
+    cog_audio_sound *s = cog_audio_sound_take(sound.id, nullptr, &state);
+    if (s) cog_audio_sound_drop(s);
+    return s;
+}
+
+// A game file system mounted at the root in the default's place, serving files from memory.
+
+static struct {
+    const char *path;
+    cog_bytes bytes;
+} served[4];
+
+static void serve_read(void *, cog_fs_request request, const char *path) {
+    for (size_t i = 0; i < sizeof served / sizeof *served; i++) {
+        if (served[i].path && strcmp(served[i].path, path) == 0) {
+            cog_fs_complete_read(request, COG_FS_OK, served[i].bytes);
+            return;
+        }
+    }
+    cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+}
+
+static void serve_stat(void *, cog_fs_request request, const char *) {
+    cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+}
+
+static void serve_list(void *, cog_fs_request request, const char *) {
+    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+}
+
+static void serve_release(void *, cog_fs_request) {}
+
+static const cog_fs_reader serving = {serve_read, serve_stat, serve_list, serve_release, nullptr};
+
+static void serve(void) {
+    cog_fs_unmount(cog_fs_get_default());
+    cog_fs_mount_read_only(cog_fs_create(&serving, nullptr), "", 0);
+}
+
+// ---- A WAV of known samples, streamed, gives them back as decoded: across its ring's wrap, to its end, then silence.
+
+static void check_streaming_a_wav(void) {
+    cog_sound streamed = created_from(long_wav(), true), decoded = created_from(long_wav(), false);
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(streamed));
+    CHECK(sound_of(streamed)->streamed);
+    CHECK(!sound_of(decoded)->streamed);
+    CHECK(cog_sound_play(streamed, nullptr).id);
+    for (uint32_t done = 0; done < long_frames; done += 10000) {
+        render(10000);
+        CHECK_EQ_UINT(20000, first_unlike(0, done, long_frames, 20000));
+    }
+    render(1000);
+    CHECK_EQ_UINT(2000, first_sound(0, 2000));
+}
+
+TEST_CHILD(streams_a_wav) {
+    run_without_device(nullptr, check_streaming_a_wav);
+}
+
+TEST(a_streamed_stereo_wav_renders_the_same_samples_as_decoded_then_silence) {
+    struct test_child child;
+    SPAWN(streams_a_wav, &child);
+    check_child(&child);
+}
+
+// ---- Sines: each format at its frequency on both channels, decoded and streamed alike, its duration its length.
+
+constexpr uint32_t mono_wav_rate = 44100;
+static float mono_sine[mono_wav_rate];
+
+static cog_bytes mono_sine_wav(void) {
+    for (uint32_t i = 0; i < mono_wav_rate; i++) mono_sine[i] = 0.5f * (float)sin(2 * pi * sine_hz * i / mono_wav_rate);
+    return wav_at(mono_sine, mono_wav_rate, 1, mono_wav_rate);
+}
+
+static float first_render[most_frames * 2];
+
+// Plays data decoded, then streamed: each renders the sine at its frequency on both channels, from 0.1 s to 0.9 s,
+// past any encoder's delay, both alike, and each reads duration.
+static void check_sine(cog_bytes data, double duration, bool mono) {
+    for (int stream = 0; stream < 2; stream++) {
+        cog_sound sound = created_from(data, stream);
+        CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(sound));
+        CHECK_EQ_FLOAT(duration, cog_sound_get_duration(sound), 1e-6);
+        cog_voice voice = cog_sound_play(sound, nullptr);
+        render(rate);
+        CHECK_EQ_FLOAT(sine_hz, frequency_of(0, rate / 10, rate * 9 / 10), 0.01);
+        CHECK_EQ_FLOAT(sine_hz, frequency_of(1, rate / 10, rate * 9 / 10), 0.01);
+        if (mono)
+            for (uint32_t i = 0; i < rate; i++) CHECK_EQ_FLOAT(rendered[i * 2], rendered[i * 2 + 1], 0);
+        if (!stream) memcpy(first_render, rendered, rate * 2 * sizeof *rendered);
+        else CHECK(memcmp(first_render, rendered, rate * 2 * sizeof *rendered) == 0);
+        cog_voice_stop(voice, 0);
+        cog_sound_destroy(sound);
+    }
+}
+
+static void check_sines(void) {
+    check_sine(mono_sine_wav(), 1, true);
+    check_sine((cog_bytes){sine_ogg, sizeof sine_ogg}, 1, false);
+    check_sine((cog_bytes){sine_mp3, sizeof sine_mp3}, 46080.0 / 44100, true);
+}
+
+TEST_CHILD(plays_sines) {
+    run_without_device(nullptr, check_sines);
+}
+
+TEST(a_sine_in_wav_ogg_vorbis_or_mp3_at_44_1_khz_renders_at_its_frequency_on_both_channels_streamed_as_decoded) {
+    struct test_child child;
+    SPAWN(plays_sines, &child);
+    check_child(&child);
+}
+
+// ---- A streamed loop: its sound again from its first frame right after its last, sample for sample.
+
+static void check_streaming_a_loop(void) {
+    long_wav();
+    cog_sound sound = created_from(wav_of(waveform, 1000, 2), true);
+    CHECK(cog_sound_play(sound, &(cog_voice_desc){.loop = true}).id);
+    render(3500);
+    CHECK_EQ_UINT(7000, first_unlike(0, 0, 1000, 7000));
+}
+
+TEST_CHILD(streams_a_loop) {
+    run_without_device(nullptr, check_streaming_a_loop);
+}
+
+TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
+    struct test_child child;
+    SPAWN(streams_a_loop, &child);
+    check_child(&child);
+}
+
+// ---- Streamed: READY with nothing decoded, and two voices started apart each at its own place.
+
+static void check_streamed_voices_apart(void) {
+    cog_sound sound = cog_sound_create(cog_new_resource_id(), long_wav(), true);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
+    const cog_audio_sound *s = sound_of(sound);
+    CHECK(!s->frames);
+    CHECK_EQ_UINT(long_frames, s->frame_count);
+    CHECK(cog_sound_play(sound, nullptr).id);
+    render(300);
+    CHECK_EQ_UINT(600, first_unlike(0, 0, long_frames, 600));
+    CHECK(cog_sound_play(sound, nullptr).id);
+    render(500);
+    for (uint32_t i = 0; i < 1000; i++) CHECK_EQ_FLOAT(waveform[600 + i] + waveform[i], rendered[i], 1e-6);
+}
+
+TEST_CHILD(streams_voices_apart) {
+    run_without_device(nullptr, check_streamed_voices_apart);
+}
+
+TEST(a_streamed_sound_reads_ready_before_it_is_decoded_and_two_voices_started_apart_play_each_its_own_place) {
+    struct test_child child;
+    SPAWN(streams_voices_apart, &child);
+    check_child(&child);
+}
+
+// ---- Bytes of none of the three formats: the id fails, logged with it.
+
+static void check_no_format(void) {
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(cog_sound_get("music.ogg")));
+    wait_for_errors(1);
+}
+
+TEST_CHILD(loads_no_format) {
+    static const char not_audio[] = "neither a page of Ogg, an MP3 frame nor a RIFF WAVE header";
+    hear_errors();
+    serve();
+    served[0].path = "music.ogg";
+    served[0].bytes = (cog_bytes){not_audio, sizeof not_audio};
+    run_without_device(nullptr, check_no_format);
+}
+
+TEST(bytes_that_are_no_ogg_vorbis_mp3_or_wav_read_failed_and_are_logged_with_the_id) {
+    struct test_child child;
+    SPAWN(loads_no_format, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: \"music.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+}
+
+// ---- A streamed sound destroyed while its voices play: silent from the next step on, the voices' handles stale.
+
+static cog_sound to_destroy;
+static bool destroy_now;
+
+static void update_destroying(void *) {
+    if (!destroy_now) return;
+    destroy_now = false;
+    cog_sound_destroy(to_destroy);
+}
+
+static void check_destroying_while_streaming(void) {
+    to_destroy = created_from(long_wav(), true);
+    cog_voice a = cog_sound_play(to_destroy, nullptr), b = cog_sound_play(to_destroy, &(cog_voice_desc){.loop = true});
+    render(100);
+    for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(2 * waveform[i], rendered[i], 1e-6);
+    destroy_now = true;
+    CHECK(cog_test_step());
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    CHECK(!cog_voice_is_playing(a));
+    CHECK(!cog_voice_is_playing(b));
+    cog_voice_set_volume(a, 0.5f, 0);
+    cog_voice_stop(b, 0);
+}
+
+TEST_CHILD(destroys_while_streaming) {
+    run_without_device(update_destroying, check_destroying_while_streaming);
+}
+
+TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_stale) {
+    struct test_child child;
+    SPAWN(destroys_while_streaming, &child);
+    check_child(&child);
+}
+
+// ---- The built-in loaders: a 100 KB WAV decoded, an Ogg Vorbis file over COG_SOUND_STREAM_SIZE streamed, and a file
+// that does not decode, an MP3 cut inside its first frame, failing its id. The large file is copies of the fixture chained, one after another: stb_vorbis
+// reads the first one's header and the last one's length, which is the fixture's.
+
+static unsigned char long_ogg[COG_SOUND_STREAM_SIZE + sizeof sine_ogg];
+
+static void check_loading(void) {
+    cog_sound wav = cog_sound_get("effects/click.wav"), ogg = cog_sound_get("music/theme.ogg");
+    cog_sound bad = cog_sound_get("effects/broken.mp3");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("effects/click.wav"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("music/theme.ogg"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("effects/broken.mp3"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_sound_get_state(bad));
+    CHECK(!sound_of(wav)->streamed);
+    CHECK(sound_of(wav)->frames);
+    CHECK(sound_of(ogg)->streamed);
+    CHECK_EQ_FLOAT(25000.0 / rate, cog_sound_get_duration(wav), 1e-6);
+    CHECK_EQ_FLOAT(1, cog_sound_get_duration(ogg), 1e-6);
+    wait_for_errors(1);
+}
+
+TEST_CHILD(loads_sounds) {
+    hear_errors();
+    serve();
+    long_wav();
+    cog_bytes wav = wav_of(waveform, 25000, 1);
+    CHECK(wav.size > 100000 && wav.size < 101000);
+    served[0].path = "effects/click.wav";
+    served[0].bytes = wav;
+    size_t size = 0;
+    while (size <= COG_SOUND_STREAM_SIZE) {
+        memcpy(long_ogg + size, sine_ogg, sizeof sine_ogg);
+        size += sizeof sine_ogg;
+    }
+    served[1].path = "music/theme.ogg";
+    served[1].bytes = (cog_bytes){long_ogg, size};
+    served[2].path = "effects/broken.mp3";
+    served[2].bytes = (cog_bytes){sine_mp3, 100};
+    run_without_device(nullptr, check_loading);
+}
+
+TEST(the_built_in_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_an_id_whose_file_does_not_decode) {
+    struct test_child child;
+    SPAWN(loads_sounds, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+}
+
+#endif
