@@ -8,7 +8,8 @@
 // ConfigureNotify's size; FocusIn and FocusOut, but those of a grab, those to or from a child, NotifyInferior, and
 // those following the pointer under PointerRoot, NotifyPointer, as SDL ignores them; minimised while _NET_WM_STATE
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
-// RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change.
+// RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events, keys
+// and XKB's, go to x11_keys.c.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -148,7 +149,8 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     window = cog_xlib.XCreateWindow(
         connection, root, 0, 0, (unsigned)changes->size.w, (unsigned)changes->size.h, 0, CopyFromParent, InputOutput,
         CopyFromParent, CWEventMask,
-        &(XSetWindowAttributes){.event_mask = StructureNotifyMask | FocusChangeMask | PropertyChangeMask});
+        &(XSetWindowAttributes){.event_mask = StructureNotifyMask | FocusChangeMask | PropertyChangeMask | KeyPressMask |
+                                              KeyReleaseMask});
     cog_xlib.XSetWMProtocols(connection, window, (Atom[]){atoms.wm_delete_window, atoms.net_wm_ping}, 2);
     // The window manager's ping names the process to end through _NET_WM_PID.
     long pid = getpid();
@@ -160,6 +162,7 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     cog_xlib.XSelectInput(connection, root, PropertyChangeMask);
     cog_xlib.XMapWindow(connection, window);
     cog_xlib.XFlush(connection);
+    cog_x11_open_keyboard();
     state = (cog_window_state){.size = changes->size, .scale = read_scale()};
     report();
     return nullptr;
@@ -214,7 +217,7 @@ static void handle(XEvent *event) {
     case UnmapNotify:
         if (event->xunmap.window == window) mapped = false;
         break;
-    default: break;
+    default: cog_x11_read_keyboard_event(event); break;
     }
 }
 
@@ -224,6 +227,7 @@ void cog_x11_read_events(void) {
         cog_xlib.XNextEvent(connection, &event);
         handle(&event);
     }
+    cog_x11_follow_keyboard_changes();
 }
 
 void cog_x11_wait_until_mapped(void) {

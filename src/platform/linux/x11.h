@@ -7,6 +7,7 @@
 
 #include "platform/platform.h"
 
+#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -37,7 +38,13 @@
     X(XSetInputFocus)                                                                                                  \
     X(XSetWMProtocols)                                                                                                 \
     X(XSync)                                                                                                           \
-    X(XUnmapWindow)
+    X(XUnmapWindow)                                                                                                    \
+    X(XEventsQueued)                                                                                                   \
+    X(XPeekEvent)                                                                                                      \
+    X(XkbQueryExtension)                                                                                               \
+    X(XkbSelectEventDetails)                                                                                           \
+    X(XkbSelectEvents)                                                                                                 \
+    X(XkbSetDetectableAutoRepeat)
 
 #define COG_XLIB_FIELD(name) typeof(name) *name;
 typedef struct cog_xlib_functions {
@@ -79,5 +86,17 @@ Window cog_x11_window(void);
 // For tests: sends the server what the window's connection buffered and waits for its answer, so the events of every
 // request another connection completed before have been read, for the next step to take.
 void cog_x11_sync(void);
+
+// The keyboard, x11_keys.c's, for x11_window.c. Opens it on the window's connection as the window opens: detectable
+// autorepeat set, the keyboard's changes selected and the labels read.
+void cog_x11_open_keyboard(void);
+
+// Reads event if it is the keyboard's: a key going down or up, its release dropped where it is the first half of a
+// repeat a server without detectable autorepeat makes, which the events read next, queued, tell; or XKB telling of a
+// new keyboard, keymap or group.
+void cog_x11_read_keyboard_event(const XEvent *event);
+
+// Reads the labels again where the events read since told of a new keyboard or keymap, once however many did.
+void cog_x11_follow_keyboard_changes(void);
 
 #endif // COG_PLATFORM_LINUX_X11_H
