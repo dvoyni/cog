@@ -19,6 +19,7 @@ typedef enum cog_scene_kind {
     COG_SCENE_MATERIAL,  // a cog_material
     COG_SCENE_ANIMATION, // a cog_scene_animations
     COG_SCENE_LIGHT,     // a cog_light
+    COG_SCENE_SPRITE,    // a cog_scene_sprite_node: no attachment of the game's, but what sprite.c keeps for a node
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -267,7 +268,8 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
 // blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with a sampler of the
 // atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's
-// atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls are.
+// atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls
+// are, or render's prepare's, setting the sprites nodes waited for.
 cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
                                       const char *call);
 
@@ -325,8 +327,31 @@ typedef struct cog_scene_animation_data {
 // playing nothing. The render callback's.
 cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call);
 
-// Sprites (api.md, scene; architecture.md, Scene, Sprites).
+// Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites).
 
+// What a sprite node's instance data holds of its CogSprite, in the order they come.
+typedef enum cog_scene_sprite_holds {
+    COG_SCENE_SPRITE_NOTHING, // white is written with the first sprite
+    COG_SCENE_SPRITE_COLOR,   // its colour, kept when a sprite is written
+    COG_SCENE_SPRITE_WHOLE,   // the whole CogSprite, whose size and pivot place its mesh
+} cog_scene_sprite_holds;
+
+// The sprite kind's record, which cog_node_set_sprite and cog_node_set_sprite_color keep for their node, as the
+// animation kind keeps what a node plays: the sprite it waits for, and what its instance data holds.
+typedef struct cog_scene_sprite_node {
+    cog_gfx_sprite waiting; // given before it was placed, set once it is, the node's mesh let go until then; 0 for none
+    cog_vec2 size;          // what waiting was given with
+    cog_scene_sprite_holds holds;
+} cog_scene_sprite_node;
+
+// Sets each sprite node of scene that waits for its sprite as cog_node_set_sprite would, once the sprite is placed,
+// and stops waiting for one that failed or went stale, the stale one failing cog_node_set_sprite. Render's prepare
+// calls it first, as nodes change only while no update runs, so a sprite draws in the frame its placing is seen in.
+void cog_scene_sprites_resolve(cog_scene scene);
+
+// node's mesh's bounds, bounds, placed as the sprite shaders place the mesh where node holds a whole CogSprite: scaled
+// to its size around its pivot. For render's prepare.
+cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call);
 
 // cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
 typedef struct cog_scene_sprite {

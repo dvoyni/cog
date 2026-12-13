@@ -7,6 +7,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/images.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -31,13 +32,19 @@ static cog_gfx_atlas make_atlas(void) {
 #define YELLOW_RGBA {255, 255, 0, 255}
 
 // A 16 by 16 sprite of four 8 by 8 quadrants, red at its top left, green at its top right, blue at its bottom left and
-// yellow at its bottom right, inserted into atlas.
-static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
+// yellow at its bottom right, with its pivot at pivot, inserted into atlas.
+static cog_gfx_sprite quadrants_pivoted(cog_gfx_atlas atlas, cog_vec2 pivot) {
     static const uint8_t colors[4][4] = {RED_RGBA, GREEN_RGBA, BLUE_RGBA, YELLOW_RGBA};
     uint8_t pixels[16][16][4];
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) memcpy(pixels[y][x], colors[(y >= 8) * 2 + (x >= 8)], 4);
-    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16},
+                                &(cog_gfx_sprite_desc){.pivot = pivot});
+}
+
+// The quadrants sprite, pivoted at its centre.
+static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
+    return quadrants_pivoted(atlas, (cog_vec2){0, 0});
 }
 
 // ---- material instance data
@@ -205,6 +212,183 @@ TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:shaders/sprite"));
 }
 
+// ---- colour, custom fields, another atlas and waiting, with no device
+
+// The colour field of node's CogSprite, as its instance data holds it.
+static uint32_t color_of(cog_node node) {
+    cog_bytes data = cog_scene_node_instance_data(node);
+    cog_scene_sprite written = {};
+    memcpy(&written, data.ptr, data.size < sizeof written ? data.size : sizeof written);
+    return written.color;
+}
+
+TEST(a_sprite_never_given_a_colour_is_white_and_a_colour_set_before_or_after_it_is_kept_when_the_sprite_changes) {
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite first = quadrants(atlas), second = quadrants(atlas);
+    cog_scene scene = cog_scene_create();
+    cog_node plain = cog_node_create(scene, (cog_node){}), after = cog_node_create(scene, (cog_node){}),
+             before = cog_node_create(scene, (cog_node){});
+    // Bytes R, G, B and A from the lowest, as unpack4x8unorm reads them.
+    const uint32_t tint = 0x80402010;
+    // A node whose custom fields were written first still starts white.
+    const uint8_t custom[16] = {1};
+    cog_node_set_material_instance_data(plain, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(custom));
+    cog_node_set_sprite(plain, first, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(0xffffffff, color_of(plain));
+    cog_node_set_sprite(after, first, (cog_vec2){0, 0});
+    cog_node_set_sprite_color(after, (cog_color){0x10, 0x20, 0x40, 0x80});
+    CHECK_EQ_UINT(tint, color_of(after));
+    cog_node_set_sprite_color(before, (cog_color){0x10, 0x20, 0x40, 0x80});
+    cog_node_set_sprite(before, first, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(tint, color_of(before));
+    cog_node_set_sprite(after, second, (cog_vec2){0, 0});
+    cog_node_set_sprite(before, second, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(tint, color_of(after));
+    CHECK_EQ_UINT(tint, color_of(before));
+    CHECK_EQ_UINT(0xffffffff, color_of(plain));
+    cog_scene_destroy(scene);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+TEST(a_custom_materials_fields_after_the_sprite_and_the_material_survive_a_change_of_sprite) {
+    cog_gfx_atlas first = make_atlas(), second = make_atlas();
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_material own = cog_material_create(
+        cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/sprite"),
+                                                    .instance_size = COG_SPRITE_INSTANCE_SIZE + 16});
+    cog_node_set_material(node, own);
+    cog_node_set_sprite(node, quadrants(first), (cog_vec2){0, 0});
+    const uint8_t fields[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    cog_node_set_material_instance_data(node, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(fields));
+    cog_gfx_sprite other = quadrants(second);
+    cog_node_set_sprite(node, other, (cog_vec2){32, 32});
+    CHECK_EQ_UINT(own.id, cog_node_get_material(node).id);
+    cog_bytes data = cog_scene_node_instance_data(node);
+    CHECK_EQ_UINT(COG_SPRITE_INSTANCE_SIZE + sizeof fields, data.size);
+    CHECK(memcmp(fields, (const uint8_t *)data.ptr + COG_SPRITE_INSTANCE_SIZE, sizeof fields) == 0);
+    cog_scene_sprite written;
+    memcpy(&written, data.ptr, sizeof written);
+    CHECK_EQ_FLOAT(32, written.size.x, 0);
+    CHECK_EQ_UINT(cog_gfx_sprite_get_info(other).layer, written.page);
+    cog_scene_destroy(scene);
+    cog_material_destroy(own);
+    cog_gfx_atlas_destroy(first);
+    cog_gfx_atlas_destroy(second);
+}
+
+TEST(a_sprite_of_another_atlas_takes_its_atlass_material_and_a_mesh_set_afterwards_replaces_only_the_quad) {
+    cog_gfx_atlas first = make_atlas(), second = make_atlas();
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){}), reference = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(reference, quadrants(second), (cog_vec2){0, 0});
+    cog_node_set_sprite(node, quadrants(first), (cog_vec2){0, 0});
+    cog_material of_first = cog_node_get_material(node);
+    cog_node_set_sprite(node, quadrants(second), (cog_vec2){20, 10});
+    cog_material of_second = cog_node_get_material(node);
+    CHECK(of_second.id != of_first.id);
+    CHECK_EQ_UINT(cog_node_get_material(reference).id, of_second.id);
+    cog_scene_sprite before;
+    memcpy(&before, cog_scene_node_instance_data(node).ptr, sizeof before);
+    cog_mesh plane = cog_mesh_get("cog:meshes/plane");
+    cog_node_set_mesh(node, plane);
+    CHECK_EQ_UINT(plane.id, cog_node_get_mesh(node).id);
+    CHECK_EQ_UINT(of_second.id, cog_node_get_material(node).id);
+    cog_bytes after = cog_scene_node_instance_data(node);
+    CHECK_EQ_UINT(sizeof before, after.size);
+    CHECK(memcmp(&before, after.ptr, sizeof before) == 0);
+    cog_scene_destroy(scene);
+    cog_gfx_atlas_destroy(first);
+    cog_gfx_atlas_destroy(second);
+}
+
+TEST(a_sprite_colour_on_a_stale_node_logs_and_changes_nothing_and_handle_0_is_ignored_silently) {
+    EXPECT_ERROR("cog_node_set_sprite_color: node 0x");
+    cog_scene scene = cog_scene_create();
+    cog_node gone = cog_node_create(scene, (cog_node){});
+    cog_node_destroy(gone);
+    cog_node_set_sprite_color(gone, (cog_color){255, 0, 0, 255});
+    char expected[96];
+    snprintf(expected, sizeof expected, "cog_node_set_sprite_color: node 0x%016llx is stale",
+             (unsigned long long)gone.id);
+    CHECK_EQ_STR(expected, cog_get_last_error());
+    cog_node_set_sprite_color((cog_node){}, (cog_color){255, 0, 0, 255});
+    CHECK_EQ_STR(expected, cog_get_last_error());
+    cog_scene_destroy(scene);
+}
+
+// Sets the node in payload a red colour, from a background job's item.
+static bool color_node(void *payload, uint32_t) {
+    cog_node_set_sprite_color(*(cog_node *)payload, (cog_color){255, 0, 0, 255});
+    return true;
+}
+
+TEST(a_sprite_colour_from_a_background_job_does_nothing_and_logs_it) {
+    EXPECT_ERROR("cog_node_set_sprite_color: scene and node calls do nothing in a background job");
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_job job = cog_job_run(color_node, &node, 1, COG_JOB_BACKGROUND);
+    cog_job_wait(job);
+    cog_job_release(job);
+    CHECK_EQ_UINT(0, cog_scene_node_instance_data(node).size);
+    CHECK(!cog_scene_get_record(node, COG_SCENE_SPRITE, "test"));
+    cog_scene_destroy(scene);
+}
+
+TEST(a_sprite_whose_image_is_decoding_sets_nothing_yet_lets_the_nodes_mesh_go_and_its_node_waits_for_it) {
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite decoding =
+        cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, decoding, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
+    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    CHECK_EQ_UINT(0, cog_scene_node_instance_data(node).size);
+    const cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, "test");
+    CHECK(record && record->waiting.id == decoding.id);
+    // A placed sprite given next is set at once, and waits for nothing.
+    cog_node_set_sprite(node, quadrants(atlas), (cog_vec2){0, 0});
+    CHECK(!record->waiting.id);
+    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, cog_node_get_mesh(node).id);
+    // Given one decoding again, it lets its quad go, drawing nothing, and keeps its material and its colour.
+    cog_material material = cog_node_get_material(node);
+    cog_node_set_sprite_color(node, (cog_color){1, 2, 3, 4});
+    cog_node_set_sprite(node, decoding, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
+    CHECK_EQ_UINT(material.id, cog_node_get_material(node).id);
+    CHECK_EQ_UINT(0x04030201, color_of(node));
+    CHECK(record->waiting.id == decoding.id);
+    // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
+    cog_gfx_sprite_destroy(decoding);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    cog_scene_destroy(scene);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+TEST(a_sprite_nodes_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
+    cog_gfx_atlas atlas = make_atlas();
+    uint8_t pixels[4 * 4 * 4] = {};
+    cog_gfx_sprite sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4},
+                                                 &(cog_gfx_sprite_desc){.pivot = {0.5f, -0.5f}});
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){}), bare = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, sprite, (cog_vec2){20, -10});
+    cog_box bounds = cog_scene_sprite_bounds(node, (cog_box){{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}}, "test");
+    // Its top right at the node, mirrored down by the negative height.
+    CHECK_EQ_FLOAT(-20, bounds.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(0, bounds.max.x, 1e-5f);
+    CHECK_EQ_FLOAT(-10, bounds.min.y, 1e-5f);
+    CHECK_EQ_FLOAT(0, bounds.max.y, 1e-5f);
+    // A node that is no sprite keeps its mesh's.
+    cog_box mesh = {{-1, -2, -3}, {1, 2, 3}};
+    bounds = cog_scene_sprite_bounds(bare, mesh, "test");
+    CHECK(memcmp(&mesh, &bounds, sizeof mesh) == 0);
+    cog_scene_destroy(scene);
+    cog_gfx_atlas_destroy(atlas);
+}
+
 #if TARGET_OS_OSX
 
 // ---- drawn offscreen, read back at probe pixels
@@ -331,6 +515,298 @@ TEST_CHILD(cuts_instance_data) {
 TEST(instance_data_past_a_materials_instance_size_is_dropped_and_the_rest_reaches_the_shader) {
     struct test_child child;
     SPAWN(cuts_instance_data, &child);
+    check_child(&child);
+}
+
+// ---- pivots placing the sprite around its node, and culling by the sprite's own bounds
+
+// A sprite node drawing sprite at size, {0, 0} its pixel size, at x, y.
+static cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, sprite, size);
+    cog_node_set_position(node, (cog_vec3){x, y, 0});
+    return node;
+}
+
+static void pivoting(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite bottom = quadrants_pivoted(atlas, (cog_vec2){0, -0.5f}),
+                   top_right = quadrants_pivoted(atlas, (cog_vec2){0.5f, 0.5f}),
+                   right = quadrants_pivoted(atlas, (cog_vec2){0.5f, 0}),
+                   far = quadrants_pivoted(atlas, (cog_vec2){0, 10});
+    sprite_node(bottom, (cog_vec2){0, 0}, -100, 0);
+    sprite_node(top_right, (cog_vec2){0, 0}, 100, 0);
+    // Its node 5 past the target's right edge, the sprite reaching 11 into it.
+    cog_node edge = sprite_node(right, (cog_vec2){0, 0}, target_width / 2 + 5, 0);
+    // Its node in the middle, the sprite ten sizes below it, off the target.
+    cog_node away = sprite_node(far, (cog_vec2){0, 0}, 0, 0);
+    cog_scene_inspect(true);
+    CHECK(settle(far));
+    // The bottom centre at (-100, 0): the sprite spans -108 to -92 across and 0 to 16 up.
+    PROBE({AT(-104, 12), RED}, {AT(-96, 12), GREEN}, {AT(-104, 4), BLUE}, {AT(-96, 4), YELLOW},
+          {AT(-100, -4), MAGENTA}, {AT(-100, 20), MAGENTA},
+          // The top right at (100, 0): it spans 84 to 100 across and -16 to 0 up.
+          {AT(88, -4), RED}, {AT(96, -4), GREEN}, {AT(88, -12), BLUE}, {AT(96, -12), YELLOW}, {AT(104, -4), MAGENTA},
+          {AT(96, 4), MAGENTA},
+          // Its right half's left quarter shows at the edge.
+          {AT(target_width / 2 - 2, 4), GREEN}, {AT(target_width / 2 - 2, -4), YELLOW}, {AT(0, 0), MAGENTA});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->culled_count);
+    CHECK_EQ_UINT(away.id, pass->culled[0].id);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(3, pass->draws[0].instance_count);
+    bool drawn = false;
+    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++) drawn |= pass->draws[0].nodes[i].id == edge.id;
+    CHECK(drawn);
+}
+
+BODY(pivoting)
+
+TEST_CHILD(pivots) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_pivoting);
+}
+
+TEST(a_pivot_places_the_sprite_around_its_node_and_a_sprite_is_culled_by_where_it_draws_not_its_nodes_centre) {
+    struct test_child child;
+    SPAWN(pivots, &child);
+    check_child(&child);
+}
+
+// ---- colours multiplying white sprites, white by default, kept when the sprite changes
+
+// A 4 by 4 sprite of one colour, as the atlas's RGBA pixels take it, inserted into atlas.
+static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
+    uint8_t pixels[4 * 4][4];
+    for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+}
+
+static void coloring(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite white = solid(atlas, 255, 255, 255), also_white = solid(atlas, 255, 255, 255);
+    cog_vec2 size = {40, 40};
+    cog_node red = sprite_node(white, size, -200, 0), plain = sprite_node(white, size, -100, 0),
+             mixed = sprite_node(white, size, 0, 0), changed = sprite_node(white, size, 100, 0);
+    cog_node_set_sprite_color(red, (cog_color){255, 0, 0, 255});
+    cog_node_set_sprite_color(mixed, (cog_color){128, 64, 200, 255});
+    cog_node_set_sprite_color(changed, (cog_color){0, 255, 0, 255});
+    cog_node_set_sprite(changed, also_white, (cog_vec2){40, 40});
+    CHECK(settle(also_white));
+    // An sRGB colour times white reads back as itself.
+    PROBE({AT(-200, 0), RED}, {AT(-100, 0), WHITE}, {AT(0, 0), {200, 64, 128, 255}, 1}, {AT(100, 0), GREEN},
+          {AT(200, 0), BLACK});
+}
+
+BODY(coloring)
+
+TEST_CHILD(colors) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_coloring);
+}
+
+TEST(a_colour_multiplies_a_white_sprite_one_never_given_a_colour_draws_white_and_a_change_of_sprite_keeps_it) {
+    struct test_child child;
+    SPAWN(colors, &child);
+    check_child(&child);
+}
+
+// ---- a custom sprite material's own fields, kept with the material when the sprite changes
+
+// Places each node's mesh as its CogSprite does, in the colour of its own field after it.
+static const char custom_wgsl[] = "#include cog:wgsl/scene\n"
+                                  "#include cog:wgsl/sprite\n"
+                                  "struct Custom { sprite: CogSprite, tint: vec4f }\n"
+                                  "@group(0) @binding(2) var<storage> instances: array<Custom>;\n"
+                                  "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+                                  "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
+                                  "    let at = cog_sprite_position(instances[i].sprite, p);\n"
+                                  "    return F(scene.projection * scene.view * nodes[i].world * vec4f(at, 1.0), i);\n"
+                                  "}\n"
+                                  "@fragment fn fs_color(f: F) -> @location(0) vec4f { return instances[f.i].tint; }\n";
+
+static void customizing(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
+    cog_material own = cog_material_create(
+        cog_new_resource_id(),
+        &(cog_material_desc){.shader = shader, .instance_size = COG_SPRITE_INSTANCE_SIZE + 16});
+    cog_gfx_sprite small = solid(make_atlas(), 255, 0, 0), large = quadrants(make_atlas());
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_material(node, own);
+    cog_node_set_sprite(node, small, (cog_vec2){0, 0});
+    const float green[4] = {0, 1, 0, 1};
+    cog_node_set_material_instance_data(node, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(green));
+    CHECK(settle(small) && settle_shader(shader));
+    // 4 by 4 pixels about the origin.
+    PROBE({AT(1, 1), GREEN}, {AT(-2, -1), GREEN}, {AT(4, 0), BLACK}, {AT(0, 6), BLACK});
+    cog_node_set_sprite(node, large, (cog_vec2){0, 0});
+    CHECK_EQ_UINT(own.id, cog_node_get_material(node).id);
+    CHECK(settle(large));
+    // 16 by 16 now, still green.
+    PROBE({AT(1, 1), GREEN}, {AT(6, -6), GREEN}, {AT(-7, 7), GREEN}, {AT(10, 0), BLACK});
+}
+
+BODY(customizing)
+
+TEST_CHILD(customizes) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_customizing);
+}
+
+TEST(a_custom_sprite_materials_own_fields_and_the_material_are_kept_when_the_sprite_changes_as_its_shader_shows) {
+    struct test_child child;
+    SPAWN(customizes, &child);
+    check_child(&child);
+}
+
+// ---- a linear atlas blends a scaled-up checker's edges where a nearest one keeps them hard
+
+// A 2 by 2 checker, black at its top left, inserted into an RGBA8_SRGB atlas sampled with filter.
+static cog_gfx_sprite checker(cog_gfx_filter filter) {
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(),
+        &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = filter, .page_size = 64});
+    const uint8_t pixels[2][2][4] = {{{0, 0, 0, 255}, {255, 255, 255, 255}}, {{255, 255, 255, 255}, {0, 0, 0, 255}}};
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){2, 2}, nullptr);
+}
+
+static void filtering(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_sprite nearest = checker(COG_GFX_FILTER_NEAREST), linear = checker(COG_GFX_FILTER_LINEAR);
+    cog_node a = cog_node_create(scene, (cog_node){}), b = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(a, nearest, (cog_vec2){64, 64});
+    cog_node_set_sprite(b, linear, (cog_vec2){64, 64});
+    cog_node_set_position(a, (cog_vec3){-100, 0, 0});
+    cog_node_set_position(b, (cog_vec3){100, 0, 0});
+    CHECK(settle(nearest) && settle(linear));
+    // In the sprite's top quarter, rows read only its top texels. Across the middle, the 31st and 32nd columns of 64
+    // sample 0.484375 and 0.515625 of the way from the black texel's centre to the white one's: linear blends them,
+    // in linear space; nearest takes the nearer.
+    uint8_t left = srgb_byte(31.0 / 64), right = srgb_byte(33.0 / 64);
+    PROBE({AT(-101, 22), BLACK}, {AT(-100, 22), WHITE}, {AT(-120, 22), BLACK}, {AT(-80, 22), WHITE},
+          {AT(99, 22), {left, left, left, 255}, 2}, {AT(100, 22), {right, right, right, 255}, 2},
+          {AT(80, 22), BLACK}, {AT(120, 22), WHITE});
+}
+
+BODY(filtering)
+
+TEST_CHILD(filters) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_filtering);
+}
+
+TEST(a_linear_atlas_blends_a_scaled_up_checkers_edges_where_a_nearest_one_keeps_them_hard) {
+    struct test_child child;
+    SPAWN(filters, &child);
+    check_child(&child);
+}
+
+// ---- a thousand sprites of one atlas, on several pages, of several sizes and colours: one draw
+
+// The grid of a thousand: 40 columns of 16 pixels by 25 rows of 8, filling the target from its top left.
+constexpr int columns = 40, rows = 25;
+
+// The centre of the cell in column and row, in world units.
+#define CELL_X(column) (-target_width / 2 + 8 + 16 * (column))
+#define CELL_Y(row) (target_height / 2 - 4 - 8 * (row))
+
+// Each cell's sprite: red from its column, green from its row and blue full, of 2 to 4 pixels across and 2 or 3 down;
+// and its node's colour, keeping red and green and halving blue in every other cell, in sRGB.
+#define CELL_RED(column) ((uint8_t)((column) * 6))
+#define CELL_GREEN(row) ((uint8_t)((row) * 10))
+#define CELL_BLUE(column, row) ((uint8_t)(((column) + (row)) % 2 ? 128 : 255))
+
+static void drawing_a_thousand(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    static cog_node nodes[columns * rows];
+    static probe_point points[columns * rows];
+    cog_gfx_sprite last = {};
+    uint32_t pages = 0;
+    for (int row = 0; row < rows; row++) {
+        for (int column = 0; column < columns; column++) {
+            int i = row * columns + column;
+            cog_size size = {2 + i % 3, 2 + i % 2};
+            uint8_t pixels[4 * 3][4];
+            for (int p = 0; p < size.w * size.h; p++)
+                memcpy(pixels[p], (uint8_t[]){CELL_RED(column), CELL_GREEN(row), 255, 255}, 4);
+            last = cog_gfx_atlas_insert(cog_new_resource_id(), atlas,
+                                        (cog_bytes){pixels, (size_t)size.w * size.h * 4}, size, nullptr);
+            uint32_t page = cog_gfx_sprite_get_info(last).layer;
+            if (page + 1 > pages) pages = page + 1;
+            cog_node node = nodes[i] = cog_node_create(scene, (cog_node){});
+            cog_node_set_sprite(node, last, (cog_vec2){10 + 2 * (i % 3), 4 + 2 * (i % 2)});
+            cog_node_set_sprite_color(node, (cog_color){255, 255, CELL_BLUE(column, row), 255});
+            cog_node_set_position(node, (cog_vec3){CELL_X(column), CELL_Y(row), 0});
+            points[i] = (probe_point){AT(CELL_X(column), CELL_Y(row)),
+                                      {CELL_BLUE(column, row), CELL_GREEN(row), CELL_RED(column), 255},
+                                      1};
+        }
+    }
+    CHECK(pages >= 3);
+    cog_scene_inspect(true);
+    CHECK(settle(last));
+    CHECK(probe_check(points, columns * rows, __FILE__, __LINE__));
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(0, pass->culled_count);
+    const cog_scene_inspected_draw *draw = &pass->draws[0];
+    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, draw->mesh.id);
+    CHECK_EQ_UINT(cog_node_get_material(nodes[0]).id, draw->material.id);
+    CHECK_EQ_UINT(columns * rows, draw->instance_count);
+    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, draw->nodes[i].id);
+}
+
+BODY(drawing_a_thousand)
+
+TEST_CHILD(draws_a_thousand) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_thousand);
+}
+
+TEST(a_thousand_sprites_of_one_atlas_on_several_pages_sizes_and_colours_are_one_draw_each_showing_its_own_sprite) {
+    struct test_child child;
+    SPAWN(draws_a_thousand, &child);
+    check_child(&child);
+}
+
+// ---- a sprite whose image is still decoding: nothing, then its pixel size once READY, with no further call
+
+static void waiting(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_sprite sprite =
+        cog_gfx_atlas_insert_image(cog_new_resource_id(), make_atlas(), COG_BYTES(quadrants_jpg), nullptr);
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, sprite, (cog_vec2){0, 0});
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_sprite_get_state(sprite));
+    PROBE({AT(-4, 4), MAGENTA}, {AT(4, -4), MAGENTA}, {AT(0, 0), MAGENTA});
+    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    while (cog_gfx_sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(sprite));
+    // 16 by 16 about the origin, the JPEG's quadrants within what its compression gives.
+    PROBE({AT(-4, 4), RED, jpeg_tolerance}, {AT(4, 4), GREEN, jpeg_tolerance}, {AT(-4, -4), BLUE, jpeg_tolerance},
+          {AT(4, -4), WHITE, jpeg_tolerance}, {AT(10, 0), MAGENTA}, {AT(0, -10), MAGENTA});
+}
+
+BODY(waiting)
+
+TEST_CHILD(waits) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_waiting);
+}
+
+TEST(a_sprite_still_decoding_draws_nothing_then_draws_at_its_pixel_size_in_the_first_frame_after_it_reads_ready) {
+    struct test_child child;
+    SPAWN(waits, &child);
     check_child(&child);
 }
 

@@ -667,9 +667,10 @@ cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite sprite) {
     return state;
 }
 
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info) {
-    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, nullptr, nullptr);
-    if (!s) return false;
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                           cog_resource_state *state) {
+    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, state, nullptr);
+    if (!s || *state == COG_RESOURCE_FAILED) return false;
     cog_mutex_lock(&lock);
     bool placed = s->placed_in;
     if (placed) *info = info_of(s);

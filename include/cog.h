@@ -1118,6 +1118,9 @@ COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the 
 // the node has a custom material, which is kept. A custom sprite material declares
 // instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset.
 // size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size; others scale.
+// The pivot, from the sprite's desc, is where the node is. A change of sprite rewrites only the sprite's part, color kept.
+// A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
+// with no further call; until then the node has no mesh, so draws nothing.
 #define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
 COG_API void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
 COG_API void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white

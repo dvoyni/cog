@@ -710,9 +710,11 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
 
-// What scene draws a sprite node with: the sprite's info. False for 0 silently, for a stale sprite failing call, and,
-// silently, for a sprite not placed yet: its id, or its atlas's, still loads.
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info);
+// What scene draws a sprite node with: the sprite's info, and its state in *state, as cog_resource_object gives it. False
+// for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id, or its atlas's,
+// still loading, and for one that failed.
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                           cog_resource_state *state);
 
 // Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
 // stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
