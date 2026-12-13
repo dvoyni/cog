@@ -37,6 +37,10 @@ static const WGPUTextureFormat texels[] = {
     [COG_WGSL_BGRA8UNORM] = WGPUTextureFormat_BGRA8Unorm,
 };
 
+WGPUTextureFormat cog_gfx_texel_format(cog_wgsl_texel texel) {
+    return texels[texel];
+}
+
 static const WGPUStorageTextureAccess accesses[] = {
     [COG_WGSL_READ] = WGPUStorageTextureAccess_ReadOnly,
     [COG_WGSL_WRITE] = WGPUStorageTextureAccess_WriteOnly,

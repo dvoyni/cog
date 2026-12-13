@@ -1,8 +1,9 @@
 // Meshes, materials and the forward pipeline (api.md, scene; architecture.md, Scene and Resources): creates refused,
 // attachments set and read back, the embedded mesh and shader, and calls outside the render callback, in this process;
 // then, each in a child stepping an offscreen cog_test_run, a quad drawn white through cog:shaders/unlit under a
-// pixel-perfect orthographic camera and moved, nodes with no mesh or a mesh still loading drawing nothing, a hidden
-// subtree and a node outside the camera's layers left out, all read back at probe pixels.
+// pixel-perfect orthographic camera and moved, an indexed mesh drawn beside an unindexed one, nodes with no mesh or a
+// mesh still loading drawing nothing, a hidden subtree and a node outside the camera's layers left out, all read back
+// at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -283,6 +284,45 @@ TEST_CHILD(skips_what_is_not_there) {
 TEST(a_node_with_a_material_and_no_mesh_or_a_mesh_whose_id_still_loads_draws_nothing_and_logs_nothing) {
     struct test_child child;
     SPAWN(skips_what_is_not_there, &child);
+    check_child(&child);
+}
+
+// ---- an indexed mesh of the game's drawn beside an unindexed one
+
+// The square's four corners, indexed as its two triangles.
+static const float square_corners[] = {-0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0};
+static const uint32_t square_indices[] = {0, 1, 2, 0, 2, 3};
+
+// A node drawing mesh, 100 by 100, at x, with material.
+static void place(cog_mesh mesh, float x, cog_material material) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_mesh(node, mesh);
+    cog_node_set_material(node, material);
+    cog_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
+}
+
+static void drawing_indexed(void) {
+    cog_material unlit = make_scene();
+    place(cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(square_corners), COG_BYTES(square_indices)),
+          -150, unlit);
+    place(cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(square_positions), (cog_bytes){}), 150,
+          unlit);
+    CHECK(settle());
+    // Each square's centre, and a corner in each of its triangles.
+    PROBE({AT(-150, 0), WHITE}, {AT(-110, 40), WHITE}, {AT(-190, -40), WHITE}, {AT(150, 0), WHITE},
+          {AT(190, 40), WHITE}, {AT(110, -40), WHITE}, {AT(0, 0), BLUE}, {AT(-150, 60), BLUE});
+}
+
+BODY(drawing_indexed)
+
+TEST_CHILD(draws_indexed_meshes) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_indexed);
+}
+
+TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an_unindexed_square) {
+    struct test_child child;
+    SPAWN(draws_indexed_meshes, &child);
     check_child(&child);
 }
 

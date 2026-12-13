@@ -228,6 +228,18 @@ static bool valid(const char *call, const cog_gfx_pipeline_desc *desc) {
     return false;
 }
 
+// The reach of each of desc's vertex buffer slots: where its last attribute ends.
+static void reach(const cog_gfx_pipeline_desc *desc, uint32_t reach[4]) {
+    for (uint32_t slot = 0; slot < 4; slot++) {
+        const cog_gfx_vertex_layout *layout = &desc->buffers[slot];
+        reach[slot] = 0;
+        for (uint32_t i = 0; layout->stride && i < 8 && layout->attributes[i].format != COG_GFX_VERTEX_NONE; i++) {
+            uint32_t end = layout->attributes[i].offset + vertex_bytes[layout->attributes[i].format];
+            if (end > reach[slot]) reach[slot] = end;
+        }
+    }
+}
+
 // desc as a pipeline keeps it, its entry points copied into arena: a compute pipeline's only its shader and compute
 // entry point, and a depth-only one's no colour targets.
 static cog_gfx_pipeline_desc kept(const cog_gfx_pipeline_desc *desc, cog_arena *arena) {
@@ -250,6 +262,7 @@ cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipelin
     p->holds = 2;
     p->arena = cog_arena_create(1024);
     p->object.desc = kept(desc, p->arena);
+    reach(&p->object.desc, p->object.reach);
     p->handle = res.id;
     // Refused or dropped, p was destroyed, and the build only lets go of it. Once queued, p may be gone.
     uint64_t handle = cog_resource_put(res, &pipeline_type, p, COG_RESOURCE_PENDING, call);

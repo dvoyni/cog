@@ -26,17 +26,35 @@ struct cog_gfx_shader_gpu {
 // is multisampled; and a plain sampler filtering.
 WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding);
 
+// The texture format of a storage texture declared with texel.
+WGPUTextureFormat cog_gfx_texel_format(cog_wgsl_texel texel);
+
+// The index format of indices in format.
+static inline WGPUIndexFormat cog_gfx_index_format_of(cog_gfx_index_format format) {
+    return format == COG_GFX_INDEX_U16 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
+}
+
 // For tests: how many distinct bind group layouts the shaders alive now hold.
 uint32_t cog_gfx_shared_layout_count(void);
 
 // A made pipeline's GPU objects: the render pipeline, or the compute one, and a hold on each of its shader's bind group
-// layouts, which its draws' bind groups are made with.
+// layouts, which its draws' bind groups are made with. A strip's also holds its shader's module and pipeline layout,
+// which its indexed draws make it again with, once for each index format (cog_gfx_indexed_pipeline).
 struct cog_gfx_pipeline_gpu {
-    WGPURenderPipeline pipeline; // NULL for a compute pipeline
-    WGPUComputePipeline compute; // NULL for a render pipeline
+    WGPURenderPipeline pipeline;  // NULL for a compute pipeline
+    WGPUComputePipeline compute;  // NULL for a render pipeline
+    WGPUShaderModule module;      // a strip's, NULL for any other
+    WGPUPipelineLayout layout;    // a strip's, NULL for any other
+    WGPURenderPipeline strips[2]; // a strip's for indices in each cog_gfx_index_format, NULL until first drawn
     uint32_t group_count;
     WGPUBindGroupLayout groups[];
 };
+
+// The render pipeline p draws indexed with, its indices in format: its own, or a strip's, which WebGPU draws indexed
+// only with its index format given, made with format when first needed and kept with p. NULL, with the device's reason
+// in why, if the device refused it.
+WGPURenderPipeline cog_gfx_indexed_pipeline(const cog_gfx_pipeline_object *p, cog_gfx_index_format format,
+                                            char why[cog_gfx_why_size]);
 
 // The device's texture format of format, Undefined for none.
 WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
@@ -59,6 +77,10 @@ bool cog_gfx_may_draw(const char *call);
 // The pass begun in the render callback, NULL outside one.
 WGPURenderPassEncoder cog_gfx_pass_begun(void);
 
+// The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
+// callback.
+WGPUCommandEncoder cog_gfx_frame_encoder(void);
+
 // What the pass begun draws into; all NONE outside one.
 cog_gfx_targets cog_gfx_pass_targets(void);
 
@@ -70,6 +92,11 @@ void cog_gfx_draw_reset(void);
 constexpr uint32_t cog_gfx_uniform_alignment = 256;
 constexpr uint32_t cog_gfx_max_uniform_size = 65536;
 constexpr uint32_t cog_gfx_max_dynamic_uniforms = 8;
+
+// WebGPU's limits that draws and dispatches keep to, the device's defaults: at most the max bind groups in a pipeline
+// layout, and the max workgroups along each dimension of a dispatch.
+constexpr uint32_t cog_gfx_max_bind_groups = 4;
+constexpr uint32_t cog_gfx_max_workgroups = 65535;
 
 // A shader's binding, ordered by group, then binding, which bind group entries and dynamic offsets follow, and
 // whether it takes a dynamic offset: a uniform buffer among the first cog_gfx_max_dynamic_uniforms in that order. Its
