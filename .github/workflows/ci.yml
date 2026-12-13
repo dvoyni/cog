@@ -189,13 +189,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
       - name: Debug
-        run: zig build install test check-headers check-wgpu check-vendor examples run-minimal 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor examples run-minimal run-files 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu check-vendor run-files -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      # Every example builds in both thread modes, and the files example,
+      # which opens no window, runs to its end in each.
       - name: Single-thread
         if: ${{ !cancelled() }}
-        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+        run: zig build test check-headers check-wgpu examples run-files -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
         run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
