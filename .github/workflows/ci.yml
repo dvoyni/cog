@@ -31,19 +31,29 @@ jobs:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
       # check-vendor and check-web read the libraries with llvm-nm, which reads
-      # wasm too; zip and check-zip pack and unpack with zip and unzip.
-      - run: sudo apt-get update && sudo apt-get install -y llvm zip unzip
+      # wasm too; zip and check-zip pack and unpack with zip and unzip. The
+      # X11 tests run under Xvfb, at 24 bits and never resetting as its last
+      # client leaves, on lavapipe's Vulkan, and under openbox where they
+      # need a window manager, which xprop waits for.
+      - run: sudo apt-get update && sudo apt-get install -y llvm zip unzip xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1
       - name: Debug
-        run: zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
         if: ${{ !cancelled() }}
-        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
-        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # Minimising needs a window manager: the X11 tests again under openbox,
+      # in both thread modes.
+      - name: Openbox
+        if: ${{ !cancelled() }}
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 -Dsingle-thread 2>&1 | tee -a zig-build.log
       # The runner's NDK, which build.zig finds through ANDROID_NDK_HOME,
       # builds the Android zips.
       - name: Zips
@@ -82,7 +92,7 @@ jobs:
           if-no-files-found: error
       # Coverage (architecture.md, Testing), kept to a run that is still passing.
       - name: Coverage
-        run: sudo apt-get install -y kcov && zig build test -Dkcov 2>&1 | tee -a zig-build.log
+        run: sudo apt-get install -y kcov && xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dkcov 2>&1 | tee -a zig-build.log
       - uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -101,17 +111,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # The X11 tests run as on the Linux job.
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1
       - name: Debug
-        run: zig build install test check-headers check-wgpu check-vendor examples run-minimal 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
         if: ${{ !cancelled() }}
-        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
-        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # Minimising needs a window manager: the X11 tests again under openbox,
+      # in both thread modes.
+      - name: Openbox
+        if: ${{ !cancelled() }}
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 -Dsingle-thread 2>&1 | tee -a zig-build.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

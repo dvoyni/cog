@@ -60,6 +60,7 @@ Render:
 - The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
 - On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
 - On macOS, fullscreen is the system's own, a Space of its own, entered and left with an animation: `cog_is_window_fullscreen` reads true once the animation in ends and false once the animation out ends, and a change asked meanwhile waits for its end. macOS takes no window into fullscreen while another application is active, so there fullscreen is entered once the window becomes key.
+- On Linux the window is X11's until Wayland's comes (see Platform code), on the display `DISPLAY` names, through `libX11.so.6` loaded at run time, so a windowless run never opens a display and a game links no X11 library. With no display, or no `libX11.so.6`, the first window setter's frame logs why and exits with code 1. The title is `_NET_WM_NAME` in UTF-8, and `WM_NAME`; `WM_CLASS` is the executable's file name, which a bundle's `.desktop` entry is named after; the window manager's `_NET_WM_PING` is answered. The surface presents in FIFO mode, which paces the frames; a frame that presents nothing, as while minimised, sleeps until the next frame has work, as a windowless one does.
 - Window icon and position come later.
 
 Cursor:
@@ -97,6 +98,7 @@ Window state:
 - `cog_has_window_focus`.
 - `cog_is_window_minimized`. Nothing is rendered while minimised: the render callback is not called. Updates keep running at their rate.
 - `cog_get_window_scale` gives the display's scale factor, such as 2 on high-DPI displays, so UI can be drawn at a readable size. Window sizes and input positions are always in pixels.
+- On X11, focus follows `FocusIn` and `FocusOut`, but those of a grab, of a child window and of the pointer, as SDL ignores them; minimised is `_NET_WM_STATE_HIDDEN`, which only a window manager sets, so on a bare X server a window never reads minimised; and the scale is `Xft.dpi` over 96 from the root window's `RESOURCE_MANAGER`, else `GDK_SCALE`, else 1, read again whenever the root's resources change.
 
 App lifecycle:
 

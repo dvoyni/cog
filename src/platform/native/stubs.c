@@ -1,6 +1,6 @@
-// platform's functions the native systems but macOS still stub where macOS implements them: each does nothing and
-// returns its zero value until its system's ticket implements it, moving it out of this file. iOS's cog_test_run comes
-// with #1639 and Android's with #1651.
+// platform's functions the native systems but macOS and Linux still stub where those implement them: each does
+// nothing and returns its zero value until its system's ticket implements it, moving it out of this file. iOS's
+// cog_test_run comes with #1639 and Android's with #1651.
 
 #include "core/core.h"
 #include "cog_test.h"
