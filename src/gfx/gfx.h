@@ -554,6 +554,11 @@ void cog_gfx_queue_write(const cog_gfx_write *write);
 // cog_gfx_queue_write taking write's data, from cog_alloc, rather than copying it.
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
+// Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal" and the four "cog:samplers/*" once, with
+// cog_resource_embed, each a 1×1 RGBA8 texture or a sampler as api.md's Resources table gives it, created by a loader
+// of its own into its id's handle: embedded.c's, called by the texture and sampler gets, before they read an id.
+COG_THREADSAFE void cog_gfx_embed_defaults(void);
+
 // The types' destroy: releases object on the main thread at step 2 of the next frame, even from the render callback,
 // so never while a frame's commands that may use it are encoded, and gives up its handle's reference.
 void cog_gfx_release(void *object);

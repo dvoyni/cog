@@ -783,7 +783,7 @@ typedef struct cog_gfx_sampler_desc {
     cog_gfx_filter  mip_filter;
     cog_gfx_address address;       // u, v and w
     cog_gfx_compare compare;       // DEFAULT = none; set for shadow-map comparison samplers
-    uint32_t        anisotropy;    // 0 or 1 = off
+    uint32_t        anisotropy;    // 0 or 1 = off; above 1 needs filter and mip_filter LINEAR
 } cog_gfx_sampler_desc;
 
 COG_THREADSAFE cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);

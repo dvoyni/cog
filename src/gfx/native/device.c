@@ -555,6 +555,20 @@ static WGPUFilterMode filter_mode(cog_gfx_filter filter) {
     return filter == COG_GFX_FILTER_NEAREST ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
 }
 
+static WGPUCompareFunction compare_function(cog_gfx_compare compare) {
+    switch (compare) {
+    case COG_GFX_COMPARE_NEVER: return WGPUCompareFunction_Never;
+    case COG_GFX_COMPARE_LESS: return WGPUCompareFunction_Less;
+    case COG_GFX_COMPARE_LESS_EQUAL: return WGPUCompareFunction_LessEqual;
+    case COG_GFX_COMPARE_EQUAL: return WGPUCompareFunction_Equal;
+    case COG_GFX_COMPARE_GREATER: return WGPUCompareFunction_Greater;
+    case COG_GFX_COMPARE_GREATER_EQUAL: return WGPUCompareFunction_GreaterEqual;
+    case COG_GFX_COMPARE_NOT_EQUAL: return WGPUCompareFunction_NotEqual;
+    case COG_GFX_COMPARE_ALWAYS: return WGPUCompareFunction_Always;
+    default: return WGPUCompareFunction_Undefined;
+    }
+}
+
 // The device's first error since the scope was pushed: wgpu-native answers before popping returns.
 typedef struct scope_answer {
     bool failed;
@@ -687,6 +701,8 @@ static bool format_made(const cog_gfx_object *object, char why[cog_gfx_why_size]
 static void make_sampler(cog_gfx_object *object) {
     const cog_gfx_sampler_desc *desc = &object->sampler;
     WGPUAddressMode address = address_mode(desc->address);
+    // WebGPU clamps it to what the device supports, at most 16 everywhere, but takes only 16 bits of it.
+    uint16_t anisotropy = desc->anisotropy > 16 ? 16 : desc->anisotropy ? (uint16_t)desc->anisotropy : 1;
     object->gpu = wgpuDeviceCreateSampler(gpu.device, &(WGPUSamplerDescriptor){
                                                           .addressModeU = address,
                                                           .addressModeV = address,
@@ -697,7 +713,8 @@ static void make_sampler(cog_gfx_object *object) {
                                                                               ? WGPUMipmapFilterMode_Nearest
                                                                               : WGPUMipmapFilterMode_Linear,
                                                           .lodMaxClamp = 32,
-                                                          .maxAnisotropy = 1,
+                                                          .compare = compare_function(desc->compare),
+                                                          .maxAnisotropy = anisotropy,
                                                       });
 }
 

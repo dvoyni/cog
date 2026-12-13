@@ -1,25 +1,33 @@
-// Samplers created from any thread with a filter and an address mode, and made on the main thread, and the gets
-// (api.md, Samplers; architecture.md, Graphics and Resources; gfx.h). Comparison and anisotropy are refused until
-// they are built.
+// Samplers created from any thread with their filters, address mode, comparison and anisotropy, and made on the main
+// thread; the embedded "cog:samplers/*"; and the gets (api.md, Samplers and Resources; architecture.md, Graphics and
+// Resources; gfx.h).
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 
+#include <inttypes.h>
+
 const cog_resource_type cog_gfx_sampler_resource = {.name = "sampler", .destroy = cog_gfx_release};
 
 // Whether desc describes a sampler, failing call with why if not.
 static bool valid(const char *call, const cog_gfx_sampler_desc *desc) {
-    const char *wrong = !desc                                         ? "desc is NULL"
-                        : desc->filter > COG_GFX_FILTER_NEAREST       ? "filter is no cog_gfx_filter"
-                        : desc->mip_filter > COG_GFX_FILTER_NEAREST   ? "mip_filter is no cog_gfx_filter"
-                        : desc->address > COG_GFX_ADDRESS_MIRROR      ? "address is no cog_gfx_address"
-                        : desc->compare > COG_GFX_COMPARE_ALWAYS      ? "compare is no cog_gfx_compare"
-                        : desc->compare != COG_GFX_COMPARE_DEFAULT    ? "comparison is not supported yet"
-                        : desc->anisotropy > 1                        ? "anisotropy is not supported yet"
-                                                                      : nullptr;
-    if (wrong) cog_fail_at_call(call, "%s", wrong);
-    return !wrong;
+    const char *wrong = !desc                                       ? "desc is NULL"
+                        : desc->filter > COG_GFX_FILTER_NEAREST     ? "filter is no cog_gfx_filter"
+                        : desc->mip_filter > COG_GFX_FILTER_NEAREST ? "mip_filter is no cog_gfx_filter"
+                        : desc->address > COG_GFX_ADDRESS_MIRROR    ? "address is no cog_gfx_address"
+                        : desc->compare > COG_GFX_COMPARE_ALWAYS    ? "compare is no cog_gfx_compare"
+                                                                    : nullptr;
+    if (wrong) {
+        cog_fail_at_call(call, "%s", wrong);
+        return false;
+    }
+    // WebGPU allows anisotropy only with every filter linear.
+    if (desc->anisotropy > 1 && (desc->filter != COG_GFX_FILTER_LINEAR || desc->mip_filter != COG_GFX_FILTER_LINEAR)) {
+        cog_fail_at_call(call, "anisotropy %" PRIu32 " needs filter and mip_filter LINEAR", desc->anisotropy);
+        return false;
+    }
+    return true;
 }
 
 cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc) {
@@ -30,6 +38,7 @@ cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_d
 }
 
 cog_gfx_sampler cog_gfx_sampler_get(const char *id) {
+    cog_gfx_embed_defaults();
     return (cog_gfx_sampler){cog_resource_get(id, &cog_gfx_sampler_resource, __func__, nullptr).id};
 }
 
