@@ -101,6 +101,10 @@ typedef struct cog_scene_render cog_scene_render;
 cog_scene_render *cog_scene_render_make(void);
 void cog_scene_render_free(cog_scene_render *render);
 
+// The default render, the loop's when the game sets no render callback (architecture.md, Main loop): every live scene
+// through the forward pipeline into target, in the order they were created.
+void cog_scene_render_default(cog_gfx_texture target);
+
 // scene's rendering state, NULL if scene cannot be used.
 cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
 

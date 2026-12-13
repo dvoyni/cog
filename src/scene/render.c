@@ -838,10 +838,10 @@ static cog_gfx_texture depth_buffer_of(cog_scene_render *r, cog_gfx_texture targ
 
 void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     static const char call[] = "cog_scene_render_forward";
-    if (!rendering(call)) return;
+    if (!scene.id || !rendering(call)) return;
     cog_scene_render *r = cog_scene_get_render(scene, call);
     if (!r) return;
-    cog_scene_prepare(scene);
+    prepare(scene, r, call);
     // Prepared, in order; the list stays as it is until the next prepare.
     const cog_scene_cameras *cameras = &r->cameras;
     for (uint32_t i = 0; i < cameras->count; i++) {

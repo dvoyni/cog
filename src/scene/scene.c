@@ -72,6 +72,12 @@ typedef struct node {
 
 static cog_handles scenes = {.name = "scene"};
 
+// The live scenes in the order they were created, which the default render draws them in.
+static struct {
+    scene **scenes;
+    uint32_t count, capacity;
+} created;
+
 // For core's stale-handle message only: nodes keep their own slots.
 static const cog_handles nodes_named = {.name = "node"};
 
@@ -270,6 +276,11 @@ cog_scene cog_scene_create(void) {
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->root = new_node(s, none);
     s->render = cog_scene_render_make();
+    if (created.count == created.capacity) {
+        created.capacity = created.capacity ? created.capacity * 2 : 4;
+        created.scenes = cog_realloc(created.scenes, created.capacity * sizeof *created.scenes);
+    }
+    created.scenes[created.count++] = s;
     return s->handle;
 }
 
@@ -277,6 +288,9 @@ void cog_scene_destroy(cog_scene id) {
     if (!id.id || !usable(__func__)) return;
     scene *s = cog_handle_retire(&scenes, id.id, __func__);
     if (!s) return;
+    uint32_t i = 0;
+    while (created.scenes[i] != s) i++;
+    memmove(&created.scenes[i], &created.scenes[i + 1], (--created.count - i) * sizeof *created.scenes);
     free_subtree(s->root, true);
     for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) {
         if (record_releases[kind])
@@ -516,6 +530,10 @@ void cog_scene_detach(cog_node id, cog_scene_kind kind, const char *call) {
 void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
     node *n = find(id, call);
     return n ? record_of(n, kind) : nullptr;
+}
+
+void cog_scene_render_default(cog_gfx_texture target) {
+    for (uint32_t i = 0; i < created.count; i++) cog_scene_render_forward(created.scenes[i]->handle, target);
 }
 
 cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {
