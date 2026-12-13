@@ -357,7 +357,7 @@ COG_API COG_THREADSAFE bool        cog_is_gamepad_button_down(uint32_t slot, cog
 COG_API COG_THREADSAFE bool        cog_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button);
 COG_API COG_THREADSAFE bool        cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button);
 COG_API COG_THREADSAFE float       cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);   // raw, no dead zone
-COG_API COG_THREADSAFE void        cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds);   // motor strengths 0..1
+COG_API COG_THREADSAFE void        cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds);   // strengths clamped to 0..1, seconds below 0 read as 0; at the next frame
 
 // Event: a gamepad connected or disconnected
 typedef void (*cog_gamepad_fn)(void *payload, uint32_t slot, bool connected);

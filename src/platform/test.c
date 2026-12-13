@@ -3,9 +3,10 @@
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
-// a mouse move's delta being the move from the last position: so the next step's update sees it, and an injected
-// resize resizes the surface, or offscreen the target, which follow the size reported. Offscreen, the target stands for
-// the window: its size is reported as the window's, focused, at scale 1, all of it safe.
+// a mouse move's delta being the move from the last position, and a gamepad's as a backend tells it, without motors
+// and named "": so the next step's update sees it, and an injected resize resizes the surface, or offscreen the target,
+// which follow the size reported. Offscreen, the target stands for the window: its size is reported as the window's,
+// focused, at scale 1, all of it safe.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
@@ -180,4 +181,39 @@ void cog_test_touch_move(uint64_t id, cog_vec2 position) {
 
 void cog_test_touch_up(uint64_t id) {
     if (in_body(__func__)) cog_input_touch_up(id);
+}
+
+// Whether the injection may run: in the body, for a slot in range.
+static bool gamepad_slot_ok(const char *call, uint32_t slot) {
+    return in_body(call) && cog_gamepad_slot_ok(call, slot);
+}
+
+// Fails call unless the backend's call, done, found the slot as it should: false when it had a pad already, to
+// connect, or had none.
+static void check_slot(const char *call, uint32_t slot, bool done, bool connecting) {
+    if (!done) cog_fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
+}
+
+void cog_test_gamepad_connect(uint32_t slot) {
+    if (gamepad_slot_ok(__func__, slot))
+        check_slot(__func__, slot, cog_input_gamepad_connect_slot(slot, "", nullptr, nullptr), true);
+}
+
+void cog_test_gamepad_disconnect(uint32_t slot) {
+    if (gamepad_slot_ok(__func__, slot)) check_slot(__func__, slot, cog_input_gamepad_disconnect(slot), false);
+}
+
+void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
+        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, true), false);
+}
+
+void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
+        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, false), false);
+}
+
+void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_axis_ok(__func__, axis))
+        check_slot(__func__, slot, cog_input_gamepad_axis(slot, axis, value), false);
 }

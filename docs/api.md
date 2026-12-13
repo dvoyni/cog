@@ -518,7 +518,7 @@ COG_THREADSAFE bool        cog_is_gamepad_button_down(uint32_t slot, cog_gamepad
 COG_THREADSAFE bool        cog_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button);
 COG_THREADSAFE bool        cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button);
 COG_THREADSAFE float       cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis);   // raw, no dead zone
-COG_THREADSAFE void        cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds);   // motor strengths 0..1
+COG_THREADSAFE void        cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds);   // strengths clamped to 0..1, seconds below 0 read as 0; at the next frame
 
 // Event: a gamepad connected or disconnected
 typedef void (*cog_gamepad_fn)(void *payload, uint32_t slot, bool connected);
@@ -1404,8 +1404,8 @@ void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from th
 void cog_test_touch_down(uint64_t id, cog_vec2 position);
 void cog_test_touch_move(uint64_t id, cog_vec2 position);
 void cog_test_touch_up(uint64_t id);
-void cog_test_gamepad_connect(uint32_t slot);
-void cog_test_gamepad_disconnect(uint32_t slot);
+void cog_test_gamepad_connect(uint32_t slot);               // into a slot without a pad: named "", without motors
+void cog_test_gamepad_disconnect(uint32_t slot);            // this and the three below: of a slot with a pad
 void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
 void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);

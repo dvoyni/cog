@@ -134,13 +134,17 @@ int cog_test_body(cog_test_fn body, void *payload);
 // far, and the job delivers them at its start, before the update callback, in order, each to the callback set as it is
 // delivered: an event with no callback is dropped, but a close with none quits.
 
-typedef enum cog_event_kind { COG_EVENT_CLOSE, COG_EVENT_RESIZE, COG_EVENT_FOCUS } cog_event_kind;
+typedef enum cog_event_kind { COG_EVENT_CLOSE, COG_EVENT_RESIZE, COG_EVENT_FOCUS, COG_EVENT_GAMEPAD } cog_event_kind;
 
 typedef struct cog_event {
     cog_event_kind kind;
     union {
         cog_size size; // resize's, in pixels
         bool focused;  // focus's
+        struct {
+            uint32_t slot;
+            bool connected;
+        } gamepad; // a gamepad's connection or disconnection
     };
 } cog_event;
 
@@ -152,8 +156,8 @@ void cog_events_deliver(void);          // the update job's, at its start
 // ---- Input (architecture.md, Input)
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
-// getters read as each update starts, before the update callback. A focus loss releases everything still down, and
-// lifts every finger.
+// getters read as each update starts, before the update callback. A focus loss releases everything still down,
+// gamepads' buttons included, and lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
@@ -168,12 +172,37 @@ void cog_input_touch_down(uint64_t id, cog_vec2 position);
 void cog_input_touch_move(uint64_t id, cog_vec2 position);
 void cog_input_touch_up(uint64_t id);
 
-void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up
+void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too
 void cog_input_snapshot(void);         // the update's thread, as each update starts
 
 // Whether key or button is in its enum's range; if not, fails call.
 bool cog_key_ok(const char *call, cog_key key);
 bool cog_mouse_button_ok(const char *call, cog_mouse_button button);
+
+// Gamepads. Each system's backend tells the shared slots of its pads on the main thread: a pad connected takes the
+// lowest free slot, its buttons are recorded as keys are and its axes as they are given, and its disconnection frees
+// the slot, releasing every button it held and zeroing its axes. A connection and a disconnection each record an event
+// delivered at the next update. cog_gamepad_rumble hands a slot's pad its rumble on the main thread at the next frame.
+
+// A pad's motors: low- and high-frequency strengths from 0 to 1, for seconds, 0 or more; device is the backend's own,
+// as given at the pad's connection.
+typedef void (*cog_gamepad_rumble_fn)(void *device, float low, float high, float seconds);
+
+// Connects a pad named name, UTF-8, cut to its first 127 bytes at a character's boundary, NULL reading as "". rumble
+// drives its motors, NULL for a pad without them. Its slot, or COG_GAMEPAD_COUNT with all four taken, when the pad is
+// left out: it stays out until the backend connects it again, as it may once a slot is freed.
+uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_rumble_fn rumble, void *device);
+// As cog_input_gamepad_connect, into slot: for tests. False, doing nothing, when slot has a pad already.
+bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device);
+// Each false, doing nothing, when slot has no pad.
+bool cog_input_gamepad_disconnect(uint32_t slot);
+bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down);
+bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value); // raw: sticks -1..1, triggers 0..1
+
+// Whether slot, button or axis is in its range; if not, fails call.
+bool cog_gamepad_slot_ok(const char *call, uint32_t slot);
+bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button);
+bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis);
 
 // ---- Files (architecture.md, Files)
 
