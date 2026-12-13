@@ -345,6 +345,7 @@ cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture) {
 }
 
 cog_gfx_texture cog_gfx_texture_get(const char *id) {
+    cog_gfx_embed_defaults();
     return (cog_gfx_texture){cog_resource_get(id, &cog_gfx_texture_resource, __func__, nullptr).id};
 }
 

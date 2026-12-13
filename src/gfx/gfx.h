@@ -440,6 +440,11 @@ void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region,
 // callback, waiting for the device as uploads do.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
+// Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal" and the four "cog:samplers/*" once, with
+// cog_resource_embed, each a 1×1 RGBA8 texture or a sampler as api.md's Resources table gives it, created by a loader
+// of its own into its id's handle: embedded.c's, called by the texture and sampler gets, before they read an id.
+COG_THREADSAFE void cog_gfx_embed_defaults(void);
+
 // The types' destroy: releases object on the main thread, after its upload, and gives up its handle's reference.
 void cog_gfx_release(void *object);
 
