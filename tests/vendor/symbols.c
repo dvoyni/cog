@@ -3,7 +3,8 @@
 //
 //   symbols <nm --extern-only --defined-only output>
 //       Fails on any global symbol of a library cog compiles with internal
-//       linkage.
+//       linkage, or of the Wayland protocols' code under the protocols' own
+//       names, which cog renames.
 //   symbols allocations <member>... <nm --undefined-only output of libcog.a>
 //       Fails where an archive member named <member> (with any extension)
 //       calls malloc's family by name: the vendored libraries allocate through
@@ -12,7 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *const prefixes[] = { "stbi_", "stb_vorbis_", "stbtt_", "ma_", "drwav_", "drmp3_" };
+static const char *const prefixes[] = { "stbi_", "stb_vorbis_", "stbtt_", "ma_", "drwav_", "drmp3_", "wl_", "xdg_", "zxdg_", "wp_", "zwp_" };
 
 static const char *const allocators[] = { "malloc", "calloc", "realloc", "free" };
 
