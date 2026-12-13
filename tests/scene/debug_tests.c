@@ -463,7 +463,7 @@ static void drawing_own_pipeline(void) {
 
 BODY(drawing_own_pipeline)
 
-TEST_CHILD(draws_own_pipeline) {
+TEST_CHILD(debug_draws_own_pipeline) {
     make_colored();
     cog_on_update(add_when_asked, nullptr);
     cog_on_render(render_own_with_debug, nullptr);
@@ -472,7 +472,7 @@ TEST_CHILD(draws_own_pipeline) {
 
 TEST(cog_scene_draw_debug_in_a_games_own_color_pass_draws_the_shapes_among_no_inspected_draws_and_none_adds_no_draw) {
     struct test_child child;
-    SPAWN(draws_own_pipeline, &child);
+    SPAWN(debug_draws_own_pipeline, &child);
     check_child(&child);
 }
 

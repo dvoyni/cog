@@ -363,7 +363,7 @@ static void managing(void) {
 
 BODY(managing)
 
-TEST_CHILD(manages) {
+TEST_CHILD(material_manages) {
     cog_on_resource_request("materials/*.mat", false, load_unlit, nullptr);
     cog_on_resource_request("held/*.mat", true, load_tinted, nullptr);
     cog_on_render(render_scene, nullptr);
@@ -372,7 +372,7 @@ TEST_CHILD(manages) {
 
 TEST(a_managed_material_is_in_its_ids_handle_goes_when_it_unloads_and_takes_the_bindings_set_while_it_loads) {
     struct test_child child;
-    SPAWN(manages, &child);
+    SPAWN(material_manages, &child);
     check_child(&child);
 }
 

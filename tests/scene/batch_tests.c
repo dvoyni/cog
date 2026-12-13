@@ -174,14 +174,14 @@ static void drawing_a_thousand(void) {
 
 BODY(drawing_a_thousand)
 
-TEST_CHILD(draws_a_thousand) {
+TEST_CHILD(batch_draws_a_thousand) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
 }
 
 TEST(a_thousand_nodes_sharing_a_mesh_and_a_material_are_one_draw_each_at_its_place_with_its_own_instance_data) {
     struct test_child child;
-    SPAWN(draws_a_thousand, &child);
+    SPAWN(batch_draws_a_thousand, &child);
     check_child(&child);
 }
 
@@ -251,14 +251,14 @@ static void culling(void) {
 
 BODY(culling)
 
-TEST_CHILD(culls) {
+TEST_CHILD(batch_culls) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
 TEST(nodes_whose_world_bounds_lie_outside_the_frustum_are_culled_one_crossing_its_edge_is_drawn_and_a_move_counts_next_frame) {
     struct test_child child;
-    SPAWN(culls, &child);
+    SPAWN(batch_culls, &child);
     check_child(&child);
 }
 

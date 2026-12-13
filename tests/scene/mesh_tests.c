@@ -589,7 +589,7 @@ static void managing(void) {
 
 BODY(managing)
 
-TEST_CHILD(manages) {
+TEST_CHILD(mesh_manages) {
     cog_on_resource_request("held/*.mesh", true, load_managed, nullptr);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_managing);
@@ -597,7 +597,7 @@ TEST_CHILD(manages) {
 
 TEST(a_managed_mesh_is_in_its_ids_handle_holds_updates_while_it_loads_and_reloads_and_goes_with_its_id_unloaded) {
     struct test_child child;
-    SPAWN(manages, &child);
+    SPAWN(mesh_manages, &child);
     check_child(&child);
 }
 

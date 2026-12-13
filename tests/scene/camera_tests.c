@@ -443,14 +443,14 @@ static void layering(void) {
 
 BODY(layering)
 
-TEST_CHILD(layers) {
+TEST_CHILD(camera_layers) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
 
 TEST(a_ui_camera_of_layers_2_with_a_later_order_and_keep_color_draws_over_the_world_and_keep_depth_tests_its_depth) {
     struct test_child child;
-    SPAWN(layers, &child);
+    SPAWN(camera_layers, &child);
     check_child(&child);
 }
 

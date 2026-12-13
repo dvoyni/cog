@@ -366,14 +366,14 @@ static void blending(void) {
 
 BODY(blending)
 
-TEST_CHILD(blends) {
+TEST_CHILD(pass_blends) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
 
 TEST(each_blend_preset_reaches_the_pixels_over_a_known_background) {
     struct test_child child;
-    SPAWN(blends, &child);
+    SPAWN(pass_blends, &child);
     check_child(&child);
 }
 

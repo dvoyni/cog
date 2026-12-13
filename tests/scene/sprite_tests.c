@@ -448,14 +448,14 @@ static void blending(void) {
 
 BODY(blending)
 
-TEST_CHILD(blends) {
+TEST_CHILD(sprite_blends) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_blending);
 }
 
 TEST(a_half_transparent_sprite_blends_over_the_clear_colour_in_linear_space_within_one_step_of_rounding) {
     struct test_child child;
-    SPAWN(blends, &child);
+    SPAWN(sprite_blends, &child);
     check_child(&child);
 }
 
@@ -748,14 +748,14 @@ static void drawing_a_thousand(void) {
 
 BODY(drawing_a_thousand)
 
-TEST_CHILD(draws_a_thousand) {
+TEST_CHILD(sprite_draws_a_thousand) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_drawing_a_thousand);
 }
 
 TEST(a_thousand_sprites_of_one_atlas_on_several_pages_sizes_and_colours_are_one_draw_each_showing_its_own_sprite) {
     struct test_child child;
-    SPAWN(draws_a_thousand, &child);
+    SPAWN(sprite_draws_a_thousand, &child);
     check_child(&child);
 }
 

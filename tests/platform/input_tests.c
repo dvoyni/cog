@@ -283,7 +283,7 @@ static int body_losing_focus(void *) {
     return 0;
 }
 
-TEST_CHILD(loses_focus_while_holding) {
+TEST_CHILD(input_loses_focus_while_holding) {
     RUN_OFFSCREEN(read_in_update, body_losing_focus);
     CHECK_EQ_UINT(3, updates_read);
     CHECK_EQ_STR("down pressed", readings[0].w);
@@ -296,7 +296,7 @@ TEST_CHILD(loses_focus_while_holding) {
 
 TEST(a_focus_loss_while_w_and_the_left_button_are_down_reads_both_released_and_not_down_in_the_next_update) {
     struct test_child child;
-    SPAWN(loses_focus_while_holding, &child);
+    SPAWN(input_loses_focus_while_holding, &child);
     check_child(&child);
 }
 

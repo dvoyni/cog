@@ -233,7 +233,7 @@ static int body_losing_focus(void *) {
     return 0;
 }
 
-TEST_CHILD(loses_focus_while_holding) {
+TEST_CHILD(gamepad_loses_focus_while_holding) {
     RUN_OFFSCREEN(read_in_update, body_losing_focus);
     CHECK_EQ_UINT(3, updates_seen);
     CHECK_EQ_STR("[dp 0] -", seen[0]);
@@ -243,7 +243,7 @@ TEST_CHILD(loses_focus_while_holding) {
 
 TEST(a_focus_loss_reads_every_held_gamepad_button_released) {
     struct test_child child;
-    SPAWN(loses_focus_while_holding, &child);
+    SPAWN(gamepad_loses_focus_while_holding, &child);
     check_child(&child);
 }
 

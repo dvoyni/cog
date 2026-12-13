@@ -267,7 +267,7 @@ static void drawing_own_pipeline(void) {
 
 BODY(drawing_own_pipeline)
 
-TEST_CHILD(draws_own_pipeline) {
+TEST_CHILD(forward_draws_own_pipeline) {
     make_colored();
     cog_on_render(render_forward_or_own, nullptr);
     run_offscreen(body_drawing_own_pipeline);
@@ -275,7 +275,7 @@ TEST_CHILD(draws_own_pipeline) {
 
 TEST(a_games_own_pipeline_of_prepare_get_cameras_get_camera_and_draw_with_its_own_depth_gives_the_forward_pipelines_pixels) {
     struct test_child child;
-    SPAWN(draws_own_pipeline, &child);
+    SPAWN(forward_draws_own_pipeline, &child);
     check_child(&child);
 }
 

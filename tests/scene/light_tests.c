@@ -333,14 +333,14 @@ static void culling(void) {
 
 BODY(culling)
 
-TEST_CHILD(culls) {
+TEST_CHILD(light_culls) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_culling);
 }
 
 TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directional_light_whatever_shadows_they_ask) {
     struct test_child child;
-    SPAWN(culls, &child);
+    SPAWN(light_culls, &child);
     check_child(&child);
 }
 
@@ -409,14 +409,14 @@ static void layering(void) {
 
 BODY(layering)
 
-TEST_CHILD(layers) {
+TEST_CHILD(light_layers) {
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_layering);
 }
 
 TEST(a_shader_comparing_node_and_light_layers_leaves_a_node_outside_a_lights_layers_unlit_by_it) {
     struct test_child child;
-    SPAWN(layers, &child);
+    SPAWN(light_layers, &child);
     check_child(&child);
 }
 
