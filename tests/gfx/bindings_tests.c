@@ -1,7 +1,8 @@
 // Bindings (api.md, Drawing; architecture.md, Graphics, Bindings): binding calls refused outside the render callback,
 // in this process; then, each in a child stepping an offscreen cog_test_run, a group set once serving draws with two
 // pipelines and gone in the next pass, a thousand draws each with its own data, bind groups cached by layout and
-// objects and dropped with them, and draws and binds refused for what WebGPU would refuse.
+// objects and dropped with them, draws and binds refused for what WebGPU would refuse, and textures of every type,
+// multisampled, depth and storage drawing where their declarations match them and refused where they don't.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -493,6 +494,138 @@ TEST(draws_with_a_binding_webgpu_would_refuse_and_binds_setting_two_or_too_much_
              "stale 0x%016llx\n",
              stale, stale);
     CHECK_EQ_STR(expected, after_version(&child));
+}
+
+// ---- textures of every type, multisampled, depth and storage, bound to declarations matching them or not
+
+// Each kind of texture declaration, read at its first texel: red from the 2D texture, green from the array's layer 1,
+// blue from the cube's +X face, and alpha from the 3D texture's slice 1; the multisampled and depth textures read 0,
+// and the storage texture is written.
+static const char typed_wgsl[] =
+    "@group(0) @binding(0) var flat: texture_2d<f32>;\n"
+    "@group(0) @binding(1) var layered: texture_2d_array<f32>;\n"
+    "@group(0) @binding(2) var cube: texture_cube<f32>;\n"
+    "@group(0) @binding(3) var volume: texture_3d<f32>;\n"
+    "@group(0) @binding(4) var samples: texture_multisampled_2d<f32>;\n"
+    "@group(0) @binding(5) var depth: texture_depth_2d;\n"
+    "@group(0) @binding(6) var written: texture_storage_2d<rgba8unorm, write>;\n"
+    "@group(0) @binding(7) var nearest: sampler;\n"
+    "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
+    "    return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2 - 1, 0, 1);\n"
+    "}\n"
+    "@fragment fn fs() -> @location(0) vec4f {\n"
+    "    textureStore(written, vec2i(0), vec4f(1));\n"
+    "    let zero = textureLoad(samples, vec2i(0), 0).r + textureLoad(depth, vec2i(0), 0);\n"
+    "    return vec4f(textureLoad(flat, vec2i(0), 0).r, textureLoad(layered, vec2i(0), 1, 0).g,\n"
+    "                 textureSampleLevel(cube, nearest, vec3f(1, 0, 0), 0).b,\n"
+    "                 textureLoad(volume, vec3i(0, 0, 1), 0).a) + zero;\n"
+    "}\n";
+
+static struct {
+    cog_gfx_pipeline pipeline;
+    cog_gfx_bind binds[8];
+    cog_gfx_texture plain, target;
+    bool tried;
+    char errors[4][192];
+} typed;
+
+// Draws the whole target with every binding matching; in the frame PROBE reads, first tries once each mismatch: the
+// 2D texture as the cube, the 2D texture as the multisampled one, a render target without storage as the storage one,
+// and a colour render target as the depth one.
+static void render_typed(void *, cog_gfx_texture target) {
+    pass_begin(target, false);
+    if (cog_gfx_pipeline_get_state(typed.pipeline) == COG_RESOURCE_READY) {
+        cog_gfx_set_pipeline(typed.pipeline);
+        if (probe.wanted && !typed.tried) {
+            typed.tried = true;
+            const struct {
+                uint32_t binding;
+                cog_gfx_texture texture;
+            } wrong[] = {{2, typed.plain}, {4, typed.plain}, {6, typed.target}, {5, typed.target}};
+            for (int i = 0; i < 4; i++) {
+                cog_gfx_set_group(0, typed.binds, 8);
+                cog_gfx_set_binding((cog_gfx_slot){0, wrong[i].binding}, (cog_gfx_bind){.texture = wrong[i].texture});
+                cog_gfx_draw(0, 3, 1);
+                snprintf(typed.errors[i], sizeof typed.errors[i], "%s", cog_get_last_error());
+            }
+        }
+        cog_gfx_set_group(0, typed.binds, 8);
+        cog_gfx_draw(0, 3, 1);
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// A texture of desc, in a new handle.
+static cog_gfx_texture texture_of(cog_gfx_texture_desc desc) {
+    return cog_gfx_texture_create(cog_new_resource_id(), &desc);
+}
+
+static void binding_types(void) {
+    static const uint8_t red[] = {255, 0, 0, 255};
+    static const uint8_t layers[] = {0, 0, 0, 255, 0, 255, 0, 255};
+    static const uint8_t faces[] = {0, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+                                    0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255};
+    static const uint8_t slices[] = {0, 0, 0, 0, 0, 0, 0, 255};
+    typed.pipeline = make_pipeline(typed_wgsl, "fs");
+    cog_gfx_format rgba8 = COG_GFX_FORMAT_RGBA8;
+    typed.plain = texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .data = COG_BYTES(red)});
+    typed.target = texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .render_target = true});
+    cog_gfx_bind *b = typed.binds;
+    b[0].texture = typed.plain;
+    b[1].texture = texture_of((cog_gfx_texture_desc){
+        .type = COG_GFX_TEXTURE_2D_ARRAY, .format = rgba8, .size = {1, 1}, .layers = 2, .data = COG_BYTES(layers)});
+    b[2].texture = texture_of(
+        (cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_CUBE, .format = rgba8, .size = {1, 1}, .data = COG_BYTES(faces)});
+    b[3].texture = texture_of((cog_gfx_texture_desc){
+        .type = COG_GFX_TEXTURE_3D, .format = rgba8, .size = {1, 1}, .layers = 2, .data = COG_BYTES(slices)});
+    b[4].texture =
+        texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .samples = 4, .render_target = true});
+    b[5].texture = texture_of(
+        (cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F, .size = {1, 1}, .render_target = true});
+    b[6].texture = texture_of((cog_gfx_texture_desc){.format = rgba8, .size = {1, 1}, .storage = true});
+    b[7].sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                     .filter = COG_GFX_FILTER_NEAREST,
+                                                                     .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                 });
+    CHECK(settle(typed.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(typed.pipeline));
+    // Every binding matching, the draw covers the target in red, green and blue at full alpha.
+    PROBE({0, 0, WHITE}, {19, 19, WHITE});
+    CHECK(typed.tried);
+    static const char *const expected[] = {
+        "cog_gfx_draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture bound is 2D",
+        "cog_gfx_draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and the "
+        "texture bound is not multisampled",
+        "cog_gfx_draw: the binding \"written\" at group 0, binding 6 is a texture_storage_2d<rgba8unorm,write>, and "
+        "the texture bound is not created with storage",
+        "cog_gfx_draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture bound is "
+        "RGBA8",
+    };
+    for (int i = 0; i < 4; i++) CHECK_EQ_STR(expected[i], typed.errors[i]);
+}
+
+BODY(binding_types)
+
+TEST_CHILD(binds_texture_types) {
+    cog_on_render(render_typed, nullptr);
+    run_offscreen((cog_size){20, 20}, body_binding_types);
+}
+
+TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_so_and_each_mismatch_logs_why) {
+    struct test_child child;
+    SPAWN(binds_texture_types, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR(
+        "ERROR: cog_gfx_draw: the binding \"cube\" at group 0, binding 2 is a texture_cube<f32>, and the texture "
+        "bound is 2D\n"
+        "ERROR: cog_gfx_draw: the binding \"samples\" at group 0, binding 4 is a texture_multisampled_2d<f32>, and "
+        "the texture bound is not multisampled\n"
+        "ERROR: cog_gfx_draw: the binding \"written\" at group 0, binding 6 is a "
+        "texture_storage_2d<rgba8unorm,write>, and the texture bound is not created with storage\n"
+        "ERROR: cog_gfx_draw: the binding \"depth\" at group 0, binding 5 is a texture_depth_2d, and the texture "
+        "bound is RGBA8\n",
+        after_version(&child));
 }
 
 #endif

@@ -843,7 +843,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -879,10 +879,10 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text nodes
-    float              max_width;        // wraps at word boundaries; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
-    float              letter_spacing;   // extra advance, in ems
+    float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
 } cog_gfx_text_style;
 
@@ -1001,12 +1001,14 @@ COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipeline pipeli
 
 ### Passes
 
+A pass draws into up to four colour attachments and a depth attachment, all of one size and one sample count: each a texture made with `render_target`, or the render callback's target, at one mip and one layer. A four-sample attachment has one mip and one layer, so with `resolve` set, `mip` and `layer` pick where in `resolve`, a plain texture of its format, it lands as the pass ends. A pass is checked as it begins, before anything is encoded: one refused for its attachments, such as one without `render_target`, a mip or layer out of range, sizes that differ or a resolve of another format or size, logs why and draws nothing until it ends; one with no attachment, or a texture not ready yet, draws nothing silently. The frame's other passes still draw. A texture a pass renders into cannot be sampled in it; a later pass samples it.
+
 ```c
 typedef struct cog_gfx_attachment {
     cog_gfx_texture texture;   // a render-target texture, or the render callback's target
     uint32_t        mip;
-    uint32_t        layer;     // array layer or cube face
-    cog_gfx_texture resolve;   // MSAA: texture to resolve into; 0 = none
+    uint32_t        layer;     // array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice
+    cog_gfx_texture resolve;   // MSAA: texture to resolve into, at mip and layer; 0 = none
     bool            keep;      // false: clear first; true: keep the contents
     cog_vec4        clear;     // clear color; for depth, clear.x
 } cog_gfx_attachment;
@@ -1017,12 +1019,12 @@ typedef struct cog_gfx_pass {
 } cog_gfx_pass;
 
 void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
-void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
+void cog_gfx_pass_end(void);                         // fails with no pass begun; a pass the render callback leaves begun ends with it
 ```
 
 ### Drawing
 
-Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `cog_gfx_set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes.
+Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `cog_gfx_set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
 
 ```c
 // One binding: set exactly one of buffer, texture, sampler, data.
@@ -1041,8 +1043,8 @@ void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
 void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
 void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
 void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
-void cog_gfx_set_viewport(cog_rect rect);   // pixels; default: the whole target
-void cog_gfx_set_scissor(cog_rect rect);    // pixels; default: the whole target
+void cog_gfx_set_viewport(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
+void cog_gfx_set_scissor(cog_rect rect);    // as the viewport; its edges rounded to whole pixels
 
 #define COG_GFX_SET_GROUP(group, ...) \
     cog_gfx_set_group((group), (cog_gfx_bind[]){ __VA_ARGS__ }, \

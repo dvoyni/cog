@@ -1,7 +1,7 @@
 // Drawing on wgpu-native's device (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and drawing): the
-// pipeline, vertex buffers and bindings set in the render callback, and draws into the pass begun, each checking the
-// bindings its pipeline's shader declares against those set and setting the bind groups made from them, cached. All of
-// it is the main thread's.
+// pipeline, vertex buffers and bindings set in the render callback, the viewport and scissor of the pass begun, and
+// draws into it, each checking the bindings its pipeline's shader declares against those set, never a texture the
+// pass renders into, and setting the bind groups made from them, cached. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends, across pipeline changes: a ready pipeline's object, which stays
 // until the frame ends; a hold on each ready buffer, texture and sampler, whose GPU object a destroy inside the render
@@ -17,6 +17,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -92,6 +93,12 @@ static held hold(uint64_t handle, cog_gfx_kind kind, const char *call) {
 // Whether h holds an object whose GPU object is still made.
 static bool made(const held *h) {
     return h->object && h->object->gpu;
+}
+
+// The pass encoded, NULL while the pass begun draws nothing, and outside one, failing call.
+static WGPURenderPassEncoder in_pass(const char *call) {
+    if (!cog_gfx_in_pass()) cog_fail_at_call(call, "valid only inside a pass: begin one first");
+    return cog_gfx_pass_begun();
 }
 
 // Whether p can draw into the pass begun, failing call if not.
@@ -283,24 +290,59 @@ static bool buffer_suits(const cog_wgsl_binding *declared, found *f, const char 
     return true;
 }
 
-// What the texture b binds lacks that declared, a texture binding, takes: NULL if nothing. No texture is created for
-// storage or multisampled yet.
-static const char *texture_lacks(const cog_wgsl_binding *declared, const bound *b) {
-    const cog_gfx_object *texture = b->resource.object;
-    bool array = texture->texture.type == COG_GFX_TEXTURE_2D_ARRAY;
-    bool u32 = texture->texture.format == COG_GFX_FORMAT_R32U;
-    if (declared->kind == COG_WGSL_STORAGE_TEXTURE) return "not created with storage";
-    if (declared->multisampled) return "not multisampled";
-    if (declared->dimension != (array ? COG_WGSL_2D_ARRAY : COG_WGSL_2D)) return array ? "a 2D array" : "2D";
-    if (declared->sample != (u32 ? COG_WGSL_U32 : COG_WGSL_F32)) return u32 ? "of a u32 format" : "of a float format";
-    return nullptr;
+// The WGSL dimension each texture type is bound as, and its name in errors. cog has no cube arrays.
+static const struct {
+    cog_wgsl_dimension dimension;
+    const char *name;
+} dimensions[] = {
+    [COG_GFX_TEXTURE_2D] = {COG_WGSL_2D, "2D"},
+    [COG_GFX_TEXTURE_2D_ARRAY] = {COG_WGSL_2D_ARRAY, "a 2D array"},
+    [COG_GFX_TEXTURE_CUBE] = {COG_WGSL_CUBE, "a cube"},
+    [COG_GFX_TEXTURE_3D] = {COG_WGSL_3D, "3D"},
+};
+
+// The WGSL texel format a storage texture of format is declared with, NO_TEXEL for one no storage texture has.
+static cog_wgsl_texel texel_of(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_RGBA8: return COG_WGSL_RGBA8UNORM;
+    case COG_GFX_FORMAT_BGRA8: return COG_WGSL_BGRA8UNORM;
+    case COG_GFX_FORMAT_RGBA16F: return COG_WGSL_RGBA16FLOAT;
+    case COG_GFX_FORMAT_R32F: return COG_WGSL_R32FLOAT;
+    case COG_GFX_FORMAT_RG32F: return COG_WGSL_RG32FLOAT;
+    case COG_GFX_FORMAT_RGBA32F: return COG_WGSL_RGBA32FLOAT;
+    case COG_GFX_FORMAT_R32U: return COG_WGSL_R32UINT;
+    default: return COG_WGSL_NO_TEXEL;
+    }
 }
 
-// Whether the texture b binds suits declared, a texture binding, failing call if not: its dimension and sample type.
+// The sample type a texture of format is read as: depth for the depth formats, u32 for R32U, f32 for the others.
+static cog_wgsl_sample sample_of(cog_gfx_format format) {
+    if (cog_gfx_format_layout_of(format).depth) return COG_WGSL_DEPTH;
+    return format == COG_GFX_FORMAT_R32U ? COG_WGSL_U32 : COG_WGSL_F32;
+}
+
+// Whether the texture b binds suits declared, a texture binding, as it was created, failing call if not: its type's
+// dimension; for a storage declaration, storage, its format's texel format and one mip, as a storage view has; and for
+// a sampled one, multisampled or not as declared, and its format's sample type.
 static bool texture_suits(const cog_wgsl_binding *declared, const bound *b, const char *call) {
-    const char *is = texture_lacks(declared, b);
-    if (is) fail_binding(call, declared, "is a %s, and the texture bound is %s", declared->type, is);
-    return !is;
+    const cog_gfx_texture_shape *shape = &b->resource.object->texture;
+    const char *format = cog_gfx_format_name(shape->format);
+    char is[96] = "";
+    if (declared->dimension != dimensions[shape->type].dimension)
+        snprintf(is, sizeof is, "%s", dimensions[shape->type].name);
+    else if (declared->kind == COG_WGSL_STORAGE_TEXTURE && !shape->storage)
+        snprintf(is, sizeof is, "not created with storage");
+    else if (declared->kind == COG_WGSL_STORAGE_TEXTURE && texel_of(shape->format) != declared->format)
+        snprintf(is, sizeof is, "%s", format);
+    else if (declared->kind == COG_WGSL_STORAGE_TEXTURE && shape->mips > 1)
+        snprintf(is, sizeof is, "of %u mips, where a storage binding takes one", shape->mips);
+    else if (declared->kind == COG_WGSL_TEXTURE && declared->multisampled != (shape->samples > 1))
+        snprintf(is, sizeof is, "%smultisampled", shape->samples > 1 ? "" : "not ");
+    else if (declared->kind == COG_WGSL_TEXTURE && declared->sample != sample_of(shape->format))
+        snprintf(is, sizeof is, "%s", format);
+    if (!*is) return true;
+    fail_binding(call, declared, "is a %s, and the texture bound is %s", declared->type, is);
+    return false;
 }
 
 // Whether the sampler b binds suits declared, comparing or not as it is, failing call if not.
@@ -339,6 +381,10 @@ static bool bindings_ready(const cog_gfx_pipeline_object *p, const char *call) {
         if (!(takes[declared->kind].kinds & 1 << f->bound->kind)) {
             fail_binding(call, declared, "takes a %s, not a %s", takes[declared->kind].name,
                          kind_name(f->bound->kind));
+            return false;
+        }
+        if (f->bound->kind == BOUND_TEXTURE && cog_gfx_pass_renders_into(f->bound->resource.object)) {
+            fail_binding(call, declared, "is a texture the pass renders into");
             return false;
         }
         if (f->bound->kind != BOUND_DATA && !made(&f->bound->resource))
@@ -391,11 +437,8 @@ static bool set_bind_group(WGPURenderPassEncoder pass, const cog_gfx_pipeline_ob
 void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
     static const char call[] = "cog_gfx_draw";
     if (!cog_gfx_may_draw(call)) return;
-    WGPURenderPassEncoder pass = cog_gfx_pass_begun();
-    if (!pass) {
-        cog_fail_at_call(call, "valid only inside a pass: begin one first");
-        return;
-    }
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass) return;
     if (!draw.pipeline_set) {
         cog_fail_at_call(call, "no pipeline is set");
         return;
@@ -420,4 +463,24 @@ void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instanc
         if (p->desc.buffers[slot].stride)
             wgpuRenderPassEncoderSetVertexBuffer(pass, slot, draw.vertex[slot].object->gpu, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDraw(pass, vertex_count, instance_count, first_vertex, 0);
+}
+
+// The viewport and the scissor are WebGPU's own state of the pass, which each pass starts as the whole target.
+void cog_gfx_set_viewport(cog_rect rect) {
+    static const char call[] = "cog_gfx_set_viewport";
+    if (!cog_gfx_may_draw(call)) return;
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
+    wgpuRenderPassEncoderSetViewport(pass, rect.x, rect.y, rect.w, rect.h, 0, 1);
+}
+
+// The scissor's edges are rounded to whole pixels.
+void cog_gfx_set_scissor(cog_rect rect) {
+    static const char call[] = "cog_gfx_set_scissor";
+    if (!cog_gfx_may_draw(call)) return;
+    WGPURenderPassEncoder pass = in_pass(call);
+    if (!pass || !cog_gfx_rect_inside(rect, cog_gfx_pass_size(), call)) return;
+    float left = roundf(rect.x), top = roundf(rect.y);
+    wgpuRenderPassEncoderSetScissorRect(pass, (uint32_t)left, (uint32_t)top, (uint32_t)(roundf(rect.x + rect.w) - left),
+                                        (uint32_t)(roundf(rect.y + rect.h) - top));
 }

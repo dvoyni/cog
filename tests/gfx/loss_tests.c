@@ -663,4 +663,46 @@ TEST(bindings_set_before_the_pipeline_a_data_binding_among_them_draw_again_after
     check_child(&child);
 }
 
+// ---- a pass onto a lost render target draws nothing, silently, until it is made again
+
+static const cog_gfx_texture_desc target_desc = {.format = COG_GFX_FORMAT_RGBA8, .size = {2, 2}, .render_target = true};
+
+static void make_target(void) {
+    cog_gfx_texture_create((cog_resource){picture.texture.id}, &target_desc);
+}
+
+// Clears the picture, a render target, to green in a pass of its own, then reads it as render_picture does.
+static void render_into_target(void *, cog_gfx_texture target) {
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = picture.texture, .clear = {0, 1, 0, 1}}});
+    cog_gfx_pass_end();
+    render_picture(nullptr, target);
+}
+
+static void passing_into_a_lost_target(void) {
+    picture.texture.id = cog_new_resource_id().id;
+    make_target();
+    CHECK(picture_reads(green));
+    cog_test_lose_device();
+    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
+    on_lost = make_target;
+    cog_test_lose_device();
+    CHECK(cog_test_step());
+    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(picture_reads(green));
+    CHECK_EQ_UINT(2, losses);
+}
+
+BODY(passing_into_a_lost_target)
+
+TEST_CHILD(passes_into_a_lost_target) {
+    run_with(render_into_target, body_passing_into_a_lost_target, false);
+}
+
+TEST(a_pass_into_a_lost_render_target_draws_nothing_silently_until_the_lost_event_makes_it_again) {
+    struct test_child child;
+    SPAWN(passes_into_a_lost_target, &child);
+    check_child(&child);
+}
+
 #endif
