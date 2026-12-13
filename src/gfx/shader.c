@@ -197,19 +197,29 @@ void cog_gfx_shader_destroy(cog_gfx_shader shader) {
     cog_resource_destroy(shader.id, &shader_type, "cog_gfx_shader_destroy");
 }
 
-// The shader handle holds once it is ready, NULL before.
-static struct shader *ready(cog_gfx_shader shader, const char *call) {
-    cog_resource_state state;
-    struct shader *s = cog_resource_object(shader.id, &shader_type, call, &state, nullptr);
-    return state == COG_RESOURCE_READY ? s : nullptr;
+// The shader handle holds once it is ready, NULL before, with its state in *state.
+static struct shader *ready(cog_gfx_shader shader, const char *call, cog_resource_state *state) {
+    struct shader *s = cog_resource_object(shader.id, &shader_type, call, state, nullptr);
+    return *state == COG_RESOURCE_READY ? s : nullptr;
 }
 
 const cog_wgsl_reflection *cog_gfx_shader_reflection(cog_gfx_shader shader) {
-    struct shader *s = ready(shader, "cog_gfx_shader_reflection");
+    cog_resource_state state;
+    struct shader *s = ready(shader, "cog_gfx_shader_reflection", &state);
     return s ? s->reflection : nullptr;
 }
 
 const cog_gfx_shader_gpu *cog_gfx_shader_get_gpu(cog_gfx_shader shader) {
-    struct shader *s = ready(shader, "cog_gfx_shader_get_gpu");
+    cog_resource_state state;
+    struct shader *s = ready(shader, "cog_gfx_shader_get_gpu", &state);
     return s ? s->gpu : nullptr;
+}
+
+cog_resource_state cog_gfx_shader_use(cog_gfx_shader shader, const char *call, const cog_wgsl_reflection **reflection,
+                                      const cog_gfx_shader_gpu **gpu) {
+    cog_resource_state state;
+    struct shader *s = ready(shader, call, &state);
+    *reflection = s ? s->reflection : nullptr;
+    *gpu = s ? s->gpu : nullptr;
+    return state;
 }

@@ -317,6 +317,7 @@ Bindings:
 
 - A binding is one of a buffer range, a texture, a sampler, or `data`: a few bytes of uniform data that gfx copies into the frame's uniform memory, so small per-draw values need no buffer of their own. `data` must match the WGSL struct layout, including its padding.
 - `cog_gfx_set_binding` sets one slot; `cog_gfx_set_group` sets a whole group from an array indexed by `@binding`. Both write into the current binding state, from which gfx builds and caches WebGPU bind groups.
+- A draw builds the bind groups its pipeline's shader declares from the bindings set. A binding not ready yet makes the draw draw nothing, silently (see Resources); one missing, or of another kind than the shader declares, makes it draw nothing, and is logged naming the binding.
 - Bindings stay set until replaced or the pass ends, across pipeline changes. This suggests grouping by how often data changes. Scene does it this way: group 0 for scene and per-pass data such as the camera, group 1 for material data, group 2 for the render pipeline's own data. Drawing the same geometry for another camera then only changes group 0.
 
 Passes and drawing:
