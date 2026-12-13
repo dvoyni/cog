@@ -5,7 +5,8 @@
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
 // that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/wgsl/. Unlit and lit adapt to a
 // mesh's attributes through variants made from defines, one for each set of them that meshes drawn with the shader
-// have, and debug text draws through debug's variant made with TEXT.
+// have, and debug text draws through debug's variant made with TEXT. The variants are scene's own shaders, which no
+// id's reload makes again: the first prepare after a device loss makes them again, into handles of their own.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -230,18 +231,22 @@ static struct {
     uint32_t count, capacity;
 } variants;
 
+// b's variant reading the locations of has, a bit each, made into a handle of its own.
+static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
+    const char *defines[16];
+    uint32_t count = 0;
+    for (int location = 1; location < 16; location++)
+        if (has >> location & 1) defines[count++] = attribute_defines[location];
+    return cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
+}
+
 cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
     const struct built_in *b = built_in_of(shader);
     if (!b) return shader;
     uint16_t has = 0;
-    const char *defines[16];
-    uint32_t count = 0;
-    for (int location = 1; location < 16; location++) {
-        if (b->reads >> location & 1 && cog_scene_format_reads_as_float(layout->formats[location])) {
+    for (int location = 1; location < 16; location++)
+        if (b->reads >> location & 1 && cog_scene_format_reads_as_float(layout->formats[location]))
             has |= 1 << location;
-            defines[count++] = attribute_defines[location];
-        }
-    }
     // The shader itself is the variant reading none of them.
     if (!has) return shader;
     for (uint32_t i = 0; i < variants.count; i++)
@@ -250,15 +255,33 @@ cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_la
         variants.capacity = variants.capacity ? variants.capacity * 2 : 4;
         variants.items = cog_realloc(variants.items, variants.capacity * sizeof *variants.items);
     }
-    cog_gfx_shader made = cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
+    cog_gfx_shader made = make_variant(b, has);
     variants.items[variants.count++] = (struct variant){b, has, made};
     return made;
 }
 
+// Debug's variant made with TEXT, 0 until asked for. The main thread's.
+static cog_gfx_shader debug_text;
+
 cog_gfx_shader cog_scene_debug_text_shader(void) {
-    static cog_gfx_shader shader;
-    if (!shader.id) shader = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
-    return shader;
+    if (!debug_text.id)
+        debug_text = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
+    return debug_text;
+}
+
+void cog_scene_shader_variants_renew(void) {
+    static uint64_t losses;
+    if (!cog_gfx_lost_since(&losses)) return;
+    // A variant still preprocessing at the loss is not lost, and could take no create into its handle: each is made
+    // anew instead.
+    for (uint32_t i = 0; i < variants.count; i++) {
+        struct variant *v = &variants.items[i];
+        cog_gfx_shader_destroy(v->shader);
+        v->shader = make_variant(v->of, v->has);
+    }
+    // Made again as it is next asked for, by debug drawing in the same frame.
+    cog_gfx_shader_destroy(debug_text);
+    debug_text = (cog_gfx_shader){};
 }
 
 bool cog_scene_shader_variants_pending(void) {

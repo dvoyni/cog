@@ -19,6 +19,8 @@
 // the text's world position or target pixel, and its place from it in target pixels, so text in the world keeps its
 // size near and far. "cog:shaders/debug"'s variant made with TEXT draws them after the lines: the world's texts as
 // lines are, depth-tested at their anchors, then the overlays over everything.
+//
+// A device loss takes the buffers and the pipelines: each is made again on the new device as it is first drawn after.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -379,14 +381,19 @@ const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, c
     if (!any_shapes()) return nullptr;
     cog_scene_debug *d = cog_scene_get_debug(scene, call);
     if (!d || !(d->layers & (layers ? layers : 1))) return nullptr;
+    // Buffers made before a device loss went with it: made again as if their shapes had changed.
+    if (cog_gfx_lost_since(&d->losses)) {
+        d->version = UINT64_MAX;
+        d->waiting = true;
+    }
     make_buffer(d, scene);
     make_text_buffer(d, scene);
     return d->vertex_count || d->world_vertices || d->overlay_vertices ? d : nullptr;
 }
 
 // The pipelines drawing the shapes into one set of targets, where they are hidden and where they are not, made the
-// first time they are asked for and kept for good, as they are few: the lines' first, the texts' once there are any.
-// The main thread's.
+// first time they are asked for and kept, as they are few, until the device is lost: the lines' first, the texts' once
+// there are any. The main thread's.
 typedef struct pipelines {
     cog_gfx_targets targets;
     cog_gfx_pipeline hidden, shown;           // hidden 0 for targets without depth
@@ -398,6 +405,7 @@ typedef struct pipelines {
 static struct {
     pipelines *items;
     uint32_t count, capacity;
+    uint64_t losses; // the device losses taken when they were last let go
 } made;
 
 // What a pipeline draws: lines through "cog:shaders/debug", or glyph quads through its text variant.
@@ -454,6 +462,14 @@ static const cog_gfx_vertex_layout glyph_layout = {
 };
 
 static pipelines *pipelines_for(const cog_gfx_targets *targets) {
+    if (cog_gfx_lost_since(&made.losses)) {
+        for (uint32_t i = 0; i < made.count; i++) {
+            const pipelines *p = &made.items[i];
+            const cog_gfx_pipeline all[] = {p->hidden, p->shown, p->text_hidden, p->text_shown, p->overlay};
+            for (size_t j = 0; j < sizeof all / sizeof *all; j++) cog_gfx_pipeline_destroy(all[j]);
+        }
+        made.count = 0;
+    }
     for (uint32_t i = 0; i < made.count; i++)
         if (!memcmp(&made.items[i].targets, targets, sizeof *targets)) return &made.items[i];
     if (made.count == made.capacity) {

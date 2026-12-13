@@ -1,7 +1,8 @@
 // What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
 // one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
 // a sprite node, settling a shader, its variants, a sprite or an id, reads held until released, a shader drawing each
-// node in its instance data's colour, and the passes the inspection hook kept.
+// node in its instance data's colour, the passes the inspection hook kept and whether it saw a node drawn, and the
+// whole target read.
 
 #pragma once
 
@@ -145,6 +146,33 @@ static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
     char message[64];
     snprintf(message, sizeof message, "%u passes drawn, not %u", drawn, count);
     return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
+}
+
+// Whether node was drawn by the last frame, as the inspection hook saw it.
+[[maybe_unused]] static bool was_drawn(cog_node node) {
+    uint32_t count;
+    const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
+    for (uint32_t p = 0; p < count; p++)
+        for (uint32_t d = 0; d < passes[p].draw_count; d++)
+            for (uint32_t i = 0; i < passes[p].draws[d].instance_count; i++)
+                if (passes[p].draws[d].nodes[i].id == node.id) return true;
+    return false;
+}
+
+// The whole target as the next render draws it, into target: its B, G, R and A bytes row by row from its top left.
+[[maybe_unused]] static bool read_whole_target(uint8_t target[target_width * target_height * 4]) {
+    if (!probe_step_until_read(__FILE__, __LINE__)) return false;
+    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    bool whole = data.size == (size_t)target_width * target_height * 4;
+    if (whole) memcpy(target, data.ptr, data.size);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    return test_check(whole, __FILE__, __LINE__, "the whole target was read");
+}
+
+// The bytes of pixel x, y of target as read_whole_target reads it.
+static inline const uint8_t *pixel_in(const uint8_t *target, int32_t x, int32_t y) {
+    return target + ((size_t)y * target_width + (size_t)x) * 4;
 }
 
 // The target pixel of world position x, y.
