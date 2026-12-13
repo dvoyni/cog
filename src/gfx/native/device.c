@@ -410,15 +410,18 @@ static void end_pass(void) {
 static void map_copies(void);
 
 // Ends the frame begin_frame started, with a pass the render left begun, submits its commands after the uniform memory
-// its data bindings wrote, maps its readbacks' copies, unless a test holds them, and lands the readbacks whose copies
-// are mapped by now, or, if wait and it made copies, once the GPU has finished the frame. A frame whose device was lost
-// meanwhile submits nothing.
+// its data bindings wrote and the mips of the layers written, maps its readbacks' copies, unless a test holds them, and
+// lands the readbacks whose copies are mapped by now, or, if wait and it made copies, once the GPU has finished the
+// frame. A frame whose device was lost meanwhile submits nothing and generates no mips: the layers written wait for the
+// next frame, whose generation skips the textures the loss released.
 static void end_frame(bool wait) {
     rendering = false;
     end_pass();
     bool submit = !device_is_lost();
     if (submit) {
         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
+        // Submitted at once, the mips of the layers written so far go before the frame's draws.
+        cog_gfx_generate_written_mips();
         cog_gfx_uniforms_submit(gpu.queue, commands);
         wgpuCommandBufferRelease(commands);
     }

@@ -921,4 +921,34 @@ TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_e
     check_child(&child);
 }
 
+// ---- an atlas's layer written in the step its device is lost: no mips generated for the texture the loss released
+
+static void writing_an_atlas_as_the_device_is_lost(void) {
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 3});
+    uint8_t pixels[4 * 4 * 4];
+    memset(pixels, 200, sizeof pixels);
+    cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    while (!cog_gfx_layer_mips_generated[0]) CHECK(cog_test_step());
+    uint32_t generated = cog_gfx_layer_mips_generated[0];
+    // Written at step 2 of the step whose acquire takes the loss, before any end of frame generates its mips.
+    cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+    cog_test_lose_device();
+    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(1, losses);
+    CHECK_EQ_UINT(generated, cog_gfx_layer_mips_generated[0]);
+}
+
+BODY(writing_an_atlas_as_the_device_is_lost)
+
+TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
+    run_with(render_picture, body_writing_an_atlas_as_the_device_is_lost, false);
+}
+
+TEST(an_atlas_layer_written_in_the_step_the_device_is_lost_has_no_mips_generated_on_the_released_texture) {
+    struct test_child child;
+    SPAWN(writes_an_atlas_as_the_device_is_lost, &child);
+    check_child(&child);
+}
+
 #endif

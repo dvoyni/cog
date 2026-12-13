@@ -17,7 +17,8 @@
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
 // so an update either finds its object, and its write queues after the upload, or is held and queued by the put after
 // it. An image texture's updates are held the same way while its file decodes, and queued once it has, after its
-// upload and its mips. A generation of mips is queued and held as an update is.
+// upload and its mips. A generation of mips is queued and held as an update is. The layers layer_mips writes land on
+// have their mips generated once a frame, however many writes land on each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -83,6 +84,63 @@ static void upload(cog_gfx_object *object) {
     cog_gfx_object_drop(object);
 }
 
+// The textures with layers written by layer_mips writes since their mips were last generated, each held, with those
+// layers a bit each: the main thread's.
+typedef struct written {
+    cog_gfx_object *texture;
+    uint64_t layers[cog_gfx_max_pages / 64];
+} written;
+
+static struct {
+    written *items;
+    uint32_t count, capacity;
+} written_mips;
+
+uint32_t cog_gfx_layer_mips_generated[cog_gfx_max_pages];
+
+// Notes texture's layer as written, its mips to be generated with the frame. The main thread's.
+static void note_written(cog_gfx_object *texture, uint32_t layer) {
+    if (texture->texture.mips < 2) return;
+    written *w = nullptr;
+    for (uint32_t i = 0; i < written_mips.count && !w; i++)
+        if (written_mips.items[i].texture == texture) w = &written_mips.items[i];
+    if (!w) {
+        if (written_mips.count == written_mips.capacity) {
+            written_mips.capacity = written_mips.capacity ? written_mips.capacity * 2 : 8;
+            written_mips.items = cog_realloc(written_mips.items, written_mips.capacity * sizeof *written_mips.items);
+        }
+        w = &written_mips.items[written_mips.count++];
+        *w = (written){.texture = texture};
+        cog_gfx_object_hold(texture);
+    }
+    w->layers[layer / 64] |= 1ull << (layer % 64);
+}
+
+static bool has_layer(const written *w, uint32_t layer) {
+    return layer < cog_gfx_max_pages && w->layers[layer / 64] >> (layer % 64) & 1;
+}
+
+void cog_gfx_generate_written_mips(void) {
+    for (uint32_t i = 0; i < written_mips.count; i++) {
+        written *w = &written_mips.items[i];
+        // Each run of layers written in one generation; none for a texture let go since, no longer made.
+        for (uint32_t layer = 0; w->texture->gpu && layer < cog_gfx_max_pages; layer++) {
+            if (!has_layer(w, layer)) continue;
+            uint32_t end = layer + 1;
+            while (has_layer(w, end)) end++;
+            char why[cog_gfx_why_size];
+            if (cog_gfx_generate_mips(w->texture, layer, end - layer, why))
+                for (uint32_t counted = layer; counted < end; counted++) cog_gfx_layer_mips_generated[counted]++;
+            else
+                cog_fail_later("texture 0x%016" PRIx64 ": the mips of layers %" PRIu32 " to %" PRIu32 ": %s",
+                               w->texture->handle, layer, end - 1, why);
+            layer = end;
+        }
+        cog_gfx_object_drop(w->texture);
+    }
+    written_mips.count = 0;
+}
+
 // Writes into write's object, if made, a texture grown first to the layers it now has, tells done how it went, and
 // frees the write. The main thread's.
 static void run_write(cog_gfx_write *write) {
@@ -95,7 +153,9 @@ static void run_write(cog_gfx_write *write) {
         ok = cog_gfx_write_buffer(write, why);
     else
         ok = cog_gfx_grow_texture(object, why) &&
-             (write->mips ? cog_gfx_generate_mips(object, why) : !write->data || cog_gfx_write_texture(write, why));
+             (write->mips ? cog_gfx_generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
+                          : !write->data || cog_gfx_write_texture(write, why));
+    if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
     cog_free((void *)write->data);
@@ -428,6 +488,10 @@ void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
 
 void cog_gfx_queue_write(const cog_gfx_write *write) {
     queue(write, true);
+}
+
+void cog_gfx_queue_write_taking(const cog_gfx_write *write) {
+    queue(write, false);
 }
 
 static void release_queued(void *data) {
