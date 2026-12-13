@@ -291,7 +291,7 @@ typedef struct cog_gfx_object {
             cog_gfx_format format;
             cog_size size;
             cog_gfx_texture_type type; // 2D, or 2D_ARRAY for an atlas's pages
-            uint32_t layers;           // 0 = 1
+            uint32_t layers;           // 0 = 1; an atlas's raises it as it adds pages, atomically
         } texture;
         cog_gfx_sampler_desc sampler;
     };
@@ -326,7 +326,8 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
 void cog_gfx_object_hold(cog_gfx_object *object);
 void cog_gfx_object_drop(cog_gfx_object *object);
 
-// A write of pixels into a region of one layer of a texture's mip 0, such as a sprite's into its atlas's page.
+// A write of pixels into a region of one layer of a texture's mip 0, such as a sprite's into its atlas's page. A
+// texture whose layers were raised since it was made grows first, as cog_gfx_grow_texture grows it.
 typedef struct cog_gfx_write {
     cog_gfx_object *texture;
     uint32_t layer;
@@ -384,9 +385,34 @@ bool cog_gfx_packer_fits(const cog_gfx_packer *packer, cog_size size);
 // its cell's; false when no free part of the page holds the cell.
 bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int32_t *y);
 
-// Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): one page, a 2D array texture of one layer, whose
-// handle, from cog_new_resource_id, is put as the atlas's part. A sprite inserted is placed on the page at once, or,
+// An atlas's pages, a packer each, from the first: a cell goes onto the first page with room for it, and a page is
+// added only when none has, up to max.
+typedef struct cog_gfx_pages {
+    int32_t page_size, padding;
+    cog_gfx_packer *packers; // a page's each, in order
+    uint32_t count, max;
+} cog_gfx_pages;
+
+// The layers WebGPU guarantees a texture, which bound an atlas's pages.
+constexpr uint32_t cog_gfx_max_pages = 256;
+
+// Pages of one empty square page of page_size pixels, its cells padding pixels larger on every side, up to max pages.
+void cog_gfx_pages_init(cog_gfx_pages *pages, int32_t page_size, int32_t padding, uint32_t max);
+void cog_gfx_pages_release(cog_gfx_pages *pages);
+
+// Whether a cell of size fits on an empty page. It reads only what init set, so it needs no lock that place takes.
+bool cog_gfx_pages_fits(const cog_gfx_pages *pages, cog_size size);
+
+// Takes a cell for a sprite of size, both sides above 0, on the first page with room for it, adding a page when none
+// has: true with its page in *page and the sprite's top left on it in *x and *y; false when it fits no page, even an
+// empty one, or every one of max pages is full.
+bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, int32_t *x, int32_t *y);
+
+// Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): pages, the layers of a 2D array texture whose handle,
+// from cog_new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
 // into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
+// A page added raises the texture's layers, and the write into it makes the GPU texture again with them, as
+// cog_gfx_grow_texture does.
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
@@ -400,6 +426,13 @@ void cog_gfx_unmake(cog_gfx_object *object);
 
 // Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+
+// Makes texture's GPU texture, made, again with the layers it now has, if it was made with fewer: an array of more
+// layers, every level of the layers it had copied in, swapped in under the same object, and so the same handle, while
+// the old one goes once the GPU is done with it, and so its view: a bind group made with the old view still draws from
+// the old texture, so one kept across frames is made again when the object's view changes. False with the device's
+// reason in why when it refused it, the old one kept. The device's.
+bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
 // copying into a buffer the frame's commands fill, and lands it on the main thread once that buffer is mapped; polls,
