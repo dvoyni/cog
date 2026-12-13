@@ -1,0 +1,26 @@
+// What Windows' files in platform/windows/ offer each other. All of it is the main thread's.
+
+#ifndef COG_PLATFORM_WIN32_H
+#define COG_PLATFORM_WIN32_H
+
+// The system's wide-character calls, UTF-16, and their resources, such as IDC_ARROW.
+#define UNICODE
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "platform/platform.h"
+
+// Makes the window class and the window, per-monitor v2 DPI aware, with changes applied, and shows it: NULL, or why it
+// could not. A test run's window is shown without being activated, so the keyboard stays with the window in front.
+const char *cog_windows_open_window(const cog_window_changes *changes, bool for_test);
+
+// Applies the changes asked since, to the open window.
+void cog_windows_apply_window_changes(const cog_window_changes *changes);
+
+// Hands the window procedure every message waiting in the thread's queue, never waiting for one.
+void cog_windows_pump_messages(void);
+
+// Closes the window for good, as cog_run ends.
+void cog_windows_close_window_now(void);
+
+#endif // COG_PLATFORM_WIN32_H

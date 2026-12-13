@@ -654,6 +654,13 @@ extern bool (*cog_windows_launch_url)(const wchar_t *url);
 // The HANDLE cog_system_poll_low_memory reads, memory being low while it is signalled: a LowMemoryResourceNotification
 // made at the first poll, unless a test puts its own event in place before.
 extern void *cog_windows_low_memory_notification;
+
+// Windows' window, from platform/windows/. All are the main thread's.
+
+// For tests: the window's HWND, NULL before it opens and once it closes; and while set, the window class is registered
+// with a wrong structure size, which Windows refuses, so the window cannot be made.
+void *cog_windows_window(void);
+extern bool cog_windows_class_refused;
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

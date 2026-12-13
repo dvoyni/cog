@@ -101,9 +101,17 @@ static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringV
 static WGPUSurface make_surface(const cog_gfx_window *window) {
     if (cog_gfx_surface_failure) cannot_go_on("the window's surface cannot be made", cog_gfx_surface_failure);
     WGPUSurfaceSourceMetalLayer metal = {.chain.sType = WGPUSType_SurfaceSourceMetalLayer, .layer = window->metal_layer};
+    WGPUSurfaceSourceXlibWindow xlib = {.chain.sType = WGPUSType_SurfaceSourceXlibWindow,
+                                        .display = window->xlib_display,
+                                        .window = window->xlib_window};
+    WGPUSurfaceSourceWindowsHWND hwnd = {
+        .chain.sType = WGPUSType_SurfaceSourceWindowsHWND, .hinstance = window->hinstance, .hwnd = window->hwnd};
+    const WGPUChainedStruct *source = window->metal_layer    ? &metal.chain
+                                      : window->xlib_display ? &xlib.chain
+                                      : window->hwnd         ? &hwnd.chain
+                                                             : nullptr;
     WGPUSurface surface = nullptr;
-    if (window->metal_layer)
-        surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = &metal.chain});
+    if (source) surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = source});
     if (!surface) cannot_go_on("the window's surface cannot be made", "wgpu-native made none from the window");
     return surface;
 }
