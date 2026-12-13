@@ -1,0 +1,596 @@
+// cog:shaders/lit (api.md, scene and Resources; architecture.md, Scene, Materials and Lights): its variants for the
+// attributes it reads, in this process; then, each in a child stepping an offscreen cog_test_run, the pixels of lit
+// squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF and KHR_lights_punctual's falloff
+// and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1, a point light inside and beyond its
+// range, a spot light inside, between and outside its cones, the ambient light and emission, every type of light
+// adding up and a light's layers leaving nodes outside them unlit by it, the textures, meshes without UV, tangents or
+// normals, the default material, and a custom shader including cog:wgsl/lighting.
+
+#include "gfx/gfx.h"
+#include "scene/scene.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
+#include "run.h"
+#include "test.h"
+
+#include <math.h>
+
+// ---- variants, with no device
+
+TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_not_read) {
+    cog_gfx_shader lit = cog_gfx_shader_get("cog:shaders/lit");
+    CHECK_EQ_UINT(lit.id, cog_scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
+    const cog_mesh_layout all = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2,
+                                  COG_GFX_VERTEX_FLOAT32X4, COG_GFX_VERTEX_UNORM8X4}};
+    cog_gfx_shader variant = cog_scene_shader_variant(lit, &all);
+    CHECK(variant.id && variant.id != lit.id);
+    // Each of the four locations makes a set of its own.
+    for (int location = 1; location <= 4; location++) {
+        cog_mesh_layout one = {{COG_GFX_VERTEX_FLOAT32X3}};
+        one.formats[location] = COG_GFX_VERTEX_FLOAT32X4;
+        cog_gfx_shader made = cog_scene_shader_variant(lit, &one);
+        CHECK(made.id != lit.id && made.id != variant.id);
+    }
+    // Joints, weights and locations no built-in shader reads are left out.
+    cog_mesh_layout more = all;
+    more.formats[5] = COG_GFX_VERTEX_UINT16X4;
+    more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
+    more.formats[9] = COG_GFX_VERTEX_FLOAT32;
+    CHECK_EQ_UINT(variant.id, cog_scene_shader_variant(lit, &more).id);
+}
+
+#if TARGET_OS_OSX
+
+#include "offscreen.h"
+
+// ---- the model on the CPU, in doubles
+
+typedef struct d3 {
+    double x, y, z;
+} d3;
+
+static d3 add(d3 a, d3 b) {
+    return (d3){a.x + b.x, a.y + b.y, a.z + b.z};
+}
+static d3 sub(d3 a, d3 b) {
+    return (d3){a.x - b.x, a.y - b.y, a.z - b.z};
+}
+static d3 mul(d3 a, d3 b) {
+    return (d3){a.x * b.x, a.y * b.y, a.z * b.z};
+}
+static d3 scaled(d3 a, double s) {
+    return (d3){a.x * s, a.y * s, a.z * s};
+}
+static double dot(d3 a, d3 b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+static d3 unit(d3 a) {
+    return scaled(a, 1 / sqrt(dot(a, a)));
+}
+static d3 of(cog_vec3 v) {
+    return (d3){v.x, v.y, v.z};
+}
+static double clamp01(double v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+// A surface point: world position, unit normal, and material.
+typedef struct surface {
+    d3 position, normal, base_color;
+    double metallic, roughness;
+} surface;
+
+// A light as the shader reads it, in world space.
+typedef struct light {
+    cog_light_type type;
+    d3 position, direction, color;
+    double intensity, range, inner_cos, outer_cos;
+    uint32_t layers;
+} light;
+
+// glTF 2.0's BRDF (Appendix B) times the cosine at the surface, for unit directions toward the viewer and the light.
+static d3 brdf(surface s, d3 view, d3 to_light) {
+    double n_dot_l = dot(s.normal, to_light);
+    if (n_dot_l <= 0) return (d3){};
+    double alpha = s.roughness * s.roughness, a2 = alpha * alpha;
+    d3 h = unit(add(to_light, view));
+    double n_dot_v = fmax(fabs(dot(s.normal, view)), 1e-4), n_dot_h = clamp01(dot(s.normal, h)),
+           v_dot_h = clamp01(dot(view, h));
+    d3 f0 = add(scaled((d3){0.04, 0.04, 0.04}, 1 - s.metallic), scaled(s.base_color, s.metallic));
+    d3 fresnel = add(f0, scaled(sub((d3){1, 1, 1}, f0), pow(1 - v_dot_h, 5)));
+    double f = n_dot_h * n_dot_h * (a2 - 1) + 1;
+    double distribution = a2 / fmax(M_PI * f * f, 1e-9);
+    double visibility = 1 / (n_dot_l + sqrt(a2 + (1 - a2) * n_dot_l * n_dot_l)) /
+                        (n_dot_v + sqrt(a2 + (1 - a2) * n_dot_v * n_dot_v));
+    d3 diffuse = scaled(mul(sub((d3){1, 1, 1}, fresnel), s.base_color), (1 - s.metallic) / M_PI);
+    return scaled(add(diffuse, scaled(fresnel, distribution * visibility)), n_dot_l);
+}
+
+// The radiance l gives position, and the unit direction toward it in *to_light: KHR_lights_punctual's range falloff
+// and spot cone.
+static d3 radiance(const light *l, d3 position, d3 *to_light) {
+    d3 color = scaled(l->color, l->intensity);
+    if (l->type == COG_LIGHT_DIRECTIONAL) {
+        *to_light = scaled(l->direction, -1);
+        return color;
+    }
+    d3 toward = sub(l->position, position);
+    double d2 = dot(toward, toward), ratio2 = d2 / (l->range * l->range);
+    *to_light = scaled(toward, 1 / sqrt(d2));
+    double falloff = clamp01(1 - ratio2 * ratio2) / d2;
+    if (l->type == COG_LIGHT_SPOT) {
+        double cone = clamp01((dot(l->direction, scaled(*to_light, -1)) - l->outer_cos) /
+                              fmax(l->inner_cos - l->outer_cos, 0.001));
+        falloff *= cone * cone;
+    }
+    return scaled(color, falloff);
+}
+
+// What the orthographic camera looking down -Z sees of s, a node of layers: ambient times its base colour, and the
+// count lights sharing a layer with it.
+static d3 shade(surface s, uint32_t layers, d3 ambient, const light *lights, int count) {
+    const d3 view = {0, 0, 1};
+    d3 color = mul(ambient, s.base_color);
+    for (int i = 0; i < count; i++) {
+        if (!(lights[i].layers & layers)) continue;
+        d3 to_light;
+        d3 arriving = radiance(&lights[i], s.position, &to_light);
+        color = add(color, mul(brdf(s, view, to_light), arriving));
+    }
+    return color;
+}
+
+// The normal of a surface facing +Z with tangent +X tilted by a normal texture's texel, decoded as the GPU reads it.
+static d3 mapped_normal(const uint8_t texel[3]) {
+    d3 n = {texel[0] / 255.0 * 2 - 1, texel[1] / 255.0 * 2 - 1, texel[2] / 255.0 * 2 - 1};
+    // Tangent +X, bitangent cross(+Z, +X) = +Y, normal +Z.
+    return unit(n);
+}
+
+// The default normal texture's texel, which a mesh with normals, UV and tangents is tilted by when its material sets
+// none: (0.5, 0.5, 1) as bytes.
+static const uint8_t flat_texel[3] = {128, 128, 255};
+
+// The point at target pixel AT(x, y), expected to read linear, within a tolerance of 2.
+static probe_point expect(int32_t x, int32_t y, d3 linear) {
+    return (probe_point){AT(x, y), {srgb_byte(clamp01(linear.z)), srgb_byte(clamp01(linear.y)),
+                                    srgb_byte(clamp01(linear.x)), 255}, 2};
+}
+
+// The world position of the centre of target pixel AT(x, y), on the plane z = 0.
+static d3 pixel_centre(int32_t x, int32_t y) {
+    return (d3){x + 0.5, y - 0.5, 0};
+}
+
+// ---- scenes
+
+// A lit material of base colour, emissive, metallic and roughness, opaque.
+static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, float roughness) {
+    cog_material material = cog_material_create(
+        cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
+    const float data[12] = {base_color.x, base_color.y, base_color.z, 1, emissive.x, emissive.y, emissive.z,
+                            metallic,     roughness};
+    cog_material_set_binding(material, "material", (cog_gfx_bind){.data = COG_BYTES(data)});
+    return material;
+}
+
+// A node carrying light l, at position, turned by rotation; and l as the shader reads it.
+static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_transform(node, position, rotation, (cog_vec3){1, 1, 1});
+    cog_node_set_light(node, l);
+    return (light){
+        .type = l->type,
+        .position = of(position),
+        .direction = of(cog_quat_rotate(rotation, (cog_vec3){0, 0, -1})),
+        .color = of(l->color),
+        .intensity = l->intensity,
+        .range = l->range,
+        .inner_cos = cos(l->inner_angle),
+        .outer_cos = cos(l->outer_angle),
+        .layers = l->layers,
+    };
+}
+
+// The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
+static void make_scene(uint32_t layers, cog_vec3 ambient) {
+    scene = cog_scene_create();
+    cog_node camera = cog_node_create(scene, (cog_node){});
+    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers,
+                                              .clear_color = {0, 0, 255, 255}});
+    cog_scene_set_ambient_light(scene, ambient);
+}
+
+// A square of the built-in quad, size across, at x, y, in layers, with material.
+static cog_node square_of(float x, float y, float size, uint32_t layers, cog_material material) {
+    cog_node node = square((cog_node){}, x, y, material);
+    cog_node_set_scale(node, (cog_vec3){size, size, 1});
+    cog_node_set_layers(node, layers);
+    return node;
+}
+
+// Steps until lit and its variants are ready, so the next render draws through them.
+static bool settle_lit(void) {
+    return settle_shader(cog_gfx_shader_get("cog:shaders/lit"));
+}
+
+// A white directional light shining down -Z turned about axis by degrees, of intensity, in layers.
+static light directional(cog_vec3 axis, float degrees, float intensity, uint32_t layers) {
+    return add_light((cog_vec3){}, cog_quat_from_axis_angle(axis, cog_deg_to_rad(degrees)),
+                     &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 1, 1}, .intensity = intensity,
+                                  .layers = layers});
+}
+
+// What the camera sees of a point facing it, of normal and material, lit by sun alone.
+static d3 sunlit(const light *sun, d3 normal, d3 base_color, double metallic, double roughness) {
+    return shade((surface){{}, normal, base_color, metallic, roughness}, 1, (d3){}, sun, 1);
+}
+
+// ---- metallic 0 and 1, roughness 0.2 and 1, under one directional light
+
+// The point of a vector given in the frame of a node turned by rotation, in world space.
+static d3 turned(cog_quat rotation, d3 v) {
+    return of(cog_quat_rotate(rotation, (cog_vec3){(float)v.x, (float)v.y, (float)v.z}));
+}
+
+static void under_a_directional_light(void) {
+    make_scene(3, (cog_vec3){});
+    // Above, squares facing the view, lit nearly along it, so the highlight of roughness 0.2 shows. Below, squares
+    // turned 75 degrees about Y, lit by a light in their layer 2 mirroring the view about their normal, so Fresnel's
+    // grazing term shows.
+    const light facing_sun = directional((cog_vec3){1, 0, 0}, -10, 0.5f, 1);
+    const cog_quat grazing = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, cog_deg_to_rad(75));
+    const light grazing_sun = directional((cog_vec3){0, 1, 0}, 150, 0.5f, 2);
+    const cog_vec3 base = {0.6f, 0.4f, 0.2f};
+    const float metallic[4] = {0, 1, 0, 1}, roughness[4] = {0.2f, 0.2f, 1, 1};
+    probe_point points[8];
+    for (int i = 0; i < 4; i++) {
+        float x = -240.0f + 160 * (float)i;
+        cog_material material = lit(base, (cog_vec3){}, metallic[i], roughness[i]);
+        square_of(x, 50, 80, 1, material);
+        cog_node turned_square = square((cog_node){}, x, -50, material);
+        cog_node_set_layers(turned_square, 2);
+        cog_node_set_transform(turned_square, (cog_vec3){x, -50, 0}, grazing, (cog_vec3){240, 80, 1});
+        surface s = {{}, mapped_normal(flat_texel), of(base), metallic[i], roughness[i]};
+        points[i * 2] = expect((int32_t)x, 50, shade(s, 1, (d3){}, &facing_sun, 1));
+        s.normal = turned(grazing, s.normal);
+        points[i * 2 + 1] = expect((int32_t)x, -50, shade(s, 2, (d3){}, &grazing_sun, 1));
+    }
+    CHECK(settle_lit());
+    CHECK(probe_check(points, 8, __FILE__, __LINE__));
+}
+
+BODY(under_a_directional_light)
+
+TEST_CHILD(lights_directionally) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_under_a_directional_light);
+}
+
+TEST(a_lit_plane_under_a_directional_light_matches_the_cpu_model_for_metallic_0_and_1_and_roughness_0_2_and_1) {
+    struct test_child child;
+    SPAWN(lights_directionally, &child);
+    check_child(&child);
+}
+
+// ---- a point light inside and beyond its range; a spot light inside, between and outside its cones
+
+static void under_point_and_spot_lights(void) {
+    make_scene(1, (cog_vec3){});
+    // One white, rough plane across the target: a point light 20 above it on the left, reaching 100, and a spot
+    // light 100 above it on the right, shining down, full within 0.2 radians and none past 0.4.
+    square_of(0, 0, 640, 1, lit((cog_vec3){1, 1, 1}, (cog_vec3){}, 0, 1));
+    const light lights[2] = {
+        add_light((cog_vec3){-160, 0, 20}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_POINT, .color = {1, 1, 1}, .intensity = 800, .range = 100,
+                               .layers = 1}),
+        add_light((cog_vec3){160, 0, 100}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_SPOT, .color = {1, 1, 1}, .intensity = 20000, .range = 1000,
+                               .inner_angle = 0.2f, .outer_angle = 0.4f, .layers = 1}),
+    };
+    // Below the point light, along the falloff, past its range, where its falloff alone would still light the plane,
+    // and both ways; then below the spot light, inside its inner cone (10 / 100 is 0.1 radians), between its cones,
+    // and outside its outer one (50 / 100 is 0.46 radians).
+    const int32_t xs[] = {-160 + 0,  -160 + 20, -160 + 40, -160 + 60, -160 + 80, -160 + 120, -160 - 120,
+                          160 + 0,   160 + 10,  160 + 25,  160 + 32,  160 + 38,  160 + 50,   160 - 50};
+    probe_point points[14];
+    for (int i = 0; i < 14; i++) {
+        surface s = {pixel_centre(xs[i], 0), mapped_normal(flat_texel), {1, 1, 1}, 0, 1};
+        points[i] = expect(xs[i], 0, shade(s, 1, (d3){}, lights, 2));
+    }
+    CHECK(settle_lit());
+    CHECK(probe_check(points, 14, __FILE__, __LINE__));
+    // Beyond the point light's range and outside the spot's outer cone, black, and where they light, not.
+    PROBE({AT(-40, 0), BLACK}, {AT(-280, 0), BLACK}, {AT(210, 0), BLACK}, {AT(110, 0), BLACK});
+    CHECK(points[0].bytes[0] > 100 && points[7].bytes[0] > 100);
+}
+
+BODY(under_point_and_spot_lights)
+
+TEST_CHILD(lights_by_point_and_spot) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_under_point_and_spot_lights);
+}
+
+TEST(a_point_light_falls_off_to_none_at_its_range_and_a_spot_light_is_full_inside_its_inner_cone_none_outside_its_outer) {
+    struct test_child child;
+    SPAWN(lights_by_point_and_spot, &child);
+    check_child(&child);
+}
+
+// ---- the ambient light and emission, with no lights
+
+static void in_ambient_light(void) {
+    make_scene(1, (cog_vec3){});
+    const cog_vec3 base = {0.5f, 1, 1}, glow = {0.25f, 0.125f, 0};
+    square_of(-100, 0, 100, 1, lit(base, (cog_vec3){}, 0, 1));
+    square_of(100, 0, 100, 1, lit(base, glow, 0, 1));
+    CHECK(settle_lit());
+    // Black by default; emission shows on its own.
+    PROBE({AT(-100, 0), BLACK}, expect(100, 0, of(glow)), {AT(0, 0), BLUE});
+    // The ambient light times the base colour, plus emission.
+    cog_scene_set_ambient_light(scene, (cog_vec3){0.2f, 0.4f, 0.6f});
+    PROBE(expect(-100, 0, (d3){0.1, 0.4, 0.6}), expect(100, 0, (d3){0.1 + 0.25, 0.4 + 0.125, 0.6}));
+}
+
+BODY(in_ambient_light)
+
+TEST_CHILD(lights_ambiently) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_in_ambient_light);
+}
+
+TEST(with_no_lights_a_lit_node_shows_the_ambient_light_times_its_base_color_black_by_default_plus_its_emission) {
+    struct test_child child;
+    SPAWN(lights_ambiently, &child);
+    check_child(&child);
+}
+
+// ---- every type of light adding up, and a light's layers
+
+static void adding_up(void) {
+    make_scene(3, (cog_vec3){0.05f, 0.05f, 0.05f});
+    // A directional light in layers 1 and 2; a point and a spot light in layer 1 only, reaching every square.
+    const light lights[3] = {
+        add_light((cog_vec3){}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, cog_deg_to_rad(30)),
+                  &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 0.5f, 0.25f}, .intensity = 0.5f,
+                               .layers = 3}),
+        add_light((cog_vec3){-50, 0, 80}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_POINT, .color = {0.25f, 1, 0.5f}, .intensity = 6000, .range = 1000,
+                               .layers = 1}),
+        add_light((cog_vec3){50, 0, 200}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_SPOT, .color = {0.5f, 0.25f, 1}, .intensity = 30000, .range = 1000,
+                               .inner_angle = 0.9f, .outer_angle = 1.2f, .layers = 1}),
+    };
+    const cog_vec3 base = {0.8f, 0.8f, 0.8f};
+    cog_material material = lit(base, (cog_vec3){}, 0, 0.5f);
+    // Squares in layer 1, layer 1 and layer 2.
+    const float xs[3] = {-150, 0, 150};
+    const uint32_t layers[3] = {1, 1, 2};
+    probe_point points[6];
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        square_of(xs[i], 0, 100, layers[i], material);
+        for (int32_t dx = -30; dx <= 30; dx += 60) {
+            int32_t x = (int32_t)xs[i] + dx;
+            surface s = {pixel_centre(x, 0), mapped_normal(flat_texel), of(base), 0, 0.5};
+            points[n++] = expect(x, 0, shade(s, layers[i], (d3){0.05, 0.05, 0.05}, lights, 3));
+        }
+    }
+    CHECK(settle_lit());
+    CHECK(probe_check(points, n, __FILE__, __LINE__));
+    // The point and spot lights do reach the square in layer 2's place: on a node in layer 1 there, it is brighter.
+    surface s = {pixel_centre(150, 0), mapped_normal(flat_texel), of(base), 0, 0.5};
+    d3 outside = shade(s, 2, (d3){0.05, 0.05, 0.05}, lights, 3);
+    d3 inside = shade(s, 1, (d3){0.05, 0.05, 0.05}, lights, 3);
+    CHECK(inside.x + inside.y + inside.z > outside.x + outside.y + outside.z + 0.15);
+}
+
+BODY(adding_up)
+
+TEST_CHILD(adds_up) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_adding_up);
+}
+
+TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_a_nodes_leaves_it_unlit_by_it) {
+    struct test_child child;
+    SPAWN(adds_up, &child);
+    check_child(&child);
+}
+
+// ---- the textures, and meshes without UV, tangents or normals
+
+// A 1 by 1 or 2 by 2 RGBA8 texture of pixels, row by row from the top.
+static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
+    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                                 .size = {size, size},
+                                                                                 .data = {pixels, size * size * 4}});
+}
+
+// A node of a mesh, 80 by 80, at x, with material: a square from -1 to 1 in XY facing +Z, of layout, its vertices
+// given each corner's position, normal and UV from the top left.
+static cog_node square_mesh(float x, cog_mesh_layout layout, cog_material material) {
+    static const float corner_x[4] = {-1, 1, 1, -1}, corner_y[4] = {-1, -1, 1, 1};
+    static const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+    float vertices[4 * 8];
+    uint32_t size = 0;
+    for (int i = 0; i < 4; i++) {
+        vertices[size++] = corner_x[i];
+        vertices[size++] = corner_y[i];
+        vertices[size++] = 0;
+        if (layout.formats[1]) {
+            vertices[size++] = 0;
+            vertices[size++] = 0;
+            vertices[size++] = 1;
+        }
+        if (layout.formats[2]) {
+            vertices[size++] = (corner_x[i] + 1) / 2;
+            vertices[size++] = (1 - corner_y[i]) / 2;
+        }
+    }
+    cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
+                                    COG_BYTES(indices));
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_mesh(node, mesh);
+    cog_node_set_material(node, material);
+    cog_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){40, 40, 1});
+    return node;
+}
+
+static void texturing(void) {
+    make_scene(1, (cog_vec3){});
+    const light sun = directional((cog_vec3){1, 0, 0}, -35, 2, 1);
+    const cog_vec3 white = {1, 1, 1};
+    cog_gfx_sampler nearest =
+        cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_NEAREST});
+    // A base colour texture: red and green on top, blue and grey below.
+    static const uint8_t quadrants[] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 255};
+    cog_material based = lit(white, (cog_vec3){}, 0, 1);
+    cog_material_set_binding(based, "base_color_texture", (cog_gfx_bind){.texture = texture_of(2, quadrants)});
+    cog_material_set_binding(based, "material_sampler", (cog_gfx_bind){.sampler = nearest});
+    square_of(-250, 0, 80, 1, based);
+    // A metallic-roughness texture: roughness 0.2 in G and metallic 1 in B, times the material's 1 and 1.
+    static const uint8_t metal_smooth[4] = {0, 51, 255, 255};
+    cog_material metal = lit((cog_vec3){0.8f, 0.6f, 0.4f}, (cog_vec3){}, 1, 1);
+    cog_material_set_binding(metal, "metallic_roughness_texture", (cog_gfx_bind){.texture = texture_of(1, metal_smooth)});
+    square_of(-150, 0, 80, 1, metal);
+    // A normal texture tilting the normal toward +X, the quad's tangent.
+    static const uint8_t tilted[4] = {204, 128, 230, 255};
+    cog_material bumped = lit(white, (cog_vec3){}, 0, 1);
+    cog_material_set_binding(bumped, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
+    square_of(-50, 0, 80, 1, bumped);
+    // Without UV, a black base colour texture is left out; without tangents, or without normals, so is the normal
+    // texture, the last shaded flat.
+    static const uint8_t black[4] = {0, 0, 0, 255};
+    cog_material unsampled = lit(white, (cog_vec3){}, 0, 1);
+    cog_material_set_binding(unsampled, "base_color_texture", (cog_gfx_bind){.texture = texture_of(1, black)});
+    cog_material_set_binding(unsampled, "normal_texture", (cog_gfx_bind){.texture = texture_of(1, tilted)});
+    square_mesh(50, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}}, unsampled);
+    square_mesh(150, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}},
+                bumped);
+    square_mesh(250, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, unsampled);
+    const d3 up = mapped_normal(flat_texel), facing = {0, 0, 1};
+    probe_point points[] = {
+        expect(-270, 20, sunlit(&sun, up, (d3){1, 0, 0}, 0, 1)),
+        expect(-230, 20, sunlit(&sun, up, (d3){0, 1, 0}, 0, 1)),
+        expect(-270, -20, sunlit(&sun, up, (d3){0, 0, 1}, 0, 1)),
+        expect(-230, -20, sunlit(&sun, up, (d3){128 / 255.0, 128 / 255.0, 128 / 255.0}, 0, 1)),
+        expect(-150, 0, sunlit(&sun, up, (d3){0.8, 0.6, 0.4}, 1, 0.2)),
+        expect(-50, 0, sunlit(&sun, mapped_normal(tilted), (d3){1, 1, 1}, 0, 1)),
+        expect(50, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
+        expect(150, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
+        expect(250, 0, sunlit(&sun, facing, (d3){1, 1, 1}, 0, 1)),
+    };
+    CHECK(settle_lit());
+    CHECK(probe_check(points, sizeof points / sizeof *points, __FILE__, __LINE__));
+    // The tilt and the metallic-roughness texture change the pixels: the CPU sees them differ from the defaults.
+    CHECK(points[5].bytes[0] != points[6].bytes[0] || points[5].bytes[1] != points[6].bytes[1]);
+    probe_point plain = expect(-150, 0, sunlit(&sun, up, (d3){0.8, 0.6, 0.4}, 1, 1));
+    CHECK(plain.bytes[2] + 10 < points[4].bytes[2] || plain.bytes[2] > points[4].bytes[2] + 10);
+}
+
+BODY(texturing)
+
+TEST_CHILD(textures) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_texturing);
+}
+
+TEST(base_color_metallic_roughness_and_normal_textures_shade_as_gltf_defines_and_meshes_without_uv_tangents_or_normals_draw) {
+    struct test_child child;
+    SPAWN(textures, &child);
+    check_child(&child);
+}
+
+// ---- the default material
+
+static void by_default(void) {
+    make_scene(1, (cog_vec3){});
+    const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
+    cog_node node = square_of(0, 0, 100, 1, (cog_material){});
+    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    CHECK(settle_lit());
+    PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
+          {AT(60, 0), BLUE});
+}
+
+BODY(by_default)
+
+TEST_CHILD(lights_by_default) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_by_default);
+}
+
+TEST(a_node_with_a_mesh_and_no_material_draws_white_and_lit_through_the_default_material) {
+    struct test_child child;
+    SPAWN(lights_by_default, &child);
+    check_child(&child);
+}
+
+// ---- a custom shader including cog:wgsl/lighting
+
+// Lights its node as a rough, half-metallic, orange surface, with the normal its mesh gives.
+static const char custom_wgsl[] =
+    "#include cog:wgsl/lighting\n"
+    "struct Out {\n"
+    "    @builtin(position) at: vec4f,\n"
+    "    @location(0) position: vec3f,\n"
+    "    @location(1) normal: vec3f,\n"
+    "    @location(2) @interpolate(flat) layers: u32,\n"
+    "}\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(1) n: vec3f) -> Out {\n"
+    "    let world = nodes[i].world * vec4f(p, 1.0);\n"
+    "    return Out(scene.projection * scene.view * world, world.xyz, cog_normal_to_world(nodes[i].world, n),\n"
+    "               nodes[i].layers);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+    "    let surface = CogSurface(in.position, normalize(in.normal), vec3f(0.7, 0.5, 0.3), 0.5, 0.5);\n"
+    "    return vec4f(cog_lighting(surface, in.layers), 1.0);\n"
+    "}\n";
+
+static void customizing(void) {
+    make_scene(3, (cog_vec3){0.1f, 0.1f, 0.1f});
+    // Mirrored point lights, one per layer, over a lit square on the left and a custom one on the right.
+    const light lights[2] = {
+        add_light((cog_vec3){-100, 10, 40}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_POINT, .color = {1, 1, 1}, .intensity = 3000, .range = 200,
+                               .layers = 1}),
+        add_light((cog_vec3){100, 10, 40}, cog_quat_identity(),
+                  &(cog_light){.type = COG_LIGHT_POINT, .color = {1, 1, 1}, .intensity = 3000, .range = 200,
+                               .layers = 2}),
+    };
+    const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}};
+    cog_material lit_material = lit((cog_vec3){0.7f, 0.5f, 0.3f}, (cog_vec3){}, 0.5f, 0.5f);
+    cog_gfx_shader custom = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
+    cog_material custom_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = custom});
+    square_mesh(-100, layout, lit_material);
+    cog_node_set_layers(square_mesh(100, layout, custom_material), 2);
+    probe_point points[10];
+    int n = 0;
+    for (int32_t dx = -30; dx <= 30; dx += 15) {
+        for (int side = 0; side < 2; side++) {
+            int32_t x = (side ? 100 : -100) + dx;
+            surface s = {pixel_centre(x, 5), {0, 0, 1}, {0.7, 0.5, 0.3}, 0.5, 0.5};
+            points[n++] = expect(x, 5, shade(s, side ? 2 : 1, (d3){0.1, 0.1, 0.1}, lights, 2));
+        }
+    }
+    CHECK(settle_shader(custom) && settle_lit());
+    CHECK(probe_check(points, n, __FILE__, __LINE__));
+}
+
+BODY(customizing)
+
+TEST_CHILD(lights_custom) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_customizing);
+}
+
+TEST(a_custom_shader_including_cog_wgsl_lighting_gives_the_same_pixels_as_lit) {
+    struct test_child child;
+    SPAWN(lights_custom, &child);
+    check_child(&child);
+}
+
+#endif

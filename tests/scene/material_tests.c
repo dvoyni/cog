@@ -380,6 +380,8 @@ TEST(a_managed_material_is_in_its_ids_handle_goes_when_it_unloads_and_takes_the_
 
 static void drawing_by_default(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    // White ambient light, which shows the default material's white base colour as it is.
+    cog_scene_set_ambient_light(scene, (cog_vec3){1, 1, 1});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
     cog_material material = material_of(shader);
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
