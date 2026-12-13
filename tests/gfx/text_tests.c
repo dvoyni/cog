@@ -185,6 +185,21 @@ TEST(trailing_spaces_widen_no_line_and_keep_their_places) {
 
 // ---- alignment, line height and pivot, with no adapter
 
+TEST(a_line_a_wrap_ends_aligns_by_its_own_width_not_by_the_start_of_the_word_that_wrapped) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    // "th" of "three" fits before the wrap, and is laid out again on the next line.
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    style.max_width = cog_gfx_font_measure_text(font, "one two th", &style).x;
+    for (int align = COG_GFX_TEXT_ALIGN_CENTER; align <= COG_GFX_TEXT_ALIGN_RIGHT; align++) {
+        style.align = (cog_gfx_text_align)align;
+        cog_gfx_text_glyph wraps[13], breaks[13];
+        CHECK_EQ_UINT(13, LAY(font, "one two three", &style, wraps));
+        CHECK_EQ_UINT(13, LAY(font, "one two \nthree", &style, breaks));
+        CHECK(same_places(wraps, breaks, 13));
+    }
+    cog_gfx_font_destroy(font);
+}
+
 TEST(centred_and_right_aligned_lines_sit_within_the_blocks_width) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     static const char text[] = "one\nlonger line";

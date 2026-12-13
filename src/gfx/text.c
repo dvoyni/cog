@@ -77,9 +77,9 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     bool wraps = style->max_width > 0 && style->size > 0;
     // Each character placed at the pen, on its line's baseline from the block's top, +Y up, after the character before
     // it, which kerns it, unless it starts its line. A word that would end past max_width, and does not start its
-    // line, goes on to the next, laid out again from its start: what it wrote is written over.
-    uint32_t word_first = 0;
-    bool word_starts_line = false;
+    // line, goes on to the next, laid out again from its start with the line as it was there: what the word wrote is
+    // written over, and the width it gave the line taken back.
+    layout at_word = l; // the line where its word started
     for (const char *at = text; *at;) {
         const char *start = at;
         uint32_t codepoint = cog_gfx_next_codepoint(&at);
@@ -93,16 +93,15 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
             l.word = nullptr;
         } else if (!l.word) {
             l.word = start;
-            word_first = l.written;
-            word_starts_line = !l.inked;
+            at_word = l;
         }
         cog_vec2 at_pen = {l.pen, -(baseline + (float)l.lines * line_height)};
         cog_gfx_font_char c = cog_gfx_font_place_char(font, codepoint, at_pen, call);
         if (!c.font.id) break; // the font went while laid out
         float kern = cog_gfx_font_kern(font, l.before, c, call);
         float end = c.pen.x + kern + c.advance + spacing;
-        if (!space && wraps && end * style->size > style->max_width && !word_starts_line) {
-            l.written = word_first;
+        if (!space && wraps && end * style->size > style->max_width && at_word.inked) {
+            l = at_word;
             at = l.word;
             end_line(&l);
             continue;
