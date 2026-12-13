@@ -10,11 +10,8 @@ cog_box cog_mesh_get_bounds(cog_mesh) { return (cog_box){}; }
 void cog_material_set_binding(cog_material, const char *, cog_gfx_bind) {}
 bool cog_node_get_camera_ray(cog_node, cog_vec2, cog_ray *) { return false; }
 bool cog_node_get_camera_target_pixel(cog_node, cog_vec3, cog_vec2 *) { return false; }
-cog_animation cog_animation_create(cog_resource, cog_bytes, float) { return (cog_animation){}; }
 cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *, uint32_t, const float *, float) { return (cog_animation){}; }
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
-cog_animation cog_animation_get(const char *) { return (cog_animation){}; }
-void cog_animation_destroy(cog_animation) {}
 const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
 const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
@@ -29,10 +26,6 @@ void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
 void cog_node_set_light(cog_node, const cog_light *) {}
 void cog_node_set_sound_emitter(cog_node, cog_voice) {}
 void cog_node_set_sound_listener(cog_node, bool) {}
-void cog_node_play_animation(cog_node, cog_animation, bool, float) {}
-void cog_node_set_animation_speed(cog_node, float) {}
-void cog_node_stop_animation(cog_node) {}
-float cog_node_get_animation_time(cog_node) { return 0; }
 void cog_node_set_sprite_color(cog_node, cog_color) {}
 void cog_node_set_text_color(cog_node, cog_color) {}
 void cog_node_set_text_outline(cog_node, cog_color, float) {}

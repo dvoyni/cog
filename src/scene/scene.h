@@ -16,6 +16,7 @@ typedef enum cog_scene_kind {
     COG_SCENE_CAMERA,   // a cog_camera
     COG_SCENE_MESH,     // a cog_mesh
     COG_SCENE_MATERIAL, // a cog_material
+    COG_SCENE_ANIMATION, // a cog_scene_animations
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -136,6 +137,52 @@ bool cog_scene_material_kept(cog_material material);
 // 1, resolved the first time; one its shader does not declare there is left out. Nothing until the shader is ready, for 0 silently, and for a stale
 // handle, failing call. The render callback's.
 void cog_scene_material_set_group_1(cog_material material, const char *call);
+
+// Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in
+// CPU memory, READY at its create, from any thread.
+
+// An animation a node plays, from when it was at 0: the time into it is scene_time * speed - start, so a change of
+// speed moves start and the time continues from where it was.
+typedef struct cog_scene_playing {
+    cog_animation animation; // 0 for none
+    double start;
+    float speed;
+    bool loop;
+} cog_scene_playing;
+
+// The animation kind's record: what a node plays, and what it fades from, from fade_start on the scene clock over
+// fade_length seconds, 0 for none. current.speed is the node's, kept while nothing plays, which the next animation
+// played takes.
+typedef struct cog_scene_animations {
+    cog_scene_playing current, previous;
+    double fade_start;
+    float fade_length;
+} cog_scene_animations;
+
+// cog:wgsl/scene's CogNodeAnimation and the animation fields of CogNode, as WGSL lays them out.
+typedef struct cog_scene_gpu_animation {
+    uint32_t data_offset; // in u32s
+    float start, speed, duration;
+    uint32_t looping;
+} cog_scene_gpu_animation;
+
+typedef struct cog_scene_gpu_animations {
+    cog_scene_gpu_animation current, previous;
+    float fade_start, fade_length;
+} cog_scene_gpu_animations;
+
+// The animation data of one prepare's group 0, from offset 0, each animation's once, padded to whole u32s. The main
+// thread's.
+typedef struct cog_scene_animation_data {
+    unsigned char *bytes;
+    uint32_t size, capacity;
+    uint64_t pack; // the prepare it is packed for: a new number for each
+} cog_scene_animation_data;
+
+// The animation fields of node's CogNode, each of its animations' data added to data the first time data's pack sees
+// it. An animation not READY, such as one whose id still loads, reads as none; a stale one fails call. Zero for a node
+// playing nothing. The render callback's.
+cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call);
 
 // Sprites (api.md, scene; architecture.md, Scene, Sprites).
 
