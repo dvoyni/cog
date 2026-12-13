@@ -45,6 +45,8 @@ static struct {
     enum { awake, suspend_asked, suspended } lifecycle;
     double suspended_at;  // by cog_hooks.clock, while suspended
     double suspended_for; // the time spent suspended before
+    uint64_t frames;      // frames and steps begun
+    double frame_at, previous_frame_at; // by cog_loop_time, when the latest and the one before began
 } loop;
 
 // One queued piece of work, its data's copy after it, aligned.
@@ -244,6 +246,7 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
+    loop.frame_at = cog_loop_time();
     cog_device_start();
     cog_audio_start(!cog_test_no_audio());
 }
@@ -313,8 +316,24 @@ static void render(void) {
     if (cog_hooks.present) cog_hooks.present();
 }
 
+uint64_t cog_loop_frames(void) {
+    return loop.frames;
+}
+
+double cog_loop_frame_delta(void) {
+    return loop.frame_at - loop.previous_frame_at;
+}
+
+// Counts a frame or step begun, and when, by cog_loop_time.
+static void begin(void) {
+    loop.frames++;
+    loop.previous_frame_at = loop.frame_at;
+    loop.frame_at = cog_loop_time();
+}
+
 bool cog_loop_frame(void) {
     if (quitting()) return false;
+    begin();
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
@@ -334,6 +353,7 @@ static bool step_ends(void) {
 
 bool cog_loop_step(void) {
     if (quitting()) return step_ends();
+    begin();
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     if (loop.lifecycle == suspend_asked) {
