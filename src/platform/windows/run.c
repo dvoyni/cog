@@ -48,11 +48,12 @@ static const char *open_test_window(const cog_window_changes *changes) {
     return open_window_for(changes, true);
 }
 
-// Step 1: the window opened if a setter asked for it, the changes asked applied, and the messages waiting handed to the
-// window procedure.
+// Step 1: the window opened if a setter asked for it, the changes asked applied, the messages waiting handed to the
+// window procedure, and the gamepads read, window or not.
 static void begin_frame(void) {
     cog_window_begin_frame(open_window, cog_windows_apply_window_changes);
     if (cog_window_is_open()) cog_windows_pump_messages();
+    cog_windows_read_gamepads();
 }
 
 // The hooks of the window and its surface, but those a test put in place, the present counted.
@@ -63,15 +64,18 @@ static void use_window_hooks(void) {
     cog_hooks.present = present;
 }
 
-// Ends the loop: the last update waited for, what the engine held let go, and the window closed if it opened.
+// Ends the loop: the last update waited for, what the engine held let go, the gamepads stopped, and the window closed
+// if it opened.
 static void end_loop(void) {
     cog_loop_stop();
+    cog_windows_gamepads_stop();
     if (cog_window_is_open()) cog_windows_close_window_now();
 }
 
 void cog_run(void) {
     use_window_hooks();
     cog_loop_start();
+    cog_windows_gamepads_start();
     while (true) {
         presented = false;
         if (!cog_loop_frame()) break;
@@ -84,7 +88,9 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_test_desc desc;
     if (!cog_test_begin(given, body, &desc)) return 1;
     if (desc.offscreen) {
-        // The offscreen target, unless a test put its own in place; no begin_frame, so no window opens.
+        // The offscreen target, unless a test put its own in place; a begin_frame that reads the gamepads a test
+        // started, and opens no window.
+        if (!cog_hooks.begin_frame) cog_hooks.begin_frame = cog_windows_read_gamepads;
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
         cog_loop_start();
