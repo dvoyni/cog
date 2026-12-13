@@ -620,6 +620,21 @@ extern void *cog_windows_low_memory_notification;
 // with a wrong structure size, which Windows refuses, so the window cannot be made.
 void *cog_windows_window(void);
 extern bool cog_windows_class_refused;
+
+// The system's cursor calls, unless a test puts its own in place, so that it holds a lock and hides the cursor without
+// touching the user's: ClipCursor, given a RECT *, or NULL to let cog's clip go, and SetCursor, given an HCURSOR, or
+// NULL for none.
+extern void (*cog_windows_clip_cursor)(const void *rect);
+extern void (*cog_windows_set_cursor)(void *cursor);
+
+// The cursor over the window, as cog shows it.
+typedef struct cog_windows_cursor_info {
+    cog_cursor shape; // the shape shown, or kept while hidden
+    void *shown;      // the HCURSOR set over the client area: NULL while hidden or locked
+    bool locked;      // whether the lock is held: the cursor clipped to the client area's centre
+} cog_windows_cursor_info;
+
+void cog_windows_read_cursor(cog_windows_cursor_info *info);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

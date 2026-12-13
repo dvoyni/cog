@@ -23,4 +23,14 @@ void cog_windows_pump_messages(void);
 // Closes the window for good, as cog_run ends.
 void cog_windows_close_window_now(void);
 
+// Reports the display: the monitor holding the window, or the primary monitor without a window.
+void cog_windows_report_display(void);
+
+// The cursor, from cursor.c: the changes asked applied, focus as activation gives it, a held lock clipped again as the
+// window moves or resizes, and the cursor to set over the client area, NULL for none.
+void cog_windows_apply_cursor(const cog_window_changes *changes);
+void cog_windows_cursor_focus(bool focused);
+void cog_windows_recentre_cursor_lock(void);
+HCURSOR cog_windows_cursor_shown(void);
+
 #endif // COG_PLATFORM_WIN32_H
