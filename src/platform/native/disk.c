@@ -1,0 +1,297 @@
+// The disk file systems on Windows, Linux, macOS and iOS: a folder read and written through each system's calls
+// (platform.h's Disks), each operation a background job item, so no call blocks (api.md, File systems; architecture.md,
+// Files). Each system gives its folders and its calls; Android's come with its own ticket.
+//
+// A missing name answers not found; any other error of the system fails, logged with the path and the system's
+// reason. Each name the game gave must match the one on disk exactly, or the path answers not found: Linux's disks
+// see to it, and the names on Apple's and Windows', which ignore case by default, are checked (cog_disk_same_case).
+//
+// A read's bytes are held by its request until the file space releases them. A write goes to a hidden file beside its
+// target, renamed over it once written, so a save is never left half written.
+
+#include "platform/platform.h"
+#include "core/core.h"
+#include "cog.h"
+
+#include <stdio.h>
+#include <string.h>
+
+typedef enum operation { operation_read, operation_stat, operation_list, operation_write, operation_remove } operation;
+
+static const char *const operation_names[] = {
+    [operation_read] = "read",    [operation_stat] = "stat",     [operation_list] = "list",
+    [operation_write] = "write", [operation_remove] = "remove",
+};
+
+// A read's bytes, held until the file space releases them.
+typedef struct held_read {
+    uint64_t request;
+    void *bytes;
+} held_read;
+
+typedef struct disk {
+    char *folder;   // the system's folder, then the app's and the root, without a trailing slash
+    size_t checked; // where in folder the names the game gave start: those the case check covers
+    cog_mutex lock; // guards the reads held
+    held_read *held;
+    uint32_t held_count, held_capacity;
+} disk;
+
+// One operation, run as a background job item.
+typedef struct task {
+    disk *disk;
+    cog_fs_request request;
+    operation operation;
+    const char *path; // valid until completed
+    cog_bytes data;   // a write's, valid until completed
+} task;
+
+// ---- paths
+
+// folder and name joined by a slash, or folder alone for an empty name, from cog_alloc.
+static char *join(const char *folder, const char *name) {
+    size_t f = strlen(folder), n = strlen(name);
+    while (n > 0 && name[n - 1] == '/') n--;
+    char *joined = cog_alloc(f + 1 + n + 1);
+    memcpy(joined, folder, f);
+    if (n > 0) joined[f++] = '/';
+    memcpy(joined + f, name, n);
+    joined[f + n] = '\0';
+    return joined;
+}
+
+// ---- running an operation
+
+// Completes request, operation's, with result and nothing more.
+static void complete(cog_fs_request request, operation operation, cog_fs_result result) {
+    switch (operation) {
+    case operation_read: cog_fs_complete_read(request, result, (cog_bytes){}); break;
+    case operation_stat: cog_fs_complete_stat(request, result, (cog_fs_entry){}); break;
+    case operation_list: cog_fs_complete_list(request, result, nullptr, 0); break;
+    case operation_write:
+    case operation_remove: cog_fs_complete(request, result); break;
+    }
+}
+
+// Completes request, operation's on full, as the system's result says: not found for a missing name, but for a write,
+// which makes it; failed for any other, logged with the path and the reason.
+static void fail(cog_fs_request request, operation operation, const char *full, cog_fs_result result,
+                 const char *reason) {
+    if (result == COG_FS_NOT_FOUND && operation != operation_write) {
+        complete(request, operation, COG_FS_NOT_FOUND);
+        return;
+    }
+    cog_fail_later("\"%s\": could not %s it: %s", full, operation_names[operation], reason);
+    complete(request, operation, COG_FS_ERROR);
+}
+
+static void read_file(disk *d, cog_fs_request request, const char *full) {
+    void *bytes = nullptr;
+    size_t size = 0;
+    char reason[cog_disk_reason_size];
+    cog_fs_result result = cog_disk_read_file(full, &bytes, &size, reason);
+    if (result != COG_FS_OK) {
+        fail(request, operation_read, full, result, reason);
+        return;
+    }
+    cog_mutex_lock(&d->lock);
+    if (d->held_count == d->held_capacity) {
+        d->held_capacity = d->held_capacity ? d->held_capacity * 2 : 16;
+        d->held = cog_realloc(d->held, d->held_capacity * sizeof *d->held);
+    }
+    d->held[d->held_count++] = (held_read){request.id, bytes};
+    cog_mutex_unlock(&d->lock);
+    cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){bytes, size});
+}
+
+static void stat_file(cog_fs_request request, const char *full) {
+    cog_fs_entry info = {};
+    char reason[cog_disk_reason_size];
+    cog_fs_result result = cog_disk_stat_file(full, &info, reason);
+    if (result == COG_FS_OK) cog_fs_complete_stat(request, COG_FS_OK, info);
+    else fail(request, operation_stat, full, result, reason);
+}
+
+static void list_folder(cog_fs_request request, const char *full) {
+    cog_fs_entry *entries = nullptr;
+    uint32_t count = 0;
+    char reason[cog_disk_reason_size];
+    cog_fs_result result = cog_disk_list_folder(full, &entries, &count, reason);
+    if (result == COG_FS_OK) cog_fs_complete_list(request, COG_FS_OK, entries, count);
+    else fail(request, operation_list, full, result, reason);
+    cog_free(entries);
+}
+
+// Makes the folders full lies in, those missing. What fails to be made, the write that follows reports.
+static void make_folders(char *full) {
+    for (char *slash = strchr(full + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
+        *slash = '\0';
+        cog_disk_make_folder(full);
+        *slash = '/';
+    }
+}
+
+static void write_file(cog_fs_request request, char *full, cog_bytes data) {
+    // The hidden file beside it: ".<name>.cog-<process>-<count>".
+    static uint32_t writes;
+    uint32_t n = __atomic_add_fetch(&writes, 1, __ATOMIC_RELAXED);
+    char *slash = strrchr(full, '/');
+    size_t folder = slash ? (size_t)(slash - full) + 1 : 0;
+    size_t size = strlen(full) + 64;
+    char *hidden = cog_alloc(size);
+    snprintf(hidden, size, "%.*s.%s.cog-%lu-%u", (int)folder, full, full + folder, cog_disk_process_id(), n);
+    char reason[cog_disk_reason_size];
+    cog_fs_result result = cog_disk_write_new_file(hidden, data, reason);
+    // Its folders are made on the first write.
+    if (result == COG_FS_NOT_FOUND) {
+        make_folders(full);
+        result = cog_disk_write_new_file(hidden, data, reason);
+    }
+    if (result == COG_FS_OK) {
+        result = cog_disk_rename_file(hidden, full, reason);
+        char ignored[cog_disk_reason_size];
+        if (result != COG_FS_OK) cog_disk_remove_file(hidden, ignored);
+    }
+    cog_free(hidden);
+    if (result != COG_FS_OK) fail(request, operation_write, full, result, reason);
+    else cog_fs_complete(request, COG_FS_OK);
+}
+
+static void remove_file(cog_fs_request request, const char *full) {
+    char reason[cog_disk_reason_size];
+    cog_fs_result result = cog_disk_remove_file(full, reason);
+    if (result == COG_FS_OK) cog_fs_complete(request, COG_FS_OK);
+    else fail(request, operation_remove, full, result, reason);
+}
+
+static bool run(void *payload, uint32_t) {
+    task t = *(task *)payload;
+    cog_free(payload);
+    char *full = join(t.disk->folder, t.path);
+    // A name the system would read as a separator or a drive could lead out of the folder, so nothing is looked up.
+    const char *problem = cog_disk_path_problem(t.path);
+    if (problem) {
+        cog_fail_later("\"%s\": could not %s it: the path %s", full, operation_names[t.operation], problem);
+        complete(t.request, t.operation, COG_FS_ERROR);
+    } else if (!cog_disk_same_case(full, t.disk->checked)) {
+        // A write would land on the name that differs, so it fails instead.
+        bool write = t.operation == operation_write;
+        if (write) cog_fail_later("\"%s\": could not write it: a name in it differs in case from the disk's", full);
+        complete(t.request, t.operation, write ? COG_FS_ERROR : COG_FS_NOT_FOUND);
+    } else {
+        switch (t.operation) {
+        case operation_read: read_file(t.disk, t.request, full); break;
+        case operation_stat: stat_file(t.request, full); break;
+        case operation_list: list_folder(t.request, full); break;
+        case operation_write: write_file(t.request, full, t.data); break;
+        case operation_remove: remove_file(t.request, full); break;
+        }
+    }
+    cog_free(full);
+    return true;
+}
+
+// ---- the callbacks
+
+// Starts operation as a background job, released at once: nothing asks about it.
+static void start(void *payload, cog_fs_request request, operation operation, const char *path, cog_bytes data) {
+    task *t = cog_alloc(sizeof *t);
+    *t = (task){payload, request, operation, path, data};
+    cog_job_release(cog_job_run(run, t, 1, COG_JOB_BACKGROUND));
+}
+
+static void disk_read(void *payload, cog_fs_request request, const char *path) {
+    start(payload, request, operation_read, path, (cog_bytes){});
+}
+
+static void disk_stat(void *payload, cog_fs_request request, const char *path) {
+    start(payload, request, operation_stat, path, (cog_bytes){});
+}
+
+static void disk_list(void *payload, cog_fs_request request, const char *path) {
+    start(payload, request, operation_list, path, (cog_bytes){});
+}
+
+static void disk_write(void *payload, cog_fs_request request, const char *path, cog_bytes data) {
+    start(payload, request, operation_write, path, data);
+}
+
+static void disk_remove(void *payload, cog_fs_request request, const char *path) {
+    start(payload, request, operation_remove, path, (cog_bytes){});
+}
+
+static void disk_release(void *payload, cog_fs_request request) {
+    disk *d = payload;
+    void *bytes = nullptr;
+    cog_mutex_lock(&d->lock);
+    for (uint32_t i = 0; i < d->held_count; i++) {
+        if (d->held[i].request != request.id) continue;
+        bytes = d->held[i].bytes;
+        d->held[i] = d->held[--d->held_count];
+        break;
+    }
+    cog_mutex_unlock(&d->lock);
+    cog_free(bytes);
+}
+
+// The file space calls it once every read's bytes are released, so none is held.
+static void disk_destroy(void *payload) {
+    disk *d = payload;
+    cog_free(d->held);
+    cog_free(d->folder);
+    cog_free(d);
+}
+
+static const cog_fs_writer disk_writer = {
+    {disk_read, disk_stat, disk_list, disk_release, disk_destroy},
+    disk_write,
+    disk_remove,
+};
+
+// ---- creating
+
+// Whether name, given as what, may be one: never NULL, nor starting with "/", nor holding "..", nor what the system
+// refuses; an app name also never empty nor holding "/". Fails call with the reason if not.
+static bool name_ok(const char *call, const char *what, const char *name, bool app) {
+    const char *wrong = !name                      ? "is NULL"
+                        : app && !*name            ? "is empty"
+                        : name[0] == '/'           ? "may not start with \"/\""
+                        : strstr(name, "..")       ? "may not contain \"..\""
+                        : app && strchr(name, '/') ? "may not contain \"/\""
+                                                   : cog_disk_path_problem(name);
+    if (!wrong) return true;
+    if (name) cog_fail_at_call(call, "\"%s\": the %s %s", name, what, wrong);
+    else cog_fail_at_call(call, "the %s %s", what, wrong);
+    return false;
+}
+
+// A disk over base, a system's folder from cog_alloc, which it takes, then app's folder unless NULL, then root.
+static disk *new_disk(char *base, const char *app, const char *root) {
+    disk *d = cog_alloc_zero(sizeof *d);
+    d->checked = strlen(base);
+    if (app) {
+        char *in_app = join(base, app);
+        cog_free(base);
+        base = in_app;
+    }
+    d->folder = join(base, root);
+    cog_free(base);
+    return d;
+}
+
+cog_fs cog_fs_create_disk(const char *root) {
+    if (!name_ok(__func__, "root", root, false)) return (cog_fs){};
+    char *base = cog_disk_files_folder(__func__);
+    if (!base) return (cog_fs){};
+    disk *d = new_disk(base, nullptr, root);
+    return cog_fs_create(&disk_writer.reader, d);
+}
+
+cog_fs_rw cog_fs_rw_create_disk(const char *app_name, const char *root) {
+    if (!app_name) app_name = "cog-engine";
+    if (!name_ok(__func__, "app name", app_name, true) || !name_ok(__func__, "root", root, false)) return (cog_fs_rw){};
+    char *base = cog_disk_user_folder(__func__);
+    if (!base) return (cog_fs_rw){};
+    disk *d = new_disk(base, app_name, root);
+    return cog_fs_rw_create(&disk_writer, d);
+}

@@ -22,7 +22,9 @@ const sources = [_]Sources{
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{"time.c"} },
     .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
-    // The disk file systems: POSIX I/O, with each system's folders and names' case. Android's come with its own ticket.
+    // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case.
+    // Android's come with its own ticket.
+    .{ .dir = "platform/native", .files = &.{"disk.c"}, .except = .android },
     .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
     .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
     .{ .dir = "platform/linux", .files = &.{"disk.c"} },
@@ -30,7 +32,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{ "device.c", "run.c", "stubs.c" }, .except = .macos },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
-    .{ .dir = "platform/windows", .files = &.{"stubs.c"} },
+    .{ .dir = "platform/windows", .files = &.{"disk.c"} },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
@@ -1543,14 +1545,16 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
     return out.getDirectory();
 }
 
-/// Runs an example's program from its folder, which every run repeats. On
-/// macOS and Linux its saves go to a home of the build's own in its cache,
-/// `examples-home`, kept from run to run, never to the user's.
+/// Runs an example's program from its folder, which every run repeats. Its
+/// saves go to a home of the build's own in its cache, `examples-home`, kept
+/// from run to run, never to the user's.
 fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath) *std.Build.Step.Run {
     const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
     run.addFileArg(folder.path(b, compile.out_filename));
     run.setCwd(.cache_root);
     run.setEnvironmentVariable("HOME", "examples-home");
+    // Windows' user data folder.
+    run.setEnvironmentVariable("APPDATA", "examples-home");
     // Linux's user data folder, else under HOME.
     run.removeEnvironmentVariable("XDG_DATA_HOME");
     return run;

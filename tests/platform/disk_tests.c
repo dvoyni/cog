@@ -1,7 +1,8 @@
-// The disk file systems on Linux and macOS: the default mount at the root, the read-only disk over the fixtures beside
-// the test executable, the read-write disk in the user data folder under a temporary home, names' case, errors and
-// single-thread mode, through cog.h, and a bundle's folder through platform's private header. Windows, Android and the
-// web skip them until their tickets bring their folders.
+// The disk file systems on Windows, Linux and macOS: the default mount at the root, the read-only disk over the
+// fixtures beside the test executable, the read-write disk in the user data folder under a temporary home, names in
+// UTF-8 and long paths, names' case, errors, Windows' own refusals and single-thread mode, through cog.h, and a
+// bundle's folder through platform's private header. Android and the web skip them until their tickets bring their
+// folders.
 
 // threads.h's nanosleep, setenv and mkdtemp, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -18,21 +19,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
 #define HAS_DISKS 1
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <dirent.h>
-#include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
 #endif
 
 // Skips the test where cog has no disk file systems yet.
-#if defined(_WIN32)
-#define NEEDS_DISKS() SKIP("#1590 brings Windows' folders")
-#elif defined(__wasm__)
+#if defined(__wasm__)
 #define NEEDS_DISKS() SKIP("#1627 brings the web's disks")
 #elif defined(__ANDROID__)
 #define NEEDS_DISKS() SKIP("#1661 brings Android's folders")
@@ -42,17 +44,104 @@
 
 #if HAS_DISKS
 
-// ---- the fixtures beside the executable, this process's own, removed as it exits
+// The room a path is given here: more than MAX_PATH's 260 characters, which long paths pass.
+constexpr size_t path_size = 4096;
 
-static char exe_folder[PATH_MAX];
-static char fixtures[PATH_MAX]; // "cog-disk-tests-<process>": a file "<fixtures>.txt" beside it, and this folder
+// ---- files, in UTF-8 paths with "/" between names, on every system
+
+#if defined(_WIN32)
+// path for Windows' wide calls, absolute: after "\\?\", which lifts MAX_PATH's limit, with "\" between names; in out.
+static const wchar_t *widen(const char *path, wchar_t out[path_size]) {
+    wcscpy(out, L"\\\\?\\");
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, out + 4, (int)path_size - 4) == 0) out[4] = L'\0';
+    for (wchar_t *c = out + 4; *c; c++)
+        if (*c == L'/') *c = L'\\';
+    return out;
+}
+
+// wide's UTF-8 into out, with "/" between names.
+static void narrow(const wchar_t *wide, char out[path_size]) {
+    if (WideCharToMultiByte(CP_UTF8, 0, wide, -1, out, (int)path_size, nullptr, nullptr) == 0) out[0] = '\0';
+    for (char *c = out; *c; c++)
+        if (*c == '\\') *c = '/';
+}
+#endif
+
+static unsigned long process_id(void) {
+#if defined(_WIN32)
+    return GetCurrentProcessId();
+#else
+    return (unsigned long)getpid();
+#endif
+}
+
+// Sets the environment variable name to value, or unsets it for NULL.
+static void set_variable(const char *name, const char *value) {
+#if defined(_WIN32)
+    SetEnvironmentVariableA(name, value);
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+static FILE *open_file(const char *path, const char *mode) {
+#if defined(_WIN32)
+    wchar_t w[path_size], m[8];
+    MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8);
+    return _wfopen(widen(path, w), m);
+#else
+    return fopen(path, mode);
+#endif
+}
+
+static void make_folder(const char *path) {
+#if defined(_WIN32)
+    wchar_t w[path_size];
+    CreateDirectoryW(widen(path, w), nullptr);
+#else
+    mkdir(path, 0755);
+#endif
+}
+
+static bool exists(const char *path) {
+#if defined(_WIN32)
+    wchar_t w[path_size];
+    return GetFileAttributesW(widen(path, w)) != INVALID_FILE_ATTRIBUTES;
+#else
+    struct stat info;
+    return stat(path, &info) == 0;
+#endif
+}
 
 // Removes path, and all under it when it is a folder.
 static void remove_tree(const char *path) {
+    char inner[path_size];
+#if defined(_WIN32)
+    wchar_t w[path_size];
+    DWORD attributes = GetFileAttributesW(widen(path, w));
+    if (attributes == INVALID_FILE_ATTRIBUTES) return;
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        DeleteFileW(w);
+        return;
+    }
+    snprintf(inner, sizeof inner, "%s/*", path);
+    wchar_t pattern[path_size];
+    WIN32_FIND_DATAW found;
+    HANDLE find = FindFirstFileW(widen(inner, pattern), &found);
+    for (bool more = find != INVALID_HANDLE_VALUE; more; more = FindNextFileW(find, &found)) {
+        if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
+        char name[path_size];
+        narrow(found.cFileName, name);
+        snprintf(inner, sizeof inner, "%s/%s", path, name);
+        remove_tree(inner);
+    }
+    if (find != INVALID_HANDLE_VALUE) FindClose(find);
+    RemoveDirectoryW(w);
+#else
     DIR *folder = opendir(path);
     for (struct dirent *e; folder && (e = readdir(folder));) {
         if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        char inner[PATH_MAX];
         snprintf(inner, sizeof inner, "%s/%s", path, e->d_name);
         struct stat info;
         if (lstat(inner, &info) == 0 && S_ISDIR(info.st_mode)) remove_tree(inner);
@@ -60,26 +149,32 @@ static void remove_tree(const char *path) {
     }
     if (folder) closedir(folder);
     remove(path);
+#endif
 }
 
+// ---- the fixtures beside the executable, this process's own, removed as it exits
+
+static char exe_folder[path_size];
+static char fixtures[path_size]; // "cog-disk-tests-<process>": a file "<fixtures>.txt" beside it, and this folder
+
 static void put_file(const char *folder, const char *path, const char *text) {
-    char full[PATH_MAX];
+    char full[path_size];
     snprintf(full, sizeof full, "%s/%s", folder, path);
     for (char *slash = strchr(full + 1, '/'); slash; slash = strchr(slash + 1, '/')) {
         *slash = '\0';
-        mkdir(full, 0755);
+        make_folder(full);
         *slash = '/';
     }
-    FILE *f = fopen(full, "wb");
+    FILE *f = open_file(full, "wb");
     if (!f) return;
     fputs(text, f);
     fclose(f);
 }
 
 static void remove_fixtures(void) {
-    char path[PATH_MAX];
+    char path[path_size];
     snprintf(path, sizeof path, "%s/%s.txt", exe_folder, fixtures);
-    remove(path);
+    remove_tree(path);
     snprintf(path, sizeof path, "%s/%s", exe_folder, fixtures);
     remove_tree(path);
 }
@@ -88,8 +183,13 @@ static void remove_fixtures(void) {
 // "data/hero.png" holding "hero" and the empty folder "empty".
 static void make_fixtures(void) {
     if (fixtures[0]) return;
-#if defined(__APPLE__)
-    char path[PATH_MAX];
+#if defined(_WIN32)
+    wchar_t path[path_size];
+    DWORD length = GetModuleFileNameW(nullptr, path, path_size);
+    if (length == 0 || length == path_size) return;
+    narrow(path, exe_folder);
+#elif defined(__APPLE__)
+    char path[path_size];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0 || !realpath(path, exe_folder)) return;
 #else
@@ -98,56 +198,69 @@ static void make_fixtures(void) {
     exe_folder[length] = '\0';
 #endif
     *strrchr(exe_folder, '/') = '\0';
-    snprintf(fixtures, sizeof fixtures, "cog-disk-tests-%ld", (long)getpid());
-    char name[PATH_MAX], folder[PATH_MAX];
+    snprintf(fixtures, sizeof fixtures, "cog-disk-tests-%lu", process_id());
+    char name[path_size], folder[path_size];
     snprintf(name, sizeof name, "%s.txt", fixtures);
     put_file(exe_folder, name, "beside");
     snprintf(folder, sizeof folder, "%s/%s", exe_folder, fixtures);
     put_file(folder, "inner.txt", "inner");
     put_file(folder, "data/hero.png", "hero");
     snprintf(name, sizeof name, "%s/empty", folder);
-    mkdir(name, 0755);
+    make_folder(name);
     atexit(remove_fixtures);
 }
 
 // ---- a temporary home, this process's own, removed as it exits
 
-static char home[PATH_MAX];
+static char home[path_size];
 
 static void remove_home(void) {
     remove_tree(home);
 }
 
-// Points HOME at the temporary home, with XDG_DATA_HOME unset, so no test writes into the user's own folders.
+// Points the user data folder into the temporary home, so no test writes into the user's own folders: APPDATA at it
+// on Windows, HOME at it with XDG_DATA_HOME unset elsewhere.
 static void use_home(void) {
+#if defined(_WIN32)
+    if (!home[0]) {
+        wchar_t temp[path_size];
+        if (GetTempPathW(path_size, temp) == 0) return;
+        char folder[path_size];
+        narrow(temp, folder);
+        size_t length = strlen(folder);
+        while (length > 0 && folder[length - 1] == '/') folder[--length] = '\0';
+        snprintf(home, sizeof home, "%s/cog-disk-home-%lu", folder, process_id());
+        make_folder(home);
+        atexit(remove_home);
+    }
+    set_variable("APPDATA", home);
+#else
     if (!home[0]) {
         const char *tmp = getenv("TMPDIR");
         snprintf(home, sizeof home, "%s/cog-disk-home-XXXXXX", tmp && *tmp ? tmp : "/tmp");
         if (!mkdtemp(home)) return;
         atexit(remove_home);
     }
-    setenv("HOME", home, 1);
-    unsetenv("XDG_DATA_HOME");
+    set_variable("HOME", home);
+    set_variable("XDG_DATA_HOME", nullptr);
+#endif
 }
 
 // The user data folder under the temporary home.
 static void user_folder(char *out, size_t size) {
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    snprintf(out, size, "%s", home);
+#elif defined(__APPLE__)
     snprintf(out, size, "%s/Library/Application Support", home);
 #else
     snprintf(out, size, "%s/.local/share", home);
 #endif
 }
 
-static bool exists(const char *path) {
-    struct stat info;
-    return stat(path, &info) == 0;
-}
-
 // The bytes of the file at path, as a string, into out.
 static void file_text(const char *path, char *out, size_t size) {
     out[0] = '\0';
-    FILE *f = fopen(path, "rb");
+    FILE *f = open_file(path, "rb");
     if (!f) return;
     size_t n = fread(out, 1, size - 1, f);
     out[n] = '\0';
@@ -158,11 +271,10 @@ static void file_text(const char *path, char *out, size_t size) {
 static const char *unique_app(void) {
     static char name[64];
     static int count;
-    snprintf(name, sizeof name, "cog-disk-tests-%ld-%d", (long)getpid(), ++count);
+    snprintf(name, sizeof name, "cog-disk-tests-%lu-%d", process_id(), ++count);
     return name;
 }
 
-// ---- the file space
 
 // The file systems a test made, destroyed once it ends, so their mounts never reach another test.
 static cog_fs made[4];
@@ -274,9 +386,9 @@ TEST(with_no_mount_made_a_fixture_beside_the_executable_reads_through_the_defaul
     NEEDS_DISKS();
 #if HAS_DISKS
     make_fixtures();
-    char name[PATH_MAX];
+    char name[path_size];
     snprintf(name, sizeof name, "%s.txt", fixtures);
-    setenv("COG_DISK_TESTS_FIXTURE", name, 1);
+    set_variable("COG_DISK_TESTS_FIXTURE", name);
     struct test_child child;
     SPAWN(default_mount_reads_beside_the_executable, &child);
     if (child.exit_code != 0) printf("%s", child.output);
@@ -294,7 +406,7 @@ TEST(a_disk_at_the_root_reads_stats_and_lists_the_fixtures_beside_the_executable
     cog_fs root = keep(cog_fs_create_disk(""));
     CHECK(root.id != 0);
     cog_fs_mount_read_only(root, "", 0);
-    char name[PATH_MAX], inner[PATH_MAX];
+    char name[path_size], inner[path_size];
     snprintf(name, sizeof name, "%s.txt", fixtures);
     snprintf(inner, sizeof inner, "%s/inner.txt", fixtures);
     CHECK(reads(cog_file_read(name), "beside"));
@@ -335,7 +447,7 @@ TEST(a_disk_at_the_root_reads_stats_and_lists_the_fixtures_beside_the_executable
     cog_fs_mount_read_only(sub, "sub", 0);
     CHECK(reads(cog_file_read("sub/inner.txt"), "inner"));
     CHECK(reads(cog_file_read("sub/data/hero.png"), "hero"));
-    char subfolder_root[PATH_MAX];
+    char subfolder_root[path_size];
     snprintf(subfolder_root, sizeof subfolder_root, "%s/data/", fixtures);
     cog_fs data = keep(cog_fs_create_disk(subfolder_root));
     cog_fs_mount_read_only(data, "data", 0);
@@ -365,13 +477,18 @@ TEST(a_bundled_executable_ships_its_files_in_contents_resources_and_an_unbundled
 // the first two.
 static struct {
     _Atomic int count;
-    char said[2][PATH_MAX + 64];
+    char said[2][path_size + 64];
 } heard;
 
 static void hear(void *, cog_log_level level, const char *message) {
     if (level < COG_LOG_ERROR) return;
     int n = heard.count++;
     if (n < 2) snprintf(heard.said[n], sizeof heard.said[n], "%s", message);
+}
+
+// Waits until the test's sink has heard count errors, which a worker or the file space logs after a request settles.
+static void wait_to_hear(int count) {
+    while (heard.count < count) sleep_ms(1);
 }
 #endif
 
@@ -387,13 +504,18 @@ TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_l
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(cog_file_stat("missing.txt")));
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(cog_file_list("missing")));
 
-    char reason[PATH_MAX + 64];
-    snprintf(reason, sizeof reason, "%s/%s/empty\": could not read it: Is a directory", exe_folder, fixtures);
+    char reason[path_size + 64];
+#if defined(_WIN32)
+    const char *why = "it is a folder";
+#else
+    const char *why = "Is a directory";
+#endif
+    snprintf(reason, sizeof reason, "%s/%s/empty\": could not read it: %s", exe_folder, fixtures, why);
     heard.count = 0;
     cog_on_log(hear, nullptr);
     CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_read("empty")));
     // The file space logs the failure after the read settles, on the thread completing it.
-    for (int i = 0; i < 5000 && heard.count < 2; i++) sleep_ms(1);
+    wait_to_hear(2);
     cog_on_log(nullptr, nullptr);
     CHECK_EQ_INT(2, heard.count);
     CHECK(strstr(heard.said[0], reason) != nullptr);
@@ -417,7 +539,7 @@ TEST(in_single_thread_mode_a_read_polls_pending_until_a_frames_background_work_r
 #endif
 }
 
-TEST(on_apple_as_on_linux_a_name_that_differs_in_case_from_the_one_on_disk_answers_not_found) {
+TEST(on_apple_and_windows_as_on_linux_a_name_that_differs_in_case_from_the_one_on_disk_answers_not_found) {
     NEEDS_DISKS();
 #if HAS_DISKS
     begin();
@@ -431,7 +553,7 @@ TEST(on_apple_as_on_linux_a_name_that_differs_in_case_from_the_one_on_disk_answe
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(cog_file_list("Data")));
 
     // The root's names are the game's too.
-    char root[PATH_MAX];
+    char root[path_size];
     snprintf(root, sizeof root, "%s/DATA", fixtures);
     cog_fs_mount_read_only(keep(cog_fs_create_disk(root)), "upper", 0);
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(cog_file_read("upper/hero.png")));
@@ -446,7 +568,7 @@ TEST(a_read_write_disk_makes_its_folders_on_the_first_write_then_reads_lists_sta
     begin();
     use_home();
     const char *app = unique_app();
-    char folder[PATH_MAX], app_folder[PATH_MAX], file[PATH_MAX], text[64];
+    char folder[path_size], app_folder[path_size], file[path_size], text[64];
     user_folder(folder, sizeof folder);
     snprintf(app_folder, sizeof app_folder, "%s/%s", folder, app);
     snprintf(file, sizeof file, "%s/saves/slot1.bin", app_folder);
@@ -495,7 +617,7 @@ TEST(a_null_app_name_writes_under_cog_engine) {
 #if HAS_DISKS
     begin();
     use_home();
-    char folder[PATH_MAX], file[PATH_MAX], text[64];
+    char folder[path_size], file[path_size], text[64];
     user_folder(folder, sizeof folder);
     snprintf(file, sizeof file, "%s/cog-engine/null-app/a.txt", folder);
     cog_fs_mount_read_write(keep_rw(cog_fs_rw_create_disk(nullptr, "null-app")), "", 0);
@@ -509,13 +631,13 @@ TEST(on_linux_the_user_data_folder_follows_xdg_data_home_when_it_is_set) {
 #if defined(__linux__) && !defined(__ANDROID__)
     begin();
     use_home();
-    char data_home[PATH_MAX], file[PATH_MAX], text[64];
+    char data_home[path_size], file[path_size], text[64];
     snprintf(data_home, sizeof data_home, "%s/xdg", home);
-    setenv("XDG_DATA_HOME", data_home, 1);
+    set_variable("XDG_DATA_HOME", data_home);
     const char *app = unique_app();
     snprintf(file, sizeof file, "%s/%s/a.txt", data_home, app);
     cog_fs_rw fs = keep_rw(cog_fs_rw_create_disk(app, ""));
-    unsetenv("XDG_DATA_HOME");
+    set_variable("XDG_DATA_HOME", nullptr);
     cog_fs_mount_read_write(fs, "", 0);
     CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_write("a.txt", (cog_bytes){"xdg", 3})));
     file_text(file, text, sizeof text);
@@ -556,5 +678,132 @@ TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_s
     CHECK_EQ_STR("cog_fs_rw_create_disk: \"studio/game\": the app name may not contain \"/\"", cog_get_last_error());
     EXPECT_ERROR("cog_fs_rw_create_disk: \"\": the app name is empty");
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("", "").id);
+#endif
+}
+
+#if HAS_DISKS
+// "セーブ/スロット1.dat" and "café.txt", in UTF-8.
+static const char save_folder[] = "\xe3\x82\xbb\xe3\x83\xbc\xe3\x83\x96";
+static const char save_file[] = "\xe3\x82\xb9\xe3\x83\xad\xe3\x83\x83\xe3\x83\x88"
+                                "1.dat";
+static const char cafe[] = "caf\xc3\xa9.txt";
+#endif
+
+TEST(names_in_utf8_round_trip_through_write_list_and_read_and_are_the_same_names_on_disk) {
+    NEEDS_DISKS();
+#if HAS_DISKS
+    begin();
+    use_home();
+    const char *app = unique_app();
+    char folder[path_size], save[path_size], on_disk[path_size];
+    user_folder(folder, sizeof folder);
+    snprintf(save, sizeof save, "%s/%s", save_folder, save_file);
+    cog_fs_mount_read_write(keep_rw(cog_fs_rw_create_disk(app, "")), "", 0);
+    CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_write(save, (cog_bytes){"slot", 4})));
+    CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_write(cafe, (cog_bytes){"cafe!", 5})));
+    snprintf(on_disk, sizeof on_disk, "%s/%s/%s", folder, app, save);
+    CHECK(exists(on_disk));
+    snprintf(on_disk, sizeof on_disk, "%s/%s/%s", folder, app, cafe);
+    CHECK(exists(on_disk));
+
+    cog_file list = cog_file_list("");
+    CHECK_EQ_INT(COG_FILE_READY, settle(list));
+    uint32_t count = 0;
+    const cog_fs_entry *entries = cog_file_get_entries(list, &count);
+    CHECK_EQ_UINT(2, count);
+    CHECK_EQ_STR(cafe, entries[0].name);
+    CHECK_EQ_UINT(5, entries[0].size);
+    CHECK_EQ_STR(save_folder, entries[1].name);
+    CHECK(entries[1].is_directory);
+    cog_file_close(list);
+    list = cog_file_list(save_folder);
+    CHECK_EQ_INT(COG_FILE_READY, settle(list));
+    entries = cog_file_get_entries(list, &count);
+    CHECK_EQ_UINT(1, count);
+    CHECK_EQ_STR(save_file, entries[0].name);
+    cog_file_close(list);
+
+    CHECK(reads(cog_file_read(save), "slot"));
+    CHECK(reads(cog_file_read(cafe), "cafe!"));
+#endif
+}
+
+TEST(a_path_longer_than_260_characters_writes_stats_reads_back_and_removes) {
+    NEEDS_DISKS();
+#if HAS_DISKS
+    begin();
+    use_home();
+    char name[101], path[path_size];
+    memset(name, 'n', 100);
+    name[100] = '\0';
+    snprintf(path, sizeof path, "%s/%s/%s/long.txt", name, name, name);
+    CHECK(strlen(path) > 260);
+    cog_fs_mount_read_write(keep_rw(cog_fs_rw_create_disk(unique_app(), "")), "", 0);
+    CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_write(path, (cog_bytes){"long", 4})));
+    CHECK(reads(cog_file_read(path), "long"));
+    cog_file stat = cog_file_stat(path);
+    CHECK_EQ_INT(COG_FILE_READY, settle(stat));
+    CHECK_EQ_UINT(4, cog_file_get_info(stat).size);
+    cog_file_close(stat);
+    CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_remove(path)));
+    CHECK_EQ_INT(COG_FILE_NOT_FOUND, settled(cog_file_read(path)));
+#endif
+}
+
+TEST(on_windows_a_backslash_or_colon_fails_a_root_or_app_name_at_the_create_and_a_path_at_its_operation_logged) {
+#if defined(_WIN32)
+    begin();
+    use_home();
+    EXPECT_ERROR("cog_fs_create_disk: \"a\\b\": the root may not contain \"\\\", which Windows reads as a separator");
+    CHECK_EQ_UINT(0, cog_fs_create_disk("a\\b").id);
+    CHECK_EQ_STR("cog_fs_create_disk: \"a\\b\": the root may not contain \"\\\", which Windows reads as a separator",
+                 cog_get_last_error());
+    EXPECT_ERROR("cog_fs_create_disk: \"c:x\": the root may not contain \":\", which Windows reads as a drive or a "
+                 "stream");
+    CHECK_EQ_UINT(0, cog_fs_create_disk("c:x").id);
+    EXPECT_ERROR("cog_fs_rw_create_disk: \"studio\\game\": the app name may not contain \"\\\", which Windows reads as "
+                 "a separator");
+    CHECK_EQ_UINT(0, cog_fs_rw_create_disk("studio\\game", "").id);
+    EXPECT_ERROR("cog_fs_rw_create_disk: \"game:x\": the app name may not contain \":\", which Windows reads as a "
+                 "drive or a stream");
+    CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game:x", "").id);
+    EXPECT_ERROR("cog_fs_rw_create_disk: \"saves\\x\": the root may not contain \"\\\", which Windows reads as a "
+                 "separator");
+    CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game", "saves\\x").id);
+    CHECK_EQ_STR("cog_fs_rw_create_disk: \"saves\\x\": the root may not contain \"\\\", which Windows reads as a "
+                 "separator",
+                 cog_get_last_error());
+
+    // One with ".." or a leading "/" the file space refuses at the call, as on every system.
+    EXPECT_ERROR("cog_file_write: \"x\\..\\escaped.txt\": paths may not contain \"..\"");
+    CHECK_EQ_UINT(0, cog_file_write("x\\..\\escaped.txt", (cog_bytes){"x", 1}).id);
+    EXPECT_ERROR("cog_file_read: \"/escaped.txt\": paths may not start with \"/\"");
+    CHECK_EQ_UINT(0, cog_file_read("/escaped.txt").id);
+    CHECK_EQ_STR("cog_file_read: \"/escaped.txt\": paths may not start with \"/\"", cog_get_last_error());
+
+    // A path holding either fails at the disk, logged, and nothing is made: not even the app's folder.
+    const char *app = unique_app();
+    char folder[path_size], app_folder[path_size], reason[path_size + 128];
+    user_folder(folder, sizeof folder);
+    snprintf(app_folder, sizeof app_folder, "%s/%s", folder, app);
+    cog_fs_mount_read_write(keep_rw(cog_fs_rw_create_disk(app, "inside")), "", 0);
+    snprintf(reason, sizeof reason,
+             "\"%s/inside/x\\escaped.txt\": could not write it: the path may not contain \"\\\", which Windows "
+             "reads as a separator",
+             app_folder);
+    heard.count = 0;
+    cog_on_log(hear, nullptr);
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_write("x\\escaped.txt", (cog_bytes){"x", 1})));
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_write("c:escaped.txt", (cog_bytes){"x", 1})));
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_read("x\\escaped.txt")));
+    CHECK_EQ_INT(COG_FILE_FAILED, settled(cog_file_list("c:")));
+    // Each logged by the disk, then by the file space.
+    wait_to_hear(8);
+    cog_on_log(nullptr, nullptr);
+    CHECK_EQ_INT(8, heard.count);
+    CHECK_EQ_STR(reason, heard.said[0]);
+    CHECK(!exists(app_folder));
+#else
+    SKIP("Windows' own refusals");
 #endif
 }
