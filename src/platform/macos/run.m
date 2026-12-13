@@ -15,6 +15,9 @@
 // whenever the window changes screens or the screens' parameters change, when the display link moves to the window's
 // display too. The keys' labels are read from the start of cog_run and of a windowed test; an offscreen test keeps
 // the US names.
+//
+// cog_run follows the GameController framework's gamepads, whose changes the main run loop delivers as AppKit's events
+// are read. A test follows none, so a pad plugged into the machine never takes a slot the test injects into.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -226,6 +229,7 @@ void cog_run(void) {
     use_window_hooks();
     cog_macos_report_display();
     cog_loop_start();
+    cog_apple_gamepads_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
         if (cog_window_is_open())
@@ -234,6 +238,7 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    cog_apple_gamepads_stop();
 }
 
 // Waits until the window server shows the window, handing AppKit its events meanwhile, since a test's steps would

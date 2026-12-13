@@ -1,0 +1,11 @@
+# What libcog.a takes from GameController: platform's gamepads (architecture.md, Build: Cross-compiled).
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/GameController.framework/Versions/A/GameController'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _GCControllerDidConnectNotification, _GCControllerDidDisconnectNotification,
+                       _GCHapticsLocalityLeftHandle, _GCHapticsLocalityRightHandle ]
+    objc-classes:    [ GCController, GCControllerDirectionPad ]
+...

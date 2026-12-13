@@ -494,7 +494,7 @@ COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // d
 // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
-// Gamepads: four slots, one standard layout
+// Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open.
 #define COG_GAMEPAD_COUNT 4
 
 typedef enum cog_gamepad_button {
@@ -1393,7 +1393,7 @@ bool cog_test_step(void);
 
 COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
-// Injected events: queued as if the system sent them; the next step's update sees them.
+// Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
 void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 void cog_test_key_up(cog_key key);
 void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
