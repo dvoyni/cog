@@ -32,6 +32,8 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{ "run.c", "stubs.c" }, .except = &.{.macos} },
     .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
+    // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
+    .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
     .{ .dir = "platform/windows", .files = &.{ "device.c", "disk.c" } },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
@@ -45,6 +47,9 @@ const sources = [_]Sources{
     .{ .dir = "audio/web", .files = &.{"stubs.c"} },
     .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
 };
+
+/// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
+const gamepad_database_systems = [_]OsDir{ .windows, .linux };
 
 /// The include directories of cog's own sources.
 const include_dirs = [_][]const u8{ "include", "src" };
@@ -92,7 +97,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "window_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },
@@ -123,14 +128,17 @@ const Sources = struct {
     files: []const []const u8,
     /// The OSes or groups whose own directories compile these files instead.
     except: []const OsDir = &.{},
+    /// The OSes or groups alone that compile these files, of those their
+    /// directory compiles for; empty for all of them.
+    only: []const OsDir = &.{},
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
-    /// that OS's, unless one of `except` takes them.
+    /// that OS's, unless one of `except` takes them or `only` leaves t out.
     fn buildsFor(s: Sources, t: std.Target) bool {
         if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
             if (!os_dir.builds(t)) return false;
         for (s.except) |os_dir| if (os_dir.builds(t)) return false;
-        return true;
+        return OsDir.anyBuilds(s.only, t);
     }
 };
 
@@ -163,6 +171,12 @@ const OsDir = enum {
             .apple => os == .macos or os == .ios,
             .native => !t.cpu.arch.isWasm(),
         };
+    }
+
+    /// Whether any of `dirs` builds for t, or `dirs` is empty.
+    fn anyBuilds(dirs: []const OsDir, t: std.Target) bool {
+        for (dirs) |dir| if (dir.builds(t)) return true;
+        return dirs.len == 0;
     }
 };
 
@@ -758,8 +772,9 @@ fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.La
 
 /// `zig build check-vendor`: the vendored C libraries leave no global symbol
 /// in cog's libraries for `-Dtarget`, a program with its own copies links
-/// against all of `libcog.a`, and the Linux headers and Wayland protocols
-/// compile for both Linux CPUs. Needs llvm-nm or binutils' nm.
+/// against all of `libcog.a`, SDL_GameControllerDB is in Windows' and Linux's
+/// `libcog.a` and in no other system's library, and the Linux headers and
+/// Wayland protocols compile for both Linux CPUs. Needs llvm-nm or binutils' nm.
 fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile) void {
     const step = b.step("check-vendor", "Check the vendored libraries' linkage and the Linux headers");
     const t = o.target.result;
@@ -783,6 +798,17 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     members.append(b.allocator, "allocations") catch @panic("OOM");
     for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
     addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
+
+    // SDL_GameControllerDB is in Windows' and Linux's libcog.a, and in no
+    // other library. Their dynamic one may drop it while no backend calls it.
+    const database = b.addExecutable(.{
+        .name = "vendor-database",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    database.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/database.c"), .flags = &c_flags });
+    const embeds = OsDir.anyBuilds(&gamepad_database_systems, t);
+    addDatabaseCheck(b, step, database, static, embeds);
+    if (!embeds) if (dynamic) |lib| addDatabaseCheck(b, step, database, lib.getEmittedBin(), false);
 
     // The game's own copies compile apart, so an edit to cog only relinks them.
     const game = b.addObject(.{
@@ -831,6 +857,16 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     }
 }
 
+/// Runs `checker` on `lib`, failing `step` unless `lib` holds
+/// SDL_GameControllerDB exactly when `held` (tests/vendor/database.c).
+fn addDatabaseCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, lib: std.Build.LazyPath, held: bool) void {
+    const check = b.addRunArtifact(checker);
+    check.addArg(if (held) "held" else "absent");
+    check.addFileArg(b.path("vendor/gamecontrollerdb/gamecontrollerdb.txt"));
+    check.addFileArg(lib);
+    step.dependOn(&check.step);
+}
+
 /// Runs `checker` with `checker_args` and nm's output for `lib` with
 /// `nm_args`, failing `step` where it fails (tests/vendor/symbols.c).
 fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, nm: std.Build.LazyPath, lib: std.Build.LazyPath, nm_args: []const []const u8, checker_args: []const []const u8) void {
@@ -858,8 +894,9 @@ const notices = [_]Notice{
     .{
         .name = "wgpu-native",
         .files = &.{ "vendor/webgpu/LICENSE.MIT", "vendor/webgpu/LICENSE.APACHE", "vendor/webgpu/LICENSE.webgpu-headers" },
-        .only = .native,
+        .only = &.{.native},
     },
+    .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
 
 /// The third-party notices inside cogtool, beside cog's licence, which also
@@ -872,8 +909,8 @@ const tool_notices = [_]Notice{
 const Notice = struct {
     name: []const u8,
     files: []const []const u8,
-    /// The OS or group whose libraries alone hold it.
-    only: ?OsDir = null,
+    /// The OSes or groups whose libraries alone hold it; empty for every one.
+    only: []const OsDir = &.{},
 };
 
 /// `zig build zip`: packs `-Dtarget` and `-Doptimize` into
@@ -1268,7 +1305,7 @@ fn noticesText(b: *std.Build, list: []const Notice, t: std.Target) []const u8 {
     const a = b.allocator;
     text.appendSlice(a, readRoot(b, "LICENSE")) catch @panic("OOM");
     for (list) |n| {
-        if (n.only) |os_dir| if (!os_dir.builds(t)) continue;
+        if (!OsDir.anyBuilds(n.only, t)) continue;
         for (n.files) |f| text.print(a, "\n{s}\n\n{s} ({s}):\n\n{s}", .{ notice_rule, n.name, std.fs.path.basename(f), readRoot(b, f) }) catch @panic("OOM");
     }
     return text.items;
