@@ -276,9 +276,8 @@ extern cog_handles cog_gfx_textures;
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render
-// callback, and the object turns READY, or FAILED if the device refused it. Uploads that find no device yet wait
-// for it, and are made once it opens. Destroying the object releases its GPU object on the main thread, after its
-// upload.
+// callback, and the object turns READY, or FAILED if the device refused it. Uploads that find no device yet wait for
+// it, and are made once it opens. Destroying the object releases its GPU object on the main thread, after its upload.
 
 typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_KIND_SAMPLER } cog_gfx_kind;
 
@@ -290,6 +289,8 @@ typedef struct cog_gfx_object {
         struct {
             cog_gfx_format format;
             cog_size size;
+            cog_gfx_texture_type type; // 2D, or 2D_ARRAY for an atlas's pages
+            uint32_t layers;           // 0 = 1
         } texture;
         cog_gfx_sampler_desc sampler;
     };
@@ -300,12 +301,16 @@ typedef struct cog_gfx_object {
     void *view; // a texture's WGPUTextureView
     // cog_gfx_put's own.
     uint64_t handle;
-    uint32_t refs;  // its handle's and its upload's, atomically
+    uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
     bool released;  // the main thread's: its handle let it go
 } cog_gfx_object;
 
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
 extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
+
+// A pixel's bytes in format, or 0 for a format a texture or an atlas cannot be created in yet: depth and compressed
+// formats.
+uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
 
 // A new object of kind, from cog_alloc, with a copy of size bytes from data unless data is NULL.
 cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t size);
@@ -313,11 +318,76 @@ cog_gfx_object *cog_gfx_object_new(cog_gfx_kind kind, const void *data, size_t s
 // Puts object into res as cog_resource_put does, PENDING, and queues its upload: res's handle, or 0, failing call.
 uint64_t cog_gfx_put(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
 
-// The types' destroy: releases object on the main thread, after its upload, and frees it.
+// cog_gfx_put for a part of another resource, put as cog_resource_put_part puts it.
+uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_gfx_object *object, const char *call);
+
+// Another reference to object, given up with cog_gfx_object_drop; the last one given up frees it.
+void cog_gfx_object_hold(cog_gfx_object *object);
+void cog_gfx_object_drop(cog_gfx_object *object);
+
+// A write of pixels into a region of one layer of a texture's mip 0, such as a sprite's into its atlas's page.
+typedef struct cog_gfx_write {
+    cog_gfx_object *texture;
+    uint32_t layer;
+    int32_t x, y;
+    cog_size size;
+    const void *data; // tightly packed in the texture's format; NULL writes nothing
+    size_t bytes;     // data's
+    // Called on the main thread once written: ok, or not with why, as when the texture was not made.
+    void (*done)(void *payload, bool ok, const char *why);
+    void *payload;
+} cog_gfx_write;
+
+// Queues write, copied with its data and holding its texture, to run on the main thread after the uploads and writes
+// queued before it, its texture's upload among them: at step 2 of the next frame, or at once inside the render
+// callback, waiting for the device as uploads do.
+void cog_gfx_queue_write(const cog_gfx_write *write);
+
+// The types' destroy: releases object on the main thread, after its upload, and gives up its handle's reference.
 void cog_gfx_release(void *object);
 
 // Makes the uploads waiting for the device: device.c's, once it has made it.
 void cog_gfx_upload_waiting(void);
+
+// Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
+// cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. The
+// page is cut into shelves, rows from its top down, each cut into items from its left, as the Go engine's canvas
+// atlas's shelf allocator cuts it: a cell goes onto the shelf it wastes the fewest rows of, an existing one before a
+// new one cut from the empty rows below.
+
+typedef struct cog_gfx_shelf_item {
+    int32_t x, width;
+    bool taken;
+} cog_gfx_shelf_item;
+
+typedef struct cog_gfx_shelf {
+    int32_t y, height;
+    cog_gfx_shelf_item *items; // covering the shelf from its left, in order
+    uint32_t count, capacity;
+} cog_gfx_shelf;
+
+typedef struct cog_gfx_packer {
+    int32_t page_size, padding;
+    cog_gfx_shelf *shelves; // covering the page from its top, in order
+    uint32_t count, capacity;
+} cog_gfx_packer;
+
+// A packer of an empty square page of page_size pixels, its cells padding pixels larger on every side.
+void cog_gfx_packer_init(cog_gfx_packer *packer, int32_t page_size, int32_t padding);
+void cog_gfx_packer_release(cog_gfx_packer *packer);
+
+// Whether a cell of size fits on an empty page.
+bool cog_gfx_packer_fits(const cog_gfx_packer *packer, cog_size size);
+
+// Takes a cell for a sprite of size, both sides above 0: true with the sprite's top left in *x and *y, padding in from
+// its cell's; false when no free part of the page holds the cell.
+bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int32_t *y);
+
+// Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): one page, a 2D array texture of one layer, whose
+// handle, from cog_new_resource_id, is put as the atlas's part. A sprite inserted is placed on the page at once, or,
+// into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
+
+extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
 // The device's, all the main thread's. Whether it has been made; whether the render callback runs; and making and
 // releasing an object's GPU object: false with the device's reason in why when it refused it.
@@ -326,5 +396,8 @@ bool cog_gfx_has_device(void);
 bool cog_gfx_rendering(void);
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
 void cog_gfx_unmake(cog_gfx_object *object);
+
+// Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
+bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
 
 #endif // COG_GFX_H

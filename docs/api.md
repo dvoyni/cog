@@ -376,7 +376,7 @@ COG_THREADSAFE void cog_set_update_rate(float rate, float max_lag);
 
 ### Window
 
-One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. See architecture.md.
+One window, created by the first window setter call. All setters are applied at the start of the next frame; getters read the update snapshot, so before the first update, as in `main()` before `cog_run`, they read zeros, the display's included. Sizes are in pixels; a size set in fullscreen is applied once the window leaves it. Where the system animates fullscreen, as macOS does, `cog_is_window_fullscreen` changes once the animation ends, and on macOS a window whose application is not active goes fullscreen once it becomes key. The cursor setters open no window: set before it opens, they apply as it opens. A cursor lock is held only while the window has focus: asked without it, it waits for it, and losing focus lets it go, so `cog_is_cursor_locked` reads false until the game locks again. See architecture.md.
 
 ```c
 typedef enum cog_orientation { COG_ORIENTATION_ANY, COG_ORIENTATION_LANDSCAPE, COG_ORIENTATION_PORTRAIT } cog_orientation;
@@ -795,7 +795,7 @@ typedef struct cog_gfx_atlas_desc {
 } cog_gfx_atlas_desc;
 
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
-COG_THREADSAFE cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas);   // 2D array, a layer per page; same handle as it grows
+COG_THREADSAFE cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas);   // 2D array, a layer per page; same handle as it grows; destroyed with the atlas, never on its own
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void            cog_gfx_atlas_destroy(cog_gfx_atlas atlas);   // and its sprites
 

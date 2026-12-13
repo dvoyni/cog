@@ -646,6 +646,30 @@ TEST(a_loaders_create_into_an_unmanaged_handle_returns_0_and_sets_the_last_error
     unload("refuse/b");
 }
 
+// A loader's create, and a part of it, as an atlas's texture is, put into a handle from cog_new_resource_id.
+static void create_with_a_part(void *, cog_resource res, const char *, cog_bytes, bool) {
+    test_create(res);
+    cog_resource part = cog_new_resource_id();
+    int *object = cog_alloc(sizeof *object);
+    *object = ++made;
+    saw.returned[0] = cog_resource_put_part(part, &test_type, object, COG_RESOURCE_READY, "test_create_part");
+    saw.returned[1] = part.id;
+}
+
+TEST(a_loaders_part_goes_into_an_unmanaged_handle_and_stays_until_its_owner_destroys_it) {
+    forget_saw();
+    CHECK_EQ_INT(COG_RESOURCE_READY, load_with("part/a", create_with_a_part, "part/a"));
+    CHECK(saw.returned[0] != 0);
+    CHECK_EQ_UINT(saw.returned[1], saw.returned[0]);
+    CHECK(cog_resource_managed(cog_resource_id("part/a").id));
+    CHECK(!cog_resource_managed(saw.returned[0]));
+    unload("part/a");
+    CHECK(test_use(saw.returned[0]) != nullptr);
+    cog_resource_destroy(saw.returned[0], &test_type, "test_destroy");
+    CHECK(!cog_resource_managed(saw.returned[0]));
+    CHECK(!cog_resource_managed(0));
+}
+
 TEST(a_create_from_outside_any_ids_work_into_an_ids_handle_returns_0_and_sets_the_last_error) {
     destroyed = 0;
     cog_resource res = cog_resource_id("refuse/c");

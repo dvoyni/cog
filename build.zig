@@ -26,13 +26,13 @@ const sources = [_]Sources{
     .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
     .{ .dir = "platform/apple", .files = &.{"disk.c"} },
     .{ .dir = "platform/linux", .files = &.{"disk.c"} },
-    .{ .dir = "platform/macos", .files = &.{ "device.c", "nswindow.m", "run.m", "url.m" } },
+    .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "nswindow.m", "run.m", "url.m" } },
     .{ .dir = "platform/native", .files = &.{ "device.c", "run.c", "stubs.c" }, .except = .macos },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
     .{ .dir = "platform/windows", .files = &.{"stubs.c"} },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{ "buffer.c", "includes.c", "preprocessor.c", "reflect.c", "sampler.c", "shader.c", "stubs.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "includes.c", "packer.c", "preprocessor.c", "reflect.c", "sampler.c", "shader.c", "stubs.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "shader.c" } },
     .{ .dir = "gfx/web", .files = &.{"device.c"} },
     .{ .dir = "audio", .files = &.{"stubs.c"} },
@@ -85,8 +85,8 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "input_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "input_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
 };
 
@@ -475,7 +475,7 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 
 /// The system frameworks and libraries wgpu-native needs in what links it,
 /// and on Apple those of miniaudio, which links them rather than loading them
-/// at run time, and of platform's AppKit and IOKit code on macOS. Android's libandroid
+/// at run time, and of platform's AppKit, IOKit and CoreGraphics code on macOS. Android's libandroid
 /// comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
@@ -484,7 +484,7 @@ const WgpuNeeds = struct {
 
 fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
-        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit" } },
+        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit", "CoreGraphics" } },
         // miniaudio's iOS build takes its audio session from AVFoundation.
         .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation" } },
         // Zig builds LLVM's libunwind and links it statically. On glibc it
