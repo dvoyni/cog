@@ -526,18 +526,55 @@ bool cog_pack_read(cog_bytes pack, cog_pack_toc *toc, char reason[cog_pack_reaso
 
 // ---- Disks (architecture.md, Files: Disk roots)
 
-// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc and without a
-// trailing slash: the folder the game's files ship in, and the OS's per-user data folder, which the apps' folders sit
-// in. NULL when the system cannot tell, failing call with why.
+// The disk file systems' folders (architecture.md, Files: Disk roots), each system's own, from cog_alloc, in UTF-8 with
+// "/" between names and without a trailing slash: the folder the game's files ship in, and the OS's per-user data
+// folder, which the apps' folders sit in. NULL when the system cannot tell, failing call with why.
 char *cog_disk_files_folder(const char *call);
 char *cog_disk_user_folder(const char *call);
+
+// The disk file systems' system calls, each system's own, on full, a disk's folder joined with a path the game gave by
+// "/". Each answers COG_FS_OK when done, COG_FS_NOT_FOUND when a name in full is missing, or COG_FS_ERROR, and gives
+// the system's reason in reason unless done.
+
+constexpr size_t cog_disk_reason_size = 256;
+
+// The file's bytes into *bytes, from cog_alloc and NULL when empty, and their count into *size. A folder fails.
+cog_fs_result cog_disk_read_file(const char *full, void **bytes, size_t *size, char reason[cog_disk_reason_size]);
+
+cog_fs_result cog_disk_stat_file(const char *full, cog_fs_entry *info, char reason[cog_disk_reason_size]);
+
+// The folder's entries into *entries, from cog_alloc, their names in the calling thread's arena, and their count into
+// *count. A name gone while it is listed, or a link to nothing, is left out.
+cog_fs_result cog_disk_list_folder(const char *full, cog_fs_entry **entries, uint32_t *count,
+                                   char reason[cog_disk_reason_size]);
+
+// Makes the file full, which must not exist, holding data flushed to the disk; not found when its folder is missing.
+// Leaves no file when it fails.
+cog_fs_result cog_disk_write_new_file(const char *full, cog_bytes data, char reason[cog_disk_reason_size]);
+
+// Renames the file from to the name to, replacing a file there.
+cog_fs_result cog_disk_rename_file(const char *from, const char *to, char reason[cog_disk_reason_size]);
+
+// Removes the file full, or the folder full when it is empty.
+cog_fs_result cog_disk_remove_file(const char *full, char reason[cog_disk_reason_size]);
+
+// Makes the folder full where it can; the write that follows reports what could not be made.
+void cog_disk_make_folder(const char *full);
+
+// The process's id, which the hidden file a write goes to carries in its name.
+unsigned long cog_disk_process_id(void);
+
+// Why a disk's root, app name or path may not be name on this system, such as "may not contain ...", or NULL. Windows
+// reads "\" as a separator and ":" as a drive or a stream, so either would lead out of a disk's folder.
+const char *cog_disk_path_problem(const char *name);
 
 // POSIX's: the folder under, such as "Library/Application Support", in the user's home, HOME or else the user
 // database's, from cog_alloc and without a trailing slash; NULL when neither gives a home, failing call.
 char *cog_disk_home_folder(const char *call, const char *under);
 
 // Whether every name of full past its first from bytes, those the game gave, matches the one on disk exactly. A name
-// the system cannot look up, such as a missing one, leaves the operation to find out. Each system's own.
+// the system cannot look up, such as a missing one, leaves the operation to find out. Each system's own: Apple's and
+// Windows' disks ignore case.
 bool cog_disk_same_case(char *full, size_t from);
 
 // Apple's: the folder an executable at path ships its files in, from cog_alloc. A macOS bundle's Contents/Resources
