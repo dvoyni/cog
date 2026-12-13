@@ -23,12 +23,31 @@
 // No slot: a root's parent, a missing child or sibling, the end of the free list.
 constexpr uint32_t none = UINT32_MAX;
 
-static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {[COG_SCENE_CAMERA] = sizeof(cog_camera)};
+static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
+    [COG_SCENE_CAMERA] = sizeof(cog_scene_camera),
+    [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
+    [COG_SCENE_MATERIAL] = sizeof(cog_material),
+    [COG_SCENE_ANIMATION] = sizeof(cog_scene_animations),
+    [COG_SCENE_LIGHT] = sizeof(cog_light),
+    [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
+    [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
+};
+
+static void release_mesh(void *record) {
+    cog_scene_text_release(record);
+}
+
+// What a kind's record holds beyond itself, let go as the record goes, or its scene: a text node's text and mesh.
+static void (*const record_releases[COG_SCENE_KIND_COUNT])(void *record) = {
+    [COG_SCENE_MESH] = release_mesh,
+};
 
 typedef struct scene {
     cog_scene handle;
     uint32_t root;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
+    cog_scene_render *render;
+    cog_scene_debug debug;
 } scene;
 
 typedef struct node {
@@ -47,9 +66,18 @@ typedef struct node {
     cog_quat rotation;
     cog_vec3 scale;
     cog_mat4 world; // its world transform, unless marked
+    // Its material instance data as written so far, from offset 0; what was never written reads zero.
+    unsigned char *instance;
+    uint32_t instance_size;
 } node;
 
 static cog_handles scenes = {.name = "scene"};
+
+// The live scenes in the order they were created, which the default render draws them in.
+static struct {
+    scene **scenes;
+    uint32_t count, capacity;
+} created;
 
 // For core's stale-handle message only: nodes keep their own slots.
 static const cog_handles nodes_named = {.name = "node"};
@@ -158,6 +186,7 @@ static void detach(uint32_t slot, cog_scene_kind kind) {
     n->kinds &= ~(1u << kind);
     cog_scene_table *table = &n->scene->tables[kind];
     uint32_t index = n->records[kind], last = --table->count;
+    if (record_releases[kind]) record_releases[kind](record_at(table, kind, index));
     if (index == last) return;
     memcpy(record_at(table, kind, index), record_at(table, kind, last), record_sizes[kind]);
     table->nodes[index] = table->nodes[last];
@@ -170,6 +199,8 @@ static void free_slot(uint32_t slot, bool scene_goes) {
     node *n = &pool.nodes[slot];
     if (!scene_goes)
         for (uint32_t kinds = n->kinds; kinds; kinds &= kinds - 1) detach(slot, (cog_scene_kind)__builtin_ctz(kinds));
+    cog_free(n->instance);
+    n->instance = nullptr;
     n->scene = nullptr;
     if (++n->counter == 0) return;
     n->next_sibling = pool.first_free;
@@ -241,9 +272,17 @@ static cog_mat4 world_of(uint32_t slot) {
 
 cog_scene cog_scene_create(void) {
     if (!usable(__func__)) return (cog_scene){};
+    cog_scene_embed();
     scene *s = cog_alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->root = new_node(s, none);
+    s->render = cog_scene_render_make();
+    s->debug.layers = UINT32_MAX;
+    if (created.count == created.capacity) {
+        created.capacity = created.capacity ? created.capacity * 2 : 4;
+        created.scenes = cog_realloc(created.scenes, created.capacity * sizeof *created.scenes);
+    }
+    created.scenes[created.count++] = s;
     return s->handle;
 }
 
@@ -251,11 +290,19 @@ void cog_scene_destroy(cog_scene id) {
     if (!id.id || !usable(__func__)) return;
     scene *s = cog_handle_retire(&scenes, id.id, __func__);
     if (!s) return;
+    uint32_t i = 0;
+    while (created.scenes[i] != s) i++;
+    memmove(&created.scenes[i], &created.scenes[i + 1], (--created.count - i) * sizeof *created.scenes);
     free_subtree(s->root, true);
     for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) {
+        if (record_releases[kind])
+            for (uint32_t i = 0; i < s->tables[kind].count; i++)
+                record_releases[kind](record_at(&s->tables[kind], kind, i));
         cog_free(s->tables[kind].records);
         cog_free(s->tables[kind].nodes);
     }
+    cog_scene_render_free(s->render);
+    cog_scene_debug_free(&s->debug);
     cog_free(s);
 }
 
@@ -297,6 +344,10 @@ void cog_node_destroy(cog_node id) {
 
 bool cog_node_is_valid(cog_node id) {
     return id.id && usable(__func__) && live(id);
+}
+
+bool cog_scene_node_usable(cog_node id, const char *call) {
+    return find(id, call);
 }
 
 cog_scene cog_node_get_scene(cog_node id) {
@@ -388,12 +439,16 @@ uint64_t cog_node_get_user_data(cog_node id) {
     return n ? n->user_data : 0;
 }
 
-bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
-    node *n = live(id);
-    if (!n || !(n->layers & (layers ? layers : 1))) return false;
+bool cog_scene_node_shown(cog_node id) {
+    if (!live(id)) return false;
     for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent)
         if (!pool.nodes[slot].visible) return false;
     return true;
+}
+
+bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
+    node *n = live(id);
+    return n && n->layers & (layers ? layers : 1) && cog_scene_node_shown(id);
 }
 
 // Transforms.
@@ -480,7 +535,53 @@ void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
     return n ? record_of(n, kind) : nullptr;
 }
 
+void cog_scene_render_default(cog_gfx_texture target) {
+    for (uint32_t i = 0; i < created.count; i++) cog_scene_render_forward(created.scenes[i]->handle, target);
+}
+
+cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->render : nullptr;
+}
+
+cog_scene_debug *cog_scene_get_debug(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? &s->debug : nullptr;
+}
+
+bool cog_scene_is_live(cog_scene id, const char *call) {
+    return cog_handle_get(&scenes, id.id, call, nullptr);
+}
+
 const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, const char *call) {
     scene *s = find_scene(id, call);
     return s ? &s->tables[kind] : nullptr;
+}
+
+// Material instance data: kept whole, as written, and cut to the material's instance_size where render packs it, so a
+// material set after the writes still finds them.
+
+void cog_node_set_material_instance_data(cog_node id, uint32_t offset, cog_bytes data) {
+    node *n = find(id, __func__);
+    if (!n || !data.size) return;
+    if (!data.ptr) {
+        cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
+        return;
+    }
+    if (data.size > UINT32_MAX - offset) {
+        cog_fail_at_call(__func__, "offset %" PRIu32 " and data.size %zu end past 4 GiB", offset, data.size);
+        return;
+    }
+    uint32_t end = offset + (uint32_t)data.size;
+    if (end > n->instance_size) {
+        n->instance = cog_realloc(n->instance, end);
+        memset(n->instance + n->instance_size, 0, end - n->instance_size);
+        n->instance_size = end;
+    }
+    memcpy(n->instance + offset, data.ptr, data.size);
+}
+
+cog_bytes cog_scene_node_instance_data(cog_node id) {
+    node *n = live(id);
+    return n ? (cog_bytes){n->instance, n->instance_size} : (cog_bytes){};
 }

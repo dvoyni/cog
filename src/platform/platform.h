@@ -19,9 +19,12 @@
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, the events recorded before it delivered at its start, each update given the input snapshot and
-//    the resource progress event first and followed by the high-priority items it left. With no update callback, a
-//    job runs only to deliver events.
+//    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
+//    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
+//    no update callback, a job runs only to deliver events.
+//
+// A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
+// the resume (see cog_loop_suspend).
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -51,7 +54,8 @@ void cog_loop_wait_for_update(void);
 // cog_test_step's frame, its steps in the order a test reads them: step 1 and the queued work; the updates due before
 // cog_hooks.clock's time, not one falling at it, started and waited for, so a step advancing over n slots runs n; the
 // work they queued; the background items within the budget; then, unless the engine has quit, render and present,
-// drawing what the updates left. False once the engine has quit, when it runs nothing.
+// drawing what the updates left. False once the engine has quit, returned once the writes in flight have completed;
+// it then runs nothing else.
 bool cog_loop_step(void);
 
 // For a driver without a display to pace it: when the next frame has something to do, by cog_hooks.clock, and the
@@ -69,9 +73,35 @@ void cog_loop_sleep(void);
 // frame, before the first update and render.
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
-// Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, then lets go of
-// what the engine held while it ran, as keep-awake and audio's mix.
+// Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
+// flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix.
 void cog_loop_stop(void);
+
+// The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
+//
+// cog_loop_suspend, the main thread's, asks the next frame or step to suspend, unless suspended or asked already. That
+// frame waits for a running update, then runs one last update in place of those due, the events recorded delivered at
+// its start with suspend last, and waits for it and for the writes in flight, as cog_file_wait_for_writes does. From
+// then on frames run no update and no render, and the events recorded wait for the resume. A system whose app stops
+// once its callback returns runs that frame from the callback.
+void cog_loop_suspend(void);
+
+// The main thread's: once suspended, records resume ahead of the events waiting, and counts the updates due from now
+// on, so the time suspended is neither caught up nor counted in cog_loop_time. Otherwise, it does nothing.
+void cog_loop_resume(void);
+
+// From any thread, as the system warns that memory is low: the next frame records the low-memory event, as queued work.
+void cog_loop_low_memory(void);
+
+// The main thread's: cog_hooks.clock's time less the time spent suspended, which the scene clocks are to advance by
+// from frame to frame.
+double cog_loop_time(void);
+
+// The main thread's: the frames and steps begun so far, each counted as it begins, and the time from the one before,
+// or from the loop's start for the first, to the latest, by cog_loop_time. A scene clock advances by it in each frame
+// its scene is prepared in, so a scene not rendered for some frames resumes from where it stopped.
+uint64_t cog_loop_frames(void);
+double cog_loop_frame_delta(void);
 
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
 // shares: the strings' storage, the GPU fields, the locale tag's form, the arguments' checks, and the device calls
@@ -138,7 +168,16 @@ bool cog_test_no_audio(void);
 // far, and the job delivers them at its start, before the update callback, in order, each to the callback set as it is
 // delivered: an event with no callback is dropped, but a close with none quits.
 
-typedef enum cog_event_kind { COG_EVENT_CLOSE, COG_EVENT_RESIZE, COG_EVENT_FOCUS, COG_EVENT_GAMEPAD } cog_event_kind;
+typedef enum cog_event_kind {
+    COG_EVENT_CLOSE,
+    COG_EVENT_RESIZE,
+    COG_EVENT_FOCUS,
+    COG_EVENT_GAMEPAD,
+    COG_EVENT_SUSPEND,
+    COG_EVENT_RESUME,
+    COG_EVENT_LOW_MEMORY,
+    COG_EVENT_GFX_LOST, // the device was lost and made again: gfx's
+} cog_event_kind;
 
 typedef struct cog_event {
     cog_event_kind kind;
@@ -152,7 +191,8 @@ typedef struct cog_event {
     };
 } cog_event;
 
-void cog_event_record(cog_event event); // the main thread's
+void cog_event_record(cog_event event);       // the main thread's
+void cog_event_record_first(cog_event event); // the main thread's: ahead of those recorded and not yet taken
 bool cog_events_recorded(void);         // the main thread's: whether any is recorded and not yet taken
 void cog_events_take(void);             // the main thread's, while no update runs
 void cog_events_deliver(void);          // the update job's, at its start
@@ -223,6 +263,10 @@ bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis);
 // The writes and removes the file space has started that their file systems have not completed, those the game
 // closed while pending included: suspending waits until none is left.
 uint32_t cog_file_writes_in_flight(void);
+
+// Waits until no write or remove is in flight. Where there are no workers, it runs the background items meanwhile, by
+// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them.
+void cog_file_wait_for_writes(void);
 
 // Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
 bool cog_size_ok(const char *call, cog_size size);
@@ -367,6 +411,8 @@ typedef struct cog_macos_window_info {
     double min_width, min_height;   // contentMinSize, in points
     bool resizable;                 // whether the style has NSWindowStyleMaskResizable
     bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
+    bool above_normal;              // whether its level is above NSNormalWindowLevel, other applications' windows'
+    bool on_every_space;            // whether it joins every Space, full-screen applications' too
     uint32_t screen;                // the index in NSScreen.screens of the screen it is on; UINT32_MAX for none
 } cog_macos_window_info;
 

@@ -72,6 +72,7 @@ static struct {
     bool waiting;    // a change of fullscreen asked during the animation waits for its end
     bool fullscreen; // as reported: from the animation in ending to the animation out ending
     bool retry;      // AppKit failed to take the window into fullscreen, asked again once the window becomes key
+    bool floating;   // a windowed test run's, above other applications' windows, which never goes fullscreen
     cog_size kept;   // a size asked in fullscreen or while animating, which the window takes once out; {0, 0} none
 } state;
 
@@ -122,8 +123,8 @@ static void fit_content(void) {
     [window setFrame:next display:YES];
 }
 
-// Takes the window into fullscreen or out of it as last asked, where it is shown and not already so, or, while an
-// animation runs, keeps the change for its end; then fits the content, once out.
+// Takes the window into fullscreen or out of it as last asked, where it is shown, not already so and not a test run's,
+// or, while an animation runs, keeps the change for its end; then fits the content, once out.
 static void apply_fullscreen(void) {
     if (state.animating) {
         state.waiting = true;
@@ -131,7 +132,7 @@ static void apply_fullscreen(void) {
     }
     state.waiting = false;
     bool was = in_fullscreen();
-    if (was != state.asked && window.visible) {
+    if (was != state.asked && window.visible && !state.floating) {
         [window toggleFullScreen:nil];
         state.animating = in_fullscreen() != was;
     }
@@ -245,7 +246,7 @@ static void apply_changes(const cog_window_changes *changes) {
     if (changes->fullscreen_set) state.asked = changes->fullscreen;
 }
 
-const char *cog_macos_open_window(const cog_window_changes *changes) {
+const char *cog_macos_open_window(const cog_window_changes *changes, bool floating) {
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                               NSWindowStyleMaskResizable;
     NSRect frame = NSMakeRect(0, 0, changes->size.w, changes->size.h);
@@ -256,17 +257,29 @@ const char *cog_macos_open_window(const cog_window_changes *changes) {
     window_delegate = [CogWindowDelegate new];
     window.delegate = window_delegate;
     window.title = @"";
-    // A window that is not resizable still goes fullscreen.
-    window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    // A game's window that is not resizable still goes fullscreen. A test run's floats above every other application's
+    // normal window, on every Space, a full-screen application's too, so that the window server shows it while the
+    // user works in another application, which keeps an application started in the background from coming forward.
+    if (floating) {
+        window.level = NSFloatingWindowLevel;
+        window.collectionBehavior =
+            NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    } else {
+        window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    }
     CogView *view = [[CogView alloc] initWithFrame:frame];
     window.contentView = view;
     if (![view.layer isKindOfClass:[CAMetalLayer class]]) return "the window's view has no CAMetalLayer";
     view.layer.contentsScale = window.backingScaleFactor;
-    state = (typeof(state)){};
+    state = (typeof(state)){.floating = floating};
     apply_changes(changes);
     fit_content();
     [window center];
-    [window makeKeyAndOrderFront:nil];
+    // A test run's window is shown without taking the keyboard from the application in front.
+    if (floating)
+        [window orderFrontRegardless];
+    else
+        [window makeKeyAndOrderFront:nil];
     report();
     cog_macos_apply_cursor(changes);
     apply_fullscreen();
@@ -379,6 +392,10 @@ void cog_macos_read_window(cog_macos_window_info *info) {
     info->min_height = min.height;
     info->resizable = window.styleMask & NSWindowStyleMaskResizable;
     info->fullscreen = in_fullscreen();
+    info->above_normal = window.level > NSNormalWindowLevel;
+    NSWindowCollectionBehavior every_space =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    info->on_every_space = (window.collectionBehavior & every_space) == every_space;
     NSUInteger screen = window.screen ? [NSScreen.screens indexOfObject:window.screen] : NSNotFound;
     info->screen = screen == NSNotFound ? UINT32_MAX : (uint32_t)screen;
 }

@@ -1,12 +1,14 @@
 // Shaders on wgpu-native's device (architecture.md, Graphics, Shaders and pipelines): the module compiled and its
-// bind group layouts made explicitly from its reflection, inside an error scope whose message fails the shader. A
-// group declared identically by several shaders gets one layout, which they share.
+// bind group layouts made explicitly from its reflection, inside an error scope whose message fails the shader, its
+// first uniform buffers taking dynamic offsets. A group declared identically by several shaders gets one layout, which
+// they share, and the bind groups cached for a layout go with it.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "gfx/native/native.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const WGPUTextureViewDimension dimensions[] = {
@@ -75,6 +77,23 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding) {
     return entry;
 }
 
+// Before binding in group, binding order.
+static bool before(const cog_wgsl_binding *a, const cog_wgsl_binding *b) {
+    return a->group < b->group || (a->group == b->group && a->binding < b->binding);
+}
+
+void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered) {
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t at = i;
+        for (; at > 0 && before(&bindings[i], ordered[at - 1].binding); at--) ordered[at] = ordered[at - 1];
+        ordered[at].binding = &bindings[i];
+    }
+    for (uint32_t i = 0, uniforms = 0; i < count; i++) {
+        ordered[i].dynamic = ordered[i].binding->kind == COG_WGSL_UNIFORM && uniforms < cog_gfx_max_dynamic_uniforms;
+        uniforms += ordered[i].binding->kind == COG_WGSL_UNIFORM;
+    }
+}
+
 // ---- layouts shared between shaders
 
 // A bind group layout and the entries it was made of, sorted by binding, with the shaders using it. The main thread's.
@@ -98,9 +117,10 @@ static bool same_entry(const WGPUBindGroupLayoutEntry *a, const WGPUBindGroupLay
     const WGPUTextureBindingLayout *at = &a->texture, *bt = &b->texture;
     const WGPUStorageTextureBindingLayout *as = &a->storageTexture, *bs = &b->storageTexture;
     return a->binding == b->binding && a->visibility == b->visibility && a->buffer.type == b->buffer.type &&
-           a->sampler.type == b->sampler.type && at->sampleType == bt->sampleType &&
-           at->viewDimension == bt->viewDimension && at->multisampled == bt->multisampled && as->access == bs->access &&
-           as->format == bs->format && as->viewDimension == bs->viewDimension;
+           a->buffer.hasDynamicOffset == b->buffer.hasDynamicOffset && a->sampler.type == b->sampler.type &&
+           at->sampleType == bt->sampleType && at->viewDimension == bt->viewDimension &&
+           at->multisampled == bt->multisampled && as->access == bs->access && as->format == bs->format &&
+           as->viewDimension == bs->viewDimension;
 }
 
 static bool same_entries(const shared_layout *layout, const WGPUBindGroupLayoutEntry *entries, uint32_t count) {
@@ -110,17 +130,16 @@ static bool same_entries(const shared_layout *layout, const WGPUBindGroupLayoutE
     return true;
 }
 
-// The layout of group's bindings in reflection, shared with every shader that declares the group identically: one
-// made, or one already made, with a hold on it for the shader.
-static WGPUBindGroupLayout make_group(WGPUDevice device, const cog_wgsl_reflection *reflection, uint32_t group) {
-    WGPUBindGroupLayoutEntry entries[reflection->binding_count + 1];
+// The layout of group's bindings, ordered by cog_gfx_order_bindings, shared with every shader that declares the group
+// identically: one made, or one already made, with a hold on it for the shader.
+static WGPUBindGroupLayout make_group(WGPUDevice device, const cog_gfx_ordered *ordered, uint32_t binding_count,
+                                      uint32_t group) {
+    WGPUBindGroupLayoutEntry entries[binding_count + 1];
     uint32_t count = 0;
-    for (uint32_t i = 0; i < reflection->binding_count; i++) {
-        if (reflection->bindings[i].group != group) continue;
-        WGPUBindGroupLayoutEntry entry = cog_gfx_layout_entry(&reflection->bindings[i]);
-        uint32_t at = count++;
-        for (; at > 0 && entries[at - 1].binding > entry.binding; at--) entries[at] = entries[at - 1];
-        entries[at] = entry;
+    for (uint32_t i = 0; i < binding_count; i++) {
+        if (ordered[i].binding->group != group) continue;
+        entries[count] = cog_gfx_layout_entry(ordered[i].binding);
+        entries[count++].buffer.hasDynamicOffset = ordered[i].dynamic;
     }
     for (uint32_t i = 0; i < shared.count; i++)
         if (same_entries(shared.items[i], entries, count)) {
@@ -149,6 +168,7 @@ static void let_go_group(WGPUBindGroupLayout layout) {
         shared_layout *s = shared.items[i];
         if (s->layout != layout) continue;
         if (--s->users == 0) {
+            cog_gfx_bind_groups_forget_layout(layout);
             shared.items[i] = shared.items[--shared.count];
             cog_free(s);
         }
@@ -157,23 +177,111 @@ static void let_go_group(WGPUBindGroupLayout layout) {
     wgpuBindGroupLayoutRelease(layout);
 }
 
+// ---- the device's message
+
+// The bytes of "┌─ " and "│", which frame a source snippet in the message.
+static const char snippet_start[] = "\xe2\x94\x8c\xe2\x94\x80 ", gutter[] = "\xe2\x94\x82";
+
+// Appends text's first length bytes to refusal's why, cut where it is full.
+static void say(cog_gfx_refusal *refusal, const char *text, size_t length) {
+    size_t at = strlen(refusal->why), room = sizeof refusal->why - 1 - at;
+    if (length > room) length = room;
+    memcpy(refusal->why + at, text, length);
+    refusal->why[at + length] = '\0';
+}
+
+static const char *skip_spaces(const char *c, const char *end) {
+    while (c < end && (*c == ' ' || *c == '\t')) c++;
+    return c;
+}
+
+// The line at *at, from its first character that is no space to its '\n' or end, moving *at past it; false once
+// *at is end.
+static bool next_line(const char **at, const char *end, const char **line, const char **eol) {
+    if (*at >= end) return false;
+    const char *newline = memchr(*at, '\n', end - *at);
+    *eol = newline ? newline : end;
+    *line = skip_spaces(*at, *eol);
+    *at = *eol + 1;
+    return true;
+}
+
+// Where in text, up to end, word starts; NULL if nowhere.
+static const char *find(const char *text, const char *end, const char *word) {
+    size_t length = strlen(word);
+    for (const char *c = text; c + length <= end; c++)
+        if (memcmp(c, word, length) == 0) return c;
+    return nullptr;
+}
+
+// Reads "<name>:<line>:<column>" from the end of the span's text into refusal.
+static void read_span(cog_gfx_refusal *refusal, const char *text, const char *end) {
+    const char *column = end;
+    while (column > text && column[-1] != ':') column--;
+    const char *line = column > text ? column - 1 : text;
+    while (line > text && line[-1] != ':') line--;
+    if (line == text) return;
+    refusal->line = (uint32_t)strtoul(line, nullptr, 10);
+    refusal->column = (uint32_t)strtoul(column, nullptr, 10);
+}
+
+// Makes wgpu-native's message for a module one line in refusal. The message is the error's chain, then its
+// diagnostic as naga renders it: "Shader '' parsing error: <what>" or "Shader validation error: <what>", a span
+// "┌─ wgsl:<line>:<column>", the source line with a label after its carets, notes as "= <note>", then a blank line.
+// The line keeps <what>, the first label and each note, "<what>: <label>; <note>", and the span gives line and
+// column; a message with no such diagnostic keeps all its lines, joined.
+static void refuse(cog_gfx_refusal *refusal, const char *message, size_t size) {
+    *refusal = (cog_gfx_refusal){};
+    const char *end = message + size, *at = message, *line, *eol, *headline = nullptr;
+    while (!headline && next_line(&at, end, &line, &eol)) {
+        const char *error = find(line, eol, "error: ");
+        if (strncmp(line, "Shader ", 7) == 0 && error) headline = error + 7;
+    }
+    if (!headline) {
+        for (at = message; next_line(&at, end, &line, &eol);) {
+            if (line == eol) continue;
+            if (refusal->why[0]) say(refusal, " ", 1);
+            say(refusal, line, eol - line);
+        }
+        return;
+    }
+    say(refusal, headline, eol - headline);
+    bool labelled = false;
+    while (next_line(&at, end, &line, &eol) && line < eol) {
+        const char *caret = memchr(line, '^', eol - line);
+        if (strncmp(line, snippet_start, strlen(snippet_start)) == 0) {
+            read_span(refusal, line, eol);
+        } else if (eol - line > 2 && line[0] == '=' && line[1] == ' ') {
+            say(refusal, "; ", 2);
+            say(refusal, line + 2, eol - line - 2);
+        } else if (!labelled && caret && find(line, eol, gutter)) {
+            while (caret < eol && *caret == '^') caret++;
+            const char *label = skip_spaces(caret, eol);
+            if (label == eol) continue;
+            say(refusal, ": ", 2);
+            say(refusal, label, eol - label);
+            labelled = true;
+        }
+    }
+}
+
 // The error scope's answer, which wgpu-native gives before the pop returns.
 typedef struct scope {
-    bool answered;
-    char *why;
-    size_t why_size;
+    bool answered, refused;
+    cog_gfx_refusal *refusal;
 } scope;
 
 static void scope_popped(WGPUPopErrorScopeStatus, WGPUErrorType type, WGPUStringView message, void *to, void *) {
     scope *s = to;
     s->answered = true;
     if (type == WGPUErrorType_NoError) return;
-    int length = !message.data ? 0 : (int)(message.length == WGPU_STRLEN ? strlen(message.data) : message.length);
-    snprintf(s->why, s->why_size, "%.*s", length, message.data);
+    s->refused = true;
+    size_t length = !message.data ? 0 : message.length == WGPU_STRLEN ? strlen(message.data) : message.length;
+    refuse(s->refusal, message.data ? message.data : "", length);
 }
 
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
-                                        char *why, size_t why_size) {
+                                        cog_gfx_refusal *refusal) {
     WGPUDevice device = cog_gfx_device();
     if (!device) return COG_GFX_NO_DEVICE;
     uint32_t groups = reflection->group_count;
@@ -183,16 +291,20 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
     WGPUShaderSourceWGSL source = {.chain.sType = WGPUSType_ShaderSourceWGSL, .code = {text.ptr, text.size}};
     made->module = wgpuDeviceCreateShaderModule(device, &(WGPUShaderModuleDescriptor){.nextInChain = &source.chain});
-    for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, reflection, g);
+    cog_gfx_ordered ordered[reflection->binding_count + 1];
+    cog_gfx_order_bindings(reflection->bindings, reflection->binding_count, ordered);
+    for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, ordered, reflection->binding_count, g);
     made->layout = wgpuDeviceCreatePipelineLayout(
         device, &(WGPUPipelineLayoutDescriptor){.bindGroupLayoutCount = groups, .bindGroupLayouts = made->groups});
-    scope answer = {.why = why, .why_size = why_size};
-    why[0] = '\0';
+    scope answer = {.refusal = refusal};
     wgpuDevicePopErrorScope(device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                                      .callback = scope_popped,
                                                                      .userdata1 = &answer});
-    if (!answer.answered) snprintf(why, why_size, "the device did not answer whether it compiled");
-    if (why[0]) {
+    if (!answer.answered) {
+        *refusal = (cog_gfx_refusal){};
+        snprintf(refusal->why, sizeof refusal->why, "the device did not answer whether it compiled");
+    }
+    if (!answer.answered || answer.refused) {
         cog_gfx_shader_release(made);
         return COG_GFX_COMPILE_FAILED;
     }

@@ -81,7 +81,7 @@ static struct {
     file_system **mounts; // by priority, highest first; with equal priority, the later mount first
     uint32_t mount_count, mount_capacity;
     uint64_t orders;           // the order the last mount was given
-    uint32_t writes_in_flight; // writes and removes started and not yet completed
+    volatile uint32_t writes_in_flight; // writes and removes started and not yet completed; woken as it reaches 0
 } space;
 
 static cog_handles file_systems = {.name = "file system"};
@@ -460,6 +460,19 @@ uint32_t cog_file_writes_in_flight(void) {
     return count;
 }
 
+void cog_file_wait_for_writes(void) {
+    for (uint32_t count; (count = cog_file_writes_in_flight());) {
+#ifdef COG_SINGLE_THREAD
+        cog_job_run_background(cog_hooks.clock);
+#else
+        if (cog_job_get_worker_count() == 0)
+            cog_job_run_background(cog_hooks.clock);
+        else
+            cog_wait(&space.writes_in_flight, count);
+#endif
+    }
+}
+
 // ---- completing
 
 // What a backend answered.
@@ -496,9 +509,10 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     bool asks_next = operation == operation_list || (!changes && a.result == COG_FS_NOT_FOUND);
     // A write's copy goes once its file system is done with it.
     void *written = changes ? (void *)f->data.ptr : nullptr;
+    bool writes_done = false;
     if (changes) {
         f->data = (cog_bytes){};
-        space.writes_in_flight--;
+        writes_done = --space.writes_in_flight == 0;
     }
     char *failed_path = nullptr;
     if (operation == operation_list) {
@@ -521,6 +535,9 @@ static void complete(const char *call, uint32_t expected, cog_fs_request request
     bool abandoned = f->abandoned;
     bool settled = f->settled != nullptr;
     cog_mutex_unlock(&space.lock);
+#ifndef COG_SINGLE_THREAD
+    if (writes_done) cog_wake_all(&space.writes_in_flight);
+#endif
 
     if (failed_path) {
         cog_fail_later("\"%s\": a file system failed to %s it", failed_path, operation_names[operation]);

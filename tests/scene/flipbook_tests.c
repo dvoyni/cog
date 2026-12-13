@@ -1,0 +1,465 @@
+// Flipbooks (api.md, scene; architecture.md, Scene, Flipbooks): the frame at a time from uneven durations or one frame
+// rate, refused creates, the frame of 0, a stale animation or one of another format, a flipbook of frames still
+// decoding returned at once, and a node's bounds covering every frame, in this process; then, each in a child stepping
+// an offscreen cog_test_run a quarter of a second at a time, frames shown for exactly their durations, looping, held
+// and at a new speed, as cog_animation_get_flipbook_frame names them, frames at their own sizes and pivots, a node
+// drawn while its largest frame reaches into the view, a flipbook batched with still sprites and tinted, cuts and
+// stops, and frames that decode later, read back at probe pixels.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "gfx/images.h"
+#include "scene/scene.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
+#include "run.h"
+#include "test.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+// An atlas of RGBA8_SRGB pages of 64 pixels, sampled with nearest filtering.
+static cog_gfx_atlas make_atlas(void) {
+    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                             .filter = COG_GFX_FILTER_NEAREST,
+                                                                             .page_size = 64});
+}
+
+// A w by h sprite of one RGBA colour, pivoted at pivot, inserted into atlas.
+static cog_gfx_sprite solid(cog_gfx_atlas atlas, int w, int h, const uint8_t rgba[4], cog_vec2 pivot) {
+    uint8_t pixels[32 * 32][4];
+    for (int i = 0; i < w * h; i++) memcpy(pixels[i], rgba, 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, (cog_bytes){pixels, (size_t)(w * h * 4)},
+                                (cog_size){w, h}, &(cog_gfx_sprite_desc){.pivot = pivot});
+}
+
+static const uint8_t red_rgba[4] = {255, 0, 0, 255}, green_rgba[4] = {0, 255, 0, 255},
+                     blue_rgba[4] = {0, 0, 255, 255}, white_rgba[4] = {255, 255, 255, 255},
+                     cyan_rgba[4] = {0, 255, 255, 255}, yellow_rgba[4] = {255, 255, 0, 255};
+
+// An 8 by 8 sprite of one colour, pivoted at its centre.
+static cog_gfx_sprite square_of(cog_gfx_atlas atlas, const uint8_t rgba[4]) {
+    return solid(atlas, 8, 8, rgba, (cog_vec2){0, 0});
+}
+
+// Uneven durations, as Aseprite exports them: frames end at 0.5, 0.75 and 1.5 seconds.
+static const float uneven[] = {0.5f, 0.25f, 0.75f};
+
+// ---- the frame at a time, with no device
+
+TEST(a_flipbook_of_uneven_durations_or_one_frame_rate_names_the_frame_shown_at_each_time_and_the_last_past_its_end) {
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba), square_of(atlas, blue_rgba)};
+    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 0);
+    CHECK(run.id != 0);
+    const float times[] = {-1, 0, 0.49f, 0.5f, 0.74f, 0.75f, 1.49f, 1.5f, 100};
+    const uint32_t shown[] = {0, 0, 0, 1, 1, 2, 2, 2, 2};
+    for (size_t i = 0; i < sizeof times / sizeof times[0]; i++)
+        CHECK_EQ_UINT(shown[i], cog_animation_get_flipbook_frame(run, times[i]));
+    // One rate for all: frames end at 0.25, 0.5 and 0.75; durations given win over it.
+    cog_animation even = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, nullptr, 4);
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(even, 0.24f));
+    CHECK_EQ_UINT(1, cog_animation_get_flipbook_frame(even, 0.25f));
+    CHECK_EQ_UINT(2, cog_animation_get_flipbook_frame(even, 0.5f));
+    CHECK_EQ_UINT(2, cog_animation_get_flipbook_frame(even, 0.8f));
+    cog_animation both = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 4);
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(both, 0.3f));
+    cog_animation one = cog_animation_create_flipbook(cog_new_resource_id(), frames, 1, nullptr, 10);
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(one, 5));
+    cog_animation_destroy(run);
+    cog_animation_destroy(even);
+    cog_animation_destroy(both);
+    cog_animation_destroy(one);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+// Checks that a flipbook's create returned 0 and set the last error to expected.
+#define REFUSED(expected, animation)                                                                                   \
+    do {                                                                                                               \
+        CHECK_EQ_UINT(0, (animation).id);                                                                              \
+        CHECK_EQ_STR(expected, cog_get_last_error());                                                                  \
+    } while (0)
+
+#define CREATE "cog_animation_create_flipbook: "
+
+TEST(a_flipbook_of_no_frames_frames_of_several_atlases_a_stale_or_0_frame_or_no_timing_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR(CREATE "frames is NULL");
+    EXPECT_ERROR(CREATE "count is 0");
+    EXPECT_ERROR(CREATE "durations is NULL and fps is 0, not a finite number above 0");
+    EXPECT_ERROR(CREATE "durations is NULL and fps is nan, not a finite number above 0");
+    EXPECT_ERROR(CREATE "durations[1] is -1, not a finite number above 0");
+    EXPECT_ERROR(CREATE "frames[1] is 0");
+    EXPECT_ERROR(CREATE "frames[0] and frames[2] are of different atlases");
+    EXPECT_ERROR(CREATE "resource 0x");
+    cog_gfx_atlas atlas = make_atlas(), other = make_atlas(), doomed = make_atlas();
+    cog_gfx_sprite a = square_of(atlas, red_rgba), b = square_of(atlas, green_rgba), elsewhere = square_of(other, red_rgba),
+                   stale = square_of(doomed, red_rgba);
+    cog_gfx_atlas_destroy(doomed);
+    cog_resource res = cog_new_resource_id();
+    cog_gfx_sprite frames[] = {a, b, elsewhere};
+    REFUSED(CREATE "frames is NULL", cog_animation_create_flipbook(res, nullptr, 2, nullptr, 10));
+    REFUSED(CREATE "count is 0", cog_animation_create_flipbook(res, frames, 0, nullptr, 10));
+    REFUSED(CREATE "durations is NULL and fps is 0, not a finite number above 0",
+            cog_animation_create_flipbook(res, frames, 2, nullptr, 0));
+    REFUSED(CREATE "durations is NULL and fps is nan, not a finite number above 0",
+            cog_animation_create_flipbook(res, frames, 2, nullptr, NAN));
+    REFUSED(CREATE "durations[1] is -1, not a finite number above 0",
+            cog_animation_create_flipbook(res, frames, 2, (const float[]){1, -1}, 0));
+    REFUSED(CREATE "frames[1] is 0", cog_animation_create_flipbook(res, (cog_gfx_sprite[]){a, {}}, 2, nullptr, 10));
+    REFUSED(CREATE "frames[0] and frames[2] are of different atlases",
+            cog_animation_create_flipbook(res, frames, 3, nullptr, 10));
+    char expected[160];
+    snprintf(expected, sizeof expected, CREATE "resource 0x%016llx is stale", (unsigned long long)stale.id);
+    REFUSED(expected, cog_animation_create_flipbook(res, (cog_gfx_sprite[]){a, stale}, 2, nullptr, 10));
+    // Refused, res is still free for a flipbook.
+    CHECK_EQ_UINT(res.id, cog_animation_create_flipbook(res, frames, 2, nullptr, 10).id);
+    cog_animation_destroy((cog_animation){res.id});
+    cog_gfx_atlas_destroy(atlas);
+    cog_gfx_atlas_destroy(other);
+}
+
+TEST(the_frame_of_animation_0_is_0_silently_and_of_a_stale_animation_or_one_of_another_format_0_and_logged) {
+    EXPECT_ERROR("cog_animation_get_flipbook_frame: resource 0x");
+    EXPECT_ERROR("is no flipbook");
+    char before[256];
+    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame((cog_animation){}, 1));
+    CHECK_EQ_STR(before, cog_get_last_error());
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba)};
+    cog_animation gone = cog_animation_create_flipbook(cog_new_resource_id(), frames, 2, nullptr, 10);
+    cog_animation_destroy(gone);
+    char expected[128];
+    snprintf(expected, sizeof expected, "cog_animation_get_flipbook_frame: resource 0x%016llx is stale",
+             (unsigned long long)gone.id);
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(gone, 0.15f));
+    CHECK_EQ_STR(expected, cog_get_last_error());
+    const float data[] = {1, 2, 3};
+    cog_animation plain = cog_animation_create(cog_new_resource_id(), COG_BYTES(data), 1);
+    snprintf(expected, sizeof expected, "cog_animation_get_flipbook_frame: animation 0x%016llx is no flipbook",
+             (unsigned long long)plain.id);
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(plain, 0.5f));
+    CHECK_EQ_STR(expected, cog_get_last_error());
+    cog_animation_destroy(plain);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_error_and_gives_frame_0_until_ready) {
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite decoding =
+        cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
+    cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), decoding};
+    char before[256];
+    snprintf(before, sizeof before, "%s", cog_get_last_error());
+    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 2, nullptr, 10);
+    CHECK(run.id != 0);
+    CHECK_EQ_STR(before, cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, 0.15f));
+    cog_animation_destroy(run);
+    // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
+    cog_gfx_sprite_destroy(decoding);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_and_pivot_or_at_the_nodes_size) {
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite small = solid(atlas, 4, 4, red_rgba, (cog_vec2){0, 0}),
+                   wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
+    cog_animation run =
+        cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
+    cog_scene scene = cog_scene_create();
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, small, (cog_vec2){0, 0});
+    const cog_box quad = {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}};
+    cog_box bounds = cog_scene_sprite_bounds(node, quad, "test");
+    CHECK_EQ_FLOAT(-2, bounds.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(2, bounds.max.x, 1e-5f);
+    // The small frame about the node, the wide one to its left, its right edge at the node.
+    cog_node_play_animation(node, run, true, 0);
+    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    CHECK_EQ_FLOAT(-32, bounds.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(2, bounds.max.x, 1e-5f);
+    CHECK_EQ_FLOAT(-4, bounds.min.y, 1e-5f);
+    CHECK_EQ_FLOAT(4, bounds.max.y, 1e-5f);
+    // A size given: every frame at it, around its own pivot.
+    cog_node_set_sprite(node, small, (cog_vec2){10, 10});
+    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    CHECK_EQ_FLOAT(-10, bounds.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(5, bounds.max.x, 1e-5f);
+    CHECK_EQ_FLOAT(-5, bounds.min.y, 1e-5f);
+    CHECK_EQ_FLOAT(5, bounds.max.y, 1e-5f);
+    // Stopped, its own sprite's.
+    cog_node_stop_animation(node);
+    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    CHECK_EQ_FLOAT(-5, bounds.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(5, bounds.max.x, 1e-5f);
+    cog_scene_destroy(scene);
+    cog_animation_destroy(run);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+#if TARGET_OS_OSX
+
+#include "offscreen.h"
+
+// A cog_test_run of the offscreen target stepping a quarter of a second, exact in a float and a double, at a time.
+static void run_in_quarters(cog_test_fn body) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true,
+                                                  .size = {target_width, target_height},
+                                                  .frame_time = 0.25f},
+                                 body, nullptr));
+}
+
+// Steps once, checking that node, playing flipbook, has frame named shown on the CPU, as drawn at the probe points.
+#define SHOWS(node, flipbook, frame, ...)                                                                              \
+    do {                                                                                                               \
+        PROBE(__VA_ARGS__);                                                                                            \
+        CHECK_EQ_UINT(frame, cog_animation_get_flipbook_frame(flipbook, cog_node_get_animation_time(node)));         \
+    } while (0)
+
+// ---- uneven durations, each frame drawn for exactly its own, looping, held, and at a new speed
+
+static void timing(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite frames[] = {square_of(atlas, red_rgba), square_of(atlas, green_rgba), square_of(atlas, blue_rgba)};
+    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), frames, 3, uneven, 0);
+    cog_node looping = sprite_node(frames[0], (cog_vec2){0, 0}, -100, 0),
+             held = sprite_node(frames[0], (cog_vec2){0, 0}, 100, 0);
+    CHECK(settle_sprite(frames[2]));
+    cog_node_play_animation(looping, run, true, 0);
+    cog_node_play_animation(held, run, false, 0);
+    // Each step draws a quarter of a second on: red for 0.5, green for 0.25, blue for 0.75.
+    SHOWS(looping, run, 0, {AT(-100, 0), RED}, {AT(100, 0), RED});
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(held)));
+    SHOWS(looping, run, 1, {AT(-100, 0), GREEN}, {AT(100, 0), GREEN});
+    SHOWS(looping, run, 2, {AT(-100, 0), BLUE}, {AT(100, 0), BLUE});
+    SHOWS(looping, run, 2, {AT(-100, 0), BLUE}, {AT(100, 0), BLUE});
+    SHOWS(looping, run, 2, {AT(-100, 0), BLUE}, {AT(100, 0), BLUE});
+    // Looping, it wraps to the first frame at 1.5; not, the last stays.
+    SHOWS(looping, run, 0, {AT(-100, 0), RED}, {AT(100, 0), BLUE});
+    CHECK_EQ_UINT(2, cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(held)));
+    SHOWS(looping, run, 0, {AT(-100, 0), RED}, {AT(100, 0), BLUE});
+    SHOWS(looping, run, 1, {AT(-100, 0), GREEN}, {AT(100, 0), BLUE});
+    // At twice the speed, from 0.5: 1, then 1.5 wrapped to 0, then 0.5.
+    cog_node_set_animation_speed(looping, 2);
+    SHOWS(looping, run, 2, {AT(-100, 0), BLUE});
+    SHOWS(looping, run, 0, {AT(-100, 0), RED});
+    SHOWS(looping, run, 1, {AT(-100, 0), GREEN});
+    // Backwards at half speed, from 0.5: 0.375, then 0.25.
+    cog_node_set_animation_speed(looping, -0.5f);
+    SHOWS(looping, run, 0, {AT(-100, 0), RED});
+    SHOWS(looping, run, 0, {AT(-100, 0), RED});
+}
+
+BODY(timing)
+
+TEST_CHILD(flipbook_times) {
+    cog_on_render(render_scene, nullptr);
+    run_in_quarters(body_timing);
+}
+
+TEST(a_flipbook_shows_each_frame_for_exactly_its_duration_wraps_when_looping_holds_the_last_frame_and_follows_its_speed) {
+    struct test_child child;
+    SPAWN(flipbook_times, &child);
+    check_child(&child);
+}
+
+// ---- each frame at its own size and pivot, and culled by its largest frame
+
+static bool listed(cog_node node, const cog_node *list, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        if (list[i].id == node.id) return true;
+    return false;
+}
+
+static void sizing(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    // The small frame about its node, the wide one to its left, its right edge at its node.
+    cog_gfx_sprite small = solid(atlas, 4, 4, red_rgba, (cog_vec2){0, 0}),
+                   wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
+    cog_animation run =
+        cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
+    cog_node node = sprite_node(small, (cog_vec2){0, 0}, 0, 0);
+    // Past the target's right edge, at 320: its small frame lies outside the view, its wide one reaches into it. The
+    // still sprite beside it, of the small frame alone, is culled.
+    cog_node edge = sprite_node(small, (cog_vec2){0, 0}, 330, 0), still = sprite_node(small, (cog_vec2){0, 0}, 330, 50);
+    CHECK(settle_sprite(wide));
+    cog_node_play_animation(node, run, true, 0);
+    cog_node_play_animation(edge, run, true, 0);
+    // Played from now, the next render is 0.25 in: the wide frame, then the small one.
+    PROBE({AT(-1, 0), GREEN}, {AT(-31, 3), GREEN}, {AT(-31, -3), GREEN}, {AT(1, 0), MAGENTA}, {AT(-33, 0), MAGENTA},
+          {AT(-16, 5), MAGENTA}, {AT(310, 0), GREEN});
+    cog_scene_inspect(true);
+    PROBE({AT(0, 0), RED}, {AT(-2, 1), RED}, {AT(1, -1), RED}, {AT(2, 0), MAGENTA}, {AT(-3, 0), MAGENTA},
+          {AT(-10, 0), MAGENTA}, {AT(310, 0), MAGENTA});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK(!listed(edge, pass->culled, pass->culled_count));
+    CHECK(listed(still, pass->culled, pass->culled_count));
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK(listed(edge, pass->draws[0].nodes, pass->draws[0].instance_count));
+}
+
+BODY(sizing)
+
+TEST_CHILD(flipbook_sizes) {
+    cog_on_render(render_scene, nullptr);
+    run_in_quarters(body_sizing);
+}
+
+TEST(frames_at_their_own_sizes_and_pivots_each_draw_at_their_own_and_a_node_whose_largest_frame_reaches_the_view_is_drawn) {
+    struct test_child child;
+    SPAWN(flipbook_sizes, &child);
+    check_child(&child);
+}
+
+// ---- one draw with still sprites of its atlas, tinted by its node's colour
+
+static void batching(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite white = square_of(atlas, white_rgba), cyan = square_of(atlas, cyan_rgba);
+    cog_animation run = cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){white, cyan}, 2,
+                                                      nullptr, 4);
+    cog_node before = sprite_node(white, (cog_vec2){0, 0}, -100, 0), node = sprite_node(white, (cog_vec2){0, 0}, 0, 0),
+             after = sprite_node(cyan, (cog_vec2){0, 0}, 100, 0);
+    cog_node_set_sprite_color(node, (cog_color){255, 255, 0, 255});
+    cog_node_set_sprite_color(before, (cog_color){255, 0, 0, 255});
+    CHECK(settle_sprite(cyan));
+    cog_node_play_animation(node, run, true, 0);
+    cog_scene_inspect(true);
+    // Its cyan frame and its white one, each tinted yellow.
+    PROBE({AT(0, 0), GREEN}, {AT(-100, 0), RED}, {AT(100, 0), CYAN});
+    PROBE({AT(0, 0), YELLOW}, {AT(-100, 0), RED}, {AT(100, 0), CYAN});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(3, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(cog_node_get_material(after).id, pass->draws[0].material.id);
+}
+
+BODY(batching)
+
+TEST_CHILD(flipbook_batches) {
+    cog_on_render(render_scene, nullptr);
+    run_in_quarters(body_batching);
+}
+
+TEST(a_flipbook_node_and_still_sprites_of_its_atlas_are_one_draw_and_its_colour_tints_every_frame) {
+    struct test_child child;
+    SPAWN(flipbook_batches, &child);
+    check_child(&child);
+}
+
+// ---- another flipbook played with a fade cuts, and a stop shows the node's own sprite
+
+static void cutting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite own = square_of(atlas, yellow_rgba), red = square_of(atlas, red_rgba),
+                   blue = square_of(atlas, blue_rgba);
+    cog_animation reds = cog_animation_create_flipbook(cog_new_resource_id(), &red, 1, nullptr, 1),
+                  blues = cog_animation_create_flipbook(cog_new_resource_id(), &blue, 1, nullptr, 1);
+    cog_node node = sprite_node(own, (cog_vec2){0, 0}, 0, 0);
+    CHECK(settle_sprite(blue));
+    PROBE({AT(0, 0), YELLOW});
+    cog_node_play_animation(node, reds, true, 0);
+    PROBE({AT(0, 0), RED});
+    // A fade of a second would show a quarter of the way, mixed; a flipbook cuts.
+    cog_node_play_animation(node, blues, true, 1);
+    PROBE({AT(0, 0), BLUE});
+    cog_node_stop_animation(node);
+    PROBE({AT(0, 0), YELLOW});
+}
+
+BODY(cutting)
+
+TEST_CHILD(flipbook_cuts) {
+    cog_on_render(render_scene, nullptr);
+    run_in_quarters(body_cutting);
+}
+
+TEST(playing_another_flipbook_with_a_fade_cuts_at_once_and_stopping_shows_the_nodes_own_sprite) {
+    struct test_child child;
+    SPAWN(flipbook_cuts, &child);
+    check_child(&child);
+}
+
+// ---- frames decoding when it is made: played at its timings once ready; failed by a frame or by mixed atlases
+
+// A flipbook's frames and durations, made by the loader of its id.
+typedef struct flipbook_of {
+    cog_gfx_sprite frames[2];
+    float durations[2];
+} flipbook_of;
+
+static void load_flipbook(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+    flipbook_of *of = payload;
+    cog_animation_create_flipbook(res, of->frames, 2, of->durations, 0);
+}
+
+static const char ready_id[] = "gen/ready.flipbook", mixed_id[] = "gen/mixed.flipbook",
+                  broken_id[] = "gen/broken.flipbook";
+
+static void waiting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_atlas atlas = make_atlas(), other = make_atlas();
+    cog_gfx_sprite own = square_of(atlas, yellow_rgba), green = square_of(atlas, green_rgba);
+    cog_gfx_sprite decoding = cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
+                   elsewhere = cog_gfx_atlas_insert_image(cog_new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
+    const uint8_t garbage[] = {0xff, 0xd8, 1, 2, 3};
+    cog_gfx_sprite failing = cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
+    static flipbook_of ready, mixed, broken;
+    ready = (flipbook_of){{decoding, green}, {0.5f, 0.25f}};
+    mixed = (flipbook_of){{elsewhere, green}, {0.5f, 0.25f}};
+    broken = (flipbook_of){{green, failing}, {0.5f, 0.25f}};
+    cog_on_resource_request(ready_id, false, load_flipbook, &ready);
+    cog_on_resource_request(mixed_id, false, load_flipbook, &mixed);
+    cog_on_resource_request(broken_id, false, load_flipbook, &broken);
+    cog_animation run = cog_animation_get(ready_id);
+    cog_animation_get(mixed_id);
+    cog_animation_get(broken_id);
+    cog_node node = sprite_node(own, (cog_vec2){0, 0}, 0, 0);
+    cog_node_play_animation(node, run, true, 0);
+    CHECK(settle_sprite(own));
+    // While its frames decode, it is PENDING, the node shows its own sprite, and the frame at any time is 0.
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(ready_id));
+    PROBE({AT(0, 0), YELLOW});
+    CHECK_EQ_UINT(0, cog_animation_get_flipbook_frame(run, 0.6f));
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    CHECK(settle_id(ready_id) && settle_id(mixed_id) && settle_id(broken_id));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(ready_id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(mixed_id));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(broken_id));
+    CHECK_EQ_STR("", cog_get_last_error());
+    // Played from now at its timings: the decoded quadrants for 0.5, then green for 0.25.
+    cog_node_play_animation(node, run, true, 0);
+    const uint8_t t = jpeg_tolerance;
+    SHOWS(node, run, 0, {AT(-4, 4), RED, t}, {AT(4, 4), GREEN, t}, {AT(-4, -4), BLUE, t}, {AT(4, -4), WHITE, t});
+    SHOWS(node, run, 1, {AT(0, 0), GREEN}, {AT(-6, 0), BLACK});
+    SHOWS(node, run, 0, {AT(-4, 4), RED, t}, {AT(4, -4), WHITE, t});
+}
+
+BODY(waiting)
+
+TEST_CHILD(flipbook_waits) {
+    cog_on_render(render_scene, nullptr);
+    run_in_quarters(body_waiting);
+}
+
+TEST(a_flipbook_of_frames_decoding_plays_at_its_timings_once_ready_and_a_failed_frame_or_mixed_atlases_fail_it_logged) {
+    struct test_child child;
+    SPAWN(flipbook_waits, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "\"gen/mixed.flipbook\": animation: frames 0 and 1 are of different atlases"));
+    CHECK(strstr(child.output, "\"gen/broken.flipbook\": animation: frame 1 failed"));
+}
+
+#endif

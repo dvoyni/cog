@@ -3,13 +3,16 @@
 
 #include "cog_test.h"
 
-static int body(void *payload) {
-    cog_bytes bytes = COG_BYTES(*static_cast<int *>(payload));
-    COG_ASSERT(bytes.size == sizeof(int));
-
+// Binding calls are valid only in the render callback, which the body steps none of.
+static void render(void *payload, cog_gfx_texture) {
     cog_gfx_bind bind = {};
-    bind.data = bytes;
+    bind.data = COG_BYTES(*static_cast<int *>(payload));
+    COG_ASSERT(bind.data.size == sizeof(int));
     COG_GFX_SET_GROUP(1, bind, bind);
+}
+
+static int body(void *payload) {
+    cog_on_render(render, payload);
 
     int *one = COG_ARENA_ALLOC(cog_get_thread_arena(), int);
     double *many = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), double, 4);
