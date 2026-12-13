@@ -6,9 +6,7 @@
 
 // audio
 float cog_sound_get_duration(cog_sound) { return 0; }
-void cog_voice_set_position(cog_voice, cog_vec3) {}
 cog_bus cog_bus_create(cog_bus) { return (cog_bus){}; }
 void cog_bus_destroy(cog_bus) {}
 void cog_bus_set_volume(cog_bus, float, float) {}
 void cog_bus_set_paused(cog_bus, bool) {}
-void cog_set_listener(cog_vec3, cog_quat) {}

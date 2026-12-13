@@ -15,4 +15,6 @@ void cog_voice_set_volume(cog_voice, float, float) {}
 void cog_voice_set_pitch(cog_voice, float) {}
 void cog_voice_set_pan(cog_voice, float) {}
 void cog_voice_set_paused(cog_voice, bool) {}
+void cog_voice_set_position(cog_voice, cog_vec3) {}
 bool cog_voice_is_playing(cog_voice) { return false; }
+void cog_set_listener(cog_vec3, cog_quat) {}

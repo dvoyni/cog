@@ -40,6 +40,25 @@ void cog_audio_sound_drop(cog_audio_sound *sound);
 constexpr size_t cog_audio_why_size = 128;
 bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]);
 
+// ---- Spatial voices (spatial.c): their gain and pan, from the listener and their position, the same on every
+// platform (architecture.md, Audio). The listener faces -Z with +Y up, as a camera does.
+
+typedef struct cog_audio_listener {
+    cog_vec3 position;
+    cog_quat orientation; // need not be unit
+} cog_audio_listener;
+
+// The gain at distance of a voice whose minimum is more than 0 and not more than its maximum: inverse and clamped,
+// min_distance / d with d clamped to the two, so 1 up to the minimum and min_distance / max_distance beyond the
+// maximum.
+float cog_audio_falloff(float distance, float min_distance, float max_distance);
+
+// The gain and pan of a voice at position heard by listener: the falloff at its distance, and the sideways part of its
+// direction in the listener's frame, from -1 on its left to 1 on its right, 0 ahead, behind, above, below or at the
+// listener.
+void cog_audio_spatialize(const cog_audio_listener *listener, cog_vec3 position, float min_distance,
+                          float max_distance, float *gain, float *pan);
+
 // ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
 // thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
 // render by cog_audio_voices_apply.
@@ -57,6 +76,10 @@ typedef struct cog_audio_voice {
     float pitch, pan;
     bool loop, paused, stopping;
     bool ended; // stopped, or played to its end: the mix ends it after its render
+    // A spatial voice's place and distances; its pan is ignored.
+    bool spatial;
+    cog_vec3 position;
+    float min_distance, max_distance;
     // Where it reads its sound: a frame, and how far on towards the next, from 0 to 1.
     uint64_t frame;
     double between;
@@ -72,7 +95,8 @@ void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 void cog_audio_voices_apply(uint32_t rate);
 
 // Renders up to frames of voice into out, interleaved stereo at the mix's rate: its sound resampled by linear
-// interpolation at its pitch times its rate over rate, then its gain and pan applied. Fewer frames once it ends, which
+// interpolation at its pitch times its rate over rate, then its gain and pan applied. A spatial voice's sound is mixed
+// to mono, the average of its sides, then given the gain and pan from the listener as applied and its position. Fewer frames once it ends, which
 // sets ended; silence while it is paused, which holds its place and its fade.
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate);
 
