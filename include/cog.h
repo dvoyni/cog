@@ -642,7 +642,7 @@ typedef struct cog_gfx_sprite_info {
     cog_gfx_sprite_desc desc;
 } cog_gfx_sprite_info;
 COG_API COG_THREADSAFE cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite);
-COG_API COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprite);   // PENDING while an image decodes; FAILED if it did not
+COG_API COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprite);   // PENDING while an image decodes or, after device loss, until refilled; FAILED if that fails
 
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
 

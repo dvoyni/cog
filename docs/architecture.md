@@ -373,7 +373,7 @@ Atlases:
 - Wrapping cannot use the sampler's repeat inside an atlas. A sprite inserted with the wrap flag gets its padding filled from its opposite edges, so filtering across the seam is right, and the shader wraps the UV inside the sprite's region, keeping the unwrapped derivatives so mip selection stays right. The built-in sprite shader does this per instance, so tiled sprites still batch.
 - A 9-slice sprite keeps its corners at their pixel size when stretched; its edges stretch along one axis and its center both ways. It is still one quad: the sprite shader maps each pixel to its slice.
 - Fonts use the same path: a font keeps its glyphs as sprites in its own atlas, rasterized when first needed. That atlas and its glyphs are part of the font, not resources of their own.
-- Device loss: an atlas keeps no CPU copy of its pixels, which would double its memory. It keeps its layout instead. After a loss the atlas's texture is made again, empty, on the same handle, and each managed sprite's id is requested again: its insert finds the kept sprite and refills its pixels. Nodes using the sprites never notice. Unmanaged sprites are the game's to refill, with `cog_gfx_sprite_update` from `cog_on_gfx_lost`. Fonts refill their glyphs themselves.
+- Device loss: an atlas keeps no CPU copy of its pixels, which would double its memory. It keeps its layout instead. After a loss the atlas's texture is made again, empty, on the same handle, and each managed sprite's id is requested again: its insert finds the kept sprite and refills its pixels, taking no new place, and an insert whose size differs fails it, logged once. Until its pixels are written again such a sprite reads PENDING, as a font's glyph does until its font has rasterized it again, and its updates are held and applied after them. Nodes using the sprites never notice. Unmanaged sprites stay READY in their places, drawing transparent black, and are the game's to refill, with `cog_gfx_sprite_update` from `cog_on_gfx_lost`. Fonts refill their glyphs themselves.
 
 Fonts:
 
@@ -398,7 +398,7 @@ Fonts:
 - `cog_gfx_font_layout_text` gives each glyph's sprite, place and byte offset, so UI outside the engine can place carets, select text or draw glyphs its own way.
 - The built-in loader for `*.ttf` and `*.otf` creates SDF fonts. A game wanting bitmap or pixel fonts registers its own loader for a more specific pattern, such as `fonts/pixel/*.ttf`.
 - `cog:fonts/default` is JetBrains Mono, an SDF font rasterized at 32 pixels per em from a Latin-1 subset of about 16 KB, so debug text works with nothing loaded. It is under the SIL Open Font License, so a shipped game carries its copyright and license text beside cog's own notice.
-- Device loss: a font keeps its file, so it re-rasterizes its glyphs itself.
+- Device loss: a font keeps its file, so it re-rasterizes its glyphs itself, in the background, fallback glyphs included, each into its kept place, under the same sprite: its layout gives the same sprites as before.
 - Later: rich text (inline colors, styles and icons), MSDF for sharper corners at large sizes, color emoji in an RGBA atlas, and BMFont and image fonts.
 
 ## Audio

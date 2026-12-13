@@ -11,7 +11,8 @@
 // object released at once, from any thread, so an upload that has not run yet, as when a refused or dropped create
 // destroyed the object inside its put or the game destroyed it before the next frame, makes nothing.
 // The last to give up its reference frees the object. Uploads and writes that find no device yet wait, in order, until
-// it opens. A made object is listed for a device loss until its release, and a loss unmakes it and marks it lost.
+// it opens. A made object is listed for a device loss until its release, and a loss unmakes it and marks it lost, or
+// makes a kept one again, empty, its layers written before the loss no longer waiting for their mips.
 //
 // A texture's or a buffer's update into a handle holding none yet while its id loads, or whose id reloads and has not
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
@@ -63,25 +64,33 @@ void cog_gfx_object_drop(cog_gfx_object *object) {
     cog_free(object);
 }
 
-// A device loss's release, and a released object's: a texture following the screen follows it no more.
-static void unmake(void *data) {
+// A released object's release, and a device loss's, which loses it: a texture following the screen follows it no
+// more.
+static bool unmake(void *data) {
     cog_gfx_object *object = data;
     if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
     cog_gfx_unmake(object);
+    return true;
 }
 
-// Makes object's GPU object, unless its handle let it go, listing it for a device loss, and gives up the upload's
-// reference. The main thread's.
+static bool remake(void *data);
+
+// Makes object's GPU object, its data written, listing it for a device loss: false, failing it, with why. The main
+// thread's.
+static bool make(cog_gfx_object *object) {
+    char why[cog_gfx_why_size];
+    bool made = cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why);
+    if (made)
+        cog_gfx_made_add(&object->made, object->handle, object, object->kept ? remake : unmake);
+    else
+        cog_resource_failed(object->handle, object, "%s", why);
+    return made;
+}
+
+// Makes object's GPU object, unless its handle let it go, and gives up the upload's reference. The main thread's.
 static void upload(cog_gfx_object *object) {
-    if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE)) {
-        char why[cog_gfx_why_size];
-        if (cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why)) {
-            cog_gfx_made_add(&object->made, object->handle, object, unmake);
-            cog_resource_ready(object->handle, object);
-        } else {
-            cog_resource_failed(object->handle, object, "%s", why);
-        }
-    }
+    if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE) && make(object))
+        cog_resource_ready(object->handle, object);
     free_data(object);
     cog_gfx_object_drop(object);
 }
@@ -120,6 +129,21 @@ static void note_written(cog_gfx_object *texture, uint32_t layer) {
 
 static bool has_layer(const written *w, uint32_t layer) {
     return layer < cog_gfx_max_pages && w->layers[layer / 64] >> (layer % 64) & 1;
+}
+
+// A kept texture's device loss's release: made again on the new device, empty, its layers written on the old one no
+// longer waiting for their mips, and kept.
+static bool remake(void *data) {
+    cog_gfx_object *object = data;
+    cog_gfx_unmake(object);
+    for (uint32_t i = 0; i < written_mips.count; i++) {
+        if (written_mips.items[i].texture != object) continue;
+        cog_gfx_object_drop(object);
+        written_mips.items[i] = written_mips.items[--written_mips.count];
+        break;
+    }
+    make(object);
+    return false;
 }
 
 void cog_gfx_generate_written_mips(void) {

@@ -362,29 +362,31 @@ extern bool cog_gfx_readbacks_held;
 // Device loss (architecture.md, Resources, Device loss), loss.c's. Every resource holding GPU objects of the device is
 // listed while it does, with how it releases them: a loss releases them and marks the resource lost with
 // cog_resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
-// place, made on the new device. Each system's device notices a loss, asked for or real, at the next acquire, which
-// then renders nothing: it makes the new device, then calls cog_gfx_lose_made. All of it is the main thread's.
+// place, made on the new device; a release may instead make them again on the new device itself, as an atlas's pages
+// are made again empty, and the resource is kept. Each system's device notices a loss, asked for or real, at the next
+// acquire, which then renders nothing: it makes the new device, then calls cog_gfx_lose_made. All of it is the main
+// thread's.
 
 typedef struct cog_gfx_made {
     struct cog_gfx_made *prev, *next; // NULL while not listed
     uint64_t handle;
     void *object;
-    void (*release)(void *object);
+    bool (*release)(void *object); // whether the resource is lost: false where it made its objects again
 } cog_gfx_made;
 
 // Lists made, the entry of object, the resource in handle, which holds GPU objects of the device now, released by
-// release; taken off the list as it is lost, or with cog_gfx_made_remove as the resource releases them. Removing an
-// entry not listed does nothing.
-void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, void (*release)(void *object));
+// release; taken off the list as it is lost, or with cog_gfx_made_remove as the resource releases them, and listed
+// again by a release that makes them again. Removing an entry not listed does nothing.
+void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, bool (*release)(void *object));
 void cog_gfx_made_remove(cog_gfx_made *made);
 
 // Whether cog_test_lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
 bool cog_gfx_loss_asked(void);
 
 // Once a lost device has been made again: releases what every listed resource holds, each taken off the list first,
-// and marks it lost; then requests again
-// every id holding a lost resource with cog_resource_reload_lost, and records the lost event, delivered at the start of
-// the next update.
+// and marks it lost unless its release made it again; marks the atlases' sprites to refill with cog_gfx_atlases_lose;
+// then requests again every id holding a lost resource with cog_resource_reload_lost, and records the lost event,
+// delivered at the start of the next update.
 void cog_gfx_lose_made(void);
 
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
@@ -466,6 +468,7 @@ typedef struct cog_gfx_object {
     bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
                     // and its updates are held
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
+    bool kept;      // an atlas's pages, set before its put: a device loss makes it again, empty, rather than losing it
     cog_gfx_made made; // listed while made, but the screen's
 } cog_gfx_object;
 
@@ -733,6 +736,13 @@ void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t 
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
+// A device loss's part for atlases, cog_gfx_lose_made's, once their pages are made again, empty: every sprite whose
+// pixels were written is to be refilled into its place, its updates held until then. A managed one is marked lost, so
+// its id is requested again, and the reload's insert into its handle keeps it and writes its pixels again, failing it
+// for pixels of another size; one whose pixels are made reads PENDING until a background job item has made them
+// again. An unmanaged one stays as it is, empty, for the game to update. The main thread's.
+void cog_gfx_atlases_lose(void);
+
 // cog_gfx_atlas_create for an atlas that is part of another resource, such as a font's, put as cog_resource_put_part
 // puts it into res, a handle from cog_new_resource_id, which its owner destroys with itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
@@ -740,14 +750,15 @@ cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_de
 // How atlas's sprites are sampled, as its desc gave it: LINEAR for 0, and for a stale atlas, failing the call.
 cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
 
-// Makes a sprite's pixels, size's in its atlas's format, into pixels; NULL pixels when it never will, so it can let go
-// of payload.
+// Makes a sprite's pixels, size's in its atlas's format, into pixels; NULL pixels once it never will again, so it can
+// let go of payload.
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
 
 // cog_gfx_atlas_insert for a sprite that is part of its atlas's owner, such as a font's glyph, put as
 // cog_resource_put_part puts it into res, a handle from cog_new_resource_id, whose pixels a background job item makes
-// with make: placed at once, reading PENDING until they are written. make is called exactly once, refused or not.
-// Refusals fail call.
+// with make: placed at once, reading PENDING until they are written, and made again into its place after each device
+// loss, reading PENDING again until then. make is called with NULL exactly once, as the sprite goes or when the insert
+// is refused. Refusals fail call.
 cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, cog_size size,
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
