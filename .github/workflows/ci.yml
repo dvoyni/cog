@@ -30,6 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
+      # Testing): uinput and the event nodes it makes open read-write for the
+      # runner's user, the nodes through a udev rule as udev makes them.
+      - name: uinput
+        run: |
+          sudo modprobe uinput
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
+          sudo udevadm control --reload-rules
+          sudo chmod 0666 /dev/uinput
       # check-vendor and check-web read the libraries with llvm-nm, which reads
       # wasm too; zip and check-zip pack and unpack with zip and unzip. The
       # X11 tests run under Xvfb, at 24 bits and never resetting as its last
@@ -111,6 +120,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
+      # Testing): uinput and the event nodes it makes open read-write for the
+      # runner's user, the nodes through a udev rule as udev makes them.
+      - name: uinput
+        run: |
+          sudo modprobe uinput
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
+          sudo udevadm control --reload-rules
+          sudo chmod 0666 /dev/uinput
       # The X11 tests run as on the Linux job.
       - run: sudo apt-get update && sudo apt-get install -y xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1
       - name: Debug

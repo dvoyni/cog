@@ -7,6 +7,9 @@
 // paced by it, since the surface presents in FIFO mode, waiting for the display; one that presented nothing, as while
 // minimised or while an update still runs, sleeps until the next frame has something to do, as a windowless one does.
 //
+// cog_run reads the gamepads at the start of each frame, windowless or not; cog_test_run starts none, since tests read
+// no real gamepad.
+//
 // cog_test_run opens a windowed test's window before the body and waits, with no time limit, until the server has
 // mapped it. An offscreen test opens no display.
 
@@ -41,8 +44,10 @@ static const char *open_window(const cog_window_changes *changes) {
     return nullptr;
 }
 
-// Step 1: the window opened if a setter asked for it, the changes asked applied, and the server's events taken.
+// Step 1: the gamepads read, the window opened if a setter asked for it, the changes asked applied, and the server's
+// events taken.
 static void begin_frame(void) {
+    cog_linux_gamepads_read(); // nothing unless cog_run started them
     cog_window_begin_frame(open_window, cog_x11_apply_window_changes);
     if (cog_window_is_open()) cog_x11_read_events();
 }
@@ -62,12 +67,14 @@ static void end_loop(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    cog_linux_gamepads_start("/dev/input");
     cog_loop_start();
     while (cog_loop_frame()) {
         if (!frame_presented) cog_loop_sleep();
         frame_presented = false;
     }
     end_loop();
+    cog_linux_gamepads_stop();
 }
 
 int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
