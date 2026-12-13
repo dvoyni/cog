@@ -31,7 +31,7 @@ COG_API bool cog_test_step(void);
 
 COG_API COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the next step, or the next frame under cog_run, as a real loss
 
-// Injected events: queued as if the system sent them; the next step's update sees them.
+// Injected events: queued as if the system sent them; the next step's update sees them. No real gamepad is read.
 COG_API void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 COG_API void cog_test_key_up(cog_key key);
 COG_API void cog_test_text(const char *utf8);                       // typed text, as an IME commits it

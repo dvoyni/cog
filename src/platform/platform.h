@@ -364,6 +364,37 @@ extern const char *cog_window_failure;
 #include <TargetConditionals.h>
 #endif
 
+#if defined(__APPLE__)
+// Gamepads on macOS and iOS, platform/apple/gamepads.m's: the GameController framework's controllers with an extended
+// gamepad profile, handed to the Input section's backend interface. Their changes come on the main queue, which the
+// main thread's run loop serves, as AppKit's and UIKit's events do. All are the main thread's; a controller is a
+// GCController *, as a void * for C.
+
+// Connects the controllers present, and those the framework tells of from then on, as cog_run starts. Stop leaves
+// them, freeing their slots, as it ends.
+void cog_apple_gamepads_start(void);
+void cog_apple_gamepads_stop(void);
+
+// The connect path: the controller takes the lowest free slot, which it gives, unless it has no extended gamepad
+// profile, is connected already or finds all four slots taken: COG_GAMEPAD_COUNT then.
+uint32_t cog_apple_gamepad_connect(void *controller);
+// The disconnect path: the controller's slot freed, if it has one, and once started, taken by a controller present and
+// left out, if any.
+void cog_apple_gamepad_disconnect(void *controller);
+
+// For tests.
+void *cog_apple_make_gamepad(void);           // +[GCController controllerWithExtendedGamepad], until freed
+void cog_apple_free_gamepad(void *controller);
+// Sets the extended gamepad profile's element named as its property, such as "buttonA" or "leftThumbstick": a
+// button's value to x, a direction pad's to x and y, +y up as the framework has it. Then serves the main queue until
+// the change's handlers have run.
+void cog_apple_set_gamepad_element(void *controller, const char *element, float x, float y);
+// The first of the framework's controllers present with an extended gamepad profile, NULL for none, after serving
+// the main run loop once without waiting; and a controller's vendorName, "" for none, cut to fit size.
+void *cog_apple_present_gamepad(void);
+void cog_apple_gamepad_vendor(void *controller, char *vendor, size_t size);
+#endif
+
 #if TARGET_OS_OSX
 // macOS's window, from AppKit's code in platform/macos/. All are the main thread's.
 

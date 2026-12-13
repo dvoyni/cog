@@ -19,6 +19,9 @@
 // display too. The keys' labels are read from the start of cog_run and of a windowed test; an offscreen test keeps
 // the US names.
 //
+// cog_run follows the GameController framework's gamepads, whose changes the main run loop delivers as AppKit's events
+// are read. A test follows none, so a pad plugged into the machine never takes a slot the test injects into.
+//
 // cog_run listens for the system's memory-pressure warnings on a queue of libdispatch's, which windowless frames never
 // drain, as the main queue is, and hands each to the loop, which records it at the next frame.
 
@@ -261,6 +264,7 @@ void cog_run(void) {
     cog_macos_report_display();
     start_memory_warnings();
     cog_loop_start();
+    cog_apple_gamepads_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
         if (cog_window_is_open())
@@ -269,6 +273,7 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    cog_apple_gamepads_stop();
     stop_memory_warnings();
 }
 
