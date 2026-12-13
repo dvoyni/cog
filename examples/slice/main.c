@@ -1,0 +1,60 @@
+// The thin slice's example: a window showing a sprite and a line of text on one scene, and a short tone played once
+// as it starts. Its sprite's pixels and its sound's WAV file are made in code, so it reads no files. Closing the
+// window, or Cmd-Q, ends it.
+
+#include <cog.h>
+
+#include <math.h>
+#include <string.h>
+
+static cog_scene scene;
+
+// A 440 Hz tone, fading out over a fifth of a second, as a WAV file of 16-bit mono samples at 48 kHz.
+enum { RATE = 48000, FRAMES = RATE / 5 };
+
+static cog_sound make_tone(void) {
+    struct {
+        char riff[4]; uint32_t riff_size; char wave_fmt[8]; uint32_t fmt_size;
+        uint16_t format, channels; uint32_t rate, byte_rate; uint16_t block_align, bits;
+        char data[4]; uint32_t data_size; int16_t samples[FRAMES];
+    } wav = {{'R', 'I', 'F', 'F'}, sizeof wav - 8, {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, 16,
+             1, 1, RATE, RATE * 2, 2, 16, {'d', 'a', 't', 'a'}, FRAMES * 2, {}};   // PCM, mono
+    for (int i = 0; i < FRAMES; i++)
+        wav.samples[i] = (int16_t)(8000 * (1 - (float)i / FRAMES) * sinf(6.2831853f * 440 * i / RATE));
+    return cog_sound_create(cog_new_resource_id(), COG_BYTES(wav), false);   // copied
+}
+
+// A 16 by 16 checkerboard of 4-pixel squares, inserted into an atlas sampled for pixel art.
+static cog_gfx_sprite make_sprite(void) {
+    static const uint8_t colors[2][4] = {{0, 160, 200, 255}, {255, 160, 0, 255}};
+    static uint8_t pixels[16][16][4];
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) memcpy(pixels[y][x], colors[(x / 4 + y / 4) % 2], 4);
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+        .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
+}
+
+static void render(void *, cog_gfx_texture target) {
+    cog_scene_render_forward(scene, target);
+}
+
+int main(void) {
+    cog_set_window_title("cog: the thin slice");
+    cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
+
+    // One unit is one pixel, the origin at the window's centre, +Y up.
+    scene = cog_scene_create();
+    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
+                        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
+    cog_node sprite = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(sprite, make_sprite(), (cog_vec2){128, 128});
+    cog_node_set_position(sprite, (cog_vec3){0, 80, 0});
+    cog_node text = cog_node_create(scene, (cog_node){});
+    cog_node_set_text(text, cog_gfx_font_get("cog:fonts/default"), "Hello from cog", &(cog_gfx_text_style){.size = 48});
+    cog_node_set_position(text, (cog_vec3){0, -60, 0});
+
+    cog_on_render(render, nullptr);
+    cog_run();
+    return 0;
+}
