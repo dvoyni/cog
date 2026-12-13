@@ -60,7 +60,7 @@ void cog_gfx_object_drop(cog_gfx_object *object) {
 static void upload(cog_gfx_object *object) {
     if (!object->released) {
         char why[cog_gfx_why_size];
-        if (cog_gfx_make(object, why))
+        if (cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why))
             cog_resource_ready(object->handle, object);
         else
             cog_resource_failed(object->handle, object, "%s", why);
@@ -280,6 +280,7 @@ void cog_gfx_queue_write(const cog_gfx_write *write) {
 static void release_queued(void *data) {
     cog_gfx_object *object = pointer_at(data);
     object->released = true;
+    if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
     cog_gfx_unmake(object);
     // An upload still waiting for the device needs its data no more.
     free_data(object);

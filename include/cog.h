@@ -546,7 +546,9 @@ typedef struct cog_gfx_texture_region {
 
 // Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D render
 // target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
-// format; compressed sizes off whole 4x4 blocks.
+// format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's offscreen
+// target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target that
+// is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size reads {0, 0}.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
 // From an encoded PNG or JPEG file: RGBA8_SRGB (linear: RGBA8), full mip chain. Size is known once decoded.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
