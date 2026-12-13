@@ -33,4 +33,9 @@ void cog_windows_cursor_focus(bool focused);
 void cog_windows_recentre_cursor_lock(void);
 HCURSOR cog_windows_cursor_shown(void);
 
+// The mouse, from mouse.c: a mouse message, in the window procedure; and the lock held or let go, raw input registered
+// for the window while it is held.
+void cog_windows_receive_mouse(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+void cog_windows_set_mouse_locked(bool locked);
+
 #endif // COG_PLATFORM_WIN32_H

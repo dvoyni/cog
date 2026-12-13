@@ -18,7 +18,7 @@
 // same size is no resize; focus from activation; the scale as the window's DPI over 96, from WM_DPICHANGED, whose
 // suggested rectangle is applied as a resize. WM_CLOSE is recorded as the close event, and the window stays open
 // (architecture.md, Window events and lifecycle). Nothing is reported until the window is made and shown, so opening it
-// is no resize.
+// is no resize. The mouse's messages, raw input's WM_INPUT among them, go to mouse.c.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -116,6 +116,24 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
         report();
         return 0;
     }
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        cog_windows_receive_mouse(hwnd, message, wparam, lparam);
+        // An X button's message is answered TRUE, as Windows asks.
+        return message == WM_XBUTTONDOWN || message == WM_XBUTTONUP;
+    case WM_INPUT:
+        // DefWindowProcW cleans up after it.
+        cog_windows_receive_mouse(hwnd, message, wparam, lparam);
+        break;
     case WM_PAINT:
         // gfx's surface draws the client area.
         ValidateRect(hwnd, nullptr);
