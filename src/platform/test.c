@@ -1,5 +1,6 @@
-// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step and
-// the injected input and window events (api.md, Tests; architecture.md, Testing; platform.h). Each system's
+// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step,
+// the injected input and window events, and the mix rendered with no_audio (api.md, Tests; architecture.md, Testing;
+// platform.h). Each system's
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
@@ -11,10 +12,12 @@
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
 // the budget, so their progress repeats too. cog_get_time stays the real clock.
 
+#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog_test.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 
@@ -30,6 +33,7 @@ static struct {
     bool may_step; // the body runs, outside a step: a callback stepping is refused
     uint64_t steps;
     double frame_time;
+    bool no_audio;
 } test;
 
 static double step_clock(void) {
@@ -69,12 +73,17 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
         return false;
     }
     test.started = true;
+    test.no_audio = desc->no_audio;
     test.frame_time = desc->frame_time > 0 ? exact_frame_time(desc->frame_time) : default_frame_time;
     cog_hooks.clock = step_clock;
     if (desc->offscreen)
         cog_window_report(
             &(cog_window_state){.size = desc->size, .focused = true, .scale = 1, .safe_area = whole(desc->size)});
     return true;
+}
+
+bool cog_test_no_audio(void) {
+    return test.no_audio;
 }
 
 int cog_test_body(cog_test_fn body, void *payload) {
@@ -168,4 +177,17 @@ void cog_test_mouse_button_up(cog_mouse_button button) {
 
 void cog_test_mouse_wheel(cog_vec2 notches) {
     if (in_body(__func__)) cog_input_mouse_wheel(notches);
+}
+
+uint32_t cog_test_audio_render(float *samples, uint32_t frames) {
+    if (!in_body(__func__)) return 0;
+    if (!test.no_audio) {
+        cog_fail_at_call(__func__, "valid only with cog_test_desc's no_audio");
+        return 0;
+    }
+    if (!samples && frames) {
+        cog_fail_at_call(__func__, "samples is NULL with %" PRIu32 " frames", frames);
+        return 0;
+    }
+    return cog_audio_render(samples, frames);
 }

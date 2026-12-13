@@ -38,8 +38,8 @@ typedef struct cog_loop_hooks {
 
 extern cog_loop_hooks cog_hooks;
 
-// Starts the loop: logs cog's version, and counts updates from cog_hooks.clock's time. Called once, before the first
-// frame, by cog_run.
+// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
+// once, before the first frame, by cog_run.
 void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
@@ -70,7 +70,7 @@ void cog_loop_sleep(void);
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, then lets go of
-// what the engine held while it ran, as keep-awake.
+// what the engine held while it ran, as keep-awake and audio's mix.
 void cog_loop_stop(void);
 
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
@@ -127,6 +127,10 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
 
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
+
+// Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
+// cog_run.
+bool cog_test_no_audio(void);
 
 // ---- Events (architecture.md, Window events and lifecycle)
 

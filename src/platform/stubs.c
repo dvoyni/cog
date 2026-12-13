@@ -44,4 +44,3 @@ void cog_test_gamepad_axis(uint32_t, cog_gamepad_axis, float) {}
 void cog_test_app_suspend(void) {}
 void cog_test_app_resume(void) {}
 void cog_test_app_low_memory(void) {}
-uint32_t cog_test_audio_render(float *, uint32_t) { return 0; }

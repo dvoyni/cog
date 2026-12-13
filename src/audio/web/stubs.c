@@ -1,0 +1,13 @@
+// audio's functions this system still stubs where another implements them: each does nothing and returns its zero
+// value until its ticket implements it here, moving it out of this file.
+// The web's decoded sounds come with #1635, and its voices with #1628.
+
+#include "core/core.h"
+#include "cog.h"
+
+cog_sound cog_sound_create(cog_resource, cog_bytes, bool) { return (cog_sound){}; }
+cog_resource_state cog_sound_get_state(cog_sound) { return 0; }
+cog_sound cog_sound_get(const char *) { return (cog_sound){}; }
+void cog_sound_destroy(cog_sound) {}
+cog_voice cog_sound_play(cog_sound, const cog_voice_desc *) { return (cog_voice){}; }
+bool cog_voice_is_playing(cog_voice) { return false; }
