@@ -1,6 +1,7 @@
 // Windows' keyboard: scancodes read as cog_keys by their place, the key messages Windows sends read into the input
-// snapshot with SDL's corrections, Alt kept from opening the window menu, and each key's label in the window's layout
-// (api.md, Input; architecture.md, Input and Testing). cog_test_run runs once per process, so each engine test runs its
+// snapshot with SDL's corrections, Alt kept from opening the window menu, each key's label in the window's layout, and
+// the text WM_CHAR carries while text input is on, with the window's IME context only then (api.md, Input;
+// architecture.md, Input and Testing). cog_test_run runs once per process, so each engine test runs its
 // body in a child.
 //
 // Most tests send the window the messages Windows sends, through its window procedure, with the thread's own keyboard
@@ -23,6 +24,8 @@
 #define UNICODE
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <imm.h>
 
 // The scancodes a key message carries, as lParam's bits 16 to 23, and its extended flag, bit 24.
 constexpr uint32_t scancode_count = 0x80;
@@ -127,13 +130,22 @@ static cog_gfx_texture acquire_fake(void) {
 
 static void present_nothing(void) {}
 
-// Updates take the snapshot the body reads after each step.
-static void update_nothing(void *) {}
+// Updates take the snapshot the body reads after each step, and ask for text input, from their job's thread, where the
+// body set ask: -1 for nothing.
+static int ask = -1;
+static uint32_t asked_on_thread;
+
+static void update(void *) {
+    if (ask < 0) return;
+    cog_set_text_input_enabled(ask);
+    asked_on_thread = cog_job_get_thread_index();
+    ask = -1;
+}
 
 static int run_windowed(cog_test_fn body) {
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
-    cog_on_update(update_nothing, nullptr);
+    cog_on_update(update, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
 
@@ -525,6 +537,209 @@ TEST(the_windows_layout_labels_its_letters_and_digits_as_it_opens_and_again_from
     check_child(&child);
 }
 
+// Text: WM_CHAR's characters while text input is on, and the window's IME context only then.
+
+// Text input asked through the update, then the step that applies it.
+static void turn_text_input(bool enabled) {
+    ask = enabled;
+    cog_test_step();
+    cog_test_step();
+}
+
+// The text the last update read.
+static void copy_text(char out[64]) {
+    snprintf(out, 64, "%s", cog_get_text_input());
+}
+
+// Whether the window has an IME context.
+static bool has_ime_context(void) {
+    HIMC context = ImmGetContext(cog_window());
+    if (context) ImmReleaseContext(cog_window(), context);
+    return context;
+}
+
+// Sends the window each UTF-16 code unit of text as a message of its own, as TranslateMessage posts them.
+static void send_characters(UINT message, const wchar_t *text) {
+    for (; *text; text++) SendMessageW(cog_window(), message, *text, 1);
+}
+
+// Asked from the update, applied at the next frame: no context before, one while on, none once off.
+
+static bool contexts[6];
+
+static int body_asking_for_text_input(void *) {
+    cog_test_step();
+    contexts[0] = has_ime_context();
+    ask = true;
+    cog_test_step();
+    contexts[1] = has_ime_context();
+    cog_test_step();
+    contexts[2] = has_ime_context();
+    ask = false;
+    cog_test_step();
+    contexts[3] = has_ime_context();
+    cog_test_step();
+    contexts[4] = has_ime_context();
+    cog_set_text_input_enabled(true);
+    cog_set_text_input_enabled(false);
+    cog_test_step();
+    contexts[5] = has_ime_context();
+    return 0;
+}
+
+TEST_CHILD(win32_text_asks_from_the_update) {
+    CHECK_EQ_INT(0, run_windowed(body_asking_for_text_input));
+    if (cog_job_get_worker_count()) CHECK(asked_on_thread != 0);
+    CHECK(!contexts[0]);
+    CHECK(!contexts[1]);
+    CHECK(contexts[2]);
+    CHECK(contexts[3]);
+    CHECK(!contexts[4]);
+    CHECK(!contexts[5]);
+}
+
+TEST(text_input_asked_from_the_update_applies_at_the_next_frame_the_window_having_an_ime_context_only_while_it_is_on) {
+    if (!GetSystemMetrics(SM_IMMENABLED)) SKIP("IMM32 is not enabled on this system, so no window has an IME context");
+    struct test_child child;
+    SPAWN(win32_text_asks_from_the_update, &child);
+    check_child(&child);
+}
+
+// WM_CHAR's characters, a pair of surrogates joined, in order across messages and gone at the update after; controls, a
+// surrogate alone, WM_SYSCHAR and WM_DEADCHAR typing nothing; the IME's WM_IME_CHAR typing through WM_CHAR; and nothing
+// while text input is off.
+
+static char typed[7][64];
+
+static int body_typing(void *) {
+    cog_test_step();
+    send_characters(WM_CHAR, L"off");
+    cog_test_step();
+    copy_text(typed[0]);
+    turn_text_input(true);
+    send_characters(WM_CHAR, L"héllo 日本 \xD83D\xDE00");
+    cog_test_step();
+    copy_text(typed[1]);
+    send_characters(WM_CHAR, L"a");
+    send_characters(WM_DEADCHAR, L"'");
+    send_characters(WM_CHAR, L"é");
+    send_characters(WM_SYSCHAR, L"x");
+    send_characters(WM_CHAR, L"\r\b\t\x1B\x01\x7F");      // Enter, Backspace, Tab, Escape, Ctrl+A, Ctrl+Backspace
+    send_characters(WM_CHAR, L"\xDE00" L"b" L"\xD83D" L"c"); // a low surrogate alone, a high one followed by no low one
+    cog_test_step();
+    copy_text(typed[2]);
+    cog_test_step();
+    copy_text(typed[3]);
+    send_characters(WM_CHAR, L"\xD83D");
+    cog_test_step();
+    copy_text(typed[4]);
+    send_characters(WM_CHAR, L"\xDE00");
+    send_characters(WM_IME_CHAR, L"漢");
+    cog_test_step();
+    copy_text(typed[5]);
+    turn_text_input(false);
+    send_characters(WM_CHAR, L"off");
+    send_characters(WM_IME_CHAR, L"漢");
+    cog_test_step();
+    copy_text(typed[6]);
+    return 0;
+}
+
+TEST_CHILD(win32_text_types) {
+    CHECK_EQ_INT(0, run_windowed(body_typing));
+    CHECK_EQ_STR("", typed[0]);
+    CHECK_EQ_STR("héllo 日本 😀", typed[1]);
+    CHECK_EQ_STR("aébc", typed[2]);
+    CHECK_EQ_STR("", typed[3]);
+    CHECK_EQ_STR("", typed[4]);
+    CHECK_EQ_STR("😀漢", typed[5]);
+    CHECK_EQ_STR("", typed[6]);
+}
+
+TEST(wm_char_types_its_characters_surrogates_joined_and_controls_dropped_only_while_text_input_is_on) {
+    struct test_child child;
+    SPAWN(win32_text_types, &child);
+    check_child(&child);
+}
+
+// Keys stay keys while text input is on: a key the IME takes, VK_PROCESSKEY, read by its scancode; a control key and
+// Ctrl+A read as keys, their characters typing nothing; and a character SendInput sends as Unicode, VK_PACKET, its
+// scancode bits the character's, read as no key.
+
+enum {
+    scancode_enter = 0x1C,
+    scancode_backspace = 0x0E,
+    scancode_tab = 0x0F,
+    scancode_escape = 0x01,
+    scancode_left_ctrl = 0x1D,
+};
+
+static const struct {
+    cog_key key;
+    uint32_t packed_scancode;
+    wchar_t typed;
+} control_keys[] = {
+    {COG_KEY_ENTER, scancode_enter, L'\r'},  {COG_KEY_BACKSPACE, scancode_backspace, L'\b'},
+    {COG_KEY_TAB, scancode_tab, L'\t'},      {COG_KEY_ESCAPE, scancode_escape, 0x1B},
+};
+
+constexpr size_t control_key_count = sizeof control_keys / sizeof *control_keys;
+
+static key_description processed_key, controls_read[control_key_count], ctrl_a_read[2], packet_key;
+static char typed_with_keys[3][64];
+
+static int body_reading_keys_with_text_input(void *) {
+    turn_text_input(true);
+    SendMessageW(cog_window(), WM_KEYDOWN, VK_PROCESSKEY, make_key_lparam(scancode_a, false, false, false));
+    send_characters(WM_CHAR, L"a");
+    send_up(scancode_a);
+    cog_test_step();
+    describe(processed_key, sizeof processed_key, COG_KEY_A);
+    copy_text(typed_with_keys[0]);
+    for (size_t i = 0; i < control_key_count; i++) {
+        send_down(control_keys[i].packed_scancode, false);
+        SendMessageW(cog_window(), WM_CHAR, control_keys[i].typed, 1);
+        send_up(control_keys[i].packed_scancode);
+    }
+    send_down(scancode_left_ctrl, false);
+    send_down(scancode_a, false);
+    send_characters(WM_CHAR, L"\x01");
+    send_up(scancode_a);
+    send_up(scancode_left_ctrl);
+    cog_test_step();
+    for (size_t i = 0; i < control_key_count; i++)
+        describe(controls_read[i], sizeof controls_read[i], control_keys[i].key);
+    describe(ctrl_a_read[0], sizeof ctrl_a_read[0], COG_KEY_LEFT_CTRL);
+    describe(ctrl_a_read[1], sizeof ctrl_a_read[1], COG_KEY_A);
+    copy_text(typed_with_keys[1]);
+    // A space sent as Unicode: its scancode bits, 0x20, are D's.
+    SendMessageW(cog_window(), WM_KEYDOWN, VK_PACKET, make_key_lparam(0x20, false, false, false));
+    send_characters(WM_CHAR, L" ");
+    SendMessageW(cog_window(), WM_KEYUP, VK_PACKET, make_key_lparam(0x20, false, true, true));
+    cog_test_step();
+    describe(packet_key, sizeof packet_key, COG_KEY_D);
+    copy_text(typed_with_keys[2]);
+    return 0;
+}
+
+TEST_CHILD(win32_text_reads_keys) {
+    CHECK_EQ_INT(0, run_windowed(body_reading_keys_with_text_input));
+    CHECK_EQ_STR("pressed released", processed_key);
+    CHECK_EQ_STR("a", typed_with_keys[0]);
+    for (size_t i = 0; i < control_key_count; i++) CHECK_EQ_STR("pressed released", controls_read[i]);
+    CHECK_EQ_STR("pressed released", ctrl_a_read[0]);
+    CHECK_EQ_STR("pressed released", ctrl_a_read[1]);
+    CHECK_EQ_STR("", typed_with_keys[1]);
+    CHECK_EQ_STR("", packet_key);
+    CHECK_EQ_STR(" ", typed_with_keys[2]);
+}
+
+TEST(with_text_input_on_keys_the_ime_takes_and_control_keys_still_read_as_keys_and_a_unicode_packet_as_none) {
+    struct test_child child;
+    SPAWN(win32_text_reads_keys, &child);
+    check_child(&child);
+}
+
 // SendInput, into the desktop session: only on CI's runner, with the test's window in the foreground.
 
 // Whether this runs on GitHub Actions, whose disposable runner the test may send keys and take the foreground on.
@@ -861,6 +1076,99 @@ TEST(after_activatekeyboardlayout_to_french_q_reads_a_and_w_reads_z_the_q_scanco
     SKIP_UNLESS_ON_CI("sends key events into the desktop session and loads a keyboard layout");
     struct test_child child;
     SPAWN_IN_FOREGROUND(win32_keys_switches_to_french, &child);
+    check_child(&child);
+}
+
+
+// Text through SendInput: characters sent as Unicode type exactly that text with text input on, the emoji joined from
+// its surrogates, and nothing with it off, the window then without an IME context; control keys and Ctrl+A sent by
+// scancode type nothing and read as keys, a letter types and reads as a key; and under US-International the dead key '
+// types nothing until e follows it, typing é.
+
+// Sends each UTF-16 code unit of text down and up as Unicode, as an on-screen keyboard or a remote session types it.
+static void input_unicode(const wchar_t *text) {
+    for (; *text; text++) {
+        INPUT inputs[2] = {{.type = INPUT_KEYBOARD, .ki = {.wScan = *text, .dwFlags = KEYEVENTF_UNICODE}},
+                           {.type = INPUT_KEYBOARD,
+                            .ki = {.wScan = *text, .dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP}}};
+        SendInput(2, inputs, sizeof *inputs);
+    }
+}
+
+static void tap_scancode(uint32_t packed_scancode) {
+    input_scancode(packed_scancode, false);
+    input_scancode(packed_scancode, true);
+}
+
+static char unicode_typed[2][64], scancodes_typed[2][64], dead_key_typed[2][64];
+static bool context_while_off, us_international;
+static key_description controls_input[control_key_count], ctrl_a_input[2], letter_input;
+
+static int body_inputting_text(void *) {
+    cog_test_step();
+    if (!take_foreground()) {
+        refused = true;
+        return 0;
+    }
+    static const wchar_t text[] = L"héllo 日本 \xD83D\xDE00";
+    input_unicode(text);
+    cog_test_step();
+    copy_text(unicode_typed[0]);
+    context_while_off = has_ime_context();
+    turn_text_input(true);
+    input_unicode(text);
+    cog_test_step();
+    copy_text(unicode_typed[1]);
+
+    for (size_t i = 0; i < control_key_count; i++) tap_scancode(control_keys[i].packed_scancode);
+    input_scancode(scancode_left_ctrl, false);
+    tap_scancode(scancode_a);
+    input_scancode(scancode_left_ctrl, true);
+    cog_test_step();
+    copy_text(scancodes_typed[0]);
+    for (size_t i = 0; i < control_key_count; i++)
+        describe(controls_input[i], sizeof controls_input[i], control_keys[i].key);
+    describe(ctrl_a_input[0], sizeof ctrl_a_input[0], COG_KEY_LEFT_CTRL);
+    describe(ctrl_a_input[1], sizeof ctrl_a_input[1], COG_KEY_A);
+
+    us_international = switch_layout(L"00020409");
+    if (!us_international) return 0;
+    tap_scancode(scancode_a);
+    cog_test_step();
+    copy_text(scancodes_typed[1]);
+    describe(letter_input, sizeof letter_input, COG_KEY_A);
+    constexpr uint32_t scancode_apostrophe = 0x28, scancode_e = 0x12;
+    tap_scancode(scancode_apostrophe);
+    cog_test_step();
+    copy_text(dead_key_typed[0]);
+    tap_scancode(scancode_e);
+    cog_test_step();
+    copy_text(dead_key_typed[1]);
+    restore_layout();
+    return 0;
+}
+
+TEST_CHILD(win32_text_inputs_text) {
+    CHECK_EQ_INT(0, run_windowed(body_inputting_text));
+    if (refused) return;
+    CHECK_EQ_STR("", unicode_typed[0]);
+    CHECK(!context_while_off);
+    CHECK_EQ_STR("héllo 日本 😀", unicode_typed[1]);
+    CHECK_EQ_STR("", scancodes_typed[0]);
+    for (size_t i = 0; i < control_key_count; i++) CHECK_EQ_STR("pressed released", controls_input[i]);
+    CHECK_EQ_STR("pressed released", ctrl_a_input[0]);
+    CHECK_EQ_STR("pressed released", ctrl_a_input[1]);
+    CHECK(us_international);
+    CHECK_EQ_STR("a", scancodes_typed[1]);
+    CHECK_EQ_STR("pressed released", letter_input);
+    CHECK_EQ_STR("", dead_key_typed[0]);
+    CHECK_EQ_STR("é", dead_key_typed[1]);
+}
+
+TEST(sendinput_types_unicode_only_with_text_input_on_control_keys_type_nothing_and_a_us_international_dead_key_composes) {
+    SKIP_UNLESS_ON_CI("sends key events into the desktop session and loads a keyboard layout");
+    struct test_child child;
+    SPAWN_IN_FOREGROUND(win32_text_inputs_text, &child);
     check_child(&child);
 }
 

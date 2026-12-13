@@ -18,8 +18,9 @@
 // same size is no resize; focus from activation; the scale as the window's DPI over 96, from WM_DPICHANGED, whose
 // suggested rectangle is applied as a resize. WM_CLOSE is recorded as the close event, and the window stays open
 // (architecture.md, Window events and lifecycle). Nothing is reported until the window is made and shown, so opening it
-// is no resize. Key messages and the layout's changes go to keys.c, and the window menu, which Alt or F10 would open
-// and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT among them, go to mouse.c.
+// is no resize. Key messages and the layout's changes go to keys.c, WM_CHAR to text.c, and the window menu, which Alt
+// or F10 would open and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT among them,
+// go to mouse.c.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -125,6 +126,9 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
         // DefWindowProcW still makes Alt+F4 the close command.
         cog_windows_receive_key(message, wparam, lparam);
         break;
+    case WM_CHAR:
+        cog_windows_receive_char(wparam);
+        return 0;
     case WM_SYSCOMMAND:
         // Alt or F10 alone, or Alt with a key, would open the window menu, which takes the next key: refused, as GLFW
         // and SDL refuse it.
@@ -309,6 +313,7 @@ const char *cog_windows_open_window(const cog_window_changes *changes, bool for_
         return reason;
     }
     window.dpi = GetDpiForWindow(window.hwnd);
+    cog_windows_set_text_input(changes->text_input_set && changes->text_input);
     // Centred at its windowed size, which leaving fullscreen gives back.
     cog_window_changes windowed = *changes;
     windowed.fullscreen_set = false;
@@ -327,6 +332,7 @@ const char *cog_windows_open_window(const cog_window_changes *changes, bool for_
 void cog_windows_apply_window_changes(const cog_window_changes *changes) {
     apply_changes(changes);
     cog_windows_apply_cursor(changes);
+    if (changes->text_input_set) cog_windows_set_text_input(changes->text_input);
 }
 
 void cog_windows_pump_messages(void) {

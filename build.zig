@@ -35,7 +35,7 @@ const sources = [_]Sources{
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
-    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c" } },
+    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
@@ -506,9 +506,9 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// and on Apple those of miniaudio, which links them rather than loading them
 /// at run time, of platform's gamepads, GameController and CoreHaptics, and of
 /// its AppKit, IOKit, CoreGraphics and Carbon code on macOS, and on Windows
-/// those of its Win32 window code and of platform's device calls, the
-/// registry's advapi32, COM's ole32 and ShellExecuteW's shell32. Android's
-/// libandroid comes with the NDK's sysroot.
+/// those of its Win32 window code, IMM32's imm32 for text input among them,
+/// and of platform's device calls, the registry's advapi32, COM's ole32 and
+/// ShellExecuteW's shell32. Android's libandroid comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
     libs: []const []const u8 = &.{},
@@ -523,7 +523,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
         .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
-        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32" } },
+        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32" } },
         else => .{},
     };
 }
