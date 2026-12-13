@@ -8,12 +8,16 @@
 #include <stdio.h>
 #include <string.h>
 
-// A path and its text; a list of them ends at an empty one.
+// A path and its text, of size bytes, or terminated where size is 0; a list of them ends at an empty one.
 struct file {
     const char *path, *text;
+    size_t size;
 };
 
 #define FILES(...) ((const struct file[]){__VA_ARGS__, {}})
+
+// A file of an array's bytes, such as an image's.
+#define BINARY(path, bytes) {path, (const char *)(bytes), sizeof(bytes)}
 
 static const struct file *find(const struct file *files, const char *path) {
     for (const struct file *f = files; f && f->path; f++)
@@ -45,7 +49,7 @@ static void answer(cog_fs_request request, const char *path) {
     if (served.failing && strcmp(served.failing, path) == 0)
         cog_fs_complete_read(request, COG_FS_ERROR, (cog_bytes){});
     else if (f)
-        cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){f->text, strlen(f->text)});
+        cog_fs_complete_read(request, COG_FS_OK, (cog_bytes){f->text, f->size ? f->size : strlen(f->text)});
     else
         cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
 }
