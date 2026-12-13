@@ -160,6 +160,21 @@ typedef struct cog_scene_mesh {
 // thread's: it stays valid until the frame ends.
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 
+// The axis-aligned box around box's eight corners under m, by Arvo's method.
+static inline cog_box cog_scene_box_transform(cog_box box, cog_mat4 m) {
+    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
+    float low[3], high[3];
+    for (int row = 0; row < 3; row++) {
+        low[row] = high[row] = m.m[12 + row];
+        for (int column = 0; column < 3; column++) {
+            float a = m.m[column * 4 + row] * min[column], b = m.m[column * 4 + row] * max[column];
+            low[row] += fminf(a, b);
+            high[row] += fmaxf(a, b);
+        }
+    }
+    return (cog_box){{low[0], low[1], low[2]}, {high[0], high[1], high[2]}};
+}
+
 // Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader, its render state and its
 // group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
 // draws "cog:materials/default".

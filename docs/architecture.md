@@ -451,6 +451,8 @@ Picking:
 - `cog_scene_raycast` finds the nearest node whose world bounds a ray enters, and `cog_scene_raycast_all` finds every such node, nearest first. Together with `cog_node_get_camera_ray`, this picks what is under the mouse or a touch.
 - Only visible nodes with a mesh are tested, and only those whose layers share a bit with the given mask, so a game can pick the world without the UI or the reverse.
 - The test is against bounds, not triangles: meshes live on the GPU, and keeping their triangles on the CPU would double their memory. Triangle-precise picking may come later, for meshes that ask to keep a CPU copy.
+- A hit is where the ray enters a node's bounds. Bounds holding the ray's origin are never entered, so a camera inside a room's bounds still picks what is in the room, and bounds behind the origin are not hit. A node whose mesh is not ready yet, such as one whose id still loads, has no bounds and is not hit.
+- World bounds are the mesh's bounds under the node's world transform, computed on request as the transform is, so a raycast sees the nodes the update moved before it.
 
 Debug drawing:
 
