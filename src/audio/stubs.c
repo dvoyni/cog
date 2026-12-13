@@ -3,7 +3,3 @@
 
 #include "core/core.h"
 #include "cog.h"
-
-// audio
-void cog_voice_set_position(cog_voice, cog_vec3) {}
-void cog_set_listener(cog_vec3, cog_quat) {}
