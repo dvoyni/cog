@@ -35,7 +35,7 @@ const sources = [_]Sources{
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
-    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "disk.c", "gamepads.c", "hwnd.c", "run.c" } },
+    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "run.c" } },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
@@ -97,7 +97,7 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "win32_keys_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },

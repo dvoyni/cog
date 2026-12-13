@@ -58,8 +58,9 @@ static void begin_frame(void) {
     cog_windows_read_gamepads();
 }
 
-// The hooks of the window and its surface, but those a test put in place, the present counted.
+// The hooks of the window and its surface, but those a test put in place, the present counted, and the layout's labels.
 static void use_window_hooks(void) {
+    cog_windows_read_labels();
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
     surface_present = cog_hooks.present ? cog_hooks.present : cog_gfx_present_window;
