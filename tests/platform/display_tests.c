@@ -51,10 +51,19 @@ static void run(void) {
 }
 
 // A whole update reads one display: one reported while it runs shows from the next update, read from the update and
-// from a high-priority job alike.
+// from a high-priority job alike. Frames on a fake clock, a step of the default rate apart, run one update each: frame
+// k runs update k + 1. Update 2 has a changed display reported and waits for it: with workers, the main thread reports
+// it at step 2 of a frame run meanwhile, at the same time, which starts no update; without, the update reports it
+// inline.
+
+static double now;
+
+static double fake_clock(void) {
+    return now;
+}
 
 static cog_display_state before, after_change, in_job, next;
-static uint32_t changed; // an atomic: the main thread has reported the changed display
+static uint32_t asked, changed; // atomics: update 2 has queued the report, and the main thread has reported it
 
 static cog_display_state changed_from(cog_display_state display) {
     return (cog_display_state){{display.size.w + 1, display.size.h + 1}, display.refresh_rate + 1};
@@ -67,14 +76,14 @@ static void report_changed(void *) {
     cog_wake_all(&changed);
 }
 
-// Reports a changed display while the update runs: on the main thread, which runs frames meanwhile, waited for; or
-// inline where the update runs on the main thread.
 static void change_display_during_update(void) {
     if (cog_job_get_worker_count() == 0) {
         report_changed(nullptr);
         return;
     }
     cog_loop_queue(report_changed, nullptr, 0);
+    __atomic_store_n(&asked, 1, __ATOMIC_RELEASE);
+    cog_wake_all(&asked);
     while (!__atomic_load_n(&changed, __ATOMIC_ACQUIRE)) cog_wait(&changed, 0);
 }
 
@@ -84,7 +93,7 @@ static bool read_in_job(void *, uint32_t) {
 }
 
 static void update_changing_the_display(void *) {
-    if (!count_update()) return;
+    updates++;
     if (updates == 2) {
         before = read_display();
         change_display_during_update();
@@ -94,14 +103,25 @@ static void update_changing_the_display(void *) {
         cog_job_release(job);
     } else if (updates == 3) {
         next = read_display();
-        cog_quit();
     }
 }
 
 TEST_CHILD(reads_one_display_for_a_whole_update) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_display_report(&(cog_display_state){{1024, 768}, 60});
     cog_on_update(update_changing_the_display, nullptr);
-    run();
-    CHECK(!gave_up);
+    cog_loop_start();
+    for (uint32_t frame = 0; frame < 3; frame++) {
+        now = frame / 60.0;
+        cog_loop_frame();
+        if (frame == 1 && cog_job_get_worker_count() > 0) {
+            while (!__atomic_load_n(&asked, __ATOMIC_ACQUIRE)) cog_wait(&asked, 0);
+            cog_loop_frame();
+        }
+        cog_loop_wait_for_update();
+    }
+    CHECK_EQ_UINT(3, updates);
+    CHECK_DISPLAY(((cog_display_state){{1024, 768}, 60}), before);
     CHECK_DISPLAY(before, after_change);
     CHECK_DISPLAY(before, in_job);
     CHECK_DISPLAY(changed_from(before), next);
@@ -125,12 +145,6 @@ static cog_display_state screen_display(const cog_macos_screen_info *screen) {
 
 // At a rate other than 0, updates follow the rate, whatever the display: frames paced at each screen's frame interval
 // on a fake clock run 30 updates in each second at a rate of 30.
-
-static double now;
-
-static double fake_clock(void) {
-    return now;
-}
 
 static void count_plainly(void *) {
     updates++;
