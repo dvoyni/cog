@@ -41,13 +41,22 @@ static inline void check_child(struct test_child *child) {
 
 #if TARGET_OS_OSX
 
+#include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <stdlib.h>
 
-// Whether this process may open windows: a login session with the window server, which a process started over SSH
-// lacks. CoreGraphics' call, looked up since AppKit has loaded it but the tests do not link it.
+// The window server's session, or NULL without one, as a process started over SSH has. CoreGraphics' call, looked up
+// since AppKit has loaded it but the tests do not link it.
+static inline CFDictionaryRef window_server_session(void) {
+    CFDictionaryRef (*session)(void) = (CFDictionaryRef (*)(void))dlsym(RTLD_DEFAULT, "CGSessionCopyCurrentDictionary");
+    return session ? session() : nullptr;
+}
+
+// Whether this process may open windows: a login session with the window server.
 static inline bool has_window_server(void) {
-    const void *(*session)(void) = (const void *(*)(void))dlsym(RTLD_DEFAULT, "CGSessionCopyCurrentDictionary");
-    return session && session();
+    CFDictionaryRef session = window_server_session();
+    if (session) CFRelease(session);
+    return session;
 }
 
 #define SKIP_WITHOUT_WINDOW_SERVER()                                                                                   \
@@ -55,15 +64,40 @@ static inline bool has_window_server(void) {
         if (!has_window_server()) SKIP("no window server session to open a window in");                               \
     } while (0)
 
-// Where macOS gave a child's window no frame to draw, since it is occluded, as behind other windows or on a locked
-// screen, the child prints this instead of failing, and SPAWN_DRAWN skips the test.
+// Why a window opened now could not be shown, NULL when it can: no window server, a locked screen, or a sleeping main
+// display. A windowed cog_test_run waits until its window is shown, so it would wait for them to come back.
+static inline const char *why_no_window_is_shown(void) {
+    CFDictionaryRef session = window_server_session();
+    if (!session) return "no window server session to open a window in";
+    CFTypeRef locked = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+    bool is_locked = locked && CFGetTypeID(locked) == CFBooleanGetTypeID() && CFBooleanGetValue(locked);
+    CFRelease(session);
+    if (is_locked) return "the screen is locked, so no window is shown";
+    uint32_t (*main_display)(void) = (uint32_t (*)(void))dlsym(RTLD_DEFAULT, "CGMainDisplayID");
+    int (*asleep)(uint32_t) = (int (*)(uint32_t))dlsym(RTLD_DEFAULT, "CGDisplayIsAsleep");
+    if (main_display && asleep && asleep(main_display())) return "the display sleeps, so no window is shown";
+    return nullptr;
+}
+
+// Whether this runs on GitHub Actions, whose macOS runner has nothing to cover a window, so a window never drawn there
+// fails rather than skips.
+static inline bool on_github_actions(void) {
+    const char *actions = getenv("GITHUB_ACTIONS");
+    return actions && strcmp(actions, "true") == 0;
+}
+
+// Where macOS gave a child's window no frame to draw, since it is occluded, as behind other windows, the child prints
+// this instead of failing, and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output
+// fail on it.
 static const char never_drawn[] = "the window is occluded, so it was never drawn";
 
 #define SPAWN_DRAWN(name, child)                                                                                       \
     do {                                                                                                               \
-        SKIP_WITHOUT_WINDOW_SERVER();                                                                                  \
+        const char *why_not_shown = why_no_window_is_shown();                                                          \
+        if (why_not_shown) SKIP("%s", why_not_shown);                                                                  \
         SPAWN(name, child);                                                                                            \
-        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn)) SKIP("%s", never_drawn);                  \
+        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn) && !on_github_actions())                   \
+            SKIP("%s", never_drawn);                                                                                   \
     } while (0)
 
 #endif

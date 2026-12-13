@@ -14,6 +14,10 @@ const char *cog_macos_open_window(const cog_window_changes *changes);
 // Applies the changes asked since, to the open window.
 void cog_macos_apply_window_changes(const cog_window_changes *changes);
 
+// Whether the window server shows the window, some of it visible, as AppKit last heard: wgpu's surface gives no frame
+// to draw until it does.
+bool cog_macos_window_shown(void);
+
 // The display the window is on, or the main display when it is on none, for the display link.
 uint32_t cog_macos_window_display(void);
 

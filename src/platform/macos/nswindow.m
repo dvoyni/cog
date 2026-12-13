@@ -265,6 +265,10 @@ static uint32_t display_of(NSScreen *screen) {
     return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
 }
 
+bool cog_macos_window_shown(void) {
+    return window.occlusionState & NSWindowOcclusionStateVisible;
+}
+
 uint32_t cog_macos_window_display(void) {
     return display_of(current_screen());
 }

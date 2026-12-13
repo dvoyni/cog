@@ -11,7 +11,7 @@ reexported-libraries:
 exports:
   - targets:         [ arm64-macos ]
     symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
-    objc-classes:    [ NSProcessInfo, NSString ]
+    objc-classes:    [ NSNotificationCenter, NSProcessInfo, NSString ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
