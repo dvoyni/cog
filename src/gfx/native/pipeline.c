@@ -1,6 +1,6 @@
 // Pipelines on wgpu-native's device (architecture.md, Graphics, Shaders and pipelines): a render or compute pipeline
 // made from a shader's module and pipeline layout inside an error scope whose message fails the pipeline, holding the
-// shader's bind group layouts for its draws.
+// shader's bind group layouts for its draws, and a strip's made again for each index format it is drawn indexed with.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -96,8 +96,14 @@ static WGPUComputePipeline make_compute(WGPUDevice device, const cog_gfx_pipelin
                 });
 }
 
-static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_desc *desc,
-                                      const cog_gfx_shader_gpu *shader) {
+static bool strip(const cog_gfx_pipeline_desc *desc) {
+    return desc->primitive == COG_GFX_TRIANGLE_STRIP || desc->primitive == COG_GFX_LINE_STRIP;
+}
+
+// desc's render pipeline from module and layout: a strip's drawn indexed with indices in strip_format, or not indexed
+// for Undefined.
+static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_desc *desc, WGPUShaderModule module,
+                                      WGPUPipelineLayout layout, WGPUIndexFormat strip_format) {
     WGPUVertexAttribute attributes[4][8];
     WGPUVertexBufferLayout buffers[4];
     uint32_t buffer_count = 0;
@@ -133,7 +139,7 @@ static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_
         target_count = i + 1;
     }
     WGPUFragmentState fragment = {
-        .module = shader->module,
+        .module = module,
         .entryPoint = {desc->fragment, WGPU_STRLEN},
         .targetCount = target_count,
         .targets = targets,
@@ -146,18 +152,33 @@ static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_
     depth.depthBiasSlopeScale = desc->depth_bias_slope;
     return wgpuDeviceCreateRenderPipeline(
         device, &(WGPURenderPipelineDescriptor){
-                    .layout = shader->layout,
-                    .vertex = {.module = shader->module,
+                    .layout = layout,
+                    .vertex = {.module = module,
                                .entryPoint = {desc->vertex, WGPU_STRLEN},
                                .bufferCount = buffer_count,
                                .buffers = buffers},
                     .primitive = {.topology = topologies[desc->primitive],
+                                  .stripIndexFormat = strip_format,
                                   .frontFace = WGPUFrontFace_CCW,
                                   .cullMode = cull_modes[desc->cull]},
                     .depthStencil = desc->depth ? &depth : nullptr,
                     .multisample = {.count = desc->samples, .mask = ~0u},
                     .fragment = desc->fragment ? &fragment : nullptr,
                 });
+}
+
+// desc's render pipeline as make_render makes it, inside an error scope: NULL, with the device's reason in why, if it
+// refused it.
+static WGPURenderPipeline make_render_caught(const cog_gfx_pipeline_desc *desc, WGPUShaderModule module,
+                                            WGPUPipelineLayout layout, WGPUIndexFormat strip_format,
+                                            char why[cog_gfx_why_size]) {
+    cog_gfx_catch_errors();
+    WGPURenderPipeline made = make_render(cog_gfx_device(), desc, module, layout, strip_format);
+    bool accepted = cog_gfx_caught(why);
+    if (accepted && made) return made;
+    if (made) wgpuRenderPipelineRelease(made);
+    if (accepted) snprintf(why, cog_gfx_why_size, "the device made none");
+    return nullptr;
 }
 
 cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
@@ -171,7 +192,7 @@ cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, con
     if (desc->compute)
         compute = make_compute(device, desc, shader);
     else
-        render = make_render(device, desc, shader);
+        render = make_render(device, desc, shader->module, shader->layout, WGPUIndexFormat_Undefined);
     bool accepted = cog_gfx_caught(caught);
     if (!accepted || (!render && !compute)) {
         snprintf(why, why_size, "%s", accepted ? "the device made none" : caught);
@@ -179,10 +200,16 @@ cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, con
         if (compute) wgpuComputePipelineRelease(compute);
         return COG_GFX_COMPILE_FAILED;
     }
-    cog_gfx_pipeline_gpu *kept = cog_alloc(sizeof *kept + shader->group_count * sizeof kept->groups[0]);
+    cog_gfx_pipeline_gpu *kept = cog_alloc_zero(sizeof *kept + shader->group_count * sizeof kept->groups[0]);
     kept->pipeline = render;
     kept->compute = compute;
     kept->group_count = shader->group_count;
+    if (render && strip(desc)) {
+        kept->module = shader->module;
+        kept->layout = shader->layout;
+        wgpuShaderModuleAddRef(kept->module);
+        wgpuPipelineLayoutAddRef(kept->layout);
+    }
     for (uint32_t g = 0; g < shader->group_count; g++) {
         kept->groups[g] = shader->groups[g];
         wgpuBindGroupLayoutAddRef(kept->groups[g]);
@@ -195,6 +222,20 @@ void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu) {
     if (!gpu) return;
     if (gpu->pipeline) wgpuRenderPipelineRelease(gpu->pipeline);
     if (gpu->compute) wgpuComputePipelineRelease(gpu->compute);
+    for (uint32_t i = 0; i < 2; i++)
+        if (gpu->strips[i]) wgpuRenderPipelineRelease(gpu->strips[i]);
+    if (gpu->module) wgpuShaderModuleRelease(gpu->module);
+    if (gpu->layout) wgpuPipelineLayoutRelease(gpu->layout);
     for (uint32_t g = 0; g < gpu->group_count; g++) wgpuBindGroupLayoutRelease(gpu->groups[g]);
     cog_free(gpu);
+}
+
+WGPURenderPipeline cog_gfx_indexed_pipeline(const cog_gfx_pipeline_object *p, cog_gfx_index_format format,
+                                            char why[cog_gfx_why_size]) {
+    cog_gfx_pipeline_gpu *gpu = p->gpu;
+    if (!gpu->module) return gpu->pipeline;
+    if (!gpu->strips[format])
+        gpu->strips[format] =
+            make_render_caught(&p->desc, gpu->module, gpu->layout, cog_gfx_index_format_of(format), why);
+    return gpu->strips[format];
 }

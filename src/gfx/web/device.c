@@ -1,7 +1,7 @@
-// gfx's device on the web: none until cog.js implements webgpu.h, so no window renders, every pass, draw and readback
-// is called outside the render callback, shaders and pipelines wait for a device, and so do the uploads of buffers,
-// textures and samplers, and no texture format is supported (api.md, Handles and formats, Shaders, Pipelines, Passes,
-// Drawing, Readback; gfx.h).
+// gfx's device on the web: none until cog.js implements webgpu.h, so no window renders, every pass, draw, dispatch and
+// readback is called outside the render callback, shaders and pipelines wait for a device, and so do the uploads of
+// buffers, textures and samplers, and no texture format is supported (api.md, Handles and formats, Shaders, Pipelines,
+// Passes, Drawing, Readback; gfx.h).
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -47,8 +47,32 @@ void cog_gfx_set_group(uint32_t, const cog_gfx_bind *, uint32_t) {
     cog_fail_at_call("cog_gfx_set_group", "valid only inside the render callback");
 }
 
+void cog_gfx_set_index_buffer(cog_gfx_buffer, cog_gfx_index_format) {
+    cog_fail_at_call("cog_gfx_set_index_buffer", "valid only inside the render callback");
+}
+
 void cog_gfx_draw(uint32_t, uint32_t, uint32_t) {
     cog_fail_at_call("cog_gfx_draw", "valid only inside the render callback");
+}
+
+void cog_gfx_draw_indexed(uint32_t, uint32_t, uint32_t) {
+    cog_fail_at_call("cog_gfx_draw_indexed", "valid only inside the render callback");
+}
+
+void cog_gfx_draw_indirect(cog_gfx_buffer, uint64_t) {
+    cog_fail_at_call("cog_gfx_draw_indirect", "valid only inside the render callback");
+}
+
+void cog_gfx_draw_indexed_indirect(cog_gfx_buffer, uint64_t) {
+    cog_fail_at_call("cog_gfx_draw_indexed_indirect", "valid only inside the render callback");
+}
+
+void cog_gfx_dispatch(uint32_t, uint32_t, uint32_t) {
+    cog_fail_at_call("cog_gfx_dispatch", "valid only inside the render callback");
+}
+
+void cog_gfx_dispatch_indirect(cog_gfx_buffer, uint64_t) {
+    cog_fail_at_call("cog_gfx_dispatch_indirect", "valid only inside the render callback");
 }
 
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *) {

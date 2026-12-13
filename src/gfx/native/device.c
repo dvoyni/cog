@@ -61,6 +61,10 @@ WGPUDevice cog_gfx_device(void) {
     return gpu.device;
 }
 
+WGPUCommandEncoder cog_gfx_frame_encoder(void) {
+    return gpu.encoder;
+}
+
 // A string view's length, for "%.*s".
 static int length(WGPUStringView text) {
     if (!text.data) return 0;

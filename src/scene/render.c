@@ -144,9 +144,9 @@ static uint32_t gather(cog_scene_render *r, const cog_scene_table *meshes, cog_b
         cog_material material = cog_node_get_material(node);
         const cog_scene_mesh *mesh = cog_scene_mesh_ready(((const cog_mesh *)meshes->records)[i], call);
         // A node with no material draws "cog:materials/default", which comes with #1549. A mesh not ready yet, such as
-        // one whose id still loads, is skipped silently. An indexed mesh is skipped until gfx draws indexed (#1533).
+        // one whose id still loads, is skipped silently.
         uint32_t size = 0;
-        if (!material.id || !mesh || mesh->index_count || !cog_scene_material_ready(material, &size, call)) continue;
+        if (!material.id || !mesh || !cog_scene_material_ready(material, &size, call)) continue;
         if (size > largest) largest = size;
         cog_bytes instance = cog_scene_node_instance_data(node);
         if (instance.size > size) instance.size = size;
@@ -305,14 +305,20 @@ static void draw_all(const cog_scene_render *r, cog_gfx_buffer pass, const draw 
         const prepared *p = &r->nodes[draws[i].index];
         if (!i || draws[i].pipeline.id != draws[i - 1].pipeline.id) cog_gfx_set_pipeline(draws[i].pipeline);
         if (!previous || p->material.id != previous->material.id) cog_scene_material_set_group_1(p->material, call);
-        if (!previous || p->mesh != previous->mesh) cog_gfx_set_vertex_buffers(&p->mesh->vertices, 1);
+        if (!previous || p->mesh != previous->mesh) {
+            cog_gfx_set_vertex_buffers(&p->mesh->vertices, 1);
+            if (p->mesh->index_count) cog_gfx_set_index_buffer(p->mesh->indices, COG_GFX_INDEX_U32);
+        }
         cog_gfx_set_binding((cog_gfx_slot){0, 1},
                             (cog_gfx_bind){.buffer = r->buffer,
                                            .offset = r->nodes_at + draws[i].index * binding_alignment,
                                            .size = sizeof(gpu_node)});
         cog_gfx_set_binding((cog_gfx_slot){0, 2},
                             (cog_gfx_bind){.buffer = r->buffer, .offset = p->instance_at, .size = p->instance_room});
-        cog_gfx_draw(0, p->mesh->vertex_count, 1);
+        if (p->mesh->index_count)
+            cog_gfx_draw_indexed(0, p->mesh->index_count, 1);
+        else
+            cog_gfx_draw(0, p->mesh->vertex_count, 1);
         previous = p;
     }
 }
