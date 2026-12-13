@@ -12,14 +12,20 @@ static int body(void *payload) {
     return 0;
 }
 
+// Binding calls are valid only in the render callback, which the body steps none of.
+static void render(void *payload, cog_gfx_texture target) {
+    (void)target;
+    cog_gfx_bind bind = {0};
+    bind.data = *(const cog_bytes *)payload;
+    COG_GFX_SET_GROUP(1, bind, bind);
+}
+
 int main(void) {
     int value = 1;
     cog_bytes bytes = COG_BYTES(value);
     COG_ASSERT(bytes.size == sizeof value);
 
-    cog_gfx_bind bind = {0};
-    bind.data = bytes;
-    COG_GFX_SET_GROUP(1, bind, bind);
+    cog_on_render(render, &bytes);
 
     int *one = COG_ARENA_ALLOC(cog_get_thread_arena(), int);
     int *many = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), int, 4);

@@ -9,6 +9,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/native/native.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/resources.h"
@@ -262,6 +263,9 @@ TEST(a_loaders_texture_sampler_buffer_shader_and_pipeline_keep_their_handles_and
 
 // ---- unmanaged resources lost until the lost event creates them again
 
+// The shader the quad is made from.
+static const char *quad_source = quad_wgsl;
+
 // Creates the quad's resources into their handles, new ones at first.
 static void make_unmanaged(void) {
     if (!quad.shader.id) {
@@ -271,7 +275,7 @@ static void make_unmanaged(void) {
         quad.sampler.id = cog_new_resource_id().id;
         quad.vertices.id = cog_new_resource_id().id;
     }
-    cog_gfx_shader_create((cog_resource){quad.shader.id}, quad_wgsl, nullptr, 0);
+    cog_gfx_shader_create((cog_resource){quad.shader.id}, quad_source, nullptr, 0);
     cog_gfx_pipeline_desc desc = quad_desc(quad.shader);
     cog_gfx_pipeline_create((cog_resource){quad.pipeline.id}, &desc);
     cog_gfx_texture_create((cog_resource){quad.texture.id}, &texels_desc);
@@ -596,6 +600,66 @@ TEST(a_windows_surface_is_configured_again_on_the_new_device_and_presents_after_
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(presents_the_window_again, &child);
+    check_child(&child);
+}
+
+// ---- bindings, a data binding among them, drawing again: the uniform memory and the cached bind groups made again
+
+// The quad's texture times a tint, a data binding of group 1.
+static const char tinted_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
+                                  "@group(0) @binding(1) var nearest: sampler;\n"
+                                  "@group(1) @binding(0) var<uniform> tint: vec4f;\n"
+                                  "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }\n"
+                                  "@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f) -> Out {\n"
+                                  "    return Out(vec4f(position, 0, 1), uv);\n"
+                                  "}\n"
+                                  "@fragment fn fs(in: Out) -> @location(0) vec4f {\n"
+                                  "    return textureSample(picture, nearest, in.uv) * tint;\n"
+                                  "}\n";
+
+// Draws the quad tinted without red, its bindings set before its pipeline.
+static void render_tinted(void *, cog_gfx_texture target) {
+    static const float no_red[4] = {0, 1, 1, 1};
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = quad.texture});
+    cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = quad.sampler});
+    cog_gfx_set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = COG_BYTES(no_red)});
+    cog_gfx_set_pipeline(quad.pipeline);
+    cog_gfx_set_vertex_buffers(&quad.vertices, 1);
+    cog_gfx_draw(0, 6, 1);
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// Red gone: black, green on top, blue, green below, in BGRA order.
+#define TINTED                                                                                                         \
+    {7, 7, {0, 0, 0, 255}}, {12, 7, {0, 255, 0, 255}}, {7, 12, {255, 0, 0, 255}}, {12, 12, {0, 255, 0, 255}},         \
+        {0, 0, MAGENTA}
+
+static void drawing_bindings_again(void) {
+    quad_source = tinted_wgsl;
+    on_lost = make_unmanaged;
+    make_unmanaged();
+    CHECK(settle(quad.pipeline));
+    PROBE(TINTED);
+    CHECK(cog_gfx_uniform_block_count() > 0);
+    CHECK(cog_gfx_bind_group_count() > 0);
+    // Uniform blocks or bind groups of the old device drawn with would log the device's errors, which fail the child.
+    cog_test_lose_device();
+    CHECK(cog_test_step());
+    CHECK(settle(quad.pipeline));
+    PROBE(TINTED);
+}
+
+BODY(drawing_bindings_again)
+
+TEST_CHILD(draws_bindings_again) {
+    run_with(render_tinted, body_drawing_bindings_again, false);
+}
+
+TEST(bindings_set_before_the_pipeline_a_data_binding_among_them_draw_again_after_a_loss) {
+    struct test_child child;
+    SPAWN(draws_bindings_again, &child);
     check_child(&child);
 }
 

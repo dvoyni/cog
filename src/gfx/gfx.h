@@ -578,11 +578,9 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
 
-// What scene draws a sprite node with: the sprite's info, its atlas's texture and its atlas's filter. False for 0
-// silently, for a stale sprite failing call, and, silently, for a sprite not placed yet: its id, or its atlas's, still
-// loads.
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
-                           cog_gfx_texture *texture, cog_gfx_filter *filter);
+// What scene draws a sprite node with: the sprite's info. False for 0 silently, for a stale sprite failing call, and,
+// silently, for a sprite not placed yet: its id, or its atlas's, still loads.
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info);
 
 // Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
 // stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
@@ -692,6 +690,9 @@ typedef struct cog_gfx_font_char {
 // that failed, and a stale font fails call. From any thread.
 cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call);
 
+// The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
+uint32_t cog_gfx_next_codepoint(const char **text);
+
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;
 
@@ -709,8 +710,8 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
 // Makes texture's GPU texture, made, again with the layers it now has, if it was made with fewer: an array of more
 // layers, every level of the layers it had copied in, swapped in under the same object, and so the same handle, while
 // the old one goes once the GPU is done with it, and so its view: a bind group made with the old view still draws from
-// the old texture, so one kept across frames is made again when the object's view changes. False with the device's
-// reason in why when it refused it, the old one kept. The device's.
+// the old texture, so the cached bind groups holding the object are dropped, to be made again with the new. False with
+// the device's reason in why when it refused it, the old one kept. The device's.
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,

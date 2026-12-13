@@ -18,15 +18,10 @@ void cog_gfx_sprite_update(cog_gfx_sprite, cog_bytes) {}
 void cog_gfx_sprite_destroy(cog_gfx_sprite) {}
 cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite) { return 0; }
 
-// Fonts
-cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_text_style *) { return (cog_vec2){}; }
-uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
-
 // Pipelines
 
 // Drawing
 void cog_gfx_set_index_buffer(cog_gfx_buffer, cog_gfx_index_format) {}
-void cog_gfx_set_group(uint32_t, const cog_gfx_bind *, uint32_t) {}
 void cog_gfx_set_viewport(cog_rect) {}
 void cog_gfx_set_scissor(cog_rect) {}
 void cog_gfx_draw_indexed(uint32_t, uint32_t, uint32_t) {}

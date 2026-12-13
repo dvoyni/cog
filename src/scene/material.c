@@ -197,11 +197,10 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
 }
 
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, uint32_t *instance_size, const char *call) {
+                                             cog_gfx_format color, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
-    *instance_size = m->desc.instance_size;
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
         if (v->color == color && strcmp(v->pass, pass) == 0 && memcmp(&v->layout, &mesh->layout, sizeof v->layout) == 0)
@@ -220,6 +219,54 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
         .pipeline = make_pipeline(m, pass, mesh, color),
     };
     return v->pipeline;
+}
+
+// The materials scene keeps, each drawing one atlas with one shader. Node calls are the update's, never at once with
+// render, so the table takes no lock. Letting a destroyed atlas's material go is #1559's.
+static struct {
+    struct atlas_material {
+        cog_gfx_atlas atlas;
+        cog_gfx_shader shader;
+        cog_material material;
+    } *entries;
+    uint32_t count, capacity;
+} kept;
+
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+                                      const char *call) {
+    for (uint32_t i = 0; i < kept.count; i++)
+        if (kept.entries[i].atlas.id == atlas.id && kept.entries[i].shader.id == shader.id)
+            return kept.entries[i].material;
+    cog_gfx_filter filter = cog_gfx_atlas_get_filter(atlas);
+    cog_gfx_sampler sampler = cog_gfx_sampler_create(
+        cog_new_resource_id(),
+        &(cog_gfx_sampler_desc){.filter = filter, .mip_filter = filter, .address = COG_GFX_ADDRESS_CLAMP});
+    cog_material material = cog_material_create(
+        cog_new_resource_id(),
+        &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_size = instance_size});
+    cog_scene_material_set_binding(material, "atlas_texture",
+                                   (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
+    cog_scene_material_set_binding(material, "atlas_sampler", (cog_gfx_bind){.sampler = sampler}, call);
+    if (kept.count == kept.capacity) {
+        kept.capacity = kept.capacity ? kept.capacity * 2 : 8;
+        kept.entries = cog_realloc(kept.entries, kept.capacity * sizeof *kept.entries);
+    }
+    kept.entries[kept.count++] = (struct atlas_material){atlas, shader, material};
+    return material;
+}
+
+bool cog_scene_material_kept(cog_material material) {
+    for (uint32_t i = 0; i < kept.count; i++)
+        if (kept.entries[i].material.id == material.id) return true;
+    return false;
+}
+
+bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call) {
+    cog_resource_state state;
+    struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
+    if (!m || state != COG_RESOURCE_READY) return false;
+    *instance_size = m->desc.instance_size;
+    return true;
 }
 
 // The attachment.

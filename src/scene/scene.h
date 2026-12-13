@@ -57,15 +57,30 @@ bool cog_scene_node_drawn(cog_node node, uint32_t layers);
 // node compute none.
 uint64_t cog_scene_world_transforms_computed(void);
 
+// Rendering (render.c): each scene's clock, ambient light and what its prepare made for the frame, kept with the scene
+// from its create to its destroy.
+typedef struct cog_scene_render cog_scene_render;
+
+cog_scene_render *cog_scene_render_make(void);
+void cog_scene_render_free(cog_scene_render *render);
+
+// scene's rendering state, NULL if scene cannot be used.
+cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
+
+// How often scenes' per-frame work has run so far, across every scene, and how often it uploaded group 0's nodes and
+// instances: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines, do each once.
+uint64_t cog_scene_frames_prepared(void);
+uint64_t cog_scene_group_0_uploads(void);
+
 // Cameras.
 
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite" and "cog:meshes/quad",
-// made once, by the first scene call that may need them: a scene's create, a mesh's get, or a material's create or
-// get. "cog:wgsl/scene" and "cog:wgsl/sprite" are registered before main().
+// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite", "cog:shaders/text" and
+// "cog:meshes/quad", made once, by the first scene call that may need them: a scene's create, a mesh's get, or a
+// material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
@@ -88,12 +103,15 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 // turns READY with its shader, and FAILED with it.
 
 // The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
-// first time it is asked for and kept with the material, and the material's instance size in *instance_size. 0 while
-// the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
+// first time it is asked for and kept with the material. 0 while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
 // pass: its shader lacks the pass's entry points, or reads a location mesh does not have, which is logged once. The
 // render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, uint32_t *instance_size, const char *call);
+                                             cog_gfx_format color, const char *call);
+
+// Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
+// stale handle, failing call. The render callback's.
+bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
 
 // Sets the binding named name in material's group 1 to bind, replacing one of that name: for the materials scene keeps,
 // such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md, Resources), and the seam #1549's
@@ -108,12 +126,23 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
 // stale handle, failing call. The main thread's.
 cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
 
+// The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
+// blending, instance_size bytes of instance data, and the atlas's texture, with a sampler of the atlas's filter
+// clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's atlas, a text
+// node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls are.
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+                                      const char *call);
+
+// Whether material is one of those cog_scene_atlas_material made, which a node's own material is not.
+bool cog_scene_material_kept(cog_material material);
+
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
 // 1, resolved the first time; one its shader does not declare there is left out. Nothing until the shader is ready, for 0 silently, and for a stale
 // handle, failing call. The render callback's.
 void cog_scene_material_set_group_1(cog_material material, const char *call);
 
 // Sprites (api.md, scene; architecture.md, Scene, Sprites).
+
 
 // cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
 typedef struct cog_scene_sprite {
