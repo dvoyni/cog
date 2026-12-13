@@ -19,9 +19,9 @@
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, the events recorded before it delivered at its start, each update given the resource progress
-//    event first and followed by the high-priority items it left. With no update callback, a job runs only to deliver
-//    events.
+//    are no workers, the events recorded before it delivered at its start, each update given the input snapshot and
+//    the resource progress event first and followed by the high-priority items it left. With no update callback, a
+//    job runs only to deliver events.
 //
 // Update k falls due at k steps of 1/rate seconds after the loop started, counted from there rather than from summed
 // sleeps, so late frames and slow updates are caught up; beyond max_lag's worth of updates, those owed are dropped.
@@ -149,6 +149,24 @@ bool cog_events_recorded(void);         // the main thread's: whether any is rec
 void cog_events_take(void);             // the main thread's, while no update runs
 void cog_events_deliver(void);          // the update job's, at its start
 
+// ---- Input (architecture.md, Input)
+
+// The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
+// getters read as each update starts, before the update callback. A focus loss releases everything still down.
+
+// A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
+void cog_input_key(cog_key key, bool down);
+void cog_input_mouse_button(cog_mouse_button button, bool down);
+void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the move from the last position
+void cog_input_mouse_wheel(cog_vec2 notches);
+void cog_input_text(const char *utf8); // committed text, not NULL
+void cog_input_release_all(void);      // the window lost focus: every key and button down goes up
+void cog_input_snapshot(void);         // the update's thread, as each update starts
+
+// Whether key or button is in its enum's range; if not, fails call.
+bool cog_key_ok(const char *call, cog_key key);
+bool cog_mouse_button_ok(const char *call, cog_mouse_button button);
+
 // ---- Files (architecture.md, Files)
 
 // The writes and removes the file space has started that their file systems have not completed, those the game
@@ -208,8 +226,8 @@ bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read
 
 // The main thread's: the window's state as it now is, for the next snapshot. From the second report on, a size or a
-// focus unlike the last reported records a resize or a focus event, so each system reports whenever its window may
-// have changed and a test's injections report the state they make.
+// focus unlike the last reported records a resize or a focus event, and a focus lost releases the input still down, so
+// each system reports whenever its window may have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);
 
 // The main thread's: the state reported last, which the surface's size follows and render reads, nothing rendering
