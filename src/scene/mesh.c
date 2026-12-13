@@ -192,6 +192,11 @@ static uint32_t format_size(uint8_t format) {
     return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
 }
 
+bool cog_scene_format_reads_as_float(uint8_t format) {
+    return format < sizeof formats / sizeof *formats && formats[format].count && formats[format].kind != UINT &&
+           formats[format].kind != SINT;
+}
+
 constexpr size_t wrong_size = 160;
 
 // Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4

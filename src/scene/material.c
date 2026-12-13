@@ -1,8 +1,8 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout and set of target
-// formats it draws, with the material's render state, in the render callback, and keeps it with the material until the
-// material goes.
+// formats it draws, from the variant of its shader for the layout, with the material's render state, in the render
+// callback, and keeps it with the material until the material goes.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -10,7 +10,8 @@
 // another thread holds it too, until the main thread has applied it.
 //
 // Its group 1 bindings are kept by name, data copied, and set by name into each pass that draws it, each name resolved
-// against its shader's reflection once the shader is ready, where a name its group 1 does not declare is logged. A
+// against its shader's reflection once the shader is ready, where a name its group 1 does not declare is logged; a
+// built-in shader's names left unset then take their defaults. A
 // binding set on a material whose id still loads is held until the id's create puts the material into its handle,
 // then applied after it, in order, as a texture's updates are.
 
@@ -59,6 +60,13 @@ typedef struct material {
     named *bindings;
     uint32_t binding_count, binding_capacity;
 } material;
+
+// A binding of name to bind, unresolved, its name and bind's data copied.
+static named copy_named(const char *name, cog_gfx_bind bind) {
+    size_t length = strlen(name) + 1;
+    if (bind.data.size) bind.data.ptr = memcpy(cog_alloc(bind.data.size), bind.data.ptr, bind.data.size);
+    return (named){.name = memcpy(cog_alloc(length), name, length), .bind = bind, .slot = unresolved};
+}
 
 // Frees a binding's name and its copy of data.
 static void free_named(const named *n) {
@@ -113,14 +121,49 @@ static void resolve(const material *m, named *n, const cog_wgsl_reflection *refl
     if (n->slot == not_declared) fail(m, "its shader declares no \"%s\" in group 1", n->name);
 }
 
-// Turns m READY once its shader is, its bindings resolved, or FAILED with it: true once it has, false while the shader
-// is pending.
+// Adds n to m's bindings.
+static void add_binding(material *m, named n) {
+    if (m->binding_count == m->binding_capacity) {
+        m->binding_capacity = m->binding_capacity ? m->binding_capacity * 2 : 4;
+        m->bindings = cog_realloc(m->bindings, m->binding_capacity * sizeof *m->bindings);
+    }
+    m->bindings[m->binding_count++] = n;
+}
+
+// The index of m's binding named name, binding_count for none.
+static uint32_t binding_named(const material *m, const char *name) {
+    uint32_t i = 0;
+    while (i < m->binding_count && strcmp(m->bindings[i].name, name) != 0) i++;
+    return i;
+}
+
+// Gives m its built-in shader's group 1 defaults for the names the shader declares there and m has no binding of yet,
+// so a binding set later replaces one.
+static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
+    uint32_t count;
+    const cog_scene_default_binding *defaults = cog_scene_shader_defaults(m->desc.shader, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_scene_default_binding *d = &defaults[i];
+        const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, d->name);
+        if (!declared || declared->group != 1 || binding_named(m, d->name) < m->binding_count) continue;
+        cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = cog_gfx_texture_get(d->texture)}
+                            : d->sampler ? (cog_gfx_bind){.sampler = cog_gfx_sampler_get(d->sampler)}
+                                         : (cog_gfx_bind){.data = d->data};
+        named n = copy_named(d->name, bind);
+        resolve(m, &n, reflection);
+        add_binding(m, n);
+    }
+}
+
+// Turns m READY once its shader is, its bindings resolved and the built-in shaders' defaults added, or FAILED with
+// it: true once it has, false while the shader is pending.
 static bool settle(material *m) {
     switch (cog_gfx_shader_get_state(m->desc.shader)) {
     case COG_RESOURCE_PENDING: return false;
     case COG_RESOURCE_READY: {
         const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(m->desc.shader);
         for (uint32_t i = 0; i < m->binding_count; i++) resolve(m, &m->bindings[i], reflection);
+        add_defaults(m, reflection);
         cog_resource_ready(m->handle, m);
         return true;
     }
@@ -175,19 +218,14 @@ static void set_binding(void *data) {
     if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
         free_named(&b->set);
     } else {
-        uint32_t i = 0;
-        while (i < m->binding_count && strcmp(m->bindings[i].name, b->set.name) != 0) i++;
+        uint32_t i = binding_named(m, b->set.name);
         if (i < m->binding_count) {
             // Replaced: its name and resolved slot stay.
             cog_free(b->set.name);
             cog_free((void *)m->bindings[i].bind.data.ptr);
             m->bindings[i].bind = b->set.bind;
         } else {
-            if (m->binding_count == m->binding_capacity) {
-                m->binding_capacity = m->binding_capacity ? m->binding_capacity * 2 : 4;
-                m->bindings = cog_realloc(m->bindings, m->binding_capacity * sizeof *m->bindings);
-            }
-            m->bindings[m->binding_count++] = b->set;
+            add_binding(m, b->set);
         }
         resolve(m, &m->bindings[i], cog_gfx_shader_reflection(m->desc.shader));
     }
@@ -251,12 +289,7 @@ static void hold(binding_set *b) {
 
 void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
     if (!material.id) return;
-    size_t length = strlen(name) + 1;
-    if (bind.data.size) bind.data.ptr = memcpy(cog_alloc(bind.data.size), bind.data.ptr, bind.data.size);
-    binding_set b = {
-        .handle = material.id,
-        .set = {.name = memcpy(cog_alloc(length), name, length), .bind = bind, .slot = unresolved},
-    };
+    binding_set b = {.handle = material.id, .set = copy_named(name, bind)};
     cog_resource_state state;
     cog_mutex_lock(&holding.lock);
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
@@ -334,10 +367,11 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
     return nullptr;
 }
 
-// The pipeline drawing mesh with m in pass into targets, with m's render state, or 0 where m is skipped in the pass.
-static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const cog_scene_mesh *mesh,
-                                      const cog_gfx_targets *targets) {
-    const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(m->desc.shader);
+// The pipeline drawing mesh with m in pass into targets, from shader, the variant of m's for mesh, with m's render
+// state, or 0 where m is skipped in the pass.
+static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
+                                      const cog_scene_mesh *mesh, const cog_gfx_targets *targets) {
+    const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
     snprintf(fragment, sizeof fragment, "fs_%s", pass);
@@ -348,7 +382,7 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
     bool depth_only = !entry_named(reflection, COG_WGSL_FRAGMENT, fragment);
     bool depth = targets->depth != COG_GFX_FORMAT_NONE;
     cog_gfx_pipeline_desc desc = {
-        .shader = m->desc.shader,
+        .shader = shader,
         .vertex = vertex,
         .fragment = depth_only ? nullptr : fragment,
         .buffers[0].stride = mesh->stride,
@@ -363,8 +397,8 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
         desc.color[i] = targets->color[i];
         desc.blend[i] = targets->color[i] == COG_GFX_FORMAT_R32U ? COG_GFX_BLEND_NONE : m->desc.blend;
     }
-    // The mesh's attributes at the locations the entry point reads (#1557 adapts unlit to the ones a mesh lacks): the
-    // first 8 in slot 0, the rest in slot 1, over the same buffer, as a vertex layout holds 8.
+    // The mesh's attributes at the locations the entry point reads: the first 8 in slot 0, the rest in slot 1, over the
+    // same buffer, as a vertex layout holds 8.
     for (uint32_t i = 0; i < entry->input_count; i++) {
         uint32_t location = entry->inputs[i].location;
         if (location >= 16 || mesh->layout.formats[location] == COG_GFX_VERTEX_NONE) {
@@ -391,6 +425,9 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
             return v->pipeline;
     }
+    // Asked for again at the next frame while the variant is pending.
+    cog_gfx_shader shader = cog_scene_shader_variant(m->desc.shader, &mesh->layout);
+    if (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = cog_realloc(m->variants, m->capacity * sizeof *m->variants);
@@ -401,7 +438,7 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
         .pass = memcpy(cog_alloc(length), pass, length),
         .layout = mesh->layout,
         .targets = *targets,
-        .pipeline = make_pipeline(m, pass, mesh, targets),
+        .pipeline = make_pipeline(m, shader, pass, mesh, targets),
     };
     return v->pipeline;
 }

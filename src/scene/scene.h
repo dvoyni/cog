@@ -246,6 +246,30 @@ typedef struct cog_scene_node_mesh {
     cog_scene_text *text; // NULL but on a text node
 } cog_scene_node_mesh;
 
+// The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
+// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, from defines
+// naming them: HAS_UV for location 2 and HAS_COLOR for 4, and HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for
+// 1, 3, 5 and 6. Locations a shader does not read, or holding an integer format, are left out of the set. A variant is
+// made the first time it is asked for, shared by every mesh with its set and kept for good; the shader itself is the
+// variant for the empty set. The main thread's.
+
+// A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
+// embedded texture's or sampler's id.
+typedef struct cog_scene_default_binding {
+    const char *name;
+    cog_bytes data;
+    const char *texture, *sampler;
+} cog_scene_default_binding;
+
+// shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
+const cog_scene_default_binding *cog_scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
+
+// shader's variant for a mesh of layout; shader itself for any other shader.
+cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout);
+
+// Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
+bool cog_scene_shader_variants_pending(void);
+
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
 // drawn in its place once they are made.
@@ -264,6 +288,9 @@ typedef struct cog_scene_mesh {
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } cog_scene_mesh;
+
+// Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
+bool cog_scene_format_reads_as_float(uint8_t format);
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
@@ -285,10 +312,11 @@ bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, con
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout and
-// targets. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
-// leaving any colour targets as they are. 0 while the material is not ready, for 0 silently and a stale handle failing
-// call, and where the material is skipped in the pass: its shader has no vs_<pass>, silently, or it reads a location
-// mesh does not have, logged once. The render callback's.
+// targets, from the variant of the material's shader for mesh's layout. Its fragment entry point is fs_<pass>, or none
+// where the shader has no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the
+// material or that variant is not ready, for 0 silently and a stale handle failing call, and where the material is
+// skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it reads a location mesh does not have,
+// logged once. The render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
                                              const cog_gfx_targets *targets, const char *call);
 
