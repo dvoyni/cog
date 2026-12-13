@@ -14,7 +14,7 @@
 // kind is a new entry here and its record's size in scene.c.
 typedef enum cog_scene_kind {
     COG_SCENE_CAMERA,    // a cog_camera
-    COG_SCENE_MESH,      // a cog_mesh
+    COG_SCENE_MESH,      // a cog_scene_node_mesh
     COG_SCENE_MATERIAL,  // a cog_material
     COG_SCENE_ANIMATION, // a cog_scene_animations
     COG_SCENE_LIGHT,     // a cog_light
@@ -197,6 +197,14 @@ cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 // Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white as unlit does.
 COG_THREADSAFE void cog_scene_embed(void);
 
+// The mesh kind's record: the mesh a node draws and, on a text node, its text, which owns that mesh (text.c). Removing
+// the record lets go of the text, mesh and all.
+typedef struct cog_scene_text cog_scene_text;
+typedef struct cog_scene_node_mesh {
+    cog_mesh mesh;        // 0 for none: a text node's until its first text is whole
+    cog_scene_text *text; // NULL but on a text node
+} cog_scene_node_mesh;
+
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
 // drawn in its place once they are made.
@@ -331,5 +339,26 @@ typedef struct cog_scene_sprite {
 } cog_scene_sprite;
 
 static_assert(sizeof(cog_scene_sprite) == COG_SPRITE_INSTANCE_SIZE);
+
+// Text nodes (text.c; api.md, scene; architecture.md, Scene, Text). A text node's mesh record keeps the text, font and
+// style asked for, laid out once its font is ready, at once or by a prepare; the layout's glyph mesh replaces the one
+// drawn, with the font's material and CogText, once every glyph it needs is rasterized, so a text appears whole.
+
+// Lets go of record's text, destroying the mesh it owns, as the record goes or takes a mesh of the game's.
+void cog_scene_text_release(cog_scene_node_mesh *record);
+
+// Brings the text nodes among the mesh table's records up to date for a prepare: each laid out once its font is
+// ready, and its layout drawn once its glyphs are rasterized. The render callback's.
+void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call);
+
+// How many glyph meshes text nodes have built so far, each once its glyphs are rasterized, across every scene: for
+// tests, which see a mesh rebuilt once per change of text, font or style and on no other frame.
+uint64_t cog_scene_text_meshes_built(void);
+
+// An sRGB-encoded channel made linear, as colours reach shaders.
+static inline float cog_scene_linear(uint8_t channel) {
+    float c = channel / 255.0f;
+    return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
+}
 
 #endif // COG_SCENE_H

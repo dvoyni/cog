@@ -548,12 +548,14 @@ Flipbooks:
 
 Text:
 
-- `cog_node_set_text` turns a node into text in one call: it gives the node a mesh of glyph quads, which the node owns and which is rebuilt whenever the text or style changes, writes the text's description at the start of the material instance data, and sets the text material for the font unless the node already has a custom material.
-- Scene keeps one text material per font: `cog:shaders/text`, alpha blending, the font's atlas, and the sampler its rendering needs. Each text node is one draw.
+- `cog_node_set_text` turns a node into text in one call: it gives the node a mesh of glyph quads, which the node owns and which is rebuilt whenever the text, font or style changes, and only then, writes the text's description at the start of the material instance data, and sets the text material for the font unless the node already has a custom material. The mesh goes with the node, or once the node is given another mesh, which ends its text. The glyph mesh holds each corner's position at location 0, its UV on the atlas's page at location 2, and the page, a `u32`, at location 7.
+- The text is laid out with `cog_gfx_font_layout_text`, its wrapping, alignment, spacing, pivot and kerning, once its font is ready: at once, or, for a font whose id still loads, which is no error, by the first frame that finds it ready, with no call from the game. A font that fails, or goes, lays out nothing.
+- Scene keeps one text material per font: `cog:shaders/text`, alpha blending, the font's atlas, and the sampler its rendering needs, nearest for pixel fonts. Each text node is one draw.
 - The size is the em size in world units, so one unit is one pixel with a pixel-perfect camera. The pivot places the text block around the node, as for sprites.
-- A color multiplies the text. SDF fonts also take an outline, with its own color and a width in ems, up to the font's widest outline.
-- A text node appears once every glyph it needs is rasterized, never half drawn.
-- A custom text material, such as a gradient or a wave, extends `CogText` as custom sprite materials extend `CogSprite`.
+- A color multiplies the text, white by default. SDF fonts also take an outline, with its own color and a width in ems, clamped to the font's widest outline, `max_outline`; bitmap and pixel fonts ignore it. Both are kept through changes of text, and given to a node with no text they log.
+- A text node appears once every glyph it needs is rasterized, fallback glyphs included, never half drawn: its laid-out glyphs wait until then, and a change keeps the text drawn before until the new one is whole.
+- `cog:shaders/text` draws the three renderings through `cog:wgsl/text`'s `cog_text_color`, by the rendering `CogText` carries: an SDF glyph's edge, and its outline's, widened by the field's screen-space derivatives to about a pixel, so it stays sharp drawn large and smooth drawn small; a bitmap glyph's coverage as it is; and a pixel glyph's hard edges, whole or nothing.
+- A custom text material, such as a gradient or a wave, extends `CogText` as custom sprite materials extend `CogSprite`: its shader includes `cog:wgsl/text`, declares its instance struct as `CogText` followed by its own fields, and reads its glyphs' colour with `cog_text_color`; its instance size is `COG_TEXT_INSTANCE_SIZE` plus theirs, and it binds the font's atlas as `atlas_texture` and `atlas_sampler`. The game writes its fields from that offset, and changing the text rewrites only `CogText`.
 
 Time and animation:
 

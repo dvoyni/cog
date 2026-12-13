@@ -25,10 +25,19 @@ constexpr uint32_t none = UINT32_MAX;
 
 static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_CAMERA] = sizeof(cog_camera),
-    [COG_SCENE_MESH] = sizeof(cog_mesh),
+    [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
     [COG_SCENE_MATERIAL] = sizeof(cog_material),
     [COG_SCENE_ANIMATION] = sizeof(cog_scene_animations),
     [COG_SCENE_LIGHT] = sizeof(cog_light),
+};
+
+static void release_mesh(void *record) {
+    cog_scene_text_release(record);
+}
+
+// What a kind's record holds beyond itself, let go as the record goes, or its scene: a text node's text and mesh.
+static void (*const record_releases[COG_SCENE_KIND_COUNT])(void *record) = {
+    [COG_SCENE_MESH] = release_mesh,
 };
 
 typedef struct scene {
@@ -168,6 +177,7 @@ static void detach(uint32_t slot, cog_scene_kind kind) {
     n->kinds &= ~(1u << kind);
     cog_scene_table *table = &n->scene->tables[kind];
     uint32_t index = n->records[kind], last = --table->count;
+    if (record_releases[kind]) record_releases[kind](record_at(table, kind, index));
     if (index == last) return;
     memcpy(record_at(table, kind, index), record_at(table, kind, last), record_sizes[kind]);
     table->nodes[index] = table->nodes[last];
@@ -267,6 +277,9 @@ void cog_scene_destroy(cog_scene id) {
     if (!s) return;
     free_subtree(s->root, true);
     for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) {
+        if (record_releases[kind])
+            for (uint32_t i = 0; i < s->tables[kind].count; i++)
+                record_releases[kind](record_at(&s->tables[kind], kind, i));
         cog_free(s->tables[kind].records);
         cog_free(s->tables[kind].nodes);
     }

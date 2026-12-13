@@ -197,13 +197,14 @@ static cog_material default_material(void) {
 // Keeps node in r if it has layers, a mesh and a material, its own or the default, both ready. One not ready, such as
 // one whose id still loads, is left out silently, and a stale one failing call.
 static void keep(cog_scene_render *r, cog_node node, const char *call) {
-    const cog_mesh *mesh = cog_scene_get_record(node, COG_SCENE_MESH, call);
+    const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
     uint32_t layers = cog_node_get_layers(node);
-    // No view draws a node of no layers.
-    if (!mesh || !layers) return;
+    // No view draws a node of no layers, nor a record with no mesh, such as a text node's before its text is whole.
+    if (!record || !record->mesh.id || !layers) return;
+    cog_mesh mesh = record->mesh;
     cog_material material = cog_node_get_material(node);
     if (!material.id) material = default_material();
-    const cog_scene_mesh *drawn = cog_scene_mesh_ready(*mesh, call);
+    const cog_scene_mesh *drawn = cog_scene_mesh_ready(mesh, call);
     uint32_t size;
     cog_material_desc desc;
     if (!drawn || !cog_scene_material_ready(material, &size, call) || !cog_scene_material_desc(material, &desc, call))
@@ -217,13 +218,13 @@ static void keep(cog_scene_render *r, cog_node node, const char *call) {
     if (instance.size > size) instance.size = size;
     r->nodes[r->count++] = (prepared){
         .node = node,
-        .mesh = *mesh,
+        .mesh = mesh,
         .material = material,
         .drawn = drawn,
         .blended = desc.blend != COG_GFX_BLEND_NONE,
         .instance_size = size,
         .instance = instance,
-        .bounds = cog_scene_box_transform(cog_mesh_get_bounds(*mesh), world),
+        .bounds = cog_scene_box_transform(cog_mesh_get_bounds(mesh), world),
         .gpu = {.world = world,
                 .layers = layers,
                 .animations = cog_scene_node_animations(node, &r->animation_data, call)},
@@ -288,6 +289,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->count = 0;
     r->animation_data.size = 0;
     r->animation_data.pack = frames_prepared;
+    cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     gather(scene, r, call);
     prepare_lights(scene, r, call);
 }
@@ -641,12 +643,6 @@ void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     cog_arena_reset_to(arena, start);
 }
 
-// An sRGB-encoded channel made linear.
-static float linear(uint8_t channel) {
-    float c = channel / 255.0f;
-    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
-}
-
 void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     static const char call[] = "cog_scene_render_forward";
     if (!rendering(call)) return;
@@ -671,7 +667,8 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
             .camera_node = cameras->nodes[order[i]],
             .targets.color[0] = {.texture = camera->target.id ? camera->target : target,
                                  .keep = camera->keep_color,
-                                 .clear = {linear(clear.r), linear(clear.g), linear(clear.b), clear.a / 255.0f}},
+                                 .clear = {cog_scene_linear(clear.r), cog_scene_linear(clear.g),
+                                           cog_scene_linear(clear.b), clear.a / 255.0f}},
         };
         cog_scene_draw(scene, &pass);
     }
