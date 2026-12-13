@@ -7,6 +7,8 @@
 // The test's connection and cog's are two clients of the server: a request of the test's has been done once the test's
 // XSync returns, and cog_x11_sync then reads every event it gave cog's, for the next step to take. Where a window
 // manager acts on a request, as on a minimise, the test steps until the state changes, with no time limit.
+//
+// Each child unsets WAYLAND_DISPLAY, so its window is X11's under a Wayland compositor too.
 
 // unsetenv and usleep, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -37,6 +39,7 @@ static void update_windowless(void *) {
 }
 
 TEST_CHILD(x11_runs_windowless_without_display) {
+    unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
     cog_on_update(update_windowless, nullptr);
     cog_run();
@@ -50,6 +53,7 @@ TEST(without_display_an_x11_run_with_no_window_setter_updates_and_exits_normally
 }
 
 TEST_CHILD(x11_refuses_the_window_without_display) {
+    unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
     cog_set_window_title("cog");
     cog_run();
@@ -59,10 +63,12 @@ TEST(without_display_an_x11_window_setter_logs_that_no_display_opened_and_exits_
     struct test_child child;
     SPAWN(x11_refuses_the_window_without_display, &child);
     CHECK_EQ_INT(1, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: cog_run: the window cannot be made: no X11 display: DISPLAY is not set\n"));
+    CHECK(strstr(child.output, "ERROR: cog_run: the window cannot be made: Wayland: WAYLAND_DISPLAY is not set; X11: "
+                               "no X11 display: DISPLAY is not set\n"));
 }
 
 TEST_CHILD(x11_refuses_the_window_without_libx11) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_xlib_library = "libcog-test-no-such-library.so.6";
     cog_set_window_title("cog");
     cog_run();
@@ -72,8 +78,8 @@ TEST(without_libx11_a_window_setter_logs_that_it_could_not_be_loaded_and_exits_w
     struct test_child child;
     SPAWN(x11_refuses_the_window_without_libx11, &child);
     CHECK_EQ_INT(1, child.exit_code);
-    CHECK(strstr(child.output,
-                 "ERROR: cog_run: the window cannot be made: libcog-test-no-such-library.so.6 could not be loaded: "));
+    CHECK(strstr(child.output, "ERROR: cog_run: the window cannot be made: Wayland: WAYLAND_DISPLAY is not set; X11: "
+                               "libcog-test-no-such-library.so.6 could not be loaded: "));
 }
 
 // Under an X server: the test's own connection.
@@ -244,6 +250,7 @@ static int body_reading_the_properties(void *) {
 }
 
 TEST_CHILD(x11_shows_the_properties) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
     cog_set_window_title(title);
@@ -290,6 +297,7 @@ static int body_clearing(void *) {
 }
 
 TEST_CHILD(x11_reads_the_cleared_window) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_on_render(render_clearing_red, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing, nullptr));
 }
@@ -339,6 +347,7 @@ static int body_closing(void *) {
 }
 
 TEST_CHILD(x11_closes_on_wm_delete_window) {
+    unsetenv("WAYLAND_DISPLAY");
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_closing, nullptr));
     CHECK(steps_on_close[0]);
@@ -380,6 +389,7 @@ static void update_closing_once_rendered(void *) {
 }
 
 TEST_CHILD(x11_run_ends_on_wm_delete_window) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_closing_once_rendered, nullptr);
     cog_on_render(render_counting, nullptr);
     cog_run();
@@ -432,6 +442,7 @@ static int body_resizing_and_focusing(void *) {
 }
 
 TEST_CHILD(x11_resizes_and_focuses) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
     use_fake_surface();
@@ -478,6 +489,7 @@ static int body_minimising(void *) {
 }
 
 TEST_CHILD(x11_minimises_under_a_window_manager) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_minimising, nullptr));
@@ -528,6 +540,7 @@ static int body_reading_the_scale(void *) {
 }
 
 TEST_CHILD(x11_reads_the_scale) {
+    unsetenv("WAYLAND_DISPLAY");
     unsetenv("GDK_SCALE");
     cog_on_update(update_reading, nullptr);
     use_fake_surface();

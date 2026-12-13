@@ -305,6 +305,8 @@ typedef struct cog_gfx_window {
     void *metal_layer;        // macOS and iOS: the CAMetalLayer the window's view hosts
     void *xlib_display;       // Linux on X11: the window's Display, opened after XInitThreads
     uint64_t xlib_window;     // and its Window
+    void *wayland_display;    // Linux on Wayland: the window's wl_display
+    void *wayland_surface;    // and its wl_surface
     void *hwnd, *hinstance;   // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
     cog_size (*pixels)(void); // the window's drawable size in pixels now
 } cog_gfx_window;

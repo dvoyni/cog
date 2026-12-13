@@ -104,12 +104,16 @@ static WGPUSurface make_surface(const cog_gfx_window *window) {
     WGPUSurfaceSourceXlibWindow xlib = {.chain.sType = WGPUSType_SurfaceSourceXlibWindow,
                                         .display = window->xlib_display,
                                         .window = window->xlib_window};
+    WGPUSurfaceSourceWaylandSurface wayland = {.chain.sType = WGPUSType_SurfaceSourceWaylandSurface,
+                                               .display = window->wayland_display,
+                                               .surface = window->wayland_surface};
     WGPUSurfaceSourceWindowsHWND hwnd = {
         .chain.sType = WGPUSType_SurfaceSourceWindowsHWND, .hinstance = window->hinstance, .hwnd = window->hwnd};
-    const WGPUChainedStruct *source = window->metal_layer    ? &metal.chain
-                                      : window->xlib_display ? &xlib.chain
-                                      : window->hwnd         ? &hwnd.chain
-                                                             : nullptr;
+    const WGPUChainedStruct *source = window->metal_layer       ? &metal.chain
+                                      : window->xlib_display    ? &xlib.chain
+                                      : window->wayland_display ? &wayland.chain
+                                      : window->hwnd            ? &hwnd.chain
+                                                                : nullptr;
     WGPUSurface surface = nullptr;
     if (source) surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = source});
     if (!surface) cannot_go_on("the window's surface cannot be made", "wgpu-native made none from the window");

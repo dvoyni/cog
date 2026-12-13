@@ -8,8 +8,10 @@
 // disposable runner, where GITHUB_ACTIONS is "true", under its own Xvfb. The test's connection and cog's are two
 // clients of the server: XTest's events have been delivered once the test's XSync returns, and cog_x11_sync then reads
 // them, for the next step to take.
+//
+// Each child unsets WAYLAND_DISPLAY, so its window is X11's under a Wayland compositor too.
 
-// usleep, which glibc declares under -std=c23 only when asked, before the first header.
+// unsetenv and usleep, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
@@ -227,6 +229,7 @@ static int body_posting_every_key(void *) {
 }
 
 TEST_CHILD(x11_keys_posts_every_key) {
+    unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_posting_every_key));
     CHECK_EQ_STR("", misread);
 }
@@ -266,6 +269,7 @@ static int body_tapping(void *) {
 }
 
 TEST_CHILD(x11_keys_taps) {
+    unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_tapping));
     CHECK_EQ_STR("pressed released", read_tapped);
 }
@@ -320,6 +324,7 @@ static void check_held(void) {
 }
 
 TEST_CHILD(x11_keys_holds_with_detectable_autorepeat) {
+    unsetenv("WAYLAND_DISPLAY");
     check_held();
 }
 
@@ -337,6 +342,7 @@ static Bool refuse_detectable_autorepeat(Display *, Bool, Bool *supported) {
 }
 
 TEST_CHILD(x11_keys_holds_without_detectable_autorepeat) {
+    unsetenv("WAYLAND_DISPLAY");
     CHECK(!cog_xlib_load());
     cog_xlib.XkbSetDetectableAutoRepeat = refuse_detectable_autorepeat;
     check_held();
@@ -382,6 +388,7 @@ static int body_switching_layouts(void *) {
 }
 
 TEST_CHILD(x11_keys_switches_layouts) {
+    unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_switching_layouts));
     CHECK_EQ_STR("A Z M", french_labels);
     CHECK_EQ_STR("down pressed", read_q_on_french);
@@ -407,6 +414,7 @@ static int body_reading_labels(void *) {
 }
 
 TEST_CHILD(x11_keys_labels_without_xkbcommon) {
+    unsetenv("WAYLAND_DISPLAY");
     cog_xkbcommon_library = "libcog-test-no-such-library.so.0";
     CHECK_EQ_INT(0, run_window(body_reading_labels));
     CHECK_EQ_STR("Q W ;", labels_without_xkbcommon);
@@ -447,6 +455,7 @@ static int body_losing_focus(void *) {
 }
 
 TEST_CHILD(x11_keys_loses_focus) {
+    unsetenv("WAYLAND_DISPLAY");
     CHECK_EQ_INT(0, run_window(body_losing_focus));
     CHECK_EQ_STR("released", read_on_focus_loss);
 }
