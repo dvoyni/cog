@@ -498,8 +498,9 @@ typedef enum cog_gfx_format {
 COG_API COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // false until the device exists; compressed formats vary by device
 COG_API COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists, or a test's offscreen target
 
-// Event: the GPU device was lost and recreated. Managed resources reload by themselves;
-// unmanaged ones are lost, and the game creates them again into the same handles. Atlases keep their sprites: managed ones come back
+// Event: the GPU device was lost and recreated, at the start of the first update after the new device exists, before
+// the update callback; the frame of the loss renders nothing. Managed resources reload by themselves;
+// unmanaged ones are lost, and the game creates them again into the same handles; until then, calls with them do nothing. Atlases keep their sprites: managed ones come back
 // through their ids, and the game refills unmanaged ones with cog_gfx_sprite_update. Font atlases are refilled by their fonts.
 // Changes made after loading (buffer, texture, sprite and mesh updates, what the GPU wrote) are lost with the device:
 // make them again here. Updates to a resource still reloading are held and applied after its loader's data.
@@ -840,7 +841,7 @@ typedef enum cog_gfx_readback_state {
 COG_API cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 COG_API cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
-COG_API COG_THREADSAFE cog_gfx_readback_state cog_gfx_readback_poll(cog_gfx_readback readback);
+COG_API COG_THREADSAFE cog_gfx_readback_state cog_gfx_readback_poll(cog_gfx_readback readback);   // FAILED for one pending when the device was lost
 COG_API COG_THREADSAFE cog_bytes              cog_gfx_readback_get_data(cog_gfx_readback readback);   // rows tightly packed; valid until closed
 COG_API COG_THREADSAFE void                   cog_gfx_readback_close(cog_gfx_readback readback);  // frees the data, or abandons a pending read
 

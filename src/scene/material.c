@@ -325,6 +325,13 @@ void cog_material_set_binding(cog_material material, const char *name, cog_gfx_b
     if (bind_valid(call, bind)) cog_scene_material_set_binding(material, name, bind, call);
 }
 
+cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call) {
+    const struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
+    for (uint32_t i = 0; m && i < m->binding_count; i++)
+        if (strcmp(m->bindings[i].name, name) == 0) return m->bindings[i].bind;
+    return (cog_gfx_bind){};
+}
+
 cog_material cog_scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     material *m = cog_alloc_zero(sizeof *m);

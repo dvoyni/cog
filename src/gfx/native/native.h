@@ -128,6 +128,10 @@ typedef struct cog_gfx_uniform {
 cog_gfx_uniform cog_gfx_uniform_write(cog_bytes data);
 void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands);
 
+// A device loss's: releases every block, made on the lost device, counting every frame submitted as finished, so the
+// memory grows again on the new one.
+void cog_gfx_uniforms_lose(void);
+
 // For tests: the blocks the uniform memory has grown to.
 uint32_t cog_gfx_uniform_block_count(void);
 
@@ -147,6 +151,13 @@ WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group
 // goes.
 void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
 void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
+
+// A device loss's: releases mips.c's shader, layout and pipelines, made on the lost device, so the next generation makes
+// them on the new one.
+void cog_gfx_mips_lose(void);
+
+// A device loss's: drops every cached bind group, made on the lost device.
+void cog_gfx_bind_groups_forget_all(void);
 
 // For tests: the bind groups cached.
 uint32_t cog_gfx_bind_group_count(void);

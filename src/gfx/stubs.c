@@ -4,5 +4,3 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Handles and formats
-void cog_on_gfx_lost(cog_event_fn, void *) {}

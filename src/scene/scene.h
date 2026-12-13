@@ -344,6 +344,10 @@ bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, co
 COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
                                                    const char *call);
 
+// For tests: the bind set as material's binding named name, applied so far; {} for none, for 0 silently, and for a
+// stale handle, failing call. The main thread's.
+cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
+
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
 // blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with a sampler of the
 // atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's

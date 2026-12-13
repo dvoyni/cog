@@ -10,6 +10,3 @@
 void cog_set_text_input_enabled(bool) {}
 
 // File systems
-
-// Tests
-void cog_test_lose_device(void) {}

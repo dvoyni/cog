@@ -139,3 +139,11 @@ void cog_gfx_bind_groups_forget(const cog_gfx_object *object) {
 void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout) {
     drop_where(of_layout, layout);
 }
+
+static bool any(const cached *, const void *) {
+    return true;
+}
+
+void cog_gfx_bind_groups_forget_all(void) {
+    drop_where(any, nullptr);
+}

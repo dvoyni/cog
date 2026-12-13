@@ -14,7 +14,7 @@ static const char mips_wgsl[] = {
 #embed "../wgsl/mips.wgsl"
     , 0};
 
-// Made with the first generation, the device's for good.
+// Made with the first generation, the device's until it is lost.
 static struct {
     WGPUShaderModule module;
     WGPUBindGroupLayout group;
@@ -120,4 +120,13 @@ bool cog_gfx_generate_mips(cog_gfx_object *texture, uint32_t layer, uint32_t cou
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(encoder);
     return cog_gfx_caught(why);
+}
+
+void cog_gfx_mips_lose(void) {
+    for (uint32_t i = 0; i <= COG_GFX_FORMAT_ASTC_4X4; i++)
+        if (made.pipelines[i]) wgpuRenderPipelineRelease(made.pipelines[i]);
+    if (made.layout) wgpuPipelineLayoutRelease(made.layout);
+    if (made.group) wgpuBindGroupLayoutRelease(made.group);
+    if (made.module) wgpuShaderModuleRelease(made.module);
+    made = (typeof(made)){};
 }

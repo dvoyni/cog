@@ -176,6 +176,7 @@ typedef enum cog_event_kind {
     COG_EVENT_SUSPEND,
     COG_EVENT_RESUME,
     COG_EVENT_LOW_MEMORY,
+    COG_EVENT_GFX_LOST, // the device was lost and made again: gfx's
 } cog_event_kind;
 
 typedef struct cog_event {

@@ -11,7 +11,7 @@
 // object released at once, from any thread, so an upload that has not run yet, as when a refused or dropped create
 // destroyed the object inside its put or the game destroyed it before the next frame, makes nothing.
 // The last to give up its reference frees the object. Uploads and writes that find no device yet wait, in order, until
-// it opens.
+// it opens. A made object is listed for a device loss until its release, and a loss unmakes it and marks it lost.
 //
 // A texture's or a buffer's update into a handle holding none yet while its id loads, or whose id reloads and has not
 // created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
@@ -63,14 +63,24 @@ void cog_gfx_object_drop(cog_gfx_object *object) {
     cog_free(object);
 }
 
-// Makes object's GPU object, unless its handle let it go, and gives up the upload's reference. The main thread's.
+// A device loss's release, and a released object's: a texture following the screen follows it no more.
+static void unmake(void *data) {
+    cog_gfx_object *object = data;
+    if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
+    cog_gfx_unmake(object);
+}
+
+// Makes object's GPU object, unless its handle let it go, listing it for a device loss, and gives up the upload's
+// reference. The main thread's.
 static void upload(cog_gfx_object *object) {
     if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE)) {
         char why[cog_gfx_why_size];
-        if (cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why))
+        if (cog_gfx_screen_sized(object) ? cog_gfx_make_screen_sized(object, why) : cog_gfx_make(object, why)) {
+            cog_gfx_made_add(&object->made, object->handle, object, unmake);
             cog_resource_ready(object->handle, object);
-        else
+        } else {
             cog_resource_failed(object->handle, object, "%s", why);
+        }
     }
     free_data(object);
     cog_gfx_object_drop(object);
@@ -488,8 +498,8 @@ void cog_gfx_queue_write_taking(const cog_gfx_write *write) {
 
 static void release_queued(void *data) {
     cog_gfx_object *object = pointer_at(data);
-    if (cog_gfx_screen_sized(object)) cog_gfx_unfollow_screen(object);
-    cog_gfx_unmake(object);
+    cog_gfx_made_remove(&object->made);
+    unmake(object);
     // An upload still waiting for the device needs its data no more.
     free_data(object);
     cog_gfx_object_drop(object);

@@ -89,3 +89,14 @@ void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands) {
                                             .userdata1 = (void *)(uintptr_t)uniforms.frame,
                                         });
 }
+
+void cog_gfx_uniforms_lose(void) {
+    for (uint32_t i = 0; i < uniforms.count; i++) {
+        wgpuBufferRelease(uniforms.blocks[i]->buffer);
+        cog_free(uniforms.blocks[i]->bytes);
+        cog_free(uniforms.blocks[i]);
+    }
+    uniforms.count = 0;
+    uniforms.current = nullptr;
+    __atomic_store_n(&uniforms.finished, uniforms.frame, __ATOMIC_RELEASE);
+}
