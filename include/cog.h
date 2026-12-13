@@ -930,7 +930,7 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //                                                                 // ambient light, light count
 //   @group(0) @binding(1) var<storage> nodes: array<CogNode>;     // world transform; layers; animation and previous
 //                                                                 // animation: data offset, start, speed,
-//                                                                 // duration, loop; fade start and length
+//                                                                 // duration (0 = none), loop; fade start and length
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
 //                                                                 // declared by the shader, with its own T
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
@@ -939,7 +939,9 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
-//   #include cog:wgsl/scene declares group 0 except instances.
+//   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
+//   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
+//   0 to 1, to mix from the previous animation to the current one by.
 
 // Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1088,9 +1090,11 @@ COG_API void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // th
 COG_API void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
 COG_API void  cog_node_play_animation(cog_node node, cog_animation animation, bool loop, float fade_seconds);
-COG_API void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point
-COG_API void  cog_node_stop_animation(cog_node node);
-COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped; computed on the CPU
+COG_API void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point;
+                                                                  // kept for the animations played next; 0 holds, < 0 reverses
+COG_API void  cog_node_stop_animation(cog_node node);   // time 0; shaders see none
+COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped, or held at its duration;
+                                                    // computed on the CPU; 0 while the animation is not ready
 
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
 // Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
