@@ -97,6 +97,11 @@ struct test {
 // message contains `text` passes, and the test fails if none comes by its end.
 #define EXPECT_ERROR(text) test_expect_error((text), __FILE__, __LINE__, #text)
 
+// Calls fn once the running test ends, passed, failed or skipped, each after
+// those set later. A test that leaves what outlives it, such as cog's mounts,
+// undoes it there, so that no other test depends on running before or after it.
+void test_at_end(void (*fn)(void));
+
 // A body a test runs in a child process with SPAWN, registered by name like a
 // test but never run as one. The child logs to cog's console: the harness's
 // sink is not installed there, so EXPECT_ERROR fails. Its checks work, and a

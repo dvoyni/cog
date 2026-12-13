@@ -177,8 +177,8 @@ static void answer_first(test_fs *t) {
     if (any) answer(t, first.request, first.what, first.path, first.data);
 }
 
-// The test file systems, each test's own: begin destroys those an earlier test left, so its mounts never leak into
-// the next test, and unmounts the default mount, so each test starts from an empty file space.
+// The test file systems, each test's own: begin unmounts the default mount, so each test starts from an empty file
+// space, and destroys the test's file systems once it ends, so its mounts never reach another test.
 constexpr int pool_size = 6;
 static test_fs pool[pool_size];
 static bool alive[pool_size];
@@ -189,13 +189,17 @@ static void destroy(test_fs *t) {
     alive[t - pool] = false;
 }
 
-static void begin(void) {
-    cog_fs_unmount(cog_fs_get_default());
+static void end(void) {
     for (int i = 0; i < pool_size; i++)
         if (alive[i]) destroy(&pool[i]);
     memset(pool, 0, sizeof pool);
     memset(alive, 0, sizeof alive);
+}
+
+static void begin(void) {
+    cog_fs_unmount(cog_fs_get_default());
     asked[0] = '\0';
+    test_at_end(end);
 }
 
 static test_fs *make_unmounted(char letter, const char *file) {

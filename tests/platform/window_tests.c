@@ -184,6 +184,11 @@ TEST(the_getters_read_the_state_reported_as_of_the_last_snapshot) {
     CHECK(cog_is_window_fullscreen());
     cog_window_report(&(cog_window_state){});
     cog_window_snapshot();
+    // The reports recorded resize and focus events: taken as an update would, with no callback set in this process,
+    // so none is left for the next test.
+    cog_events_take();
+    cog_events_deliver();
+    CHECK(!cog_events_recorded());
 }
 
 // Bad arguments ask for no window.

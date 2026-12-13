@@ -303,6 +303,53 @@ TEST(a_test_that_sets_its_own_sink_and_level_gets_the_harness_back) {
     CHECK_EQ_INT(TEST_FAILED, run(logs_an_error));
 }
 
+// What the fixtures' end calls heard, in order.
+static char ends[16];
+
+static void end_a(void) {
+    strcat(ends, "a");
+}
+
+static void end_b(void) {
+    strcat(ends, "b");
+}
+
+static void ends_and_passes(void) {
+    test_at_end(end_a);
+    test_at_end(end_b);
+}
+
+static void ends_and_fails(void) {
+    test_at_end(end_a);
+    CHECK(false);
+}
+
+static void ends_and_skips(void) {
+    test_at_end(end_b);
+    SKIP("lacking");
+}
+
+static void ends_too_often(void) {
+    for (int i = 0; i < 5; i++) test_at_end(end_a);
+}
+
+TEST(at_end_calls_run_once_the_test_ends_last_set_first_whether_it_passed_failed_or_skipped) {
+    ends[0] = 0;
+    CHECK_EQ_INT(TEST_PASSED, run(ends_and_passes));
+    CHECK_EQ_STR("ba", ends);
+    CHECK_EQ_INT(TEST_FAILED, run(ends_and_fails));
+    CHECK_EQ_STR("baa", ends);
+    CHECK_EQ_INT(TEST_SKIPPED, run(ends_and_skips));
+    CHECK_EQ_STR("baab", ends);
+}
+
+TEST(a_fifth_at_end_call_in_one_test_fails_it_and_the_four_before_it_run) {
+    ends[0] = 0;
+    CHECK_EQ_INT(TEST_FAILED, run(ends_too_often));
+    CHECK_EQ_STR("test_at_end failed: more than 4 in one test\n", message);
+    CHECK_EQ_STR("aaaa", ends);
+}
+
 TEST_CHILD(prints_two_lines) {
     printf("one\ntwo\n");
 }

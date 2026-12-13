@@ -156,6 +156,10 @@ TEST(pack_read_refuses_a_path_twice_or_a_file_that_is_a_directory_too) {
 
 // ---- memory packs
 
+// The packs of the running test, and begin, below, which every test that mounts calls first.
+static cog_fs packs[2];
+static void begin(void);
+
 static const char *entries_text(cog_file f) {
     static char text[256];
     uint32_t count = 99;
@@ -223,7 +227,8 @@ static const void *data_in(const uint8_t *bytes, size_t size, const char *path) 
 TEST(a_memory_pack_reads_pointers_into_the_pack_stats_and_lists_its_nested_paths) {
     static uint8_t bytes[512];
     size_t size = WRITE_PACK(bytes, nested);
-    cog_fs fs = cog_fs_create_memory((cog_bytes){bytes, size});
+    begin();
+    cog_fs fs = packs[0] = cog_fs_create_memory((cog_bytes){bytes, size});
     CHECK(fs.id != 0);
     cog_fs_mount_read_only(fs, "data", 0);
 
@@ -248,17 +253,16 @@ TEST(a_memory_pack_reads_pointers_into_the_pack_stats_and_lists_its_nested_paths
     cog_file f = cog_file_read("data/levels");
     CHECK_EQ_INT(COG_FILE_NOT_FOUND, cog_file_poll(f));
     cog_file_close(f);
-    cog_fs_destroy(fs);
 }
 
 TEST(an_empty_memory_pack_lists_its_root_empty_and_has_nothing_else) {
-    uint8_t bytes[4] = {};
-    cog_fs fs = cog_fs_create_memory((cog_bytes){bytes, 4});
-    cog_fs_mount_read_only(fs, "empty", 0);
+    static uint8_t bytes[4] = {};
+    begin();
+    packs[0] = cog_fs_create_memory((cog_bytes){bytes, 4});
+    cog_fs_mount_read_only(packs[0], "empty", 0);
     CHECK_EQ_STR("", list_text("empty"));
     CHECK_EQ_STR("dir", stat_text("empty"));
     CHECK_EQ_STR("missing", stat_text("empty/a"));
-    cog_fs_destroy(fs);
 }
 
 // Whether a memory pack of size bytes is refused, logged, with the last error holding text.
@@ -371,16 +375,22 @@ static int releases(game_fs *g) {
     return n;
 }
 
-// The game file system and the packs of the running test: begin destroys what an earlier test left, so its mounts
-// never reach another test.
+// The game file system of the running test.
 static game_fs game;
-static cog_fs packs[2];
 
-static void begin(void) {
+// Destroys the running test's file systems, so their mounts never reach another test.
+static void end(void) {
     for (int i = 0; i < 2; i++) cog_fs_destroy(packs[i]);
     cog_fs_destroy(game.fs);
     memset(&game, 0, sizeof game);
     memset(packs, 0, sizeof packs);
+}
+
+// Unmounts the default mount, a disk at the root, so the test's own mounts are the only ones, whichever tests ran
+// before, and destroys the test's file systems once it ends.
+static void begin(void) {
+    cog_fs_unmount(cog_fs_get_default());
+    test_at_end(end);
 }
 
 // The game file system at the root with priority 0, answering later when asked to; game_holds gives it files.
@@ -440,7 +450,6 @@ TEST(a_pack_file_system_at_the_root_loads_on_the_first_operation_and_operations_
     snprintf(size_text, sizeof size_text, "%zu", size);
     CHECK_EQ_STR(size_text, stat_text("assets.pack"));
     CHECK_EQ_STR(" assets.pack assets.pack", game.asked);
-    begin();
 }
 
 // Counts the messages logged that hold the text it is given, keeping the last.
@@ -489,7 +498,6 @@ TEST(a_pack_whose_file_is_missing_fails_every_operation_under_it_logged_once) {
     make_game(true);
     game_holds("on-the-game-fs.txt", other, sizeof other - 1);
     fails_every_operation("\"assets.pack\": the pack failed to load: no mount has it");
-    begin();
 }
 
 TEST(a_pack_whose_file_is_malformed_fails_every_operation_under_it_logged_once) {
@@ -504,7 +512,6 @@ TEST(a_pack_whose_file_is_malformed_fails_every_operation_under_it_logged_once) 
         "\"assets.pack\": the pack failed to load: \"levels.txt\"'s 14 bytes at 170 run past the pack's 183");
     // The failed load let go of the pack's bytes at once.
     CHECK_EQ_INT(1, releases(&game));
-    begin();
 }
 
 TEST(two_pack_file_systems_at_the_root_each_load_from_the_mount_beneath_without_waiting_on_the_other) {
@@ -533,7 +540,6 @@ TEST(two_pack_file_systems_at_the_root_each_load_from_the_mount_beneath_without_
     CHECK(bytes_are(cog_file_get_data(f), "in b"));
     cog_file_close(f);
     CHECK(reads_at("a.txt", a + 4 + 12 + 5, "in a"));
-    begin();
 }
 
 TEST(destroying_a_pack_file_system_frees_its_pack_once_its_reads_are_released) {
@@ -555,7 +561,6 @@ TEST(destroying_a_pack_file_system_frees_its_pack_once_its_reads_are_released) {
     CHECK(bytes_are(cog_file_get_data(f), "alpha"));
     cog_file_close(f);
     CHECK_EQ_INT(1, releases(&game));
-    begin();
 }
 
 TEST(destroying_a_pack_file_system_while_it_loads_completes_its_operations_then_frees_it) {
@@ -574,7 +579,6 @@ TEST(destroying_a_pack_file_system_while_it_loads_completes_its_operations_then_
     CHECK_EQ_UINT(5, cog_file_get_info(f).size);
     cog_file_close(f);
     CHECK_EQ_INT(1, releases(&game));
-    begin();
 }
 
 TEST(a_pack_file_system_destroyed_unused_reads_nothing) {
@@ -585,7 +589,6 @@ TEST(a_pack_file_system_destroyed_unused_reads_nothing) {
     cog_fs_destroy(packs[0]);
     packs[0] = (cog_fs){};
     CHECK_EQ_STR("", game.asked);
-    begin();
 }
 
 TEST(a_pack_path_with_dots_or_a_leading_slash_is_refused) {
