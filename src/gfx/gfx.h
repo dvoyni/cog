@@ -218,6 +218,40 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
                                         char *why, size_t why_size);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
 
+// What a pipeline is made from, on the main thread: the shader's state, as cog_gfx_shader_get_state reads it but
+// failing call for a stale handle, and once it is READY, its reflection and GPU objects, which stay valid until the
+// main thread lets the shader go; NULL before.
+cog_resource_state cog_gfx_shader_use(cog_gfx_shader shader, const char *call, const cog_wgsl_reflection **reflection,
+                                      const cog_gfx_shader_gpu **gpu);
+
+// Pipelines (api.md, Pipelines; architecture.md, Graphics, Shaders and pipelines). A create, from any thread, checks
+// its desc and copies it; the main thread makes the GPU pipeline at step 2 of the next frame, or at once inside the
+// render callback, or at step 2 of the first frame after its shader is ready, and the pipeline turns READY; FAILED
+// with its shader, for an entry point the shader lacks, or if the device refuses it. A pipeline keeps what drawing
+// needs: its desc and the bindings its shader declares.
+
+// A pipeline's GPU objects, each system's: natively the render pipeline and its shader's bind group layouts.
+typedef struct cog_gfx_pipeline_gpu cog_gfx_pipeline_gpu;
+
+typedef struct cog_gfx_pipeline_object {
+    cog_gfx_pipeline_desc desc; // its entry points copied
+    // Once made, the main thread's.
+    const cog_wgsl_binding *bindings; // its shader's, copied, in the order it declares them
+    uint32_t binding_count;
+    cog_gfx_pipeline_gpu *gpu;
+} cog_gfx_pipeline_object;
+
+// The device's side of a pipeline, on the main thread: makes desc's render pipeline from shader's module and layout.
+// COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE while there is none.
+// cog_gfx_pipeline_release frees what it made; NULL does nothing.
+cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
+                                          cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size);
+void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu);
+
+// A ready pipeline, for drawing on the main thread: NULL until it is ready, and for 0 and a failed one silently, and
+// for a stale one, failing call. It stays valid until the end of the frame.
+const cog_gfx_pipeline_object *cog_gfx_pipeline_ready(cog_gfx_pipeline pipeline, const char *call);
+
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing), natively: the web's come with cog.js's webgpu.h. All of it is the main thread's.
 

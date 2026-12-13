@@ -1,6 +1,6 @@
-// gfx's device on the web: none until cog.js implements webgpu.h, so no window renders, every pass and readback is
-// called outside the render callback, shaders wait for a device, and so do the uploads of buffers, textures and
-// samplers (api.md, Handles and formats, Shaders, Passes, Readback; gfx.h).
+// gfx's device on the web: none until cog.js implements webgpu.h, so no window renders, every pass, draw and readback
+// is called outside the render callback, shaders and pipelines wait for a device, and so do the uploads of buffers,
+// textures and samplers (api.md, Handles and formats, Shaders, Pipelines, Passes, Drawing, Readback; gfx.h).
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -18,6 +18,22 @@ void cog_gfx_pass_end(void) {
     cog_fail_at_call("cog_gfx_pass_end", "valid only inside the render callback");
 }
 
+void cog_gfx_set_pipeline(cog_gfx_pipeline) {
+    cog_fail_at_call("cog_gfx_set_pipeline", "valid only inside the render callback");
+}
+
+void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *, uint32_t) {
+    cog_fail_at_call("cog_gfx_set_vertex_buffers", "valid only inside the render callback");
+}
+
+void cog_gfx_set_binding(cog_gfx_slot, cog_gfx_bind) {
+    cog_fail_at_call("cog_gfx_set_binding", "valid only inside the render callback");
+}
+
+void cog_gfx_draw(uint32_t, uint32_t, uint32_t) {
+    cog_fail_at_call("cog_gfx_draw", "valid only inside the render callback");
+}
+
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *) {
     if (texture.id) cog_fail_at_call("cog_gfx_read_texture", "valid only inside the render callback");
     return (cog_gfx_readback){};
@@ -28,6 +44,13 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, 
 }
 
 void cog_gfx_shader_release(cog_gfx_shader_gpu *) {}
+
+cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *, const cog_gfx_shader_gpu *,
+                                          cog_gfx_pipeline_gpu **, char *, size_t) {
+    return COG_GFX_NO_DEVICE;
+}
+
+void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *) {}
 
 bool cog_gfx_has_device(void) {
     return false;

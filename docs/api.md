@@ -1011,7 +1011,7 @@ void cog_gfx_pass_end(void);                         // a pass the render callba
 
 ### Drawing
 
-Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends.
+Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which.
 
 ```c
 // One binding: set exactly one of buffer, texture, sampler, data.

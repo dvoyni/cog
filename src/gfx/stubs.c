@@ -39,20 +39,13 @@ uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text
 cog_gfx_shader cog_gfx_shader_get(const char *) { return (cog_gfx_shader){}; }
 
 // Pipelines
-cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource, const cog_gfx_pipeline_desc *) { return (cog_gfx_pipeline){}; }
 cog_gfx_pipeline cog_gfx_pipeline_get(const char *) { return (cog_gfx_pipeline){}; }
-cog_resource_state cog_gfx_pipeline_get_state(cog_gfx_pipeline) { return 0; }
-void cog_gfx_pipeline_destroy(cog_gfx_pipeline) {}
 
 // Drawing
-void cog_gfx_set_pipeline(cog_gfx_pipeline) {}
-void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *, uint32_t) {}
 void cog_gfx_set_index_buffer(cog_gfx_buffer, cog_gfx_index_format) {}
-void cog_gfx_set_binding(cog_gfx_slot, cog_gfx_bind) {}
 void cog_gfx_set_group(uint32_t, const cog_gfx_bind *, uint32_t) {}
 void cog_gfx_set_viewport(cog_rect) {}
 void cog_gfx_set_scissor(cog_rect) {}
-void cog_gfx_draw(uint32_t, uint32_t, uint32_t) {}
 void cog_gfx_draw_indexed(uint32_t, uint32_t, uint32_t) {}
 void cog_gfx_draw_indirect(cog_gfx_buffer, uint64_t) {}
 void cog_gfx_draw_indexed_indirect(cog_gfx_buffer, uint64_t) {}

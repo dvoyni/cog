@@ -292,6 +292,7 @@ static cog_gfx_texture begin_frame(cog_gfx_texture target) {
 }
 
 static void end_pass(void) {
+    cog_gfx_draw_reset();
     if (!gpu.pass) return;
     wgpuRenderPassEncoderEnd(gpu.pass);
     wgpuRenderPassEncoderRelease(gpu.pass);
@@ -381,7 +382,7 @@ bool cog_gfx_rendering(void) {
     return rendering;
 }
 
-static WGPUTextureFormat texture_format(cog_gfx_format format) {
+WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
     switch (format) {
     case COG_GFX_FORMAT_R8: return WGPUTextureFormat_R8Unorm;
     case COG_GFX_FORMAT_RG8: return WGPUTextureFormat_RG8Unorm;
@@ -436,14 +437,13 @@ static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGP
     snprintf(answer->why, cog_gfx_why_size, "%s error: %.*s", error_name(type), length(message), message.data);
 }
 
-// Catches the device's errors from here to caught, in place of the uncaptured error callback.
-static void catch_errors(void) {
+// In place of the uncaptured error callback.
+void cog_gfx_catch_errors(void) {
     wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_Validation);
     wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_OutOfMemory);
 }
 
-// Whether no error came since catch_errors: false, with why, if one did.
-static bool caught(char *why) {
+bool cog_gfx_caught(char why[cog_gfx_why_size]) {
     scope_answer answer = {.why = why};
     for (int i = 0; i < 2; i++)
         wgpuDevicePopErrorScope(gpu.device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
@@ -483,7 +483,7 @@ static void make_texture(cog_gfx_object *object) {
                         .usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc,
                         .dimension = WGPUTextureDimension_2D,
                         .size = texture_size(object),
-                        .format = texture_format(object->texture.format),
+                        .format = cog_gfx_texture_format(object->texture.format),
                         .mipLevelCount = 1,
                         .sampleCount = 1,
                     });
@@ -520,13 +520,13 @@ static void make_sampler(cog_gfx_object *object) {
 }
 
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
-    catch_errors();
+    cog_gfx_catch_errors();
     switch (object->kind) {
     case COG_GFX_KIND_BUFFER: make_buffer(object); break;
     case COG_GFX_KIND_TEXTURE: make_texture(object); break;
     case COG_GFX_KIND_SAMPLER: make_sampler(object); break;
     }
-    if (!caught(why)) {
+    if (!cog_gfx_caught(why)) {
         cog_gfx_unmake(object);
         return false;
     }
@@ -554,7 +554,7 @@ void cog_gfx_unmake(cog_gfx_object *object) {
 
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     WGPUExtent3D size = {(uint32_t)write->size.w, (uint32_t)write->size.h, 1};
-    catch_errors();
+    cog_gfx_catch_errors();
     wgpuQueueWriteTexture(gpu.queue,
                           &(WGPUTexelCopyTextureInfo){.texture = write->texture->gpu,
                                                       .origin = {(uint32_t)write->x, (uint32_t)write->y, write->layer},
@@ -563,20 +563,23 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
                           &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)(write->bytes / size.height),
                                                        .rowsPerImage = size.height},
                           &size);
-    return caught(why);
+    return cog_gfx_caught(why);
 }
 
 // ---- Passes
 
-// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
-static bool may_draw(const char *call) {
+bool cog_gfx_may_draw(const char *call) {
     if (!rendering) cog_fail_at_call(call, "valid only inside the render callback");
     return rendering;
 }
 
+WGPURenderPassEncoder cog_gfx_pass_begun(void) {
+    return gpu.pass;
+}
+
 void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     static const char call[] = "cog_gfx_pass_begin";
-    if (!may_draw(call)) return;
+    if (!cog_gfx_may_draw(call)) return;
     if (!pass) {
         cog_fail_at_call(call, "pass is NULL");
         return;
@@ -609,7 +612,7 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
 }
 
 void cog_gfx_pass_end(void) {
-    if (may_draw("cog_gfx_pass_end")) end_pass();
+    if (cog_gfx_may_draw("cog_gfx_pass_end")) end_pass();
 }
 
 // ---- Readback
@@ -695,7 +698,7 @@ static bool readable(WGPUTexture source, const char *call) {
 
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
     static const char call[] = "cog_gfx_read_texture";
-    if (!handle.id || !may_draw(call)) return (cog_gfx_readback){};
+    if (!handle.id || !cog_gfx_may_draw(call)) return (cog_gfx_readback){};
     if (gpu.pass) {
         cog_fail_at_call(call, "valid only outside passes: end the pass first");
         return (cog_gfx_readback){};

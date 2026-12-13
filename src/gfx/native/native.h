@@ -28,4 +28,29 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding);
 // For tests: how many distinct bind group layouts the shaders alive now hold.
 uint32_t cog_gfx_shared_layout_count(void);
 
+// A made pipeline's GPU objects: the render pipeline, and a hold on each of its shader's bind group layouts, which
+// its draws' bind groups are made with.
+struct cog_gfx_pipeline_gpu {
+    WGPURenderPipeline pipeline;
+    uint32_t group_count;
+    WGPUBindGroupLayout groups[];
+};
+
+// The device's texture format of format, Undefined for none.
+WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
+
+// Catches the device's errors from here to cog_gfx_caught, which is false, with the first one's message in why, if
+// one came.
+void cog_gfx_catch_errors(void);
+bool cog_gfx_caught(char why[cog_gfx_why_size]);
+
+// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
+bool cog_gfx_may_draw(const char *call);
+
+// The pass begun in the render callback, NULL outside one.
+WGPURenderPassEncoder cog_gfx_pass_begun(void);
+
+// Forgets what draws were given, draw.c's: called as each pass ends, and the frame with it.
+void cog_gfx_draw_reset(void);
+
 #endif // COG_GFX_NATIVE_H
