@@ -24,21 +24,22 @@ const sources = [_]Sources{
     .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case.
     // Android's come with its own ticket.
-    .{ .dir = "platform/native", .files = &.{"disk.c"}, .except = .android },
-    .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
+    .{ .dir = "platform/native", .files = &.{"disk.c"}, .except = &.{.android} },
+    .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = &.{.android} },
     .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
     .{ .dir = "platform/linux", .files = &.{"disk.c"} },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
-    .{ .dir = "platform/native", .files = &.{ "device.c", "run.c", "stubs.c" }, .except = .macos },
+    .{ .dir = "platform/native", .files = &.{ "run.c", "stubs.c" }, .except = &.{.macos} },
+    .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
-    .{ .dir = "platform/windows", .files = &.{"disk.c"} },
+    .{ .dir = "platform/windows", .files = &.{ "device.c", "disk.c" } },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c" } },
     .{ .dir = "audio", .files = &.{ "spatial.c", "stubs.c" } },
-    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "stream.c", "voice.c" }, .except = .web },
+    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "stream.c", "voice.c" }, .except = &.{.web} },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/web", .files = &.{"stubs.c"} },
@@ -52,7 +53,7 @@ const include_dirs = [_][]const u8{ "include", "src" };
 /// internal linkage (architecture.md, Libraries), and the vendor/ folders
 /// they include.
 const vendor_sources = [_]Sources{
-    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = .ios },
+    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
     // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
     .{ .dir = "audio/ios", .files = &.{"miniaudio.m"} },
     .{ .dir = "gfx", .files = &.{"stb_truetype.c"} },
@@ -120,15 +121,15 @@ fn isToolHost(t: std.Target) bool {
 const Sources = struct {
     dir: []const u8,
     files: []const []const u8,
-    /// An OS or group whose own directory compiles these files instead.
-    except: ?OsDir = null,
+    /// The OSes or groups whose own directories compile these files instead.
+    except: []const OsDir = &.{},
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
-    /// that OS's, unless `except` takes them.
+    /// that OS's, unless one of `except` takes them.
     fn buildsFor(s: Sources, t: std.Target) bool {
         if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
             if (!os_dir.builds(t)) return false;
-        if (s.except) |os_dir| if (os_dir.builds(t)) return false;
+        for (s.except) |os_dir| if (os_dir.builds(t)) return false;
         return true;
     }
 };
@@ -483,8 +484,9 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// The system frameworks and libraries wgpu-native needs in what links it,
 /// and on Apple those of miniaudio, which links them rather than loading them
 /// at run time, of platform's gamepads, GameController and CoreHaptics, and of
-/// its AppKit, IOKit, CoreGraphics and Carbon code on macOS. Android's libandroid
-/// comes with the NDK's sysroot.
+/// its AppKit, IOKit, CoreGraphics and Carbon code on macOS, and on Windows
+/// those of platform's device calls, the registry's advapi32, COM's ole32 and
+/// ShellExecuteW's shell32. Android's libandroid comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
     libs: []const []const u8 = &.{},
@@ -499,7 +501,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
         .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
-        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind" } },
+        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32" } },
         else => .{},
     };
 }

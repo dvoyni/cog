@@ -474,3 +474,50 @@ TEST(a_frame_after_cog_loop_suspend_runs_the_last_update_and_its_write_and_after
     SPAWN(suspends_and_resumes_frames, &child);
     check_child(&child);
 }
+
+#if defined(_WIN32)
+
+#include <windows.h>
+
+// Windows' low-memory notification, polled as each frame begins, replaced by an event the test signals and resets:
+// one warning as it turns signalled, at the next update, none while it stays signalled, and one again after a reset
+// and a new signal.
+
+// What the frame at time heard, each update waited for.
+static void check_frame_heard(double time, const char *expected) {
+    now = time;
+    cog_loop_frame();
+    cog_loop_wait_for_update();
+    CHECK_EQ_STR(expected, heard);
+    heard[0] = 0;
+}
+
+TEST_CHILD(lifecycle_polls_low_memory_on_windows) {
+    HANDLE low_memory = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    CHECK(low_memory);
+    cog_windows_low_memory_notification = low_memory;
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_on_update(hear_update, nullptr);
+    cog_on_app_low_memory(hear_low_memory, nullptr);
+    cog_loop_start();
+    check_frame_heard(0, "update ");
+    SetEvent(low_memory);
+    check_frame_heard(1.0 / 60, "low-memory update ");
+    check_frame_heard(2.0 / 60, "update ");
+    check_frame_heard(3.0 / 60, "update ");
+    ResetEvent(low_memory);
+    check_frame_heard(4.0 / 60, "update ");
+    SetEvent(low_memory);
+    check_frame_heard(5.0 / 60, "low-memory update ");
+    check_frame_heard(6.0 / 60, "update ");
+    cog_loop_stop();
+    CloseHandle(low_memory);
+}
+
+TEST(on_windows_low_memory_signalled_calls_its_callback_once_at_the_next_update_and_again_only_after_a_reset) {
+    struct test_child child;
+    SPAWN(lifecycle_polls_low_memory_on_windows, &child);
+    check_child(&child);
+}
+
+#endif

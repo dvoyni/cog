@@ -1,7 +1,8 @@
 // Platform info and the device calls: the arguments refused, and on macOS the info matching the system's own tools,
 // the GPU fields before and after the device, strings that stay put across threads, URLs reaching the main thread's
-// opener, and keep-awake's IOKit assertion (api.md, Platform info, Device; architecture.md, Platform info and device).
-// Engine tests run in a child each.
+// opener, and keep-awake's IOKit assertion; on Windows the info matching the system's own calls, URLs reaching the
+// main thread's ShellExecuteW with COM initialised, and keep-awake as the main thread's execution state (api.md,
+// Platform info, Device; architecture.md, Platform info and device). Engine tests run in a child each.
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
@@ -41,13 +42,24 @@ TEST(cog_vibrate_within_range_sets_no_error_and_a_strength_outside_0_to_1_or_neg
                  child.output);
 }
 
-TEST(cog_open_url_given_null_or_empty_sets_the_last_error_and_logs_it) {
+TEST(cog_open_url_given_null_empty_or_text_without_a_scheme_sets_the_last_error_and_logs_it) {
     EXPECT_ERROR("cog_open_url: url is NULL");
     cog_open_url(nullptr);
     CHECK_EQ_STR("cog_open_url: url is NULL", cog_get_last_error());
     EXPECT_ERROR("cog_open_url: url is empty");
     cog_open_url("");
     CHECK_EQ_STR("cog_open_url: url is empty", cog_get_last_error());
+    // A bare path, which Windows' ShellExecuteW would run as a program; a drive letter, which is no scheme; a colon
+    // after a path's slash; and a colon with nothing before it.
+    EXPECT_ERROR("cog_open_url: url \"notepad.exe\" has no scheme, such as https:");
+    cog_open_url("notepad.exe");
+    CHECK_EQ_STR("cog_open_url: url \"notepad.exe\" has no scheme, such as https:", cog_get_last_error());
+    EXPECT_ERROR("cog_open_url: url \"C:\\Windows\\notepad.exe\" has no scheme, such as https:");
+    cog_open_url("C:\\Windows\\notepad.exe");
+    EXPECT_ERROR("cog_open_url: url \"example.com/a:b\" has no scheme, such as https:");
+    cog_open_url("example.com/a:b");
+    EXPECT_ERROR("cog_open_url: url \"://example.com\" has no scheme, such as https:");
+    cog_open_url("://example.com");
 }
 
 // The locale tag's form, shared by every system.
@@ -324,6 +336,198 @@ TEST_CHILD(starts_with_keep_awake_off) {
 TEST(keep_awake_turned_off_before_the_engine_starts_takes_no_assertion) {
     struct test_child child;
     SPAWN(starts_with_keep_awake_off, &child);
+    check_child(&child);
+}
+
+#endif
+
+#if defined(_WIN32)
+
+#include <objbase.h>
+#include <windows.h>
+
+// A UTF-16 string as UTF-8 into to, or "" where it does not fit.
+static void copy_as_utf8(const wchar_t *text, char *to, size_t size) {
+    if (!WideCharToMultiByte(CP_UTF8, 0, text, -1, to, (int)size, nullptr, nullptr)) to[0] = '\0';
+}
+
+// A string value under HKEY_LOCAL_MACHINE's key, as UTF-8 with the spaces at either end dropped, or "".
+static void read_registry_string(const wchar_t *key, const wchar_t *name, char *to, size_t size) {
+    wchar_t value[256];
+    DWORD bytes = sizeof value;
+    to[0] = '\0';
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, nullptr, value, &bytes) != ERROR_SUCCESS) return;
+    char text[512];
+    copy_as_utf8(value, text, sizeof text);
+    char *start = text + strspn(text, " ");
+    size_t length = strlen(start);
+    while (length && start[length - 1] == ' ') length--;
+    snprintf(to, size, "%.*s", (int)length, start);
+}
+
+// The system's answers, read in this process with the calls the ticket names: no engine runs, so no GPU device exists.
+
+TEST(platform_info_on_windows_matches_rtlgetversion_the_bios_and_cpu_registry_values_and_the_preferred_languages) {
+    cog_platform_info info = cog_get_platform_info();
+    CHECK_EQ_INT(COG_PLATFORM_WINDOWS, info.platform);
+    CHECK_EQ_STR("Windows", info.os_name);
+    RTL_OSVERSIONINFOW version = {.dwOSVersionInfoSize = sizeof version};
+    typedef LONG(WINAPI * get_version_fn)(RTL_OSVERSIONINFOW *);
+    get_version_fn rtl_get_version =
+        (get_version_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    CHECK(rtl_get_version);
+    CHECK_EQ_INT(0, rtl_get_version(&version));
+    char expected[256];
+    snprintf(expected, sizeof expected, "%lu.%lu.%lu", version.dwMajorVersion, version.dwMinorVersion,
+             version.dwBuildNumber);
+    CHECK_EQ_STR(expected, info.os_version);
+    read_registry_string(L"HARDWARE\\DESCRIPTION\\System\\BIOS", L"SystemManufacturer", expected, sizeof expected);
+    CHECK_EQ_STR(expected, info.device_vendor);
+    read_registry_string(L"HARDWARE\\DESCRIPTION\\System\\BIOS", L"SystemProductName", expected, sizeof expected);
+    CHECK_EQ_STR(expected, info.device_name);
+    read_registry_string(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", expected,
+                    sizeof expected);
+    CHECK(*expected);
+    CHECK_EQ_STR(expected, info.cpu_name);
+    CHECK_EQ_UINT(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS), info.cpu_cores);
+    MEMORYSTATUSEX memory = {.dwLength = sizeof memory};
+    CHECK(GlobalMemoryStatusEx(&memory));
+    CHECK_EQ_UINT(memory.ullTotalPhys, info.ram_total);
+    CHECK(info.ram_available > 0);
+    CHECK(info.ram_available < info.ram_total);
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+    ULONG count = 0, length = 0;
+    CHECK(GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &length));
+    wchar_t languages[1024];
+    CHECK(length <= sizeof languages / sizeof *languages);
+    CHECK(GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, languages, &length));
+    CHECK(count > 0);
+    copy_as_utf8(languages, expected, sizeof expected);
+    CHECK(*expected);
+    CHECK_EQ_STR(expected, info.locale);
+}
+
+// Frames with a fake clock and no surface, as cog_run's windowless loop drives them, so that no window or GPU device
+// is made.
+
+static double now;
+
+static double fake_clock(void) {
+    return now;
+}
+
+static void run_next_frame(void) {
+    now += 1.0 / 60;
+    cog_loop_frame();
+    cog_loop_wait_for_update();
+}
+
+// URLs: from a worker to the main thread's ShellExecuteW, replaced so that no browser opens, with COM initialised
+// around it; nothing for NULL, "" or a bare path.
+
+static char launched[128];
+static uint32_t launches;
+static DWORD main_thread, launched_on_thread;
+static HRESULT com_at_launch;
+static uint32_t opened_from_thread;
+
+static bool record_launch(const wchar_t *url) {
+    launches++;
+    copy_as_utf8(url, launched, sizeof launched);
+    launched_on_thread = GetCurrentThreadId();
+    // S_FALSE where COM is already initialised on this thread as an apartment: undone at once.
+    com_at_launch = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (SUCCEEDED(com_at_launch)) CoUninitialize();
+    return true;
+}
+
+static bool open_from_a_worker(void *, uint32_t) {
+    opened_from_thread = cog_job_get_thread_index();
+    cog_open_url("https://example.com/caf\xc3\xa9?b=c#d");
+    return true;
+}
+
+TEST_CHILD(device_launches_urls_on_windows) {
+    cog_windows_launch_url = record_launch;
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    main_thread = GetCurrentThreadId();
+    cog_loop_start();
+    cog_open_url(nullptr);
+    cog_open_url("");
+    cog_open_url("C:\\Windows\\System32\\notepad.exe");
+    cog_job job = cog_job_run(open_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
+    if (cog_job_get_worker_count() > 0)
+        while (!cog_job_is_done(job)) {}
+    else
+        cog_job_wait(job);
+    cog_job_release(job);
+    CHECK_EQ_UINT(0, launches);
+    run_next_frame();
+    cog_loop_stop();
+    CHECK_EQ_UINT(1, launches);
+    CHECK_EQ_STR("https://example.com/caf\xc3\xa9?b=c#d", launched);
+    CHECK_EQ_UINT(main_thread, launched_on_thread);
+    CHECK_EQ_INT(S_FALSE, com_at_launch);
+    if (cog_job_get_worker_count() > 0) CHECK(opened_from_thread > 0);
+}
+
+TEST(on_windows_cog_open_url_from_a_worker_reaches_shellexecutew_on_the_main_thread_with_com_and_a_bare_path_does_nothing) {
+    struct test_child child;
+    SPAWN(device_launches_urls_on_windows, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\n"
+                 "ERROR: cog_open_url: url is empty\n"
+                 "ERROR: cog_open_url: url \"C:\\Windows\\System32\\notepad.exe\" has no scheme, such as https:\n",
+                 after_version(&child));
+}
+
+// Keep-awake: the main thread's execution state requires the display from the start, not at the frame after false,
+// again at the frame after true, and not once the engine stops. SetThreadExecutionState with no flag reads it,
+// changing nothing.
+
+static bool display_required(void) {
+    return SetThreadExecutionState(0) & ES_DISPLAY_REQUIRED;
+}
+
+TEST_CHILD(device_keeps_awake_on_windows) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    CHECK(!display_required());
+    cog_loop_start();
+    CHECK(display_required());
+    run_next_frame();
+    CHECK(display_required());
+    cog_set_keep_awake(false);
+    CHECK(display_required());
+    run_next_frame();
+    CHECK(!display_required());
+    CHECK(SetThreadExecutionState(0) & ES_CONTINUOUS);
+    cog_set_keep_awake(true);
+    run_next_frame();
+    CHECK(display_required());
+    cog_loop_stop();
+    CHECK(!display_required());
+}
+
+TEST(on_windows_keep_awake_requires_the_display_from_the_start_not_after_false_again_after_true_and_not_once_stopped) {
+    struct test_child child;
+    SPAWN(device_keeps_awake_on_windows, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(device_starts_with_keep_awake_off_on_windows) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_set_keep_awake(false);
+    cog_loop_start();
+    run_next_frame();
+    CHECK(!display_required());
+    cog_loop_stop();
+}
+
+TEST(on_windows_keep_awake_turned_off_before_the_engine_starts_never_requires_the_display) {
+    struct test_child child;
+    SPAWN(device_starts_with_keep_awake_off_on_windows, &child);
     check_child(&child);
 }
 

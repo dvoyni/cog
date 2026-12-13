@@ -562,7 +562,7 @@ COG_THREADSAFE cog_platform_info cog_get_platform_info(void);
 ### Device
 
 ```c
-COG_THREADSAFE void cog_open_url(const char *url);           // system browser; on web a new tab, at the next click or key press
+COG_THREADSAFE void cog_open_url(const char *url);           // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press
 COG_THREADSAFE void cog_set_keep_awake(bool awake);          // default true: the screen does not sleep while the game runs
 COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
