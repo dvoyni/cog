@@ -179,18 +179,17 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
         .blend[0] = m->desc.blend,
         .cull = m->desc.cull,
     };
-    if (entry->input_count > 8) {
-        fail(m, "%s reads %u locations, more than the 8 a pipeline takes yet", vertex, entry->input_count);
-        return (cog_gfx_pipeline){};
-    }
-    // The mesh's attributes at the locations the entry point reads (#1557 adapts unlit to the ones a mesh lacks).
+    // The mesh's attributes at the locations the entry point reads (#1557 adapts unlit to the ones a mesh lacks): the
+    // first 8 in slot 0, the rest in slot 1, over the same buffer, as a vertex layout holds 8.
     for (uint32_t i = 0; i < entry->input_count; i++) {
         uint32_t location = entry->inputs[i].location;
         if (location >= 16 || mesh->layout.formats[location] == COG_GFX_VERTEX_NONE) {
             fail(m, "%s reads location %u, which the mesh's layout does not have", vertex, location);
             return (cog_gfx_pipeline){};
         }
-        desc.buffers[0].attributes[i] = (cog_gfx_vertex_attribute){
+        cog_gfx_vertex_layout *layout = &desc.buffers[i / 8];
+        layout->stride = mesh->stride;
+        layout->attributes[i % 8] = (cog_gfx_vertex_attribute){
             location, (cog_gfx_vertex_format)mesh->layout.formats[location], mesh->offsets[location]};
     }
     return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);

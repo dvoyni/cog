@@ -80,20 +80,28 @@ uint64_t cog_scene_group_0_uploads(void);
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite", "cog:shaders/text" and
-// "cog:meshes/quad", made once, by the first scene call that may need them: a scene's create, a mesh's get, or a
-// material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
+// the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first
+// scene call that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene",
+// "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
-// index buffer, each part of it, made on the main thread; it turns READY once they are.
+// index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
+// drawn in its place once they are made.
 
-// What drawing reads of a ready mesh.
+// The mesh resource type, for tests, which mark a mesh lost as the device's loss would.
+extern const cog_resource_type cog_scene_mesh_resource;
+
+// What drawing reads of a ready mesh. A gfx vertex layout holds 8 attributes, so a pipeline reading more of them reads
+// the rest through a second layout, in vertex buffer slot 1, over the same buffer.
 typedef struct cog_scene_mesh {
     cog_mesh_layout layout;
     uint32_t offsets[16]; // each location's, implied by the layout
     uint32_t stride;
+    uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1
     uint32_t vertex_count, index_count; // index_count 0: not indexed
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
+    cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } cog_scene_mesh;
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main

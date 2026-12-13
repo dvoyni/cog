@@ -1,5 +1,5 @@
-// A game file system for gfx's tests, mounted at the root of the file space, serving files from memory: at once, or
-// held until the test answers them, with the paths it was asked for and its releases counted.
+// A game file system for gfx's and scene's tests, mounted at the root of the file space, serving files from memory: at
+// once, or held until the test answers them, with the paths it was asked for and its releases counted.
 
 #pragma once
 

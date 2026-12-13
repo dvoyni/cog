@@ -306,8 +306,10 @@ static void draw_all(const cog_scene_render *r, cog_gfx_buffer pass, const draw 
         if (!i || draws[i].pipeline.id != draws[i - 1].pipeline.id) cog_gfx_set_pipeline(draws[i].pipeline);
         if (!previous || p->material.id != previous->material.id) cog_scene_material_set_group_1(p->material, call);
         if (!previous || p->mesh != previous->mesh) {
-            cog_gfx_set_vertex_buffers(&p->mesh->vertices, 1);
-            if (p->mesh->index_count) cog_gfx_set_index_buffer(p->mesh->indices, COG_GFX_INDEX_U32);
+            // Slot 1 for the pipelines reading more attributes than one vertex layout holds.
+            cog_gfx_buffer vertices[2] = {p->mesh->vertices, p->mesh->vertices};
+            cog_gfx_set_vertex_buffers(vertices, p->mesh->slots);
+            if (p->mesh->index_count) cog_gfx_set_index_buffer(p->mesh->indices, p->mesh->index_format);
         }
         cog_gfx_set_binding((cog_gfx_slot){0, 1},
                             (cog_gfx_bind){.buffer = r->buffer,

@@ -5,8 +5,6 @@
 #include "cog.h"
 
 // scene
-void cog_mesh_update(cog_mesh, cog_bytes, cog_bytes) {}
-cog_box cog_mesh_get_bounds(cog_mesh) { return (cog_box){}; }
 void cog_material_set_binding(cog_material, const char *, cog_gfx_bind) {}
 bool cog_node_get_camera_ray(cog_node, cog_vec2, cog_ray *) { return false; }
 bool cog_node_get_camera_target_pixel(cog_node, cog_vec3, cog_vec2 *) { return false; }
