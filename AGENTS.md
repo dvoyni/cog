@@ -51,9 +51,9 @@ The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: 
 The suite is what CI runs (`.github/workflows/ci.yml`), and it passes before work is handed over. On a Mac, for the host:
 
 ```sh
-zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal
-zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast
-zig build test check-headers check-wgpu -Dsingle-thread
+zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal run-files
+zig build install test check-headers check-wgpu check-vendor run-files -Doptimize=ReleaseFast
+zig build test check-headers check-wgpu examples run-files -Dsingle-thread
 zig build test -Doptimize=ReleaseSmall
 ```
 
