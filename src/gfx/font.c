@@ -2,7 +2,7 @@
 // atlas of its own without mips, part of it, filtered NEAREST for a pixel font, into which each glyph is rasterized as
 // a sprite by a background job item the first time it is asked for; fallbacks, chained, whose glyphs are rasterized
 // into the atlas of the font in use; preloading; and "cog:fonts/default", embedded (api.md, Fonts; architecture.md,
-// Graphics, Fonts; gfx.h, Fonts). Layout is still to come, built on cog_gfx_font_place_char.
+// Graphics, Fonts; gfx.h, Fonts). Layout, text.c's, is built on cog_gfx_font_place_char.
 //
 // A font is READY once its file is read, so its metrics need no device; its glyphs' sprites turn ready as they are
 // uploaded. One that cannot be read is put and failed at once: its reason is logged, and no last error is set. One lock
@@ -401,8 +401,7 @@ cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint,
     return placed;
 }
 
-// The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
-static uint32_t next_codepoint(const char **text) {
+uint32_t cog_gfx_next_codepoint(const char **text) {
     const unsigned char *s = (const unsigned char *)*text;
     uint32_t length = s[0] < 0x80 ? 1 : s[0] >> 5 == 6 ? 2 : s[0] >> 4 == 14 ? 3 : s[0] >> 3 == 30 ? 4 : 0;
     uint32_t codepoint = length == 1 ? s[0] : length ? s[0] & (0x7F >> length) : 0;
@@ -431,7 +430,7 @@ void cog_gfx_font_preload(cog_gfx_font font, const char *text) {
     }
     // Each character asked for once starts its glyph's rasterizing; control characters, such as line breaks, have none.
     while (*text) {
-        uint32_t codepoint = next_codepoint(&text);
+        uint32_t codepoint = cog_gfx_next_codepoint(&text);
         if (codepoint >= 0x20 && !cog_gfx_font_place_char(font, codepoint, (cog_vec2){}, __func__).font.id) return;
     }
 }

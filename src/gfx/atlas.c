@@ -419,17 +419,12 @@ cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
     return info;
 }
 
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
-                           cog_gfx_texture *texture, cog_gfx_filter *filter) {
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info) {
     const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, nullptr, nullptr);
     if (!s) return false;
     cog_mutex_lock(&lock);
-    const atlas *a = s->placed_in;
-    if (a) {
-        *info = info_of(s);
-        *texture = a->texture;
-        *filter = a->filter;
-    }
+    bool placed = s->placed_in;
+    if (placed) *info = info_of(s);
     cog_mutex_unlock(&lock);
-    return a;
+    return placed;
 }
