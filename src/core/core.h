@@ -179,6 +179,10 @@ uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, 
 // Whether handle is an id's or a sub-id's, managed: false for one from cog_new_resource_id, for 0 and for a stale one.
 bool cog_resource_managed(uint64_t handle);
 
+// The id whose handle, or sub-id's, handle is, as cog_resource_id was given it: valid for the life of the process,
+// since an id keeps its handle. NULL for a handle from cog_new_resource_id, for 0 and for a stale one.
+const char *cog_resource_id_of(uint64_t handle);
+
 // A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
 // once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
 // returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing

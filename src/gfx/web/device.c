@@ -23,7 +23,8 @@ cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_tex
     return (cog_gfx_readback){};
 }
 
-cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **, char *, size_t) {
+cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **,
+                                        cog_gfx_refusal *) {
     return COG_GFX_NO_DEVICE;
 }
 

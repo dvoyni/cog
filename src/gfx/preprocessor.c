@@ -192,9 +192,19 @@ static void put(struct pre *p, struct buf *b, struct span s) {
     b->ptr[b->len] = '\0';
 }
 
-// "file:line".
+int cog_wgsl_place(cog_wgsl_location at, uint32_t column, char *buffer, size_t size) {
+    if (!at.source[0])
+        return column ? snprintf(buffer, size, "line %u, column %u", at.line, column)
+                      : snprintf(buffer, size, "line %u", at.line);
+    return column ? snprintf(buffer, size, "%s:%u:%u", at.source, at.line, column)
+                  : snprintf(buffer, size, "%s:%u", at.source, at.line);
+}
+
 static const char *where(struct pre *p, cog_wgsl_location at) {
-    return format(p, "%s:%u", at.source, at.line);
+    size_t size = (size_t)cog_wgsl_place(at, 0, nullptr, 0) + 1;
+    char *text = cog_arena_alloc(p->scratch, size, 1);
+    cog_wgsl_place(at, 0, text, size);
+    return text;
 }
 
 // ---- errors

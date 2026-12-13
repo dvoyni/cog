@@ -35,9 +35,6 @@ cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font) { return (cog_gfx_fo
 cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_text_style *) { return (cog_vec2){}; }
 uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
 
-// Shaders
-cog_gfx_shader cog_gfx_shader_get(const char *) { return (cog_gfx_shader){}; }
-
 // Pipelines
 cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource, const cog_gfx_pipeline_desc *) { return (cog_gfx_pipeline){}; }
 cog_gfx_pipeline cog_gfx_pipeline_get(const char *) { return (cog_gfx_pipeline){}; }
