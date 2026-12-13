@@ -1,6 +1,7 @@
 // Gamepads on Windows: XInput's four pads, from xinput1_4.dll loaded at run time, handed to the shared slots through
 // platform.h's backend interface, read on the main thread at each frame's first step (architecture.md, Input and
-// Platform code; platform.h).
+// Platform code; platform.h). The pads XInput does not take are dinput.c's, which this file drives beside its own,
+// from the same window and device changes.
 //
 // XInput's layout is the standard one, so a pad maps directly: A, B, X and Y to south, east, west and north, the
 // sticks from -32768..32767 to -1..1 with Y turned over, since XInput's +Y is up, and the triggers from 0..255 to 0..1,
@@ -232,6 +233,7 @@ void cog_windows_read_gamepads(void) {
     if (gamepads.devices_changed) {
         gamepads.devices_changed = false;
         find_pads();
+        cog_windows_dinput_find();
     }
     // The pads read, those gone disconnected first, so a pad left out takes the slot one frees in the same frame.
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
@@ -242,6 +244,7 @@ void cog_windows_read_gamepads(void) {
         else if (pad->slot < COG_GAMEPAD_COUNT)
             record_changes(pad);
     }
+    cog_windows_dinput_read();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
         if (!pad->present || pad->slot < COG_GAMEPAD_COUNT) continue;
@@ -250,6 +253,7 @@ void cog_windows_read_gamepads(void) {
         pad->recorded = (cog_xinput_gamepad){};
         record_changes(pad);
     }
+    cog_windows_dinput_connect_left_out();
     double now = cog_loop_time();
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++) {
         xinput_pad *pad = &gamepads.pads[index];
@@ -260,6 +264,7 @@ void cog_windows_read_gamepads(void) {
 void cog_windows_gamepads_start(void) {
     if (gamepads.window) return;
     load_xinput_dll();
+    cog_windows_dinput_start();
     HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW window_class = {
         .cbSize = sizeof window_class,
@@ -276,6 +281,7 @@ void cog_windows_gamepads_start(void) {
                        GetLastError());
         UnregisterClassW(window_class_name, instance);
         free_xinput_dll();
+        cog_windows_dinput_stop();
         return;
     }
     gamepads.devices_changed = true;
@@ -286,6 +292,7 @@ void cog_windows_gamepads_stop(void) {
     if (!gamepads.window) return;
     for (uint32_t index = 0; index < XUSER_MAX_COUNT; index++)
         if (gamepads.pads[index].present) disconnect(&gamepads.pads[index]);
+    cog_windows_dinput_stop();
     DestroyWindow(gamepads.window);
     UnregisterClassW(window_class_name, GetModuleHandleW(nullptr));
     gamepads.window = nullptr;
