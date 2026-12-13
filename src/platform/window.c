@@ -1,8 +1,8 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
 // the update reads the state the system reported from the snapshot taken as it starts, a report that changes the size
-// or the focus recording its event (api.md, Window, Window events and lifecycle; architecture.md, Window, Window events
-// and lifecycle; platform.h).
+// or the focus recording its event, and a focus loss asking the cursor's lock off (api.md, Window, Window events and
+// lifecycle; architecture.md, Window, Window events and lifecycle; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -21,12 +21,14 @@ static struct {
     struct {
         bool created;
         cog_window_state state;
+        bool cursor_locked;
     } snapshot; // under the lock
     // The main thread's.
     bool open;
     char *taken_title;      // the title the last take gave, freed at the next
     bool reported;          // the system has reported a state
     cog_window_state state; // as the system last reported
+    bool cursor_locked;     // likewise
 } window;
 
 const char *cog_window_failure;
@@ -34,10 +36,16 @@ const char *cog_window_failure;
 // Records a change, which asks for the window too: apply sets its field in window.changes.
 #define CHANGE(apply)                                                                                                  \
     do {                                                                                                               \
+        RECORD(apply);                                                                                                 \
+        __atomic_store_n(&window.wanted, true, __ATOMIC_RELEASE);                                                      \
+    } while (0)
+
+// Records a change without asking for the window, as the cursor's setters do.
+#define RECORD(apply)                                                                                                  \
+    do {                                                                                                               \
         cog_mutex_lock(&window.lock);                                                                                  \
         apply;                                                                                                         \
         cog_mutex_unlock(&window.lock);                                                                                \
-        __atomic_store_n(&window.wanted, true, __ATOMIC_RELEASE);                                                      \
     } while (0)
 
 void cog_set_window_title(const char *title) {
@@ -80,6 +88,22 @@ void cog_set_window_orientation(cog_orientation) {
     __atomic_store_n(&window.wanted, true, __ATOMIC_RELEASE);
 }
 
+void cog_set_cursor(cog_cursor cursor) {
+    if ((unsigned)cursor > COG_CURSOR_WAIT) {
+        cog_fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
+        return;
+    }
+    RECORD((window.changes.cursor_set = true, window.changes.cursor = cursor));
+}
+
+void cog_set_cursor_visible(bool visible) {
+    RECORD((window.changes.cursor_visible_set = true, window.changes.cursor_visible = visible));
+}
+
+void cog_set_cursor_locked(bool locked) {
+    RECORD((window.changes.cursor_locked_set = true, window.changes.cursor_locked = locked));
+}
+
 // The snapshot, read whole under the lock.
 static typeof(window.snapshot) snapshot(void) {
     cog_mutex_lock(&window.lock);
@@ -116,6 +140,10 @@ float cog_get_window_scale(void) {
     return snapshot().state.scale;
 }
 
+bool cog_is_cursor_locked(void) {
+    return snapshot().cursor_locked;
+}
+
 // Takes the changes asked since the last take into *changes, leaving none: false when there are none.
 static bool take_changes(cog_window_changes *changes) {
     cog_free(window.taken_title);
@@ -125,7 +153,7 @@ static bool take_changes(cog_window_changes *changes) {
     cog_mutex_unlock(&window.lock);
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
-           changes->fullscreen_set;
+           changes->fullscreen_set || changes->cursor_set || changes->cursor_visible_set || changes->cursor_locked_set;
 }
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
@@ -160,7 +188,13 @@ void cog_window_report(const cog_window_state *state) {
     }
     if (state->size.w != last.size.w || state->size.h != last.size.h)
         cog_event_record((cog_event){COG_EVENT_RESIZE, .size = state->size});
-    if (state->focused != last.focused) cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
+    if (state->focused == last.focused) return;
+    cog_event_record((cog_event){COG_EVENT_FOCUS, .focused = state->focused});
+    if (!state->focused) cog_set_cursor_locked(false);
+}
+
+void cog_window_report_cursor_locked(bool locked) {
+    window.cursor_locked = locked;
 }
 
 const cog_window_state *cog_window_reported(void) {
@@ -171,5 +205,6 @@ void cog_window_snapshot(void) {
     cog_mutex_lock(&window.lock);
     window.snapshot.created = window.open;
     window.snapshot.state = window.state;
+    window.snapshot.cursor_locked = window.cursor_locked;
     cog_mutex_unlock(&window.lock);
 }
