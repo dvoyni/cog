@@ -393,12 +393,14 @@ static void end_pass(void) {
 static void map_copies(void);
 
 // Ends the frame begin_frame started, with a pass the render left begun, submits its commands after the uniform memory
-// its data bindings wrote, maps its readbacks' copies, and lands the readbacks whose copies are mapped by now, or, if
-// wait and it made copies, once the GPU has finished the frame.
+// its data bindings wrote and the mips of the layers written, maps its readbacks' copies, and lands the readbacks whose
+// copies are mapped by now, or, if wait and it made copies, once the GPU has finished the frame.
 static void end_frame(bool wait) {
     rendering = false;
     end_pass();
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
+    // Submitted at once, the mips of the layers written so far go before the frame's draws.
+    cog_gfx_generate_written_mips();
     cog_gfx_uniforms_submit(gpu.queue, commands);
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(gpu.encoder);

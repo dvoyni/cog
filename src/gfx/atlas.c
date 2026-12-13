@@ -8,12 +8,17 @@
 // the next write into it grows its GPU texture under the same object and handle. An atlas or a sprite that is part of
 // another resource is put as its part.
 //
+// A sprite's write fills its whole cell: the sprite, and its padding from its own edge pixels, or from its opposite
+// edges when it wraps, so filtering never reads a neighbour. An atlas of N mips aligns its cells to 2^(N-1) pixels and
+// pads each sprite by at least as many, so no level bleeds either, and its writes have their page's mips generated
+// once a frame, however many land on it.
+//
 // One lock guards every atlas's pages, sprites and references, and the placement of every sprite. An atlas lives
 // while its handle holds it, its texture's first write is pending, or any sprite placed in it lives; it holds its
 // texture. A sprite lives while its handle holds it and while its write or its wait is pending; one whose pixels are
 // made calls what makes them once, with none if it goes first. Destroying an atlas destroys its texture and its
-// unmanaged sprites, and fails its managed ones, which goes with their id. Borders, mips, images, sprite states,
-// updates and freed space are still to come.
+// unmanaged sprites, and fails its managed ones, which goes with their id. Images, sprite states, updates and freed
+// space are still to come.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -25,7 +30,6 @@
 #include <string.h>
 
 constexpr uint32_t default_page_size = 2048, max_page_size = 8192;
-constexpr uint32_t default_padding = 1; // a pixel of border on every side, for linear filtering
 
 typedef struct sprite sprite;
 
@@ -135,28 +139,51 @@ static void destroy_sprite(void *object) {
 const cog_resource_type cog_gfx_atlas_resource = {.name = "atlas", .destroy = destroy_atlas};
 const cog_resource_type cog_gfx_sprite_resource = {.name = "sprite", .destroy = destroy_sprite};
 
-// Whether desc describes an atlas, failing call with why if not; its page size, the default for 0, in *page_size.
-static bool valid(const char *call, const cog_gfx_atlas_desc *desc, uint32_t *page_size) {
+// An atlas's pages as its desc asks for them, with its defaults: their size, mips and the padding around each sprite.
+typedef struct layout {
+    uint32_t page_size, mips, padding;
+} layout;
+
+// Whether desc describes an atlas, failing call with why if not; its pages in *pages.
+static bool valid(const char *call, const cog_gfx_atlas_desc *desc, layout *pages) {
     const char *wrong = !desc                                    ? "desc is NULL"
                         : desc->format == COG_GFX_FORMAT_NONE    ? "format is NONE"
                         : desc->format > COG_GFX_FORMAT_ASTC_4X4 ? "format is no cog_gfx_format"
                         : !cog_gfx_pixel_bytes(desc->format)     ? "format is compressed or depth, not uncompressed"
                         : desc->filter > COG_GFX_FILTER_NEAREST  ? "filter is no cog_gfx_filter"
-                        : desc->mips > 1                         ? "mips is not supported yet"
                                                                  : nullptr;
     if (wrong) {
         cog_fail_at_call(call, "%s", wrong);
         return false;
     }
-    *page_size = desc->page_size ? desc->page_size : default_page_size;
-    if (*page_size > max_page_size) {
-        cog_fail_at_call(call, "page_size %" PRIu32 " is above %" PRIu32, *page_size, max_page_size);
+    uint32_t page_size = desc->page_size ? desc->page_size : default_page_size, mips = desc->mips ? desc->mips : 1;
+    if (page_size > max_page_size) {
+        cog_fail_at_call(call, "page_size %" PRIu32 " is above %" PRIu32, page_size, max_page_size);
         return false;
     }
-    if (desc->padding >= *page_size / 2) {
-        cog_fail_at_call(call, "padding %" PRIu32 " leaves no room on a page of %" PRIu32, desc->padding, *page_size);
+    uint32_t chain = cog_gfx_full_chain(page_size);
+    if (mips > chain) {
+        cog_fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain of page_size %" PRIu32,
+                         mips, chain, page_size);
         return false;
     }
+    char why[128];
+    cog_gfx_texture_shape shape = {.type = COG_GFX_TEXTURE_2D_ARRAY, .format = desc->format, .samples = 1};
+    if (mips > 1 && !cog_gfx_mips_generated(&shape, why, sizeof why)) {
+        cog_fail_at_call(call, "mips is %" PRIu32 ", but %s", mips, why);
+        return false;
+    }
+    // Sprites are padded by a pixel for filtering, and 2^(N-1) for N mips: a larger padding is kept.
+    uint32_t needed = 1u << (mips - 1), padding = desc->padding > needed ? desc->padding : needed;
+    if (padding >= page_size / 2) {
+        if (desc->padding >= needed)
+            cog_fail_at_call(call, "padding %" PRIu32 " leaves no room on a page of %" PRIu32, padding, page_size);
+        else
+            cog_fail_at_call(call, "mips %" PRIu32 " pads each sprite by %" PRIu32 ", leaving no room on a page of %"
+                             PRIu32, mips, padding, page_size);
+        return false;
+    }
+    *pages = (layout){page_size, mips, padding};
     return true;
 }
 
@@ -172,14 +199,14 @@ static void texture_made(void *payload, bool ok, const char *why) {
 
 // Creates an atlas into res, put with put, failing call where it is refused.
 static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, put_fn put, const char *call) {
-    uint32_t page_size;
-    if (!res.id || !valid(call, desc, &page_size)) return (cog_gfx_atlas){};
+    layout pages;
+    if (!res.id || !valid(call, desc, &pages)) return (cog_gfx_atlas){};
     cog_gfx_object *object = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     object->texture = (cog_gfx_texture_shape){.type = COG_GFX_TEXTURE_2D_ARRAY,
                                               .format = desc->format,
-                                              .size = {(int32_t)page_size, (int32_t)page_size},
+                                              .size = {(int32_t)pages.page_size, (int32_t)pages.page_size},
                                               .layers = 1,
-                                              .mips = 1,
+                                              .mips = pages.mips,
                                               .samples = 1};
     cog_gfx_object_hold(object);
     atlas *a = cog_alloc(sizeof *a);
@@ -190,7 +217,8 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
                  .texture = {cog_new_resource_id().id},
                  .object = object,
                  .refs = 2};
-    cog_gfx_pages_init(&a->pages, (int32_t)page_size, (int32_t)(desc->padding ? desc->padding : default_padding),
+    cog_gfx_pages_init(&a->pages,
+                       (cog_gfx_cells){(int32_t)pages.page_size, (int32_t)pages.padding, 1 << (pages.mips - 1)},
                        cog_gfx_max_pages);
     // The texture first, so every write into it queues after its upload.
     if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, object, call)) {
@@ -245,10 +273,11 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
                  bytes, want, s->size.w, s->size.h);
         return false;
     }
-    if (!cog_gfx_pages_fits(&a->pages, s->size)) {
+    cog_gfx_cell cell;
+    if (!cog_gfx_cell_of(a->pages.cells, s->size, &cell)) {
         snprintf(why, why_size,
                  "{%" PRId32 ", %" PRId32 "} with its padding is larger than the atlas's page of %" PRIu32, s->size.w,
-                 s->size.h, a->pages.page_size);
+                 s->size.h, a->pages.cells.page_size);
         return false;
     }
     cog_mutex_lock(&lock);
@@ -284,17 +313,26 @@ static void sprite_written(void *payload, bool ok, const char *why) {
     unref_sprite(s);
 }
 
-// Queues the write of s's pixels to its place, which gives up the reference its write or its wait held.
-static void write_pixels(sprite *s, const void *pixels, size_t bytes) {
-    cog_gfx_queue_write(&(cog_gfx_write){.object = s->placed_in->object,
-                                         .layer = s->layer,
-                                         .x = s->x,
-                                         .y = s->y,
-                                         .size = s->size,
-                                         .data = pixels,
-                                         .bytes = bytes,
-                                         .done = sprite_written,
-                                         .payload = s});
+// Queues the write of s's pixels, tightly packed in its atlas's format, to its cell, filled around them, which gives up
+// the reference its write or its wait held. Every write of a sprite's pixels comes through here.
+static void write_pixels(sprite *s, const void *pixels) {
+    atlas *a = s->placed_in;
+    cog_gfx_cell cell;
+    cog_gfx_cell_of(a->pages.cells, s->size, &cell);
+    uint32_t pixel_bytes = cog_gfx_pixel_bytes(a->format);
+    size_t bytes = (size_t)cell.size.w * (size_t)cell.size.h * pixel_bytes;
+    void *filled = cog_alloc(bytes);
+    cog_gfx_fill_cell(filled, cell, pixels, s->size, pixel_bytes, s->desc.flags & COG_GFX_SPRITE_WRAP);
+    cog_gfx_queue_write_taking(&(cog_gfx_write){.object = a->object,
+                                                .layer = s->layer,
+                                                .x = s->x - cell.lead,
+                                                .y = s->y - cell.lead,
+                                                .size = cell.size,
+                                                .data = filled,
+                                                .bytes = bytes,
+                                                .layer_mips = true,
+                                                .done = sprite_written,
+                                                .payload = s});
 }
 
 // The background job item a sprite waits in, inserted into an atlas whose id still loads or with its pixels to make:
@@ -325,7 +363,7 @@ static bool fill(void *payload, uint32_t) {
         s->make(s->make_payload, s->pixels);
         s->make = nullptr;
     }
-    write_pixels(s, s->pixels, s->bytes);
+    write_pixels(s, s->pixels);
     cog_free(s->pixels);
     s->pixels = nullptr;
     return true;
@@ -378,7 +416,7 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
     if (!handle)
         unref_sprite(s);
     else if (a && !make)
-        write_pixels(s, pixels.ptr, pixels.size);
+        write_pixels(s, pixels.ptr);
     else
         cog_job_release(cog_job_run(fill, s, 1, COG_JOB_BACKGROUND));
     return (cog_gfx_sprite){handle};
@@ -403,7 +441,7 @@ cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
 static cog_gfx_sprite_info info_of(const sprite *s) {
     cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .desc = s->desc};
     if (s->placed_in) {
-        float page = (float)s->placed_in->pages.page_size;
+        float page = (float)s->placed_in->pages.cells.page_size;
         info.layer = s->layer;
         info.uv = (cog_rect){s->x / page, s->y / page, s->size.w / page, s->size.h / page};
     }
