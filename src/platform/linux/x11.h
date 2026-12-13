@@ -1,6 +1,7 @@
-// What Linux's X11 files in platform/linux/ offer each other and cog's tests: libX11's functions, loaded at run time
-// from libX11.so.6 into a table compiled against the vendored headers, so a game links no X11 library (architecture.md,
-// Platform code), and the window's connection. All of it is the main thread's.
+// What Linux's X11 files in platform/linux/ offer each other and cog's tests: libX11's, libXcursor's and libXrandr's
+// functions, loaded at run time into tables compiled against the vendored headers, so a game links no X11 library
+// (architecture.md, Platform code), the window's connection, its cursor and its display. All of it is the main
+// thread's.
 
 #ifndef COG_PLATFORM_LINUX_X11_H
 #define COG_PLATFORM_LINUX_X11_H
@@ -8,8 +9,10 @@
 #include "platform/platform.h"
 
 #include <X11/Xatom.h>
+#include <X11/Xcursor/Xcursor.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/Xrandr.h>
 
 #include <stdint.h>
 
@@ -37,7 +40,16 @@
     X(XSetInputFocus)                                                                                                  \
     X(XSetWMProtocols)                                                                                                 \
     X(XSync)                                                                                                           \
-    X(XUnmapWindow)
+    X(XUnmapWindow)                                                                                                    \
+    X(XSetWMNormalHints)                                                                                               \
+    X(XTranslateCoordinates)                                                                                           \
+    X(XCreateFontCursor)                                                                                               \
+    X(XCreateBitmapFromData)                                                                                           \
+    X(XCreatePixmapCursor)                                                                                             \
+    X(XFreePixmap)                                                                                                     \
+    X(XDefineCursor)                                                                                                   \
+    X(XGrabPointer)                                                                                                    \
+    X(XUngrabPointer)
 
 #define COG_XLIB_FIELD(name) typeof(name) *name;
 typedef struct cog_xlib_functions {
@@ -54,15 +66,56 @@ extern const char *cog_xlib_library;
 // Loads libX11 into cog_xlib, once: NULL, or why it could not, the same each time it is called again.
 const char *cog_xlib_load(void);
 
+// libXcursor's functions, for the cursor theme's cursors, loaded from libXcursor.so.1 where it is installed.
+#define COG_XCURSOR_FUNCTIONS(X) X(XcursorLibraryLoadCursor)
+
+#define COG_XCURSOR_FIELD(name) typeof(name) *name;
+typedef struct cog_xcursor_functions {
+    COG_XCURSOR_FUNCTIONS(COG_XCURSOR_FIELD)
+} cog_xcursor_functions;
+#undef COG_XCURSOR_FIELD
+
+// The table, filled by cog_xcursor_load.
+extern cog_xcursor_functions cog_xcursor;
+
+// Loads libXcursor.so.1 into cog_xcursor, once, after libX11: NULL, or why it could not, the same each time.
+const char *cog_xcursor_load(void);
+
+// libXrandr's functions, for the monitors, loaded from libXrandr.so.2 where it is installed.
+#define COG_XRANDR_FUNCTIONS(X)                                                                                        \
+    X(XRRQueryExtension)                                                                                               \
+    X(XRRSelectInput)                                                                                                  \
+    X(XRRUpdateConfiguration)                                                                                          \
+    X(XRRGetScreenResourcesCurrent)                                                                                    \
+    X(XRRFreeScreenResources)                                                                                          \
+    X(XRRGetCrtcInfo)                                                                                                  \
+    X(XRRFreeCrtcInfo)                                                                                                 \
+    X(XRRGetOutputPrimary)                                                                                             \
+    X(XRRGetOutputInfo)                                                                                                \
+    X(XRRFreeOutputInfo)
+
+#define COG_XRANDR_FIELD(name) typeof(name) *name;
+typedef struct cog_xrandr_functions {
+    COG_XRANDR_FUNCTIONS(COG_XRANDR_FIELD)
+} cog_xrandr_functions;
+#undef COG_XRANDR_FIELD
+
+// The table, filled by cog_xrandr_load.
+extern cog_xrandr_functions cog_xrandr;
+
+// Loads libXrandr.so.2 into cog_xrandr, once, after libX11: NULL, or why it could not, the same each time.
+const char *cog_xrandr_load(void);
+
 // The window, x11_window.c's, for run.c. Opens the display, after XInitThreads, since the Vulkan driver's WSI uses the
 // connection from its own threads, and the window on it with changes applied, and maps it: NULL, or why it could not,
 // such as no DISPLAY or no libX11.so.6.
 const char *cog_x11_open_window(const cog_window_changes *changes);
 
-// Applies the changes asked since, to the open window: its title and size, those this system applies so far.
+// Applies the changes asked since, to the open window.
 void cog_x11_apply_window_changes(const cog_window_changes *changes);
 
-// Takes the events the server has sent, without waiting, recording and reporting what they tell.
+// Takes the events the server has sent, without waiting, recording and reporting what they tell; then asks the
+// cursor's grab again where the server refused it.
 void cog_x11_read_events(void);
 
 // Takes the server's events, waiting for them, until the window is mapped: for a test's window, drawn only then.
@@ -75,6 +128,33 @@ void cog_x11_close_window_now(void);
 // The window's connection and the window; NULL and 0 before it opens. For gfx's surface and tests.
 Display *cog_x11_connection(void);
 Window cog_x11_window(void);
+
+// The cursor, x11_cursor.c's. Applies the cursor's changes asked to the open window; at open, shows the arrow where no
+// shape was asked.
+void cog_x11_apply_cursor(const cog_window_changes *changes);
+
+// Holds the lock where it is asked and the window has focus as last reported, grabbing the pointer where it is not
+// held yet, or lets it go, reporting the change. Each frame calls it, so a grab the server refused is asked again.
+void cog_x11_hold_cursor(void);
+
+// As the window loses focus: lets the lock go and forgets the ask. As it is unmapped, which ends the server's grab: the
+// lock no longer held, and asked again once the window is back.
+void cog_x11_cursor_focus_lost(void);
+void cog_x11_cursor_unmapped(void);
+
+// The display, x11_display.c's. Reads the monitors as the window opens, following their changes on the root, and
+// reports the display: the monitor holding the window's centre, or the primary one with no window.
+void cog_x11_follow_display(void);
+
+// Reports the display anew, as the window may have moved to another monitor.
+void cog_x11_report_display(void);
+
+// Where event is RandR's: reads the monitors anew and reports the display.
+void cog_x11_read_display_event(XEvent *event);
+
+// cog_run's as it starts, windowless: reports the primary monitor through a connection of its own, closed after.
+// Nothing without DISPLAY, libX11.so.6 or a display that opens: the display getters then read 0.
+void cog_x11_report_first_display(void);
 
 // For tests: sends the server what the window's connection buffered and waits for its answer, so the events of every
 // request another connection completed before have been read, for the next step to take.

@@ -34,8 +34,9 @@ jobs:
       # wasm too; zip and check-zip pack and unpack with zip and unzip. The
       # X11 tests run under Xvfb, at 24 bits and never resetting as its last
       # client leaves, on lavapipe's Vulkan, and under openbox where they
-      # need a window manager, which xprop waits for.
-      - run: sudo apt-get update && sudo apt-get install -y llvm zip unzip xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1
+      # need a window manager, which xprop waits for; Adwaita is the cursor
+      # theme whose cursors they read.
+      - run: sudo apt-get update && sudo apt-get install -y llvm zip unzip xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1 adwaita-icon-theme
       - name: Debug
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
@@ -112,7 +113,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
       # The X11 tests run as on the Linux job.
-      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox x11-utils mesa-vulkan-drivers libvulkan1 adwaita-icon-theme
       - name: Debug
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast

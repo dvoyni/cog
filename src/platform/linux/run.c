@@ -2,10 +2,11 @@
 // window with its Vulkan surface; and cog_test_run, whose steps the test paces (api.md, Main loop, Tests;
 // architecture.md, Main loop, Window, Platform code and Testing). Until Wayland comes, the window is always X11's.
 //
-// A windowless run never opens a display: frames run as updates fall due, sleeping between them. Once the window is
-// open, each frame first takes the server's events without waiting. A frame that presented the window's surface was
-// paced by it, since the surface presents in FIFO mode, waiting for the display; one that presented nothing, as while
-// minimised or while an update still runs, sleeps until the next frame has something to do, as a windowless one does.
+// A windowless run opens a display only as it starts, to report the primary monitor, closing it after: frames run as
+// updates fall due, sleeping between them. Once the window is open, each frame first takes the server's events without
+// waiting. A frame that presented the window's surface was paced by it, since the surface presents in FIFO mode,
+// waiting for the display; one that presented nothing, as while minimised or while an update still runs, sleeps until
+// the next frame has something to do, as a windowless one does.
 //
 // cog_test_run opens a windowed test's window before the body and waits, with no time limit, until the server has
 // mapped it. An offscreen test opens no display.
@@ -62,6 +63,7 @@ static void end_loop(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    cog_x11_report_first_display();
     cog_loop_start();
     while (cog_loop_frame()) {
         if (!frame_presented) cog_loop_sleep();
