@@ -358,8 +358,10 @@ static bool fit_surface(void) {
     return true;
 }
 
-// Starts a frame drawing into target, whose texture is acquired: the render callback runs until end_frame.
+// Starts a frame drawing into target, whose texture is acquired, the textures following the screen made at its size
+// first: the render callback runs until end_frame.
 static cog_gfx_texture begin_frame(cog_gfx_texture target) {
+    cog_gfx_follow_screen(cog_gfx_mip_size(&gpu.screen->texture, 0));
     gpu.encoder = wgpuDeviceCreateCommandEncoder(gpu.device, nullptr);
     rendering = true;
     return target;

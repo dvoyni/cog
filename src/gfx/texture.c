@@ -1,7 +1,7 @@
 // Textures created from any thread, of every type and format, with mip 0's data, and uploaded on the main thread;
 // their updates, mips generated, size and state, and the gets (api.md, Textures, Handles and formats; architecture.md,
-// Graphics and Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing what WebGPU
-// forbids; screen-sized render targets are refused until they are built.
+// Graphics and Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing
+// what WebGPU forbids, and a screen-sized one checked as cog builds it.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -9,6 +9,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 
 const cog_resource_type cog_gfx_texture_resource = {.name = "texture", .destroy = cog_gfx_release};
@@ -177,6 +178,27 @@ static bool layers_and_usage_wrong(const cog_gfx_texture_desc *desc, char *why, 
     return true;
 }
 
+// Whether desc, of size {0, 0}, is no texture following the screen that cog builds, with why: one that is no render
+// target, a cube, whose faces are square, or one of mips or data, which a size to come cannot give; or a screen_scale
+// below 0.
+static bool screen_sized_wrong(const cog_gfx_texture_desc *desc, char *why, size_t size) {
+    if (!desc->render_target)
+        snprintf(why, size, "size is {0, 0}, the screen's, without render_target: only a render target follows it");
+    else if (!(desc->screen_scale >= 0 && isfinite(desc->screen_scale)))
+        snprintf(why, size, "screen_scale is %g, not 0 or more", (double)desc->screen_scale);
+    else if (desc->type == COG_GFX_TEXTURE_CUBE)
+        snprintf(why, size, "type is CUBE for a texture of the screen's size: a cube's faces are square");
+    else if (desc->mips == COG_GFX_ALL_MIPS)
+        snprintf(why, size, "mips is COG_GFX_ALL_MIPS for a texture of the screen's size, which has one");
+    else if (desc->mips > 1)
+        snprintf(why, size, "mips is %" PRIu32 " for a texture of the screen's size, which has one", desc->mips);
+    else if (desc->data.ptr || desc->data.size)
+        snprintf(why, size, "data is given for a texture of the screen's size, whose size is not known yet");
+    else
+        return false;
+    return true;
+}
+
 cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size) {
     int32_t block = (int32_t)layout.block;
     return (cog_size){(size.w + block - 1) / block, (size.h + block - 1) / block};
@@ -230,16 +252,15 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
                         : desc->type > COG_GFX_TEXTURE_3D          ? "type is no cog_gfx_texture_type"
                         : desc->format == COG_GFX_FORMAT_NONE      ? "format is NONE"
                         : desc->format > COG_GFX_FORMAT_ASTC_4X4   ? "format is no cog_gfx_format"
-                        : desc->render_target && !desc->size.w && !desc->size.h
-                            ? "a screen-sized render target is not supported yet"
-                            : nullptr;
+                                                                   : nullptr;
     if (wrong) {
         cog_fail_at_call(call, "%s", wrong);
         return false;
     }
-    if (!cog_size_ok(call, desc->size)) return false;
+    bool screen_sized = !desc->size.w && !desc->size.h;
+    if (!screen_sized && !cog_size_ok(call, desc->size)) return false;
     char why[256];
-    if (layers_and_usage_wrong(desc, why, sizeof why)) {
+    if ((screen_sized && screen_sized_wrong(desc, why, sizeof why)) || layers_and_usage_wrong(desc, why, sizeof why)) {
         cog_fail_at_call(call, "%s", why);
         return false;
     }
@@ -258,6 +279,7 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
         .layers = layers,
         .mips = mips,
         .samples = desc->samples ? desc->samples : 1,
+        .screen_scale = !screen_sized ? 0 : desc->screen_scale ? desc->screen_scale : 1,
         .render_target = desc->render_target,
         .storage = desc->storage,
     };
