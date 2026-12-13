@@ -27,6 +27,7 @@ static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_CAMERA] = sizeof(cog_camera),
     [COG_SCENE_MESH] = sizeof(cog_mesh),
     [COG_SCENE_MATERIAL] = sizeof(cog_material),
+    [COG_SCENE_LIGHT] = sizeof(cog_light),
 };
 
 typedef struct scene {

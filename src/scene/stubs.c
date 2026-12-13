@@ -15,8 +15,6 @@ cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
 cog_animation cog_animation_get(const char *) { return (cog_animation){}; }
 void cog_animation_destroy(cog_animation) {}
-const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
-const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
 bool cog_scene_raycast(cog_scene, cog_ray, uint32_t, cog_scene_hit *) { return false; }
 uint32_t cog_scene_raycast_all(cog_scene, cog_ray, uint32_t, cog_scene_hit *, uint32_t) { return 0; }
@@ -26,7 +24,6 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_light(cog_node, const cog_light *) {}
 void cog_node_set_sound_emitter(cog_node, cog_voice) {}
 void cog_node_set_sound_listener(cog_node, bool) {}
 void cog_node_play_animation(cog_node, cog_animation, bool, float) {}

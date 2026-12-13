@@ -33,18 +33,19 @@ struct CogNode {
     fade_length: f32, // seconds; 0 = no fade
 }
 
-// A light visible to the pass's view, in world space.
+// A light visible to the pass's view, in world space, with its defaults applied. It lights only nodes whose layers
+// share a bit with its own.
 struct CogLight {
     position: vec3f,
-    kind: u32, // 0 directional, 1 point, 2 spot
-    direction: vec3f,
+    kind: u32,        // 0 directional, 1 point, 2 spot
+    direction: vec3f, // unit, the way it shines: down its node's -Z
     range: f32,
-    color: vec3f, // linear RGB, times its intensity
-    intensity: f32,
-    inner_cos: f32, // spot: cosines of its half-angles
+    color: vec3f,     // linear RGB
+    intensity: f32,   // a multiplier of its colour
+    inner_cos: f32,   // spot: cosines of its half-angles
     outer_cos: f32,
     layers: u32,
-    cast_shadows: u32,
+    cast_shadows: u32, // 0 or 1: a request, for pipelines with shadows
 }
 
 @group(0) @binding(0) var<uniform> scene: CogScene;
