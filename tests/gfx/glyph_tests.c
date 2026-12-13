@@ -1,8 +1,8 @@
 // Glyphs in every rendering, fallbacks and preloading (api.md, Fonts; architecture.md, Graphics, Fonts): bitmap
 // glyphs against stb_truetype's own coverage, a pixel font's hard edges and whole design pixels, fallbacks chained
 // into the atlas of the font in use and refused where they would close a cycle, and glyphs preloaded; through gfx.h's
-// cog_gfx_font_place_char, the per-character step of layout. The test fonts are vendor/test_fonts/'s. Engine tests run
-// in a child each.
+// cog_gfx_font_place_char, the per-character step of layout, and through cog_gfx_font_layout_text. The test fonts are
+// vendor/test_fonts/'s. Engine tests run in a child each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -271,6 +271,34 @@ TEST(a_text_mixing_three_scripts_comes_from_the_three_fonts_of_the_chain_into_th
     destroy_chain();
 }
 
+// The same characters as one line of UTF-8: K 日 ♞ g 本 ♔.
+static const char mixed_text[] = "K\xE6\x97\xA5\xE2\x99\x9Eg\xE6\x9C\xAC\xE2\x99\x94";
+
+TEST(a_text_mixing_three_scripts_lays_out_from_the_three_fonts_of_the_chain_every_glyph_in_the_first_fonts_atlas) {
+    make_chain(COG_GFX_FONT_SDF);
+    constexpr size_t count = sizeof mixed / sizeof *mixed;
+    const cog_gfx_text_style style = {.size = 10};
+    cog_gfx_text_glyph glyphs[count + 1];
+    CHECK_EQ_UINT(count, cog_gfx_font_layout_text(chain.latin, mixed_text, &style, glyphs, count + 1));
+    cog_gfx_atlas atlas = cog_gfx_font_get_atlas(chain.latin);
+    float advances = 0;
+    const char *at = mixed_text;
+    for (size_t i = 0; i < count; i++) {
+        CHECK_EQ_UINT(at - mixed_text, glyphs[i].byte_offset);
+        CHECK_EQ_UINT(mixed[i].codepoint, cog_gfx_next_codepoint(&at));
+        // Each glyph is the one its own font of the chain gives, kept by that font and its glyph.
+        cog_gfx_font_char placed = place(chain.latin, mixed[i].codepoint, (cog_vec2){});
+        CHECK_EQ_UINT(mixed[i].from->id, placed.font.id);
+        CHECK(glyphs[i].sprite.id != 0);
+        CHECK_EQ_UINT(placed.sprite.id, glyphs[i].sprite.id);
+        CHECK_EQ_UINT(atlas.id, cog_gfx_sprite_get_info(glyphs[i].sprite).atlas.id);
+        advances += cog_gfx_face_advance(cog_gfx_font_get_face(*mixed[i].from).face, placed.glyph);
+    }
+    // The line is as wide as the advances of the three fonts, each its own.
+    CHECK_EQ_FLOAT(advances * style.size, cog_gfx_font_measure_text(chain.latin, mixed_text, &style).x, 1e-4);
+    destroy_chain();
+}
+
 TEST(a_character_no_font_of_the_chain_has_is_the_first_fonts_own_missing_glyph) {
     make_chain(COG_GFX_FONT_PIXEL);
     cog_gfx_font_char placed = place(chain.latin, ko_kai, (cog_vec2){});
@@ -393,7 +421,7 @@ TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goe
 
 // ---- through cog_test.h
 
-// Steps until every sprite of placed reads READY, with no limit: the glyphs rasterize in the background and upload.
+// Steps until every sprite of sprites reads READY, with no limit: the glyphs rasterize in the background and upload.
 static void step_until_ready(const cog_gfx_sprite *sprites, size_t count) {
     for (size_t i = 0; i < count; i++)
         while (state_of(sprites[i].id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
@@ -403,15 +431,22 @@ static void step_until_ready(const cog_gfx_sprite *sprites, size_t count) {
 static void check_preloaded(void) {
     make_chain(COG_GFX_FONT_SDF);
     static const char text[] = "Mixed \xE6\x97\xA5\xE6\x9C\xAC \xE2\x99\x9E!";
-    static const uint32_t characters[] = {'M', 'i', 'x', 'e', 'd', ri, ben, knight, '!'};
-    constexpr size_t count = sizeof characters / sizeof *characters;
+    // Its nine glyphs, the spaces drawing none: M i x e d, 日 本, ♞ !
+    constexpr size_t count = 9;
     CHECK_EQ_UINT(0, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     cog_gfx_font_preload(chain.latin, text);
     // Nothing else asks for them: preloading alone rasterizes every glyph.
     while (__atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE) < count) CHECK(cog_test_step());
-    cog_gfx_sprite sprites[count];
-    for (size_t i = 0; i < count; i++) sprites[i] = place(chain.latin, characters[i], (cog_vec2){}).sprite;
-    step_until_ready(sprites, count);
+    // Laid out, every sprite reads READY once its upload lands.
+    cog_gfx_text_glyph glyphs[16];
+    uint32_t laid_out = cog_gfx_font_layout_text(chain.latin, text, &(cog_gfx_text_style){.size = 1}, glyphs, 16);
+    CHECK_EQ_UINT(count + 2, laid_out);
+    cog_gfx_sprite sprites[16];
+    size_t drawn = 0;
+    for (uint32_t i = 0; i < laid_out; i++)
+        if (glyphs[i].sprite.id) sprites[drawn++] = glyphs[i].sprite;
+    CHECK_EQ_UINT(count, drawn);
+    step_until_ready(sprites, drawn);
     // Laid out after, none is rasterized again.
     CHECK_EQ_UINT(count, __atomic_load_n(&cog_gfx_glyphs_rasterized, __ATOMIC_ACQUIRE));
     destroy_chain();
