@@ -4,7 +4,7 @@
 // The window delegate reports the window's state whenever it may have changed, a resize, a change of backing scale,
 // minimising and restoring, gaining and losing key status, so that the shared code records the resize and focus
 // events; a close request is recorded as the close event, and the window stays open (architecture.md, Window events
-// and lifecycle).
+// and lifecycle). A move to another screen reports the display anew, as the Go engine's AppKit host read it.
 //
 // Fullscreen is macOS's own, a Space of its own, entered and left with toggleFullScreen: as the Go engine's AppKit
 // host did. AppKit animates the window in and out, ignoring or failing a toggle asked meanwhile, and applies a size
@@ -150,6 +150,10 @@ static void end_animation(void) {
     report();
 }
 
+- (void)windowDidChangeScreen:(NSNotification *)notification {
+    cog_macos_follow_display();
+}
+
 - (void)windowDidMiniaturize:(NSNotification *)notification {
     report();
 }
@@ -252,8 +256,27 @@ void cog_macos_apply_window_changes(const cog_window_changes *changes) {
     apply_fullscreen();
 }
 
+// The screen the window is on, or the main screen, the menu bar's, without a window or off every screen.
+static NSScreen *current_screen(void) {
+    return window.screen ?: NSScreen.screens.firstObject;
+}
+
+static uint32_t display_of(NSScreen *screen) {
+    return [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+}
+
 uint32_t cog_macos_window_display(void) {
-    return [window.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+    return display_of(current_screen());
+}
+
+void cog_macos_report_display(void) {
+    NSScreen *screen = current_screen();
+    NSSize size = screen.frame.size;
+    double scale = screen.backingScaleFactor;
+    cog_display_report(&(cog_display_state){
+        .size = {(int32_t)lround(size.width * scale), (int32_t)lround(size.height * scale)},
+        .refresh_rate = (float)screen.maximumFramesPerSecond,
+    });
 }
 
 void cog_macos_close_window_now(void) {
@@ -292,8 +315,25 @@ void cog_macos_minimize_window(bool minimized) {
         [window deminiaturize:nil];
 }
 
-double cog_macos_refresh_rate(void) {
-    return (double)window.screen.maximumFramesPerSecond;
+uint32_t cog_macos_screen_count(void) {
+    return (uint32_t)NSScreen.screens.count;
+}
+
+void cog_macos_read_screen(uint32_t index, cog_macos_screen_info *info) {
+    NSScreen *screen = NSScreen.screens[index];
+    *info = (cog_macos_screen_info){
+        .display = display_of(screen),
+        .width = screen.frame.size.width,
+        .height = screen.frame.size.height,
+        .scale = screen.backingScaleFactor,
+        .refresh_rate = (double)screen.maximumFramesPerSecond,
+    };
+}
+
+void cog_macos_move_window_to_screen(uint32_t index) {
+    NSRect visible = NSScreen.screens[index].visibleFrame;
+    NSSize size = window.frame.size;
+    [window setFrameOrigin:NSMakePoint(NSMidX(visible) - size.width / 2, NSMidY(visible) - size.height / 2)];
 }
 
 void cog_macos_read_window(cog_macos_window_info *info) {
@@ -307,4 +347,6 @@ void cog_macos_read_window(cog_macos_window_info *info) {
     info->min_height = min.height;
     info->resizable = window.styleMask & NSWindowStyleMaskResizable;
     info->fullscreen = in_fullscreen();
+    NSUInteger screen = window.screen ? [NSScreen.screens indexOfObject:window.screen] : NSNotFound;
+    info->screen = screen == NSNotFound ? UINT32_MAX : (uint32_t)screen;
 }

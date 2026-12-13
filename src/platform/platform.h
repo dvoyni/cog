@@ -230,6 +230,17 @@ void cog_window_snapshot(void); // the main thread's, while no update runs: take
 // each system reports whenever its window may have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);
 
+// The display the window is on, or the main display when there is no window, which the display getters read.
+typedef struct cog_display_state {
+    cog_size size;      // in pixels
+    float refresh_rate; // in Hz
+} cog_display_state;
+
+// The main thread's: the display as it now is, for the next snapshot. Each system reports it as its engine starts and
+// whenever the display may have changed: the window opened or moved to another display, or the display's mode changed.
+// Until then, the getters give zeros.
+void cog_display_report(const cog_display_state *display);
+
 // The main thread's: the state reported last, which the surface's size follows and render reads, nothing rendering
 // while minimised.
 const cog_window_state *cog_window_reported(void);
@@ -249,7 +260,6 @@ void *cog_macos_metal_layer(void); // the CAMetalLayer the window's view hosts, 
 // For tests.
 bool cog_macos_has_application(void);      // whether NSApplication has been made
 uint32_t cog_macos_window_count(void);     // the windows cog has open
-double cog_macos_refresh_rate(void);       // the display the window is on, in Hz
 void cog_macos_close_window(void);         // a close request, as from the close button: performClose:
 void cog_macos_terminate(void);            // as ⌘Q: [NSApp terminate:]
 void cog_macos_resize_window(cog_size size); // the content, in pixels, as the user resizes it: its event comes at once
@@ -264,9 +274,23 @@ typedef struct cog_macos_window_info {
     double min_width, min_height;   // contentMinSize, in points
     bool resizable;                 // whether the style has NSWindowStyleMaskResizable
     bool fullscreen;                // whether the style has NSWindowStyleMaskFullScreen
+    uint32_t screen;                // the index in NSScreen.screens of the screen it is on; UINT32_MAX for none
 } cog_macos_window_info;
 
 void cog_macos_read_window(cog_macos_window_info *info);
+
+// A screen as AppKit gives it.
+typedef struct cog_macos_screen_info {
+    uint32_t display;     // its CGDirectDisplayID, NSScreenNumber
+    double width, height; // its frame's size, in points
+    double scale;         // its backing scale: pixels per point
+    double refresh_rate;  // maximumFramesPerSecond, in Hz
+} cog_macos_screen_info;
+
+uint32_t cog_macos_screen_count(void);                                  // NSScreen.screens'
+void cog_macos_read_screen(uint32_t index, cog_macos_screen_info *info); // NSScreen.screens[index]; 0: the main one
+void cog_macos_move_window_to_screen(uint32_t index); // the window centred on NSScreen.screens[index]'s visible frame
+uint32_t cog_macos_display_link_display(void);         // the display the display link follows; 0 without one
 
 // Whether IOKit's list of this process's power assertions holds PreventUserIdleDisplaySleep, keep-awake's. From any
 // thread.

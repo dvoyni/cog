@@ -9,8 +9,6 @@ void cog_set_cursor(cog_cursor) {}
 void cog_set_cursor_visible(bool) {}
 void cog_set_cursor_locked(bool) {}
 bool cog_is_cursor_locked(void) { return false; }
-cog_size cog_get_display_size(void) { return (cog_size){}; }
-float cog_get_display_refresh_rate(void) { return 0; }
 
 // Window events and lifecycle
 void cog_on_app_suspend(cog_event_fn, void *) {}

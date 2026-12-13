@@ -1,8 +1,8 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
-// the update reads the state the system reported from the snapshot taken as it starts, a report that changes the size
-// or the focus recording its event, and one losing focus releasing the input still down (api.md, Window, Window events
-// and lifecycle; architecture.md, Window, Window events and lifecycle, Input; platform.h).
+// the update reads the state the system reported, and the display's, from the snapshot taken as it starts, a report
+// that changes the size or the focus recording its event, and one losing focus releasing the input still down (api.md,
+// Window, Window events and lifecycle; architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -21,12 +21,14 @@ static struct {
     struct {
         bool created;
         cog_window_state state;
+        cog_display_state display;
     } snapshot; // under the lock
     // The main thread's.
     bool open;
     char *taken_title;      // the title the last take gave, freed at the next
     bool reported;          // the system has reported a state
-    cog_window_state state; // as the system last reported
+    cog_window_state state;     // as the system last reported
+    cog_display_state display; // likewise
 } window;
 
 const char *cog_window_failure;
@@ -116,6 +118,14 @@ float cog_get_window_scale(void) {
     return snapshot().state.scale;
 }
 
+cog_size cog_get_display_size(void) {
+    return snapshot().display.size;
+}
+
+float cog_get_display_refresh_rate(void) {
+    return snapshot().display.refresh_rate;
+}
+
 // Takes the changes asked since the last take into *changes, leaving none: false when there are none.
 static bool take_changes(cog_window_changes *changes) {
     cog_free(window.taken_title);
@@ -165,6 +175,10 @@ void cog_window_report(const cog_window_state *state) {
     if (!state->focused) cog_input_release_all();
 }
 
+void cog_display_report(const cog_display_state *display) {
+    window.display = *display;
+}
+
 const cog_window_state *cog_window_reported(void) {
     return &window.state;
 }
@@ -173,5 +187,6 @@ void cog_window_snapshot(void) {
     cog_mutex_lock(&window.lock);
     window.snapshot.created = window.open;
     window.snapshot.state = window.state;
+    window.snapshot.display = window.display;
     cog_mutex_unlock(&window.lock);
 }

@@ -340,7 +340,7 @@ static uint64_t renders;
 static double refresh_rate;
 
 static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
-    refresh_rate = cog_macos_refresh_rate();
+    refresh_rate = cog_get_display_refresh_rate();
     __atomic_fetch_add(&renders, 1, __ATOMIC_RELEASE);
 }
 
