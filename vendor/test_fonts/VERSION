@@ -11,3 +11,7 @@ https://github.com/notofonts/noto-cjk commit 523d033d6cb47f4a80c58a35753646f5c36
 NotoSansSymbols2-Subset.ttf, under OFL.NotoSansSymbols2.txt: Noto Sans Symbols 2 Regular, subset the same way:
 pyftsubset NotoSansSymbols2-Regular.ttf --unicodes=U+2654,U+265E --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features= --output-file=NotoSansSymbols2-Subset.ttf
 https://github.com/google/fonts commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5, ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf
+
+Lato-Subset.ttf, under OFL.Lato.txt: Lato Regular, subset the same way with its kerning kept:
+pyftsubset Lato-Regular.ttf --unicodes=U+0020-007E,U+00E9 --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features=kern --output-file=Lato-Subset.ttf
+https://github.com/google/fonts commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5, ofl/lato/Lato-Regular.ttf

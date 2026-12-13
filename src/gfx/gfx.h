@@ -577,6 +577,11 @@ uint32_t cog_gfx_face_glyph_index(const cog_gfx_face *face, uint32_t codepoint);
 // How far glyph moves the pen, in ems, from the face's hmtx table: 0 for a glyph index it lacks.
 float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph);
 
+// How far the face's kerning moves glyph right's pen when it follows glyph left, in ems, negative to close them up:
+// from its GPOS table's pair adjustments, or its kern table where it has no GPOS table; 0 for a pair it does not kern
+// and a glyph index it lacks.
+float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right);
+
 // A glyph rasterized at raster_size pixels to the em, in its box: the pixels its outline touches, grown by a padding
 // on every side.
 typedef struct cog_gfx_glyph_raster {
@@ -656,6 +661,11 @@ typedef struct cog_gfx_font_char {
 // codepoint of font's text placed at pen, in ems from the line's start on its baseline, +Y up; all 0 for 0 and a font
 // that failed, and a stale font fails call. From any thread.
 cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call);
+
+// How far the kerning moves right's pen when font places it after left, in ems: the kerning of the font of the chain
+// both come from, 0 when they come from two or either is all 0, and on whole design pixels for a pixel font. From any
+// thread; a stale font fails call.
+float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call);
 
 // The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
 uint32_t cog_gfx_next_codepoint(const char **text);

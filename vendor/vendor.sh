@@ -50,6 +50,7 @@ NOTO_CJK_REV=523d033d6cb47f4a80c58a35753646f5c3608a78 # Sans2.004
 NOTO_SANS_SC_SHA256=faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9
 GOOGLE_FONTS_REV=8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5
 NOTO_SANS_SYMBOLS2_SHA256=7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21
+LATO_SHA256=d636e4683231f931eda222d588e944d082bfd3bdba02f928bee461c0f185b251
 
 VENDOR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
@@ -331,8 +332,8 @@ jetbrains_mono() {
 	EOF
 }
 
-# Fonts for gfx's tests alone, which reach no library, zip or NOTICES.txt: ProggyClean as it is, a pixel font, and
-# subsets of a CJK font and a symbol font, small enough to commit, for fallbacks.
+# Fonts for gfx's tests alone, which reach no library, zip or NOTICES.txt: ProggyClean as it is, a pixel font;
+# subsets of a CJK font and a symbol font, small enough to commit, for fallbacks; and a subset of Lato, which kerns.
 test_fonts() {
 	local d dl=$TMP/test-fonts
 	d=$(fresh test_fonts)
@@ -350,13 +351,23 @@ test_fonts() {
 	checksum "$dl/$symbols" $NOTO_SANS_SYMBOLS2_SHA256
 	github google/fonts $GOOGLE_FONTS_REV "$dl/symbols" ofl/notosanssymbols2/OFL.txt
 	cp "$dl/symbols/OFL.txt" "$d/OFL.NotoSansSymbols2.txt"
+	local lato=Lato-Regular.ttf
+	get "https://raw.githubusercontent.com/google/fonts/$GOOGLE_FONTS_REV/ofl/lato/$lato" "$dl/$lato"
+	checksum "$dl/$lato" $LATO_SHA256
+	github google/fonts $GOOGLE_FONTS_REV "$dl/lato" ofl/lato/OFL.txt
+	cp "$dl/lato/OFL.txt" "$d/OFL.Lato.txt"
 
 	# 日本語, and the chess knight and king, which the CJK font lacks; the copyright and licence names kept.
-	local common=(--name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features=)
-	local sc_args=("$sc" --unicodes=U+65E5,U+672C,U+8A9E "${common[@]}" --output-file=NotoSansSC-Subset.otf)
-	local symbols_args=("$symbols" --unicodes=U+2654,U+265E "${common[@]}" --output-file=NotoSansSymbols2-Subset.ttf)
-	(cd "$dl" && pyftsubset "${sc_args[@]}" && pyftsubset "${symbols_args[@]}")
-	mv "$dl/NotoSansSC-Subset.otf" "$dl/NotoSansSymbols2-Subset.ttf" "$d/"
+	local common=(--name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names)
+	local sc_args=("$sc" --unicodes=U+65E5,U+672C,U+8A9E "${common[@]}" --layout-features=
+		--output-file=NotoSansSC-Subset.otf)
+	local symbols_args=("$symbols" --unicodes=U+2654,U+265E "${common[@]}" --layout-features=
+		--output-file=NotoSansSymbols2-Subset.ttf)
+	# Printable ASCII and é with their kerning, GPOS pairs.
+	local lato_args=("$lato" --unicodes=U+0020-007E,U+00E9 "${common[@]}" --layout-features=kern
+		--output-file=Lato-Subset.ttf)
+	(cd "$dl" && pyftsubset "${sc_args[@]}" && pyftsubset "${symbols_args[@]}" && pyftsubset "${lato_args[@]}")
+	mv "$dl/NotoSansSC-Subset.otf" "$dl/NotoSansSymbols2-Subset.ttf" "$dl/Lato-Subset.ttf" "$d/"
 
 	cat > "$d/VERSION" <<- EOF
 		Fonts for gfx's tests alone: none reaches libcog, a zip or NOTICES.txt.
@@ -372,6 +383,10 @@ test_fonts() {
 		NotoSansSymbols2-Subset.ttf, under OFL.NotoSansSymbols2.txt: Noto Sans Symbols 2 Regular, subset the same way:
 		pyftsubset ${symbols_args[*]}
 		https://github.com/google/fonts commit $GOOGLE_FONTS_REV, ofl/notosanssymbols2/$symbols
+
+		Lato-Subset.ttf, under OFL.Lato.txt: Lato Regular, subset the same way with its kerning kept:
+		pyftsubset ${lato_args[*]}
+		https://github.com/google/fonts commit $GOOGLE_FONTS_REV, ofl/lato/$lato
 	EOF
 }
 
