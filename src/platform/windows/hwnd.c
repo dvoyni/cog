@@ -1,7 +1,17 @@
 // Windows' window: one window class and window procedure, the process per-monitor v2 DPI aware before the window
-// exists, the window's client area at the size asked in pixels, centred on the primary monitor, and its title, given
-// the changes the setters asked (architecture.md, Window and Platform code). The class takes the executable's own
-// icon, resource 1, which the .rc that cogtool bundle windows writes gives it.
+// exists, the window's client area at the size asked in pixels, centred on the primary monitor, its title, minimum
+// size, resizability and fullscreen, given the changes the setters asked (architecture.md, Window and Platform code).
+// The class takes the executable's own icon, resource 1, which the .rc that cogtool bundle windows writes gives it.
+//
+// The minimum size answers WM_GETMINMAXINFO, turned from the client area's size to the frame's at the window's DPI,
+// and a size asked, or the size the window has as a new minimum comes, is raised to it. Resizability is the sizing
+// border and the maximise box, the client area keeping its size. Fullscreen is borderless over the monitor holding the
+// window, as SDL's and the Go engine's are, with no change of the display's mode; leaving it gives back the windowed
+// style and frame, then the size asked meanwhile, if any. The changes of one frame report the window once, so they
+// give one resize at most.
+//
+// The display reported is the monitor holding the window, read again when the window moves to another monitor or the
+// display's mode changes; cog_run reports the primary monitor before any window opens.
 //
 // The window procedure reports the window's state whenever a message may have changed it, so that the shared code
 // records the resize and focus events: the client area's size from WM_SIZE, kept while minimised, so a restore to the
@@ -26,22 +36,38 @@ bool cog_windows_class_refused;
 
 static struct {
     HWND hwnd;
-    bool reporting; // made and shown: messages report the state
+    bool reporting; // made and shown, and no changes being applied: messages report the state
     UINT dpi;
     bool focused;
     bool minimized;
     cog_size size; // the client area's, as last seen while not minimised
+    bool fullscreen;
+    bool resizable;         // as asked
+    cog_size min_size;      // as asked; {0, 0} for none
+    cog_size kept;          // a size asked and not yet given, as in fullscreen, until out; {0, 0} for none
+    RECT windowed_frame;    // the frame the window had as it entered fullscreen
+    cog_size windowed_size; // and its client area's size
+    HMONITOR monitor;       // the display reported is this monitor's
 } window;
 
 static void report(void) {
     if (!window.reporting) return;
     cog_window_report(&(cog_window_state){
         .size = window.size,
+        .fullscreen = window.fullscreen,
         .focused = window.focused,
         .minimized = window.minimized,
         .scale = (float)window.dpi / USER_DEFAULT_SCREEN_DPI,
         .safe_area = {0, 0, (float)window.size.w, (float)window.size.h},
     });
+}
+
+// The frame's size for a client area of size, in pixels, at the window's style and DPI.
+static SIZE frame_size(cog_size size) {
+    RECT frame = {0, 0, size.w, size.h};
+    AdjustWindowRectExForDpi(&frame, (DWORD)GetWindowLongPtrW(window.hwnd, GWL_STYLE), FALSE,
+                             (DWORD)GetWindowLongPtrW(window.hwnd, GWL_EXSTYLE), window.dpi);
+    return (SIZE){frame.right - frame.left, frame.bottom - frame.top};
 }
 
 static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -51,14 +77,37 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
         return 0;
     case WM_SIZE:
         window.minimized = wparam == SIZE_MINIMIZED;
-        if (!window.minimized) window.size = (cog_size){LOWORD(lparam), HIWORD(lparam)};
+        if (!window.minimized) {
+            window.size = (cog_size){LOWORD(lparam), HIWORD(lparam)};
+            cog_windows_recentre_cursor_lock();
+        }
         report();
         return 0;
+    case WM_MOVE:
+        cog_windows_recentre_cursor_lock();
+        if (window.hwnd && MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) != window.monitor)
+            cog_windows_report_display();
+        return 0;
+    case WM_DISPLAYCHANGE:
+        cog_windows_report_display();
+        break;
     case WM_ACTIVATE:
         // DefWindowProcW gives the activated window the keyboard focus.
         window.focused = LOWORD(wparam) != WA_INACTIVE;
         report();
+        cog_windows_cursor_focus(window.focused);
         break;
+    case WM_GETMINMAXINFO:
+        if (window.min_size.w && !window.fullscreen) {
+            SIZE min = frame_size(window.min_size);
+            ((MINMAXINFO *)lparam)->ptMinTrackSize = (POINT){min.cx, min.cy};
+        }
+        return 0;
+    case WM_SETCURSOR:
+        // Over the frame, Windows' own resize cursors.
+        if (LOWORD(lparam) != HTCLIENT) break;
+        cog_windows_set_cursor(cog_windows_cursor_shown());
+        return TRUE;
     case WM_DPICHANGED: {
         window.dpi = LOWORD(wparam);
         const RECT *suggested = (const RECT *)lparam;
@@ -106,21 +155,19 @@ static void set_title(const char *utf8) {
     cog_free(wide);
 }
 
-// Gives the client area size, in pixels, at the window's DPI, its frame's top left corner kept in place; while
-// minimised, the size the restore gives it.
+// Gives the client area size, in pixels, at the window's style and DPI, its frame's top left corner kept in place, a
+// change of style applied with it; while minimised, the size the restore gives it.
 static void set_client_size(cog_size size) {
-    RECT frame = {0, 0, size.w, size.h};
-    AdjustWindowRectExForDpi(&frame, (DWORD)GetWindowLongPtrW(window.hwnd, GWL_STYLE), FALSE,
-                             (DWORD)GetWindowLongPtrW(window.hwnd, GWL_EXSTYLE), window.dpi);
-    LONG w = frame.right - frame.left, h = frame.bottom - frame.top;
+    SIZE frame = frame_size(size);
     if (!IsIconic(window.hwnd)) {
-        SetWindowPos(window.hwnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(window.hwnd, nullptr, 0, 0, frame.cx, frame.cy,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         return;
     }
     WINDOWPLACEMENT placement = {.length = sizeof placement};
     GetWindowPlacement(window.hwnd, &placement);
-    placement.rcNormalPosition.right = placement.rcNormalPosition.left + w;
-    placement.rcNormalPosition.bottom = placement.rcNormalPosition.top + h;
+    placement.rcNormalPosition.right = placement.rcNormalPosition.left + frame.cx;
+    placement.rcNormalPosition.bottom = placement.rcNormalPosition.top + frame.cy;
     placement.showCmd = SW_SHOWMINNOACTIVE;
     SetWindowPlacement(window.hwnd, &placement);
 }
@@ -138,10 +185,69 @@ static void centre(void) {
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-// Applies the title and the size; the rest of the changes come with their own tickets.
+// Gives the window style, keeping whether it is shown or minimised; a maximised window is maximised no longer, as the
+// size that follows sets it, and as the Go engine's fullscreen had it.
+static void set_style(DWORD style) {
+    LONG_PTR state = GetWindowLongPtrW(window.hwnd, GWL_STYLE) & (WS_VISIBLE | WS_MINIMIZE);
+    SetWindowLongPtrW(window.hwnd, GWL_STYLE, (LONG_PTR)style | state);
+}
+
+// The windowed style as asked: resizable, with the sizing border and the maximise box, or not.
+static DWORD windowed_style(void) {
+    return window.resizable ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPEDWINDOW & ~(DWORD)(WS_THICKFRAME | WS_MAXIMIZEBOX);
+}
+
+// Out of fullscreen: the windowed style as asked, and the client area at the size kept for it, or at the size it has,
+// raised to the minimum either way.
+static void fit(void) {
+    cog_size size = window.kept.w ? window.kept : window.size;
+    window.kept = (cog_size){};
+    if (size.w < window.min_size.w) size.w = window.min_size.w;
+    if (size.h < window.min_size.h) size.h = window.min_size.h;
+    set_style(windowed_style());
+    set_client_size(size);
+}
+
+// Borderless over the monitor holding the window, the frame kept for leaving.
+static void enter_fullscreen(void) {
+    GetWindowRect(window.hwnd, &window.windowed_frame);
+    window.windowed_size = window.size;
+    MONITORINFO monitor = {.cbSize = sizeof monitor};
+    GetMonitorInfoW(MonitorFromWindow(window.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+    RECT area = monitor.rcMonitor;
+    window.fullscreen = true;
+    set_style(WS_POPUP | WS_MINIMIZEBOX);
+    SetWindowPos(window.hwnd, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+// The frame the window had back, the client area then fitted to the size it had or the size asked meanwhile.
+static void leave_fullscreen(void) {
+    window.fullscreen = false;
+    set_style(windowed_style());
+    RECT frame = window.windowed_frame;
+    SetWindowPos(window.hwnd, nullptr, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (!window.kept.w) window.kept = window.windowed_size;
+}
+
+// Applies the changes but the cursor's, reporting the window once they are all applied.
 static void apply_changes(const cog_window_changes *changes) {
+    bool was_reporting = window.reporting;
+    window.reporting = false;
     if (changes->title) set_title(changes->title);
-    if (changes->size.w) set_client_size(changes->size);
+    if (changes->resizable_set) window.resizable = changes->resizable;
+    if (changes->min_size.w) window.min_size = changes->min_size;
+    if (changes->size.w) window.kept = changes->size;
+    if (changes->fullscreen_set && changes->fullscreen != window.fullscreen) {
+        if (changes->fullscreen)
+            enter_fullscreen();
+        else
+            leave_fullscreen();
+    }
+    if (!window.fullscreen && (changes->resizable_set || changes->min_size.w || window.kept.w)) fit();
+    window.reporting = was_reporting;
+    report();
 }
 
 const char *cog_windows_open_window(const cog_window_changes *changes, bool for_test) {
@@ -168,16 +274,24 @@ const char *cog_windows_open_window(const cog_window_changes *changes, bool for_
         return reason;
     }
     window.dpi = GetDpiForWindow(window.hwnd);
-    apply_changes(changes);
+    // Centred at its windowed size, which leaving fullscreen gives back.
+    cog_window_changes windowed = *changes;
+    windowed.fullscreen_set = false;
+    apply_changes(&windowed);
     centre();
+    if (changes->fullscreen_set)
+        apply_changes(&(cog_window_changes){.fullscreen_set = true, .fullscreen = changes->fullscreen});
     ShowWindow(window.hwnd, for_test ? SW_SHOWNOACTIVATE : SW_SHOW);
     window.reporting = true;
     report();
+    cog_windows_report_display();
+    cog_windows_apply_cursor(changes);
     return nullptr;
 }
 
 void cog_windows_apply_window_changes(const cog_window_changes *changes) {
     apply_changes(changes);
+    cog_windows_apply_cursor(changes);
 }
 
 void cog_windows_pump_messages(void) {
@@ -188,6 +302,7 @@ void cog_windows_pump_messages(void) {
 }
 
 void cog_windows_close_window_now(void) {
+    cog_windows_cursor_focus(false);
     window.reporting = false;
     DestroyWindow(window.hwnd);
     UnregisterClassW(class_name, GetModuleHandleW(nullptr));
@@ -196,4 +311,24 @@ void cog_windows_close_window_now(void) {
 
 void *cog_windows_window(void) {
     return window.hwnd;
+}
+
+void cog_windows_report_display(void) {
+    HMONITOR monitor = window.hwnd ? MonitorFromWindow(window.hwnd, MONITOR_DEFAULTTONEAREST)
+                                   : MonitorFromPoint((POINT){0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    window.monitor = monitor;
+    // The mode's size is in pixels whether or not the process is DPI aware yet.
+    MONITORINFOEXW info = {};
+    info.cbSize = sizeof info;
+    DEVMODEW mode = {.dmSize = sizeof mode};
+    if (!GetMonitorInfoW(monitor, (MONITORINFO *)&info) ||
+        !EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+        cog_display_report(&(cog_display_state){});
+        return;
+    }
+    // A frequency of 0 or 1 is the hardware's default, which Windows does not tell.
+    cog_display_report(&(cog_display_state){
+        .size = {(int32_t)mode.dmPelsWidth, (int32_t)mode.dmPelsHeight},
+        .refresh_rate = mode.dmDisplayFrequency > 1 ? (float)mode.dmDisplayFrequency : 0,
+    });
 }

@@ -6,6 +6,8 @@
 // that presents nothing, windowless, minimised or while an update runs, sleeps until the next has something to do, as
 // cog_loop_sleep does.
 //
+// The display is the primary monitor's until the window opens, then the one holding the window.
+//
 // cog_test_run opens a windowed test's window before the body, shown without being activated, so the keyboard stays
 // with the window in front. An offscreen test's target makes no window.
 
@@ -74,6 +76,7 @@ static void end_loop(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    cog_windows_report_display();
     cog_loop_start();
     cog_windows_gamepads_start();
     while (true) {
