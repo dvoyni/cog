@@ -1093,13 +1093,14 @@ COG_API uint32_t cog_scene_raycast_all(cog_scene scene, cog_ray ray, uint32_t la
 
 // Debug drawing: immediate shapes, collected during update and drawn by the following renders over the scene.
 // Thread-safe, so jobs can draw too. Cleared when the next update starts; seconds > 0 keeps a shape that long.
-// Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale.
+// Depth-tested, with hidden parts drawn faint. Text uses "cog:fonts/default" at 16 pixels per em times the window's scale,
+// whatever its distance, its top left at its target pixel and its lines broken at '\n'; it is copied at the call.
 // Drawn by cameras whose layers share a bit with the scene's debug layers; default all.
 COG_API COG_THREADSAFE void cog_scene_debug_line(cog_scene scene, cog_vec3 from, cog_vec3 to, cog_color color, float seconds);
 COG_API COG_THREADSAFE void cog_scene_debug_box(cog_scene scene, cog_box box, cog_mat4 transform, cog_color color, float seconds);   // wireframe
 COG_API COG_THREADSAFE void cog_scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_color color, float seconds);   // wireframe
-COG_API COG_THREADSAFE void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds);   // faces the camera
-COG_API COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color, float seconds);   // overlay
+COG_API COG_THREADSAFE void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds);   // faces the camera, its top left where position appears
+COG_API COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color, float seconds);   // overlay; the pixel spans the whole target, whatever the viewport
 COG_API void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers);
 
 // Attachments: at most one of each kind per node; {0} or NULL removes it

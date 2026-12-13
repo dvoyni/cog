@@ -550,6 +550,14 @@ static cog_size targets_size(const cog_gfx_pass *targets, const char *call) {
     return texture_size(targets->depth.texture, targets->depth.mip, call);
 }
 
+// The part of pass's targets its view draws in, in target pixels: viewport, as view_of gives it, or all of them where
+// that is zero.
+static cog_rect drawn_area(const cog_scene_pass *pass, cog_rect viewport, const char *call) {
+    if (viewport.w > 0) return viewport;
+    cog_size size = targets_size(&pass->targets, call);
+    return (cog_rect){0, 0, (float)size.w, (float)size.h};
+}
+
 // pass's view, and in *viewport, the part of its targets it draws in, all zero for the whole of them: false, failing
 // call, when its camera node has no camera or is in another scene, and false while its camera's targets or viewport
 // have no size.
@@ -801,7 +809,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     }
     if (l->buffer.id && drawn) draw_all(r, l, pass, pipelines, call);
     const cog_scene_debug *shapes = debug && drawn ? cog_scene_debug_shown(scene, v.layers, call) : nullptr;
-    if (shapes) cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view));
+    if (shapes) cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
     cog_gfx_pass_end();
     if (inspection.on) inspect(scene, pass, r, l, pipelines);
     cog_arena_reset_to(arena, start);
@@ -829,7 +837,7 @@ void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
     kept.depth.keep = true;
     cog_gfx_pass_begin(&kept);
     if (viewport.w > 0) cog_gfx_set_viewport(viewport);
-    cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view));
+    cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
     cog_gfx_pass_end();
 }
 

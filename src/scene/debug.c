@@ -1,16 +1,24 @@
 // Debug shapes (api.md, scene; architecture.md, Scene, Debug drawing): lines, wireframe boxes and wireframe spheres,
 // added from any thread, each made of lines as it is added and kept in one list under one lock, each line with its
-// scene, the debug clock's time it was added at and the seconds it stays.
+// scene, the debug clock's time it was added at and the seconds it stays; and texts, in the world or as overlays, kept
+// the same way in a list of their own, each with a copy of its characters.
 //
-// The debug clock advances by one update's step as each update starts, which drops the lines whose seconds have
+// The debug clock advances by one update's step as each update starts, which drops the shapes whose seconds have
 // passed by then, those of 0 seconds all, and those whose scene is gone: so the renders between two updates draw the
-// same lines, and of several updates before a render, only the last one's lines remain. With no lines, nothing is
-// locked and the clock stands still, since only the time between a line's add and the updates after it counts.
+// same shapes, and of several updates before a render, only the last one's shapes remain. With no shapes, nothing is
+// locked and the clock stands still, since only the time between a shape's add and the updates after it counts.
 //
 // A scene's lines become one vertex buffer, made again only once the lines have changed, drawn by each view whose
 // layers share a bit with the scene's debug layers with "cog:shaders/debug", twice: faint where the depth test finds
 // them hidden, then where it finds them in front. Neither writes depth, so the shapes never hide each other or what is
 // drawn after.
+//
+// A scene's texts become another, of glyph quads laid out by "cog:fonts/default" at 16 pixels per em times the
+// window's scale, each text's block from its top left, made again once the texts or the scale have changed, and at
+// each draw while the font or a glyph is not ready, those glyphs left out until they are. Each corner holds its anchor,
+// the text's world position or target pixel, and its place from it in target pixels, so text in the world keeps its
+// size near and far. "cog:shaders/debug"'s variant made with TEXT draws them after the lines: the world's texts as
+// lines are, depth-tested at their anchors, then the overlays over everything.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -36,19 +44,44 @@ typedef struct line {
     vertex ends[2];
 } line;
 
-// count and version are written under the lock and read without it, so that no lines cost no lock.
+// A text, its characters copied and the list's, and its anchor: a world position, or a target pixel in x and y.
+typedef struct text {
+    cog_scene scene;
+    double added; // on the debug clock
+    float seconds;
+    bool overlay;
+    cog_vec3 anchor;
+    cog_color color;
+    char *chars;
+} text;
+
+// The counts and versions are written under the lock and read without it, so that no shapes cost no lock.
 static struct {
     cog_mutex lock;
     double clock;
     line *lines;
     uint32_t count, capacity;
     uint64_t version; // grows with each change to the lines
+    text *texts;
+    uint32_t text_count, text_capacity;
+    uint64_t text_version; // grows with each change to the texts
 } shapes;
 
 // Publishes count lines as the list's, under the lock.
 static void changed(uint32_t count) {
     __atomic_store_n(&shapes.count, count, __ATOMIC_RELEASE);
     __atomic_store_n(&shapes.version, shapes.version + 1, __ATOMIC_RELEASE);
+}
+
+// Publishes count texts as the list's, under the lock.
+static void texts_changed(uint32_t count) {
+    __atomic_store_n(&shapes.text_count, count, __ATOMIC_RELEASE);
+    __atomic_store_n(&shapes.text_version, shapes.text_version + 1, __ATOMIC_RELEASE);
+}
+
+// Whether there are any shapes, without the lock.
+static bool any_shapes(void) {
+    return __atomic_load_n(&shapes.count, __ATOMIC_ACQUIRE) || __atomic_load_n(&shapes.text_count, __ATOMIC_ACQUIRE);
 }
 
 static uint64_t draws;
@@ -138,6 +171,37 @@ void cog_scene_debug_sphere(cog_scene scene, cog_vec3 center, float radius, cog_
     add(scene, points, 3 * sphere_segments, color, seconds);
 }
 
+// Adds text, copied, anchored at anchor, to scene in color for seconds, an overlay or in the world, failing call where
+// it is refused.
+static void add_text(cog_scene scene, bool overlay, cog_vec3 anchor, const char *chars, cog_color color, float seconds,
+                     const char *call) {
+    if (!addable(scene, seconds, call)) return;
+    if (!chars) {
+        cog_fail_at_call(call, "text is NULL");
+        return;
+    }
+    if (!chars[0]) return;
+    size_t size = strlen(chars) + 1;
+    char *copy = memcpy(cog_alloc(size), chars, size);
+    cog_mutex_lock(&shapes.lock);
+    if (shapes.text_count == shapes.text_capacity) {
+        shapes.text_capacity = shapes.text_capacity ? shapes.text_capacity * 2 : 16;
+        shapes.texts = cog_realloc(shapes.texts, shapes.text_capacity * sizeof *shapes.texts);
+    }
+    shapes.texts[shapes.text_count] = (text){scene, shapes.clock, seconds, overlay, anchor, color, copy};
+    texts_changed(shapes.text_count + 1);
+    cog_mutex_unlock(&shapes.lock);
+}
+
+void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds) {
+    add_text(scene, false, position, text, color, seconds, __func__);
+}
+
+void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color,
+                             float seconds) {
+    add_text(scene, true, (cog_vec3){target_pixel.x, target_pixel.y, 0}, text, color, seconds, __func__);
+}
+
 void cog_scene_set_debug_layers(cog_scene scene, uint32_t layers) {
     cog_scene_debug *d = cog_scene_get_debug(scene, __func__);
     if (d) d->layers = layers;
@@ -145,22 +209,39 @@ void cog_scene_set_debug_layers(cog_scene scene, uint32_t layers) {
 
 // Each update's start.
 
+// The scene of the shape asked about before, and whether it was live, so a run of one scene's shapes asks once.
+typedef struct liveness {
+    cog_scene asked;
+    bool live;
+} liveness;
+
+// Whether a shape of scene added at added for seconds stays at the debug clock's time now, under the lock.
+static bool stays(cog_scene scene, double added, float seconds, liveness *l) {
+    // In seconds' own precision, so steps summing to a float's seconds reach them whatever the sum's rounding.
+    if ((float)(shapes.clock - added) >= seconds) return false;
+    if (scene.id != l->asked.id) l->live = cog_scene_is_live(l->asked = scene, nullptr);
+    return l->live;
+}
+
 void cog_scene_debug_update(double step) {
-    if (!__atomic_load_n(&shapes.count, __ATOMIC_ACQUIRE)) return;
+    if (!any_shapes()) return;
     cog_mutex_lock(&shapes.lock);
     shapes.clock += step;
     uint32_t kept = 0;
-    // The scene of the line before, and whether it was live, so a run of one scene's lines asks once.
-    cog_scene asked = {};
-    bool live = false;
-    for (uint32_t i = 0; i < shapes.count; i++) {
-        const line *l = &shapes.lines[i];
-        // In seconds' own precision, so steps summing to a float's seconds reach them whatever the sum's rounding.
-        if ((float)(shapes.clock - l->added) >= l->seconds) continue;
-        if (l->scene.id != asked.id) live = cog_scene_is_live(asked = l->scene, nullptr);
-        if (live) shapes.lines[kept++] = *l;
-    }
+    liveness l = {};
+    for (uint32_t i = 0; i < shapes.count; i++)
+        if (stays(shapes.lines[i].scene, shapes.lines[i].added, shapes.lines[i].seconds, &l))
+            shapes.lines[kept++] = shapes.lines[i];
     if (kept != shapes.count) changed(kept);
+    kept = 0;
+    for (uint32_t i = 0; i < shapes.text_count; i++) {
+        text *t = &shapes.texts[i];
+        if (stays(t->scene, t->added, t->seconds, &l))
+            shapes.texts[kept++] = *t;
+        else
+            cog_free(t->chars);
+    }
+    if (kept != shapes.text_count) texts_changed(kept);
     cog_mutex_unlock(&shapes.lock);
 }
 
@@ -168,6 +249,7 @@ void cog_scene_debug_update(double step) {
 
 void cog_scene_debug_free(cog_scene_debug *debug) {
     if (debug->buffer.id) cog_gfx_buffer_destroy(debug->buffer);
+    if (debug->text_buffer.id) cog_gfx_buffer_destroy(debug->text_buffer);
 }
 
 // The vertex buffer of scene's lines in d, made again once they have changed since it was made.
@@ -194,19 +276,123 @@ static void make_buffer(cog_scene_debug *d, cog_scene scene) {
     cog_arena_reset_to(arena, start);
 }
 
+// A glyph quad's corner, as cog:shaders/debug's variant made with TEXT reads it.
+typedef struct glyph_vertex {
+    cog_vec3 anchor;
+    cog_color color;
+    cog_vec2 offset; // from the anchor in target pixels, +Y down
+    cog_vec2 uv;
+    uint32_t page;
+} glyph_vertex;
+
+static_assert(sizeof(glyph_vertex) == 36);
+
+// Debug text's em size in pixels at a window's scale of 1.
+constexpr float text_size = 16;
+
+// The default font, which the first ask embeds, and keeps loaded for good. The main thread's.
+static cog_gfx_font default_font(void) {
+    static cog_gfx_font font;
+    if (!font.id) font = cog_gfx_font_get("cog:fonts/default");
+    return font;
+}
+
+// Appends the glyph quads of t's characters laid out by font in style to vertices at *count, those of its glyphs not
+// ready left out, setting *waiting where one is still rasterizing.
+static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *style, glyph_vertex *vertices,
+                    uint32_t *count, bool *waiting, cog_arena *arena) {
+    uint32_t max = (uint32_t)strlen(t->chars);
+    cog_gfx_text_glyph *glyphs = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_text_glyph, max);
+    uint32_t laid = cog_gfx_font_layout_text(font, t->chars, style, glyphs, max);
+    for (uint32_t i = 0; i < laid; i++) {
+        if (!glyphs[i].sprite.id) continue;
+        cog_gfx_sprite_info info;
+        cog_resource_state state = COG_RESOURCE_FAILED;
+        bool placed = cog_gfx_sprite_placed(glyphs[i].sprite, nullptr, &info, &state);
+        *waiting |= state == COG_RESOURCE_PENDING;
+        if (!placed || state != COG_RESOURCE_READY) continue;
+        // The rect's +Y is up, the offsets' and the UV's down.
+        cog_rect r = glyphs[i].rect, uv = info.uv;
+        float left = r.x, right = r.x + r.w, top = -(r.y + r.h), bottom = -r.y;
+        float u0 = uv.x, u1 = uv.x + uv.w, v0 = uv.y, v1 = uv.y + uv.h;
+        const float corners[4][4] = {
+            {left, top, u0, v0}, {right, top, u1, v0}, {right, bottom, u1, v1}, {left, bottom, u0, v1}};
+        static const uint8_t triangles[] = {0, 1, 2, 0, 2, 3};
+        for (int j = 0; j < 6; j++) {
+            const float *c = corners[triangles[j]];
+            vertices[(*count)++] = (glyph_vertex){t->anchor, t->color, {c[0], c[1]}, {c[2], c[3]}, info.layer};
+        }
+    }
+}
+
+// The vertex buffer of scene's texts' glyph quads in d, the world's texts' first, made again once they or the window's
+// scale have changed since it was made, or while it waited for the font or a glyph.
+static void make_text_buffer(cog_scene_debug *d, cog_scene scene) {
+    float scale = cog_get_window_scale();
+    if (!(scale > 0)) scale = 1;
+    if (!d->waiting && d->scale == scale && d->text_version == __atomic_load_n(&shapes.text_version, __ATOMIC_ACQUIRE))
+        return;
+    // The GPU object of the one replaced goes once the GPU is done with it.
+    if (d->text_buffer.id) cog_gfx_buffer_destroy(d->text_buffer);
+    d->text_buffer = (cog_gfx_buffer){};
+    d->world_vertices = d->overlay_vertices = 0;
+    d->scale = scale;
+    d->waiting = false;
+    cog_arena *arena = cog_get_thread_arena();
+    size_t start = cog_arena_mark(arena);
+    // Copied out, so layout runs without the lock, and the vertices they can make: 6 for each character. Their
+    // characters stay, as only an update frees them, and render never runs during one.
+    cog_mutex_lock(&shapes.lock);
+    d->text_version = shapes.text_version;
+    text *texts = COG_ARENA_ALLOC_ARRAY(arena, text, shapes.text_count);
+    uint32_t count = 0, most = 0;
+    for (uint32_t i = 0; i < shapes.text_count; i++) {
+        if (shapes.texts[i].scene.id != scene.id) continue;
+        texts[count] = shapes.texts[i];
+        most += 6 * (uint32_t)strlen(texts[count++].chars);
+    }
+    cog_mutex_unlock(&shapes.lock);
+    cog_gfx_font font = count ? default_font() : (cog_gfx_font){};
+    cog_resource_state state = count ? cog_gfx_font_get_state(font) : COG_RESOURCE_FAILED;
+    d->waiting = state == COG_RESOURCE_PENDING;
+    if (state != COG_RESOURCE_READY) {
+        cog_arena_reset_to(arena, start);
+        return;
+    }
+    // The block's top left at the anchor.
+    cog_gfx_text_style style = {.size = text_size * scale, .pivot = {-0.5f, 0.5f}};
+    glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, most);
+    uint32_t made = 0;
+    for (uint32_t i = 0; i < count; i++)
+        if (!texts[i].overlay) lay_out(&texts[i], font, &style, vertices, &made, &d->waiting, arena);
+    d->world_vertices = made;
+    for (uint32_t i = 0; i < count; i++)
+        if (texts[i].overlay) lay_out(&texts[i], font, &style, vertices, &made, &d->waiting, arena);
+    d->overlay_vertices = made - d->world_vertices;
+    if (made)
+        d->text_buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX,
+                                               (cog_bytes){vertices, made * sizeof *vertices});
+    cog_arena_reset_to(arena, start);
+}
+
 const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, const char *call) {
-    if (!__atomic_load_n(&shapes.count, __ATOMIC_ACQUIRE)) return nullptr;
+    if (!any_shapes()) return nullptr;
     cog_scene_debug *d = cog_scene_get_debug(scene, call);
     if (!d || !(d->layers & (layers ? layers : 1))) return nullptr;
     make_buffer(d, scene);
-    return d->vertex_count ? d : nullptr;
+    make_text_buffer(d, scene);
+    return d->vertex_count || d->world_vertices || d->overlay_vertices ? d : nullptr;
 }
 
-// The pipelines drawing the lines into one set of targets, where they are hidden and where they are not, made the
-// first time they are asked for and kept for good, as they are few. The main thread's.
+// The pipelines drawing the shapes into one set of targets, where they are hidden and where they are not, made the
+// first time they are asked for and kept for good, as they are few: the lines' first, the texts' once there are any.
+// The main thread's.
 typedef struct pipelines {
     cog_gfx_targets targets;
-    cog_gfx_pipeline hidden, shown; // hidden 0 for targets without depth
+    cog_gfx_pipeline hidden, shown;           // hidden 0 for targets without depth
+    cog_gfx_pipeline text_hidden, text_shown; // likewise
+    cog_gfx_pipeline overlay;
+    bool texts_made;
 } pipelines;
 
 static struct {
@@ -214,19 +400,34 @@ static struct {
     uint32_t count, capacity;
 } made;
 
-// The pipeline of fragment entry point, testing depth by compare, blending into each of targets' colour targets but
-// the integer ones, which take no blending.
-static cog_gfx_pipeline make_pipeline(const cog_gfx_targets *targets, const char *fragment, cog_gfx_compare compare) {
+// What a pipeline draws: lines through "cog:shaders/debug", or glyph quads through its text variant.
+typedef struct drawing {
+    cog_gfx_shader shader;
+    const cog_gfx_vertex_layout *layout;
+    cog_gfx_primitive primitive;
+} drawing;
+
+// Where a pipeline draws: where the depth test finds its shapes hidden, where it finds them in front, or over
+// everything. Without depth, the hidden pipeline is none, and the others draw everywhere.
+typedef enum depth_test { HIDDEN, SHOWN, OVER } depth_test;
+
+// The pipeline of what from vertex through fragment entry point, where test lets it draw, blending into each of
+// targets' colour targets but the integer ones, which take no blending.
+static cog_gfx_pipeline make_pipeline(const cog_gfx_targets *targets, const drawing *what, const char *vertex,
+                                      const char *fragment, depth_test test) {
+    bool depth = targets->depth != COG_GFX_FORMAT_NONE;
+    if (!depth && test == HIDDEN) return (cog_gfx_pipeline){};
     cog_gfx_pipeline_desc desc = {
-        .shader = cog_gfx_shader_get("cog:shaders/debug"),
-        .vertex = "vs_debug",
+        .shader = what->shader,
+        .vertex = vertex,
         .fragment = fragment,
-        .buffers[0] = {.stride = sizeof(vertex),
-                       .attributes = {{0, COG_GFX_VERTEX_FLOAT32X3, offsetof(vertex, position)},
-                                      {1, COG_GFX_VERTEX_UNORM8X4, offsetof(vertex, color)}}},
-        .primitive = COG_GFX_LINES,
+        .buffers[0] = *what->layout,
+        .primitive = what->primitive,
         .depth = targets->depth,
-        .depth_compare = compare,
+        .depth_compare = !depth          ? COG_GFX_COMPARE_DEFAULT
+                         : test == HIDDEN ? COG_GFX_COMPARE_GREATER
+                         : test == SHOWN  ? COG_GFX_COMPARE_LESS_EQUAL
+                                          : COG_GFX_COMPARE_ALWAYS,
         .samples = targets->samples,
     };
     for (int i = 0; i < 4; i++) {
@@ -237,33 +438,87 @@ static cog_gfx_pipeline make_pipeline(const cog_gfx_targets *targets, const char
     return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
 }
 
-static const pipelines *pipelines_for(const cog_gfx_targets *targets) {
+static const cog_gfx_vertex_layout line_layout = {
+    .stride = sizeof(vertex),
+    .attributes = {{0, COG_GFX_VERTEX_FLOAT32X3, offsetof(vertex, position)},
+                   {1, COG_GFX_VERTEX_UNORM8X4, offsetof(vertex, color)}},
+};
+
+static const cog_gfx_vertex_layout glyph_layout = {
+    .stride = sizeof(glyph_vertex),
+    .attributes = {{0, COG_GFX_VERTEX_FLOAT32X3, offsetof(glyph_vertex, anchor)},
+                   {1, COG_GFX_VERTEX_UNORM8X4, offsetof(glyph_vertex, color)},
+                   {2, COG_GFX_VERTEX_FLOAT32X2, offsetof(glyph_vertex, offset)},
+                   {3, COG_GFX_VERTEX_FLOAT32X2, offsetof(glyph_vertex, uv)},
+                   {4, COG_GFX_VERTEX_UINT32, offsetof(glyph_vertex, page)}},
+};
+
+static pipelines *pipelines_for(const cog_gfx_targets *targets) {
     for (uint32_t i = 0; i < made.count; i++)
         if (!memcmp(&made.items[i].targets, targets, sizeof *targets)) return &made.items[i];
     if (made.count == made.capacity) {
         made.capacity = made.capacity ? made.capacity * 2 : 4;
         made.items = cog_realloc(made.items, made.capacity * sizeof *made.items);
     }
-    bool depth = targets->depth != COG_GFX_FORMAT_NONE;
+    drawing lines = {cog_gfx_shader_get("cog:shaders/debug"), &line_layout, COG_GFX_LINES};
     made.items[made.count] = (pipelines){
         .targets = *targets,
-        .hidden = depth ? make_pipeline(targets, "fs_hidden", COG_GFX_COMPARE_GREATER) : (cog_gfx_pipeline){},
-        .shown = make_pipeline(targets, "fs_debug", depth ? COG_GFX_COMPARE_LESS_EQUAL : COG_GFX_COMPARE_DEFAULT),
+        .hidden = make_pipeline(targets, &lines, "vs_debug", "fs_hidden", HIDDEN),
+        .shown = make_pipeline(targets, &lines, "vs_debug", "fs_debug", SHOWN),
     };
     return &made.items[made.count++];
 }
 
-void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection) {
+// Makes p's text pipelines, if not made yet.
+static void make_text_pipelines(pipelines *p) {
+    if (p->texts_made) return;
+    p->texts_made = true;
+    drawing glyphs = {cog_scene_debug_text_shader(), &glyph_layout, COG_GFX_TRIANGLES};
+    p->text_hidden = make_pipeline(&p->targets, &glyphs, "vs_text", "fs_text_hidden", HIDDEN);
+    p->text_shown = make_pipeline(&p->targets, &glyphs, "vs_text", "fs_text", SHOWN);
+    p->overlay = make_pipeline(&p->targets, &glyphs, "vs_overlay", "fs_text", OVER);
+}
+
+// cog:shaders/debug's uniform, as WGSL lays it out.
+typedef struct gpu_debug {
+    cog_mat4 view_projection;
+    cog_rect area;
+} gpu_debug;
+
+static_assert(sizeof(gpu_debug) == 80);
+
+// Draws count vertices from first with each of the pipelines given, those 0 left out.
+static void draw_with(cog_gfx_pipeline hidden, cog_gfx_pipeline shown, uint32_t first, uint32_t count) {
+    if (hidden.id) {
+        cog_gfx_set_pipeline(hidden);
+        cog_gfx_draw(first, count, 1);
+    }
+    cog_gfx_set_pipeline(shown);
+    cog_gfx_draw(first, count, 1);
+}
+
+void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection, cog_rect area) {
     cog_gfx_targets targets = cog_gfx_pass_targets();
     if (targets.depth == COG_GFX_FORMAT_NONE && !cog_gfx_targets_have_color(&targets)) return;
-    const pipelines *p = pipelines_for(&targets);
-    cog_gfx_set_vertex_buffers(&d->buffer, 1);
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(view_projection)});
-    if (p->hidden.id) {
-        cog_gfx_set_pipeline(p->hidden);
-        cog_gfx_draw(0, d->vertex_count, 1);
+    pipelines *p = pipelines_for(&targets);
+    gpu_debug uniform = {view_projection, area};
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(uniform)});
+    if (d->vertex_count) {
+        cog_gfx_set_vertex_buffers(&d->buffer, 1);
+        draw_with(p->hidden, p->shown, 0, d->vertex_count);
     }
-    cog_gfx_set_pipeline(p->shown);
-    cog_gfx_draw(0, d->vertex_count, 1);
+    if (d->world_vertices || d->overlay_vertices) {
+        make_text_pipelines(p);
+        // Kept for good, as the default font and its atlas are.
+        static cog_gfx_texture atlas;
+        static cog_gfx_sampler sampler;
+        if (!atlas.id) atlas = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(default_font()));
+        if (!sampler.id) sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp");
+        cog_gfx_set_vertex_buffers(&d->text_buffer, 1);
+        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.texture = atlas});
+        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.sampler = sampler});
+        if (d->world_vertices) draw_with(p->text_hidden, p->text_shown, 0, d->world_vertices);
+        if (d->overlay_vertices) draw_with((cog_gfx_pipeline){}, p->overlay, d->world_vertices, d->overlay_vertices);
+    }
     draws++;
 }
