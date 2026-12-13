@@ -303,6 +303,8 @@ cog_gfx_targets cog_gfx_pass_targets(void);
 // What the system's window gives gfx to draw into: its native surface, and its size now.
 typedef struct cog_gfx_window {
     void *metal_layer;        // macOS and iOS: the CAMetalLayer the window's view hosts
+    void *xlib_display;       // Linux on X11: the window's Display, opened after XInitThreads
+    uint64_t xlib_window;     // and its Window
     cog_size (*pixels)(void); // the window's drawable size in pixels now
 } cog_gfx_window;
 
