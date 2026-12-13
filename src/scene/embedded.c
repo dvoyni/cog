@@ -1,7 +1,7 @@
-// Scene's embedded resources (api.md, Resources): the WGSL source "cog:wgsl/scene", registered before main(), so any
-// shader can include it; and the shader "cog:shaders/unlit" and the mesh "cog:meshes/quad", made once, by the first
-// scene call that may need them, as embedded ids that core keeps loaded for good. The WGSL is the files beside this
-// one, in src/scene/wgsl/.
+// Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene" and "cog:wgsl/sprite", registered
+// before main(), so any shader can include them; and the shaders "cog:shaders/unlit" and "cog:shaders/sprite" and the
+// mesh "cog:meshes/quad", made once, by the first scene call that may need them, as embedded ids that core keeps
+// loaded for good. The WGSL is the files beside this one, in src/scene/wgsl/.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -14,6 +14,14 @@ static const char scene_wgsl[] = {
 
 static const char unlit_wgsl[] = {
 #embed "wgsl/unlit.wgsl"
+    , 0};
+
+static const char sprite_wgsl[] = {
+#embed "wgsl/sprite.wgsl"
+    , 0};
+
+static const char sprite_shader_wgsl[] = {
+#embed "wgsl/sprite_shader.wgsl"
     , 0};
 
 // A vertex of the built-in meshes: position, normal, UV and tangent, at locations 0 to 3.
@@ -32,8 +40,9 @@ static const vertex quad[] = {
     QUAD_VERTEX(-0.5f, -0.5f), QUAD_VERTEX(0.5f, 0.5f),  QUAD_VERTEX(-0.5f, 0.5f),
 };
 
-static void load_unlit(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_shader_create(res, unlit_wgsl, nullptr, 0);
+// A built-in shader, its source the payload.
+static void load_shader(void *source, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader_create(res, source, nullptr, 0);
 }
 
 static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool) {
@@ -42,6 +51,7 @@ static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool) {
 
 [[gnu::constructor]] static void embed_wgsl(void) {
     cog_gfx_embed_wgsl("cog:wgsl/scene", scene_wgsl);
+    cog_gfx_embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
 }
 
 void cog_scene_embed(void) {
@@ -50,7 +60,8 @@ void cog_scene_embed(void) {
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
     cog_mutex_lock(&embedding);
     if (!embedded) {
-        cog_resource_embed("cog:shaders/unlit", load_unlit, nullptr);
+        cog_resource_embed("cog:shaders/unlit", load_shader, (void *)unlit_wgsl);
+        cog_resource_embed("cog:shaders/sprite", load_shader, (void *)sprite_shader_wgsl);
         cog_resource_embed("cog:meshes/quad", load_quad, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }

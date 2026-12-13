@@ -124,60 +124,19 @@ TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_s
 
 // ---- drawn offscreen, read back at probe pixels
 
-// A cog_test_run body running checks, whose CHECKs return from it.
-#define BODY(checks)                                                                                                   \
-    static int body_##checks(void *) {                                                                                 \
-        checks();                                                                                                      \
-        return 0;                                                                                                      \
-    }
+#include "offscreen.h"
 
-// The target: its centre is the world's origin under the camera, one unit a pixel, +Y up.
-constexpr int32_t target_width = 640, target_height = 200;
-
-static void run_offscreen(cog_test_fn body) {
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {target_width, target_height}}, body,
-                                 nullptr));
-}
-
-// The scene drawn by the render callback, through the forward pipeline.
-static cog_scene scene;
-
-static void render_scene(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(scene, target);
-    probe_read(target);
-}
-
-// The scene, with a camera of height 0 at the origin clearing to blue, and the unlit material: the material.
+// The scene, with a camera clearing to blue, and the unlit material: the material.
 static cog_material make_scene(void) {
-    scene = cog_scene_create();
-    cog_node camera = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 255, 255}});
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
     return cog_material_create(cog_new_resource_id(),
                                &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
 }
 
-// A node under parent drawing the quad, 100 by 100, at x, y, with material.
-static cog_node square(cog_node parent, float x, float y, cog_material material) {
-    cog_node node = cog_node_create(scene, parent);
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
-    return node;
-}
-
 // Steps until the unlit shader is ready, then once more, so the material is too and the next render draws with it.
 static bool settle(void) {
-    while (cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/unlit")) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_test_step();
+    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
 }
-
-// White and the clear colour, blue, in BGRA order, as the target reads them.
-#define WHITE {255, 255, 255, 255}
-#define BLUE {255, 0, 0, 255}
-
-// The target pixel of world position x, y.
-#define AT(x, y) target_width / 2 + (x), target_height / 2 - (y)
 
 // ---- a game's own scene shader, created before any scene call, sharing unlit's group 0 layout
 

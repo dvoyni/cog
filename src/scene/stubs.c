@@ -30,7 +30,6 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_material_instance_data(cog_node, uint32_t, cog_bytes) {}
 void cog_node_set_light(cog_node, const cog_light *) {}
 void cog_node_set_sound_emitter(cog_node, cog_voice) {}
 void cog_node_set_sound_listener(cog_node, bool) {}
@@ -38,7 +37,6 @@ void cog_node_play_animation(cog_node, cog_animation, bool, float) {}
 void cog_node_set_animation_speed(cog_node, float) {}
 void cog_node_stop_animation(cog_node) {}
 float cog_node_get_animation_time(cog_node) { return 0; }
-void cog_node_set_sprite(cog_node, cog_gfx_sprite, cog_vec2) {}
 void cog_node_set_sprite_color(cog_node, cog_color) {}
 void cog_node_set_text(cog_node, cog_gfx_font, const char *, const cog_gfx_text_style *) {}
 void cog_node_set_text_color(cog_node, cog_color) {}

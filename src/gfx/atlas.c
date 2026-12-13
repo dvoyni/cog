@@ -399,16 +399,37 @@ cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
     return (cog_gfx_sprite){cog_resource_get(id, &cog_gfx_sprite_resource, __func__, nullptr).id};
 }
 
-cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
-    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
-    if (!s) return (cog_gfx_sprite_info){};
-    cog_mutex_lock(&lock);
+// s's info. Under the lock.
+static cog_gfx_sprite_info info_of(const sprite *s) {
     cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .desc = s->desc};
     if (s->placed_in) {
         float page = (float)s->placed_in->pages.page_size;
         info.layer = s->layer;
         info.uv = (cog_rect){s->x / page, s->y / page, s->size.w / page, s->size.h / page};
     }
+    return info;
+}
+
+cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
+    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, __func__, nullptr, nullptr);
+    if (!s) return (cog_gfx_sprite_info){};
+    cog_mutex_lock(&lock);
+    cog_gfx_sprite_info info = info_of(s);
     cog_mutex_unlock(&lock);
     return info;
+}
+
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                           cog_gfx_texture *texture, cog_gfx_filter *filter) {
+    const struct sprite *s = cog_resource_object(sprite.id, &cog_gfx_sprite_resource, call, nullptr, nullptr);
+    if (!s) return false;
+    cog_mutex_lock(&lock);
+    const atlas *a = s->placed_in;
+    if (a) {
+        *info = info_of(s);
+        *texture = a->texture;
+        *filter = a->filter;
+    }
+    cog_mutex_unlock(&lock);
+    return a;
 }

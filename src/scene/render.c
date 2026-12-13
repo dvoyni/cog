@@ -2,10 +2,11 @@
 // pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx pass, in the render callback.
 //
 // Group 0 of a pass is one buffer made for it, filled before its draws and let go once the pass ends, since WebGPU
-// applies a frame's buffer writes before its draws: the scene's data, the lights, the animation data, the instance
-// data, then each node drawn, each at an offset WebGPU can bind. Each draw binds its node's range, so its nodes start
-// at index 0. The scene's time, ambient light, lights, animations and instance data read zero until their tickets
-// fill them (#1550, #1556, #1561, #1549); culling, sorting and batching are #1551's, and depth #1552's.
+// applies a frame's buffer writes before its draws: the scene's data, the lights, the animation data, then the
+// material instance data of each node drawn that has some, cut to its material's instance_size, with zeroed room the
+// rest share, and each node drawn, each at an offset WebGPU can bind. Each draw binds its node's ranges, so its nodes and instances start at index 0, and its material's group 1
+// where the material changes. The scene's time, ambient light, lights and animations read zero until their tickets
+// fill them (#1550, #1556, #1561); culling, sorting and batching are #1551's, and depth #1552's.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -54,12 +55,17 @@ static uint32_t aligned(uint32_t size, uint32_t to) {
     return (size + to - 1) / to * to;
 }
 
-// A node to draw: its pipeline, its mesh and its world transform.
+// A node to draw: its pipeline, material and mesh, its world transform, its instance data, cut to its material's
+// instance_size, and the range of the pass's buffer its instance binding reads.
 typedef struct draw {
     cog_gfx_pipeline pipeline;
+    cog_material material;
     const cog_scene_mesh *mesh;
     cog_mat4 world;
     uint32_t layers;
+    cog_bytes instance;
+    uint32_t instance_size;          // its material's
+    uint32_t instance_at, instance_room;
 } draw;
 
 // What a pass draws from: its view and projection, and the layers it draws.
@@ -122,31 +128,60 @@ static gathered gather(const cog_scene_table *meshes, const cog_scene_pass *pass
         cog_gfx_pipeline pipeline = cog_scene_material_pipeline(material, pass->name, mesh, color, &size, call);
         if (!pipeline.id) continue;
         if (size > g.instance_size) g.instance_size = size;
-        g.draws[g.count++] = (draw){pipeline, mesh, cog_node_get_world_transform(node), cog_node_get_layers(node)};
+        cog_bytes instance = cog_scene_node_instance_data(node);
+        if (instance.size > size) instance.size = size;
+        g.draws[g.count++] = (draw){pipeline, material, mesh, cog_node_get_world_transform(node),
+                                    cog_node_get_layers(node), instance, size};
     }
     return g;
 }
 
-// A buffer of group 0's data for g's draws, the nodes from nodes_at: 0 if the device refused it.
+// Room for instance data of size, at least a vec4f's, as the built-in shaders declare, at a bindable offset.
+static uint32_t room_for(uint32_t size) {
+    return aligned(size > 16 ? size : 16, binding_alignment);
+}
+
+// Places g's draws' instance data from instances_at: each draw with data its own room for its material's
+// instance_size, and those without one zeroed room for the largest, shared. Gives where the nodes start, after it.
+static uint32_t place_instances(gathered *g) {
+    uint32_t at = instances_at;
+    for (uint32_t i = 0; i < g->count; i++) {
+        draw *d = &g->draws[i];
+        if (!d->instance.size) continue;
+        d->instance_at = at;
+        d->instance_room = room_for(d->instance_size);
+        at += d->instance_room;
+    }
+    uint32_t zeroed = room_for(g->instance_size);
+    for (uint32_t i = 0; i < g->count; i++) {
+        draw *d = &g->draws[i];
+        if (d->instance.size) continue;
+        d->instance_at = at;
+        d->instance_room = zeroed;
+    }
+    return at + zeroed;
+}
+
+// A buffer of group 0's data for g's draws, their nodes from nodes_at: 0 if the device refused it.
 static cog_gfx_buffer group_0(const view *v, const gathered *g, uint32_t nodes_at, cog_arena *arena) {
     uint32_t size = nodes_at + g->count * binding_alignment;
     unsigned char *data = memset(cog_arena_alloc(arena, size, 16), 0, size);
     gpu_scene scene = {.view = v->view, .projection = v->projection, .camera_position = v->position};
     memcpy(data, &scene, sizeof scene);
     for (uint32_t i = 0; i < g->count; i++) {
-        gpu_node node = {.world = g->draws[i].world, .layers = g->draws[i].layers};
+        const draw *d = &g->draws[i];
+        if (d->instance.size) memcpy(data + d->instance_at, d->instance.ptr, d->instance.size);
+        gpu_node node = {.world = d->world, .layers = d->layers};
         memcpy(data + nodes_at + i * binding_alignment, &node, sizeof node);
     }
     return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
                                  (cog_bytes){data, size});
 }
 
-// Draws g's draws into the pass begun, group 0 bound from buffer, the nodes from nodes_at. A pipeline or a mesh is set
-// only where it changes.
-static void draw_all(cog_gfx_buffer buffer, const gathered *g, uint32_t nodes_at) {
+// Draws g's draws into the pass begun, group 0 bound from buffer, their nodes from nodes_at. A pipeline, a material's
+// group 1 or a mesh is set only where it changes.
+static void draw_all(cog_gfx_buffer buffer, const gathered *g, uint32_t nodes_at, const char *call) {
     cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = buffer, .size = sizeof(gpu_scene)});
-    cog_gfx_set_binding((cog_gfx_slot){0, 2},
-                        (cog_gfx_bind){.buffer = buffer, .offset = instances_at, .size = nodes_at - instances_at});
     cog_gfx_set_binding((cog_gfx_slot){0, 3},
                         (cog_gfx_bind){.buffer = buffer, .offset = lights_at, .size = light_size});
     cog_gfx_set_binding((cog_gfx_slot){0, 4},
@@ -154,10 +189,13 @@ static void draw_all(cog_gfx_buffer buffer, const gathered *g, uint32_t nodes_at
     for (uint32_t i = 0; i < g->count; i++) {
         const draw *d = &g->draws[i];
         if (!i || d->pipeline.id != d[-1].pipeline.id) cog_gfx_set_pipeline(d->pipeline);
+        if (!i || d->material.id != d[-1].material.id) cog_scene_material_set_group_1(d->material, call);
         if (!i || d->mesh != d[-1].mesh) cog_gfx_set_vertex_buffers(&d->mesh->vertices, 1);
         cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = buffer,
                                                                  .offset = nodes_at + i * binding_alignment,
                                                                  .size = sizeof(gpu_node)});
+        cog_gfx_set_binding((cog_gfx_slot){0, 2},
+                            (cog_gfx_bind){.buffer = buffer, .offset = d->instance_at, .size = d->instance_room});
         cog_gfx_draw(0, d->mesh->vertex_count, 1);
     }
 }
@@ -182,11 +220,10 @@ void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     gathered g = gather(meshes, pass, &v, cog_gfx_get_screen_format(), arena, call);
-    // Room for one instance of the largest instance data, zeroed, and at least a vec4f's.
-    uint32_t nodes_at = instances_at + aligned(g.instance_size > 16 ? g.instance_size : 16, binding_alignment);
+    uint32_t nodes_at = place_instances(&g);
     cog_gfx_buffer buffer = g.count ? group_0(&v, &g, nodes_at, arena) : (cog_gfx_buffer){};
     cog_gfx_pass_begin(&pass->targets);
-    if (buffer.id) draw_all(buffer, &g, nodes_at);
+    if (buffer.id) draw_all(buffer, &g, nodes_at, call);
     cog_gfx_pass_end();
     cog_gfx_buffer_destroy(buffer);
     cog_arena_reset_to(arena, start);
