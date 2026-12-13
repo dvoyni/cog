@@ -62,6 +62,35 @@ bool cog_scene_node_drawn(cog_node node, uint32_t layers);
 // node compute none.
 uint64_t cog_scene_world_transforms_computed(void);
 
+// The axis-aligned box around box's eight corners under m, computed by Arvo's method.
+static inline cog_box cog_scene_box_transform(cog_box box, cog_mat4 m) {
+    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
+    float lo[3], hi[3];
+    for (int i = 0; i < 3; i++) {
+        lo[i] = hi[i] = m.m[12 + i];
+        for (int j = 0; j < 3; j++) {
+            float a = m.m[j * 4 + i] * min[j], b = m.m[j * 4 + i] * max[j];
+            lo[i] += a < b ? a : b;
+            hi[i] += a < b ? b : a;
+        }
+    }
+    return (cog_box){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}};
+}
+
+// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset.
+typedef struct cog_scene_frustum {
+    float planes[6][4];
+} cog_scene_frustum;
+
+// The frustum of view_projection, whose clip space has depth 0 to 1.
+cog_scene_frustum cog_scene_frustum_of(cog_mat4 view_projection);
+
+// Whether a sphere at center of radius reaches f: it lies on no plane's outer side.
+bool cog_scene_frustum_reaches_sphere(const cog_scene_frustum *f, cog_vec3 center, float radius);
+
+// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
+bool cog_scene_frustum_reaches_box(const cog_scene_frustum *f, cog_box box);
+
 // Rendering (render.c): each scene's clock, ambient light and what its prepare made for the frame, kept with the scene
 // from its create to its destroy.
 typedef struct cog_scene_render cog_scene_render;
@@ -72,10 +101,41 @@ void cog_scene_render_free(cog_scene_render *render);
 // scene's rendering state, NULL if scene cannot be used.
 cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
 
-// How often scenes' per-frame work has run so far, across every scene, and how often it uploaded group 0's nodes and
-// instances: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines, do each once.
+// How often scenes' per-frame work has run so far, across every scene, and how often group 0 was uploaded, once per
+// view a frame draws: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines through one
+// camera, do each once.
 uint64_t cog_scene_frames_prepared(void);
 uint64_t cog_scene_group_0_uploads(void);
+
+// The inspection hook (spec-v0.1.0.md, Testing Decisions): what each cog_scene_draw of the last frame that drew
+// anything gave gfx. Kept only while cog_scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
+// read between renders.
+typedef struct cog_scene_inspected_draw {
+    cog_mesh mesh;
+    cog_material material;
+    uint32_t instance_count;
+    const cog_node *nodes; // each instance's node, in instance order
+} cog_scene_inspected_draw;
+
+typedef struct cog_scene_inspected_pass {
+    const char *name;
+    cog_scene scene;
+    cog_node camera_node;      // {0} for a pass's own view
+    cog_mat4 view, projection; // the view drawn from
+    uint32_t layers;           // the layers it drew, 0 read as 1
+    cog_gfx_bind bindings[8];  // group 2, as the pass gave them
+    uint32_t binding_count;
+    const cog_scene_inspected_draw *draws; // in the order drawn
+    uint32_t draw_count;
+    const cog_node *culled; // in its layers, but with world bounds outside its frustum
+    uint32_t culled_count;
+} cog_scene_inspected_pass;
+
+// Starts keeping what draws give gfx, from the next cog_scene_draw, or stops and lets it go.
+void cog_scene_inspect(bool on);
+
+// The last frame's draws, in the order made, and their count in *count; valid until the next frame draws.
+const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
 // Cameras.
 
