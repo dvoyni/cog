@@ -1,5 +1,5 @@
 // Lights: an attachment kind whose record is a copy of the game's cog_light, collected by each prepare into world space
-// with its defaults applied, and culled per view by range (api.md, scene; architecture.md, Scene, Lights). Shading by
+// with its defaults applied, unless a hidden node switches it off, and culled per view by range (api.md, scene; architecture.md, Scene, Lights). Shading by
 // them is the shaders'; a light's layers apply per node there, since one array serves every node of a view.
 
 #include "core/core.h"
@@ -93,12 +93,14 @@ void cog_scene_lights_collect(cog_scene_lights *l, const cog_scene_table *table,
         l->visible_capacity = visible;
         l->visible = cog_realloc(l->visible, l->visible_capacity * sizeof *l->visible);
     }
-    l->count = table->count;
+    l->count = 0;
     l->camera_count = 0;
     const cog_light *records = (const cog_light *)table->records;
-    for (uint32_t i = 0; i < l->count; i++) {
-        l->nodes[i] = table->nodes[i];
-        l->lights[i] = in_world(&records[i], cog_node_get_world_transform(table->nodes[i]));
+    for (uint32_t i = 0; i < table->count; i++) {
+        // A hidden node, or one under a hidden node, switches its light off.
+        if (!cog_scene_node_shown(table->nodes[i])) continue;
+        l->nodes[l->count] = table->nodes[i];
+        l->lights[l->count++] = in_world(&records[i], cog_node_get_world_transform(table->nodes[i]));
     }
 }
 

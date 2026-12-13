@@ -1,8 +1,9 @@
 // Lights (api.md, scene; architecture.md, Scene, Lights): copies set and read back, stale nodes, and the visible lights
 // of a node without a camera, in this process; then, each in a child stepping an offscreen cog_test_run, a shader
 // reading each visible light's fields through cog:wgsl/scene with its defaults applied, a spot light on a turned child
-// node placed and aimed by its world transform, lights culled per camera by range and back once in range, a light's
-// layers leaving nodes outside them unlit, and cast_shadows changing nothing the forward pipeline draws.
+// node placed and aimed by its world transform, lights culled per camera by range and back once in range, a hidden
+// node switching its light off and its children's, a light's layers leaving nodes outside them unlit, and cast_shadows
+// changing nothing the forward pipeline draws.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -340,6 +341,51 @@ TEST_CHILD(culls) {
 TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directional_light_whatever_shadows_they_ask) {
     struct test_child child;
     SPAWN(culls, &child);
+    check_child(&child);
+}
+
+// ---- hiding a light's node, or a node above it, switches the light off until it is shown again
+
+static void hiding(void) {
+    scene = cog_scene_create();
+    cog_node camera = cog_node_create(scene, (cog_node){});
+    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 255, 255}});
+    cog_material material = settled_material(summing_wgsl, 0);
+    CHECK(material.id);
+    square((cog_node){}, 0, 0, material);
+    // A point light reaching the square, and a directional light under a parent of its own.
+    cog_node point = cog_node_create(scene, (cog_node){});
+    cog_node_set_light(point, &(cog_light){.type = COG_LIGHT_POINT, .range = 1000});
+    cog_node parent = cog_node_create(scene, (cog_node){});
+    cog_node directional = cog_node_create(scene, parent);
+    cog_node_set_light(directional, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2});
+    PROBE({AT(0, 0), SUM(1 + 2)});
+    LISTS(camera, point, directional);
+    cog_node_set_visible(point, false);
+    PROBE({AT(0, 0), SUM(2)});
+    LISTS(camera, directional);
+    cog_node_set_visible(parent, false);
+    PROBE({AT(0, 0), SUM(0)});
+    uint32_t count = 99;
+    CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
+    CHECK_EQ_UINT(0, count);
+    // Shown again, both are back the next frame.
+    cog_node_set_visible(point, true);
+    cog_node_set_visible(parent, true);
+    PROBE({AT(0, 0), SUM(1 + 2)});
+    LISTS(camera, point, directional);
+}
+
+BODY(hiding)
+
+TEST_CHILD(hides) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_hiding);
+}
+
+TEST(a_light_on_a_hidden_node_or_under_one_gives_no_light_and_is_not_listed_until_shown_again) {
+    struct test_child child;
+    SPAWN(hides, &child);
     check_child(&child);
 }
 

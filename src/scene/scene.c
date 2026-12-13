@@ -406,12 +406,16 @@ uint64_t cog_node_get_user_data(cog_node id) {
     return n ? n->user_data : 0;
 }
 
-bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
-    node *n = live(id);
-    if (!n || !(n->layers & (layers ? layers : 1))) return false;
+bool cog_scene_node_shown(cog_node id) {
+    if (!live(id)) return false;
     for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent)
         if (!pool.nodes[slot].visible) return false;
     return true;
+}
+
+bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
+    node *n = live(id);
+    return n && n->layers & (layers ? layers : 1) && cog_scene_node_shown(id);
 }
 
 // Transforms.

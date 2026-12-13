@@ -50,6 +50,9 @@ bool cog_scene_node_usable(cog_node node, const char *call);
 // Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
 cog_bytes cog_scene_node_instance_data(cog_node node);
 
+// Whether node and every node above it are visible. False, silently, for a node that cannot be used.
+bool cog_scene_node_shown(cog_node node);
+
 // Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_node node, uint32_t layers);
@@ -111,8 +114,8 @@ typedef struct cog_scene_lights {
 
 void cog_scene_lights_free(cog_scene_lights *lights);
 
-// Collects the lights of table into lights, from their nodes' world transforms, with room for camera_count cameras'
-// visible lights, those kept before dropped.
+// Collects the lights of table into lights, from their nodes' world transforms, but for those cog_scene_node_shown
+// hides, with room for camera_count cameras' visible lights, those kept before dropped.
 void cog_scene_lights_collect(cog_scene_lights *lights, const cog_scene_table *table, uint32_t camera_count);
 
 // The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their

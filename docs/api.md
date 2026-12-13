@@ -1240,6 +1240,7 @@ COG_THREADSAFE void          cog_animation_destroy(cog_animation animation);
 
 // Lights. The light node's world transform places it; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// Hiding its node, or a node above it, switches it off: it gives no light and is listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
 
 typedef struct cog_light {
@@ -1275,7 +1276,7 @@ typedef struct cog_scene_pass {
 // Culls, sorts and batches the visible nodes, then draws them in one gfx pass
 void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same
+const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
 const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
 const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward calls it last in each color pass
@@ -1304,7 +1305,7 @@ cog_quat  cog_node_get_rotation(cog_node node);
 cog_vec3  cog_node_get_scale(cog_node node);
 cog_mat4  cog_node_get_world_transform(cog_node node);            // computed on request when a parent changed
 
-void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children; default true
+void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
 bool      cog_node_is_visible(cog_node node);                     // the node's own flag, not its parents'
 void      cog_node_set_layers(cog_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
 uint32_t  cog_node_get_layers(cog_node node);
