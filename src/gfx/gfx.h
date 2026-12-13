@@ -249,7 +249,8 @@ void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 
 // cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made, made again
 // under the same handle once pixels gives another size; presenting ends a pass the render left open and submits the
-// frame's commands.
+// frame's commands, and where the frame started readbacks, waits for the GPU to finish them, so they have landed once
+// it returns.
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
 
@@ -399,5 +400,18 @@ void cog_gfx_unmake(cog_gfx_object *object);
 
 // Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+
+// Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
+// copying into a buffer the frame's commands fill, and lands it on the main thread once that buffer is mapped; polls,
+// gets and closes come from any thread. A readback has two references: its handle's, which closing gives up, and its
+// copy's, which landing gives up. The last to give up its reference frees it, so closing a pending readback abandons
+// it.
+typedef struct cog_gfx_readback_object cog_gfx_readback_object;
+
+// A new pending readback, in a new handle given in handle.
+cog_gfx_readback_object *cog_gfx_readback_start(cog_gfx_readback *handle);
+
+// Lands readback with data, from cog_alloc, which it takes; with no data, FAILED. Gives up the copy's reference.
+void cog_gfx_readback_land(cog_gfx_readback_object *readback, cog_bytes data);
 
 #endif // COG_GFX_H

@@ -60,8 +60,4 @@ void cog_gfx_dispatch(uint32_t, uint32_t, uint32_t) {}
 void cog_gfx_dispatch_indirect(cog_gfx_buffer, uint64_t) {}
 
 // Readback
-cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture, const cog_gfx_texture_region *) { return (cog_gfx_readback){}; }
 cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer, uint64_t, uint64_t) { return (cog_gfx_readback){}; }
-cog_gfx_readback_state cog_gfx_readback_poll(cog_gfx_readback) { return 0; }
-cog_bytes cog_gfx_readback_get_data(cog_gfx_readback) { return (cog_bytes){}; }
-void cog_gfx_readback_close(cog_gfx_readback) {}
