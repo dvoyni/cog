@@ -39,4 +39,14 @@ void cog_windows_release_lost_keys(void); // once the messages waiting are handl
 void cog_windows_forget_keys(void);       // the window lost focus: no key is held
 void cog_windows_read_labels(void);       // the thread's layout's labels into the input
 
+// DirectInput's pads, from dinput.c, which gamepads.c drives beside XInput's: start loads dinput8.dll; find opens the
+// game controllers attached that XInput does not take and a line maps, each left out until it connects; read hands
+// the connected pads' changes to their slots, disconnecting a pad whose device keeps failing; connect_left_out
+// connects those left out while a slot is free; stop disconnects and closes every pad and frees the DLL.
+void cog_windows_dinput_start(void);
+void cog_windows_dinput_find(void);
+void cog_windows_dinput_read(void);
+void cog_windows_dinput_connect_left_out(void);
+void cog_windows_dinput_stop(void);
+
 #endif // COG_PLATFORM_WIN32_H

@@ -663,7 +663,8 @@ void *cog_windows_window(void);
 extern bool cog_windows_class_refused;
 
 // Gamepads on Windows, from platform/windows/gamepads.c: XInput's four pads, handed to the Input section's backend
-// interface. XInput's layout is the standard one, so they map directly. All are the main thread's.
+// interface, beside DirectInput's below. XInput's layout is the standard one, so they map directly. All are the main
+// thread's.
 
 // A pad's state as XInput gives it, XINPUT_GAMEPAD's fields.
 typedef struct cog_xinput_gamepad {
@@ -693,8 +694,9 @@ void cog_windows_gamepads_start(void);
 void cog_windows_gamepads_stop(void);
 
 // Each frame's, at step 1, once started: takes the hidden window's messages; after a device change, looks for pads at
-// the empty indices, since polling one is slow; reads every connected pad, disconnecting those gone, and connects
-// those left out while a slot is free; and stops a rumble whose duration has passed in the engine's time.
+// the empty XInput indices, since polling one is slow, and for DirectInput's devices; reads every connected pad,
+// disconnecting those gone, and connects those left out while a slot is free; and stops a rumble whose duration has
+// passed in the engine's time.
 void cog_windows_read_gamepads(void);
 
 // For tests: the hidden window's HWND, NULL until started and once stopped.
@@ -736,6 +738,67 @@ void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_
 
 // What layout, an HKL, types on each key, as cog_input_labels takes them, into the labels of the keys it labels.
 void cog_windows_read_layout_labels(void *layout, cog_key_label *labels);
+
+// DirectInput's pads, from platform/windows/dinput.c: those XInput does not take, through DirectInput 8 from
+// dinput8.dll loaded at run time, mapped through SDL_GameControllerDB (the Gamepad mappings section), their code
+// following GLFW's. They are looked for as the gamepads start and after each device change the hidden window hears,
+// which is also their cooperative level's window, read with XInput's pads each frame, and have no rumble.
+
+// A game controller DirectInput enumerates, from its DIDEVICEINSTANCEW.
+typedef struct cog_dinput_device {
+    uint8_t instance[16];     // guidInstance's bytes, which tell the device apart while it is attached
+    uint16_t vendor, product; // from guidProduct's Data1 where its Data4 ends in "PIDVID", else 0
+    char name[780];           // tszProductName's 260 UTF-16 units in UTF-8
+} cog_dinput_device;
+
+// An object of a device, as its EnumObjects gives it: one of DIJOYSTATE's six axes, a slider, a button or a POV hat.
+typedef enum cog_dinput_object : uint8_t {
+    COG_DINPUT_X_AXIS,
+    COG_DINPUT_Y_AXIS,
+    COG_DINPUT_Z_AXIS,
+    COG_DINPUT_RX_AXIS,
+    COG_DINPUT_RY_AXIS,
+    COG_DINPUT_RZ_AXIS,
+    COG_DINPUT_SLIDER,
+    COG_DINPUT_BUTTON,
+    COG_DINPUT_POV,
+} cog_dinput_object;
+
+constexpr uint32_t cog_dinput_object_capacity = 128; // the objects of a device kept, in their order
+
+// A device's state, DIJOYSTATE's fields, as GetDeviceState fills them.
+typedef struct cog_dinput_state {
+    int32_t axes[8];     // lX, lY, lZ, lRx, lRy, lRz and the two sliders, each -32768 to 32767, +Y down
+    uint32_t povs[4];    // hundredths of a degree clockwise from up, 0xFFFF in the low word while centred
+    uint8_t buttons[32]; // 0x80 set while down
+} cog_dinput_state;
+
+typedef enum cog_dinput_read_result : uint8_t {
+    COG_DINPUT_READ,   // the state was read
+    COG_DINPUT_LOST,   // DIERR_INPUTLOST or DIERR_NOTACQUIRED: the device is to be acquired again
+    COG_DINPUT_FAILED, // any other failure
+} cog_dinput_read_result;
+
+// DirectInput's and raw input's calls, which a test may put in place of the system's own before
+// cog_windows_gamepads_start.
+typedef struct cog_dinput_calls {
+    // EnumDevices' game controllers attached: found with each one, and payload.
+    void (*enumerate)(void (*found)(const cog_dinput_device *device, void *payload), void *payload);
+    // GetRawInputDeviceList's HID devices: found with each one's vendor, product and RIDI_DEVICENAME, and payload.
+    void (*list_raw_inputs)(void (*found)(uint16_t vendor, uint16_t product, const char *name, void *payload),
+                            void *payload);
+    // CreateDevice for the device instance names, its cooperative level the hidden window's, non-exclusive and in the
+    // background, DIJOYSTATE's data format, and every axis's range -32768 to 32767, then Acquire: the device, or NULL
+    // where it could not be made, its objects in objects, up to cog_dinput_object_capacity, and their count.
+    void *(*open)(const uint8_t instance[16], cog_dinput_object *objects, uint32_t *object_count);
+    cog_dinput_read_result (*read)(void *device, cog_dinput_state *state); // Poll, then GetDeviceState
+    void (*acquire)(void *device);                                         // Acquire
+    void (*close)(void *device);                                           // Unacquire, then Release
+} cog_dinput_calls;
+
+// DirectInput's calls, through dinput8.dll loaded at cog_windows_gamepads_start, unless a test put its own in place;
+// with no DLL, none finds a device.
+extern cog_dinput_calls cog_windows_dinput;
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)
