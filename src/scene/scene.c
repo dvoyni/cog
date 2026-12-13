@@ -23,7 +23,11 @@
 // No slot: a root's parent, a missing child or sibling, the end of the free list.
 constexpr uint32_t none = UINT32_MAX;
 
-static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {[COG_SCENE_CAMERA] = sizeof(cog_camera)};
+static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
+    [COG_SCENE_CAMERA] = sizeof(cog_camera),
+    [COG_SCENE_MESH] = sizeof(cog_mesh),
+    [COG_SCENE_MATERIAL] = sizeof(cog_material),
+};
 
 typedef struct scene {
     cog_scene handle;
@@ -241,6 +245,7 @@ static cog_mat4 world_of(uint32_t slot) {
 
 cog_scene cog_scene_create(void) {
     if (!usable(__func__)) return (cog_scene){};
+    cog_scene_embed();
     scene *s = cog_alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->root = new_node(s, none);

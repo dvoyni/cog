@@ -200,7 +200,8 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 // Includes starting with cog: are the sources registered here, which need no file system.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
-// replaces its text. Both stay valid for good.
+// replaces its text. Both stay valid for good. The first 16 paths allocate nothing, so a module's constructor can
+// register its sources before main(), ahead of any shader including them, without fixing the game's allocator.
 COG_THREADSAFE void cog_gfx_embed_wgsl(const char *path, const char *text);
 
 // A ready shader's reflection, for pipelines and for scene's materials, which find bindings by name in it: NULL until
@@ -301,8 +302,8 @@ void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
 
-// For tests: the size of the target the render callback draws into, the window's texture or the offscreen one; {0, 0}
-// outside the render callback.
+// The size of the target the render callback draws into, the window's texture or the offscreen one, for scene's cameras
+// and for tests; {0, 0} outside the render callback.
 cog_size cog_gfx_target_size(void);
 
 // The GPU adapter's vendor and name, for cog_get_platform_info: "" until the device exists, then fixed. From any

@@ -28,13 +28,20 @@ typedef struct shader {
 
 // ---- embedded sources
 
+typedef struct embedded_source {
+    const char *path, *text;
+} embedded_source;
+
+// The first sources stay in place, so registering them allocates nothing, as before main() runs, before a game sets
+// its allocator.
+constexpr uint32_t first_sources = 16;
+static embedded_source first[first_sources];
+
 static struct {
     cog_mutex lock;
-    struct embedded {
-        const char *path, *text;
-    } *sources;
+    embedded_source *sources;
     uint32_t count, capacity;
-} embedded;
+} embedded = {.sources = first, .capacity = first_sources};
 
 void cog_gfx_embed_wgsl(const char *path, const char *text) {
     cog_mutex_lock(&embedded.lock);
@@ -42,12 +49,15 @@ void cog_gfx_embed_wgsl(const char *path, const char *text) {
     while (i < embedded.count && strcmp(embedded.sources[i].path, path) != 0) i++;
     if (i == embedded.count) {
         if (embedded.count == embedded.capacity) {
-            embedded.capacity = embedded.capacity ? embedded.capacity * 2 : 8;
-            embedded.sources = cog_realloc(embedded.sources, embedded.capacity * sizeof *embedded.sources);
+            embedded.capacity *= 2;
+            embedded_source *more = cog_alloc(embedded.capacity * sizeof *more);
+            memcpy(more, embedded.sources, embedded.count * sizeof *more);
+            if (embedded.sources != first) cog_free(embedded.sources);
+            embedded.sources = more;
         }
         embedded.count++;
     }
-    embedded.sources[i] = (struct embedded){path, text};
+    embedded.sources[i] = (embedded_source){path, text};
     cog_mutex_unlock(&embedded.lock);
 }
 

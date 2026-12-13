@@ -66,6 +66,10 @@ bool cog_gfx_rendering(void) {
     return false;
 }
 
+cog_size cog_gfx_target_size(void) {
+    return (cog_size){};
+}
+
 // Never called, with no device.
 bool cog_gfx_make(cog_gfx_object *, char *) {
     return false;
