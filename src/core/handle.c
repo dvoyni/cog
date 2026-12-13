@@ -35,11 +35,7 @@ static cog_handle_slot *live_slot(cog_handles *handles, uint64_t id) {
 }
 
 void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call) {
-    if (!handles->silent) cog_fail_at_call(call, "%s 0x%016" PRIx64 " is stale", handles->name, id);
-}
-
-static void fail_stale(const cog_handles *handles, uint64_t id, const char *call) {
-    if (call) cog_handle_fail_stale(handles, id, call);
+    if (call && !handles->silent) cog_fail_at_call(call, "%s 0x%016" PRIx64 " is stale", handles->name, id);
 }
 
 // A slot never used before, at the end of the table. Under the table's mutex.
@@ -85,7 +81,7 @@ void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *
     void *object = slot ? slot->object : nullptr;
     cog_mutex_unlock(&handles->mutex);
     if (failed) *failed = !slot;
-    if (!slot) fail_stale(handles, id, call);
+    if (!slot) cog_handle_fail_stale(handles, id, call);
     return object;
 }
 
@@ -95,7 +91,7 @@ bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char 
     cog_handle_slot *slot = live_slot(handles, id);
     if (slot) slot->object = object;
     cog_mutex_unlock(&handles->mutex);
-    if (!slot) fail_stale(handles, id, call);
+    if (!slot) cog_handle_fail_stale(handles, id, call);
     return slot;
 }
 
@@ -114,6 +110,6 @@ void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call) {
         }
     }
     cog_mutex_unlock(&handles->mutex);
-    if (!slot) fail_stale(handles, id, call);
+    if (!slot) cog_handle_fail_stale(handles, id, call);
     return object;
 }

@@ -369,9 +369,10 @@ static int name_of(const char *id, uint64_t handle, char *buffer, size_t size) {
 }
 
 // Fails call for the get, use or destroy of type given handle, which holds a resource of held, the id's when id is
-// given.
+// given. A NULL call fails nothing.
 static void fail_holds_another(const char *call, const char *id, uint64_t handle, const cog_resource_type *held,
                                const cog_resource_type *type) {
+    if (!call) return;
     char name[message_size];
     name_of(id, handle, name, sizeof name);
     cog_fail_at_call(call, "%s holds a %s, not a %s", name, held->name, type->name);

@@ -109,7 +109,7 @@ bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char 
 // Retires id for good, and gives the object it held. NULL for 0, silently, and for a stale handle, failing call.
 void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
 
-// Fails call for the stale handle id, unless the table is silent.
+// Fails call for the stale handle id, unless the table is silent or call is NULL, which fails nothing.
 void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call);
 
 // Resources (api.md, Resources; architecture.md, Resources), for the modules' gets and creates. Every resource sits in
