@@ -467,6 +467,9 @@ extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 // puts it into res, a handle from cog_new_resource_id, which its owner destroys with itself. Refusals fail call.
 cog_gfx_atlas cog_gfx_atlas_create_part(cog_resource res, const cog_gfx_atlas_desc *desc, const char *call);
 
+// How atlas's sprites are sampled, as its desc gave it: LINEAR for 0, and for a stale atlas, failing the call.
+cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas);
+
 // Makes a sprite's pixels, size's in its atlas's format, into pixels; NULL pixels when it never will, so it can let go
 // of payload.
 typedef void (*cog_gfx_sprite_make_fn)(void *payload, void *pixels);
@@ -481,10 +484,12 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
 
 // Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
 // stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
-// A font, font.c's, is a resource holding a face, its metrics and an R8 atlas of its own, part of it, without mips.
-// A glyph, by its glyph index, is rasterized the first time it is asked for, by a background job item, into a sprite
-// inserted into the font's atlas. "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is
-// embedded with cog_resource_embed by the first font call.
+// A font, font.c's, is a resource holding a face, its metrics, its rendering and an R8 atlas of its own, part of it,
+// without mips, filtered NEAREST for a pixel font and LINEAR otherwise, and the fallback its chain goes on to. A
+// glyph, by its font and glyph index, its own or a fallback's, is rasterized in the font's rendering at its raster
+// size the first time it is asked for, by a background job item, into a sprite inserted into the font's atlas.
+// "cog:fonts/default", JetBrains Mono's Latin-1 subset embedded from vendor/, is embedded with cog_resource_embed by
+// the first font call.
 
 typedef struct cog_gfx_face cog_gfx_face;
 
@@ -501,6 +506,9 @@ cog_gfx_font_metrics cog_gfx_face_metrics(const cog_gfx_face *face);
 // in its character map, 0, the missing glyph, for one it lacks.
 uint32_t cog_gfx_face_glyph_count(const cog_gfx_face *face);
 uint32_t cog_gfx_face_glyph_index(const cog_gfx_face *face, uint32_t codepoint);
+
+// How far glyph moves the pen, in ems, from the face's hmtx table: 0 for a glyph index it lacks.
+float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph);
 
 // A glyph rasterized at raster_size pixels to the em, in its box: the pixels its outline touches, grown by a padding
 // on every side.
@@ -539,19 +547,48 @@ void cog_gfx_sdf_from_coverage(const uint8_t *coverage, cog_size size, float spr
 extern const cog_resource_type cog_gfx_font_resource;
 
 // What rasterizes a font's glyphs: its face, NULL for 0 and a font that failed, which stays valid until the font is
-// destroyed; the pixels to its em; and the spread of its SDF, in pixels.
+// destroyed; its rendering; the pixels to its em, 48 by default for SDF and 16 otherwise; and the spread of its SDF,
+// in pixels.
 typedef struct cog_gfx_font_face {
     const cog_gfx_face *face;
+    cog_gfx_font_rendering rendering;
     float raster_size;
     float spread;
 } cog_gfx_font_face;
 cog_gfx_font_face cog_gfx_font_get_face(cog_gfx_font font);
 
-// The sprite of font's glyph, by its glyph index, at once and the same each time. The first ask inserts it into the
-// font's atlas, placed and reading PENDING, its pivot on the pen at the baseline, and starts a background job item
-// rasterizing its SDF, which is then uploaded. 0 for a glyph that draws nothing, such as a space, for a glyph index
-// the font lacks or one with no room left in the atlas, and for 0 and a font that failed.
+// glyph of how.face as a font rasterizes it, at how.raster_size in how.rendering: its SDF of how.spread; its coverage
+// for BITMAP; and for PIXEL its coverage thresholded at half, 255 or 0, with the pen and the baseline on whole
+// pixels. A fallback's glyph is rasterized with its own face and the font's rendering and sizes.
+cog_gfx_glyph_raster cog_gfx_font_face_raster(cog_gfx_font_face how, uint32_t glyph);
+
+// glyph's box alone, padded as cog_gfx_font_face_raster pads it: by cog_gfx_sdf_padding for SDF, by nothing otherwise.
+cog_gfx_glyph_raster cog_gfx_font_face_box(cog_gfx_font_face how, uint32_t glyph);
+
+// The sprite of font's own glyph, by its glyph index, at once and the same each time. The first ask inserts it into
+// the font's atlas, placed and reading PENDING, its pivot on the pen at the baseline, and starts a background job item
+// rasterizing it, which is then uploaded. 0 for a glyph that draws nothing, such as a space, for a glyph index the font
+// lacks or one with no room left in the atlas, and for 0 and a font that failed.
 cog_gfx_sprite cog_gfx_font_glyph(cog_gfx_font font, uint32_t glyph);
+
+// The per-character step of layout (architecture.md, Graphics, Fonts): a character of a line of font's text, placed at
+// a pen. Its glyph comes from the first font of font's chain of fallbacks that has it, skipping destroyed and failed
+// ones, or is font's own missing glyph when none has it; its sprite is in font's own atlas, rasterized as font
+// rasterizes its own, and kept by the font it comes from and its glyph index. Its advance and its box are that font's,
+// at font's raster size. A pixel font's pen and baseline, and so its glyph, land on whole design pixels, ems times its
+// raster size, and its advance is a whole number of them.
+typedef struct cog_gfx_font_char {
+    cog_gfx_sprite sprite; // as cog_gfx_font_glyph gives one: 0 for a glyph that draws nothing
+    cog_gfx_font font;     // the font of the chain its glyph comes from
+    uint32_t glyph;        // its glyph index there, 0 for the missing glyph
+    cog_vec2 pen;          // where it is placed: the pen given, on the nearest whole design pixel for a pixel font
+    float advance;         // in ems, from pen to the next character's
+    cog_rect rect;         // the sprite's, in ems from the line's start, +Y up; {pen, advance wide, 0 high} for none
+} cog_gfx_font_char;
+
+// codepoint of font's text placed at pen, in ems from the line's start on its baseline, +Y up; all 0 for 0 and a font
+// that failed, and a stale font fails call. From any thread.
+cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call);
 
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;

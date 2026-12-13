@@ -197,18 +197,17 @@ static void check_font_refused(cog_bytes file, const cog_gfx_font_desc *desc, co
 
 TEST(an_empty_file_or_a_desc_out_of_range_returns_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_gfx_font_create: file is empty");
-    EXPECT_ERROR("cog_gfx_font_create: rendering BITMAP or PIXEL is not supported yet");
     EXPECT_ERROR("cog_gfx_font_create: rendering is no cog_gfx_font_rendering");
     EXPECT_ERROR("cog_gfx_font_create: raster_size is not from 0 to 8192");
     EXPECT_ERROR("cog_gfx_font_create: max_outline is not from 0 to 1");
     cog_bytes font = COG_BYTES(jetbrains_mono);
     check_font_refused((cog_bytes){}, nullptr, "cog_gfx_font_create: file is empty");
     check_font_refused((cog_bytes){jetbrains_mono, 0}, nullptr, "cog_gfx_font_create: file is empty");
-    check_font_refused(font, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_BITMAP},
-                       "cog_gfx_font_create: rendering BITMAP or PIXEL is not supported yet");
     check_font_refused(font, &(cog_gfx_font_desc){.rendering = (cog_gfx_font_rendering)3},
                        "cog_gfx_font_create: rendering is no cog_gfx_font_rendering");
     check_font_refused(font, &(cog_gfx_font_desc){.raster_size = -1},
+                       "cog_gfx_font_create: raster_size is not from 0 to 8192");
+    check_font_refused(font, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = -16},
                        "cog_gfx_font_create: raster_size is not from 0 to 8192");
     check_font_refused(font, &(cog_gfx_font_desc){.max_outline = -0.5f},
                        "cog_gfx_font_create: max_outline is not from 0 to 1");
