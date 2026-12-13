@@ -5,10 +5,13 @@
 // The callbacks and the rate are set from any thread under one lock; the rest belongs to the main thread, except the
 // updating flag, which the update job clears as it ends. Update k falls due at origin + k / rate, so the updates due
 // at a frame are the slots passed since the last counted, however late the frame or long the previous update. Changing
-// the rate moves the origin to the next slot under the old rate and counts again from there.
+// the rate moves the origin to the next slot under the old rate and counts again from there, and resuming moves it on
+// by the time suspended.
 
+#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
+#include "scene/scene.h"
 #include "cog.h"
 
 #include <math.h>
@@ -40,6 +43,11 @@ static struct {
     double rate_used;
     uint64_t counted; // slots run or dropped since origin
     uint32_t due;     // the updates the running job runs
+    enum { awake, suspend_asked, suspended } lifecycle;
+    double suspended_at;  // by cog_hooks.clock, while suspended
+    double suspended_for; // the time spent suspended before
+    uint64_t frames;      // frames and steps begun
+    double frame_at, previous_frame_at; // by cog_loop_time, when the latest and the one before began
 } loop;
 
 // One queued piece of work, its data's copy after it, aligned.
@@ -143,8 +151,8 @@ static void apply_queue(void) {
 }
 
 // Delivers the events taken, then runs the updates due, each reading the callback anew, so one set meanwhile is the
-// one called, and taking the input snapshot as it starts; each is followed by the high-priority items it left where
-// there are no workers. As a job's item, or inline.
+// one called, and taking the input snapshot and clearing the debug shapes as it starts; each is followed by the
+// high-priority items it left where there are no workers. As a job's item, or inline.
 static bool run_updates(void *, uint32_t) {
     cog_events_deliver();
     for (uint32_t i = 0; i < loop.due && !quitting(); i++) {
@@ -154,6 +162,7 @@ static bool run_updates(void *, uint32_t) {
         cog_mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
+        cog_scene_debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
@@ -200,11 +209,9 @@ static bool has_update(void) {
     return has;
 }
 
-// Step 4: starts the updates due, in a job on a worker, or inline where there is none. Without a callback, slots pass
-// with nothing run, but a job still starts to deliver the events recorded.
-static void start_updates(bool before) {
-    loop.due = count_due(cog_hooks.clock(), before);
-    if (!loop.due || !(has_update() || cog_events_recorded())) return;
+// Starts a job running loop.due updates, on a worker, or inline where there is none, with the snapshot and the events
+// recorded taken for it.
+static void start_job(void) {
     cog_window_snapshot();
     cog_events_take();
     __atomic_store_n(&loop.updating, true, __ATOMIC_RELAXED);
@@ -214,6 +221,13 @@ static void start_updates(bool before) {
     }
     // Asked nothing of: the updating flag tells when it ends.
     cog_job_release(cog_job_run(run_updates, nullptr, 1, COG_JOB_HIGH));
+}
+
+// Step 4: starts the updates due. Without a callback, slots pass with nothing run, but a job still starts to deliver
+// the events recorded.
+static void start_updates(bool before) {
+    loop.due = count_due(cog_hooks.clock(), before);
+    if (loop.due && (has_update() || cog_events_recorded())) start_job();
 }
 
 void cog_loop_wait_for_update(void) {
@@ -234,16 +248,65 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
+    loop.frame_at = cog_loop_time();
     cog_device_start();
+    cog_audio_start(!cog_test_no_audio());
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
+    cog_file_wait_for_writes();
     cog_device_stop();
+    cog_audio_stop();
 }
 
-// The default render: every scene with the forward pipeline, once scene draws.
-static void render_default(void *, cog_gfx_texture) {}
+void cog_loop_suspend(void) {
+    if (loop.lifecycle == awake) loop.lifecycle = suspend_asked;
+}
+
+// The frame's step 4 when a suspend was asked: the last update, the slots due counted as run, and the writes it left,
+// waited for.
+static void suspend(bool before) {
+    cog_loop_wait_for_update();
+    cog_event_record((cog_event){COG_EVENT_SUSPEND});
+    count_due(cog_hooks.clock(), before);
+    loop.due = 1;
+    start_job();
+    cog_loop_wait_for_update();
+    cog_file_wait_for_writes();
+    loop.lifecycle = suspended;
+    loop.suspended_at = cog_hooks.clock();
+    cog_audio_suspend();
+}
+
+void cog_loop_resume(void) {
+    if (loop.lifecycle != suspended) return;
+    double away = cog_hooks.clock() - loop.suspended_at;
+    loop.origin += away;
+    loop.suspended_for += away;
+    loop.lifecycle = awake;
+    cog_audio_resume();
+    cog_event_record_first((cog_event){COG_EVENT_RESUME});
+}
+
+static void record_low_memory(void *) {
+    cog_event_record((cog_event){COG_EVENT_LOW_MEMORY});
+}
+
+void cog_loop_low_memory(void) {
+    cog_loop_queue(record_low_memory, nullptr, 0);
+    bump_signal();
+}
+
+double cog_loop_time(void) {
+    if (loop.lifecycle == suspended) return loop.suspended_at - loop.suspended_for;
+    return cog_hooks.clock() - loop.suspended_for;
+}
+
+// The render callback where the game sets none.
+static void render_default(void *, cog_gfx_texture target) {
+    cog_scene_render_default(target);
+}
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
 // presenting it.
@@ -259,27 +322,56 @@ static void render(void) {
     if (cog_hooks.present) cog_hooks.present();
 }
 
+uint64_t cog_loop_frames(void) {
+    return loop.frames;
+}
+
+double cog_loop_frame_delta(void) {
+    return loop.frame_at - loop.previous_frame_at;
+}
+
+// Counts a frame or step begun, and when, by cog_loop_time.
+static void begin(void) {
+    loop.frames++;
+    loop.previous_frame_at = loop.frame_at;
+    loop.frame_at = cog_loop_time();
+}
+
 bool cog_loop_frame(void) {
     if (quitting()) return false;
+    begin();
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
-    if (updating()) return !quitting();
+    if (loop.lifecycle == suspend_asked) suspend(false);
+    if (updating() || loop.lifecycle == suspended) return !quitting();
     render();
     if (!quitting()) start_updates(false);
     return !quitting();
 }
 
+// False once the engine has quit, the writes in flight waited for.
+static bool step_ends(void) {
+    if (!quitting()) return true;
+    cog_file_wait_for_writes();
+    return false;
+}
+
 bool cog_loop_step(void) {
-    if (quitting()) return false;
+    if (quitting()) return step_ends();
+    begin();
     if (cog_hooks.begin_frame) cog_hooks.begin_frame();
     apply_queue();
-    start_updates(true);
-    cog_loop_wait_for_update();
+    if (loop.lifecycle == suspend_asked) {
+        suspend(true);
+    } else if (loop.lifecycle == awake) {
+        start_updates(true);
+        cog_loop_wait_for_update();
+    }
     apply_queue();
     cog_job_run_background(cog_hooks.clock);
-    if (!quitting()) render();
-    return !quitting();
+    if (loop.lifecycle == awake && !quitting()) render();
+    return step_ends();
 }
 
 double cog_loop_next_frame_time(void) {

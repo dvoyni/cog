@@ -837,6 +837,8 @@ TEST(a_resource_failing_after_its_id_is_ready_fails_the_id_logged_once_and_destr
     unload("late/a");
 }
 
+static _Atomic bool failed_returned;
+
 static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes, bool) {
     char sub[64];
     snprintf(sub, sizeof sub, "%s#a", id);
@@ -844,12 +846,17 @@ static void create_then_fail(void *, cog_resource res, const char *id, cog_bytes
     cog_resource_fail(res, "wrong");
     // Created after the id failed, so dropped.
     saw.returned[0] = test_create(res);
+    failed_returned = true;
 }
 
 TEST(an_id_its_loader_fails_has_everything_it_created_destroyed_and_later_creates_dropped) {
     forget_saw();
     destroyed = 0;
+    failed_returned = false;
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("failall/*", create_then_fail, nullptr, "failall/a"));
+    // The id fails, and its error is logged, before the loader's thread destroys what it created and the dropped create
+    // returns.
+    CHECK(run_until(is_set, &failed_returned));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"failall/a\": wrong", heard.last);
     CHECK_EQ_INT(2, destroyed);
@@ -951,6 +958,54 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     cog_resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
+// Why a module's call refuses handle, as a play of a failed sound is refused: "" where the read logged why itself, and
+// "not FAILED" for a handle that does not read FAILED.
+static char refused[cog_resource_why_size];
+
+static const char *why_refused(uint64_t handle) {
+    cog_resource_state state;
+    cog_resource_object_why(handle, &test_type, "test_use", &state, refused);
+    return state == COG_RESOURCE_FAILED ? refused : "not FAILED";
+}
+
+TEST(a_read_refused_for_an_ids_handle_reading_failed_gives_why_not_loaded_failed_or_holding_nothing) {
+    cog_on_resource_request("refuse/bad", false, fail_twice, nullptr);
+    hear("\"refuse/bad\"");
+    load("refuse/bad");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("refuse/bad"));
+    CHECK_EQ_INT(1, errors_heard(1));
+    forget_loader("refuse/bad");
+    cog_on_resource_request("refuse/good", false, note, (void *)0);
+    load("refuse/good");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("refuse/good"));
+    forget_loader("refuse/good");
+    CHECK_EQ_STR("\"refuse/never\" is not loaded", why_refused(cog_resource_id("refuse/never").id));
+    CHECK_EQ_STR("\"refuse/bad\" failed", why_refused(cog_resource_id("refuse/bad").id));
+    CHECK_EQ_STR("\"refuse/good#never\" holds no test", why_refused(cog_resource_id("refuse/good#never").id));
+    unload("refuse/bad");
+    unload("refuse/good");
+}
+
+TEST(a_read_refused_for_an_unmanaged_handle_reading_failed_gives_why_and_for_0_stale_or_another_type_nothing) {
+    cog_resource res = cog_new_resource_id(), widget = cog_new_resource_id();
+    char holds_no[64], failed[64];
+    snprintf(holds_no, sizeof holds_no, "resource 0x%016llx holds no test", (unsigned long long)res.id);
+    snprintf(failed, sizeof failed, "test 0x%016llx failed", (unsigned long long)res.id);
+    CHECK_EQ_STR(holds_no, why_refused(res.id));
+    create_as(res, &test_type, COG_RESOURCE_PENDING);
+    EXPECT_ERROR(": no pixels");
+    cog_resource_failed(res.id, last_made, "no pixels");
+    CHECK_EQ_STR(failed, why_refused(res.id));
+    CHECK_EQ_STR("", why_refused(0));
+    create_as(widget, &widget_type, COG_RESOURCE_READY);
+    EXPECT_ERROR("holds a widget, not a test");
+    CHECK_EQ_STR("", why_refused(widget.id));
+    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    EXPECT_ERROR("is stale");
+    CHECK_EQ_STR("", why_refused(res.id));
+    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+}
+
 TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_failed) {
     cog_resource res = cog_new_resource_id();
     create_as(res, &test_type, COG_RESOURCE_PENDING);
@@ -1023,10 +1078,23 @@ TEST(cog_data_create_copies_empty_bytes_and_refuses_a_null_pointer_with_a_size) 
 
 // ---- dependencies
 
-// A loader that gets each id of its payload, a NULL-ended list, then creates the id's resource.
+// A loader that gets each id of its payload, a NULL-ended list, then creates the id's resource, counting its returns.
+static _Atomic int gets_returned;
+
 static void get_then_create(void *payload, cog_resource res, const char *, cog_bytes, bool) {
     for (const char *const *id = payload; *id; id++) test_get(*id);
     test_create(res);
+    gets_returned++;
+}
+
+static bool gets_returned_at_least(const void *count) {
+    return gets_returned >= *(const int *)count;
+}
+
+// Runs frames until count get_then_create loaders have returned: one whose id fails as it gets reads FAILED while it
+// still runs, and the create it drops is destroyed on its thread, which a later test's count would otherwise see.
+static bool until_gets_returned(int count) {
+    return run_until(gets_returned_at_least, &count);
 }
 
 // Loaders whose ids stay pending until the test makes them ready: each creates a pending resource, noted under its
@@ -1218,11 +1286,13 @@ static const char *const cycle_b_gets[] = {"cycle/a", nullptr};
 TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle_and_a_is_ready) {
     cog_on_resource_request("cycle/a", false, get_then_create, (void *)cycle_a_gets);
     cog_on_resource_request("cycle/b", false, get_then_create, (void *)cycle_b_gets);
+    gets_returned = 0;
     hear("\"cycle/");
     load("cycle/a");
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("cycle/a"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("cycle/b"));
     CHECK_EQ_INT(1, errors_heard(1));
+    CHECK(until_gets_returned(2));
     CHECK_EQ_STR("\"cycle/b\": depending on \"cycle/a\" would close a cycle: \"cycle/b\" -> \"cycle/a\" -> \"cycle/b\"",
                  heard.last);
     // b's failure destroyed what it created; a still holds it, until a goes.
@@ -1235,7 +1305,9 @@ TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle
 
 static const char *const self_gets[] = {"self/a", nullptr};
 TEST(an_id_getting_itself_fails_with_one_error_naming_the_cycle) {
+    gets_returned = 0;
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("self/a", get_then_create, (void *)self_gets, "self/a"));
+    CHECK(until_gets_returned(1));
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"self/a\": depending on \"self/a\" would close a cycle: \"self/a\" -> \"self/a\"", heard.last);
 }
@@ -1276,6 +1348,7 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     cog_on_resource_request("long/a", false, get_then_create, (void *)long_a_gets);
     cog_on_resource_request("long/b", false, get_then_create, (void *)long_b_gets);
     cog_on_resource_request("long/c", false, get_then_create, (void *)long_c_gets);
+    gets_returned = 0;
     hear("\"long/");
     load("long/a");
     // Each id is loaded by the loader before it, so it is settled only once that one is.
@@ -1286,6 +1359,7 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     CHECK_EQ_STR("\"long/c\": depending on \"long/a\" would close a cycle: "
                  "\"long/c\" -> \"long/a\" -> \"long/b\" -> \"long/c\"",
                  heard.last);
+    CHECK(until_gets_returned(3));
     unload("long/a");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/b"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/c"));
@@ -1545,6 +1619,43 @@ TEST(reloading_the_lost_requests_again_only_the_ids_holding_a_lost_resource) {
     forget_loader("lostall/b");
 }
 
+static bool loader_called_again(const void *) {
+    return calls_of(0) == 2;
+}
+
+TEST(an_embedded_id_is_made_at_once_by_its_own_loader_kept_for_good_and_made_again_by_it_once_lost) {
+    forget_calls();
+    static const char id[] = "cog:test/embedded";
+    // A pattern matching it is never asked.
+    cog_on_resource_request("cog:*", false, note, (void *)1);
+    cog_resource_embed(id, note, (void *)0);
+    CHECK_EQ_INT(1, calls_of(0));
+    CHECK_EQ_UINT(cog_resource_id(id).id, noted.res[0]);
+    CHECK(!noted.reload);
+    void *object = test_use(cog_resource_id(id).id);
+    CHECK(object != nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
+    // Embedding it again, getting, loading and unloading it change nothing.
+    cog_resource_embed(id, note, (void *)2);
+    CHECK_EQ_UINT(cog_resource_id(id).id, test_get(id).id);
+    load(id);
+    unload(id);
+    unload(id);
+    cog_job_run_background(nullptr);
+    CHECK(test_use(cog_resource_id(id).id) == object);
+    // Lost, it is reloaded by its own loader into the same handle.
+    test_lose(cog_resource_id(id).id);
+    cog_resource_reload_lost();
+    run_until(loader_called_again, nullptr);
+    while (test_state(cog_resource_id(id).id) == COG_RESOURCE_PENDING) cog_job_run_background(nullptr);
+    CHECK_EQ_INT(COG_RESOURCE_READY, test_state(cog_resource_id(id).id));
+    CHECK(test_use(cog_resource_id(id).id) != object);
+    CHECK(noted.reload);
+    CHECK_EQ_INT(0, calls_of(1));
+    CHECK_EQ_INT(0, calls_of(2));
+    forget_loader("cog:*");
+}
+
 TEST(a_reload_creating_its_sub_ids_in_another_order_keeps_every_handle_and_resource) {
     forget_reloads();
     cog_on_resource_request("order/*", false, reload_container, (void *)1);
@@ -1631,6 +1742,8 @@ TEST(dependency_gets_loads_and_unloads_during_a_reload_leave_every_reference_cou
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/a"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/b"));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/c"));
+    // Loaded first but settled by nothing else, so its loader's call is counted only once it has.
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("deps/d"));
     // The harness fails the test on any error logged, such as an unload of an id not loaded.
     CHECK_EQ_INT(COG_RESOURCE_READY, reload_and_settle("deps/a"));
     CHECK_EQ_INT(3, calls_of(0));

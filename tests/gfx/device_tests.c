@@ -129,13 +129,19 @@ static bool stale_refused, stale_not_begun;
 
 static void render_stale_then_empty(void *, cog_gfx_texture target) {
     if (__atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED)) return;
-    uint64_t stale = cog_handle_make(&cog_gfx_textures, nullptr);
-    cog_handle_retire(&cog_gfx_textures, stale, "test");
+    // Destroyed inside the render callback, it is gone at once.
+    uint8_t pixel[4] = {};
+    cog_gfx_texture destroyed = cog_gfx_texture_create(
+        cog_new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}, .data = COG_BYTES(pixel)});
+    cog_gfx_texture_destroy(destroyed);
+    uint64_t stale = destroyed.id;
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_gfx_pass_begin: texture 0x%016llx is stale", (unsigned long long)stale);
+    snprintf(expected, sizeof expected, "cog_gfx_pass_begin: resource 0x%016llx is stale", (unsigned long long)stale);
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
     stale_refused = strcmp(cog_get_last_error(), expected) == 0;
-    // Nothing was begun: ending does nothing, and a pass on the target begins.
+    // It draws nothing, and ends logging nothing; one with no attachment does the same, and a pass on the target
+    // begins.
     cog_gfx_pass_end();
     cog_gfx_pass_begin(&(cog_gfx_pass){});
     cog_gfx_pass_end();
@@ -160,7 +166,7 @@ TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachme
     CHECK_EQ_INT(0, child.exit_code);
     // The stale texture's log alone.
     const char *logs = after_version(&child);
-    const char *stale = "ERROR: cog_gfx_pass_begin: texture 0x";
+    const char *stale = "ERROR: cog_gfx_pass_begin: resource 0x";
     CHECK(strncmp(logs, stale, strlen(stale)) == 0);
     const char *end = strstr(logs, " is stale\n");
     CHECK(end);

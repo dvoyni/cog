@@ -1,0 +1,435 @@
+// Buffers (api.md, Buffers; architecture.md, Graphics, Resources, and Errors): updates refused for their range and
+// handle 0 ignored, in this process; then, each in a child stepping an offscreen cog_test_run, a zero-filled uniform
+// buffer drawing black, buffers of every usage and of two serving one draw as its vertex and uniform buffer, updates
+// from a background job and inside the render callback, gets that load on first use, destroys right after a draw and
+// before any render, and updates to a buffer still loading or reloading held until its loader's data.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const float red[4] = {1, 0, 0, 1};
+
+// ---- updates refused, and handle 0, with no device
+
+static const char refusing[] = "an update refused";
+
+TEST(an_update_past_the_end_or_off_4_bytes_does_nothing_sets_the_last_error_and_logs_it) {
+    EXPECT_ERROR("cog_gfx_buffer_update: 16 bytes at 4 end past the 16 of buffer 0x");
+    EXPECT_ERROR("cog_gfx_buffer_update: offset 2 is not a multiple of 4");
+    EXPECT_ERROR("cog_gfx_buffer_update: data.size 6 is not a multiple of 4");
+    EXPECT_ERROR("cog_gfx_buffer_update: data.ptr is NULL");
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(red));
+    CHECK(buffer.id != 0);
+    char past[96];
+    snprintf(past, sizeof past, "cog_gfx_buffer_update: 16 bytes at 4 end past the 16 of buffer 0x%016llx",
+             (unsigned long long)buffer.id);
+    cog_gfx_buffer_update(buffer, 4, COG_BYTES(red));
+    CHECK_EQ_STR(past, cog_get_last_error());
+    cog_gfx_buffer_update(buffer, 2, (cog_bytes){refusing, 4});
+    CHECK_EQ_STR("cog_gfx_buffer_update: offset 2 is not a multiple of 4", cog_get_last_error());
+    cog_gfx_buffer_update(buffer, 0, (cog_bytes){refusing, 6});
+    CHECK_EQ_STR("cog_gfx_buffer_update: data.size 6 is not a multiple of 4", cog_get_last_error());
+    cog_gfx_buffer_update(buffer, 0, (cog_bytes){nullptr, 4});
+    CHECK_EQ_STR("cog_gfx_buffer_update: data.ptr is NULL", cog_get_last_error());
+    cog_gfx_buffer_destroy(buffer);
+}
+
+TEST(a_zero_filled_buffer_is_created_with_no_data_and_buffer_calls_ignore_handle_0_silently) {
+    cog_gfx_buffer zeros = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
+    CHECK(zeros.id != 0);
+    cog_gfx_buffer_destroy(zeros);
+    cog_gfx_buffer_update((cog_gfx_buffer){}, 0, COG_BYTES(red));
+    cog_gfx_buffer_update((cog_gfx_buffer){}, 3, (cog_bytes){refusing, 5});
+    // Silently: the harness fails a test on any error it did not expect.
+    cog_gfx_buffer_destroy((cog_gfx_buffer){});
+}
+
+#if TARGET_OS_OSX
+
+#include "gfx/native/native.h"
+#include "gfx/resources.h"
+#include "gfx/served.h"
+
+// A cog_test_run body running checks, whose CHECKs return from it.
+#define BODY(checks)                                                                                                   \
+    static int body_##checks(void *) {                                                                                 \
+        checks();                                                                                                      \
+        return 0;                                                                                                      \
+    }
+
+// Runs body offscreen in a 20 by 20 target, failing the child if cog_test_run does.
+static void run_offscreen(cog_test_fn body) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {20, 20}}, body, nullptr));
+}
+
+// A quad's position from a vertex buffer, coloured by the first 16 bytes of a uniform binding, opaque.
+static const char colour_wgsl[] = "struct Colour { value: vec4f }\n"
+                                  "@group(0) @binding(0) var<uniform> colour: Colour;\n"
+                                  "@vertex fn vs(@location(0) position: vec2f) -> @builtin(position) vec4f {\n"
+                                  "    return vec4f(position, 0, 1);\n"
+                                  "}\n"
+                                  "@fragment fn fs() -> @location(0) vec4f {\n"
+                                  "    return vec4f(colour.value.rgb, 1);\n"
+                                  "}\n";
+
+// Two triangles over the left half of the target, and over its right half.
+static const float left[] = {-1, 1, 0, 1, -1, -1, 0, 1, 0, -1, -1, -1};
+static const float right[] = {0, 1, 1, 1, 0, -1, 1, 1, 1, -1, 0, -1};
+
+// Colours, linear, as the uniform holds them.
+static const float black[4] = {0, 0, 0, 1}, green[4] = {0, 1, 0, 1}, blue[4] = {0, 0, 1, 1};
+
+// The bytes the target reads, in BGRA order: each colour, and the clear around what is drawn.
+#define RED {0, 0, 255, 255}
+#define GREEN {0, 255, 0, 255}
+#define BLUE {255, 0, 0, 255}
+#define YELLOW {0, 255, 255, 255}
+#define BLACK {0, 0, 0, 255}
+#define MAGENTA {255, 0, 255, 255}
+
+// A point in the left half and one in the right.
+#define LEFT(colour) {5, 10, colour}
+#define RIGHT(colour) {15, 10, colour}
+
+// What the render callback draws: up to two quads, each from its vertex buffer coloured by its uniform buffer's 16
+// bytes at its offset; between them, an update of the first's uniform, or its destroy, once.
+static struct {
+    cog_gfx_pipeline pipeline;
+    struct {
+        cog_gfx_buffer vertices, uniform;
+        uint64_t offset;
+    } draws[2];
+    uint32_t count;
+    cog_bytes between;  // written into the first draw's uniform between the draws, while set
+    bool destroy_first; // destroys the first draw's uniform right after its draw, once
+    uint32_t released_in_frame;
+} drawn;
+
+static void render(void *, cog_gfx_texture target) {
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    cog_gfx_set_pipeline(drawn.pipeline);
+    for (uint32_t i = 0; i < drawn.count; i++) {
+        cog_gfx_set_vertex_buffers(&drawn.draws[i].vertices, 1);
+        cog_gfx_set_binding((cog_gfx_slot){0, 0},
+                            (cog_gfx_bind){.buffer = drawn.draws[i].uniform, .offset = drawn.draws[i].offset, .size = 16});
+        cog_gfx_draw(0, 6, 1);
+        if (i) continue;
+        if (drawn.between.ptr) cog_gfx_buffer_update(drawn.draws[0].uniform, 0, drawn.between);
+        if (drawn.destroy_first) {
+            drawn.destroy_first = false;
+            cog_gfx_buffer_destroy(drawn.draws[0].uniform);
+            drawn.released_in_frame = __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED);
+        }
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+static cog_gfx_buffer vertex_buffer(const float vertices[12]) {
+    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, (cog_bytes){vertices, 12 * sizeof(float)});
+}
+
+static cog_gfx_buffer uniform_buffer(const float colour[4]) {
+    return cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){colour, 16});
+}
+
+// Makes the pipeline, and steps while it reads PENDING, as its shader is preprocessed, reflected and compiled, and
+// while buffer, if given, does: whether the pipeline is ready, false if the engine quits first.
+static bool settle(cog_gfx_buffer buffer) {
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colour_wgsl, nullptr, 0);
+    drawn.pipeline = cog_gfx_pipeline_create(
+        cog_new_resource_id(),
+        &(cog_gfx_pipeline_desc){.shader = shader,
+                                 .vertex = "vs",
+                                 .fragment = "fs",
+                                 .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                 .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
+    while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING ||
+           (buffer.id && state_of(buffer.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING))
+        if (!cog_test_step()) return false;
+    return cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_READY;
+}
+
+// ---- a zero-filled uniform buffer
+
+static void drawing_zeros(void) {
+    cog_gfx_buffer zeros =
+        cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_UNIFORM, (cog_bytes){nullptr, 16});
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), zeros};
+    drawn.count = 1;
+    CHECK(settle(zeros));
+    PROBE(LEFT(BLACK), RIGHT(MAGENTA));
+}
+
+BODY(drawing_zeros)
+
+TEST_CHILD(draws_a_zero_filled_uniform) {
+    cog_on_render(render, nullptr);
+    run_offscreen(body_drawing_zeros);
+}
+
+TEST(a_zero_filled_uniform_buffer_draws_its_colour_as_black) {
+    struct test_child child;
+    SPAWN(draws_a_zero_filled_uniform, &child);
+    check_child(&child);
+}
+
+// ---- one buffer as a draw's vertex and uniform buffer
+
+// A buffer of usage holding vertices from 0 and colour at 256, where a uniform binding may start.
+static cog_gfx_buffer vertex_and_uniform(uint32_t usage, const float vertices[12], const float colour[4]) {
+    uint8_t bytes[256 + 16] = {};
+    memcpy(bytes, vertices, 12 * sizeof(float));
+    memcpy(bytes + 256, colour, 16);
+    return cog_gfx_buffer_create(cog_new_resource_id(), usage, COG_BYTES(bytes));
+}
+
+static void drawing_from_one_buffer(void) {
+    cog_gfx_buffer all = vertex_and_uniform(COG_GFX_BUFFER_ALL, left, green);
+    cog_gfx_buffer two = vertex_and_uniform(COG_GFX_BUFFER_VERTEX | COG_GFX_BUFFER_UNIFORM, right, blue);
+    drawn.draws[0] = (typeof(drawn.draws[0])){all, all, 256};
+    drawn.draws[1] = (typeof(drawn.draws[1])){two, two, 256};
+    drawn.count = 2;
+    CHECK(settle(two));
+    PROBE(LEFT(GREEN), RIGHT(BLUE));
+}
+
+BODY(drawing_from_one_buffer)
+
+TEST_CHILD(draws_from_one_buffer) {
+    cog_on_render(render, nullptr);
+    run_offscreen(body_drawing_from_one_buffer);
+}
+
+TEST(a_buffer_of_every_usage_and_a_vertex_and_uniform_one_each_serve_a_draw_as_its_vertex_and_uniform_buffer) {
+    struct test_child child;
+    SPAWN(draws_from_one_buffer, &child);
+    check_child(&child);
+}
+
+// ---- an update from a background job
+
+static bool update_to_green(void *payload, uint32_t) {
+    cog_gfx_buffer_update(*(cog_gfx_buffer *)payload, 0, (cog_bytes){green, 16});
+    return true;
+}
+
+static void updating_from_a_job(void) {
+    cog_gfx_buffer colour = uniform_buffer(red);
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
+    drawn.count = 1;
+    CHECK(settle(colour));
+    PROBE(LEFT(RED));
+    run_job(update_to_green, &colour, 1);
+    // The next render's.
+    PROBE(LEFT(GREEN), RIGHT(MAGENTA));
+}
+
+BODY(updating_from_a_job)
+
+TEST_CHILD(updates_from_a_job) {
+    cog_on_render(render, nullptr);
+    run_offscreen(body_updating_from_a_job);
+}
+
+TEST(an_update_from_a_background_job_shows_in_the_next_render) {
+    struct test_child child;
+    SPAWN(updates_from_a_job, &child);
+    check_child(&child);
+}
+
+// ---- an update between two draws inside the render callback
+
+static void updating_between_draws(void) {
+    cog_gfx_buffer colour = uniform_buffer(red);
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
+    drawn.draws[1] = (typeof(drawn.draws[1])){vertex_buffer(right), colour};
+    drawn.count = 2;
+    CHECK(settle(colour));
+    PROBE(LEFT(RED), RIGHT(RED));
+    drawn.between = (cog_bytes){blue, 16};
+    PROBE(LEFT(BLUE), RIGHT(BLUE));
+}
+
+BODY(updating_between_draws)
+
+TEST_CHILD(updates_between_draws) {
+    cog_on_render(render, nullptr);
+    run_offscreen(body_updating_between_draws);
+}
+
+TEST(an_update_between_two_draws_in_the_render_callback_shows_its_contents_in_both) {
+    struct test_child child;
+    SPAWN(updates_between_draws, &child);
+    check_child(&child);
+}
+
+// ---- gets
+
+static const char colour_id[] = "gen/colour", sampler_id[] = "gen/sampler";
+
+// The buffer's data: green, at every load.
+static void load_colour(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){green, 16});
+}
+
+static void load_sampler(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_sampler_create(res, &(cog_gfx_sampler_desc){});
+}
+
+// Steps until the file system holds a read.
+static void step_until_read(void) {
+    while (!held_count()) CHECK(cog_test_step());
+}
+
+static void step_until_ready(const char *id) {
+    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+}
+
+static void getting(void) {
+    serve(FILES({colour_id, "colour"}), true);
+    cog_gfx_buffer colour = cog_gfx_buffer_get(colour_id);
+    CHECK_EQ_UINT(cog_resource_id(colour_id).id, colour.id);
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
+    drawn.count = 1;
+    CHECK(settle((cog_gfx_buffer){}));
+    // Drawing nothing, and logging nothing, until the loader has created it.
+    step_until_read();
+    PROBE(LEFT(MAGENTA));
+    answer_held();
+    step_until_ready(colour_id);
+    PROBE(LEFT(GREEN));
+    // Unloaded, it draws nothing; got again, it loads into the same handle.
+    cog_resources_unload((const char *[]){colour_id}, 1);
+    PROBE(LEFT(MAGENTA));
+    CHECK_EQ_UINT(colour.id, cog_gfx_buffer_get(colour_id).id);
+    step_until_read();
+    answer_held();
+    step_until_ready(colour_id);
+    PROBE(LEFT(GREEN));
+    // An id holding a sampler.
+    cog_gfx_sampler_get(sampler_id);
+    step_until_ready(sampler_id);
+    CHECK_EQ_UINT(0, cog_gfx_buffer_get(sampler_id).id);
+}
+
+BODY(getting)
+
+TEST_CHILD(gets_a_buffer) {
+    cog_on_resource_request(colour_id, true, load_colour, nullptr);
+    cog_on_resource_request(sampler_id, false, load_sampler, nullptr);
+    cog_on_render(render, nullptr);
+    run_offscreen(body_getting);
+}
+
+TEST(a_get_gives_a_handle_at_once_drawing_nothing_until_loaded_the_same_once_loaded_again_and_0_for_another_type) {
+    struct test_child child;
+    SPAWN(gets_a_buffer, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    char refused[160];
+    snprintf(refused, sizeof refused, "ERROR: cog_gfx_buffer_get: \"%s\" holds a sampler, not a buffer\n", sampler_id);
+    CHECK_EQ_STR(refused, after_version(&child));
+}
+
+// ---- destroys
+
+static void destroying(void) {
+    // Before any render: never made.
+    uint32_t made = __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED);
+    cog_gfx_buffer_destroy(uniform_buffer(red));
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(made, __atomic_load_n(&cog_gfx_gpu_buffers_made, __ATOMIC_RELAXED));
+    // Right after a draw that used it: the draw stands, and its GPU buffer goes at step 2 of the next frame.
+    cog_gfx_buffer colour = uniform_buffer(red);
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
+    drawn.count = 1;
+    CHECK(settle(colour));
+    uint32_t released = __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED);
+    drawn.destroy_first = true;
+    PROBE(LEFT(RED), RIGHT(MAGENTA));
+    CHECK_EQ_UINT(released, drawn.released_in_frame);
+    CHECK_EQ_UINT(released, __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED));
+    // Later uses: nothing drawn, each logged as stale.
+    PROBE(LEFT(MAGENTA));
+    CHECK_EQ_UINT(released + 1, __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED));
+    cog_gfx_buffer_update(colour, 0, (cog_bytes){green, 16});
+    cog_gfx_buffer_destroy(colour);
+}
+
+BODY(destroying)
+
+TEST_CHILD(destroys_buffers) {
+    cog_on_render(render, nullptr);
+    run_offscreen(body_destroying);
+}
+
+TEST(a_buffer_destroyed_right_after_a_draw_leaves_it_drawn_goes_after_the_frame_and_its_handle_goes_stale) {
+    struct test_child child;
+    SPAWN(destroys_buffers, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *logs = after_version(&child);
+    static const char *const stale[] = {"cog_gfx_set_binding", "cog_gfx_buffer_update", "cog_gfx_buffer_destroy"};
+    for (size_t i = 0; i < sizeof stale / sizeof stale[0]; i++) {
+        char expected[64];
+        snprintf(expected, sizeof expected, "ERROR: %s: resource 0x", stale[i]);
+        CHECK(strstr(logs, expected));
+    }
+    CHECK(strstr(logs, " is stale\n"));
+}
+
+// ---- updates held while loading and reloading
+
+static const char held_id[] = "gen/held";
+
+// The buffer's data: black, at every load.
+static void load_held(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_buffer_create(res, COG_GFX_BUFFER_UNIFORM, (cog_bytes){black, 16});
+}
+
+static void holding(void) {
+    serve(FILES({held_id, "colour"}), true);
+    cog_gfx_buffer colour = cog_gfx_buffer_get(held_id);
+    drawn.draws[0] = (typeof(drawn.draws[0])){vertex_buffer(left), colour};
+    drawn.count = 1;
+    CHECK(settle((cog_gfx_buffer){}));
+    step_until_read();
+    // Into a handle holding nothing yet: red, then green over its second float, in order, over the loader's black.
+    cog_gfx_buffer_update(colour, 0, (cog_bytes){red, 16});
+    cog_gfx_buffer_update(colour, 4, (cog_bytes){&green[1], 4});
+    answer_held();
+    step_until_ready(held_id);
+    PROBE(LEFT(YELLOW));
+    // Lost, as with the device, and reloading: blue waits for the reload's black.
+    cog_resource_lost(colour.id, cog_resource_object(colour.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr));
+    cog_resource_reload(held_id);
+    cog_gfx_buffer_update(colour, 8, (cog_bytes){&blue[2], 4});
+    step_until_read();
+    answer_held();
+    step_until_ready(held_id);
+    PROBE(LEFT(BLUE));
+}
+
+BODY(holding)
+
+TEST_CHILD(updates_a_loading_buffer) {
+    cog_on_resource_request(held_id, true, load_held, nullptr);
+    cog_on_render(render, nullptr);
+    run_offscreen(body_holding);
+}
+
+TEST(updates_to_a_buffer_still_loading_or_reloading_are_held_and_applied_after_its_loaders_data_in_order) {
+    struct test_child child;
+    SPAWN(updates_a_loading_buffer, &child);
+    check_child(&child);
+}
+
+#endif

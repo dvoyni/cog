@@ -123,7 +123,8 @@ void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *
 // pending, and closed once the loader returns; a file not found, failed or at no valid path fails the id instead,
 // logged as "\"<id>\": ...", with no loader called. A cog_resource_read is such an item too, holding the request's
 // work open until its callback has returned, which runs as the request's work. Unloading the id closes its pending
-// reads, calling nothing. The built-in "*" loader, registered before the game's first registration, makes CPU data. The request's work is done once the loader and all
+// reads, calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader,
+// making CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all
 // the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if
 // it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
 // its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also
@@ -179,6 +180,10 @@ uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, 
 // Whether handle is an id's or a sub-id's, managed: false for one from cog_new_resource_id, for 0 and for a stale one.
 bool cog_resource_managed(uint64_t handle);
 
+// The id whose handle, or sub-id's, handle is, as cog_resource_id was given it: valid for the life of the process,
+// since an id keeps its handle. NULL for a handle from cog_new_resource_id, for 0 and for a stale one.
+const char *cog_resource_id_of(uint64_t handle);
+
 // A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
 // once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
 // returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing
@@ -194,6 +199,16 @@ void cog_resource_ready(uint64_t handle, const void *object);
 void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
                           bool *reloading);
 
+// cog_resource_object for a call that refuses a handle reading FAILED, as playing a failed sound is refused: why gets
+// the reason for the call to fail with, logged once the caller's locks are let go, or "" where the read logged it
+// already, for a stale handle or one holding another type, and for 0 and a handle not reading FAILED. An id's handle
+// reads "\"<id>\" is not loaded", "\"<id>\" holds no <type>" when its id is READY without creating into it, and
+// "\"<id>\" failed" otherwise; an unmanaged one "<type> 0x<handle> failed", or "resource 0x<handle> holds no <type>"
+// while it holds nothing.
+constexpr size_t cog_resource_why_size = 256;
+void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[cog_resource_why_size]);
+
 // The game's destroy of what handle holds, which must be of type: an unmanaged resource is destroyed, and its handle
 // retired, so it is stale after; destroying an id's resource is refused, failing call. 0 and a handle of an id holding
 // nothing do nothing silently; a stale handle fails call.
@@ -203,6 +218,21 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
 // create into its handle, its id's reload's or the game's for an unmanaged one, puts the new resource in its place.
 // Does nothing unless handle still holds object, not failed nor lost already.
 void cog_resource_lost(uint64_t handle, const void *object);
+
+// Inside the work of handle's id's reload, the object of type that handle holds while the reload has not created into
+// it yet, as cog_resource_object's reloading says, with whether it is lost in *lost: NULL otherwise, silently, for any
+// handle, and at once outside any reload's work. A module whose objects keep what a loss leaves, such as an atlas's
+// sprite its place, keeps it with cog_resource_keep.
+void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost);
+
+// A create that keeps object, which handle holds, in place of a new one: inside the work of handle's id's reload, not
+// yet created into handle, it counts as that create, and a lost object is no longer lost, reading PENDING until its
+// module makes it ready or fails it. False, doing nothing, otherwise, as for an object handle no longer holds.
+bool cog_resource_keep(uint64_t handle, const void *object);
+
+// An unmanaged resource its module makes again in place, such as a font's glyph after device loss: it reads PENDING
+// until the module makes it ready or fails it. Does nothing unless handle holds object, unmanaged, not failed nor lost.
+void cog_resource_pending(uint64_t handle, const void *object);
 
 // Requests the id of id, or of its sub-id, again: its loader runs again with reload true, as this section's opening
 // says. An id not loaded, or failed, is not requested. An id whose loader has not started yet needs
@@ -224,6 +254,11 @@ typedef struct cog_resource_request cog_resource_request;
 // called with what it gave; NULL outside any request's work.
 cog_resource_request *cog_resource_work_hold(void);
 void cog_resource_work_done(cog_resource_request *request);
+
+// Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
+// its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and
+// its reloads call fn again. Gets, loads and unloads of it change nothing. Embedding an id again does nothing.
+void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
 
 // The built-in "*" loader, data.c's: the file's bytes as CPU data.
 void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);

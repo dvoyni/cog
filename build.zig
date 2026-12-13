@@ -26,17 +26,21 @@ const sources = [_]Sources{
     .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = .android },
     .{ .dir = "platform/apple", .files = &.{"disk.c"} },
     .{ .dir = "platform/linux", .files = &.{"disk.c"} },
-    .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "mouse.m", "nswindow.m", "run.m", "url.m" } },
+    .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "url.m" } },
     .{ .dir = "platform/native", .files = &.{ "device.c", "run.c", "stubs.c" }, .except = .macos },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     .{ .dir = "platform/web", .files = &.{ "device.c", "run.c", "stubs.c" } },
     .{ .dir = "platform/windows", .files = &.{"stubs.c"} },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "includes.c", "packer.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "shader.c", "stubs.c", "texture.c", "upload.c" } },
-    .{ .dir = "gfx/native", .files = &.{ "device.c", "shader.c" } },
-    .{ .dir = "gfx/web", .files = &.{"device.c"} },
-    .{ .dir = "audio", .files = &.{"stubs.c"} },
-    .{ .dir = "scene", .files = &.{ "camera.c", "scene.c", "stubs.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
+    .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c" } },
+    .{ .dir = "audio", .files = &.{ "spatial.c", "stubs.c" } },
+    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "stream.c", "voice.c" }, .except = .web },
+    .{ .dir = "audio/linux", .files = &.{"system.c"} },
+    .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/web", .files = &.{"stubs.c"} },
+    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
 };
 
 /// The include directories of cog's own sources.
@@ -85,9 +89,10 @@ const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
-    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "input_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "window_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
+    .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "window_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
+    .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
@@ -475,7 +480,7 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 
 /// The system frameworks and libraries wgpu-native needs in what links it,
 /// and on Apple those of miniaudio, which links them rather than loading them
-/// at run time, and of platform's AppKit, IOKit and CoreGraphics code on macOS. Android's libandroid
+/// at run time, and of platform's AppKit, IOKit, CoreGraphics and Carbon code on macOS. Android's libandroid
 /// comes with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
@@ -484,7 +489,7 @@ const WgpuNeeds = struct {
 
 fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
-        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit", "CoreGraphics" } },
+        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit", "CoreGraphics", "Carbon" } },
         // miniaudio's iOS build takes its audio session from AVFoundation.
         .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation" } },
         // Zig builds LLVM's libunwind and links it statically. On glibc it

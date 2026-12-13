@@ -1,15 +1,19 @@
 // The input snapshot, shared by every system: the main thread records keys, mouse buttons, the mouse, typed text and
-// touches as each system's translation sees them, and each update takes the snapshot it reads as it starts, which the
-// getters read from any thread, unchanged until the next update starts (api.md, Input; architecture.md, Input;
-// platform.h).
+// touches and gamepads as each system's translation and gamepad backend see them, and each update takes the snapshot it
+// reads as it starts, which the getters read from any thread, unchanged until the next update starts (api.md, Input;
+// architecture.md, Input; platform.h).
 //
 // Down is a key's or button's state when the snapshot was taken; pressed, released and repeated, the mouse's delta and
 // wheel, and the text add up since the snapshot before, so a tap between two updates reads pressed and released but
-// not down. Both states are under one lock: the main thread holds it only to record one piece of input.
+// not down. The layout's labels are recorded whole and read from the snapshot too, so a label stays as it is until the
+// next update. Both states are under one lock: the main thread holds it only to record one piece of input.
 //
 // A finger is recorded from its down until the snapshot after its up, so the snapshot lists it once lifted, and is
 // known by the system's id only while down: a down with that id afterwards is a new finger, with an id of cog's own.
 // The first finger, one that goes down while no other is down, drives the mouse until it lifts, unless that is off.
+//
+// A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
+// thread reads, at the next frame after cog_gamepad_rumble queues it there.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -20,12 +24,30 @@
 // A key's or button's flags.
 enum { DOWN = 1, PRESSED = 2, RELEASED = 4, REPEATED = 8 };
 
+// A gamepad's name, with its terminator, at most.
+constexpr size_t gamepad_name_size = 128;
+
+typedef struct gamepad_state {
+    bool connected;
+    uint8_t buttons[COG_GAMEPAD_BUTTON_COUNT];
+    float axes[COG_GAMEPAD_AXIS_COUNT];
+    char name[gamepad_name_size]; // "" without a pad
+} gamepad_state;
+
+// A connected pad's backend.
+typedef struct gamepad_backend {
+    cog_gamepad_rumble_fn rumble; // NULL for a pad without motors
+    void *device;
+} gamepad_backend;
+
 typedef struct input_state {
     uint8_t keys[COG_KEY_COUNT];
     uint8_t buttons[COG_MOUSE_BUTTON_COUNT];
     cog_vec2 position, delta, wheel;
     char *text; // UTF-8, terminated, from cog_alloc; NULL while none has been typed
     size_t length, capacity;
+    gamepad_state gamepads[COG_GAMEPAD_COUNT];
+    cog_key_label labels[COG_KEY_COUNT]; // the layout's; "" for the US name
 } input_state;
 
 // A finger since its down, until the snapshot after its up.
@@ -46,6 +68,7 @@ static struct {
     uint64_t last_touch_id;
     uint64_t mouse_finger;   // the touch id of the finger driving the mouse, 0 for none
     bool touch_leaves_mouse; // cog_set_touch_drives_mouse(false)
+    gamepad_backend backends[COG_GAMEPAD_COUNT]; // the recorded pads'
 } input;
 
 bool cog_key_ok(const char *call, cog_key key) {
@@ -57,6 +80,24 @@ bool cog_key_ok(const char *call, cog_key key) {
 bool cog_mouse_button_ok(const char *call, cog_mouse_button button) {
     if ((unsigned)button < COG_MOUSE_BUTTON_COUNT) return true;
     cog_fail_at_call(call, "button %d is not a cog_mouse_button", (int)button);
+    return false;
+}
+
+bool cog_gamepad_slot_ok(const char *call, uint32_t slot) {
+    if (slot < COG_GAMEPAD_COUNT) return true;
+    cog_fail_at_call(call, "slot %u is not a gamepad slot, 0 to %d", slot, COG_GAMEPAD_COUNT - 1);
+    return false;
+}
+
+bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button) {
+    if ((unsigned)button < COG_GAMEPAD_BUTTON_COUNT) return true;
+    cog_fail_at_call(call, "button %d is not a cog_gamepad_button", (int)button);
+    return false;
+}
+
+bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis) {
+    if ((unsigned)axis < COG_GAMEPAD_AXIS_COUNT) return true;
+    cog_fail_at_call(call, "axis %d is not a cog_gamepad_axis", (int)axis);
     return false;
 }
 
@@ -72,6 +113,13 @@ void cog_input_key(cog_key key, bool down) {
     if (key == COG_KEY_UNKNOWN) return;
     cog_mutex_lock(&input.lock);
     press(&input.recorded.keys[key], down);
+    cog_mutex_unlock(&input.lock);
+}
+
+void cog_input_key_repeat(cog_key key) {
+    if (key == COG_KEY_UNKNOWN) return;
+    cog_mutex_lock(&input.lock);
+    input.recorded.keys[key] |= REPEATED;
     cog_mutex_unlock(&input.lock);
 }
 
@@ -194,12 +242,121 @@ void cog_set_touch_drives_mouse(bool enabled) {
     cog_mutex_unlock(&input.lock);
 }
 
+// Every button of a gamepad's goes up.
+static void release_gamepad(gamepad_state *pad) {
+    for (uint32_t i = 0; i < COG_GAMEPAD_BUTTON_COUNT; i++) press(&pad->buttons[i], false);
+}
+
 void cog_input_release_all(void) {
     cog_mutex_lock(&input.lock);
     for (uint32_t i = 0; i < input.finger_count; i++)
         if (input.fingers[i].down) lift(&input.fingers[i]);
     for (uint32_t i = 0; i < COG_KEY_COUNT; i++) press(&input.recorded.keys[i], false);
     for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press(&input.recorded.buttons[i], false);
+    for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++) release_gamepad(&input.recorded.gamepads[i]);
+    cog_mutex_unlock(&input.lock);
+}
+
+// Copies name, NULL reading as "", into a pad's, cut at a character's boundary to fit.
+static void copy_name(char to[gamepad_name_size], const char *name) {
+    if (!name) name = "";
+    const char *end = memchr(name, 0, gamepad_name_size);
+    size_t length = end ? (size_t)(end - name) : gamepad_name_size;
+    if (length == gamepad_name_size)
+        for (length--; length && (name[length] & 0xC0) == 0x80; length--) {}
+    memcpy(to, name, length);
+    to[length] = 0;
+}
+
+static void record_connection(uint32_t slot, bool connected) {
+    cog_event_record((cog_event){COG_EVENT_GAMEPAD, .gamepad = {slot, connected}});
+}
+
+// Connects a pad into slot, which has none, under the lock.
+static void fill_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+    gamepad_state *pad = &input.recorded.gamepads[slot];
+    pad->connected = true;
+    copy_name(pad->name, name);
+    input.backends[slot] = (gamepad_backend){rumble, device};
+}
+
+bool cog_input_gamepad_connect_slot(uint32_t slot, const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+    cog_mutex_lock(&input.lock);
+    bool free_slot = !input.recorded.gamepads[slot].connected;
+    if (free_slot) fill_slot(slot, name, rumble, device);
+    cog_mutex_unlock(&input.lock);
+    if (free_slot) record_connection(slot, true);
+    return free_slot;
+}
+
+uint32_t cog_input_gamepad_connect(const char *name, cog_gamepad_rumble_fn rumble, void *device) {
+    cog_mutex_lock(&input.lock);
+    uint32_t slot = 0;
+    while (slot < COG_GAMEPAD_COUNT && input.recorded.gamepads[slot].connected) slot++;
+    if (slot < COG_GAMEPAD_COUNT) fill_slot(slot, name, rumble, device);
+    cog_mutex_unlock(&input.lock);
+    if (slot < COG_GAMEPAD_COUNT) record_connection(slot, true);
+    return slot;
+}
+
+bool cog_input_gamepad_disconnect(uint32_t slot) {
+    cog_mutex_lock(&input.lock);
+    gamepad_state *pad = &input.recorded.gamepads[slot];
+    bool connected = pad->connected;
+    if (connected) {
+        release_gamepad(pad);
+        memset(pad->axes, 0, sizeof pad->axes);
+        pad->connected = false;
+        pad->name[0] = 0;
+        input.backends[slot] = (gamepad_backend){};
+    }
+    cog_mutex_unlock(&input.lock);
+    if (connected) record_connection(slot, false);
+    return connected;
+}
+
+bool cog_input_gamepad_button(uint32_t slot, cog_gamepad_button button, bool down) {
+    cog_mutex_lock(&input.lock);
+    gamepad_state *pad = &input.recorded.gamepads[slot];
+    bool connected = pad->connected;
+    if (connected) press(&pad->buttons[button], down);
+    cog_mutex_unlock(&input.lock);
+    return connected;
+}
+
+bool cog_input_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
+    cog_mutex_lock(&input.lock);
+    gamepad_state *pad = &input.recorded.gamepads[slot];
+    bool connected = pad->connected;
+    if (connected) pad->axes[axis] = value;
+    cog_mutex_unlock(&input.lock);
+    return connected;
+}
+
+// The keys a layout labels: the letters, digits, Space and punctuation.
+static bool labelled(cog_key key) {
+    return (key >= COG_KEY_A && key <= COG_KEY_9) || key == COG_KEY_SPACE ||
+           (key >= COG_KEY_GRAVE && key <= COG_KEY_SLASH);
+}
+
+// Whether a label shows something: not empty, and starting with no space or control, ASCII's, C1's or the no-break
+// space.
+static bool shows(const char *label) {
+    unsigned char first = (unsigned char)label[0], second = (unsigned char)label[1];
+    return first > ' ' && first != 0x7F && !(first == 0xC2 && second <= 0xA0);
+}
+
+void cog_input_labels(const cog_key_label *labels) {
+    cog_mutex_lock(&input.lock);
+    for (uint32_t key = 0; key < COG_KEY_COUNT; key++) {
+        char *kept = input.recorded.labels[key];
+        if (labelled(key) && shows(labels[key])) {
+            memcpy(kept, labels[key], sizeof(cog_key_label));
+            kept[sizeof(cog_key_label) - 1] = 0;
+        } else {
+            kept[0] = 0;
+        }
+    }
     cog_mutex_unlock(&input.lock);
 }
 
@@ -211,6 +368,8 @@ void cog_input_snapshot(void) {
     input_state *next = &input.recorded;
     for (uint32_t i = 0; i < COG_KEY_COUNT; i++) next->keys[i] &= DOWN;
     for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) next->buttons[i] &= DOWN;
+    for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++)
+        for (uint32_t j = 0; j < COG_GAMEPAD_BUTTON_COUNT; j++) next->gamepads[i].buttons[j] &= DOWN;
     next->delta = next->wheel = (cog_vec2){};
     next->text = spare;
     next->capacity = spare_capacity;
@@ -315,4 +474,111 @@ const cog_touch *cog_get_touches(uint32_t *count) {
     const cog_touch *touches = input.touch_count ? input.touches : nullptr;
     cog_mutex_unlock(&input.lock);
     return touches;
+}
+
+// A gamepad button's flags in the snapshot, 0 for a slot or button out of range, which fails call.
+static uint8_t gamepad_button_flags(const char *call, uint32_t slot, cog_gamepad_button button) {
+    if (!cog_gamepad_slot_ok(call, slot) || !cog_gamepad_button_ok(call, button)) return 0;
+    return snapshot_flags(&input.snapshot.gamepads[slot].buttons[button]);
+}
+
+bool cog_is_gamepad_connected(uint32_t slot) {
+    if (!cog_gamepad_slot_ok(__func__, slot)) return false;
+    cog_mutex_lock(&input.lock);
+    bool connected = input.snapshot.gamepads[slot].connected;
+    cog_mutex_unlock(&input.lock);
+    return connected;
+}
+
+const char *cog_gamepad_get_name(uint32_t slot) {
+    return cog_gamepad_slot_ok(__func__, slot) ? input.snapshot.gamepads[slot].name : "";
+}
+
+bool cog_is_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags(__func__, slot, button) & DOWN;
+}
+
+bool cog_is_gamepad_button_pressed(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags(__func__, slot, button) & PRESSED;
+}
+
+bool cog_is_gamepad_button_released(uint32_t slot, cog_gamepad_button button) {
+    return gamepad_button_flags(__func__, slot, button) & RELEASED;
+}
+
+float cog_gamepad_get_axis(uint32_t slot, cog_gamepad_axis axis) {
+    if (!cog_gamepad_slot_ok(__func__, slot) || !cog_gamepad_axis_ok(__func__, axis)) return 0;
+    cog_mutex_lock(&input.lock);
+    float value = input.snapshot.gamepads[slot].axes[axis];
+    cog_mutex_unlock(&input.lock);
+    return value;
+}
+
+// A rumble queued to the main thread, its arguments in range.
+typedef struct rumble {
+    uint32_t slot;
+    float low, high, seconds;
+} rumble;
+
+// The main thread's: hands the rumble to the pad now in its slot, if it has motors.
+static void rumble_now(void *data) {
+    const rumble *asked = data;
+    cog_mutex_lock(&input.lock);
+    gamepad_backend backend = input.backends[asked->slot];
+    cog_mutex_unlock(&input.lock);
+    if (backend.rumble) backend.rumble(backend.device, asked->low, asked->high, asked->seconds);
+}
+
+// value in 0..1, NaN reading as 0.
+static float clamp_strength(float value) {
+    return value > 0 ? (value < 1 ? value : 1) : 0;
+}
+
+void cog_gamepad_rumble(uint32_t slot, float low, float high, float seconds) {
+    if (!cog_gamepad_slot_ok(__func__, slot)) return;
+    rumble asked = {slot, clamp_strength(low), clamp_strength(high), seconds > 0 ? seconds : 0};
+    cog_loop_queue(rumble_now, &asked, sizeof asked);
+}
+
+// Each key's name on the US layout, as on its cap, which every system gives for the keys that type nothing and where
+// the layout is unknown.
+static const char *const us_labels[COG_KEY_COUNT] = {
+    [COG_KEY_UNKNOWN] = "",
+    [COG_KEY_A] = "A", [COG_KEY_B] = "B", [COG_KEY_C] = "C", [COG_KEY_D] = "D", [COG_KEY_E] = "E", [COG_KEY_F] = "F",
+    [COG_KEY_G] = "G", [COG_KEY_H] = "H", [COG_KEY_I] = "I", [COG_KEY_J] = "J", [COG_KEY_K] = "K", [COG_KEY_L] = "L",
+    [COG_KEY_M] = "M", [COG_KEY_N] = "N", [COG_KEY_O] = "O", [COG_KEY_P] = "P", [COG_KEY_Q] = "Q", [COG_KEY_R] = "R",
+    [COG_KEY_S] = "S", [COG_KEY_T] = "T", [COG_KEY_U] = "U", [COG_KEY_V] = "V", [COG_KEY_W] = "W", [COG_KEY_X] = "X",
+    [COG_KEY_Y] = "Y", [COG_KEY_Z] = "Z",
+    [COG_KEY_0] = "0", [COG_KEY_1] = "1", [COG_KEY_2] = "2", [COG_KEY_3] = "3", [COG_KEY_4] = "4", [COG_KEY_5] = "5",
+    [COG_KEY_6] = "6", [COG_KEY_7] = "7", [COG_KEY_8] = "8", [COG_KEY_9] = "9",
+    [COG_KEY_F1] = "F1", [COG_KEY_F2] = "F2", [COG_KEY_F3] = "F3", [COG_KEY_F4] = "F4", [COG_KEY_F5] = "F5",
+    [COG_KEY_F6] = "F6", [COG_KEY_F7] = "F7", [COG_KEY_F8] = "F8", [COG_KEY_F9] = "F9", [COG_KEY_F10] = "F10",
+    [COG_KEY_F11] = "F11", [COG_KEY_F12] = "F12",
+    [COG_KEY_ESCAPE] = "Escape", [COG_KEY_ENTER] = "Enter", [COG_KEY_TAB] = "Tab", [COG_KEY_BACKSPACE] = "Backspace",
+    [COG_KEY_SPACE] = "Space",
+    [COG_KEY_INSERT] = "Insert", [COG_KEY_DELETE] = "Delete", [COG_KEY_HOME] = "Home", [COG_KEY_END] = "End",
+    [COG_KEY_PAGE_UP] = "Page Up", [COG_KEY_PAGE_DOWN] = "Page Down",
+    [COG_KEY_LEFT] = "Left", [COG_KEY_RIGHT] = "Right", [COG_KEY_UP] = "Up", [COG_KEY_DOWN] = "Down",
+    [COG_KEY_GRAVE] = "`", [COG_KEY_MINUS] = "-", [COG_KEY_EQUAL] = "=", [COG_KEY_LEFT_BRACKET] = "[",
+    [COG_KEY_RIGHT_BRACKET] = "]", [COG_KEY_BACKSLASH] = "\\", [COG_KEY_INTL_BACKSLASH] = "\\",
+    [COG_KEY_SEMICOLON] = ";", [COG_KEY_APOSTROPHE] = "'", [COG_KEY_COMMA] = ",", [COG_KEY_PERIOD] = ".",
+    [COG_KEY_SLASH] = "/",
+    [COG_KEY_LEFT_SHIFT] = "Left Shift", [COG_KEY_RIGHT_SHIFT] = "Right Shift", [COG_KEY_LEFT_CTRL] = "Left Ctrl",
+    [COG_KEY_RIGHT_CTRL] = "Right Ctrl", [COG_KEY_LEFT_ALT] = "Left Alt", [COG_KEY_RIGHT_ALT] = "Right Alt",
+    [COG_KEY_LEFT_SUPER] = "Left Super", [COG_KEY_RIGHT_SUPER] = "Right Super", [COG_KEY_MENU] = "Menu",
+    [COG_KEY_CAPS_LOCK] = "Caps Lock", [COG_KEY_NUM_LOCK] = "Num Lock", [COG_KEY_SCROLL_LOCK] = "Scroll Lock",
+    [COG_KEY_PRINT_SCREEN] = "Print Screen", [COG_KEY_PAUSE] = "Pause",
+    [COG_KEY_KP_0] = "Keypad 0", [COG_KEY_KP_1] = "Keypad 1", [COG_KEY_KP_2] = "Keypad 2", [COG_KEY_KP_3] = "Keypad 3",
+    [COG_KEY_KP_4] = "Keypad 4", [COG_KEY_KP_5] = "Keypad 5", [COG_KEY_KP_6] = "Keypad 6", [COG_KEY_KP_7] = "Keypad 7",
+    [COG_KEY_KP_8] = "Keypad 8", [COG_KEY_KP_9] = "Keypad 9",
+    [COG_KEY_KP_DECIMAL] = "Keypad .", [COG_KEY_KP_DIVIDE] = "Keypad /", [COG_KEY_KP_MULTIPLY] = "Keypad *",
+    [COG_KEY_KP_SUBTRACT] = "Keypad -", [COG_KEY_KP_ADD] = "Keypad +", [COG_KEY_KP_ENTER] = "Keypad Enter",
+};
+
+const char *cog_key_get_label(cog_key key) {
+    if (!cog_key_ok(__func__, key)) return "";
+    cog_mutex_lock(&input.lock);
+    const char *label = input.snapshot.labels[key][0] ? input.snapshot.labels[key] : us_labels[key];
+    cog_mutex_unlock(&input.lock);
+    return label;
 }

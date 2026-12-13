@@ -9,11 +9,18 @@
 // itself with nextEventMatchingMask: rather than [NSApp run], so the loop stays cog's.
 //
 // cog_test_run opens a windowed test's window before the body, with no display link, and waits for the window server
-// to show it; an offscreen test's target touches no AppKit at all, so offscreen the display getters give zeros.
+// to show it. The test's window floats above every other application's and joins every Space, and the application is
+// never activated: the user works in another application meanwhile, and macOS keeps a process started in the
+// background from coming forward then, so a window ordered as a game's would open behind theirs, never shown. An
+// offscreen test's target touches no AppKit at all, so offscreen the display getters give zeros.
 //
 // The display getters read the main screen from cog_run's start, and the window's screen from its opening, again
 // whenever the window changes screens or the screens' parameters change, when the display link moves to the window's
-// display too.
+// display too. The keys' labels are read from the start of cog_run and of a windowed test; an offscreen test keeps
+// the US names.
+//
+// cog_run listens for the system's memory-pressure warnings on a queue of libdispatch's, which windowless frames never
+// drain, as the main queue is, and hands each to the loop, which records it at the next frame.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -57,22 +64,22 @@ static CogApplicationDelegate *app_delegate;
 static CVDisplayLinkRef display_link;
 static bool tick_posted;
 
-// The main menu: the application's menu, with Quit on ⌘Q.
+// The main menu: the application's menu, with Hide on ⌘H and Quit on ⌘Q.
 static NSMenu *main_menu(void) {
     NSMenu *bar = [NSMenu new];
     NSMenuItem *item = [NSMenuItem new];
     [bar addItem:item];
     NSMenu *menu = [NSMenu new];
-    [menu addItemWithTitle:[@"Quit " stringByAppendingString:NSProcessInfo.processInfo.processName]
-                    action:@selector(terminate:)
-             keyEquivalent:@"q"];
+    NSString *name = NSProcessInfo.processInfo.processName;
+    [menu addItemWithTitle:[@"Hide " stringByAppendingString:name] action:@selector(hide:) keyEquivalent:@"h"];
+    [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(terminate:) keyEquivalent:@"q"];
     item.submenu = menu;
     return bar;
 }
 
 // An ordinary application, with a Dock icon and a menu bar, which a program started from a terminal becomes, brought
-// forward.
-static void make_application(void) {
+// forward unless it is a test run's.
+static void make_application(bool bring_forward) {
     [NSApplication sharedApplication];
     NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
     NSApp.mainMenu = main_menu();
@@ -81,6 +88,7 @@ static void make_application(void) {
     [NSApp finishLaunching];
     // AppKit holds back a posted event until its queue has been read once.
     [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
+    if (!bring_forward) return;
     // As SDL and the Go engine's AppKit host bring a window forward: activate alone, macOS 14's, never activates a
     // process started with no terminal in front, and an inactive application's window cannot go fullscreen. It comes
     // first, since called after activateIgnoringOtherApps: it leaves the application inactive, its window behind the
@@ -147,16 +155,37 @@ static void stop_display_link(void) {
 
 #pragma clang diagnostic pop
 
+// The memory-pressure warnings' source, while cog_run runs.
+static dispatch_source_t memory_warnings;
+
+static void warn_of_low_memory(void *) {
+    cog_loop_low_memory();
+}
+
+static void start_memory_warnings(void) {
+    memory_warnings =
+        dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                               DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+                               dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_event_handler_f(memory_warnings, warn_of_low_memory);
+    dispatch_resume(memory_warnings);
+}
+
+static void stop_memory_warnings(void) {
+    dispatch_source_cancel(memory_warnings);
+    memory_warnings = nil;
+}
+
 // The surface's size, the window's or a test's target's: the size reported last.
 static cog_size reported_pixels(void) {
     return cog_window_reported()->size;
 }
 
-// Makes the application and opens the window, with gfx's device and surface unless a test put its own surface in
-// place: NULL, or why it could not.
-static const char *open_unpaced_window(const cog_window_changes *changes) {
-    if (!NSApp) make_application();
-    const char *reason = cog_macos_open_window(changes);
+// Makes the application and opens the window, a game's or a test run's, with gfx's device and surface unless a test
+// put its own surface in place: NULL, or why it could not.
+static const char *open_unpaced_window(const cog_window_changes *changes, bool for_test) {
+    if (!NSApp) make_application(!for_test);
+    const char *reason = cog_macos_open_window(changes, for_test);
     if (reason) return reason;
     cog_macos_report_display();
     if (cog_hooks.acquire == cog_gfx_acquire_window)
@@ -166,8 +195,13 @@ static const char *open_unpaced_window(const cog_window_changes *changes) {
 
 // cog_run's: the window, then its display link.
 static const char *open_window(const cog_window_changes *changes) {
-    const char *reason = open_unpaced_window(changes);
+    const char *reason = open_unpaced_window(changes, false);
     return reason ? reason : start_display_link();
+}
+
+// cog_test_run's: the window, floating, with no display link.
+static const char *open_test_window(const cog_window_changes *changes) {
+    return open_unpaced_window(changes, true);
 }
 
 // The next event in the queue, waiting for one until then, or nil.
@@ -175,15 +209,15 @@ static NSEvent *next_event(NSDate *until) {
     return [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
 }
 
-// Hands AppKit an event, the mouse's recorded first, unless it is a tick, which it takes from the queue instead. True
-// for a tick.
+// Hands AppKit an event, the mouse's recorded first, unless it is a tick, which it takes from the queue instead, or a
+// key kept from it, which it records. True for a tick.
 static bool handle(NSEvent *event) {
     if (event.type == NSEventTypeApplicationDefined && event.subtype == tick_subtype) {
         __atomic_store_n(&tick_posted, false, __ATOMIC_RELEASE);
         return true;
     }
     cog_macos_read_mouse(event);
-    [NSApp sendEvent:event];
+    if (!cog_macos_read_key(event)) [NSApp sendEvent:event];
     return false;
 }
 
@@ -197,8 +231,9 @@ static void begin_frame(void) {
     }
 }
 
-// The hooks of the window and its surface, but those a test put in place.
+// The hooks of the window and its surface, but those a test put in place, and the layout's labels.
 static void use_window_hooks(void) {
+    cog_macos_follow_layout();
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
     if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
@@ -224,6 +259,7 @@ static void wait_for_tick(void) {
 void cog_run(void) {
     use_window_hooks();
     cog_macos_report_display();
+    start_memory_warnings();
     cog_loop_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
@@ -233,12 +269,14 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    stop_memory_warnings();
 }
 
 // Waits until the window server shows the window, handing AppKit its events meanwhile, since a test's steps would
 // otherwise come before it and find the window occluded, drawing nothing. AppKit learns it from the window server as
-// it reads its events, and each change of the window's occlusion posts a tick to wake the wait. With no time limit: on
-// a locked screen or a sleeping display, it waits for them to come back.
+// it reads its events, and each change of the window's occlusion posts a tick to wake the wait. The window floats, so
+// only a locked screen, a sleeping display or another floating window, such as another test's, keeps it hidden: with
+// no time limit, it waits for them to go.
 static void wait_until_shown(void) {
     id observer = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidChangeOcclusionStateNotification
                                                                   object:nil
@@ -265,7 +303,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         use_window_hooks();
         cog_loop_start();
         cog_set_window_size(desc.size);
-        cog_window_begin_frame(open_unpaced_window, cog_macos_apply_window_changes);
+        cog_window_begin_frame(open_test_window, cog_macos_apply_window_changes);
         wait_until_shown();
     }
     int code;

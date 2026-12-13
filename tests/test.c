@@ -89,7 +89,15 @@ void test_register(struct test *test) {
     append(&last, test);
 }
 
+// A child's name is unique in its program, since a spawn runs the first child registered under it: a second one exits
+// the program at once, naming it.
 void test_register_child(struct test *child) {
+    for (const struct test *t = first_child; t; t = t->next)
+        if (!strcmp(t->name, child->name)) {
+            fprintf(stderr, "TEST_CHILD(%s) is defined twice in this program, and a spawn would run the first\n",
+                    child->name);
+            exit(1);
+        }
     append(&last_child, child);
 }
 

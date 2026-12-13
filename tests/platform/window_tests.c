@@ -545,6 +545,9 @@ TEST_CHILD(applies_the_properties_at_a_frame_after_the_update) {
     CHECK_PIXELS(shown, 320, 240, min_width, min_height);
     CHECK(!shown.resizable);
     CHECK(!shown.fullscreen);
+    // A game's window is an ordinary one, unlike a test run's.
+    CHECK(!shown.above_normal);
+    CHECK(!shown.on_every_space);
 }
 
 TEST(a_title_size_minimum_size_and_resizability_set_from_an_update_show_on_the_nswindow_in_pixels_and_read_back_after) {

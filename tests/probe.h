@@ -10,15 +10,24 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-// A point of the target, in pixels from its top left, and the bytes expected there.
+// A point of the target, in pixels from its top left, and the bytes expected there, each within tolerance of it.
 typedef struct probe_point {
     int32_t x, y;
     uint8_t bytes[4];
+    uint8_t tolerance; // 0: exactly
 } probe_point;
+
+// Whether each of read's 4 bytes is within tolerance of expected's.
+static inline bool probe_near(const uint8_t *read, const uint8_t *expected, uint8_t tolerance) {
+    for (int i = 0; i < 4; i++)
+        if (read[i] > expected[i] + tolerance || read[i] + tolerance < expected[i]) return false;
+    return true;
+}
 
 // The read PROBE waits for: asked for, then started by the render callback, of a target of size. The main thread's.
 static struct {
@@ -36,6 +45,12 @@ static inline void probe_read(cog_gfx_texture target) {
     if (!probe.wanted || probe.readback.id) return;
     probe.readback = cog_gfx_read_texture(target, nullptr);
     probe.size = cog_gfx_target_size();
+}
+
+// value, linear from 0 to 1, sRGB-encoded in a byte, as an sRGB target stores it.
+static inline uint8_t srgb_byte(double value) {
+    double encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055;
+    return (uint8_t)lround(encoded * 255);
 }
 
 // Fails the test with message, false.
@@ -85,9 +100,11 @@ static inline bool probe_check_bytes(const probe_point *points, size_t count, co
             continue;
         }
         const uint8_t *read = (const uint8_t *)data.ptr + ((size_t)p->y * (size_t)probe.size.w + (size_t)p->x) * 4;
-        if (memcmp(read, p->bytes, 4) == 0) continue;
-        same = probe_fail(file, line, "the pixel at (%d, %d) is (%u, %u, %u, %u), not (%u, %u, %u, %u)", (int)p->x,
-                          (int)p->y, read[0], read[1], read[2], read[3], p->bytes[0], p->bytes[1], p->bytes[2],
+        if (probe_near(read, p->bytes, p->tolerance)) continue;
+        char within[24] = "";
+        if (p->tolerance) snprintf(within, sizeof within, "within %u of ", p->tolerance);
+        same = probe_fail(file, line, "the pixel at (%d, %d) is (%u, %u, %u, %u), not %s(%u, %u, %u, %u)", (int)p->x,
+                          (int)p->y, read[0], read[1], read[2], read[3], within, p->bytes[0], p->bytes[1], p->bytes[2],
                           p->bytes[3]);
     }
     return same;
@@ -101,7 +118,8 @@ static inline bool probe_check(const probe_point *points, size_t count, const ch
     return same;
 }
 
-// Checks the target's bytes at the points given, each a probe_point: PROBE({0, 0, {0, 0, 255, 255}}, ...). A
+// Checks the target's bytes at the points given, each a probe_point: PROBE({0, 0, {0, 0, 255, 255}}, ...), or
+// {0, 0, {0, 0, 188, 255}, 1} for bytes each within 1 of those. A
 // difference fails the test, naming the point and both colours, and returns from the function it is written in.
 #define PROBE(...)                                                                                                     \
     do {                                                                                                               \

@@ -55,25 +55,6 @@ TEST(a_texture_with_format_none_a_side_of_0_or_data_of_the_wrong_length_is_refus
     check_texture_refused(desc, "cog_gfx_texture_create: data.ptr is NULL with a size of 4");
 }
 
-TEST(a_texture_asking_for_what_is_not_built_yet_is_refused_with_why) {
-    EXPECT_ERROR("cog_gfx_texture_create: a texture type other than 2D is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: mips is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: a render target is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: a depth or compressed format is not supported yet");
-    cog_gfx_texture_desc desc = rgba8_2x2();
-    desc.type = COG_GFX_TEXTURE_CUBE;
-    check_texture_refused(desc, "cog_gfx_texture_create: a texture type other than 2D is not supported yet");
-    desc = rgba8_2x2();
-    desc.mips = COG_GFX_ALL_MIPS;
-    check_texture_refused(desc, "cog_gfx_texture_create: mips is not supported yet");
-    desc = rgba8_2x2();
-    desc.render_target = true;
-    check_texture_refused(desc, "cog_gfx_texture_create: a render target is not supported yet");
-    desc = rgba8_2x2();
-    desc.format = COG_GFX_FORMAT_BC7;
-    check_texture_refused(desc, "cog_gfx_texture_create: a depth or compressed format is not supported yet");
-}
-
 TEST(a_buffer_of_0_bytes_or_with_unknown_usage_flags_is_refused_with_why) {
     EXPECT_ERROR("cog_gfx_buffer_create: data.size is 0");
     EXPECT_ERROR("cog_gfx_buffer_create: usage 0x20 has flags no cog_gfx_buffer_usage names");
@@ -81,25 +62,6 @@ TEST(a_buffer_of_0_bytes_or_with_unknown_usage_flags_is_refused_with_why) {
     CHECK_EQ_STR("cog_gfx_buffer_create: data.size is 0", cog_get_last_error());
     CHECK_EQ_UINT(0, cog_gfx_buffer_create(cog_new_resource_id(), 32, COG_BYTES(vertices)).id);
     CHECK_EQ_STR("cog_gfx_buffer_create: usage 0x20 has flags no cog_gfx_buffer_usage names", cog_get_last_error());
-}
-
-static void check_sampler_refused(const cog_gfx_sampler_desc *desc, const char *error) {
-    CHECK_EQ_UINT(0, cog_gfx_sampler_create(cog_new_resource_id(), desc).id);
-    CHECK_EQ_STR(error, cog_get_last_error());
-}
-
-TEST(a_sampler_with_no_desc_an_unknown_filter_or_what_is_not_built_yet_is_refused_with_why) {
-    EXPECT_ERROR("cog_gfx_sampler_create: desc is NULL");
-    EXPECT_ERROR("cog_gfx_sampler_create: filter is no cog_gfx_filter");
-    EXPECT_ERROR("cog_gfx_sampler_create: comparison is not supported yet");
-    EXPECT_ERROR("cog_gfx_sampler_create: anisotropy is not supported yet");
-    check_sampler_refused(nullptr, "cog_gfx_sampler_create: desc is NULL");
-    check_sampler_refused(&(cog_gfx_sampler_desc){.filter = (cog_gfx_filter)2},
-                          "cog_gfx_sampler_create: filter is no cog_gfx_filter");
-    check_sampler_refused(&(cog_gfx_sampler_desc){.compare = COG_GFX_COMPARE_LESS},
-                          "cog_gfx_sampler_create: comparison is not supported yet");
-    check_sampler_refused(&(cog_gfx_sampler_desc){.anisotropy = 4},
-                          "cog_gfx_sampler_create: anisotropy is not supported yet");
 }
 
 // Handles: one neither a loading id's nor from cog_new_resource_id, one holding a resource already, a destroyed one,

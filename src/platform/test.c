@@ -1,20 +1,25 @@
-// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step and
-// the injected input and window events (api.md, Tests; architecture.md, Testing; platform.h). Each system's
+// cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step,
+// the injected input and window events, and the mix rendered with no_audio (api.md, Tests; architecture.md, Testing;
+// platform.h). Each system's
 // cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is recorded or reported at once, as the system's input and window code do when its event comes,
-// a mouse move's delta being the move from the last position: so the next step's update sees it, and an injected
-// resize resizes the surface, or offscreen the target, which follow the size reported. Offscreen, the target stands for
-// the window: its size is reported as the window's, focused, at scale 1, all of it safe.
+// a mouse move's delta being the move from the last position, and a gamepad's as a backend tells it, without motors
+// and named "": so the next step's update sees it, and an injected resize resizes the surface, or offscreen the target,
+// which follow the size reported. Offscreen, the target stands for the window: its size is reported as the window's,
+// focused, at scale 1, all of it safe. The app's suspend, resume and low
+// memory go to the loop, as each system's own code sends them.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
 // the budget, so their progress repeats too. cog_get_time stays the real clock.
 
+#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog_test.h"
 
+#include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 
@@ -30,6 +35,7 @@ static struct {
     bool may_step; // the body runs, outside a step: a callback stepping is refused
     uint64_t steps;
     double frame_time;
+    bool no_audio;
 } test;
 
 static double step_clock(void) {
@@ -69,12 +75,17 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
         return false;
     }
     test.started = true;
+    test.no_audio = desc->no_audio;
     test.frame_time = desc->frame_time > 0 ? exact_frame_time(desc->frame_time) : default_frame_time;
     cog_hooks.clock = step_clock;
     if (desc->offscreen)
         cog_window_report(
             &(cog_window_state){.size = desc->size, .focused = true, .scale = 1, .safe_area = whole(desc->size)});
     return true;
+}
+
+bool cog_test_no_audio(void) {
+    return test.no_audio;
 }
 
 int cog_test_body(cog_test_fn body, void *payload) {
@@ -180,4 +191,64 @@ void cog_test_touch_move(uint64_t id, cog_vec2 position) {
 
 void cog_test_touch_up(uint64_t id) {
     if (in_body(__func__)) cog_input_touch_up(id);
+}
+
+// Whether the injection may run: in the body, for a slot in range.
+static bool gamepad_slot_ok(const char *call, uint32_t slot) {
+    return in_body(call) && cog_gamepad_slot_ok(call, slot);
+}
+
+// Fails call unless the backend's call, done, found the slot as it should: false when it had a pad already, to
+// connect, or had none.
+static void check_slot(const char *call, uint32_t slot, bool done, bool connecting) {
+    if (!done) cog_fail_at_call(call, connecting ? "slot %u has a gamepad already" : "slot %u has no gamepad", slot);
+}
+
+void cog_test_gamepad_connect(uint32_t slot) {
+    if (gamepad_slot_ok(__func__, slot))
+        check_slot(__func__, slot, cog_input_gamepad_connect_slot(slot, "", nullptr, nullptr), true);
+}
+
+void cog_test_gamepad_disconnect(uint32_t slot) {
+    if (gamepad_slot_ok(__func__, slot)) check_slot(__func__, slot, cog_input_gamepad_disconnect(slot), false);
+}
+
+void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
+        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, true), false);
+}
+
+void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_button_ok(__func__, button))
+        check_slot(__func__, slot, cog_input_gamepad_button(slot, button, false), false);
+}
+
+void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value) {
+    if (gamepad_slot_ok(__func__, slot) && cog_gamepad_axis_ok(__func__, axis))
+        check_slot(__func__, slot, cog_input_gamepad_axis(slot, axis, value), false);
+}
+
+uint32_t cog_test_audio_render(float *samples, uint32_t frames) {
+    if (!in_body(__func__)) return 0;
+    if (!test.no_audio) {
+        cog_fail_at_call(__func__, "valid only with cog_test_desc's no_audio");
+        return 0;
+    }
+    if (!samples && frames) {
+        cog_fail_at_call(__func__, "samples is NULL with %" PRIu32 " frames", frames);
+        return 0;
+    }
+    return cog_audio_render(samples, frames);
+}
+
+void cog_test_app_suspend(void) {
+    if (in_body(__func__)) cog_loop_suspend();
+}
+
+void cog_test_app_resume(void) {
+    if (in_body(__func__)) cog_loop_resume();
+}
+
+void cog_test_app_low_memory(void) {
+    if (in_body(__func__)) cog_loop_low_memory();
 }
