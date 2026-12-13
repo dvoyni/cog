@@ -1,11 +1,11 @@
-// Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/sprite" and
-// "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
-// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
-// "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
-// for good. The WGSL is the files beside this one, in src/scene/wgsl/; until #1558 shades lit, it is unlit's source, so
-// the default material draws. Unlit and lit adapt to a mesh's attributes through variants made from defines, one for
-// each set of them that meshes drawn with the shader have.
+// Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
+// "cog:wgsl/sprite" and "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders
+// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
+// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
+// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
+// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/wgsl/. Unlit and lit adapt to a
+// mesh's attributes through variants made from defines, one for each set of them that meshes drawn with the shader
+// have.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -18,8 +18,16 @@ static const char scene_wgsl[] = {
 #embed "wgsl/scene.wgsl"
     , 0};
 
+static const char lighting_wgsl[] = {
+#embed "wgsl/lighting.wgsl"
+    , 0};
+
 static const char unlit_wgsl[] = {
 #embed "wgsl/unlit.wgsl"
+    , 0};
+
+static const char lit_wgsl[] = {
+#embed "wgsl/lit.wgsl"
     , 0};
 
 static const char sprite_wgsl[] = {
@@ -157,28 +165,41 @@ static const cog_scene_default_binding unlit_defaults[] = {
     {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
 };
 
+// Lit's material: base_color white, emissive black, metallic 0 and roughness 1, laid out as WGSL lays out its struct.
+static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1};
+static const cog_scene_default_binding lit_defaults[] = {
+    {"material", {lit_material, sizeof lit_material}, nullptr, nullptr},
+    {"base_color_texture", {}, "cog:textures/white", nullptr},
+    {"metallic_roughness_texture", {}, "cog:textures/white", nullptr},
+    {"normal_texture", {}, "cog:textures/normal", nullptr},
+    {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
+};
+
 // The defines a variant is made with for each location a built-in shader may read past the position.
 static const char *const attribute_defines[16] = {
     [1] = "HAS_NORMAL", [2] = "HAS_UV", [3] = "HAS_TANGENT", [4] = "HAS_COLOR", [5] = "HAS_JOINTS", [6] = "HAS_WEIGHTS",
 };
 
+// The number of items in array a.
+#define COUNT(a) (sizeof(a) / sizeof *(a))
+
 // The built-in shaders: each one's id, its source, the locations past the position it adapts to, a bit each, and its
-// group 1 defaults. Until #1558 shades lit, it is unlit.
+// group 1 defaults.
 static struct built_in {
     const char *id, *source;
     uint16_t reads;
     const cog_scene_default_binding *defaults;
     uint32_t default_count;
 } built_in_shaders[] = {
-    {"cog:shaders/unlit", unlit_wgsl, 1 << 2 | 1 << 4, unlit_defaults, 3},
-    {"cog:shaders/lit", unlit_wgsl, 1 << 2 | 1 << 4, unlit_defaults, 3},
+    {"cog:shaders/unlit", unlit_wgsl, 1 << 2 | 1 << 4, unlit_defaults, COUNT(unlit_defaults)},
+    {"cog:shaders/lit", lit_wgsl, 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4, lit_defaults, COUNT(lit_defaults)},
     {"cog:shaders/sprite", sprite_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, 0, nullptr, 0},
     {"cog:shaders/debug", debug_wgsl, 0, nullptr, 0},
 };
 
-constexpr size_t built_in_count = sizeof built_in_shaders / sizeof *built_in_shaders;
+constexpr size_t built_in_count = COUNT(built_in_shaders);
 
 // The built-in shader that shader is, NULL for any other. The main thread's.
 static const struct built_in *built_in_of(cog_gfx_shader shader) {
@@ -248,6 +269,7 @@ static void load_default_material(void *, cog_resource res, const char *, cog_by
 
 [[gnu::constructor]] static void embed_wgsl(void) {
     cog_gfx_embed_wgsl("cog:wgsl/scene", scene_wgsl);
+    cog_gfx_embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
     cog_gfx_embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
     cog_gfx_embed_wgsl("cog:wgsl/text", text_wgsl);
 }

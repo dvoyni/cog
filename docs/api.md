@@ -277,10 +277,12 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 The built-in scene shaders read group 1 of their materials by these names. A binding left unset takes its default, and values are linear:
 
 - `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, and `roughness: f32`, default 1. So `cog:materials/default` is matte white, not glTF's dark metal.
-- `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat.
+- `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
 - A custom sprite shader places its quad with `cog:wgsl/sprite`'s `cog_sprite_position` and samples its atlas with `cog_sprite_sample`, which slices and wraps the sprite as the built-in shader does. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`.
+
+`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, a node's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own.
 

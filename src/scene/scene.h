@@ -238,9 +238,8 @@ cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
-// that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
-// "cog:wgsl/text" are registered before main(). Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white
-// as unlit does.
+// that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene",
+// "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
 // The mesh kind's record: the mesh a node draws and, on a text node, its text, which owns that mesh (text.c). Removing
