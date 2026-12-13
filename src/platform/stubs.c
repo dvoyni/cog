@@ -7,6 +7,5 @@
 // Window
 
 // Input
-void cog_set_text_input_enabled(bool) {}
 
 // File systems

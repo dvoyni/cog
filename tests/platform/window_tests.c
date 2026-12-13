@@ -144,6 +144,29 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
     check_quiet_child(&child);
 }
 
+TEST_CHILD(records_text_input_without_asking_for_the_window) {
+    cog_set_text_input_enabled(true);
+    begin_frame();
+    CHECK_EQ_UINT(0, opens);
+    cog_set_window_title("cog");
+    begin_frame();
+    CHECK_EQ_UINT(1, opens);
+    CHECK(opened_with.text_input_set && opened_with.text_input);
+    begin_frame();
+    CHECK_EQ_UINT(0, applies);
+    cog_set_text_input_enabled(false);
+    begin_frame();
+    CHECK_EQ_UINT(1, applies);
+    CHECK(applied_with.text_input_set && !applied_with.text_input);
+    CHECK(!applied_with.title && !applied_with.cursor_set);
+}
+
+TEST(text_input_asked_opens_no_window_and_reaches_the_window_as_it_opens_then_as_a_change) {
+    struct test_child child;
+    SPAWN(records_text_input_without_asking_for_the_window, &child);
+    check_quiet_child(&child);
+}
+
 TEST_CHILD(changes_nothing_for_bad_arguments) {
     cog_set_window_size((cog_size){0, 600});
     CHECK_EQ_STR("cog_set_window_size: {0, 600}: a side is 0 or less", cog_get_last_error());

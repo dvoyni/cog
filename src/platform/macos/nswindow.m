@@ -25,9 +25,6 @@
 #include <string.h>
 
 // The content view, backed by a CAMetalLayer.
-@interface CogView : NSView
-@end
-
 @implementation CogView
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -282,6 +279,7 @@ const char *cog_macos_open_window(const cog_window_changes *changes, bool floati
         [window makeKeyAndOrderFront:nil];
     report();
     cog_macos_apply_cursor(changes);
+    cog_macos_apply_text_input(changes);
     apply_fullscreen();
     return nullptr;
 }
@@ -289,6 +287,7 @@ const char *cog_macos_open_window(const cog_window_changes *changes, bool floati
 void cog_macos_apply_window_changes(const cog_window_changes *changes) {
     apply_changes(changes);
     cog_macos_apply_cursor(changes);
+    cog_macos_apply_text_input(changes);
     apply_fullscreen();
 }
 

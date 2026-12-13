@@ -11,7 +11,7 @@ reexported-libraries:
 exports:
   - targets:         [ arm64-macos ]
     symbols:         [ _NSKeyValueChangeNewKey, _NSZeroPoint ]
-    objc-classes:    [ NSNotificationCenter, NSProcessInfo, NSString ]
+    objc-classes:    [ NSAttributedString, NSNotificationCenter, NSProcessInfo, NSString ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
@@ -26,7 +26,7 @@ exports:
                        _CFURLGetFileSystemRepresentation, _CFURLGetString,
                        _NSDefaultRunLoopMode, ___CFConstantStringClassReference,
                        _kCFAbsoluteTimeIntervalSince1970 ]
-    objc-classes:    [ NSDate, NSDictionary, NSURL ]
+    objc-classes:    [ NSArray, NSDate, NSDictionary, NSURL ]
 --- !tapi-tbd
 tbd-version:     4
 targets:         [ arm64-macos ]
