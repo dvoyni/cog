@@ -111,11 +111,12 @@ static void fail_at(shader *s, const cog_wgsl *w, uint32_t line, uint32_t column
     cog_resource_failed(s->handle, s, "%s: %s", place, why);
 }
 
-// A device loss's release: s's GPU objects, its reflection kept.
-static void release_gpu(void *object) {
+// A device loss's release: s's GPU objects, its reflection kept, and it lost.
+static bool release_gpu(void *object) {
     shader *s = object;
     cog_gfx_shader_release(s->gpu);
     s->gpu = nullptr;
+    return true;
 }
 
 // Reflects s's preprocessed module w, false once s has failed in preprocessing or reflecting.

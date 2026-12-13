@@ -1120,6 +1120,41 @@ void cog_resource_lost(uint64_t handle, const void *object) {
     cog_mutex_unlock(&registry.lock);
 }
 
+void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost) {
+    *lost = false;
+    // Only a reload's work finds one, so any other thread is answered without the lock.
+    if (!current || !current->reload) return nullptr;
+    cog_mutex_lock(&registry.lock);
+    const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
+    void *object = h && h->type == type && h->awaiting ? h->object : nullptr;
+    *lost = object && h->lost;
+    cog_mutex_unlock(&registry.lock);
+    return object;
+}
+
+bool cog_resource_keep(uint64_t handle, const void *object) {
+    cog_mutex_lock(&registry.lock);
+    holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
+    const entry *root = h && h->entry ? h->entry->root : nullptr;
+    bool kept = root && h->type && h->object == object && h->awaiting && current && current->entry == root &&
+                !dropped(current) && root->state != COG_RESOURCE_FAILED;
+    if (kept) {
+        h->awaiting = false;
+        current->created = true;
+        // Still counted as pending, as it was while lost.
+        h->lost = false;
+    }
+    cog_mutex_unlock(&registry.lock);
+    return kept;
+}
+
+void cog_resource_pending(uint64_t handle, const void *object) {
+    cog_mutex_lock(&registry.lock);
+    holder *h = holding(handle, object);
+    if (h && !h->entry) h->state = COG_RESOURCE_PENDING;
+    cog_mutex_unlock(&registry.lock);
+}
+
 // Reloads root, as cog_resource_reload does.
 static void reload_one(entry *root) {
     after a = {};

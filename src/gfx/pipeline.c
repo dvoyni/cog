@@ -46,11 +46,12 @@ static void destroy(void *object) {
 
 static const cog_resource_type pipeline_type = {.name = "pipeline", .destroy = destroy};
 
-// A device loss's release: p's GPU pipeline, its desc and bindings kept.
-static void release_gpu(void *object) {
+// A device loss's release: p's GPU pipeline, its desc and bindings kept, and it lost.
+static bool release_gpu(void *object) {
     pipeline *p = object;
     cog_gfx_pipeline_release(p->object.gpu);
     p->object.gpu = nullptr;
+    return true;
 }
 
 static const char *copy(cog_arena *arena, const char *text) {

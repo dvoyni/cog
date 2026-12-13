@@ -16,12 +16,18 @@
 // once a frame, however many land on it. An update rewrites the sprite's cell the same way; one given before the
 // sprite's first write is queued is held, and queued after it, in order.
 //
+// A device loss keeps every atlas, its layout and its sprites: its pages, kept, are made again empty under the same
+// object, and each sprite whose pixels were written is refilled into its place. A managed sprite is marked lost, so
+// its id is requested again, and the reload's insert into its handle keeps it and writes its pixels again, or fails it
+// where they are of another size; one whose pixels are made is made again by a background job item. Their updates are
+// held until then, as before a first write. Unmanaged sprites stay as they are, empty, for the game to update.
+//
 // One lock guards every atlas's pages, sprites and references, and the placement of every sprite. An atlas lives
 // while its handle holds it, its texture's first write is pending, or any sprite placed in it lives; it holds its
 // texture. A sprite lives while its handle holds it and while any of its writes or its wait is pending; one whose
-// pixels are made calls what makes them once, with none if it goes first. A sprite gives its cell back as it goes, so
-// none of its writes can land on a later sprite's. Destroying an atlas destroys its texture and its unmanaged sprites,
-// and fails its managed ones, which goes with their id.
+// pixels are made calls what makes them each time they are written, and once with none as it goes. A sprite gives its
+// cell back as it goes, so none of its writes can land on a later sprite's. Destroying an atlas destroys its texture
+// and its unmanaged sprites, and fails its managed ones, which goes with their id.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -54,6 +60,7 @@ typedef struct atlas {
     uint32_t sprite_count, sprite_capacity;
     uint32_t refs;
     bool destroyed;
+    struct atlas *prev, *next; // every atlas alive, for a device loss
 } atlas;
 
 struct sprite {
@@ -64,7 +71,7 @@ struct sprite {
     void *pixels; // a copy while it waits for its atlas, or its image's file until decoded
     size_t bytes; // its pixels'
     bool image;   // pixels is a PNG or JPEG file, still to decode
-    cog_gfx_sprite_make_fn make; // what makes its pixels, until called
+    cog_gfx_sprite_make_fn make; // what makes its pixels, set once
     void *make_payload;
     uint32_t refs; // atomically
     // Under the lock.
@@ -73,18 +80,27 @@ struct sprite {
     int32_t x, y;     // its top left pixel on the page
     uint32_t layer;
     bool gone;    // its handle let it go
-    bool written; // its first write is queued, so its updates queue as they come
+    bool filled;  // its pixels' first write is queued, or about to be, so a device loss refills it
+    bool written; // its first write is queued, or its refill's after a loss, so its updates queue as they come
     held *updates; // until then, in order
     uint32_t update_count, update_capacity;
 };
 
 static cog_mutex lock;
+static atlas *atlases; // under the lock
 
 // How an atlas or a sprite is put into its handle: cog_resource_put, or cog_resource_put_part for a part.
 typedef uint64_t (*put_fn)(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                            const char *call);
 
 static void free_atlas(atlas *a) {
+    cog_mutex_lock(&lock);
+    if (a->prev)
+        a->prev->next = a->next;
+    else
+        atlases = a->next;
+    if (a->next) a->next->prev = a->prev;
+    cog_mutex_unlock(&lock);
     cog_gfx_pages_release(&a->pages);
     cog_free(a->sprites);
     cog_gfx_object_drop(a->object);
@@ -229,6 +245,7 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
                                               .layers = 1,
                                               .mips = pages.mips,
                                               .samples = 1};
+    object->kept = true;
     cog_gfx_object_hold(object);
     atlas *a = cog_alloc(sizeof *a);
     // Its handle's reference, and its texture's first write's.
@@ -241,6 +258,11 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
     cog_gfx_pages_init(&a->pages,
                        (cog_gfx_cells){(int32_t)pages.page_size, (int32_t)pages.padding, 1 << (pages.mips - 1)},
                        cog_gfx_max_pages);
+    cog_mutex_lock(&lock);
+    a->next = atlases;
+    if (atlases) atlases->prev = a;
+    atlases = a;
+    cog_mutex_unlock(&lock);
     // The texture first, so every write into it queues after its upload.
     if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, object, call)) {
         free_atlas(a);
@@ -365,23 +387,28 @@ static void into_format(uint8_t *pixels, size_t count, cog_gfx_format format) {
     }
 }
 
-// Decodes s's image, its file in its pixels, into its pixels in a's format and its size: false, with why, for an atlas
-// no image goes into, or a file that does not decode.
-static bool decode(const atlas *a, sprite *s, char *why, size_t why_size) {
-    cog_gfx_image image;
-    bool decoded = takes_images(a->format);
-    if (!decoded)
+// Decodes file into image, its pixels turned into a's format: false, with why, for an atlas no image goes into, or a
+// file that does not decode.
+static bool decode(const atlas *a, cog_bytes file, cog_gfx_image *image, char *why, size_t why_size) {
+    if (!takes_images(a->format)) {
         refuses_images(a->format, why, why_size);
-    else
-        decoded = cog_gfx_image_decode((cog_bytes){s->pixels, s->bytes}, &image, why, why_size);
+        return false;
+    }
+    if (!cog_gfx_image_decode(file, image, why, why_size)) return false;
+    into_format(image->pixels, (size_t)image->size.w * (size_t)image->size.h, a->format);
+    return true;
+}
+
+// Decodes s's image, its file in its pixels, into its pixels in a's format and its size: false, with why, as decode.
+static bool decode_image(const atlas *a, sprite *s, char *why, size_t why_size) {
+    cog_gfx_image image;
+    bool decoded = decode(a, (cog_bytes){s->pixels, s->bytes}, &image, why, why_size);
     cog_free(s->pixels);
     s->pixels = nullptr;
     s->image = false;
     if (!decoded) return false;
-    size_t count = (size_t)image.size.w * (size_t)image.size.h;
-    into_format(image.pixels, count, a->format);
     s->pixels = image.pixels;
-    s->bytes = count * cog_gfx_pixel_bytes(a->format);
+    s->bytes = (size_t)image.size.w * (size_t)image.size.h * cog_gfx_pixel_bytes(a->format);
     cog_mutex_lock(&lock);
     s->size = image.size;
     cog_mutex_unlock(&lock);
@@ -426,13 +453,15 @@ static void write_pixels(sprite *s, const void *pixels, void (*done)(void *paylo
                                                 .payload = s});
 }
 
-// Queues s's first write, of pixels, then the updates held for it, in order, until none is left, from when on its
-// updates queue as they come. The first write gives up the reference its write or its wait held.
+// Queues s's first write, of pixels, or its refill's after a device loss, then the updates held for it, in order,
+// until none is left, from when on its updates queue as they come. The first write gives up the reference its write or
+// its wait held.
 static void write_first(sprite *s, const void *pixels) {
     // Its own, while it queues, since the first write may run, and give up its reference, before it is done.
     __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
     for (;;) {
         cog_mutex_lock(&lock);
+        if (pixels) s->filled = true;
         held *updates = s->updates;
         uint32_t count = s->gone ? 0 : s->update_count;
         if (count) {
@@ -496,7 +525,7 @@ static bool fill(void *payload, uint32_t) {
         if (!a && state == COG_RESOURCE_PENDING) return false;
         if (s->image && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
         char why[256] = "it failed, or its id was unloaded";
-        if (!a || (s->image && !decode(a, s, why, sizeof why)) || !place(a, s, s->bytes, why, sizeof why)) {
+        if (!a || (s->image && !decode_image(a, s, why, sizeof why)) || !place(a, s, s->bytes, why, sizeof why)) {
             fail_waiting(s, why);
             return true;
         }
@@ -504,13 +533,133 @@ static bool fill(void *payload, uint32_t) {
     if (s->make) {
         s->pixels = cog_alloc(s->bytes);
         s->make(s->make_payload, s->pixels);
-        s->make = nullptr;
     }
     write_first(s, s->pixels);
     cog_free(s->pixels);
     s->pixels = nullptr;
     return true;
 }
+
+// ---- refills after a device loss
+
+// A sprite refilled by a background job item: its image's file, to decode, or NULL for one whose pixels are made.
+typedef struct refilling {
+    sprite *s; // held
+    cog_bytes file;
+} refilling;
+
+// The background job item refilling a sprite after a device loss: its pixels made again, or its image decoded again,
+// in its atlas's format and of its size, and written to its place; one of another size, or that fails to decode, fails
+// it. Returns false while images are held. Gives up its reference once done.
+static bool refill(void *payload, uint32_t) {
+    refilling *r = payload;
+    sprite *s = r->s;
+    if (r->file.ptr && __atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
+    cog_mutex_lock(&lock);
+    bool gone = s->gone;
+    cog_mutex_unlock(&lock);
+    void *pixels = nullptr;
+    char why[256];
+    cog_gfx_image image;
+    if (gone) {
+        unref_sprite(s);
+    } else if (!r->file.ptr) {
+        pixels = cog_alloc(s->bytes);
+        s->make(s->make_payload, pixels);
+    } else if (decode(s->placed_in, r->file, &image, why, sizeof why)) {
+        pixels = image.pixels;
+        if (image.size.w != s->size.w || image.size.h != s->size.h) {
+            snprintf(why, sizeof why,
+                     "its reload's image is {%" PRId32 ", %" PRId32 "}, not the {%" PRId32 ", %" PRId32
+                     "} of its place",
+                     image.size.w, image.size.h, s->size.w, s->size.h);
+            cog_free(pixels);
+            pixels = nullptr;
+            fail_waiting(s, why);
+        }
+    } else {
+        fail_waiting(s, why);
+    }
+    if (pixels) write_first(s, pixels);
+    cog_free(pixels);
+    cog_free((void *)r->file.ptr);
+    cog_free(r);
+    return true;
+}
+
+// Refills s in a background job item, with file, copied, or with its pixels made when NULL, holding a reference on s.
+static void refill_later(sprite *s, cog_bytes file) {
+    refilling *r = cog_alloc(sizeof *r);
+    *r = (refilling){.s = s, .file = file};
+    if (file.ptr) r->file.ptr = memcpy(cog_alloc(file.size), file.ptr, file.size);
+    __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
+    cog_job_release(cog_job_run(refill, r, 1, COG_JOB_BACKGROUND));
+}
+
+// A reload's insert of pixels of size into res, whose handle holds s, kept, lost when lost: s is kept, its new pixels
+// dropped unless it is lost, when they are written again to its place, or fail it where they are of another size.
+// Gives res's handle, or 0 for pixels not of size in the atlas's format, failing call.
+static uint64_t keep(cog_resource res, sprite *s, bool lost, cog_bytes pixels, cog_size size, const char *call) {
+    char why[256];
+    bool sized = size.w == s->size.w && size.h == s->size.h;
+    if (lost && sized && !pixels_fit(s->placed_in, size, pixels.size, why, sizeof why)) {
+        cog_fail_at_call(call, "%s", why);
+        return 0;
+    }
+    // Dropped, as an unloaded id's create is.
+    if (!cog_resource_keep(res.id, s) || !lost) return res.id;
+    if (!sized) {
+        cog_resource_failed(res.id, s,
+                            "its reload's pixels are {%" PRId32 ", %" PRId32 "}, not the {%" PRId32 ", %" PRId32
+                            "} of its place",
+                            size.w, size.h, s->size.w, s->size.h);
+    } else {
+        __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
+        write_first(s, pixels.ptr);
+    }
+    return res.id;
+}
+
+void cog_gfx_atlases_lose(void) {
+    // Every sprite placed and written, held, gathered under the lock and refilled outside it.
+    cog_mutex_lock(&lock);
+    uint32_t count = 0;
+    for (atlas *a = atlases; a; a = a->next) count += a->destroyed ? 0 : a->sprite_count;
+    sprite **sprites = cog_alloc((count ? count : 1) * sizeof *sprites);
+    count = 0;
+    for (atlas *a = atlases; a; a = a->next) {
+        for (uint32_t i = 0; !a->destroyed && i < a->sprite_count; i++) {
+            sprite *s = a->sprites[i];
+            if (s->gone || !s->filled) continue;
+            __atomic_add_fetch(&s->refs, 1, __ATOMIC_ACQ_REL);
+            sprites[count++] = s;
+        }
+    }
+    cog_mutex_unlock(&lock);
+    for (uint32_t i = 0; i < count; i++) {
+        sprite *s = sprites[i];
+        // Unmanaged sprites of the game's pixels are the game's to update.
+        if (!s->make && !cog_resource_managed(s->handle)) {
+            unref_sprite(s);
+            continue;
+        }
+        // Its updates held until it is refilled, then queued after it.
+        cog_mutex_lock(&lock);
+        s->written = false;
+        cog_mutex_unlock(&lock);
+        // A managed one is refilled by its id's reload; one whose pixels are made reads PENDING until made again.
+        if (s->make) {
+            cog_resource_pending(s->handle, s);
+            refill_later(s, (cog_bytes){});
+        } else {
+            cog_resource_lost(s->handle, s);
+        }
+        unref_sprite(s);
+    }
+    cog_free(sprites);
+}
+
+// ---- inserts
 
 // Whether a sprite with desc may be inserted into atlas, failing call with why if not: its atlas in *a, NULL while the
 // atlas's id still loads.
@@ -554,6 +703,10 @@ static cog_gfx_sprite insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pi
         if (make) make(make_payload, nullptr);
         return (cog_gfx_sprite){};
     }
+    // A reload's insert into a sprite it keeps takes no new place.
+    bool lost;
+    sprite *kept = make ? nullptr : cog_resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
+    if (kept) return (cog_gfx_sprite){keep(res, kept, lost, pixels, size, call)};
     sprite *s = cog_alloc(sizeof *s);
     *s = (sprite){.handle = res.id, .atlas = atlas.id, .size = size, .desc = desc ? *desc : (cog_gfx_sprite_desc){},
                   .bytes = pixels.size, .make = make, .make_payload = make_payload, .refs = 2};
@@ -591,6 +744,13 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
         refuses_images(a->format, why, sizeof why);
         cog_fail_at_call(call, "%s", why);
         return (cog_gfx_sprite){};
+    }
+    bool lost;
+    sprite *kept = cog_resource_awaited(res.id, &cog_gfx_sprite_resource, &lost);
+    // A reload's insert into a sprite it keeps takes no new place: a lost one decodes its image again.
+    if (kept) {
+        if (cog_resource_keep(res.id, kept) && lost) refill_later(kept, file);
+        return (cog_gfx_sprite){res.id};
     }
     sprite *s = cog_alloc(sizeof *s);
     // Its size is known once its file has decoded, in the background job item it waits in.

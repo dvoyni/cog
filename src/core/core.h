@@ -219,6 +219,21 @@ void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const 
 // Does nothing unless handle still holds object, not failed nor lost already.
 void cog_resource_lost(uint64_t handle, const void *object);
 
+// Inside the work of handle's id's reload, the object of type that handle holds while the reload has not created into
+// it yet, as cog_resource_object's reloading says, with whether it is lost in *lost: NULL otherwise, silently, for any
+// handle, and at once outside any reload's work. A module whose objects keep what a loss leaves, such as an atlas's
+// sprite its place, keeps it with cog_resource_keep.
+void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost);
+
+// A create that keeps object, which handle holds, in place of a new one: inside the work of handle's id's reload, not
+// yet created into handle, it counts as that create, and a lost object is no longer lost, reading PENDING until its
+// module makes it ready or fails it. False, doing nothing, otherwise, as for an object handle no longer holds.
+bool cog_resource_keep(uint64_t handle, const void *object);
+
+// An unmanaged resource its module makes again in place, such as a font's glyph after device loss: it reads PENDING
+// until the module makes it ready or fails it. Does nothing unless handle holds object, unmanaged, not failed nor lost.
+void cog_resource_pending(uint64_t handle, const void *object);
+
 // Requests the id of id, or of its sub-id, again: its loader runs again with reload true, as this section's opening
 // says. An id not loaded, or failed, is not requested. An id whose loader has not started yet needs
 // no reload; one whose work is running is requested again once it ends.

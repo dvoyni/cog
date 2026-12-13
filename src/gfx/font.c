@@ -10,8 +10,10 @@
 // destroyed font's atlas is never inserted into. Its own glyphs are kept by glyph index, a fallback's by its font's
 // handle and glyph index. Fallbacks are kept by handle, so an id still loading can be one, and a font's chain is read
 // as each glyph is looked up; an unmanaged font destroyed leaves every chain, its fallback taking its place. A font
-// lives while its handle holds it and while a glyph's job is pending; it holds its file, unless embedded, its face,
-// and its atlas, which its destroy destroys with the glyphs' sprites.
+// lives while its handle holds it and while a glyph rasterized from it lives, a fallback's in another font's atlas
+// included; it holds its file, unless embedded, its face, and its atlas, which its destroy destroys with the glyphs'
+// sprites. After a device loss its atlas makes each glyph's sprite again in its place, in the background, through the
+// same glyph job, so the font rasterizes every glyph it had again by itself.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -55,7 +57,7 @@ struct font {
     borrowed *borrowed;           // an open-addressed table of fallbacks' glyphs, its capacity a power of 2
     uint32_t borrowed_count, borrowed_capacity;
     bool destroyed;
-    uint32_t refs;                // its handle's, each pending glyph job's and each lookup's, atomically
+    uint32_t refs;                // its handle's, each glyph job's and each lookup's, atomically
 };
 
 // A font's handle and its fallback's, each set once and never 0.
@@ -265,25 +267,26 @@ cog_gfx_glyph_raster cog_gfx_font_face_raster(cog_gfx_font_face how, uint32_t gl
     return raster;
 }
 
-// A glyph whose pixels are to be made: the font it comes from, held until they are, its glyph index there, and how
-// the font in use rasterizes it.
+// A glyph whose pixels are made, at its first write and again after each device loss: the font it comes from, held
+// while its sprite lives, its glyph index there, and how the font in use rasterizes it.
 typedef struct glyph_job {
     font *from;
     uint32_t glyph;
     cog_gfx_font_face how;
 } glyph_job;
 
-// Rasterizes a glyph into its sprite's pixels, from a background job item, unless it never will be.
+// Rasterizes a glyph into its sprite's pixels, from a background job item; with none, its sprite has gone.
 static void make_glyph(void *payload, void *pixels) {
     glyph_job *job = payload;
-    if (pixels) {
-        cog_gfx_glyph_raster raster = cog_gfx_font_face_raster(job->how, job->glyph);
-        memcpy(pixels, raster.pixels, (size_t)raster.size.w * (size_t)raster.size.h);
-        cog_free(raster.pixels);
-        __atomic_add_fetch(&cog_gfx_glyphs_rasterized, 1, __ATOMIC_RELAXED);
+    if (!pixels) {
+        unref_font(job->from);
+        cog_free(job);
+        return;
     }
-    unref_font(job->from);
-    cog_free(job);
+    cog_gfx_glyph_raster raster = cog_gfx_font_face_raster(job->how, job->glyph);
+    memcpy(pixels, raster.pixels, (size_t)raster.size.w * (size_t)raster.size.h);
+    cog_free(raster.pixels);
+    __atomic_add_fetch(&cog_gfx_glyphs_rasterized, 1, __ATOMIC_RELAXED);
 }
 
 // The slot of f's table of fallbacks' glyphs keeping the glyph of the font in handle from, taken for it if empty,
