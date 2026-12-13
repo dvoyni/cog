@@ -921,6 +921,8 @@ COG_API COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
+// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
