@@ -330,11 +330,13 @@ double cog_loop_frame_delta(void) {
     return loop.frame_at - loop.previous_frame_at;
 }
 
-// Counts a frame or step begun, and when, by cog_loop_time.
+// Counts a frame or step begun, and when, by cog_loop_time, then asks the system whether memory is low where its
+// warning has to be asked for.
 static void begin(void) {
     loop.frames++;
     loop.previous_frame_at = loop.frame_at;
     loop.frame_at = cog_loop_time();
+    cog_system_poll_low_memory();
 }
 
 bool cog_loop_frame(void) {

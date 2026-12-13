@@ -1,7 +1,7 @@
 // Platform info and the device calls, shared by every system: the strings' storage, the GPU fields from gfx, the
-// locale tag's form, the arguments' checks, and the device calls queued to the main thread, where each system's
-// cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info and device;
-// platform.h).
+// locale tag's form, the arguments' checks, a URL's scheme among them, and the device calls queued to the main thread,
+// where each system's cog_system_ calls answer them (api.md, Platform info, Device; architecture.md, Platform info
+// and device; platform.h).
 //
 // The system's answers are read once, at the first cog_get_platform_info, and kept for good, so the strings one call
 // gives stay valid and unchanged whatever thread calls next. Keep-awake's wish is an atomic any thread sets; the main
@@ -80,9 +80,22 @@ static void open_queued_url(void *url) {
     cog_url_opener(url);
 }
 
+// Whether url starts with a scheme and its colon, as RFC 3986 has it: a letter, then letters, digits, "+", "-" and
+// ".". One letter alone is a Windows drive, as in "C:\Windows", so a scheme takes two or more.
+static bool has_scheme(const char *url) {
+    size_t length = strspn(url, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
+    bool letter_first = (*url >= 'a' && *url <= 'z') || (*url >= 'A' && *url <= 'Z');
+    return letter_first && length >= 2 && url[length] == ':';
+}
+
 void cog_open_url(const char *url) {
     if (!url || !*url) {
         cog_fail_at_call(__func__, "url is %s", url ? "empty" : "NULL");
+        return;
+    }
+    // Windows' ShellExecuteW would run a bare path as a program.
+    if (!has_scheme(url)) {
+        cog_fail_at_call(__func__, "url \"%s\" has no scheme, such as https:", url);
         return;
     }
     cog_loop_queue(open_queued_url, url, strlen(url) + 1);

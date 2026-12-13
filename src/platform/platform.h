@@ -13,7 +13,8 @@
 // thread, once per display frame: cog_run's own loop while windowless, the display link, requestAnimationFrame. A
 // frame runs the four steps:
 //
-// 1. cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
+// 1. The system's low-memory warning asked for, where it has to be (cog_system_poll_low_memory); then
+//    cog_hooks.begin_frame: pending window changes, the window made if needed, events processed and input recorded.
 // 2. The work queued with cog_loop_queue, in order; then, where there are no workers, background items within the
 //    budget, by cog_hooks.clock.
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
@@ -138,6 +139,10 @@ void cog_system_keep_awake(bool awake);
 
 // Each system's, on the main thread: vibrates, the arguments checked; nothing where there is no vibration.
 void cog_system_vibrate(float strength, float seconds);
+
+// Each system's, on the main thread, as each frame and step begins: where the system's low-memory warning has to be
+// asked for, asks it, calling cog_loop_low_memory as memory turns low; nothing where the warning comes unasked.
+void cog_system_poll_low_memory(void);
 
 // Where cog_open_url's URL goes, on the main thread: cog_system_open_url unless a test puts its own in place.
 extern void (*cog_url_opener)(const char *url);
@@ -495,6 +500,18 @@ void cog_macos_mark_text(const char *utf8);                    // setMarkedText:
 void cog_macos_unmark_text(void);                              // unmarkText
 bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
+#endif
+
+#if defined(_WIN32)
+// Windows' device calls, from platform/windows/device.c: what a test may put in place of the system's own.
+
+// What cog_system_open_url launches a URL with, UTF-16, on the main thread with COM initialised: ShellExecuteW's
+// open unless a test puts its own in place. Whether it launched.
+extern bool (*cog_windows_launch_url)(const wchar_t *url);
+
+// The HANDLE cog_system_poll_low_memory reads, memory being low while it is signalled: a LowMemoryResourceNotification
+// made at the first poll, unless a test puts its own event in place before.
+extern void *cog_windows_low_memory_notification;
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

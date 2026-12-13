@@ -84,6 +84,9 @@ void cog_system_keep_awake(bool awake) {
 
 void cog_system_vibrate(float, float) {}
 
+// The memory-pressure warning comes unasked, from a dispatch source while cog_run runs, in run.m.
+void cog_system_poll_low_memory(void) {}
+
 bool cog_macos_display_kept_awake(void) {
     CFDictionaryRef by_process = nullptr;
     if (IOPMCopyAssertionsByProcess(&by_process) != kIOReturnSuccess) return false;

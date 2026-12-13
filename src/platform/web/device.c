@@ -8,3 +8,4 @@ uint64_t cog_system_ram_available(void) { return 0; }
 void cog_system_open_url(const char *) {}
 void cog_system_keep_awake(bool) {}
 void cog_system_vibrate(float, float) {}
+void cog_system_poll_low_memory(void) {}
