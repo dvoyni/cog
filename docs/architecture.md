@@ -468,8 +468,9 @@ Meshes:
 
 - A mesh is a resource: one interleaved vertex buffer, optional indices, and bounds. It draws a triangle list.
 - Its layout is up to 16 vertex formats, one byte each, where the array index is the shader's `@location`. Any formats WebGPU supports can be mixed, and locations can be skipped. Offsets are implied: attributes follow each other in location order, each aligned to its size up to 4 bytes, and the stride is rounded up to 4.
-- Location 0 is the position. Scene computes the bounds from it for culling and picking.
-- Indices are always given as 32-bit; scene stores them as 16-bit when they fit.
+- Location 0 is the position. Scene computes the bounds from it for culling and picking, in any format: floats, half floats and normalized values as the shader reads them, integers as their values, and components the format lacks as 0.
+- Indices are always given as 32-bit; scene stores them as 16-bit when they all fit, and decides again at each update.
+- An update keeps the layout and may change the counts. It makes new buffers, and the mesh draws, and its bounds give, what it had until they are uploaded, at the next frame or at once inside the render callback; updates land in the order they were made. A gfx vertex layout holds 8 attributes, so a shader reading more of a mesh's locations reads the rest through a second layout over the same buffer.
 - Separate vertex streams and custom offsets are not supported in scene; gfx still offers full vertex layouts.
 - Per-node data for instancing, such as world transforms, does not use vertex attributes, so a mesh always has all 16 locations.
 
