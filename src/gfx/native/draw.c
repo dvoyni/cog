@@ -67,11 +67,21 @@ static bool made(const held *h) {
     return h->object && h->object->gpu;
 }
 
+// Whether p can draw into the pass begun, failing call if not.
+static bool matches_pass(const cog_gfx_pipeline_object *p, const char *call) {
+    cog_gfx_targets targets = cog_gfx_pass_targets();
+    return cog_gfx_pipeline_fits(p, &targets, call);
+}
+
+// In a pass, a ready pipeline whose targets don't match the pass's is refused, and the one set before stays. Outside
+// one, it is checked by each draw in the next.
 void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline) {
     static const char call[] = "cog_gfx_set_pipeline";
     if (!cog_gfx_may_draw(call) || !pipeline.id) return;
+    const cog_gfx_pipeline_object *ready = cog_gfx_pipeline_ready(pipeline, call);
+    if (ready && cog_gfx_pass_begun() && !matches_pass(ready, call)) return;
     draw.pipeline_set = true;
-    draw.pipeline = cog_gfx_pipeline_ready(pipeline, call);
+    draw.pipeline = ready;
 }
 
 void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
@@ -205,6 +215,7 @@ void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instanc
     }
     const cog_gfx_pipeline_object *p = draw.pipeline;
     if (!p) return;
+    if (!matches_pass(p, call)) return;
     for (uint32_t slot = 0; slot < 4; slot++) {
         if (!p->desc.buffers[slot].stride) continue;
         if (!draw.vertex[slot].handle) {

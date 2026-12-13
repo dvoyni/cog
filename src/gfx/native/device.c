@@ -38,6 +38,7 @@ static struct {
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
     WGPURenderPassEncoder pass; // the pass begun, if any
+    cog_gfx_targets targets;    // what it draws into
     struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
 } gpu;
 
@@ -297,6 +298,7 @@ static void end_pass(void) {
     wgpuRenderPassEncoderEnd(gpu.pass);
     wgpuRenderPassEncoderRelease(gpu.pass);
     gpu.pass = nullptr;
+    gpu.targets = (cog_gfx_targets){};
 }
 
 static void map_copies(void);
@@ -398,6 +400,9 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
     case COG_GFX_FORMAT_RG32F: return WGPUTextureFormat_RG32Float;
     case COG_GFX_FORMAT_RGBA32F: return WGPUTextureFormat_RGBA32Float;
     case COG_GFX_FORMAT_R32U: return WGPUTextureFormat_R32Uint;
+    case COG_GFX_FORMAT_DEPTH16: return WGPUTextureFormat_Depth16Unorm;
+    case COG_GFX_FORMAT_DEPTH32F: return WGPUTextureFormat_Depth32Float;
+    case COG_GFX_FORMAT_DEPTH24_STENCIL8: return WGPUTextureFormat_Depth24PlusStencil8;
     default: return WGPUTextureFormat_Undefined;
     }
 }
@@ -614,6 +619,10 @@ WGPURenderPassEncoder cog_gfx_pass_begun(void) {
     return gpu.pass;
 }
 
+cog_gfx_targets cog_gfx_pass_targets(void) {
+    return gpu.targets;
+}
+
 void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     static const char call[] = "cog_gfx_pass_begin";
     if (!cog_gfx_may_draw(call)) return;
@@ -626,6 +635,8 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
         return;
     }
     WGPURenderPassColorAttachment colors[4] = {};
+    // The only textures a pass draws into yet are the screen's target, in the screen format.
+    cog_gfx_targets targets = {.samples = 1};
     size_t count = 0;
     for (size_t i = 0; i < 4; i++) {
         const cog_gfx_attachment *color = &pass->color[i];
@@ -641,9 +652,11 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
             .storeOp = WGPUStoreOp_Store,
             .clearValue = {clear.x, clear.y, clear.z, clear.w},
         };
+        targets.color[i] = cog_gfx_get_screen_format();
         count = i + 1;
     }
     if (!count) return;
+    gpu.targets = targets;
     gpu.pass = wgpuCommandEncoderBeginRenderPass(
         gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count, .colorAttachments = colors});
 }

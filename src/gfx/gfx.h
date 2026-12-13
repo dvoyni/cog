@@ -243,18 +243,20 @@ cog_resource_state cog_gfx_shader_use(cog_gfx_shader shader, const char *call, c
 // with its shader, for an entry point the shader lacks, or if the device refuses it. A pipeline keeps what drawing
 // needs: its desc and the bindings its shader declares.
 
-// A pipeline's GPU objects, each system's: natively the render pipeline and its shader's bind group layouts.
+// A pipeline's GPU objects, each system's: natively the render or compute pipeline and its shader's bind group layouts.
 typedef struct cog_gfx_pipeline_gpu cog_gfx_pipeline_gpu;
 
 typedef struct cog_gfx_pipeline_object {
-    cog_gfx_pipeline_desc desc; // its entry points copied
+    cog_gfx_pipeline_desc desc; // its entry points copied; a compute one's only its shader and entry point, a depth-only
+                                // one's no colour targets, and samples 1 for 0
     // Once made, the main thread's.
     const cog_wgsl_binding *bindings; // its shader's, copied, in the order it declares them
     uint32_t binding_count;
     cog_gfx_pipeline_gpu *gpu;
 } cog_gfx_pipeline_object;
 
-// The device's side of a pipeline, on the main thread: makes desc's render pipeline from shader's module and layout.
+// The device's side of a pipeline, on the main thread: makes desc's render or compute pipeline from shader's module and
+// layout.
 // COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE while there is none.
 // cog_gfx_pipeline_release frees what it made; NULL does nothing.
 cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
@@ -264,6 +266,18 @@ void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu);
 // A ready pipeline, for drawing on the main thread: NULL until it is ready, and for 0 and a failed one silently, and
 // for a stale one, failing call. It stays valid until the end of the frame.
 const cog_gfx_pipeline_object *cog_gfx_pipeline_ready(cog_gfx_pipeline pipeline, const char *call);
+
+// What a pass draws into, which the pipelines set in it must match: each colour attachment's format, NONE for none,
+// the depth attachment's, NONE for none, and their samples.
+typedef struct cog_gfx_targets {
+    cog_gfx_format color[4];
+    cog_gfx_format depth;
+    uint32_t samples;
+} cog_gfx_targets;
+
+// Whether p can draw into targets: a render pipeline of their formats and samples. A WebGPU validation error would lose
+// the whole frame's commands, so one that cannot is never encoded. Fails call naming the difference if not.
+bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targets *targets, const char *call);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing), natively: the web's come with cog.js's webgpu.h. All of it is the main thread's.
