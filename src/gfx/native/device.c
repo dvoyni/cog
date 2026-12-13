@@ -35,6 +35,8 @@ static struct {
     struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
 } gpu;
 
+uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
+
 // The adapter's vendor and name, written once as the device is made, then published by adapter_known, an atomic, for
 // any thread to read.
 static char adapter_vendor[64], adapter_name[128];
@@ -537,6 +539,12 @@ static void make_buffer(cog_gfx_object *object) {
                                                          .size = buffer_size(object),
                                                          .mappedAtCreation = object->data != nullptr,
                                                      });
+    if (object->gpu) __atomic_add_fetch(&cog_gfx_gpu_buffers_made, 1, __ATOMIC_RELAXED);
+}
+
+static void unmake_buffer(WGPUBuffer buffer) {
+    wgpuBufferRelease(buffer);
+    __atomic_add_fetch(&cog_gfx_gpu_buffers_released, 1, __ATOMIC_RELAXED);
 }
 
 static void fill_buffer(cog_gfx_object *object) {
@@ -664,7 +672,7 @@ void cog_gfx_unmake(cog_gfx_object *object) {
     if (object->view) wgpuTextureViewRelease(object->view);
     if (object->gpu) {
         switch (object->kind) {
-        case COG_GFX_KIND_BUFFER: wgpuBufferRelease(object->gpu); break;
+        case COG_GFX_KIND_BUFFER: unmake_buffer(object->gpu); break;
         case COG_GFX_KIND_TEXTURE: wgpuTextureRelease(object->gpu); break;
         case COG_GFX_KIND_SAMPLER: wgpuSamplerRelease(object->gpu); break;
         }
@@ -674,8 +682,14 @@ void cog_gfx_unmake(cog_gfx_object *object) {
 
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     cog_gfx_catch_errors();
-    write_region(write->texture, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
+    write_region(write->object, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
                  write->size, 1, write->data, write->bytes);
+    return cog_gfx_caught(why);
+}
+
+bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
+    cog_gfx_catch_errors();
+    wgpuQueueWriteBuffer(gpu.queue, write->object->gpu, write->offset, write->data, write->bytes);
     return cog_gfx_caught(why);
 }
 

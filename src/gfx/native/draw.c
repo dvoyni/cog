@@ -3,8 +3,8 @@
 // bind groups its pipeline's shader declares from the bindings set. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends: a ready pipeline's object, which stays until the frame ends,
-// and a hold on each ready buffer, texture and sampler, whose GPU object a destroy inside the render callback may
-// release at once. One set before it was ready, or released since, is skipped: a draw needing it draws nothing, and
+// and a hold on each ready buffer, texture and sampler, whose GPU object a destroy releases only at step 2 of the next
+// frame. One set before it was ready, or released since, is skipped: a draw needing it draws nothing, and
 // logs nothing (architecture.md, Resources).
 
 #include "core/core.h"

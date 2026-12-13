@@ -1,18 +1,22 @@
-// Buffers', textures' and samplers' uploads, and writes into textures: an object put into its handle from any thread,
-// its GPU object made on the main thread at step 2 of the next frame, or at once inside the render callback, and
-// released there once its handle lets it go; a write runs there too, after the uploads queued before it
+// Buffers', textures' and samplers' uploads, and writes into textures and buffers: an object put into its handle from
+// any thread, its GPU object made on the main thread at step 2 of the next frame, or at once inside the render
+// callback, and released at step 2 of the frame after its handle lets it go, so never while a frame's commands that may
+// use it are encoded; a write runs on the main thread too, after the uploads queued before it
 // (architecture.md, Graphics, Resources and Threading; gfx.h).
 //
 // An object has two references: its handle's, which its type's destroy gives up through its release, and its upload's,
 // and one more for each cog_gfx_object_hold, as each write queued into it holds. Uploads, writes and releases run on
-// the main thread, at once inside the render callback and otherwise in the order they were queued, so a release first,
-// as when a refused or dropped create destroyed the object inside its put, leaves the upload nothing to make.
+// the main thread, uploads and writes at once inside the render callback, and otherwise in the order they were queued,
+// releases always at step 2. A destroy marks the
+// object released at once, from any thread, so an upload that has not run yet, as when a refused or dropped create
+// destroyed the object inside its put or the game destroyed it before the next frame, makes nothing.
 // The last to give up its reference frees the object. Uploads and writes that find no device yet wait, in order, until
 // it opens.
 //
-// A texture's update into a handle holding no texture yet while its id loads, or whose id reloads and has not created
-// into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock, so an
-// update either finds the texture, and its write queues after the upload, or is held and queued by the put after it.
+// A texture's or a buffer's update into a handle holding none yet while its id loads, or whose id reloads and has not
+// created into it yet, is held, under the held lock, until a create puts into that handle; the put takes the same lock,
+// so an update either finds its object, and its write queues after the upload, or is held and queued by the put after
+// it.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -20,6 +24,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 // An upload or a write.
@@ -58,7 +63,7 @@ void cog_gfx_object_drop(cog_gfx_object *object) {
 
 // Makes object's GPU object, unless its handle let it go, and gives up the upload's reference. The main thread's.
 static void upload(cog_gfx_object *object) {
-    if (!object->released) {
+    if (!__atomic_load_n(&object->released, __ATOMIC_ACQUIRE)) {
         char why[cog_gfx_why_size];
         if (cog_gfx_make(object, why))
             cog_resource_ready(object->handle, object);
@@ -69,14 +74,20 @@ static void upload(cog_gfx_object *object) {
     cog_gfx_object_drop(object);
 }
 
-// Writes into write's texture, if made, grown first to the layers it now has, tells done how it went, and frees the
-// write. The main thread's.
+// Writes into write's object, if made, a texture grown first to the layers it now has, tells done how it went, and
+// frees the write. The main thread's.
 static void run_write(cog_gfx_write *write) {
-    char why[cog_gfx_why_size] = "its texture was not made";
-    bool ok = write->texture->gpu && cog_gfx_grow_texture(write->texture, why) &&
-              (!write->data || cog_gfx_write_texture(write, why));
+    cog_gfx_object *object = write->object;
+    char why[cog_gfx_why_size] = "it was not made";
+    bool ok = false;
+    if (!object->gpu)
+        ;
+    else if (object->kind == COG_GFX_KIND_BUFFER)
+        ok = cog_gfx_write_buffer(write, why);
+    else
+        ok = cog_gfx_grow_texture(object, why) && (!write->data || cog_gfx_write_texture(write, why));
     write->done(write->payload, ok, why);
-    cog_gfx_object_drop(write->texture);
+    cog_gfx_object_drop(object);
     cog_free((void *)write->data);
     cog_free(write);
 }
@@ -131,10 +142,17 @@ static void on_main(void (*fn)(void *data), void *pointer) {
         cog_loop_queue(fn, &pointer, sizeof pointer);
 }
 
-// An update held for its texture's create: the handle it was given, its region and its data, copied.
+// An update of a texture's region or a buffer's bytes at an offset.
+typedef struct update {
+    cog_gfx_kind kind; // TEXTURE or BUFFER
+    cog_gfx_texture_region region;
+    uint64_t offset;
+} update;
+
+// An update held for its object's create: the handle it was given, where it writes and its data, copied.
 typedef struct held {
     uint64_t handle;
-    cog_gfx_texture_region region;
+    update to;
     void *data;
     size_t bytes;
 } held;
@@ -146,37 +164,59 @@ static struct {
     uint32_t count, capacity;
 } holding;
 
-// An update has run: one into a texture made that the device refused is logged; one into a texture not made, which
-// failed, does nothing.
-static void updated(void *payload, bool ok, const char *why) {
-    const cog_gfx_object *texture = payload;
-    if (!ok && texture->gpu) cog_fail_later("cog_gfx_texture_update: texture 0x%016" PRIx64 ": %s", texture->handle, why);
+// The resource type of an update's kind, a buffer or a texture.
+static const cog_resource_type *type_of(cog_gfx_kind kind) {
+    return kind == COG_GFX_KIND_BUFFER ? &cog_gfx_buffer_resource : &cog_gfx_texture_resource;
 }
 
-// Queues write, holding its texture, with a copy of its data, or its data itself when not copy.
+// Logs an update refused once its object landed, or by the device, as its call, cog_gfx_<type>_update.
+static void fail_later(const cog_gfx_object *object, const char *why) {
+    const char *name = type_of(object->kind)->name;
+    cog_fail_later("cog_gfx_%s_update: %s 0x%016" PRIx64 ": %s", name, name, object->handle, why);
+}
+
+// An update has run: one into an object made that the device refused is logged; one into an object not made, which
+// failed, does nothing.
+static void updated(void *payload, bool ok, const char *why) {
+    const cog_gfx_object *object = payload;
+    if (!ok && object->gpu) fail_later(object, why);
+}
+
+// Queues write, holding its object, with a copy of its data, or its data itself when not copy.
 static void queue(const cog_gfx_write *write, bool copy) {
     cog_gfx_write *queued = cog_alloc(sizeof *queued);
     *queued = *write;
     if (write->data && copy) queued->data = memcpy(cog_alloc(write->bytes), write->data, write->bytes);
-    cog_gfx_object_hold(write->texture);
+    cog_gfx_object_hold(write->object);
     on_main(write_queued, queued);
 }
 
-// Queues the write of data, which it takes, into texture's region, resolved.
-static void queue_update(cog_gfx_object *texture, cog_gfx_write *write, void *data, size_t bytes) {
-    write->texture = texture;
+// Resolves to, of bytes, into object's write: false, with why, where it does not fit. A buffer's must end inside it.
+static bool resolve(const cog_gfx_object *object, const update *to, size_t bytes, cog_gfx_write *write, char *why) {
+    if (to->kind == COG_GFX_KIND_TEXTURE)
+        return cog_gfx_write_resolve(&object->texture, &to->region, bytes, write, why, cog_gfx_why_size);
+    if (to->offset > object->size || bytes > object->size - to->offset) {
+        snprintf(why, cog_gfx_why_size, "%zu bytes at %" PRIu64 " end past the %zu of buffer 0x%016" PRIx64, bytes,
+                 to->offset, object->size, object->handle);
+        return false;
+    }
+    write->offset = to->offset;
+    return true;
+}
+
+// Queues the write of data, which it takes, into object, resolved.
+static void queue_update(cog_gfx_object *object, cog_gfx_write *write, void *data, size_t bytes) {
+    write->object = object;
     write->data = data;
     write->bytes = bytes;
     write->done = updated;
-    write->payload = texture;
+    write->payload = object;
     queue(write, false);
 }
 
 // Queues the updates held for handle, which now holds what a create put, after its upload, or drops them where it
-// holds no texture; logs those its texture refuses. Under the held lock.
+// holds none of their kind; logs those its object refuses. Under the held lock.
 static void queue_held(uint64_t handle) {
-    if (!holding.count) return;
-    cog_gfx_object *texture = cog_resource_object(handle, &cog_gfx_texture_resource, nullptr, nullptr, nullptr);
     uint32_t kept = 0;
     for (uint32_t i = 0; i < holding.count; i++) {
         held *h = &holding.items[i];
@@ -184,13 +224,14 @@ static void queue_held(uint64_t handle) {
             holding.items[kept++] = *h;
             continue;
         }
+        cog_gfx_object *object = cog_resource_object(handle, type_of(h->to.kind), nullptr, nullptr, nullptr);
         cog_gfx_write write = {};
         char why[cog_gfx_why_size];
-        if (texture && cog_gfx_write_resolve(&texture->texture, &h->region, h->bytes, &write, why, sizeof why)) {
-            queue_update(texture, &write, h->data, h->bytes);
+        if (object && resolve(object, &h->to, h->bytes, &write, why)) {
+            queue_update(object, &write, h->data, h->bytes);
             continue;
         }
-        if (texture) cog_fail_later("cog_gfx_texture_update: texture 0x%016" PRIx64 ": %s", handle, why);
+        if (object) fail_later(object, why);
         cog_free(h->data);
     }
     holding.count = kept;
@@ -204,7 +245,7 @@ static void drop_abandoned(void) {
         held *h = &holding.items[i];
         cog_resource_state state;
         bool reloading;
-        void *object = cog_resource_object(h->handle, &cog_gfx_texture_resource, nullptr, &state, &reloading);
+        void *object = cog_resource_object(h->handle, type_of(h->to.kind), nullptr, &state, &reloading);
         if (object ? reloading : state == COG_RESOURCE_PENDING)
             holding.items[kept++] = *h;
         else
@@ -215,7 +256,7 @@ static void drop_abandoned(void) {
 
 // Holds an update of data, which it takes, for handle; the abandoned ones are dropped only when the list is full.
 // Under the held lock.
-static void hold(uint64_t handle, const cog_gfx_texture_region *region, void *data, size_t bytes) {
+static void hold(uint64_t handle, const update *to, void *data, size_t bytes) {
     if (holding.count == holding.capacity) drop_abandoned();
     if (holding.count == holding.capacity) {
         holding.capacity = holding.capacity ? holding.capacity * 2 : 16;
@@ -223,31 +264,49 @@ static void hold(uint64_t handle, const cog_gfx_texture_region *region, void *da
     }
     holding.items[holding.count++] = (held){
         .handle = handle,
-        .region = region ? *region : (cog_gfx_texture_region){},
+        .to = *to,
         .data = data,
         .bytes = bytes,
     };
 }
 
-void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call) {
+// Queues or holds the update to of handle, data copied, as cog_gfx_queue_update does.
+static void queue_or_hold(uint64_t handle, const update *to, cog_bytes data, const char *call) {
     cog_resource_state state;
     bool reloading;
     char why[cog_gfx_why_size] = "";
     // Copied before the lock, so no update waits on another's copy.
     void *copy = memcpy(cog_alloc(data.size ? data.size : 1), data.ptr, data.size);
     cog_mutex_lock(&holding.lock);
-    cog_gfx_object *texture = cog_resource_object(handle, &cog_gfx_texture_resource, call, &state, &reloading);
+    cog_gfx_object *object = cog_resource_object(handle, type_of(to->kind), call, &state, &reloading);
     cog_gfx_write write = {};
-    // A texture reloading is checked against what it was: its reload is expected to make it again alike.
-    bool fits = !texture || cog_gfx_write_resolve(&texture->texture, region, data.size, &write, why, sizeof why);
-    bool taken = fits && (texture || state == COG_RESOURCE_PENDING);
-    if (taken && texture && !reloading)
-        queue_update(texture, &write, copy, data.size);
+    // An object reloading is checked against what it was: its reload is expected to make it again alike.
+    bool fits = !object || resolve(object, to, data.size, &write, why);
+    bool taken = fits && (object || state == COG_RESOURCE_PENDING);
+    bool now = taken && object && !reloading;
+    // Held by the write from here, so it outlives the lock, which a write inside the render callback would hold
+    // through the device's copy.
+    if (now)
+        cog_gfx_object_hold(object);
     else if (taken)
-        hold(handle, region, copy, data.size);
+        hold(handle, to, copy, data.size);
     cog_mutex_unlock(&holding.lock);
+    if (now) {
+        // Its upload was queued under the lock before the object could be found, so the write follows it.
+        queue_update(object, &write, copy, data.size);
+        cog_gfx_object_drop(object);
+    }
     if (!taken) cog_free(copy);
     if (!fits) cog_fail_at_call(call, "%s", why);
+}
+
+void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call) {
+    update to = {.kind = COG_GFX_KIND_TEXTURE, .region = region ? *region : (cog_gfx_texture_region){}};
+    queue_or_hold(handle, &to, data, call);
+}
+
+void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes data, const char *call) {
+    queue_or_hold(handle, &(update){.kind = COG_GFX_KIND_BUFFER, .offset = offset}, data, call);
 }
 
 // Puts object into res with put, and queues its upload, then the updates held for res.
@@ -279,13 +338,15 @@ void cog_gfx_queue_write(const cog_gfx_write *write) {
 
 static void release_queued(void *data) {
     cog_gfx_object *object = pointer_at(data);
-    object->released = true;
     cog_gfx_unmake(object);
     // An upload still waiting for the device needs its data no more.
     free_data(object);
     cog_gfx_object_drop(object);
 }
 
+// Marked released at once, so an upload still queued makes nothing; released at step 2 even from the render callback,
+// once the frame's commands, which may use it, are submitted.
 void cog_gfx_release(void *object) {
-    on_main(release_queued, object);
+    __atomic_store_n(&((cog_gfx_object *)object)->released, true, __ATOMIC_RELEASE);
+    cog_loop_queue(release_queued, &object, sizeof object);
 }
