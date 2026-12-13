@@ -244,13 +244,13 @@ TEST(moves_to_10_0_then_15_5_in_one_step_read_position_and_delta_15_5_and_the_ne
     check_child(&child);
 }
 
-// Wheel notches and text within one step add up, then are gone.
+// Wheel notches and text within one step add up, then are gone; control characters are never text.
 
 static int body_scrolling_and_typing(void *) {
     cog_test_mouse_wheel((cog_vec2){0, 1});
     cog_test_mouse_wheel((cog_vec2){0, 2});
     cog_test_text("é");
-    cog_test_text("漢");
+    cog_test_text("\r\t\x7f\xc2\x85漢\b");
     cog_test_step();
     cog_test_step();
     return 0;
@@ -265,7 +265,7 @@ TEST_CHILD(scrolls_and_types) {
     CHECK_EQ_STR("", readings[1].text);
 }
 
-TEST(wheel_notches_of_0_1_and_0_2_in_one_step_read_0_3_and_text_typed_in_it_reads_joined) {
+TEST(wheel_notches_of_0_1_and_0_2_in_one_step_read_0_3_and_text_typed_in_it_reads_joined_without_its_controls) {
     struct test_child child;
     SPAWN(scrolls_and_types, &child);
     check_child(&child);

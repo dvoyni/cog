@@ -3,11 +3,11 @@
 #ifndef COG_PLATFORM_MACOS_H
 #define COG_PLATFORM_MACOS_H
 
+#import <AppKit/AppKit.h>
+
 #include "platform/platform.h"
 
 #include <stdint.h>
-
-@class NSCursor, NSEvent, NSWindow;
 
 // Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
 // it could not.
@@ -48,11 +48,24 @@ void cog_macos_cursor_focus(bool focused);
 NSCursor *cog_macos_cursor_shown(void);
 
 // Records event where it is a key's going down or up or a change of the modifiers, and gives whether it is kept from
-// AppKit: a key's going down or up without ⌘, which no menu item takes, so no responder beeps for it.
+// AppKit: a key's going down or up without ⌘, which no menu item takes, so no responder beeps for it. A key going down
+// kept from AppKit goes to the text input system too, while text input is on.
 bool cog_macos_read_key(NSEvent *event);
 
 // Reads the current layout's labels, and again whenever the selected input source changes, as the main run loop
 // delivers it. Called once, as the engine starts with a window to come.
 void cog_macos_follow_layout(void);
+
+// The window's content view, nswindow.m's, hosting the CAMetalLayer; text.m makes it an NSTextInputClient.
+@interface CogView : NSView
+@end
+
+// Text input, text.m's. Applies text input's change asked, if any, to the open window: on, the content view becomes its
+// first responder; off, the window does, dropping a composition only where one is marked.
+void cog_macos_apply_text_input(const cog_window_changes *changes);
+
+// Hands a key going down that the pump keeps from AppKit to the text input system, through the content view's
+// interpretKeyEvents:, while text input is on.
+void cog_macos_type_key(NSEvent *event);
 
 #endif // COG_PLATFORM_MACOS_H

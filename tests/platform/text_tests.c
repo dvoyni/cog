@@ -1,0 +1,290 @@
+// Text input on macOS: asked from the update and applied at the next frame, the content view the window's first
+// responder only while it is on; the content view's NSTextInputClient calls committing text without its controls and
+// keeping a composition undrawn; turning it off discarding a composition only where one is marked; and real key events
+// posted to the application's queue, typing while it is on and read as keys only while it is off (api.md, Input;
+// architecture.md, Input). cog_test_run runs once per process, so each engine test runs its body in a child.
+//
+// Posting keys acts on the whole machine as the user's own would, so those tests run only on CI's disposable runner,
+// where GITHUB_ACTIONS is "true".
+
+#include "platform/platform.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#if TARGET_OS_OSX
+
+#include <Carbon/Carbon.h>
+
+// A fake surface, so these tests make no GPU device.
+static cog_gfx_texture acquire_fake(void) {
+    return (cog_gfx_texture){1};
+}
+
+static void present_nothing(void) {}
+
+// Text input asked by the next update, from its job's thread: -1 for nothing.
+static int ask = -1;
+static uint32_t asked_on_thread;
+
+static void update(void *) {
+    if (ask < 0) return;
+    cog_set_text_input_enabled(ask);
+    asked_on_thread = cog_job_get_thread_index();
+    ask = -1;
+}
+
+static int run_windowed(cog_test_fn body) {
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    cog_on_update(update, nullptr);
+    return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
+}
+
+// Text input asked through the update, then the step that applies it.
+static void turn(bool enabled) {
+    ask = enabled;
+    cog_test_step();
+    cog_test_step();
+}
+
+// The text the last update read.
+static void copy_text(char out[64]) {
+    snprintf(out, 64, "%s", cog_get_text_input());
+}
+
+// Asked from the update, applied at the next frame.
+
+static bool responds[6];
+
+static int body_asking_from_the_update(void *) {
+    cog_test_step();
+    responds[0] = cog_macos_text_view_responds();
+    ask = true;
+    cog_test_step();
+    responds[1] = cog_macos_text_view_responds();
+    cog_test_step();
+    responds[2] = cog_macos_text_view_responds();
+    ask = false;
+    cog_test_step();
+    responds[3] = cog_macos_text_view_responds();
+    cog_test_step();
+    responds[4] = cog_macos_text_view_responds();
+    cog_set_text_input_enabled(true);
+    cog_set_text_input_enabled(false);
+    cog_test_step();
+    responds[5] = cog_macos_text_view_responds();
+    return 0;
+}
+
+TEST_CHILD(asks_from_the_update) {
+    CHECK_EQ_INT(0, run_windowed(body_asking_from_the_update));
+    if (cog_job_get_worker_count()) CHECK(asked_on_thread != 0);
+    CHECK(!responds[0]);
+    CHECK(!responds[1]);
+    CHECK(responds[2]);
+    CHECK(responds[3]);
+    CHECK(!responds[4]);
+    CHECK(!responds[5]);
+}
+
+TEST(text_input_asked_from_the_update_applies_at_the_next_frame_the_view_first_responder_only_while_it_is_on) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(asks_from_the_update, &child);
+    check_child(&child);
+}
+
+// The client's calls, as the text input system makes them: control characters dropped by the shared input code, the
+// function keys' by the client.
+
+static char committed[5][64];
+static bool marked[3];
+
+static int body_calling_the_client(void *) {
+    turn(true);
+    cog_macos_insert_text("a", false);
+    cog_macos_insert_text("é", true);
+    cog_macos_insert_text("\x01\t\r\x1b\x7f\xc2\x85\xef\x9c\x84\xef\x9f\xbf", false); // controls, U+F704, U+F7FF
+    cog_macos_insert_text("漢😀\xef\xa3\xbf", false); // U+F8FF, the Apple logo
+    cog_test_step();
+    copy_text(committed[0]);
+    cog_macos_mark_text("かん");
+    marked[0] = cog_macos_has_marked_text();
+    cog_test_step();
+    copy_text(committed[1]);
+    cog_macos_unmark_text();
+    marked[1] = cog_macos_has_marked_text();
+    cog_test_step();
+    copy_text(committed[2]);
+    cog_macos_mark_text("x");
+    cog_macos_insert_text("y", false);
+    marked[2] = cog_macos_has_marked_text();
+    cog_test_step();
+    copy_text(committed[3]);
+    turn(false);
+    cog_macos_insert_text("z", false);
+    cog_macos_mark_text("z");
+    cog_test_step();
+    copy_text(committed[4]);
+    return 0;
+}
+
+TEST_CHILD(calls_the_client) {
+    CHECK_EQ_INT(0, run_windowed(body_calling_the_client));
+    CHECK_EQ_STR("aé漢😀\xef\xa3\xbf", committed[0]);
+    CHECK(marked[0]);
+    CHECK_EQ_STR("", committed[1]);
+    CHECK(!marked[1]);
+    CHECK_EQ_STR("かん", committed[2]);
+    CHECK(!marked[2]);
+    CHECK_EQ_STR("y", committed[3]);
+    CHECK_EQ_STR("", committed[4]);
+}
+
+TEST(committed_text_reads_without_controls_or_function_keys_a_composition_only_once_committed_and_nothing_while_off) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(calls_the_client, &child);
+    check_child(&child);
+}
+
+// Turning text input off with nothing marked makes no call into the input context, which in a window that is not key
+// held the main thread for seconds on a fresh runner; with a composition marked, one, dropping it.
+
+static uint32_t discards[2];
+static bool marked_after, responds_after;
+
+static int body_turning_off(void *) {
+    turn(true);
+    turn(false);
+    discards[0] = cog_macos_marked_text_discards();
+    turn(true);
+    cog_macos_mark_text("かん");
+    turn(false);
+    discards[1] = cog_macos_marked_text_discards();
+    marked_after = cog_macos_has_marked_text();
+    responds_after = cog_macos_text_view_responds();
+    return 0;
+}
+
+TEST_CHILD(turns_off) {
+    CHECK_EQ_INT(0, run_windowed(body_turning_off));
+    CHECK_EQ_UINT(0, discards[0]);
+    CHECK_EQ_UINT(1, discards[1]);
+    CHECK(!marked_after);
+    CHECK(!responds_after);
+}
+
+TEST(turning_text_input_off_discards_the_marked_text_only_where_some_is_marked) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(turns_off, &child);
+    check_child(&child);
+}
+
+// Posted events.
+
+#define SKIP_UNLESS_POSTING()                                                                                          \
+    do {                                                                                                               \
+        SKIP_WITHOUT_WINDOW_SERVER();                                                                                  \
+        if (!on_github_actions()) SKIP("posts key events, which only CI's disposable runner may");                    \
+    } while (0)
+
+// What a key read, as words.
+static void describe(char out[48], cog_key key) {
+    snprintf(out, 48, "%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
+             cog_is_key_released(key) ? "released " : "");
+    size_t length = strlen(out);
+    if (length) out[length - 1] = 0;
+}
+
+// The keys posted, each down and up in one step, with the characters set on their CGEvent: three typing text, then
+// Return, Backspace, Tab and the arrows, with the characters AppKit gives them.
+typedef struct posted {
+    cog_key key;
+    uint16_t code;
+    const char *typed;
+} posted;
+
+static const posted typing[] = {
+    {COG_KEY_A, kVK_ANSI_A, "a"},
+    {COG_KEY_E, kVK_ANSI_E, "é"},
+    {COG_KEY_K, kVK_ANSI_K, "漢"},
+};
+
+static const posted controls[] = {
+    {COG_KEY_ENTER, kVK_Return, "\r"},
+    {COG_KEY_BACKSPACE, kVK_Delete, "\x7f"},
+    {COG_KEY_TAB, kVK_Tab, "\t"},
+    {COG_KEY_LEFT, kVK_LeftArrow, "\xef\x9c\x82"},  // NSLeftArrowFunctionKey
+    {COG_KEY_RIGHT, kVK_RightArrow, "\xef\x9c\x83"}, // NSRightArrowFunctionKey
+    {COG_KEY_UP, kVK_UpArrow, "\xef\x9c\x80"},       // NSUpArrowFunctionKey
+    {COG_KEY_DOWN, kVK_DownArrow, "\xef\x9c\x81"},   // NSDownArrowFunctionKey
+};
+
+constexpr size_t typing_count = sizeof typing / sizeof *typing;
+constexpr size_t control_count = sizeof controls / sizeof *controls;
+
+static void post(const posted *keys, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        cog_macos_post_key(COG_MACOS_KEY_DOWN, keys[i].code, 0, false, keys[i].typed);
+        cog_macos_post_key(COG_MACOS_KEY_UP, keys[i].code, 0, false, keys[i].typed);
+    }
+}
+
+// What the keys posted and the text read, the step after.
+typedef struct reading {
+    char typing[typing_count][48], controls[control_count][48];
+    char typed[64], typed_by_controls[64];
+} reading;
+
+static reading on_reading, off_reading;
+
+static void post_and_read(reading *read) {
+    post(typing, typing_count);
+    cog_test_step();
+    copy_text(read->typed);
+    for (size_t i = 0; i < typing_count; i++) describe(read->typing[i], typing[i].key);
+    post(controls, control_count);
+    cog_test_step();
+    copy_text(read->typed_by_controls);
+    for (size_t i = 0; i < control_count; i++) describe(read->controls[i], controls[i].key);
+}
+
+static int body_posting(void *) {
+    cog_test_step();
+    post_and_read(&off_reading);
+    turn(true);
+    post_and_read(&on_reading);
+    return 0;
+}
+
+TEST_CHILD(posts_keys) {
+    CHECK_EQ_INT(0, run_windowed(body_posting));
+    CHECK_EQ_STR("aé漢", on_reading.typed);
+    CHECK_EQ_STR("", on_reading.typed_by_controls);
+    CHECK_EQ_STR("", off_reading.typed);
+    CHECK_EQ_STR("", off_reading.typed_by_controls);
+    for (size_t i = 0; i < typing_count; i++) {
+        CHECK_EQ_STR("pressed released", on_reading.typing[i]);
+        CHECK_EQ_STR("pressed released", off_reading.typing[i]);
+    }
+    for (size_t i = 0; i < control_count; i++) {
+        CHECK_EQ_STR("pressed released", on_reading.controls[i]);
+        CHECK_EQ_STR("pressed released", off_reading.controls[i]);
+    }
+}
+
+TEST(posted_keys_type_their_characters_only_while_text_input_is_on_controls_type_nothing_and_all_read_as_keys) {
+    SKIP_UNLESS_POSTING();
+    struct test_child child;
+    SPAWN(posts_keys, &child);
+    check_child(&child);
+}
+
+#endif

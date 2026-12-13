@@ -43,7 +43,7 @@ const char *cog_window_failure;
         __atomic_store_n(&window.wanted, true, __ATOMIC_RELEASE);                                                      \
     } while (0)
 
-// Records a change without asking for the window, as the cursor's setters do.
+// Records a change without asking for the window, as the cursor's setters and text input's do.
 #define RECORD(apply)                                                                                                  \
     do {                                                                                                               \
         cog_mutex_lock(&window.lock);                                                                                  \
@@ -107,6 +107,10 @@ void cog_set_cursor_locked(bool locked) {
     RECORD((window.changes.cursor_locked_set = true, window.changes.cursor_locked = locked));
 }
 
+void cog_set_text_input_enabled(bool enabled) {
+    RECORD((window.changes.text_input_set = true, window.changes.text_input = enabled));
+}
+
 // The snapshot, read whole under the lock.
 static typeof(window.snapshot) snapshot(void) {
     cog_mutex_lock(&window.lock);
@@ -164,7 +168,8 @@ static bool take_changes(cog_window_changes *changes) {
     cog_mutex_unlock(&window.lock);
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
-           changes->fullscreen_set || changes->cursor_set || changes->cursor_visible_set || changes->cursor_locked_set;
+           changes->fullscreen_set || changes->cursor_set || changes->cursor_visible_set || changes->cursor_locked_set ||
+           changes->text_input_set;
 }
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),

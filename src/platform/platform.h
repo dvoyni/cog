@@ -169,7 +169,7 @@ void cog_input_key_repeat(cog_key key); // the system marked a down as its repea
 void cog_input_mouse_button(cog_mouse_button button, bool down);
 void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the move from the last position
 void cog_input_mouse_wheel(cog_vec2 notches);
-void cog_input_text(const char *utf8); // committed text, not NULL
+void cog_input_text(const char *utf8); // committed text, not NULL; its control characters, C0, DEL and C1, dropped
 
 // Fingers by the system's id, which names one only while it is down: a down with the id of a finger down moves it, and
 // a move or up with an id none down has does nothing. Positions are window pixels.
@@ -243,11 +243,11 @@ cog_fs cog_fs_create_pack_reader(const cog_fs_reader *reader, void *payload);
 cog_file cog_file_read_pack(const char *path, void (*settled)(void *payload, cog_file file), void *payload);
 
 // The window (architecture.md, Window). The setters record the changes asked, from any thread, and the window's
-// setters ask for the window, the cursor's do not. The system's begin_frame opens it on the main thread at the start of
-// the next frame and applies the changes asked later, through cog_window_begin_frame, and reports the window's state
-// whenever that changes with cog_window_report. As updates start, the main thread takes the snapshot they read, so
-// cog_is_window_created reads true from the first update after the window opened, and the getters give the state the
-// system reported last.
+// setters ask for the window, the cursor's and text input's do not. The system's begin_frame opens it on the main
+// thread at the start of the next frame and applies the changes asked later, through cog_window_begin_frame, and
+// reports the window's state whenever that changes with cog_window_report. As updates start, the main thread takes the
+// snapshot they read, so cog_is_window_created reads true from the first update after the window opened, and the
+// getters give the state the system reported last.
 
 // The changes asked since the last take, each the last value set.
 typedef struct cog_window_changes {
@@ -262,6 +262,8 @@ typedef struct cog_window_changes {
     cog_cursor cursor;
     bool cursor_visible_set, cursor_visible;
     bool cursor_locked_set, cursor_locked;
+    // Text input, on while a text field is focused; off until asked.
+    bool text_input_set, text_input;
 } cog_window_changes;
 
 // The window's state the getters read.
@@ -393,6 +395,15 @@ uint64_t cog_macos_layout_changes(void);
 
 bool cog_macos_application_hidden(void); // as ⌘H hides it
 void cog_macos_unhide(void);
+
+// Text input. The content view's NSTextInputClient calls, made as the text input system makes them, with UTF-8 for
+// their NSStrings.
+bool cog_macos_text_view_responds(void);                       // whether the content view is the first responder
+void cog_macos_insert_text(const char *utf8, bool attributed); // insertText:, an NSAttributedString where attributed
+void cog_macos_mark_text(const char *utf8);                    // setMarkedText:, the caret at its end
+void cog_macos_unmark_text(void);                              // unmarkText
+bool cog_macos_has_marked_text(void);                          // hasMarkedText
+uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

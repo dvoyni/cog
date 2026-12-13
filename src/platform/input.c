@@ -147,6 +147,13 @@ void cog_input_mouse_wheel(cog_vec2 notches) {
     cog_mutex_unlock(&input.lock);
 }
 
+// The bytes of the control character utf8 starts with, C0, DEL or C1, or 0 where it starts with none.
+static size_t control_at(const char *utf8) {
+    unsigned char lead = (unsigned char)utf8[0];
+    if (lead < 0x20 || lead == 0x7F) return 1;
+    return lead == 0xC2 && (unsigned char)utf8[1] >= 0x80 && (unsigned char)utf8[1] <= 0x9F ? 2 : 0;
+}
+
 void cog_input_text(const char *utf8) {
     size_t size = strlen(utf8);
     if (!size) return;
@@ -157,8 +164,14 @@ void cog_input_text(const char *utf8) {
         at->capacity = at->capacity * 2 > needed ? at->capacity * 2 : needed;
         at->text = cog_realloc(at->text, at->capacity);
     }
-    memcpy(at->text + at->length, utf8, size + 1);
-    at->length += size;
+    for (const char *end = utf8 + size; utf8 < end;) {
+        size_t control = control_at(utf8);
+        if (control)
+            utf8 += control;
+        else
+            at->text[at->length++] = *utf8++;
+    }
+    at->text[at->length] = 0;
     cog_mutex_unlock(&input.lock);
 }
 

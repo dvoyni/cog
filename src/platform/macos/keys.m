@@ -7,6 +7,7 @@
 // the key right of left Shift each other's codes, which are swapped back, as SDL does. A modifier key is read from
 // flagsChanged's device-dependent flags, which tell left from right; Caps Lock, whose change macOS sends once per
 // toggle, reads pressed and released at once. A down AppKit marks isARepeat is the system's repeat, never a press.
+// While text input is on, a key going down kept from AppKit goes to text.m's text input too, besides being read.
 //
 // A key's label is what the current layout types on it with no modifier and no dead key pending, UCKeyTranslate's,
 // upper-cased as on its cap where that keeps one character, which the shared input code keeps for the keys a layout
@@ -148,7 +149,9 @@ bool cog_macos_read_key(NSEvent *event) {
         cog_input_key_repeat(key);
     else
         cog_input_key(key, true);
-    return !(flags & NSEventModifierFlagCommand);
+    bool kept = !(flags & NSEventModifierFlagCommand);
+    if (kept && type == NSEventTypeKeyDown) cog_macos_type_key(event);
+    return kept;
 }
 
 // Labels.

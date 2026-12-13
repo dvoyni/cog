@@ -12,7 +12,6 @@ void cog_on_app_resume(cog_event_fn, void *) {}
 void cog_on_app_low_memory(cog_event_fn, void *) {}
 
 // Input
-void cog_set_text_input_enabled(bool) {}
 
 // File systems
 
