@@ -23,6 +23,8 @@ typedef struct callbacks {
     void *resize_payload;
     cog_window_focus_fn focus;
     void *focus_payload;
+    cog_gamepad_fn gamepad;
+    void *gamepad_payload;
 } callbacks;
 
 static struct {
@@ -50,6 +52,13 @@ void cog_on_window_focus(cog_window_focus_fn fn, void *payload) {
     cog_mutex_lock(&events.lock);
     events.set.focus = fn;
     events.set.focus_payload = payload;
+    cog_mutex_unlock(&events.lock);
+}
+
+void cog_on_gamepad_connect(cog_gamepad_fn fn, void *payload) {
+    cog_mutex_lock(&events.lock);
+    events.set.gamepad = fn;
+    events.set.gamepad_payload = payload;
     cog_mutex_unlock(&events.lock);
 }
 
@@ -89,6 +98,9 @@ static void deliver(const cog_event *event) {
         break;
     case COG_EVENT_FOCUS:
         if (set.focus) set.focus(set.focus_payload, event->focused);
+        break;
+    case COG_EVENT_GAMEPAD:
+        if (set.gamepad) set.gamepad(set.gamepad_payload, event->gamepad.slot, event->gamepad.connected);
         break;
     }
 }

@@ -42,8 +42,8 @@ COG_API void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away
 COG_API void cog_test_touch_down(uint64_t id, cog_vec2 position);
 COG_API void cog_test_touch_move(uint64_t id, cog_vec2 position);
 COG_API void cog_test_touch_up(uint64_t id);
-COG_API void cog_test_gamepad_connect(uint32_t slot);
-COG_API void cog_test_gamepad_disconnect(uint32_t slot);
+COG_API void cog_test_gamepad_connect(uint32_t slot);               // into a slot without a pad: named "", without motors
+COG_API void cog_test_gamepad_disconnect(uint32_t slot);            // this and the three below: of a slot with a pad
 COG_API void cog_test_gamepad_button_down(uint32_t slot, cog_gamepad_button button);
 COG_API void cog_test_gamepad_button_up(uint32_t slot, cog_gamepad_button button);
 COG_API void cog_test_gamepad_axis(uint32_t slot, cog_gamepad_axis axis, float value);
