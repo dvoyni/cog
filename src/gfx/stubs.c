@@ -12,10 +12,3 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource, cog_gfx_atlas, cog_bytes
 void cog_gfx_sprite_update(cog_gfx_sprite, cog_bytes) {}
 void cog_gfx_sprite_destroy(cog_gfx_sprite) {}
 cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite) { return 0; }
-
-// Pipelines
-
-// Drawing
-
-// Readback
-cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer, uint64_t, uint64_t) { return (cog_gfx_readback){}; }
