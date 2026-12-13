@@ -393,15 +393,7 @@ TEST(a_sprite_nodes_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
 
 // ---- drawn offscreen, read back at probe pixels
 
-#include "gfx/resources.h"
 #include "offscreen.h"
-
-// Steps until sprite is ready, then until cog:shaders/sprite is, then once more, so its materials are too.
-static bool settle(cog_gfx_sprite sprite) {
-    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return settle_shader(cog_gfx_shader_get("cog:shaders/sprite"));
-}
 
 // ---- four quadrants at their pixel size, twice it, and mirrored
 
@@ -410,7 +402,7 @@ static void drawing_quadrants(void) {
     cog_node node = cog_node_create(scene, (cog_node){});
     cog_gfx_sprite sprite = quadrants(make_atlas());
     cog_node_set_sprite(node, sprite, (cog_vec2){0, 0});
-    CHECK(settle(sprite));
+    CHECK(settle_sprite(sprite));
     // 16 by 16 pixels about the origin: each quadrant's centre 4 pixels in from the middle.
     PROBE({AT(-4, 4), RED}, {AT(4, 4), GREEN}, {AT(-4, -4), BLUE}, {AT(4, -4), YELLOW}, {AT(-7, 7), RED},
           {AT(7, -7), YELLOW}, {AT(12, 0), MAGENTA}, {AT(0, 12), MAGENTA}, {AT(-12, -12), MAGENTA});
@@ -445,7 +437,7 @@ static void blending(void) {
         cog_gfx_atlas_insert(cog_new_resource_id(), make_atlas(), COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
     cog_node node = cog_node_create(scene, (cog_node){});
     cog_node_set_sprite(node, sprite, (cog_vec2){40, 40});
-    CHECK(settle(sprite));
+    CHECK(settle_sprite(sprite));
     float alpha = 128 / 255.0f;
     // Red and blue are 1 in linear space too.
     uint8_t red = srgb_byte(alpha), blue = srgb_byte(1 - alpha);
@@ -520,14 +512,6 @@ TEST(instance_data_past_a_materials_instance_size_is_dropped_and_the_rest_reache
 
 // ---- pivots placing the sprite around its node, and culling by the sprite's own bounds
 
-// A sprite node drawing sprite at size, {0, 0} its pixel size, at x, y.
-static cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(node, sprite, size);
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
-    return node;
-}
-
 static void pivoting(void) {
     make_scene_clearing_to((cog_color){255, 0, 255, 255});
     cog_gfx_atlas atlas = make_atlas();
@@ -542,7 +526,7 @@ static void pivoting(void) {
     // Its node in the middle, the sprite ten sizes below it, off the target.
     cog_node away = sprite_node(far, (cog_vec2){0, 0}, 0, 0);
     cog_scene_inspect(true);
-    CHECK(settle(far));
+    CHECK(settle_sprite(far));
     // The bottom centre at (-100, 0): the sprite spans -108 to -92 across and 0 to 16 up.
     PROBE({AT(-104, 12), RED}, {AT(-96, 12), GREEN}, {AT(-104, 4), BLUE}, {AT(-96, 4), YELLOW},
           {AT(-100, -4), MAGENTA}, {AT(-100, 20), MAGENTA},
@@ -595,7 +579,7 @@ static void coloring(void) {
     cog_node_set_sprite_color(mixed, (cog_color){128, 64, 200, 255});
     cog_node_set_sprite_color(changed, (cog_color){0, 255, 0, 255});
     cog_node_set_sprite(changed, also_white, (cog_vec2){40, 40});
-    CHECK(settle(also_white));
+    CHECK(settle_sprite(also_white));
     // An sRGB colour times white reads back as itself.
     PROBE({AT(-200, 0), RED}, {AT(-100, 0), WHITE}, {AT(0, 0), {200, 64, 128, 255}, 1}, {AT(100, 0), GREEN},
           {AT(200, 0), BLACK});
@@ -640,12 +624,12 @@ static void customizing(void) {
     cog_node_set_sprite(node, small, (cog_vec2){0, 0});
     const float green[4] = {0, 1, 0, 1};
     cog_node_set_material_instance_data(node, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(green));
-    CHECK(settle(small) && settle_shader(shader));
+    CHECK(settle_sprite(small) && settle_shader(shader));
     // 4 by 4 pixels about the origin.
     PROBE({AT(1, 1), GREEN}, {AT(-2, -1), GREEN}, {AT(4, 0), BLACK}, {AT(0, 6), BLACK});
     cog_node_set_sprite(node, large, (cog_vec2){0, 0});
     CHECK_EQ_UINT(own.id, cog_node_get_material(node).id);
-    CHECK(settle(large));
+    CHECK(settle_sprite(large));
     // 16 by 16 now, still green.
     PROBE({AT(1, 1), GREEN}, {AT(6, -6), GREEN}, {AT(-7, 7), GREEN}, {AT(10, 0), BLACK});
 }
@@ -682,7 +666,7 @@ static void filtering(void) {
     cog_node_set_sprite(b, linear, (cog_vec2){64, 64});
     cog_node_set_position(a, (cog_vec3){-100, 0, 0});
     cog_node_set_position(b, (cog_vec3){100, 0, 0});
-    CHECK(settle(nearest) && settle(linear));
+    CHECK(settle_sprite(nearest) && settle_sprite(linear));
     // In the sprite's top quarter, rows read only its top texels. Across the middle, the 31st and 32nd columns of 64
     // sample 0.484375 and 0.515625 of the way from the black texel's centre to the white one's: linear blends them,
     // in linear space; nearest takes the nearer.
@@ -749,7 +733,7 @@ static void drawing_a_thousand(void) {
     }
     CHECK(pages >= 3);
     cog_scene_inspect(true);
-    CHECK(settle(last));
+    CHECK(settle_sprite(last));
     CHECK(probe_check(points, columns * rows, __FILE__, __LINE__));
     const cog_scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);

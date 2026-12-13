@@ -8,8 +8,9 @@
 //
 // Each sprite node keeps a record of the sprite kind beside its attachments: the sprite it waits for, given before it
 // was placed, its mesh let go so it draws nothing, which render's prepare sets once it is; and what its instance data
-// holds, so a change of sprite keeps the colour while a node never given one draws white. The record goes with its node. Letting a destroyed
-// atlas's material go is not done yet: the material and its sampler stay. 9-slice and wrapping are #1560's.
+// holds, so a change of sprite keeps the colour while a node never given one draws white. The record goes with its
+// node. Letting a destroyed atlas's material go is not done yet: the material and its sampler stay. cog:shaders/sprite
+// draws 9-slice and wrapped sprites from the CogSprite alone, so they batch with the rest.
 
 #include "core/core.h"
 #include "gfx/gfx.h"

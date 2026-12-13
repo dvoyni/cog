@@ -609,14 +609,16 @@ COG_API COG_THREADSAFE void            cog_gfx_atlas_destroy(cog_gfx_atlas atlas
 
 typedef enum cog_gfx_sprite_flags {
     COG_GFX_SPRITE_NONE = 0,
-    COG_GFX_SPRITE_WRAP = 1 << 0,   // repeats seamlessly: its padding is filled from the opposite edges
+    COG_GFX_SPRITE_WRAP = 1 << 0,   // repeats seamlessly: its padding is filled from the opposite edges; a 9-slice
+                                    // one repeats only its edges and centre, between its corners
 } cog_gfx_sprite_flags;
 
 // NULL or all zero = defaults: no flags, pivot at the center, no 9-slice
 typedef struct cog_gfx_sprite_desc {
     uint32_t   flags;        // cog_gfx_sprite_flags
     cog_vec2   pivot;        // from the center, in sprite sizes, +Y up: (0, -0.5) = bottom center
-    cog_insets nine_slice;   // pixels from each edge that keep their size when stretched; all 0 = none
+    cog_insets nine_slice;   // pixels from each edge that keep their size when stretched, shrunk alike to meet
+                             // when drawn smaller than both together; all 0 = none
 } cog_gfx_sprite_desc;
 
 // pixels: tightly packed, in the atlas format. Returns at once; the upload follows.
@@ -1125,8 +1127,11 @@ COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the 
 // Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
 // page, UV, size, pivot, 9-slice, flags, color); and the scene's sprite material for the sprite's atlas, unless
 // the node has a custom material, which is kept. A custom sprite material declares
-// instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset.
-// size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size; others scale.
+// instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset; its shader
+// draws the sprite with cog_sprite_sample, so 9-slice and wrapping work in it too.
+// size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size, its borders at their pixel
+// size, shrunk alike to meet where size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
+// size, only its edges and centre between its corners when it is 9-slice too; others scale.
 // The pivot, from the sprite's desc, is where the node is. A change of sprite rewrites only the sprite's part, color kept.
 // A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
 // with no further call; until then the node has no mesh, so draws nothing.
