@@ -501,6 +501,47 @@ void *cog_apple_present_gamepad(void);
 void cog_apple_gamepad_vendor(void *controller, char *vendor, size_t size);
 #endif
 
+#if defined(__linux__) && !defined(__ANDROID__)
+// Gamepads on Linux, platform/linux/gamepads.c's: evdev's event nodes with keys and absolute axes, mapped through the
+// Gamepad mappings section and handed to the Input section's backend interface, without udev. Plugging is heard
+// through inotify on the folder of the nodes: creation, attribute changes and deletion; a node that cannot be opened
+// when it appears, as before udev grants access to it, is tried again at its next attribute change. A read failing
+// with ENODEV disconnects that pad alone. All are the main thread's.
+
+// Watches folder's event nodes, /dev/input for cog_run and a folder of the test's own for tests, connecting those
+// present, as cog_run starts. Stop disconnects every pad, freeing their slots, as it ends.
+void cog_linux_gamepads_start(const char *folder);
+void cog_linux_gamepads_stop(void);
+// Each frame: the nodes plugged and unplugged since, then each pad's events, read without waiting.
+void cog_linux_gamepads_read(void);
+
+constexpr uint32_t cog_linux_key_count = 0x300;  // evdev's KEY_CNT
+constexpr uint32_t cog_linux_axis_count = 0x40;  // evdev's ABS_CNT
+
+// An evdev device as its node's ioctls describe it, or as a test stands one in.
+typedef struct cog_linux_evdev_device {
+    char name[256];                                 // EVIOCGNAME's
+    uint16_t bus, vendor, product, version;         // EVIOCGID's
+    uint8_t keys[cog_linux_key_count / 8];          // EVIOCGBIT(EV_KEY)'s bits: the key codes it has
+    uint8_t keys_down[cog_linux_key_count / 8];     // EVIOCGKEY's bits: those down
+    uint8_t axes[cog_linux_axis_count / 8];         // EVIOCGBIT(EV_ABS)'s bits: the absolute axes it has
+    struct {
+        int32_t value, minimum, maximum;
+    } ranges[cog_linux_axis_count];                 // EVIOCGABS's, by axis code
+} cog_linux_evdev_device;
+
+// Connects device into the lowest free slot, as its node's: buttons numbered as SDL numbers them by key code, absolute
+// axes in code order with ABS_HAT0X to ABS_HAT3Y as hats, each axis scaled from its range to -1 to 1, and its state as
+// it is now handed to the slot. node is its node, open, -1 for a stand-in, which the pad owns once connected; it
+// rumbles where it was opened read-write and has FF_RUMBLE. The slot, or COG_GAMEPAD_COUNT, taking nothing and leaving
+// node to the caller, when the device lacks keys or absolute axes, no line maps its GUID or all four slots are taken.
+uint32_t cog_linux_gamepad_connect(const cog_linux_evdev_device *device, int node);
+// An event of slot's pad, as an input_event's type, code and value: a report hands the slot the changes before it.
+void cog_linux_gamepad_event(uint32_t slot, uint16_t type, uint16_t code, int32_t value);
+// Frees slot's pad, closing its node.
+void cog_linux_gamepad_disconnect(uint32_t slot);
+#endif
+
 #if TARGET_OS_OSX
 // macOS's window, from AppKit's code in platform/macos/. All are the main thread's.
 
