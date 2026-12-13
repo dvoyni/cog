@@ -5,7 +5,11 @@
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
-// material drawn stays until the frame ends, and its pipelines go with it once both have let go.
+// material drawn stays until the frame ends, and its pipelines go with it once both have let go. A binding set from
+// another thread holds it too, until the main thread has applied it.
+//
+// Its group 1 bindings are kept by name and set by name into each pass that draws it, resolved against its shader's
+// reflection, each name once: so far those scene sets on the materials it keeps (#1549 brings the game's own).
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -26,23 +30,36 @@ typedef struct variant {
     cog_gfx_pipeline pipeline; // 0 where the material is skipped
 } variant;
 
+// A group 1 binding, by the name its shader declares it by, and its @binding there once the shader is ready.
+constexpr int64_t unresolved = -2, not_declared = -1;
+
+typedef struct named {
+    char *name;
+    cog_gfx_bind bind;
+    int64_t slot; // its @binding in group 1, unresolved, or not_declared there
+} named;
+
 typedef struct material {
     cog_material_desc desc;
     uint64_t handle;
-    uint32_t holds; // the main thread's
+    uint32_t holds; // atomically; let go on the main thread
     bool destroyed; // set by its type's destroy, from any thread
     // The main thread's.
     variant *variants;
     uint32_t count, capacity;
+    named *bindings;
+    uint32_t binding_count, binding_capacity;
 } material;
 
 static void let_go(material *m) {
-    if (--m->holds) return;
+    if (__atomic_sub_fetch(&m->holds, 1, __ATOMIC_ACQ_REL)) return;
     for (uint32_t i = 0; i < m->count; i++) {
         cog_gfx_pipeline_destroy(m->variants[i].pipeline);
         cog_free(m->variants[i].pass);
     }
     cog_free(m->variants);
+    for (uint32_t i = 0; i < m->binding_count; i++) cog_free(m->bindings[i].name);
+    cog_free(m->bindings);
     cog_free(m);
 }
 
@@ -219,4 +236,62 @@ void cog_node_set_material(cog_node node, cog_material material) {
 cog_material cog_node_get_material(cog_node node) {
     const cog_material *record = cog_scene_get_record(node, COG_SCENE_MATERIAL, __func__);
     return record ? *record : (cog_material){};
+}
+
+// Group 1.
+
+// A binding set, its name copied, held until applied on the main thread.
+typedef struct binding_set {
+    material *m;
+    char *name;
+    cog_gfx_bind bind;
+} binding_set;
+
+// Sets the binding named b->name on b->m, replacing one of that name, unless the material was destroyed first.
+static void set_binding(void *data) {
+    binding_set *b = data;
+    material *m = b->m;
+    if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
+        cog_free(b->name);
+    } else {
+        uint32_t i = 0;
+        while (i < m->binding_count && strcmp(m->bindings[i].name, b->name) != 0) i++;
+        if (i < m->binding_count) {
+            cog_free(b->name);
+        } else {
+            if (m->binding_count == m->binding_capacity) {
+                m->binding_capacity = m->binding_capacity ? m->binding_capacity * 2 : 4;
+                m->bindings = cog_realloc(m->bindings, m->binding_capacity * sizeof *m->bindings);
+            }
+            m->bindings[m->binding_count++] = (named){.name = b->name, .slot = unresolved};
+        }
+        m->bindings[i].bind = b->bind;
+    }
+    let_go(m);
+}
+
+void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
+    struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
+    if (!m) return;
+    __atomic_add_fetch(&m->holds, 1, __ATOMIC_ACQ_REL);
+    size_t length = strlen(name) + 1;
+    binding_set b = {m, memcpy(cog_alloc(length), name, length), bind};
+    if (cog_gfx_rendering())
+        set_binding(&b);
+    else
+        cog_loop_queue(set_binding, &b, sizeof b);
+}
+
+void cog_scene_material_set_group_1(cog_material material, const char *call) {
+    struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
+    const cog_wgsl_reflection *reflection = m ? cog_gfx_shader_reflection(m->desc.shader) : nullptr;
+    if (!reflection) return;
+    for (uint32_t i = 0; i < m->binding_count; i++) {
+        named *n = &m->bindings[i];
+        if (n->slot == unresolved) {
+            const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, n->name);
+            n->slot = declared && declared->group == 1 ? (int64_t)declared->binding : not_declared;
+        }
+        if (n->slot >= 0) cog_gfx_set_binding((cog_gfx_slot){1, (uint32_t)n->slot}, n->bind);
+    }
 }

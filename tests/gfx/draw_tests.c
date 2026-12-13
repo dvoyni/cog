@@ -243,12 +243,6 @@ TEST(a_pipeline_created_inside_the_render_callback_reads_ready_before_it_returns
 
 // ---- the quad blended ALPHA at half alpha over black
 
-// value, linear from 0 to 1, sRGB-encoded in a byte, as the target stores it.
-static uint8_t srgb_byte(double value) {
-    double encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055;
-    return (uint8_t)lround(encoded * 255);
-}
-
 static void blending_half_alpha(void) {
     make_quad((cog_vec4){0, 0, 0, 1}, "fs_half", COG_GFX_BLEND_ALPHA);
     CHECK(settle(quad.pipeline));

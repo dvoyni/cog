@@ -51,6 +51,9 @@ typedef struct node {
     cog_quat rotation;
     cog_vec3 scale;
     cog_mat4 world; // its world transform, unless marked
+    // Its material instance data as written so far, from offset 0; what was never written reads zero.
+    unsigned char *instance;
+    uint32_t instance_size;
 } node;
 
 static cog_handles scenes = {.name = "scene"};
@@ -174,6 +177,8 @@ static void free_slot(uint32_t slot, bool scene_goes) {
     node *n = &pool.nodes[slot];
     if (!scene_goes)
         for (uint32_t kinds = n->kinds; kinds; kinds &= kinds - 1) detach(slot, (cog_scene_kind)__builtin_ctz(kinds));
+    cog_free(n->instance);
+    n->instance = nullptr;
     n->scene = nullptr;
     if (++n->counter == 0) return;
     n->next_sibling = pool.first_free;
@@ -302,6 +307,10 @@ void cog_node_destroy(cog_node id) {
 
 bool cog_node_is_valid(cog_node id) {
     return id.id && usable(__func__) && live(id);
+}
+
+bool cog_scene_node_usable(cog_node id, const char *call) {
+    return find(id, call);
 }
 
 cog_scene cog_node_get_scene(cog_node id) {
@@ -488,4 +497,32 @@ void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
 const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, const char *call) {
     scene *s = find_scene(id, call);
     return s ? &s->tables[kind] : nullptr;
+}
+
+// Material instance data: kept whole, as written, and cut to the material's instance_size where render packs it, so a
+// material set after the writes still finds them.
+
+void cog_node_set_material_instance_data(cog_node id, uint32_t offset, cog_bytes data) {
+    node *n = find(id, __func__);
+    if (!n || !data.size) return;
+    if (!data.ptr) {
+        cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
+        return;
+    }
+    if (data.size > UINT32_MAX - offset) {
+        cog_fail_at_call(__func__, "offset %" PRIu32 " and data.size %zu end past 4 GiB", offset, data.size);
+        return;
+    }
+    uint32_t end = offset + (uint32_t)data.size;
+    if (end > n->instance_size) {
+        n->instance = cog_realloc(n->instance, end);
+        memset(n->instance + n->instance_size, 0, end - n->instance_size);
+        n->instance_size = end;
+    }
+    memcpy(n->instance + offset, data.ptr, data.size);
+}
+
+cog_bytes cog_scene_node_instance_data(cog_node id) {
+    node *n = live(id);
+    return n ? (cog_bytes){n->instance, n->instance_size} : (cog_bytes){};
 }

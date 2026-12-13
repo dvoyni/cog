@@ -40,6 +40,15 @@ void *cog_scene_get_record(cog_node node, cog_scene_kind kind, const char *call)
 // scene's table of kind, NULL if scene cannot be used.
 const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
 
+// Whether node can be used by call: false for 0 silently, and for a stale node or a call from a background job's item,
+// failing call.
+bool cog_scene_node_usable(cog_node node, const char *call);
+
+// node's material instance data as written so far by cog_node_set_material_instance_data, from offset 0: what was
+// never written reads zero, and empty for none. Bytes past its material's instance_size are kept, for render to drop.
+// Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
+cog_bytes cog_scene_node_instance_data(cog_node node);
+
 // Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_node node, uint32_t layers);
@@ -54,9 +63,9 @@ uint64_t cog_scene_world_transforms_computed(void);
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit" and "cog:meshes/quad", made once, by the first
-// scene call that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene"
-// is registered before main().
+// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite" and "cog:meshes/quad",
+// made once, by the first scene call that may need them: a scene's create, a mesh's get, or a material's create or
+// get. "cog:wgsl/scene" and "cog:wgsl/sprite" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
@@ -85,5 +94,33 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 // render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
                                              cog_gfx_format color, uint32_t *instance_size, const char *call);
+
+// Sets the binding named name in material's group 1 to bind, replacing one of that name: for the materials scene keeps,
+// such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md, Resources), and the seam #1549's
+// cog_material_set_binding wraps. name is copied. From any thread, applied on the main thread at step 2 of the next
+// frame, or at once inside the render callback, as material changes are; a material destroyed first keeps nothing.
+// Nothing for 0 silently, and for a stale handle, failing call. A material whose id still loads has no object yet to
+// set it on, and keeps nothing.
+COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
+                                                   const char *call);
+
+// Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
+// 1, resolved the first time; one its shader does not declare there is left out. Nothing until the shader is ready, for 0 silently, and for a stale
+// handle, failing call. The render callback's.
+void cog_scene_material_set_group_1(cog_material material, const char *call);
+
+// Sprites (api.md, scene; architecture.md, Scene, Sprites).
+
+// cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
+typedef struct cog_scene_sprite {
+    cog_rect uv;           // on its page, 0..1
+    cog_insets nine_slice; // pixels
+    cog_vec2 size, pivot;
+    uint32_t page, flags;
+    uint32_t color; // sRGB-encoded R, G, B and linear alpha, a byte each from the lowest
+    uint32_t reserved;
+} cog_scene_sprite;
+
+static_assert(sizeof(cog_scene_sprite) == COG_SPRITE_INSTANCE_SIZE);
 
 #endif // COG_SCENE_H
