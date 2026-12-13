@@ -1024,7 +1024,9 @@ void cog_gfx_pass_end(void);                         // fails with no pass begun
 
 ### Drawing
 
-Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `cog_gfx_set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
+Valid only inside the render callback. Pipeline, buffers and bindings stay set until replaced or the pass ends. A draw draws only inside a pass, and builds the bind groups its pipeline's shader declares from the bindings set. One whose pipeline, vertex buffers or bindings are not ready yet, such as a texture whose id still loads, draws nothing and logs nothing; one missing a vertex buffer or a binding the shader declares draws nothing and logs which, as does one binding a texture its pass renders into. A draw with a binding WebGPU would refuse draws nothing, sets the last error and logs the binding: one of another kind than declared, a buffer without the `UNIFORM` or `STORAGE` usage its declaration needs, a range whose offset is not a multiple of 256 or that runs past its buffer, a texture of another dimension or sample type than declared, or a storage texture not created with `storage`, of another format or of several mips. A bind setting more than one of buffer, texture, sampler and `data`, or `data` over 64 KiB, does nothing and sets the last error, and so does `cog_gfx_set_group` for any of its array; a bind setting nothing is ignored. `data` is copied as it is set, so each draw reads its own bytes. Inside a pass refused at its begin, they all do nothing, silently.
+
+An indexed draw reads the index buffer set, which needs the `INDEX` usage, and a strip drawn indexed takes its index format. Instances step a pipeline's per-instance vertex layouts, and WGSL's `instance_index` numbers them. An indirect draw or dispatch reads its arguments from a buffer with the `INDIRECT` usage, usually written by a dispatch, at an offset that is a multiple of 4, as `uint32_t`s laid out as WebGPU lays them out: a draw's vertex count, instance count, first vertex and first instance, 16 bytes; an indexed draw's index count, instance count, first index, base vertex and first instance, 20 bytes; a dispatch's workgroups along x, y and z, 12 bytes. First instance stays 0. A dispatch runs the compute pipeline set outside passes, with the bindings set there, at most 65535 workgroups along each dimension, in order with the passes around it, which see what it wrote with no barriers. A draw or dispatch WebGPU would refuse does nothing, sets the last error and logs why, and the frame's other draws still show: a draw outside a pass or with a compute pipeline, a dispatch inside a pass or with a render pipeline, an indexed draw with no index buffer set or one without `INDEX`, a draw reading past its index buffer or vertex buffers, a per-instance one's included, an indirect buffer without `INDIRECT`, an offset not a multiple of 4 or arguments past the buffer's end, and a dispatch of more workgroups than that.
 
 ```c
 // One binding: set exactly one of buffer, texture, sampler, data.
@@ -1192,7 +1194,7 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //                                                                 // ambient light, light count
 //   @group(0) @binding(1) var<storage> nodes: array<CogNode>;     // world transform; layers; animation and previous
 //                                                                 // animation: data offset, start, speed,
-//                                                                 // duration, loop; fade start and length
+//                                                                 // duration (0 = none), loop; fade start and length
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
 //                                                                 // declared by the shader, with its own T
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
@@ -1201,7 +1203,9 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
-//   #include cog:wgsl/scene declares group 0 except instances.
+//   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
+//   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
+//   0 to 1, to mix from the previous animation to the current one by.
 
 // Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1350,9 +1354,11 @@ void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice 
 void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
 void  cog_node_play_animation(cog_node node, cog_animation animation, bool loop, float fade_seconds);
-void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point
-void  cog_node_stop_animation(cog_node node);
-float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped; computed on the CPU
+void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point;
+                                                                  // kept for the animations played next; 0 holds, < 0 reverses
+void  cog_node_stop_animation(cog_node node);   // time 0; shaders see none
+float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped, or held at its duration;
+                                                    // computed on the CPU; 0 while the animation is not ready
 
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
 // Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":

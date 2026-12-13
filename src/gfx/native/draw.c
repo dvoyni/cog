@@ -1,7 +1,10 @@
 // Drawing on wgpu-native's device (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and drawing): the
-// pipeline, vertex buffers and bindings set in the render callback, the viewport and scissor of the pass begun, and
-// draws into it, each checking the bindings its pipeline's shader declares against those set, never a texture the
-// pass renders into, and setting the bind groups made from them, cached. All of it is the main thread's.
+// pipeline, vertex and index buffers and bindings set in the render callback; the viewport and scissor of the pass
+// begun; draws into it, indexed, instanced and indirect; and compute dispatches outside passes, each in a compute pass
+// of its own on the frame's commands, in order with the render passes. Each draw or dispatch checks what it reads
+// before it encodes anything, since one WebGPU validation error loses the frame: the bindings its pipeline's shader
+// declares against those set, never a texture the pass renders into, whose bind groups it sets, cached, and the ranges
+// its buffers hold. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends, across pipeline changes: a ready pipeline's object, which stays
 // until the frame ends; a hold on each ready buffer, texture and sampler, whose GPU object a destroy inside the render
@@ -49,6 +52,8 @@ static struct {
     bool pipeline_set;                       // whether a pipeline other than 0 was set, ready or not
     const cog_gfx_pipeline_object *pipeline; // the one set, NULL while it is not ready
     held vertex[4];
+    held index;
+    cog_gfx_index_format index_format;
     bound *bindings;
     uint32_t count, capacity;
     // The bindings the pipeline ordered_for declares, ordered as it was set, and each draw's finds.
@@ -65,6 +70,7 @@ static void let_go(held *h) {
 
 void cog_gfx_draw_reset(void) {
     for (uint32_t i = 0; i < 4; i++) let_go(&draw.vertex[i]);
+    let_go(&draw.index);
     for (uint32_t i = 0; i < draw.count; i++) let_go(&draw.bindings[i].resource);
     draw.count = 0;
     draw.pipeline_set = false;
@@ -81,12 +87,17 @@ static const char *kind_name(bound_kind kind) {
     return kind == BOUND_DATA ? "data" : types[kind]->name;
 }
 
-// Holds the object of kind that handle holds, once ready, NULL before; failing call for a stale handle.
-static held hold(uint64_t handle, cog_gfx_kind kind, const char *call) {
+// The object of kind that handle holds, once ready and made, NULL before; failing call for a stale handle.
+static cog_gfx_object *ready_object(uint64_t handle, cog_gfx_kind kind, const char *call) {
     cog_resource_state state;
     cog_gfx_object *object = cog_resource_object(handle, types[kind], call, &state, nullptr);
-    if (!object || state != COG_RESOURCE_READY || !object->gpu) return (held){handle};
-    cog_gfx_object_hold(object);
+    return object && state == COG_RESOURCE_READY && object->gpu ? object : nullptr;
+}
+
+// Holds the object of kind that handle holds, once ready, NULL before; failing call for a stale handle.
+static held hold(uint64_t handle, cog_gfx_kind kind, const char *call) {
+    cog_gfx_object *object = ready_object(handle, kind, call);
+    if (object) cog_gfx_object_hold(object);
     return (held){handle, object};
 }
 
@@ -141,6 +152,18 @@ void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count) {
         let_go(&draw.vertex[i]);
         if (i < count && buffers[i].id) draw.vertex[i] = hold(buffers[i].id, COG_GFX_KIND_BUFFER, call);
     }
+}
+
+void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format) {
+    static const char call[] = "cog_gfx_set_index_buffer";
+    if (!cog_gfx_may_draw(call)) return;
+    if (format != COG_GFX_INDEX_U16 && format != COG_GFX_INDEX_U32) {
+        cog_fail_at_call(call, "format is %u, no cog_gfx_index_format", format);
+        return;
+    }
+    let_go(&draw.index);
+    draw.index_format = format;
+    if (buffer.id) draw.index = hold(buffer.id, COG_GFX_KIND_BUFFER, call);
 }
 
 // ---- setting bindings
@@ -395,74 +418,271 @@ static bool bindings_ready(const cog_gfx_pipeline_object *p, const char *call) {
     return ready;
 }
 
-// ---- drawing
+// ---- drawing and dispatching
 
-// Sets group g of p from the bindings found for it, at draw.found[*at] on, moving *at past them, its bind group
-// cached: false, failing call, if the device refused the bind group.
-static bool set_bind_group(WGPURenderPassEncoder pass, const cog_gfx_pipeline_object *p, uint32_t g, uint32_t *at,
-                           const char *call) {
-    cog_gfx_group_entry entries[p->binding_count + 1];
-    uint32_t offsets[p->binding_count + 1], count = 0, dynamic = 0;
-    for (; *at < p->binding_count && draw.order[*at].binding->group == g; ++*at) {
-        const found *f = &draw.found[*at];
-        const cog_gfx_object *object = f->bound->resource.object;
-        WGPUBindGroupEntry entry = {.binding = draw.order[*at].binding->binding};
-        switch (f->bound->kind) {
-        case BOUND_BUFFER: entry.buffer = object->gpu; break;
-        case BOUND_DATA: entry.buffer = f->bound->block; break;
-        case BOUND_TEXTURE: entry.textureView = object->view; break;
-        case BOUND_SAMPLER: entry.sampler = object->gpu; break;
+// The bind groups a draw or dispatch sets: each group's, cached, and its dynamic offsets, all groups' in order.
+typedef struct bind_groups {
+    uint32_t count;
+    WGPUBindGroup groups[cog_gfx_max_bind_groups];
+    uint32_t dynamic[cog_gfx_max_bind_groups]; // each group's dynamic offsets
+    uint32_t offsets[cog_gfx_max_dynamic_uniforms];
+} bind_groups;
+
+// Makes the bind groups of p from the bindings found for it, cached: false, failing call, if the device refused one.
+static bool make_bind_groups(const cog_gfx_pipeline_object *p, bind_groups *b, const char *call) {
+    b->count = p->gpu->group_count;
+    uint32_t at = 0, offset_count = 0;
+    for (uint32_t g = 0; g < b->count; g++) {
+        cog_gfx_group_entry entries[p->binding_count + 1];
+        uint32_t count = 0;
+        b->dynamic[g] = 0;
+        for (; at < p->binding_count && draw.order[at].binding->group == g; at++) {
+            const found *f = &draw.found[at];
+            const cog_gfx_object *object = f->bound->resource.object;
+            WGPUBindGroupEntry entry = {.binding = draw.order[at].binding->binding};
+            switch (f->bound->kind) {
+            case BOUND_BUFFER: entry.buffer = object->gpu; break;
+            case BOUND_DATA: entry.buffer = f->bound->block; break;
+            case BOUND_TEXTURE: entry.textureView = object->view; break;
+            case BOUND_SAMPLER: entry.sampler = object->gpu; break;
+            }
+            if (entry.buffer) {
+                entry.offset = f->bound->offset;
+                entry.size = f->size;
+            }
+            // A dynamic offset is given as the group is set, so draws differing only in it share the bind group.
+            if (draw.order[at].dynamic) {
+                b->offsets[offset_count++] = (uint32_t)entry.offset;
+                b->dynamic[g]++;
+                entry.offset = 0;
+            }
+            entries[count++] = (cog_gfx_group_entry){entry, object};
         }
-        if (entry.buffer) {
-            entry.offset = f->bound->offset;
-            entry.size = f->size;
+        char why[cog_gfx_why_size];
+        b->groups[g] = cog_gfx_bind_group(p->gpu->groups[g], entries, count, why);
+        if (!b->groups[g]) {
+            cog_fail_at_call(call, "the bind group of group %u was refused: %s", g, why);
+            return false;
         }
-        // A dynamic offset is given at the draw, so draws differing only in it share the bind group.
-        if (draw.order[*at].dynamic) {
-            offsets[dynamic++] = (uint32_t)entry.offset;
-            entry.offset = 0;
-        }
-        entries[count++] = (cog_gfx_group_entry){entry, object};
     }
-    char why[cog_gfx_why_size];
-    WGPUBindGroup group = cog_gfx_bind_group(p->gpu->groups[g], entries, count, why);
-    if (!group) {
-        cog_fail_at_call(call, "the bind group of group %u was refused: %s", g, why);
+    return true;
+}
+
+// The pipeline set, checked for a draw into the pass begun, with its vertex buffers and bindings, before anything is
+// encoded: NULL, failing call, outside a pass, with no pipeline set, one not matching the pass, such as a compute
+// one, a vertex buffer or binding missing, or a binding WebGPU would refuse; NULL silently while one is not ready,
+// and in a pass that draws nothing, refused or waiting for a texture.
+static const cog_gfx_pipeline_object *draw_ready(const char *call) {
+    if (!in_pass(call)) return nullptr;
+    if (!draw.pipeline_set) {
+        cog_fail_at_call(call, "no pipeline is set");
+        return nullptr;
+    }
+    const cog_gfx_pipeline_object *p = draw.pipeline;
+    if (!p || !matches_pass(p, call)) return nullptr;
+    for (uint32_t slot = 0; slot < 4; slot++) {
+        if (!p->desc.buffers[slot].stride) continue;
+        if (!draw.vertex[slot].handle) {
+            cog_fail_at_call(call, "the pipeline's vertex buffer slot %u is not set", slot);
+            return nullptr;
+        }
+        if (!made(&draw.vertex[slot])) return nullptr;
+    }
+    return bindings_ready(p, call) ? p : nullptr;
+}
+
+// Whether p's vertex buffers hold the vertices a draw reads, to vertex_end, and its per-instance ones the instances,
+// as WebGPU counts them, failing call if not. An indexed draw reads vertices its indices give, which only the GPU
+// reads, so it gives a vertex_end of 0.
+static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, uint64_t instances, const char *call) {
+    for (uint32_t slot = 0; slot < 4; slot++) {
+        const cog_gfx_vertex_layout *layout = &p->desc.buffers[slot];
+        if (!layout->stride) continue;
+        uint64_t size = wgpuBufferGetSize(draw.vertex[slot].object->gpu), reach = p->reach[slot];
+        uint64_t holds = size < reach ? 0 : (size - reach) / layout->stride + 1;
+        uint64_t reads = layout->per_instance ? instances : vertex_end;
+        if (reads <= holds) continue;
+        const char *what = layout->per_instance ? "instances" : "vertices";
+        cog_fail_at_call(call, "the vertex buffer in slot %u holds %" PRIu64 " %s, and the draw reads %" PRIu64, slot,
+                         holds, what, reads);
         return false;
     }
-    wgpuRenderPassEncoderSetBindGroup(pass, g, group, dynamic, offsets);
     return true;
+}
+
+// The bytes of an index in each cog_gfx_index_format.
+static const uint32_t index_bytes[] = {[COG_GFX_INDEX_U16] = 2, [COG_GFX_INDEX_U32] = 4};
+
+// Whether the index buffer set can serve an indexed draw of p reading count indices from first: false, failing call,
+// for none set, one without INDEX usage or holding fewer, or a strip's pipeline for its format refused; false silently
+// while it is not ready. Sets the render pipeline it draws with.
+static bool indices_ready(const cog_gfx_pipeline_object *p, uint64_t first, uint64_t count, WGPURenderPipeline *render,
+                          const char *call) {
+    if (!draw.index.handle) {
+        cog_fail_at_call(call, "no index buffer is set");
+        return false;
+    }
+    if (!made(&draw.index)) return false;
+    if (!(draw.index.object->usage & COG_GFX_BUFFER_INDEX)) {
+        cog_fail_at_call(call, "the index buffer set lacks COG_GFX_BUFFER_INDEX usage");
+        return false;
+    }
+    uint64_t holds = wgpuBufferGetSize(draw.index.object->gpu) / index_bytes[draw.index_format];
+    if (first + count > holds) {
+        cog_fail_at_call(call, "the draw reads indices %" PRIu64 " to %" PRIu64 ", past the %" PRIu64
+                         " the index buffer holds", first, first + count - 1, holds);
+        return false;
+    }
+    char why[cog_gfx_why_size];
+    *render = cog_gfx_indexed_pipeline(p, draw.index_format, why);
+    if (!*render) cog_fail_at_call(call, "the strip's pipeline for its index format was refused: %s", why);
+    return *render != nullptr;
+}
+
+// The GPU buffer holding an indirect draw's or dispatch's arguments, size bytes at offset in handle: NULL silently for
+// 0 and while it is not ready, and NULL, failing call, for one without INDIRECT usage, an offset not a multiple of 4
+// or arguments past its end.
+static WGPUBuffer arguments(cog_gfx_buffer handle, uint64_t offset, uint64_t size, const char *call) {
+    const cog_gfx_object *buffer = handle.id ? ready_object(handle.id, COG_GFX_KIND_BUFFER, call) : nullptr;
+    if (!buffer) return nullptr;
+    uint64_t holds = wgpuBufferGetSize(buffer->gpu);
+    if (!(buffer->usage & COG_GFX_BUFFER_INDIRECT))
+        cog_fail_at_call(call, "the buffer lacks COG_GFX_BUFFER_INDIRECT usage");
+    else if (offset % 4)
+        cog_fail_at_call(call, "offset %" PRIu64 " is not a multiple of 4", offset);
+    else if (offset > holds || size > holds - offset)
+        cog_fail_at_call(call, "the %" PRIu64 " bytes of arguments at offset %" PRIu64
+                         " run past the buffer's %" PRIu64, size, offset, holds);
+    else
+        return buffer->gpu;
+    return nullptr;
+}
+
+// Encodes p's draw state into the pass begun, with render as its pipeline: its bind groups, made first, so one refused
+// encodes nothing, failing call; then the pipeline, its vertex buffers and, if indexed, the index buffer set. The pass,
+// or NULL if nothing was encoded.
+static WGPURenderPassEncoder encode_draw(const cog_gfx_pipeline_object *p, WGPURenderPipeline render, bool indexed,
+                                         const char *call) {
+    bind_groups b;
+    if (!make_bind_groups(p, &b, call)) return nullptr;
+    WGPURenderPassEncoder pass = cog_gfx_pass_begun();
+    for (uint32_t g = 0, *offsets = b.offsets; g < b.count; offsets += b.dynamic[g++])
+        wgpuRenderPassEncoderSetBindGroup(pass, g, b.groups[g], b.dynamic[g], offsets);
+    wgpuRenderPassEncoderSetPipeline(pass, render);
+    for (uint32_t slot = 0; slot < 4; slot++)
+        if (p->desc.buffers[slot].stride)
+            wgpuRenderPassEncoderSetVertexBuffer(pass, slot, draw.vertex[slot].object->gpu, 0, WGPU_WHOLE_SIZE);
+    if (indexed)
+        wgpuRenderPassEncoderSetIndexBuffer(pass, draw.index.object->gpu, cog_gfx_index_format_of(draw.index_format),
+                                            0, WGPU_WHOLE_SIZE);
+    return pass;
 }
 
 void cog_gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t instance_count) {
     static const char call[] = "cog_gfx_draw";
     if (!cog_gfx_may_draw(call)) return;
-    WGPURenderPassEncoder pass = in_pass(call);
-    if (!pass) return;
+    const cog_gfx_pipeline_object *p = draw_ready(call);
+    if (!p || !vertices_fit(p, (uint64_t)first_vertex + vertex_count, instance_count, call)) return;
+    WGPURenderPassEncoder pass = encode_draw(p, p->gpu->pipeline, false, call);
+    if (pass) wgpuRenderPassEncoderDraw(pass, vertex_count, instance_count, first_vertex, 0);
+}
+
+void cog_gfx_draw_indexed(uint32_t first_index, uint32_t index_count, uint32_t instance_count) {
+    static const char call[] = "cog_gfx_draw_indexed";
+    if (!cog_gfx_may_draw(call)) return;
+    const cog_gfx_pipeline_object *p = draw_ready(call);
+    WGPURenderPipeline render;
+    if (!p || !indices_ready(p, first_index, index_count, &render, call) || !vertices_fit(p, 0, instance_count, call))
+        return;
+    WGPURenderPassEncoder pass = encode_draw(p, render, true, call);
+    if (pass) wgpuRenderPassEncoderDrawIndexed(pass, index_count, instance_count, first_index, 0, 0);
+}
+
+// The bytes of an indirect draw's arguments, and an indexed one's: vertex or index count, instance count, first vertex
+// or index, an indexed draw's base vertex, and first instance, 32 bits each, as WebGPU lays them out.
+constexpr uint64_t draw_arguments = 16, indexed_arguments = 20;
+
+void cog_gfx_draw_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "cog_gfx_draw_indirect";
+    if (!cog_gfx_may_draw(call)) return;
+    const cog_gfx_pipeline_object *p = draw_ready(call);
+    WGPUBuffer args = p ? arguments(buffer, offset, draw_arguments, call) : nullptr;
+    WGPURenderPassEncoder pass = args ? encode_draw(p, p->gpu->pipeline, false, call) : nullptr;
+    if (pass) wgpuRenderPassEncoderDrawIndirect(pass, args, offset);
+}
+
+void cog_gfx_draw_indexed_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "cog_gfx_draw_indexed_indirect";
+    if (!cog_gfx_may_draw(call)) return;
+    const cog_gfx_pipeline_object *p = draw_ready(call);
+    WGPURenderPipeline render;
+    if (!p || !indices_ready(p, 0, 0, &render, call)) return;
+    WGPUBuffer args = arguments(buffer, offset, indexed_arguments, call);
+    WGPURenderPassEncoder pass = args ? encode_draw(p, render, true, call) : nullptr;
+    if (pass) wgpuRenderPassEncoderDrawIndexedIndirect(pass, args, offset);
+}
+
+// The compute pipeline set, checked for a dispatch with its bindings before anything is encoded: NULL, failing call,
+// inside a pass, encoded or not, with no pipeline set, a render one set, or a binding missing or one WebGPU would
+// refuse; NULL silently while one is not ready.
+static const cog_gfx_pipeline_object *dispatch_ready(const char *call) {
+    if (cog_gfx_in_pass()) {
+        cog_fail_at_call(call, "valid only outside passes: end the pass first");
+        return nullptr;
+    }
     if (!draw.pipeline_set) {
         cog_fail_at_call(call, "no pipeline is set");
-        return;
+        return nullptr;
     }
     const cog_gfx_pipeline_object *p = draw.pipeline;
-    if (!p) return;
-    if (!matches_pass(p, call)) return;
-    for (uint32_t slot = 0; slot < 4; slot++) {
-        if (!p->desc.buffers[slot].stride) continue;
-        if (!draw.vertex[slot].handle) {
-            cog_fail_at_call(call, "the pipeline's vertex buffer slot %u is not set", slot);
-            return;
-        }
-        if (!made(&draw.vertex[slot])) return;
+    if (p && !p->desc.compute) {
+        cog_fail_at_call(call, "the pipeline is a render one, which draws inside passes");
+        return nullptr;
     }
-    if (!bindings_ready(p, call)) return;
-    // A bind group refused leaves the draw undrawn; the groups set before it are set again by the next draw.
-    for (uint32_t g = 0, at = 0; g < p->gpu->group_count; g++)
-        if (!set_bind_group(pass, p, g, &at, call)) return;
-    wgpuRenderPassEncoderSetPipeline(pass, p->gpu->pipeline);
-    for (uint32_t slot = 0; slot < 4; slot++)
-        if (p->desc.buffers[slot].stride)
-            wgpuRenderPassEncoderSetVertexBuffer(pass, slot, draw.vertex[slot].object->gpu, 0, WGPU_WHOLE_SIZE);
-    wgpuRenderPassEncoderDraw(pass, vertex_count, instance_count, first_vertex, 0);
+    return p && bindings_ready(p, call) ? p : nullptr;
+}
+
+// Encodes a dispatch of p into a compute pass of its own on the frame's commands, in order with the passes around it:
+// of x by y by z workgroups, or of those args holds at offset if args is set. Its bind groups are made first, so one
+// refused encodes nothing, failing call.
+static void encode_dispatch(const cog_gfx_pipeline_object *p, uint32_t x, uint32_t y, uint32_t z, WGPUBuffer args,
+                            uint64_t offset, const char *call) {
+    bind_groups b;
+    if (!make_bind_groups(p, &b, call)) return;
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(cog_gfx_frame_encoder(), nullptr);
+    for (uint32_t g = 0, *offsets = b.offsets; g < b.count; offsets += b.dynamic[g++])
+        wgpuComputePassEncoderSetBindGroup(pass, g, b.groups[g], b.dynamic[g], offsets);
+    wgpuComputePassEncoderSetPipeline(pass, p->gpu->compute);
+    if (args)
+        wgpuComputePassEncoderDispatchWorkgroupsIndirect(pass, args, offset);
+    else
+        wgpuComputePassEncoderDispatchWorkgroups(pass, x, y, z);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+}
+
+void cog_gfx_dispatch(uint32_t x, uint32_t y, uint32_t z) {
+    static const char call[] = "cog_gfx_dispatch";
+    if (!cog_gfx_may_draw(call)) return;
+    const cog_gfx_pipeline_object *p = dispatch_ready(call);
+    if (!p) return;
+    if (x > cog_gfx_max_workgroups || y > cog_gfx_max_workgroups || z > cog_gfx_max_workgroups) {
+        cog_fail_at_call(call, "%u by %u by %u workgroups is more than the %u a dispatch takes along each dimension", x,
+                         y, z, cog_gfx_max_workgroups);
+        return;
+    }
+    encode_dispatch(p, x, y, z, nullptr, 0, call);
+}
+
+// The bytes of an indirect dispatch's arguments: its workgroups along x, y and z, 32 bits each.
+constexpr uint64_t dispatch_arguments = 12;
+
+void cog_gfx_dispatch_indirect(cog_gfx_buffer buffer, uint64_t offset) {
+    static const char call[] = "cog_gfx_dispatch_indirect";
+    if (!cog_gfx_may_draw(call)) return;
+    const cog_gfx_pipeline_object *p = dispatch_ready(call);
+    WGPUBuffer args = p ? arguments(buffer, offset, dispatch_arguments, call) : nullptr;
+    if (args) encode_dispatch(p, 0, 0, 0, args, offset, call);
 }
 
 // The viewport and the scissor are WebGPU's own state of the pass, which each pass starts as the whole target.

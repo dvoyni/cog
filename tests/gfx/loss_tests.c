@@ -705,4 +705,94 @@ TEST(a_pass_into_a_lost_render_target_draws_nothing_silently_until_the_lost_even
     check_child(&child);
 }
 
+// ---- an indexed strip, index and indirect buffers, and a dispatch writing the arguments, drawing again
+
+// A colour from a data binding.
+static const char strip_wgsl[] = "@group(0) @binding(0) var<uniform> color: vec4f;\n"
+                                 "@vertex fn vs(@location(0) p: vec2f) -> @builtin(position) vec4f {\n"
+                                 "    return vec4f(p, 0, 1);\n"
+                                 "}\n"
+                                 "@fragment fn fs() -> @location(0) vec4f { return color; }\n";
+
+// The arguments of a draw of 4 vertices from vertex 4, written by a dispatch.
+static const char arguments_wgsl[] = "@group(0) @binding(0) var<storage, read_write> args: array<u32, 4>;\n"
+                                     "@compute @workgroup_size(1) fn write() {\n"
+                                     "    args[0] = 4u; args[1] = 1u; args[2] = 4u; args[3] = 0u;\n"
+                                     "}\n";
+
+// Strips of the left half, then of the right half: top left, top right, bottom left, bottom right.
+static const float halves[] = {-1, 1, 0, 1, -1, -1, 0, -1, 0, 1, 1, 1, 0, -1, 1, -1};
+static const uint16_t strip_indices[] = {0, 1, 2, 3};
+
+static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
+    cog_gfx_buffer_create(cog_resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
+    cog_gfx_buffer_create(cog_resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
+    cog_gfx_buffer_create(cog_resource_id("loss/strip#arguments"), COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE,
+                          (cog_bytes){nullptr, 16});
+    cog_gfx_pipeline_create(res, &(cog_gfx_pipeline_desc){
+                                     .shader = shader,
+                                     .vertex = "vs",
+                                     .fragment = "fs",
+                                     .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                     .primitive = COG_GFX_TRIANGLE_STRIP,
+                                     .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                                 });
+    cog_gfx_shader arguments =
+        cog_gfx_shader_create(cog_resource_id("loss/strip#arguments_shader"), arguments_wgsl, nullptr, 0);
+    cog_gfx_pipeline_create(cog_resource_id("loss/strip#write"),
+                            &(cog_gfx_pipeline_desc){.shader = arguments, .compute = "write"});
+}
+
+static void set_color(cog_vec4 color) {
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = {&color, sizeof color}});
+}
+
+// The dispatch writes the arguments; the left half is drawn red as an indexed strip, the right half green as a strip
+// whose arguments the dispatch wrote.
+static void render_strips(void *, cog_gfx_texture target) {
+    cog_gfx_buffer vertices = {cog_resource_id("loss/strip#vertices").id};
+    cog_gfx_buffer arguments = {cog_resource_id("loss/strip#arguments").id};
+    cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip#write").id});
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
+    cog_gfx_dispatch(1, 1, 1);
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip").id});
+    cog_gfx_set_vertex_buffers(&vertices, 1);
+    cog_gfx_set_index_buffer((cog_gfx_buffer){cog_resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
+    set_color((cog_vec4){1, 0, 0, 1});
+    cog_gfx_draw_indexed(0, 4, 1);
+    set_color((cog_vec4){0, 1, 0, 1});
+    cog_gfx_draw_indirect(arguments, 0);
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+#define HALVES {5, 10, {0, 0, 255, 255}}, {15, 10, {0, 255, 0, 255}}
+
+static void drawing_strips_again(void) {
+    cog_on_resource_request("loss/strip", false, load_strip, nullptr);
+    const char *id = "loss/strip";
+    cog_resources_load(&id, 1);
+    CHECK(settle_id(id));
+    PROBE(HALVES);
+    cog_test_lose_device();
+    CHECK(cog_test_step());
+    CHECK(settle_id(id));
+    PROBE(HALVES);
+    CHECK_EQ_UINT(1, losses);
+}
+
+BODY(drawing_strips_again)
+
+TEST_CHILD(draws_strips_again) {
+    run_with(render_strips, body_drawing_strips_again, false);
+}
+
+TEST(an_indexed_strip_and_an_indirect_draw_a_dispatch_wrote_the_arguments_of_draw_again_after_a_loss) {
+    struct test_child child;
+    SPAWN(draws_strips_again, &child);
+    check_child(&child);
+}
+
 #endif

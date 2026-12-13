@@ -41,13 +41,16 @@ typedef struct vertex {
 static const cog_mesh_layout built_in_layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3,
                                                  COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_FLOAT32X4}};
 
-// The quad: 1 by 1 in the XY plane, centred, facing +Z, its UVs from (0, 0) at its top left; two triangles,
-// counter-clockwise seen from +Z, unindexed while gfx draws no indexed meshes (#1533).
+// The quad: 1 by 1 in the XY plane, centred, facing +Z, its UVs from (0, 0) at its top left; its four corners indexed
+// as two triangles, counter-clockwise seen from +Z.
 #define QUAD_VERTEX(x, y) {{(x), (y), 0}, {0, 0, 1}, {(x) + 0.5f, 0.5f - (y)}, {1, 0, 0, 1}}
 static const vertex quad[] = {
-    QUAD_VERTEX(-0.5f, -0.5f), QUAD_VERTEX(0.5f, -0.5f), QUAD_VERTEX(0.5f, 0.5f),
-    QUAD_VERTEX(-0.5f, -0.5f), QUAD_VERTEX(0.5f, 0.5f),  QUAD_VERTEX(-0.5f, 0.5f),
+    QUAD_VERTEX(-0.5f, -0.5f),
+    QUAD_VERTEX(0.5f, -0.5f),
+    QUAD_VERTEX(0.5f, 0.5f),
+    QUAD_VERTEX(-0.5f, 0.5f),
 };
+static const uint32_t quad_indices[] = {0, 1, 2, 0, 2, 3};
 
 // A built-in shader, its source the payload.
 static void load_shader(void *source, cog_resource res, const char *, cog_bytes, bool) {
@@ -55,7 +58,7 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
 }
 
 static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_mesh_create(res, built_in_layout, COG_BYTES(quad), (cog_bytes){});
+    cog_mesh_create(res, built_in_layout, COG_BYTES(quad), COG_BYTES(quad_indices));
 }
 
 [[gnu::constructor]] static void embed_wgsl(void) {
