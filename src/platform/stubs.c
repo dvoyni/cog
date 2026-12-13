@@ -6,11 +6,6 @@
 
 // Window
 
-// Window events and lifecycle
-void cog_on_app_suspend(cog_event_fn, void *) {}
-void cog_on_app_resume(cog_event_fn, void *) {}
-void cog_on_app_low_memory(cog_event_fn, void *) {}
-
 // Input
 void cog_set_text_input_enabled(bool) {}
 
@@ -18,6 +13,3 @@ void cog_set_text_input_enabled(bool) {}
 
 // Tests
 void cog_test_lose_device(void) {}
-void cog_test_app_suspend(void) {}
-void cog_test_app_resume(void) {}
-void cog_test_app_low_memory(void) {}

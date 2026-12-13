@@ -219,7 +219,7 @@ typedef void (*cog_render_fn)(void *payload, cog_gfx_texture target);
 
 // If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 COG_API                void cog_run(void);                                      // called once from the game's main(); see architecture.md
-COG_API COG_THREADSAFE void cog_quit(void);
+COG_API COG_THREADSAFE void cog_quit(void);                                     // cog_run returns once the running update ends and the writes in flight complete
 COG_API COG_THREADSAFE void cog_on_update(cog_update_fn fn, void *payload);    // NULL stops updates
 COG_API COG_THREADSAFE void cog_on_render(cog_render_fn fn, void *payload);    // NULL = default: every scene with cog_scene_render_forward
 // Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
@@ -264,7 +264,7 @@ typedef void (*cog_window_focus_fn)(void *payload, bool focused);
 COG_API COG_THREADSAFE void cog_on_window_close(cog_event_fn fn, void *payload);           // while set, closing does not quit
 COG_API COG_THREADSAFE void cog_on_window_resize(cog_window_resize_fn fn, void *payload);
 COG_API COG_THREADSAFE void cog_on_window_focus(cog_window_focus_fn fn, void *payload);
-COG_API COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now; updates stop after it
+COG_API COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now: the writes started are waited for; updates stop after it
 COG_API COG_THREADSAFE void cog_on_app_resume(cog_event_fn fn, void *payload);
 COG_API COG_THREADSAFE void cog_on_app_low_memory(cog_event_fn fn, void *payload);
 

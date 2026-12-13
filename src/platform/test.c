@@ -7,7 +7,8 @@
 // a mouse move's delta being the move from the last position, and a gamepad's as a backend tells it, without motors
 // and named "": so the next step's update sees it, and an injected resize resizes the surface, or offscreen the target,
 // which follow the size reported. Offscreen, the target stands for the window: its size is reported as the window's,
-// focused, at scale 1, all of it safe.
+// focused, at scale 1, all of it safe. The app's suspend, resume and low
+// memory go to the loop, as each system's own code sends them.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
@@ -238,4 +239,16 @@ uint32_t cog_test_audio_render(float *samples, uint32_t frames) {
         return 0;
     }
     return cog_audio_render(samples, frames);
+}
+
+void cog_test_app_suspend(void) {
+    if (in_body(__func__)) cog_loop_suspend();
+}
+
+void cog_test_app_resume(void) {
+    if (in_body(__func__)) cog_loop_resume();
+}
+
+void cog_test_app_low_memory(void) {
+    if (in_body(__func__)) cog_loop_low_memory();
 }

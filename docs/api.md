@@ -365,7 +365,7 @@ typedef void (*cog_render_fn)(void *payload, cog_gfx_texture target);
 
 // If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
                void cog_run(void);                                      // called once from the game's main(); see architecture.md
-COG_THREADSAFE void cog_quit(void);
+COG_THREADSAFE void cog_quit(void);                                     // cog_run returns once the running update ends and the writes in flight complete
 COG_THREADSAFE void cog_on_update(cog_update_fn fn, void *payload);    // NULL stops updates
 COG_THREADSAFE void cog_on_render(cog_render_fn fn, void *payload);    // NULL = default: every scene with cog_scene_render_forward
 // Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
@@ -423,7 +423,7 @@ typedef void (*cog_window_focus_fn)(void *payload, bool focused);
 COG_THREADSAFE void cog_on_window_close(cog_event_fn fn, void *payload);           // while set, closing does not quit
 COG_THREADSAFE void cog_on_window_resize(cog_window_resize_fn fn, void *payload);
 COG_THREADSAFE void cog_on_window_focus(cog_window_focus_fn fn, void *payload);
-COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now; updates stop after it
+COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now: the writes started are waited for; updates stop after it
 COG_THREADSAFE void cog_on_app_resume(cog_event_fn fn, void *payload);
 COG_THREADSAFE void cog_on_app_low_memory(cog_event_fn fn, void *payload);
 
@@ -563,7 +563,7 @@ COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone hapti
 
 ### File systems
 
-A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. See architecture.md.
+A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
 
 ```c
 typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
@@ -1376,7 +1376,7 @@ void cog_node_set_text_outline(cog_node node, cog_color color, float width);   /
 
 ## Tests
 
-Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. Every build of the libraries has these calls, so games may test their own code with them. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

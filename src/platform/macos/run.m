@@ -15,6 +15,9 @@
 // whenever the window changes screens or the screens' parameters change, when the display link moves to the window's
 // display too. The keys' labels are read from the start of cog_run and of a windowed test; an offscreen test keeps
 // the US names.
+//
+// cog_run listens for the system's memory-pressure warnings on a queue of libdispatch's, which windowless frames never
+// drain, as the main queue is, and hands each to the loop, which records it at the next frame.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -148,6 +151,27 @@ static void stop_display_link(void) {
 
 #pragma clang diagnostic pop
 
+// The memory-pressure warnings' source, while cog_run runs.
+static dispatch_source_t memory_warnings;
+
+static void warn_of_low_memory(void *) {
+    cog_loop_low_memory();
+}
+
+static void start_memory_warnings(void) {
+    memory_warnings =
+        dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                               DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+                               dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_event_handler_f(memory_warnings, warn_of_low_memory);
+    dispatch_resume(memory_warnings);
+}
+
+static void stop_memory_warnings(void) {
+    dispatch_source_cancel(memory_warnings);
+    memory_warnings = nil;
+}
+
 // The surface's size, the window's or a test's target's: the size reported last.
 static cog_size reported_pixels(void) {
     return cog_window_reported()->size;
@@ -225,6 +249,7 @@ static void wait_for_tick(void) {
 void cog_run(void) {
     use_window_hooks();
     cog_macos_report_display();
+    start_memory_warnings();
     cog_loop_start();
     while (true) @autoreleasepool {
         if (!cog_loop_frame()) break;
@@ -234,6 +259,7 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    stop_memory_warnings();
 }
 
 // Waits until the window server shows the window, handing AppKit its events meanwhile, since a test's steps would
