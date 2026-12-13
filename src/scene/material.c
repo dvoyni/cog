@@ -197,11 +197,10 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
 }
 
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, uint32_t *instance_size, const char *call) {
+                                             cog_gfx_format color, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
-    *instance_size = m->desc.instance_size;
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
         if (v->color == color && strcmp(v->pass, pass) == 0 && memcmp(&v->layout, &mesh->layout, sizeof v->layout) == 0)
@@ -220,6 +219,14 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
         .pipeline = make_pipeline(m, pass, mesh, color),
     };
     return v->pipeline;
+}
+
+bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call) {
+    cog_resource_state state;
+    struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
+    if (!m || state != COG_RESOURCE_READY) return false;
+    *instance_size = m->desc.instance_size;
+    return true;
 }
 
 // The attachment.

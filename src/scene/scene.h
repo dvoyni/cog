@@ -57,6 +57,21 @@ bool cog_scene_node_drawn(cog_node node, uint32_t layers);
 // node compute none.
 uint64_t cog_scene_world_transforms_computed(void);
 
+// Rendering (render.c): each scene's clock, ambient light and what its prepare made for the frame, kept with the scene
+// from its create to its destroy.
+typedef struct cog_scene_render cog_scene_render;
+
+cog_scene_render *cog_scene_render_make(void);
+void cog_scene_render_free(cog_scene_render *render);
+
+// scene's rendering state, NULL if scene cannot be used.
+cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
+
+// How often scenes' per-frame work has run so far, across every scene, and how often it uploaded group 0's nodes and
+// instances: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines, do each once.
+uint64_t cog_scene_frames_prepared(void);
+uint64_t cog_scene_group_0_uploads(void);
+
 // Cameras.
 
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
@@ -88,12 +103,15 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 // turns READY with its shader, and FAILED with it.
 
 // The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
-// first time it is asked for and kept with the material, and the material's instance size in *instance_size. 0 while
-// the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
+// first time it is asked for and kept with the material. 0 while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
 // pass: its shader lacks the pass's entry points, or reads a location mesh does not have, which is logged once. The
 // render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, uint32_t *instance_size, const char *call);
+                                             cog_gfx_format color, const char *call);
+
+// Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
+// stale handle, failing call. The render callback's.
+bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
 
 // Sets the binding named name in material's group 1 to bind, replacing one of that name: for the materials scene keeps,
 // such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md, Resources), and the seam #1549's

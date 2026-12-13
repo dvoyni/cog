@@ -97,6 +97,12 @@ void cog_loop_low_memory(void);
 // from frame to frame.
 double cog_loop_time(void);
 
+// The main thread's: the frames and steps begun so far, each counted as it begins, and the time from the one before,
+// or from the loop's start for the first, to the latest, by cog_loop_time. A scene clock advances by it in each frame
+// its scene is prepared in, so a scene not rendered for some frames resumes from where it stopped.
+uint64_t cog_loop_frames(void);
+double cog_loop_frame_delta(void);
+
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
 // shares: the strings' storage, the GPU fields, the locale tag's form, the arguments' checks, and the device calls
 // queued to the main thread. Each system answers the cog_system_ calls in files of its own.

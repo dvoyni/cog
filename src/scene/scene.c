@@ -33,6 +33,7 @@ typedef struct scene {
     cog_scene handle;
     uint32_t root;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
+    cog_scene_render *render;
 } scene;
 
 typedef struct node {
@@ -254,6 +255,7 @@ cog_scene cog_scene_create(void) {
     scene *s = cog_alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->root = new_node(s, none);
+    s->render = cog_scene_render_make();
     return s->handle;
 }
 
@@ -266,6 +268,7 @@ void cog_scene_destroy(cog_scene id) {
         cog_free(s->tables[kind].records);
         cog_free(s->tables[kind].nodes);
     }
+    cog_scene_render_free(s->render);
     cog_free(s);
 }
 
@@ -492,6 +495,11 @@ void cog_scene_detach(cog_node id, cog_scene_kind kind, const char *call) {
 void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
     node *n = find(id, call);
     return n ? record_of(n, kind) : nullptr;
+}
+
+cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->render : nullptr;
 }
 
 const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, const char *call) {

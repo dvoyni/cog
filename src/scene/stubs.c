@@ -5,9 +5,6 @@
 #include "cog.h"
 
 // scene
-void cog_scene_set_time_scale(cog_scene, float) {}
-double cog_scene_get_time(cog_scene) { return 0; }
-void cog_scene_set_ambient_light(cog_scene, cog_vec3) {}
 void cog_mesh_update(cog_mesh, cog_bytes, cog_bytes) {}
 cog_box cog_mesh_get_bounds(cog_mesh) { return (cog_box){}; }
 void cog_material_set_binding(cog_material, const char *, cog_gfx_bind) {}
@@ -18,7 +15,6 @@ cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
 cog_animation cog_animation_get(const char *) { return (cog_animation){}; }
 void cog_animation_destroy(cog_animation) {}
-void cog_scene_prepare(cog_scene) {}
 const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
 const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
