@@ -83,8 +83,7 @@ WGPURenderPassEncoder cog_gfx_pass_begun(void);
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);
 
-// What the pass encoded draws into, and the size of its attachments; all NONE and {0, 0} outside one.
-cog_gfx_targets cog_gfx_pass_targets(void);
+// The size of the pass encoded's attachments; {0, 0} outside one.
 cog_size cog_gfx_pass_size(void);
 
 // Whether the pass encoded renders into texture, as an attachment or a resolve.

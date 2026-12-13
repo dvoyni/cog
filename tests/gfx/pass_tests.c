@@ -1,9 +1,9 @@
 // Passes (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing): a pass outside the render
 // callback, in this process; then, each in a child stepping an offscreen cog_test_run and read through probe pixels,
 // four colour outputs into four targets, draws into a mip, an array layer, a cube face and a 3D slice sampled later,
-// depth cleared, tested and kept, a four-sample triangle resolved, a depth-only pipeline's depth tested later, the
-// viewport and scissor, a draw sampling a texture its pass renders into, and refused passes while the frame's other
-// passes draw.
+// depth cleared, tested and kept, a four-sample triangle resolved, a depth-only pipeline's depth tested later, and one
+// with a colour target writing depth alone in a pass drawing colour, the viewport and scissor, a draw sampling a
+// texture its pass renders into, and refused passes while the frame's other passes draw.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -465,6 +465,54 @@ TEST_CHILD(fills_depth_only) {
 TEST(a_depth_only_pipeline_fills_a_depth_target_that_a_later_pass_tests_against) {
     struct test_child child;
     SPAWN(fills_depth_only, &child);
+    check_child(&child);
+}
+
+// ---- a depth-only pipeline with a colour target, drawn in a pass with colour: depth written, colour untouched
+
+// In one pass over black and depth cleared to 1: depth only, 0.3 over the left half, then blue at 0.5 tested against
+// it.
+static void render_depth_among_colour(void *, cog_gfx_texture target) {
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
+                                       .depth = {.texture = scene.textures[0], .clear = {1}}});
+    if (scene.ready) {
+        cog_gfx_set_vertex_buffers(&scene.vertices, 1);
+        cog_gfx_set_pipeline(scene.draw[0]);
+        cog_gfx_draw(18, 6, 1);
+        cog_gfx_set_pipeline(scene.draw[1]);
+        cog_gfx_draw(24, 6, 1);
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+static void filling_depth_among_colour(void) {
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), depth_wgsl, nullptr, 0);
+    scene.vertices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(depth_quads));
+    scene.textures[0] = target_2d(COG_GFX_FORMAT_DEPTH32F, (cog_size){20, 20});
+    cog_gfx_pipeline_desc desc = depth_desc(shader, nullptr, true);
+    desc.color[0] = COG_GFX_FORMAT_BGRA8_SRGB;
+    CREATE_READY(scene.draw[0], &desc);
+    // It keeps its colour target, so it fits the pass.
+    const cog_gfx_pipeline_object *kept = cog_gfx_pipeline_ready(scene.draw[0], "test");
+    CHECK(kept);
+    CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, kept->desc.color[0]);
+    CHECK_EQ_PTR(nullptr, kept->desc.fragment);
+    desc = depth_desc(shader, "blue", false);
+    CREATE_READY(scene.draw[1], &desc);
+    scene.ready = true;
+    PROBE({5, 10, BLACK}, {15, 10, BLUE}, {0, 0, BLACK}, {19, 19, BLUE});
+}
+
+BODY(filling_depth_among_colour)
+
+TEST_CHILD(fills_depth_among_colour) {
+    run_offscreen((cog_size){20, 20}, render_depth_among_colour, body_filling_depth_among_colour);
+}
+
+TEST(a_depth_only_pipeline_with_a_colour_target_writes_depth_and_no_colour_in_a_pass_drawing_colour) {
+    struct test_child child;
+    SPAWN(fills_depth_among_colour, &child);
     check_child(&child);
 }
 

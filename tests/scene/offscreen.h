@@ -1,13 +1,17 @@
 // What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
 // one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
-// settling a shader or an id, and reads held until released.
+// settling a shader or an id, reads held until released, a shader drawing each node in its instance data's colour,
+// and the passes the inspection hook kept.
 
 #pragma once
 
+#include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "probe.h"
 #include "test.h"
+
+#include <stdio.h>
 
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
@@ -98,6 +102,26 @@ static inline bool settle_id(const char *id) {
     while (cog_get_resource_state(id) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
     return true;
+}
+
+// Draws each node of the color pass in the linear colour of its instance data, a vec4f.
+[[maybe_unused]] static const char colored_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+    "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
+    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[in.i]; }\n";
+
+// The passes the last frame that drew any drew, read through scene's inspection hook, failing the test unless there
+// are count.
+static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
+    uint32_t drawn;
+    const cog_scene_inspected_pass *passes = cog_scene_inspection(&drawn);
+    char message[64];
+    snprintf(message, sizeof message, "%u passes drawn, not %u", drawn, count);
+    return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
 }
 
 // The target pixel of world position x, y.

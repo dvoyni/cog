@@ -746,7 +746,7 @@ typedef enum cog_gfx_blend {
 typedef struct cog_gfx_pipeline_desc {
     cog_gfx_shader        shader;
     const char           *vertex;          // entry points, copied
-    const char           *fragment;        // NULL = depth only, e.g. shadow maps
+    const char           *fragment;        // NULL = depth only, e.g. shadow maps; colour targets given are left as they are
     const char           *compute;         // set = a compute pipeline; vertex, fragment and everything below are ignored
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
@@ -923,7 +923,7 @@ typedef struct cog_material_desc {
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
-    bool            no_depth_write;
+    bool            no_depth_write;  // writing depth, a blended node hides those drawn after it at its depth; sprites and text write none
     uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
 } cog_material_desc;
 
@@ -1023,10 +1023,12 @@ typedef struct cog_scene_pass {
     uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
     cog_gfx_pass targets;           // color and depth attachments
     cog_gfx_bind bindings[8];       // group 2, array index = @binding
-    uint32_t     binding_count;
+    uint32_t     binding_count;     // at most 8
 } cog_scene_pass;
 
-// Culls, sorts and batches the visible nodes, then draws them in one gfx pass
+// Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
+// the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
+// a camera node without a camera does nothing and sets the last error.
 COG_API void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 COG_API const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
 COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
