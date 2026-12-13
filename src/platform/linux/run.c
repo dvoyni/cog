@@ -6,11 +6,11 @@
 // compositor has all cog asks, else X11. Where Wayland lacks something but X11 cannot open, the window is Wayland's
 // anyway, paced by frame callbacks, and the reason is logged; where neither can be used, both reasons are.
 //
-// A windowless run never opens a display: frames run as updates fall due, sleeping between them. Once the window is
-// open, each frame first takes the compositor's or the server's events without waiting. A frame that presented the
-// window's surface was paced by it, since the surface presents in FIFO mode, waiting for the display; one that
-// presented nothing, as while minimised or while an update still runs, sleeps until the next frame has something to
-// do, as a windowless one does.
+// A windowless run opens an X display only as it starts, to report the primary monitor, closing it after: frames
+// run as updates fall due, sleeping between them. Once the window is open, each frame first takes the compositor's
+// or the server's events without waiting. A frame that presented the window's surface was paced by it, since the
+// surface presents in FIFO mode, waiting for the display; one that presented nothing, as while minimised or while an
+// update still runs, sleeps until the next frame has something to do, as a windowless one does.
 //
 // cog_run reads the gamepads at the start of each frame, windowless or not; cog_test_run starts none, since tests read
 // no real gamepad.
@@ -130,6 +130,7 @@ static void end_loop(void) {
 void cog_run(void) {
     use_window_hooks();
     cog_linux_gamepads_start("/dev/input");
+    cog_x11_report_first_display();
     cog_loop_start();
     while (cog_loop_frame()) {
         if (!frame_presented) cog_loop_sleep();

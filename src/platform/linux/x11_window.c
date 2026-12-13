@@ -10,6 +10,14 @@
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
 // RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events, keys
 // and XKB's, go to x11_keys.c.
+//
+// The minimum size and resizability are WM_NORMAL_HINTS: a window that isn't resizable has the size last given it as
+// both its minimum and its maximum, but while fullscreen is asked, so that the window manager can size it to the
+// screen. A size below the minimum is raised to it, and a window below a new minimum grows to it. Fullscreen is
+// _NET_WM_STATE_FULLSCREEN, asked of the window manager, which applies it: the window reads as fullscreen while
+// _NET_WM_STATE holds it, and a size asked meanwhile is given once it no longer does. Bare X has no window manager, so
+// there fullscreen is never entered. The cursor is x11_cursor.c's and the display x11_display.c's, which a move of the
+// window or RandR's events report anew.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -38,11 +46,20 @@ static bool mapped;
 // The atoms the window uses, interned as it opens.
 static struct {
     Atom wm_protocols, wm_delete_window, net_wm_ping, net_wm_pid, net_wm_name, utf8_string, net_wm_state,
-        net_wm_state_hidden;
+        net_wm_state_hidden, net_wm_state_fullscreen;
 } atoms;
 
 // The window's state as last reported.
 static cog_window_state state;
+
+// What the game asked that the window manager may not show yet.
+static struct {
+    cog_size size;     // the size last given the window
+    cog_size min_size; // {0, 0} for none
+    bool resizable;
+    bool fullscreen; // as last asked, or as the window manager last entered or left it
+    cog_size kept;   // a size asked in fullscreen, given once the window leaves it; {0, 0} for none
+} asked;
 
 static void report(void) {
     state.safe_area = (cog_rect){0, 0, (float)state.size.w, (float)state.size.h};
@@ -91,15 +108,83 @@ static float read_scale(void) {
     return scale >= 1 ? (float)scale : 1;
 }
 
-static bool read_hidden(void) {
+// Minimised and fullscreen, as _NET_WM_STATE holds them.
+static void read_wm_state(void) {
     unsigned long count;
     // Xlib gives a 32-bit property's items as longs.
     Atom *held = (Atom *)read_property(window, atoms.net_wm_state, XA_ATOM, &count);
-    if (!held) return false;
-    bool hidden = false;
-    for (unsigned long i = 0; i < count; i++) hidden |= held[i] == atoms.net_wm_state_hidden;
+    state.minimized = state.fullscreen = false;
+    if (!held) return;
+    for (unsigned long i = 0; i < count; i++) {
+        state.minimized |= held[i] == atoms.net_wm_state_hidden;
+        state.fullscreen |= held[i] == atoms.net_wm_state_fullscreen;
+    }
     cog_xlib.XFree(held);
-    return hidden;
+}
+
+// WM_NORMAL_HINTS: the minimum asked, and the size last given as both minimum and maximum while the window isn't
+// resizable and fullscreen isn't asked.
+static void set_size_hints(void) {
+    XSizeHints hints = {};
+    if (asked.min_size.w) {
+        hints.flags |= PMinSize;
+        hints.min_width = asked.min_size.w;
+        hints.min_height = asked.min_size.h;
+    }
+    if (!asked.resizable && !asked.fullscreen) {
+        hints.flags |= PMinSize | PMaxSize;
+        hints.min_width = hints.max_width = asked.size.w;
+        hints.min_height = hints.max_height = asked.size.h;
+    }
+    cog_xlib.XSetWMNormalHints(connection, window, &hints);
+}
+
+// Raises size to the minimum asked.
+static cog_size raise_to_min(cog_size size) {
+    if (size.w < asked.min_size.w) size.w = asked.min_size.w;
+    if (size.h < asked.min_size.h) size.h = asked.min_size.h;
+    return size;
+}
+
+// Gives the window size, raised to the minimum, or keeps it for when the window leaves fullscreen.
+static void resize(cog_size size) {
+    size = raise_to_min(size);
+    if (state.fullscreen) {
+        asked.kept = size;
+        return;
+    }
+    asked.size = size;
+    if (!asked.resizable) set_size_hints();
+    cog_xlib.XResizeWindow(connection, window, (unsigned)size.w, (unsigned)size.h);
+}
+
+// Asks the window manager for fullscreen, or to leave it, through the root, as EWMH has a mapped window ask.
+static void ask_fullscreen(bool fullscreen) {
+    asked.fullscreen = fullscreen;
+    set_size_hints();
+    XEvent event = {.xclient = {
+                        .type = ClientMessage,
+                        .window = window,
+                        .message_type = atoms.net_wm_state,
+                        .format = 32,
+                        // Remove or add, the state, no second one, and a normal application as the source.
+                        .data.l = {fullscreen ? 1 : 0, (long)atoms.net_wm_state_fullscreen, 0, 1},
+                    }};
+    cog_xlib.XSendEvent(connection, root, False, SubstructureNotifyMask | SubstructureRedirectMask, &event);
+}
+
+// _NET_WM_STATE changed: the window manager may have entered fullscreen or left it, giving a size kept for that.
+static void follow_wm_state(void) {
+    bool was_fullscreen = state.fullscreen;
+    read_wm_state();
+    report();
+    if (state.fullscreen == was_fullscreen) return;
+    asked.fullscreen = state.fullscreen;
+    set_size_hints();
+    if (state.fullscreen || !asked.kept.w) return;
+    cog_size kept = asked.kept;
+    asked.kept = (cog_size){};
+    resize(kept);
 }
 
 static void set_title(const char *title) {
@@ -130,6 +215,7 @@ static void intern_atoms(void) {
     atoms.utf8_string = cog_xlib.XInternAtom(connection, "UTF8_STRING", False);
     atoms.net_wm_state = cog_xlib.XInternAtom(connection, "_NET_WM_STATE", False);
     atoms.net_wm_state_hidden = cog_xlib.XInternAtom(connection, "_NET_WM_STATE_HIDDEN", False);
+    atoms.net_wm_state_fullscreen = cog_xlib.XInternAtom(connection, "_NET_WM_STATE_FULLSCREEN", False);
 }
 
 const char *cog_x11_open_window(const cog_window_changes *changes) {
@@ -146,8 +232,10 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     }
     intern_atoms();
     root = DefaultRootWindow(connection);
+    asked = (typeof(asked)){.min_size = changes->min_size, .resizable = changes->resizable};
+    asked.size = raise_to_min(changes->size);
     window = cog_xlib.XCreateWindow(
-        connection, root, 0, 0, (unsigned)changes->size.w, (unsigned)changes->size.h, 0, CopyFromParent, InputOutput,
+        connection, root, 0, 0, (unsigned)asked.size.w, (unsigned)asked.size.h, 0, CopyFromParent, InputOutput,
         CopyFromParent, CWEventMask,
         &(XSetWindowAttributes){.event_mask = StructureNotifyMask | FocusChangeMask | PropertyChangeMask | KeyPressMask |
                                               KeyReleaseMask});
@@ -158,20 +246,37 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
                              (unsigned char *)&pid, 1);
     set_class();
     set_title(changes->title ? changes->title : "");
+    // Fullscreen asked before the window maps is its own _NET_WM_STATE, as EWMH has a window not yet mapped ask it.
+    asked.fullscreen = changes->fullscreen_set && changes->fullscreen;
+    if (asked.fullscreen)
+        cog_xlib.XChangeProperty(connection, window, atoms.net_wm_state, XA_ATOM, 32, PropModeReplace,
+                                 (unsigned char *)&(long){(long)atoms.net_wm_state_fullscreen}, 1);
+    set_size_hints();
     // The root's resources, for the scale.
     cog_xlib.XSelectInput(connection, root, PropertyChangeMask);
     cog_xlib.XMapWindow(connection, window);
     cog_xlib.XFlush(connection);
     cog_x11_open_keyboard();
-    state = (cog_window_state){.size = changes->size, .scale = read_scale()};
+    state = (cog_window_state){.size = asked.size, .scale = read_scale()};
     report();
+    cog_x11_apply_cursor(changes);
+    cog_x11_follow_display();
+    cog_xlib.XFlush(connection);
     return nullptr;
 }
 
 void cog_x11_apply_window_changes(const cog_window_changes *changes) {
     if (changes->title) set_title(changes->title);
+    if (changes->resizable_set) asked.resizable = changes->resizable;
+    if (changes->min_size.w) asked.min_size = changes->min_size;
+    if (changes->resizable_set || changes->min_size.w) set_size_hints();
     if (changes->size.w)
-        cog_xlib.XResizeWindow(connection, window, (unsigned)changes->size.w, (unsigned)changes->size.h);
+        resize(changes->size);
+    else if (changes->min_size.w && !state.fullscreen &&
+             (state.size.w < asked.min_size.w || state.size.h < asked.min_size.h))
+        resize(state.size);
+    if (changes->fullscreen_set) ask_fullscreen(changes->fullscreen);
+    cog_x11_apply_cursor(changes);
 }
 
 // The window manager's ping, answered to the root as it asks.
@@ -190,9 +295,12 @@ static void handle(XEvent *event) {
         break;
     case ConfigureNotify:
         if (event->xconfigure.window != window) break;
-        if (event->xconfigure.width == state.size.w && event->xconfigure.height == state.size.h) break;
-        state.size = (cog_size){event->xconfigure.width, event->xconfigure.height};
-        report();
+        // A move as well as a resize may take the window to another monitor.
+        if (event->xconfigure.width != state.size.w || event->xconfigure.height != state.size.h) {
+            state.size = (cog_size){event->xconfigure.width, event->xconfigure.height};
+            report();
+        }
+        cog_x11_report_display();
         break;
     case FocusIn:
     case FocusOut:
@@ -201,12 +309,12 @@ static void handle(XEvent *event) {
         if (event->xfocus.detail == NotifyInferior || event->xfocus.detail == NotifyPointer) break;
         state.focused = event->type == FocusIn;
         report();
+        if (!state.focused) cog_x11_cursor_focus_lost();
         break;
     case PropertyNotify:
-        if (event->xproperty.window == window && event->xproperty.atom == atoms.net_wm_state) {
-            state.minimized = read_hidden();
-            report();
-        } else if (event->xproperty.window == root && event->xproperty.atom == XA_RESOURCE_MANAGER) {
+        if (event->xproperty.window == window && event->xproperty.atom == atoms.net_wm_state)
+            follow_wm_state();
+        else if (event->xproperty.window == root && event->xproperty.atom == XA_RESOURCE_MANAGER) {
             state.scale = read_scale();
             report();
         }
@@ -215,9 +323,14 @@ static void handle(XEvent *event) {
         if (event->xmap.window == window) mapped = true;
         break;
     case UnmapNotify:
-        if (event->xunmap.window == window) mapped = false;
+        if (event->xunmap.window != window) break;
+        mapped = false;
+        cog_x11_cursor_unmapped();
         break;
-    default: cog_x11_read_keyboard_event(event); break;
+    default:
+        cog_x11_read_keyboard_event(event);
+        cog_x11_read_display_event(event);
+        break;
     }
 }
 
@@ -228,6 +341,7 @@ void cog_x11_read_events(void) {
         handle(&event);
     }
     cog_x11_follow_keyboard_changes();
+    cog_x11_hold_cursor();
 }
 
 void cog_x11_wait_until_mapped(void) {
@@ -239,6 +353,7 @@ void cog_x11_wait_until_mapped(void) {
 }
 
 void cog_x11_close_window_now(void) {
+    cog_x11_cursor_focus_lost();
     cog_xlib.XUnmapWindow(connection, window);
     cog_xlib.XSync(connection, False);
 }
