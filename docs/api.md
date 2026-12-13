@@ -265,7 +265,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogNode`, `CogLight` and their bindings |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
-| `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its place, color, UV, 9-slice and wrapping |
+| `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, the text instance data, and functions for SDF, bitmap and pixel glyphs |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by a node with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
@@ -280,7 +280,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
-- A custom sprite shader places its quad with `cog:wgsl/sprite`'s `cog_sprite_position` and samples its atlas with `cog_sprite_sample`, which slices and wraps the sprite as the built-in shader does. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`.
+- A custom sprite shader places its quad with `cog:wgsl/sprite`'s `cog_sprite_position` and samples its atlas with `cog_sprite_sample`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its node plays one. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame`'s sprite, the one its node shows.
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own.
 
@@ -1258,8 +1258,10 @@ bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_posit
 // since the animation started. Nothing changes on the CPU while one plays.
 COG_THREADSAFE cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration);   // any format the shader reads; kept in CPU memory
 // Built-in formats, read by the built-in shaders. Skeletal: designed with the glTF loader.
-// Flipbook: frames are sprites of one atlas, played on a sprite node (see Helpers).
-// durations: seconds per frame; NULL = 1 / fps for every frame.
+// Flipbook: frames are sprites of one atlas, played on a sprite node of that atlas (see Helpers).
+// durations: seconds per frame; NULL = 1 / fps for every frame. Returns at once and waits for frames not placed yet,
+// decoding or their id loading; one that fails, or frames then found in several atlases, fail the animation, logged
+// with no last error. Until it is ready, cog_animation_get_flipbook_frame gives 0.
 COG_THREADSAFE cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames, uint32_t count,
                                                              const float *durations, float fps);
 COG_THREADSAFE uint32_t      cog_animation_get_flipbook_frame(cog_animation animation, float time);   // frame index at time seconds in; past the end = the last
@@ -1403,7 +1405,7 @@ float cog_node_get_animation_time(cog_node node);   // seconds into the animatio
 #define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
 void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
 void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white
-// Flipbook: a sprite node playing a flipbook animation, with no helper of its own:
+// Flipbook: a sprite node of the frames' atlas playing a flipbook animation, with no helper of its own:
 //   cog_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
 //   cog_node_play_animation(node, run, true, 0);
 // While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color, 9-slice and

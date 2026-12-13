@@ -85,6 +85,7 @@ typedef struct prepared {
     cog_material material;
     const cog_scene_mesh *drawn;
     bool blended; // its material blends: drawn back to front
+    bool sprite;  // its instance data starts with a whole CogSprite, given its index in its draw
     uint32_t instance_size; // its material's
     cog_bytes instance;     // its instance data, cut to instance_size
     cog_box bounds;
@@ -230,7 +231,7 @@ static cog_material default_material(void) {
 
 // Keeps node in r if it has layers, a mesh and a material, its own or the default, both ready. One not ready, such as
 // one whose id still loads, is left out silently, and a stale one failing call. A sprite node's bounds are its mesh's
-// as its sprite's size and pivot place it.
+// as its sprite's size and pivot place it, or its flipbook's frames', and its CogSprite is given its index in its draw.
 static void keep(cog_scene_render *r, cog_node node, const char *call) {
     const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
     uint32_t layers = cog_node_get_layers(node);
@@ -257,6 +258,7 @@ static void keep(cog_scene_render *r, cog_node node, const char *call) {
         .material = material,
         .drawn = drawn,
         .blended = desc.blend != COG_GFX_BLEND_NONE,
+        .sprite = size >= sizeof(cog_scene_sprite) && cog_scene_sprite_whole(node, call),
         .instance_size = size,
         .instance = instance,
         .bounds = cog_scene_box_transform(cog_scene_sprite_bounds(node, cog_mesh_get_bounds(mesh), call), world),
@@ -509,8 +511,10 @@ static cog_gfx_buffer upload(const cog_scene_render *r, layout *l, cog_arena *ar
         for (uint32_t j = 0; j < b->count; j++) {
             const prepared *p = &r->nodes[l->order[b->first + j]];
             memcpy(data + b->nodes_at + j * sizeof(gpu_node), &p->gpu, sizeof p->gpu);
-            if (p->instance.size)
-                memcpy(data + b->instances_at + j * p->instance_size, p->instance.ptr, p->instance.size);
+            unsigned char *instance = data + b->instances_at + j * p->instance_size;
+            if (p->instance.size) memcpy(instance, p->instance.ptr, p->instance.size);
+            // So cog:wgsl/sprite finds the node's flipbook.
+            if (p->sprite) memcpy(instance + offsetof(cog_scene_sprite, node), &j, sizeof j);
         }
     }
     group_0_uploads++;

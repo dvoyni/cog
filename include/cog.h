@@ -993,8 +993,10 @@ COG_API bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 wor
 // since the animation started. Nothing changes on the CPU while one plays.
 COG_API COG_THREADSAFE cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration);   // any format the shader reads; kept in CPU memory
 // Built-in formats, read by the built-in shaders. Skeletal: designed with the glTF loader.
-// Flipbook: frames are sprites of one atlas, played on a sprite node (see Helpers).
-// durations: seconds per frame; NULL = 1 / fps for every frame.
+// Flipbook: frames are sprites of one atlas, played on a sprite node of that atlas (see Helpers).
+// durations: seconds per frame; NULL = 1 / fps for every frame. Returns at once and waits for frames not placed yet,
+// decoding or their id loading; one that fails, or frames then found in several atlases, fail the animation, logged
+// with no last error. Until it is ready, cog_animation_get_flipbook_frame gives 0.
 COG_API COG_THREADSAFE cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames, uint32_t count,
                                                                      const float *durations, float fps);
 COG_API COG_THREADSAFE uint32_t      cog_animation_get_flipbook_frame(cog_animation animation, float time);   // frame index at time seconds in; past the end = the last
@@ -1138,7 +1140,7 @@ COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the 
 #define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
 COG_API void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
 COG_API void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white
-// Flipbook: a sprite node playing a flipbook animation, with no helper of its own:
+// Flipbook: a sprite node of the frames' atlas playing a flipbook animation, with no helper of its own:
 //   cog_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
 //   cog_node_play_animation(node, run, true, 0);
 // While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color, 9-slice and
