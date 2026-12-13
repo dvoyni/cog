@@ -78,9 +78,11 @@ uint64_t cog_scene_group_0_uploads(void);
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite", "cog:shaders/text" and
-// "cog:meshes/quad", made once, by the first scene call that may need them: a scene's create, a mesh's get, or a
-// material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
+// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
+// "cog:shaders/text", "cog:materials/default" and "cog:meshes/quad", made once, by the first scene call that may need
+// them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
+// "cog:wgsl/text" are registered before main(). Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white
+// as unlit does.
 COG_THREADSAFE void cog_scene_embed(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
@@ -99,8 +101,19 @@ typedef struct cog_scene_mesh {
 // thread's: it stays valid until the frame ends.
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 
-// Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader and its render state; it
-// turns READY with its shader, and FAILED with it.
+// Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader, its render state and its
+// group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
+// draws "cog:materials/default".
+
+// cog_material_create without embedding scene's resources, failing call: for the loader of "cog:materials/default",
+// which runs inside cog_scene_embed, under the lock a create's embedding would take again.
+COG_THREADSAFE cog_material cog_scene_material_create(cog_resource res, const cog_material_desc *desc,
+                                                      const char *call);
+
+// material's desc as its create kept it, the render state with it, its depth_compare DEFAULT read as LESS: false for 0
+// silently, for a stale handle failing call, and for one whose id still loads. What #1551 orders draws by and #1552
+// makes pipelines from. The main thread's.
+bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
 // The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
 // first time it is asked for and kept with the material. 0 while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
@@ -113,12 +126,14 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
 // stale handle, failing call. The render callback's.
 bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
 
-// Sets the binding named name in material's group 1 to bind, replacing one of that name: for the materials scene keeps,
-// such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md, Resources), and the seam #1549's
-// cog_material_set_binding wraps. name is copied. From any thread, applied on the main thread at step 2 of the next
-// frame, or at once inside the render callback, as material changes are; a material destroyed first keeps nothing.
-// Nothing for 0 silently, and for a stale handle, failing call. A material whose id still loads has no object yet to
-// set it on, and keeps nothing.
+// Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
+// name: for the materials scene keeps, such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md,
+// Resources), and what cog_material_set_binding does once it has checked its arguments. name and bind's data are
+// copied. From any thread, applied on the main thread at step 2 of the next frame, or at once inside the render
+// callback, as material changes are; a material destroyed first keeps nothing. Nothing for 0 silently, and for a stale
+// handle, failing call. On a material whose id still loads, it is held until the id's create puts the material, then
+// applied after it, in order. The name is resolved in group 1 of the shader once the shader is ready, a name it does
+// not declare there logged then, once.
 COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
                                                    const char *call);
 
@@ -133,8 +148,8 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
 bool cog_scene_material_kept(cog_material material);
 
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
-// 1, resolved the first time; one its shader does not declare there is left out. Nothing until the shader is ready, for 0 silently, and for a stale
-// handle, failing call. The render callback's.
+// 1; one its shader does not declare there is left out. Nothing until the material is ready, for 0 silently, and for a
+// stale handle, failing call. The render callback's.
 void cog_scene_material_set_group_1(cog_material material, const char *call);
 
 // Sprites (api.md, scene; architecture.md, Scene, Sprites).

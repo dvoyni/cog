@@ -1,8 +1,9 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/sprite" and
 // "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/sprite" and "cog:shaders/text" and the mesh "cog:meshes/quad", made once, by the first scene call that
-// may need them, as embedded ids that core keeps loaded for good. The WGSL is the files beside this one, in
-// src/scene/wgsl/.
+// "cog:shaders/lit", "cog:shaders/sprite" and "cog:shaders/text", the material "cog:materials/default" and the mesh
+// "cog:meshes/quad", made once, by the first scene call that may need them, as embedded ids that core keeps loaded for
+// good. The WGSL is the files beside this one, in src/scene/wgsl/; until #1558 shades lit, it is unlit's source, so the
+// default material draws.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -54,6 +55,12 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
     cog_gfx_shader_create(res, source, nullptr, 0);
 }
 
+// "cog:materials/default": "cog:shaders/lit", opaque.
+static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_scene_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")},
+                              "cog:materials/default");
+}
+
 static void load_quad(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_mesh_create(res, built_in_layout, COG_BYTES(quad), (cog_bytes){});
 }
@@ -71,9 +78,11 @@ void cog_scene_embed(void) {
     cog_mutex_lock(&embedding);
     if (!embedded) {
         cog_resource_embed("cog:shaders/unlit", load_shader, (void *)unlit_wgsl);
+        cog_resource_embed("cog:shaders/lit", load_shader, (void *)unlit_wgsl);
         cog_resource_embed("cog:shaders/sprite", load_shader, (void *)sprite_shader_wgsl);
         cog_resource_embed("cog:shaders/text", load_shader, (void *)text_shader_wgsl);
         cog_resource_embed("cog:meshes/quad", load_quad, nullptr);
+        cog_resource_embed("cog:materials/default", load_default_material, nullptr);
         __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
     }
     cog_mutex_unlock(&embedding);
