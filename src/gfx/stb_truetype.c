@@ -1,8 +1,8 @@
 // stb_truetype, compiled into cog with internal linkage, so that a game with
 // its own copy links without a clash (architecture.md, Libraries). Internal
 // linkage reaches no other file, so the font code that calls it belongs in
-// this one: faces, a font file's metrics, advances, character map and glyph
-// rasters (gfx.h, Fonts). It allocates through cog's allocator
+// this one: faces, a font file's metrics, advances, kerning, character map and
+// glyph rasters (gfx.h, Fonts). It allocates through cog's allocator
 // (architecture.md, Errors).
 
 #include "core/core.h"
@@ -95,6 +95,12 @@ float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph) {
     int advance, bearing;
     stbtt_GetGlyphHMetrics(&face->info, (int)glyph, &advance, &bearing);
     return (float)advance / face->units_per_em;
+}
+
+float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right) {
+    uint32_t count = cog_gfx_face_glyph_count(face);
+    if (left >= count || right >= count) return 0;
+    return (float)stbtt_GetGlyphKernAdvance(&face->info, (int)left, (int)right) / face->units_per_em;
 }
 
 // glyph's box at scale, pixels per font unit, grown by padding on every side: its top left in *x and *y, from the pen

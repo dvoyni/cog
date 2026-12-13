@@ -663,10 +663,10 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text nodes
-    float              max_width;        // wraps at word boundaries; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
-    float              letter_spacing;   // extra advance, in ems
+    float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
 } cog_gfx_text_style;
 
