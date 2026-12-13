@@ -301,14 +301,14 @@ static void end_pass(void) {
 
 static void map_copies(void);
 
-// Ends the frame begin_frame started, with a pass the render left begun, submits its commands, maps its readbacks'
-// copies, and lands the readbacks whose copies are mapped by now, or, if wait and it made copies, once the GPU has
-// finished the frame.
+// Ends the frame begin_frame started, with a pass the render left begun, submits its commands after the uniform memory
+// its data bindings wrote, maps its readbacks' copies, and lands the readbacks whose copies are mapped by now, or, if
+// wait and it made copies, once the GPU has finished the frame.
 static void end_frame(bool wait) {
     rendering = false;
     end_pass();
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
-    wgpuQueueSubmit(gpu.queue, 1, &commands);
+    cog_gfx_uniforms_submit(gpu.queue, commands);
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(gpu.encoder);
     gpu.encoder = nullptr;
@@ -546,6 +546,7 @@ bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
 }
 
 void cog_gfx_unmake(cog_gfx_object *object) {
+    if (object->gpu) cog_gfx_bind_groups_forget(object);
     if (object->view) wgpuTextureViewRelease(object->view);
     if (object->gpu) {
         switch (object->kind) {
@@ -597,6 +598,7 @@ bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
         return false;
     }
     // Released, the old texture and its view go once the commands using them have finished.
+    cog_gfx_bind_groups_forget(texture);
     wgpuTextureViewRelease(texture->view);
     wgpuTextureRelease(old);
     texture->view = make_view(texture);
