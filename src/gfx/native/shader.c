@@ -1,6 +1,7 @@
 // Shaders on wgpu-native's device (architecture.md, Graphics, Shaders and pipelines): the module compiled and its
-// bind group layouts made explicitly from its reflection, inside an error scope whose message fails the shader. A
-// group declared identically by several shaders gets one layout, which they share.
+// bind group layouts made explicitly from its reflection, inside an error scope whose message fails the shader, its
+// first uniform buffers taking dynamic offsets. A group declared identically by several shaders gets one layout, which
+// they share, and the bind groups cached for a layout go with it.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -76,6 +77,23 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding) {
     return entry;
 }
 
+// Before binding in group, binding order.
+static bool before(const cog_wgsl_binding *a, const cog_wgsl_binding *b) {
+    return a->group < b->group || (a->group == b->group && a->binding < b->binding);
+}
+
+void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered) {
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t at = i;
+        for (; at > 0 && before(&bindings[i], ordered[at - 1].binding); at--) ordered[at] = ordered[at - 1];
+        ordered[at].binding = &bindings[i];
+    }
+    for (uint32_t i = 0, uniforms = 0; i < count; i++) {
+        ordered[i].dynamic = ordered[i].binding->kind == COG_WGSL_UNIFORM && uniforms < cog_gfx_max_dynamic_uniforms;
+        uniforms += ordered[i].binding->kind == COG_WGSL_UNIFORM;
+    }
+}
+
 // ---- layouts shared between shaders
 
 // A bind group layout and the entries it was made of, sorted by binding, with the shaders using it. The main thread's.
@@ -99,9 +117,10 @@ static bool same_entry(const WGPUBindGroupLayoutEntry *a, const WGPUBindGroupLay
     const WGPUTextureBindingLayout *at = &a->texture, *bt = &b->texture;
     const WGPUStorageTextureBindingLayout *as = &a->storageTexture, *bs = &b->storageTexture;
     return a->binding == b->binding && a->visibility == b->visibility && a->buffer.type == b->buffer.type &&
-           a->sampler.type == b->sampler.type && at->sampleType == bt->sampleType &&
-           at->viewDimension == bt->viewDimension && at->multisampled == bt->multisampled && as->access == bs->access &&
-           as->format == bs->format && as->viewDimension == bs->viewDimension;
+           a->buffer.hasDynamicOffset == b->buffer.hasDynamicOffset && a->sampler.type == b->sampler.type &&
+           at->sampleType == bt->sampleType && at->viewDimension == bt->viewDimension &&
+           at->multisampled == bt->multisampled && as->access == bs->access && as->format == bs->format &&
+           as->viewDimension == bs->viewDimension;
 }
 
 static bool same_entries(const shared_layout *layout, const WGPUBindGroupLayoutEntry *entries, uint32_t count) {
@@ -111,17 +130,16 @@ static bool same_entries(const shared_layout *layout, const WGPUBindGroupLayoutE
     return true;
 }
 
-// The layout of group's bindings in reflection, shared with every shader that declares the group identically: one
-// made, or one already made, with a hold on it for the shader.
-static WGPUBindGroupLayout make_group(WGPUDevice device, const cog_wgsl_reflection *reflection, uint32_t group) {
-    WGPUBindGroupLayoutEntry entries[reflection->binding_count + 1];
+// The layout of group's bindings, ordered by cog_gfx_order_bindings, shared with every shader that declares the group
+// identically: one made, or one already made, with a hold on it for the shader.
+static WGPUBindGroupLayout make_group(WGPUDevice device, const cog_gfx_ordered *ordered, uint32_t binding_count,
+                                      uint32_t group) {
+    WGPUBindGroupLayoutEntry entries[binding_count + 1];
     uint32_t count = 0;
-    for (uint32_t i = 0; i < reflection->binding_count; i++) {
-        if (reflection->bindings[i].group != group) continue;
-        WGPUBindGroupLayoutEntry entry = cog_gfx_layout_entry(&reflection->bindings[i]);
-        uint32_t at = count++;
-        for (; at > 0 && entries[at - 1].binding > entry.binding; at--) entries[at] = entries[at - 1];
-        entries[at] = entry;
+    for (uint32_t i = 0; i < binding_count; i++) {
+        if (ordered[i].binding->group != group) continue;
+        entries[count] = cog_gfx_layout_entry(ordered[i].binding);
+        entries[count++].buffer.hasDynamicOffset = ordered[i].dynamic;
     }
     for (uint32_t i = 0; i < shared.count; i++)
         if (same_entries(shared.items[i], entries, count)) {
@@ -150,6 +168,7 @@ static void let_go_group(WGPUBindGroupLayout layout) {
         shared_layout *s = shared.items[i];
         if (s->layout != layout) continue;
         if (--s->users == 0) {
+            cog_gfx_bind_groups_forget_layout(layout);
             shared.items[i] = shared.items[--shared.count];
             cog_free(s);
         }
@@ -272,7 +291,9 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
     WGPUShaderSourceWGSL source = {.chain.sType = WGPUSType_ShaderSourceWGSL, .code = {text.ptr, text.size}};
     made->module = wgpuDeviceCreateShaderModule(device, &(WGPUShaderModuleDescriptor){.nextInChain = &source.chain});
-    for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, reflection, g);
+    cog_gfx_ordered ordered[reflection->binding_count + 1];
+    cog_gfx_order_bindings(reflection->bindings, reflection->binding_count, ordered);
+    for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, ordered, reflection->binding_count, g);
     made->layout = wgpuDeviceCreatePipelineLayout(
         device, &(WGPUPipelineLayoutDescriptor){.bindGroupLayoutCount = groups, .bindGroupLayouts = made->groups});
     scope answer = {.refusal = refusal};

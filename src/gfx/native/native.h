@@ -11,8 +11,9 @@
 WGPUDevice cog_gfx_device(void);
 
 // A compiled shader's GPU objects: its module, a bind group layout for each group from 0 to its last, a skipped one
-// empty, and the pipeline layout of them all that every pipeline made from it shares. A group's layout is shared with
-// every other shader declaring the group identically, so their bind groups are interchangeable.
+// empty, its uniform buffers taking dynamic offsets as cog_gfx_order_bindings tells, and the pipeline layout of them
+// all that every pipeline made from it shares. A group's layout is shared with every other shader declaring the group
+// identically, so their bind groups are interchangeable.
 struct cog_gfx_shader_gpu {
     WGPUShaderModule module;
     WGPUPipelineLayout layout;
@@ -69,5 +70,59 @@ bool cog_gfx_pass_renders_into(const cog_gfx_object *texture);
 
 // Forgets what draws were given, draw.c's: called as each pass ends, and the frame with it.
 void cog_gfx_draw_reset(void);
+
+// WebGPU's limits that bindings keep to: a buffer binding's offset is a multiple of the alignment; a uniform binding,
+// and so a data binding, holds at most the max uniform size; a pipeline layout has at most the max dynamic uniforms.
+constexpr uint32_t cog_gfx_uniform_alignment = 256;
+constexpr uint32_t cog_gfx_max_uniform_size = 65536;
+constexpr uint32_t cog_gfx_max_dynamic_uniforms = 8;
+
+// A shader's binding, ordered by group, then binding, which bind group entries and dynamic offsets follow, and
+// whether it takes a dynamic offset: a uniform buffer among the first cog_gfx_max_dynamic_uniforms in that order. Its
+// layout entry then has one, so draws whose data bindings differ only in their bytes share a bind group.
+typedef struct cog_gfx_ordered {
+    const cog_wgsl_binding *binding;
+    bool dynamic;
+} cog_gfx_ordered;
+
+// Fills ordered, room for count, with bindings so ordered.
+void cog_gfx_order_bindings(const cog_wgsl_binding *bindings, uint32_t count, cog_gfx_ordered *ordered);
+
+// The frame's uniform memory (uniforms.c): data bindings are written into blocks of this size, each at a multiple of
+// the alignment; cog_gfx_uniforms_submit writes the blocks a frame wrote to the GPU, submits the frame's commands, and
+// keeps them unwritten until the GPU has finished it.
+constexpr uint32_t cog_gfx_uniform_block_size = cog_gfx_max_uniform_size;
+
+typedef struct cog_gfx_uniform {
+    WGPUBuffer buffer; // the block's
+    uint32_t offset;
+} cog_gfx_uniform;
+
+// Copies data, at most the max uniform size, into the frame's uniform memory: where it lies until the GPU reads it.
+cog_gfx_uniform cog_gfx_uniform_write(cog_bytes data);
+void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands);
+
+// For tests: the blocks the uniform memory has grown to.
+uint32_t cog_gfx_uniform_block_count(void);
+
+// Bind groups, cached (groups.c). An entry of one: the WebGPU entry, its offset 0 where it takes a dynamic offset, and
+// the buffer, texture or sampler it holds, NULL for a uniform block.
+typedef struct cog_gfx_group_entry {
+    WGPUBindGroupEntry entry;
+    const cog_gfx_object *object;
+} cog_gfx_group_entry;
+
+// The bind group of layout with count entries, sorted by binding: the one cached for the same layout and entries, or
+// one made and cached; NULL with the device's reason in why if it refused it. It stays valid while cached.
+WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group_entry *entries, uint32_t count,
+                                 char why[cog_gfx_why_size]);
+
+// Drops the cached bind groups holding object, as its GPU object is released or replaced, and those of layout, as it
+// goes.
+void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
+void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
+
+// For tests: the bind groups cached.
+uint32_t cog_gfx_bind_group_count(void);
 
 #endif // COG_GFX_NATIVE_H

@@ -715,8 +715,8 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
 // Makes texture's GPU texture, made, again with the layers it now has, if it was made with fewer: an array of more
 // layers, every level of the layers it had copied in, swapped in under the same object, and so the same handle, while
 // the old one goes once the GPU is done with it, and so its view: a bind group made with the old view still draws from
-// the old texture, so one kept across frames is made again when the object's view changes. False with the device's
-// reason in why when it refused it, the old one kept. The device's.
+// the old texture, so the cached bind groups holding the object are dropped, to be made again with the new. False with
+// the device's reason in why when it refused it, the old one kept. The device's.
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,

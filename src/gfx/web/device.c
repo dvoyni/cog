@@ -43,6 +43,10 @@ void cog_gfx_set_scissor(cog_rect) {
     cog_fail_at_call("cog_gfx_set_scissor", "valid only inside the render callback");
 }
 
+void cog_gfx_set_group(uint32_t, const cog_gfx_bind *, uint32_t) {
+    cog_fail_at_call("cog_gfx_set_group", "valid only inside the render callback");
+}
+
 void cog_gfx_draw(uint32_t, uint32_t, uint32_t) {
     cog_fail_at_call("cog_gfx_draw", "valid only inside the render callback");
 }
