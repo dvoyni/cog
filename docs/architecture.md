@@ -64,9 +64,11 @@ Render:
 
 Cursor:
 
-- The cursor setters change the cursor over the window. They do not create the window.
-- The shape is one of a few standard system cursors. Custom image cursors come later.
+- The cursor setters change the cursor over the window. They do not create the window: set before it opens, they apply as it opens, like the window's setters at the start of the next frame.
+- The shape is one of a few standard system cursors. Custom image cursors come later. A hidden cursor keeps its shape for when it shows again.
 - A locked cursor is hidden and held in place, and mouse delta keeps reporting movement: what mouse-look needs. The user or the OS can release the lock, for example with Esc on web or when focus is lost, so the game checks `cog_is_cursor_locked` and locks again when it wants.
+- A lock is held only while the window has focus. One asked without focus waits for it; losing focus lets the lock go and forgets it, so `cog_is_cursor_locked` reads false from the next update until the game locks again.
+- On macOS, the content view's cursor rect shows the cursor: the shape's `NSCursor`, or an invisible one while hidden or locked, so hiding covers the window only. The two resize cursors are macOS 15's `frameResizeCursorFromPosition:inDirections:` where it exists; on macOS 13 and 14 they, and wait everywhere, come from HIServices' cursor files as SDL loads them, else the arrow. A lock warps the cursor to the content's centre and detaches it from the mouse with `CGAssociateMouseAndMouseCursorPosition(false)`, as SDL's relative mode does.
 
 Display:
 
@@ -306,7 +308,7 @@ Shaders and pipelines:
 - A shader keeps only its reflection: its source is freed once it has compiled, and a reload compiles it again from its loader.
 - Includes starting with `cog:` name embedded WGSL sources, such as the scene's shader declarations; they need no file system.
 - A game using gfx directly knows its own `@group` and `@binding` numbers and passes them as slots. Finding bindings by name is internal: scene uses it to resolve material bindings once a shader is ready.
-- gfx reflects a shader itself, parsing the preprocessed WGSL in C at the level of declarations. For every module-scope resource it reads its group, binding, name, kind and type: a uniform or storage buffer, read or read-write; a texture's sample type and dimension; a storage texture's format and access; a sampler, comparing or not. For each entry point it reads its stage and name, and a vertex entry point's `@location` inputs. Validating stays the device's. Each shader's bind group layouts are built explicitly and shared by every pipeline made from it. A writable storage binding is visible to the fragment and compute stages, and every other binding to every stage. Groups 0 and 2 come from cog's own `cog:wgsl/*` declarations, so every scene pipeline shares them.
+- gfx reflects a shader itself, parsing the preprocessed WGSL in C at the level of declarations. For every module-scope resource it reads its group, binding, name, kind and type: a uniform or storage buffer, read or read-write; a texture's sample type and dimension; a storage texture's format and access; a sampler, comparing or not. For each entry point it reads its stage and name, and a vertex entry point's `@location` inputs. Validating stays the device's. Declarations don't show how a texture is sampled, so an `f32` texture is laid out filterable, unless it is multisampled, and a plain sampler filtering; the device requests `float32-filterable` where the adapter has it, so 32-bit float textures can be bound. A texture of a dimension cog's textures never have, such as `texture_1d` or `texture_cube_array`, or a storage texture of a format outside WGSL's own, fails the shader. Each shader's bind group layouts are built explicitly from every binding it declares, used or not, and shared by every pipeline made from it; a group declared identically by several shaders gets one layout, so their bind groups are interchangeable. A writable storage binding is visible to the fragment and compute stages, and every other binding to every stage. Groups 0 and 2 come from cog's own `cog:wgsl/*` declarations, so every scene pipeline shares them.
 
 Bindings:
 
@@ -339,7 +341,7 @@ Readback:
 Atlases:
 
 - An atlas packs many images into one texture, so everything drawn from it shares one binding and batches. It has one filter, linear or nearest for pixel art, since a shader cannot choose a sampler per sprite; a game mixing both uses two atlases. It has one format, chosen at creation and never compressed, since images are written into it at run time. One-channel R8 suits SDF fonts and masks; RGBA8_SRGB suits sprites.
-- It grows by pages: the layers of one 2D texture array, whose handle never changes. WebGPU guarantees 8192-pixel textures and 256 layers, which bounds the page size and the page count. An image larger than a page is refused.
+- It grows by pages: the layers of one 2D texture array, whose handle never changes. The texture is part of the atlas, not a resource of its own: it goes when the atlas does, and the game never destroys it. WebGPU guarantees 8192-pixel textures and 256 layers, which bounds the page size and the page count. An image larger than a page is refused.
 - A sprite is one image in an atlas, together with how it is meant to be drawn: its pivot, its 9-slice borders and whether it wraps, all set when it is inserted. Trimming transparent borders is not done. Scene draws sprites; the atlas only stores them.
 - Sprites are inserted from raw pixels in the atlas format, or from a PNG or JPEG file decoded in the background. An insert returns the sprite at once; its upload follows. Destroying a sprite frees its space for later inserts.
 - A sprite is a resource like any other. Inserted into an id's handle it is managed: it belongs to that id and goes when the id is unloaded. Inserted into a handle from `cog_new_resource_id`, it is unmanaged, and the game destroys it. Its atlas may belong to another id; a sprite sheet's frames are sub-ids of the sheet.

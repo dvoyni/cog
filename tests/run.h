@@ -59,10 +59,6 @@ static inline bool has_window_server(void) {
     return session;
 }
 
-#define SKIP_WITHOUT_WINDOW_SERVER()                                                                                   \
-    do {                                                                                                               \
-        if (!has_window_server()) SKIP("no window server session to open a window in");                               \
-    } while (0)
 
 // Why a window opened now could not be shown, NULL when it can: no window server, a locked screen, or a sleeping main
 // display. A windowed cog_test_run waits until its window is shown, so it would wait for them to come back.
@@ -78,6 +74,14 @@ static inline const char *why_no_window_is_shown(void) {
     if (main_display && asleep && asleep(main_display())) return "the display sleeps, so no window is shown";
     return nullptr;
 }
+
+// Skips a test that opens a window where none can be shown: no window server, a locked screen or a sleeping display. A
+// windowed cog_test_run waits until its window is shown, so it would wait for them to come back.
+#define SKIP_WITHOUT_WINDOW_SERVER()                                                                                   \
+    do {                                                                                                               \
+        const char *no_window_ = why_no_window_is_shown();                                                             \
+        if (no_window_) SKIP("%s", no_window_);                                                                        \
+    } while (0)
 
 // Whether this runs on GitHub Actions, whose macOS runner has nothing to cover a window, so a window never drawn there
 // fails rather than skips.

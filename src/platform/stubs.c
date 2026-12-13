@@ -5,10 +5,6 @@
 #include "cog_test.h"
 
 // Window
-void cog_set_cursor(cog_cursor) {}
-void cog_set_cursor_visible(bool) {}
-void cog_set_cursor_locked(bool) {}
-bool cog_is_cursor_locked(void) { return false; }
 
 // Window events and lifecycle
 void cog_on_app_suspend(cog_event_fn, void *) {}

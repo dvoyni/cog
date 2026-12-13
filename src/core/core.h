@@ -170,6 +170,15 @@ cog_resource cog_resource_get(const char *id, const cog_resource_type *type, con
 uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
                           const char *call);
 
+// cog_resource_put for a resource that is part of another, such as an atlas's texture, which its owner destroys with
+// itself, so it never outlives it: res is a handle from cog_new_resource_id, refused as cog_resource_put refuses one
+// outside any request's work, whatever request's work the calling thread runs.
+uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+                               const char *call);
+
+// Whether handle is an id's or a sub-id's, managed: false for one from cog_new_resource_id, for 0 and for a stale one.
+bool cog_resource_managed(uint64_t handle);
+
 // A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
 // once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
 // returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing

@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+@class NSCursor, NSWindow;
+
 // Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
 // it could not.
 const char *cog_macos_open_window(const cog_window_changes *changes);
@@ -31,5 +33,18 @@ void cog_macos_follow_display(void);
 
 // Closes the window for good, as cog_run ends.
 void cog_macos_close_window_now(void);
+
+// The window; nil before it opens and once it closes.
+NSWindow *cog_macos_window(void);
+
+// The cursor, cursor.m's. Applies the cursor's changes asked to the open window, holding the lock where it is asked
+// and the window has focus as last reported.
+void cog_macos_apply_cursor(const cog_window_changes *changes);
+
+// As the window becomes key or stops being key, or closes: holds the lock asked, or lets it go and forgets the ask.
+void cog_macos_cursor_focus(bool focused);
+
+// The cursor the content view's cursor rect shows.
+NSCursor *cog_macos_cursor_shown(void);
 
 #endif // COG_PLATFORM_MACOS_H
