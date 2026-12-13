@@ -49,4 +49,9 @@ void cog_windows_dinput_read(void);
 void cog_windows_dinput_connect_left_out(void);
 void cog_windows_dinput_stop(void);
 
+// The mouse, from mouse.c: a mouse message, in the window procedure; and the lock held or let go, raw input registered
+// for the window while it is held.
+void cog_windows_receive_mouse(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+void cog_windows_set_mouse_locked(bool locked);
+
 #endif // COG_PLATFORM_WIN32_H

@@ -799,6 +799,17 @@ typedef struct cog_dinput_calls {
 // DirectInput's calls, through dinput8.dll loaded at cog_windows_gamepads_start, unless a test put its own in place;
 // with no DLL, none finds a device.
 extern cog_dinput_calls cog_windows_dinput;
+
+// A WM_INPUT message's mouse motion, RAWMOUSE's fields.
+typedef struct cog_windows_raw_mouse {
+    uint16_t flags; // usFlags: MOUSE_MOVE_RELATIVE, or MOUSE_MOVE_ABSOLUTE, with MOUSE_VIRTUAL_DESKTOP where it spans
+                    // the whole desktop rather than the primary monitor
+    int32_t x, y;   // lLastX and lLastY: the motion in the device's counts, or the position from 0 to 65535
+} cog_windows_raw_mouse;
+
+// What reads a WM_INPUT message's raw input, given its HRAWINPUT, into mouse: GetRawInputData's, unless a test puts its
+// own in place. Whether it was a mouse's.
+extern bool (*cog_windows_read_raw_mouse)(void *raw_input, cog_windows_raw_mouse *mouse);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

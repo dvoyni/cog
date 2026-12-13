@@ -19,7 +19,7 @@
 // suggested rectangle is applied as a resize. WM_CLOSE is recorded as the close event, and the window stays open
 // (architecture.md, Window events and lifecycle). Nothing is reported until the window is made and shown, so opening it
 // is no resize. Key messages and the layout's changes go to keys.c, and the window menu, which Alt or F10 would open
-// and which takes the next key, is refused.
+// and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT among them, go to mouse.c.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -132,6 +132,24 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
         break;
     case WM_INPUTLANGCHANGE:
         cog_windows_read_labels();
+        break;
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        cog_windows_receive_mouse(hwnd, message, wparam, lparam);
+        // An X button's message is answered TRUE, as Windows asks.
+        return message == WM_XBUTTONDOWN || message == WM_XBUTTONUP;
+    case WM_INPUT:
+        // DefWindowProcW cleans up after it.
+        cog_windows_receive_mouse(hwnd, message, wparam, lparam);
         break;
     case WM_PAINT:
         // gfx's surface draws the client area.

@@ -90,6 +90,7 @@ static void hold(HCURSOR was_shown) {
             clip_to_centre(hwnd);
         else
             cog_windows_clip_cursor(nullptr);
+        cog_windows_set_mouse_locked(held);
         cog_window_report_cursor_locked(held);
     }
     HCURSOR shown = cog_windows_cursor_shown();
