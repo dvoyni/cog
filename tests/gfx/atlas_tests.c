@@ -1,8 +1,11 @@
 // Atlases that grow by pages and sprites inserted from raw pixels: the packer and the pages through gfx's private
-// header, creates and inserts refused with why, every page full, an atlas's texture, sprites placed from a job and
-// uploaded, pages added under the same texture handle with their pixels read from the device, sprites made stale by
-// their atlas's destroy, sprites as managed and unmanaged resources, and a sprite waiting for an atlas whose id still
-// loads (api.md, Atlases; architecture.md, Graphics, Atlases and Resources). Engine tests run in a child each.
+// header, cells aligned for mips and their padding filled, creates and inserts refused with why, every page full, an
+// atlas's texture, sprites placed from a job and uploaded, pages added under the same texture handle with their pixels
+// read from the device, sprites drawn from their layer and UV through one texture binding before and after a page is
+// added, sprites that never bleed under linear filtering, at the smallest mip or wrapped, pages' mips generated once a
+// frame, sprites made stale by their atlas's destroy, sprites as managed and unmanaged resources, and a sprite waiting
+// for an atlas whose id still loads (api.md, Atlases; architecture.md, Graphics, Atlases and Resources). Engine tests
+// run in a child each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -30,7 +33,7 @@ TEST(a_hundred_sprites_of_mixed_sizes_go_inside_the_page_apart_by_their_padding_
     constexpr int32_t page = 2048, padding = 2;
     constexpr int count = 100;
     cog_gfx_packer packer;
-    cog_gfx_packer_init(&packer, page, padding);
+    cog_gfx_packer_init(&packer, (cog_gfx_cells){page, padding, 1});
     int32_t placed[count][4];
     cog_rng rng = cog_rng_seed(1);
     for (int i = 0; i < count; i++) {
@@ -45,9 +48,10 @@ TEST(a_hundred_sprites_of_mixed_sizes_go_inside_the_page_apart_by_their_padding_
     }
     // A cell larger than the page never fits; one that would fit an empty page is refused once the page is full.
     int32_t x, y;
-    CHECK(!cog_gfx_packer_fits(&packer, (cog_size){page - 2 * padding + 1, 1}));
+    cog_gfx_cell cell;
+    CHECK(!cog_gfx_cell_of(packer.cells, (cog_size){page - 2 * padding + 1, 1}, &cell));
     CHECK(!cog_gfx_packer_place(&packer, (cog_size){page - 2 * padding + 1, 1}, &x, &y));
-    CHECK(cog_gfx_packer_fits(&packer, (cog_size){page - 2 * padding, page - 2 * padding}));
+    CHECK(cog_gfx_cell_of(packer.cells, (cog_size){page - 2 * padding, page - 2 * padding}, &cell));
     CHECK(!cog_gfx_packer_place(&packer, (cog_size){page - 2 * padding, page - 2 * padding}, &x, &y));
     while (cog_gfx_packer_place(&packer, (cog_size){60, 60}, &x, &y)) {}
     CHECK(!cog_gfx_packer_place(&packer, (cog_size){60, 60}, &x, &y));
@@ -56,7 +60,7 @@ TEST(a_hundred_sprites_of_mixed_sizes_go_inside_the_page_apart_by_their_padding_
 
 TEST(a_page_size_sprite_fills_an_empty_page_without_padding_and_then_nothing_fits) {
     cog_gfx_packer packer;
-    cog_gfx_packer_init(&packer, 64, 0);
+    cog_gfx_packer_init(&packer, (cog_gfx_cells){64, 0, 1});
     int32_t x = -1, y = -1;
     CHECK(cog_gfx_packer_place(&packer, (cog_size){64, 64}, &x, &y));
     CHECK_EQ_INT(0, x);
@@ -67,7 +71,7 @@ TEST(a_page_size_sprite_fills_an_empty_page_without_padding_and_then_nothing_fit
 
 TEST(sprites_of_one_height_share_a_shelf_left_to_right) {
     cog_gfx_packer packer;
-    cog_gfx_packer_init(&packer, 64, 1);
+    cog_gfx_packer_init(&packer, (cog_gfx_cells){64, 1, 1});
     int32_t x[3], y[3];
     for (int i = 0; i < 3; i++) CHECK(cog_gfx_packer_place(&packer, (cog_size){8, 8}, &x[i], &y[i]));
     for (int i = 0; i < 3; i++) {
@@ -83,10 +87,10 @@ TEST(a_thousand_sprites_of_mixed_sizes_fill_pages_without_overlapping_adding_a_p
     constexpr int32_t page = 256, padding = 1;
     constexpr int count = 1000;
     cog_gfx_pages pages;
-    cog_gfx_pages_init(&pages, page, padding, cog_gfx_max_pages);
+    cog_gfx_pages_init(&pages, (cog_gfx_cells){page, padding, 1}, cog_gfx_max_pages);
     cog_gfx_packer mirrors[cog_gfx_max_pages];
     uint32_t mirror_count = 1;
-    cog_gfx_packer_init(&mirrors[0], page, padding);
+    cog_gfx_packer_init(&mirrors[0], (cog_gfx_cells){page, padding, 1});
     static int32_t placed[count][5];
     bool into_a_gap = false;
     cog_rng rng = cog_rng_seed(7);
@@ -101,7 +105,7 @@ TEST(a_thousand_sprites_of_mixed_sizes_fill_pages_without_overlapping_adding_a_p
             int32_t mx, my;
             CHECK(!cog_gfx_packer_place(&mirrors[m], size, &mx, &my));
         }
-        if (layer == mirror_count) cog_gfx_packer_init(&mirrors[mirror_count++], page, padding);
+        if (layer == mirror_count) cog_gfx_packer_init(&mirrors[mirror_count++], pages.cells);
         CHECK_EQ_UINT(mirror_count, pages.count);
         int32_t mx = -1, my = -1;
         CHECK(cog_gfx_packer_place(&mirrors[layer], size, &mx, &my));
@@ -122,20 +126,109 @@ TEST(a_thousand_sprites_of_mixed_sizes_fill_pages_without_overlapping_adding_a_p
 
 TEST(pages_refuse_a_cell_larger_than_a_page_and_one_past_their_last_page) {
     cog_gfx_pages pages;
-    cog_gfx_pages_init(&pages, 64, 1, 2);
+    cog_gfx_pages_init(&pages, (cog_gfx_cells){64, 1, 1}, 2);
     uint32_t layer;
     int32_t x, y;
-    CHECK(!cog_gfx_pages_fits(&pages, (cog_size){63, 1}));
+    cog_gfx_cell cell;
+    CHECK(!cog_gfx_cell_of(pages.cells, (cog_size){63, 1}, &cell));
     CHECK(!cog_gfx_pages_place(&pages, (cog_size){63, 1}, &layer, &x, &y));
     CHECK_EQ_UINT(1, pages.count);
     for (uint32_t i = 0; i < 2; i++) {
         CHECK(cog_gfx_pages_place(&pages, (cog_size){62, 62}, &layer, &x, &y));
         CHECK_EQ_UINT(i, layer);
     }
-    CHECK(cog_gfx_pages_fits(&pages, (cog_size){1, 1}));
+    CHECK(cog_gfx_cell_of(pages.cells, (cog_size){1, 1}, &cell));
     CHECK(!cog_gfx_pages_place(&pages, (cog_size){1, 1}, &layer, &x, &y));
     CHECK_EQ_UINT(2, pages.count);
     cog_gfx_pages_release(&pages);
+}
+
+// ---- cells aligned for mips, and their padding filled
+
+// For N mips from 1 to 4, a few hundred sprites of mixed sizes on pages whose padding is 2^(N-1), as an atlas pads them
+// by default, and on pages of a larger padding: each starts on a multiple of 2^(N-1), and keeps at least the padding
+// from the page's edges and from its neighbours' own.
+TEST(for_1_to_4_mips_every_sprite_starts_on_a_multiple_of_2_to_the_n_minus_1_padded_by_at_least_as_many_or_more) {
+    constexpr int32_t page = 256;
+    constexpr int count = 300;
+    static int32_t placed[count][5];
+    cog_rng rng = cog_rng_seed(3);
+    for (int32_t mips = 1; mips <= 4; mips++) {
+        int32_t align = 1 << (mips - 1);
+        for (int32_t padding = align; padding <= align * 2 + 1; padding += align + 1) {
+            cog_gfx_pages pages;
+            cog_gfx_pages_init(&pages, (cog_gfx_cells){page, padding, align}, cog_gfx_max_pages);
+            for (int i = 0; i < count; i++) {
+                cog_size size = {cog_rng_range(&rng, 1, 40), cog_rng_range(&rng, 1, 40)};
+                uint32_t layer;
+                int32_t x, y;
+                CHECK(cog_gfx_pages_place(&pages, size, &layer, &x, &y));
+                CHECK(x % align == 0 && y % align == 0);
+                CHECK(x >= padding && y >= padding && x + size.w + padding <= page && y + size.h + padding <= page);
+                int32_t *rect = placed[i];
+                rect[0] = x, rect[1] = y, rect[2] = size.w, rect[3] = size.h, rect[4] = (int32_t)layer;
+                for (int j = 0; j < i; j++) CHECK(placed[j][4] != rect[4] || !overlap(rect, placed[j], padding));
+            }
+            cog_gfx_pages_release(&pages);
+        }
+    }
+}
+
+// The places of two 3×3 sprites inserted side by side into an atlas of mips and padding: the first's cell starts the
+// page, so its place is the padding before it.
+static void check_padded(uint32_t mips, uint32_t padding, int32_t before, int32_t apart) {
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(),
+        &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 256, .mips = mips, .padding = padding});
+    static const unsigned char pixels[9] = {};
+    cog_gfx_sprite_info info[2];
+    for (int i = 0; i < 2; i++)
+        info[i] = cog_gfx_sprite_get_info(
+            cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){3, 3}, nullptr));
+    CHECK_EQ_INT(before, (int32_t)(info[0].uv.x * 256));
+    CHECK_EQ_INT(before, (int32_t)(info[0].uv.y * 256));
+    CHECK_EQ_INT(apart, (int32_t)((info[1].uv.x - info[0].uv.x) * 256) - 3);
+    CHECK_EQ_INT(before, (int32_t)(info[1].uv.y * 256));
+    cog_gfx_atlas_destroy(atlas);
+}
+
+TEST(an_atlas_pads_by_a_pixel_without_mips_and_2_to_the_n_minus_1_with_n_and_keeps_a_larger_padding) {
+    check_padded(0, 0, 1, 2);
+    check_padded(1, 3, 3, 6);
+    check_padded(2, 0, 2, 5); // a cell of 2 + 3 + 2 rounded up to 8
+    check_padded(4, 0, 8, 21); // a cell of 8 + 3 + 8 rounded up to 24
+    check_padded(4, 2, 8, 21);
+    check_padded(3, 5, 8, 13); // 5 before rounded up to 8, and at least 5 after
+    check_padded(3, 9, 12, 21);
+}
+
+// A 3×2 sprite of 16-bit pixels, 1 to 6 by rows, in a cell of 7×6 with two pixels of padding before it.
+static const uint16_t six[6] = {1, 2, 3, 4, 5, 6};
+constexpr cog_gfx_cell six_cell = {{7, 6}, 2};
+
+static void check_cell(bool wrap, const uint16_t expected[6][7]) {
+    uint16_t cell[6][7];
+    memset(cell, 0xff, sizeof cell);
+    cog_gfx_fill_cell(cell, six_cell, six, (cog_size){3, 2}, sizeof six[0], wrap);
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 7; x++) {
+            if (cell[y][x] == expected[y][x]) continue;
+            printf("wrap %d: the cell's pixel at (%d, %d) is %u, not %u\n", wrap, x, y, cell[y][x], expected[y][x]);
+            CHECK(false);
+        }
+}
+
+TEST(a_cells_padding_copies_the_nearest_edge_pixel_corners_included_and_a_wrapped_sprites_its_opposite_edge) {
+    static const uint16_t clamped[6][7] = {
+        {1, 1, 1, 2, 3, 3, 3}, {1, 1, 1, 2, 3, 3, 3}, {1, 1, 1, 2, 3, 3, 3},
+        {4, 4, 4, 5, 6, 6, 6}, {4, 4, 4, 5, 6, 6, 6}, {4, 4, 4, 5, 6, 6, 6},
+    };
+    static const uint16_t wrapped[6][7] = {
+        {2, 3, 1, 2, 3, 1, 2}, {5, 6, 4, 5, 6, 4, 5}, {2, 3, 1, 2, 3, 1, 2},
+        {5, 6, 4, 5, 6, 4, 5}, {2, 3, 1, 2, 3, 1, 2}, {5, 6, 4, 5, 6, 4, 5},
+    };
+    check_cell(false, clamped);
+    check_cell(true, wrapped);
 }
 
 // ---- creates and inserts refused with why
@@ -151,7 +244,6 @@ TEST(an_atlas_of_a_compressed_format_format_none_or_a_page_above_8192_is_refused
     EXPECT_ERROR("cog_gfx_atlas_create: format is compressed or depth, not uncompressed");
     EXPECT_ERROR("cog_gfx_atlas_create: page_size 8193 is above 8192");
     EXPECT_ERROR("cog_gfx_atlas_create: filter is no cog_gfx_filter");
-    EXPECT_ERROR("cog_gfx_atlas_create: mips is not supported yet");
     EXPECT_ERROR("cog_gfx_atlas_create: padding 32 leaves no room on a page of 64");
     check_atlas_refused(nullptr, "cog_gfx_atlas_create: desc is NULL");
     check_atlas_refused(&(cog_gfx_atlas_desc){}, "cog_gfx_atlas_create: format is NONE");
@@ -165,10 +257,27 @@ TEST(an_atlas_of_a_compressed_format_format_none_or_a_page_above_8192_is_refused
                         "cog_gfx_atlas_create: page_size 8193 is above 8192");
     check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .filter = (cog_gfx_filter)2},
                         "cog_gfx_atlas_create: filter is no cog_gfx_filter");
-    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .mips = 4},
-                        "cog_gfx_atlas_create: mips is not supported yet");
     check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 64, .padding = 32},
                         "cog_gfx_atlas_create: padding 32 leaves no room on a page of 64");
+}
+
+TEST(an_atlas_of_more_mips_than_its_pages_have_mips_its_format_has_not_or_padding_for_them_filling_a_page_is_refused) {
+    EXPECT_ERROR("cog_gfx_atlas_create: mips is 8, more than the 7 of a full chain of page_size 64");
+    EXPECT_ERROR("cog_gfx_atlas_create: mips is 4, but the texture is R32U, an integer format, whose mips are not "
+                 "generated");
+    EXPECT_ERROR("cog_gfx_atlas_create: mips 6 pads each sprite by 32, leaving no room on a page of 64");
+    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 64, .mips = 8},
+                        "cog_gfx_atlas_create: mips is 8, more than the 7 of a full chain of page_size 64");
+    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R32U, .mips = 4},
+                        "cog_gfx_atlas_create: mips is 4, but the texture is R32U, an integer format, whose mips are "
+                        "not generated");
+    check_atlas_refused(&(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 64, .mips = 6},
+                        "cog_gfx_atlas_create: mips 6 pads each sprite by 32, leaving no room on a page of 64");
+    // 6 mips of a 128-pixel page pad by 32, leaving room.
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_R8, .page_size = 128, .mips = 6});
+    CHECK(atlas.id != 0);
+    cog_gfx_atlas_destroy(atlas);
 }
 
 static cog_gfx_atlas rgba8_atlas(uint32_t page_size) {
@@ -293,6 +402,7 @@ TEST(every_call_ignores_handle_0_silently) {
 #if TARGET_OS_OSX
 
 #include "gfx/native/native.h"
+#include "probe.h"
 
 // Steps until sprite is no longer PENDING, and checks it READY.
 static void step_until_ready(cog_gfx_sprite sprite) {
@@ -423,14 +533,16 @@ static bool read_page(cog_gfx_texture texture, uint32_t layer, unsigned char pix
     return ok;
 }
 
-// Whether sprite i's pixels are at its place on its page, at its corners, and the padding left of it is empty.
+// Whether sprite i's pixels are at its place on its page, at its corners, its padding filled from them, and the pixel
+// past its padding, which no cell takes on a page of nine, empty.
 static bool at_its_place(cog_gfx_sprite sprite, int i, cog_gfx_texture texture) {
     static unsigned char pixels[grown_page * grown_page * 4];
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
     if (!read_page(texture, info.layer, pixels)) return false;
     int32_t x = (int32_t)(info.uv.x * grown_page), y = (int32_t)(info.uv.y * grown_page);
     const unsigned char *colour = colored[i], empty[4] = {};
-    int32_t points[][3] = {{x, y, 1}, {x + 15, y, 1}, {x, y + 15, 1}, {x + 15, y + 15, 1}, {x - 1, y, 0}};
+    int32_t points[][3] = {{x, y, 1},          {x + 15, y, 1},     {x, y + 15, 1}, {x + 15, y + 15, 1},
+                           {x - 1, y - 1, 1}, {x + 16, y + 16, 1}, {63, 63, 0}};
     for (size_t p = 0; p < sizeof points / sizeof points[0]; p++) {
         const unsigned char *at = &pixels[(points[p][1] * grown_page + points[p][0]) * 4];
         if (memcmp(at, points[p][2] ? colour : empty, 4) != 0) {
@@ -499,6 +611,352 @@ TEST_CHILD(grows_by_pages) {
 TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_handle_keeping_the_first_pages_pixels) {
     struct test_child child;
     SPAWN(grows_by_pages, &child);
+    check_child(&child);
+}
+
+// ---- sprites drawn from their layer and UV, before and after a page is added, through one texture binding
+
+// A shader drawing quads from pages, each pixel the colour sample gives.
+#define SPRITES_WGSL(sample)                                                                                           \
+    "@group(0) @binding(0) var pages: texture_2d_array<f32>;\n"                                                        \
+    "@group(0) @binding(1) var sampled: sampler;\n"                                                                    \
+    "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) layer: u32 }\n" \
+    "@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) layer: f32) -> Out {\n"          \
+    "    return Out(vec4f(position, 0, 1), uv, u32(layer));\n"                                                         \
+    "}\n"                                                                                                               \
+    "@fragment fn fs(in: Out) -> @location(0) vec4f {\n"                                                               \
+    "    return " sample ";\n"                                                                                         \
+    "}\n"
+
+static const char pages_wgsl[] = SPRITES_WGSL("textureSample(pages, sampled, in.uv, in.layer)");
+
+// Sprite i is drawn over cell i of a 32 by 24 target, 8 pixels a side, four to a row from the top left.
+constexpr int32_t cell = 8, cells_across = 4;
+
+// What the render callback draws: each sprite given a vertex buffer, from the atlas's texture, bound the same way
+// every render, and how many renders it has drawn.
+static struct {
+    cog_gfx_pipeline pipeline;
+    cog_gfx_texture pages;
+    cog_gfx_sampler sampler;
+    cog_gfx_sprite sprites[12];
+    cog_gfx_buffer quads[12];
+    uint32_t count;
+    uint32_t renders;
+} drawn;
+
+static void render_sprites(void *, cog_gfx_texture target) {
+    drawn.renders++;
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    if (drawn.pipeline.id) {
+        cog_gfx_set_pipeline(drawn.pipeline);
+        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.pages});
+        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
+        for (uint32_t i = 0; i < drawn.count; i++) {
+            cog_gfx_set_vertex_buffers(&drawn.quads[i], 1);
+            cog_gfx_draw(0, 6, 1);
+        }
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// A quad over cell i drawing the rectangle from (u0, v0) to (u1, v1) of layer: position, UV corner and layer, for each
+// of two triangles.
+static void quad_over(uint32_t i, float u0, float v0, float u1, float v1, float layer) {
+    float left = -1 + (float)(i % cells_across) * 0.5f, top = 1 - (float)(i / cells_across) * (2.0f / 3);
+    float right = left + 0.5f, bottom = top - 2.0f / 3;
+    const float vertices[] = {
+        left, top, u0, v0, layer, right, top, u1, v0, layer, left, bottom, u0, v1, layer,
+        right, top, u1, v0, layer, right, bottom, u1, v1, layer, left, bottom, u0, v1, layer,
+    };
+    drawn.quads[i] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+}
+
+// Sprite i's quad over its cell.
+static void quad_for(cog_gfx_sprite sprite, uint32_t i) {
+    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+    quad_over(i, info.uv.x, info.uv.y, info.uv.x + info.uv.w, info.uv.y + info.uv.h, (float)info.layer);
+}
+
+// Inserts sprites from to to, coloured, of size, at most 16×16, into atlas, each given its quad and drawn from the next
+// render.
+static void insert_drawn(cog_gfx_atlas atlas, uint32_t from, uint32_t to, cog_size size) {
+    for (uint32_t i = from; i < to; i++) {
+        drawn.sprites[i] = insert(atlas, (cog_bytes){colored[i], (size_t)size.w * (size_t)size.h * 4}, size);
+        quad_for(drawn.sprites[i], i);
+    }
+    drawn.count = to;
+}
+
+// Cell i's corners and centre, each reading sprite i's colour in BGRA order, within tolerance, or the magenta clear if
+// it is not drawn.
+static void cell_points(uint32_t i, bool shown, uint8_t tolerance, probe_point points[3]) {
+    int32_t x = (int32_t)(i % cells_across) * cell, y = (int32_t)(i / cells_across) * cell;
+    const unsigned char *c = colored[i];
+    probe_point colour = {.bytes = {c[2], c[1], c[0], 255}, .tolerance = tolerance},
+                magenta = {.bytes = {255, 0, 255, 255}};
+    probe_point expected = shown ? colour : magenta;
+    int32_t at[3][2] = {{x, y}, {x + cell / 2, y + cell / 2}, {x + cell - 1, y + cell - 1}};
+    for (int p = 0; p < 3; p++) {
+        points[p] = expected;
+        points[p].x = at[p][0];
+        points[p].y = at[p][1];
+    }
+}
+
+// Checks every cell of the next render: the first shown drawn with their sprites' colours, within tolerance, the rest
+// cleared.
+static bool cells_drawn(uint32_t shown, uint8_t tolerance, const char *file, int line) {
+    probe_point points[12 * 3];
+    for (uint32_t i = 0; i < 12; i++) cell_points(i, i < shown, tolerance, &points[i * 3]);
+    return probe_check(points, 12 * 3, file, line);
+}
+
+// An sRGB atlas of pages of page_size and of mips: sampled linear and drawn into the sRGB target, its pages keep each
+// byte.
+static cog_gfx_atlas srgb_atlas(uint32_t page_size, uint32_t mips) {
+    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                             .page_size = page_size,
+                                                                             .mips = mips});
+}
+
+// Draws from atlas's pages through wgsl, sampled with filter, at the next render, once the pipeline is ready.
+static void draw_through(cog_gfx_atlas atlas, const char *wgsl, cog_gfx_filter filter) {
+    drawn.pages = cog_gfx_atlas_get_texture(atlas);
+    drawn.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                      .filter = filter,
+                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                      .address = COG_GFX_ADDRESS_CLAMP,
+                                                                  });
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
+    drawn.pipeline = cog_gfx_pipeline_create(
+        cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+                                   .shader = shader,
+                                   .vertex = "vs",
+                                   .fragment = "fs",
+                                   .buffers[0] = {.stride = 20,
+                                                  .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0},
+                                                                 {1, COG_GFX_VERTEX_FLOAT32X2, 8},
+                                                                 {2, COG_GFX_VERTEX_FLOAT32, 16}}},
+                                   .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                               });
+    while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(drawn.pipeline));
+}
+
+// Ends a check of drawn sprites: nothing more drawn, and atlas destroyed and let go.
+static void finish_drawn(cog_gfx_atlas atlas) {
+    drawn.pipeline = (cog_gfx_pipeline){};
+    cog_gfx_atlas_destroy(atlas);
+    CHECK(cog_test_step());
+}
+
+// cog_test_run's body: the check *payload points to.
+static int run_check(void *payload) {
+    (*(void (**)(void))payload)();
+    return 0;
+}
+
+// Runs check offscreen, on a 32 by 24 target, its renders drawing the sprites drawn holds.
+static void run_drawn(void (*check)(void)) {
+    cog_on_render(render_sprites, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {32, 24}}, run_check, &check));
+}
+
+static void check_drawing_pages(void) {
+    fill_colours();
+    cog_gfx_atlas atlas = srgb_atlas(grown_page, 1);
+    draw_through(atlas, pages_wgsl, COG_GFX_FILTER_NEAREST);
+    // The nine sprites of the first page, drawn before it grows: the other cells stay clear.
+    insert_drawn(atlas, 0, 9, (cog_size){16, 16});
+    if (!cells_drawn(9, 0, __FILE__, __LINE__)) return;
+    // Three more, inserted between two renders onto a page added, draw from it in the very next render, through the
+    // same binding of the same texture handle; the first page's sprites are unchanged by the growth.
+    insert_drawn(atlas, 9, 12, (cog_size){16, 16});
+    for (uint32_t i = 0; i < 12; i++) CHECK_EQ_UINT(i < 9 ? 0 : 1, cog_gfx_sprite_get_info(drawn.sprites[i]).layer);
+    uint32_t renders = drawn.renders;
+    if (!cells_drawn(12, 0, __FILE__, __LINE__)) return;
+    CHECK_EQ_UINT(renders + 1, drawn.renders);
+    CHECK_EQ_UINT(drawn.pages.id, cog_gfx_atlas_get_texture(atlas).id);
+    CHECK_EQ_UINT(2, layers_made(drawn.pages));
+    finish_drawn(atlas);
+}
+
+TEST_CHILD(draws_sprites_from_their_pages) {
+    run_drawn(check_drawing_pages);
+}
+
+TEST(each_sprite_draws_from_its_layer_and_uv_before_and_after_a_page_is_added_and_new_ones_in_the_next_render) {
+    struct test_child child;
+    SPAWN(draws_sprites_from_their_pages, &child);
+    check_child(&child);
+}
+
+// ---- sprites that never bleed: under linear filtering, at the smallest mip, and wrapped
+
+// Twelve 4×4 sprites packed side by side, a pixel of padding between neighbours, each drawn magnified twice over its
+// cell with linear filtering: its corners sample half a pixel nearer its edges than its outermost pixels' centres, so
+// they read its padding, filled from its own edges.
+static void check_filtering(void) {
+    fill_colours();
+    cog_gfx_atlas atlas = srgb_atlas(grown_page, 1);
+    draw_through(atlas, pages_wgsl, COG_GFX_FILTER_LINEAR);
+    insert_drawn(atlas, 0, 12, (cog_size){4, 4});
+    cog_gfx_sprite_info first = cog_gfx_sprite_get_info(drawn.sprites[0]),
+                        second = cog_gfx_sprite_get_info(drawn.sprites[1]);
+    CHECK_EQ_FLOAT(6.0f / grown_page, second.uv.x - first.uv.x, 0);
+    if (!cells_drawn(12, 1, __FILE__, __LINE__)) return;
+    finish_drawn(atlas);
+}
+
+TEST_CHILD(draws_sprites_filtered) {
+    run_drawn(check_filtering);
+}
+
+TEST(sprites_of_solid_colours_packed_side_by_side_and_drawn_magnified_with_linear_filtering_show_only_their_own) {
+    struct test_child child;
+    SPAWN(draws_sprites_filtered, &child);
+    check_child(&child);
+}
+
+// As pages_wgsl, sampling the smallest of four mips.
+static const char smallest_mip_wgsl[] = SPRITES_WGSL("textureSampleLevel(pages, sampled, in.uv, in.layer, 3.0)");
+
+// Twelve 16×16 sprites on a page of 128 with four mips, so 2×2 texels each at the smallest level, 8×8 there: each
+// drawn from it with linear filtering shows only its own colour, its corners reading its padding there too.
+static void check_smallest_mip(void) {
+    fill_colours();
+    cog_gfx_atlas atlas = srgb_atlas(128, 4);
+    draw_through(atlas, smallest_mip_wgsl, COG_GFX_FILTER_LINEAR);
+    insert_drawn(atlas, 0, 12, (cog_size){16, 16});
+    for (uint32_t i = 0; i < 12; i++) CHECK_EQ_UINT(0, cog_gfx_sprite_get_info(drawn.sprites[i]).layer);
+    if (!cells_drawn(12, 1, __FILE__, __LINE__)) return;
+    finish_drawn(atlas);
+}
+
+TEST_CHILD(draws_sprites_at_the_smallest_mip) {
+    run_drawn(check_smallest_mip);
+}
+
+TEST(with_four_mips_each_sprite_sampled_at_the_smallest_level_shows_only_its_own_colour) {
+    struct test_child child;
+    SPAWN(draws_sprites_at_the_smallest_mip, &child);
+    check_child(&child);
+}
+
+// A 4×4 sprite whose first column, or row when rows, is red, its last blue and the rest green.
+static void edges(bool rows, unsigned char pixels[4 * 4 * 4]) {
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++) {
+            int at = rows ? y : x;
+            unsigned char *p = &pixels[(y * 4 + x) * 4];
+            p[0] = at == 0 ? 255 : 0, p[1] = at == 1 || at == 2 ? 255 : 0, p[2] = at == 3 ? 255 : 0, p[3] = 255;
+        }
+}
+
+// A quad over cell i sampling sprite at one point, from its top left in its sizes, wherever it draws.
+static void point_quad(cog_gfx_sprite sprite, uint32_t i, float across, float down) {
+    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+    float u = info.uv.x + across * info.uv.w, v = info.uv.y + down * info.uv.h;
+    quad_over(i, u, v, u, v, (float)info.layer);
+}
+
+// Wrapped and plain sprites red at one edge and blue at the other, sampled with linear filtering exactly on an edge,
+// halfway between the sprite's outermost pixel and its padding's first: a wrapped one blends its opposite edges, red
+// and blue half each, in linear space; a plain one shows its own edge's colour.
+static void check_wrapping(void) {
+    cog_gfx_atlas atlas = srgb_atlas(grown_page, 1);
+    draw_through(atlas, pages_wgsl, COG_GFX_FILTER_LINEAR);
+    unsigned char columns[4 * 4 * 4], rows[4 * 4 * 4];
+    edges(false, columns);
+    edges(true, rows);
+    cog_gfx_sprite_desc wrap = {.flags = COG_GFX_SPRITE_WRAP};
+    cog_gfx_sprite wrapped[2], plain[2];
+    for (int i = 0; i < 2; i++) {
+        cog_bytes pixels = i ? COG_BYTES(rows) : COG_BYTES(columns);
+        wrapped[i] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, pixels, (cog_size){4, 4}, &wrap);
+        plain[i] = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, pixels, (cog_size){4, 4}, nullptr);
+    }
+    uint8_t half = srgb_byte(0.5);
+    probe_point blended = {.bytes = {half, 0, half, 255}, .tolerance = 1}, red = {.bytes = {0, 0, 255, 255}},
+                blue = {.bytes = {255, 0, 0, 255}};
+    // Each cell's sprite, the point on its edge it samples, and the colour it reads there.
+    const struct {
+        cog_gfx_sprite sprite;
+        float across, down;
+        probe_point colour;
+    } sampled[] = {
+        {wrapped[0], 1, 0.5f, blended}, {wrapped[0], 0, 0.5f, blended}, {wrapped[1], 0.5f, 0, blended},
+        {wrapped[1], 0.5f, 1, blended}, {plain[0], 1, 0.5f, blue},      {plain[0], 0, 0.5f, red},
+        {plain[1], 0.5f, 0, red},       {plain[1], 0.5f, 1, blue},
+    };
+    probe_point points[8];
+    for (uint32_t i = 0; i < 8; i++) {
+        point_quad(sampled[i].sprite, i, sampled[i].across, sampled[i].down);
+        points[i] = sampled[i].colour;
+        points[i].x = (int32_t)(i % cells_across) * cell + cell / 2;
+        points[i].y = (int32_t)(i / cells_across) * cell + cell / 2;
+    }
+    drawn.count = 8;
+    if (!probe_check(points, 8, __FILE__, __LINE__)) return;
+    finish_drawn(atlas);
+}
+
+TEST_CHILD(draws_wrapped_sprites) {
+    run_drawn(check_wrapping);
+}
+
+TEST(a_wrapped_sprite_sampled_with_linear_filtering_across_its_edge_into_its_padding_blends_its_own_opposite_edges) {
+    struct test_child child;
+    SPAWN(draws_wrapped_sprites, &child);
+    check_child(&child);
+}
+
+// ---- mips generated once a frame, for the pages written
+
+static void check_mips_per_frame(void) {
+    // On pages of 64 with four mips, cells are 8 + 8 + 8 = 24 for 8×8 sprites and 8 + 40 + 8 = 56 for 40×40 ones: a
+    // small sprite on the first page leaves no room there for a large one, which goes on a second.
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64, .mips = 4});
+    static const unsigned char small[8 * 8 * 4] = {}, large[40 * 40 * 4] = {};
+    cog_gfx_sprite first[2] = {insert(atlas, COG_BYTES(small), (cog_size){8, 8}),
+                               insert(atlas, COG_BYTES(large), (cog_size){40, 40})};
+    CHECK_EQ_UINT(1, cog_gfx_sprite_get_info(first[1]).layer);
+    for (int i = 0; i < 2; i++) step_until_ready(first[i]);
+    CHECK(cog_test_step());
+    CHECK(cog_gfx_layer_mips_generated[0] >= 1 && cog_gfx_layer_mips_generated[1] >= 1);
+    // Two inserts into the first page between two steps, and none into the second: the first page's mips are made
+    // once, and the second's not at all.
+    memset(cog_gfx_layer_mips_generated, 0, sizeof cog_gfx_layer_mips_generated);
+    cog_gfx_sprite two[2] = {insert(atlas, COG_BYTES(small), (cog_size){8, 8}),
+                             insert(atlas, COG_BYTES(small), (cog_size){8, 8})};
+    for (int i = 0; i < 2; i++) CHECK_EQ_UINT(0, cog_gfx_sprite_get_info(two[i]).layer);
+    CHECK(cog_test_step());
+    for (int i = 0; i < 2; i++) CHECK_EQ_INT(COG_RESOURCE_READY, state_of(two[i].id, &cog_gfx_sprite_resource));
+    CHECK_EQ_UINT(1, cog_gfx_layer_mips_generated[0]);
+    CHECK_EQ_UINT(0, cog_gfx_layer_mips_generated[1]);
+    // A frame with no write generates none.
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(1, cog_gfx_layer_mips_generated[0]);
+    CHECK_EQ_UINT(0, cog_gfx_layer_mips_generated[1]);
+    cog_gfx_atlas_destroy(atlas);
+    CHECK(cog_test_step());
+}
+
+static int body_mips_per_frame(void *) {
+    check_mips_per_frame();
+    return 0;
+}
+
+TEST_CHILD(generates_mips_per_frame) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_mips_per_frame, nullptr));
+}
+
+TEST(two_inserts_into_one_page_and_none_into_another_in_one_frame_make_the_first_pages_mips_once_and_not_the_other) {
+    struct test_child child;
+    SPAWN(generates_mips_per_frame, &child);
     check_child(&child);
 }
 

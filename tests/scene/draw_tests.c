@@ -1,8 +1,9 @@
 // Meshes, materials and the forward pipeline (api.md, scene; architecture.md, Scene and Resources): creates refused,
 // attachments set and read back, the embedded mesh and shader, and calls outside the render callback, in this process;
 // then, each in a child stepping an offscreen cog_test_run, a quad drawn white through cog:shaders/unlit under a
-// pixel-perfect orthographic camera and moved, nodes with no mesh or a mesh still loading drawing nothing, a hidden
-// subtree and a node outside the camera's layers left out, all read back at probe pixels.
+// pixel-perfect orthographic camera and moved, an indexed mesh drawn beside an unindexed one, nodes with no mesh or a
+// mesh still loading drawing nothing, a hidden subtree and a node outside the camera's layers left out, all read back
+// at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -70,18 +71,6 @@ TEST(a_material_without_a_shader_or_desc_is_0_and_sets_the_last_error) {
     CHECK_EQ_STR("cog_material_create: desc is NULL", cog_get_last_error());
 }
 
-TEST(a_material_with_a_blend_or_culling_pipelines_cannot_draw_yet_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_material_create: a blend other than NONE and ALPHA is not supported yet");
-    EXPECT_ERROR("cog_material_create: culling is not supported yet");
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
-                                         &(cog_material_desc){.shader = unlit, .blend = COG_GFX_BLEND_ADD})
-                         .id);
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
-                                         &(cog_material_desc){.shader = unlit, .cull = COG_GFX_CULL_BACK})
-                         .id);
-}
-
 TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
     CHECK(cog_mesh_get("cog:meshes/quad").id != 0);
     CHECK(cog_gfx_shader_get("cog:shaders/unlit").id != 0);
@@ -124,60 +113,19 @@ TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_s
 
 // ---- drawn offscreen, read back at probe pixels
 
-// A cog_test_run body running checks, whose CHECKs return from it.
-#define BODY(checks)                                                                                                   \
-    static int body_##checks(void *) {                                                                                 \
-        checks();                                                                                                      \
-        return 0;                                                                                                      \
-    }
+#include "offscreen.h"
 
-// The target: its centre is the world's origin under the camera, one unit a pixel, +Y up.
-constexpr int32_t target_width = 640, target_height = 200;
-
-static void run_offscreen(cog_test_fn body) {
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {target_width, target_height}}, body,
-                                 nullptr));
-}
-
-// The scene drawn by the render callback, through the forward pipeline.
-static cog_scene scene;
-
-static void render_scene(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(scene, target);
-    probe_read(target);
-}
-
-// The scene, with a camera of height 0 at the origin clearing to blue, and the unlit material: the material.
+// The scene, with a camera clearing to blue, and the unlit material: the material.
 static cog_material make_scene(void) {
-    scene = cog_scene_create();
-    cog_node camera = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 255, 255}});
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
     return cog_material_create(cog_new_resource_id(),
                                &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
 }
 
-// A node under parent drawing the quad, 100 by 100, at x, y, with material.
-static cog_node square(cog_node parent, float x, float y, cog_material material) {
-    cog_node node = cog_node_create(scene, parent);
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
-    return node;
-}
-
 // Steps until the unlit shader is ready, then once more, so the material is too and the next render draws with it.
 static bool settle(void) {
-    while (cog_gfx_shader_get_state(cog_gfx_shader_get("cog:shaders/unlit")) == COG_RESOURCE_PENDING)
-        if (!cog_test_step()) return false;
-    return cog_test_step();
+    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
 }
-
-// White and the clear colour, blue, in BGRA order, as the target reads them.
-#define WHITE {255, 255, 255, 255}
-#define BLUE {255, 0, 0, 255}
-
-// The target pixel of world position x, y.
-#define AT(x, y) target_width / 2 + (x), target_height / 2 - (y)
 
 // ---- a game's own scene shader, created before any scene call, sharing unlit's group 0 layout
 
@@ -204,7 +152,8 @@ static void sharing_group_0(void) {
     const cog_gfx_shader_gpu *of_tinted = cog_gfx_shader_get_gpu(tinted), *of_unlit = cog_gfx_shader_get_gpu(unlit);
     CHECK(of_tinted && of_unlit);
     CHECK_EQ_UINT(1, of_tinted->group_count);
-    CHECK_EQ_UINT(1, of_unlit->group_count);
+    // Unlit also declares its material's group 1.
+    CHECK_EQ_UINT(2, of_unlit->group_count);
     CHECK_EQ_PTR(of_unlit->groups[0], of_tinted->groups[0]);
 }
 
@@ -249,24 +198,6 @@ TEST(a_quad_scaled_to_100_under_a_pixel_camera_reads_white_at_its_centre_and_cle
 
 static const char held_mesh[] = "held/square.mesh";
 
-// The read of held_mesh, held until completed.
-static struct {
-    cog_mutex lock;
-    bool asked;
-    cog_fs_request request;
-} held;
-
-static void hold_read(void *, cog_fs_request request, const char *) {
-    cog_mutex_lock(&held.lock);
-    held.asked = true;
-    held.request = request;
-    cog_mutex_unlock(&held.lock);
-}
-
-static void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
-}
-
 // A square of side 1 in the XY plane, centred: two triangles of positions.
 static const float square_positions[] = {
     -0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0,
@@ -276,22 +207,8 @@ static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_mesh_create(res, position_only, COG_BYTES(square_positions), (cog_bytes){});
 }
 
-// Steps until the read of held_mesh is asked, then completes it.
-static bool release_read(void) {
-    for (;;) {
-        cog_mutex_lock(&held.lock);
-        bool asked = held.asked;
-        cog_mutex_unlock(&held.lock);
-        if (asked) break;
-        if (!cog_test_step()) return false;
-    }
-    cog_fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
-    return true;
-}
-
 static void skipping_what_is_not_there(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    mount_held();
     cog_material unlit = make_scene();
     // A material and no mesh.
     cog_node bare = cog_node_create(scene, (cog_node){});
@@ -308,7 +225,7 @@ static void skipping_what_is_not_there(void) {
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), BLUE});
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(held_mesh));
     CHECK(release_read());
-    while (cog_get_resource_state(held_mesh) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_id(held_mesh));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(held_mesh));
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
 }
@@ -324,6 +241,45 @@ TEST_CHILD(skips_what_is_not_there) {
 TEST(a_node_with_a_material_and_no_mesh_or_a_mesh_whose_id_still_loads_draws_nothing_and_logs_nothing) {
     struct test_child child;
     SPAWN(skips_what_is_not_there, &child);
+    check_child(&child);
+}
+
+// ---- an indexed mesh of the game's drawn beside an unindexed one
+
+// The square's four corners, indexed as its two triangles.
+static const float square_corners[] = {-0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0};
+static const uint32_t square_indices[] = {0, 1, 2, 0, 2, 3};
+
+// A node drawing mesh, 100 by 100, at x, with material.
+static void place(cog_mesh mesh, float x, cog_material material) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_mesh(node, mesh);
+    cog_node_set_material(node, material);
+    cog_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
+}
+
+static void drawing_indexed(void) {
+    cog_material unlit = make_scene();
+    place(cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(square_corners), COG_BYTES(square_indices)),
+          -150, unlit);
+    place(cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(square_positions), (cog_bytes){}), 150,
+          unlit);
+    CHECK(settle());
+    // Each square's centre, and a corner in each of its triangles.
+    PROBE({AT(-150, 0), WHITE}, {AT(-110, 40), WHITE}, {AT(-190, -40), WHITE}, {AT(150, 0), WHITE},
+          {AT(190, 40), WHITE}, {AT(110, -40), WHITE}, {AT(0, 0), BLUE}, {AT(-150, 60), BLUE});
+}
+
+BODY(drawing_indexed)
+
+TEST_CHILD(draws_indexed_meshes) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_indexed);
+}
+
+TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an_unindexed_square) {
+    struct test_child child;
+    SPAWN(draws_indexed_meshes, &child);
     check_child(&child);
 }
 

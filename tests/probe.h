@@ -10,6 +10,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -44,6 +45,12 @@ static inline void probe_read(cog_gfx_texture target) {
     if (!probe.wanted || probe.readback.id) return;
     probe.readback = cog_gfx_read_texture(target, nullptr);
     probe.size = cog_gfx_target_size();
+}
+
+// value, linear from 0 to 1, sRGB-encoded in a byte, as an sRGB target stores it.
+static inline uint8_t srgb_byte(double value) {
+    double encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055;
+    return (uint8_t)lround(encoded * 255);
 }
 
 // Fails the test with message, false.

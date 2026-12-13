@@ -37,8 +37,8 @@ static inline float waveform_at(uint32_t sample) {
     return (float)((sample * 37 + sample % 2 * 11) % 200) / 200 - 0.5f;
 }
 
-// A WAV file at rate of frames of channels from samples, interleaved, in wav until the next.
-static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t channels) {
+// A WAV file at sample_rate of frames of channels from samples, interleaved, in wav until the next.
+static inline cog_bytes wav_at(const float *samples, uint32_t frames, uint32_t channels, uint32_t sample_rate) {
     uint32_t size = frames * channels * sizeof(float);
     memcpy(wav, "RIFF", 4);
     put_u32(wav + 4, 36 + size);
@@ -46,14 +46,19 @@ static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t c
     put_u32(wav + 16, 16);
     put_u16(wav + 20, 3); // IEEE float
     put_u16(wav + 22, (uint16_t)channels);
-    put_u32(wav + 24, rate);
-    put_u32(wav + 28, rate * channels * sizeof(float));
+    put_u32(wav + 24, sample_rate);
+    put_u32(wav + 28, sample_rate * channels * sizeof(float));
     put_u16(wav + 32, (uint16_t)(channels * sizeof(float)));
     put_u16(wav + 34, 32);
     memcpy(wav + 36, "data", 4);
     put_u32(wav + 40, size);
     memcpy(wav + 44, samples, size);
     return (cog_bytes){wav, 44 + size};
+}
+
+// A WAV file at rate, the mix's.
+static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t channels) {
+    return wav_at(samples, frames, channels, rate);
 }
 
 #if TARGET_OS_OSX
@@ -112,11 +117,15 @@ static inline void wait_for_errors(uint32_t count) {
     while (__atomic_load_n(&errors_logged, __ATOMIC_ACQUIRE) < count) cog_test_step();
 }
 
-// A sound decoded from data.
-static inline cog_sound decoded_from(cog_bytes data) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, false);
+// A sound decoded from data, or streamed, settled.
+static inline cog_sound created_from(cog_bytes data, bool stream) {
+    cog_sound sound = cog_sound_create(cog_new_resource_id(), data, stream);
     settle(sound);
     return sound;
+}
+
+static inline cog_sound decoded_from(cog_bytes data) {
+    return created_from(data, false);
 }
 
 constexpr uint32_t most_frames = rate + 2048;

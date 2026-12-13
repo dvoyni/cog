@@ -219,7 +219,7 @@ typedef void (*cog_render_fn)(void *payload, cog_gfx_texture target);
 
 // If the engine cannot start or go on (no GPU device, no window), it logs the error and exits the process with code 1.
 COG_API                void cog_run(void);                                      // called once from the game's main(); see architecture.md
-COG_API COG_THREADSAFE void cog_quit(void);
+COG_API COG_THREADSAFE void cog_quit(void);                                     // cog_run returns once the running update ends and the writes in flight complete
 COG_API COG_THREADSAFE void cog_on_update(cog_update_fn fn, void *payload);    // NULL stops updates
 COG_API COG_THREADSAFE void cog_on_render(cog_render_fn fn, void *payload);    // NULL = default: every scene with cog_scene_render_forward
 // Updates per second, each one fixed step of 1/rate seconds. Behind schedule, the updates due run back to back;
@@ -264,7 +264,7 @@ typedef void (*cog_window_focus_fn)(void *payload, bool focused);
 COG_API COG_THREADSAFE void cog_on_window_close(cog_event_fn fn, void *payload);           // while set, closing does not quit
 COG_API COG_THREADSAFE void cog_on_window_resize(cog_window_resize_fn fn, void *payload);
 COG_API COG_THREADSAFE void cog_on_window_focus(cog_window_focus_fn fn, void *payload);
-COG_API COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now; updates stop after it
+COG_API COG_THREADSAFE void cog_on_app_suspend(cog_event_fn fn, void *payload);            // save now: the writes started are waited for; updates stop after it
 COG_API COG_THREADSAFE void cog_on_app_resume(cog_event_fn fn, void *payload);
 COG_API COG_THREADSAFE void cog_on_app_low_memory(cog_event_fn fn, void *payload);
 
@@ -515,9 +515,11 @@ typedef enum cog_gfx_buffer_usage {
 // usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_API COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
-COG_API COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);   // copied
+// Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer
+// still loading, or reloading, is held and applied after its loader's data, in order.
+COG_API COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
 COG_API COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_API COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);
+COG_API COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);   // freed once the GPU is done with it
 
 typedef enum cog_gfx_texture_type {
     COG_GFX_TEXTURE_2D, COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_TEXTURE_CUBE, COG_GFX_TEXTURE_3D
@@ -550,13 +552,17 @@ typedef struct cog_gfx_texture_region {
 // target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target that
 // is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size reads {0, 0}.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
-// From an encoded PNG or JPEG file: RGBA8_SRGB (linear: RGBA8), full mip chain. Size is known once decoded.
+// From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
+// PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns 0.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
 // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole mip
 // at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
 // reloading, is held and applied after its loader's data, in order.
 COG_API COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
-COG_API COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture); // from mip 0
+// Fills every mip below mip 0, of each layer, from the one above, averaged in linear space. Queued in order with the
+// texture's updates, and like them applied before the frame's draws. A compressed, integer, depth, MSAA or 3D texture
+// takes none: it does nothing and sets the last error.
+COG_API COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture);
 COG_API COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized
 COG_API COG_THREADSAFE cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture);  // PENDING while an image decodes; FAILED if it did not
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_get(const char *id);                   // loads on first use; 0 if the id holds another type
@@ -575,7 +581,7 @@ typedef struct cog_gfx_sampler_desc {
     cog_gfx_filter  mip_filter;
     cog_gfx_address address;       // u, v and w
     cog_gfx_compare compare;       // DEFAULT = none; set for shadow-map comparison samplers
-    uint32_t        anisotropy;    // 0 or 1 = off
+    uint32_t        anisotropy;    // 0 or 1 = off; above 1 needs filter and mip_filter LINEAR
 } cog_gfx_sampler_desc;
 
 COG_API COG_THREADSAFE cog_gfx_sampler cog_gfx_sampler_create(cog_resource res, const cog_gfx_sampler_desc *desc);
@@ -589,8 +595,10 @@ typedef struct cog_gfx_atlas_desc {
     cog_gfx_format format;      // uncompressed: R8 (SDF, masks), RG8, RGBA8, RGBA8_SRGB, RGBA16F...
     cog_gfx_filter filter;      // how its sprites are sampled: LINEAR, or NEAREST for pixel art
     uint32_t       page_size;   // square pages, pixels; 0 = 2048; at most 8192
-    uint32_t       mips;        // 0 = 1 (none); sprites are aligned and padded so no level bleeds
-    uint32_t       padding;     // pixels around each sprite; 0 = what filtering and mips need
+    uint32_t       mips;        // 0 = 1 (none); up to a page's full chain, a color format's but R32U's; N aligns
+                                // sprites to 2^(N-1) pixels so no level bleeds, mips regenerated once a frame
+    uint32_t       padding;     // pixels around each sprite, filled from its edges; at least what filtering and mips
+                                // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
 COG_API COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
@@ -615,12 +623,15 @@ typedef struct cog_gfx_sprite_desc {
 // res: a sprite is a resource, managed in an id's handle and unmanaged in one from cog_new_resource_id; its atlas may be another id's.
 COG_API COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                                              const cog_gfx_sprite_desc *desc);
-// file: PNG or JPEG, decoded in the background; channels are kept in order (R, RG or RGBA)
+// file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or not),
+// its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads PENDING.
 COG_API COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
                                                                    const cog_gfx_sprite_desc *desc);
 COG_API COG_THREADSAFE cog_gfx_sprite cog_gfx_sprite_get(const char *id);   // loads on first use; 0 if the id holds another type
+// pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or its atlas
+// loading, is held and applied in order once it is placed, its size checked then.
 COG_API COG_THREADSAFE void           cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);   // same size; refills an unmanaged sprite after device loss
-COG_API COG_THREADSAFE void           cog_gfx_sprite_destroy(cog_gfx_sprite sprite);                    // frees its space
+COG_API COG_THREADSAFE void           cog_gfx_sprite_destroy(cog_gfx_sprite sprite);                    // frees its space once its writes have landed
 
 typedef struct cog_gfx_sprite_info {
     cog_gfx_atlas       atlas;
@@ -649,10 +660,13 @@ typedef struct cog_gfx_font_desc {
 COG_API COG_THREADSAFE cog_gfx_font  cog_gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
 COG_API COG_THREADSAFE cog_gfx_font  cog_gfx_font_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void          cog_gfx_font_destroy(cog_gfx_font font);   // and its atlas
-COG_API COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);   // for missing glyphs; chains
+// For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
+// An id's font may be one, loaded or not, giving glyphs while loaded; any other destroyed leaves every chain, its
+// own fallback taking its place.
+COG_API COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);
 COG_API COG_THREADSAFE cog_gfx_atlas cog_gfx_font_get_atlas(cog_gfx_font font);
 COG_API COG_THREADSAFE cog_resource_state cog_gfx_font_get_state(cog_gfx_font font);   // FAILED if the file is not a font it can read
-COG_API COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead
+COG_API COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
 typedef enum cog_gfx_text_align {
     COG_GFX_TEXT_ALIGN_LEFT,
@@ -662,10 +676,10 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text nodes
-    float              max_width;        // wraps at word boundaries; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
-    float              letter_spacing;   // extra advance, in ems
+    float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
 } cog_gfx_text_style;
 
@@ -712,13 +726,13 @@ typedef enum cog_gfx_vertex_format {
 } cog_gfx_vertex_format;
 
 typedef struct cog_gfx_vertex_attribute {
-    uint32_t              location;   // @location in the shader
+    uint32_t              location;   // @location in the shader, below 16; each used once in a pipeline
     cog_gfx_vertex_format format;     // NONE ends the list
     uint32_t              offset;
 } cog_gfx_vertex_attribute;
 
 typedef struct cog_gfx_vertex_layout {
-    uint32_t            stride;        // 0 = buffer slot unused
+    uint32_t            stride;        // 0 = buffer slot unused; a multiple of 4 holding every attribute
     bool                per_instance;
     cog_gfx_vertex_attribute attributes[8];
 } cog_gfx_vertex_layout;
@@ -737,18 +751,18 @@ typedef enum cog_gfx_blend {
 typedef struct cog_gfx_pipeline_desc {
     cog_gfx_shader        shader;
     const char           *vertex;          // entry points, copied
-    const char           *fragment;        // NULL = depth only, e.g. shadow maps
+    const char           *fragment;        // NULL = depth only, e.g. shadow maps; colour targets given are left as they are
     const char           *compute;         // set = a compute pipeline; vertex, fragment and everything below are ignored
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
     cog_gfx_cull          cull;
-    cog_gfx_format        color[4];        // target formats
-    cog_gfx_blend         blend[4];
+    cog_gfx_format        color[4];        // target formats; NONE = unused; at least one, or a depth
+    cog_gfx_blend         blend[4];        // an R32U target takes only NONE
     cog_gfx_format        depth;           // NONE = no depth
     cog_gfx_compare       depth_compare;   // DEFAULT = LESS
     bool                  depth_write;
-    float                 depth_bias, depth_bias_slope;
-    uint32_t              samples;         // 0 = 1; must match the targets
+    float                 depth_bias, depth_bias_slope;   // triangles only
+    uint32_t              samples;         // 0 = 1; 1 or 4; must match the targets
 } cog_gfx_pipeline_desc;
 
 COG_API COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
@@ -759,8 +773,8 @@ COG_API COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipelin
 typedef struct cog_gfx_attachment {
     cog_gfx_texture texture;   // a render-target texture, or the render callback's target
     uint32_t        mip;
-    uint32_t        layer;     // array layer or cube face
-    cog_gfx_texture resolve;   // MSAA: texture to resolve into; 0 = none
+    uint32_t        layer;     // array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice
+    cog_gfx_texture resolve;   // MSAA: texture to resolve into, at mip and layer; 0 = none
     bool            keep;      // false: clear first; true: keep the contents
     cog_vec4        clear;     // clear color; for depth, clear.x
 } cog_gfx_attachment;
@@ -771,7 +785,7 @@ typedef struct cog_gfx_pass {
 } cog_gfx_pass;
 
 COG_API void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
-COG_API void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
+COG_API void cog_gfx_pass_end(void);                         // fails with no pass begun; a pass the render callback leaves begun ends with it
 
 // One binding: set exactly one of buffer, texture, sampler, data.
 typedef struct cog_gfx_bind {
@@ -784,13 +798,13 @@ typedef struct cog_gfx_bind {
 
 typedef enum cog_gfx_index_format { COG_GFX_INDEX_U16, COG_GFX_INDEX_U32 } cog_gfx_index_format;
 
-COG_API void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline);
+COG_API void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline);   // one not matching the pass's target formats and samples is refused: in a pass at once, else by each draw
 COG_API void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
 COG_API void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
 COG_API void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
 COG_API void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
-COG_API void cog_gfx_set_viewport(cog_rect rect);   // pixels; default: the whole target
-COG_API void cog_gfx_set_scissor(cog_rect rect);    // pixels; default: the whole target
+COG_API void cog_gfx_set_viewport(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
+COG_API void cog_gfx_set_scissor(cog_rect rect);    // as the viewport; its edges rounded to whole pixels
 
 #ifndef __cplusplus
 #define COG_GFX_SET_GROUP(group, ...) \
@@ -821,7 +835,8 @@ typedef enum cog_gfx_readback_state {
 } cog_gfx_readback_state;
 
 // Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
-// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture).
+// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies inside
+// its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range inside it.
 COG_API cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 COG_API cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
@@ -836,7 +851,7 @@ typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = ma
 // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
 // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
 COG_API COG_THREADSAFE cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream);
-COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until decoded
+COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until it reads READY
 COG_API COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
 COG_API COG_THREADSAFE cog_sound cog_sound_get(const char *id);          // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices
@@ -849,27 +864,27 @@ typedef struct cog_voice_desc {
     float    pan;            // -1..1: equal power for mono sounds, a balance for stereo ones; ignored when spatial
     bool     loop;
     bool     spatial;        // positioned in 3D relative to the listener
-    cog_vec3 position;
+    cog_vec3 position;       // where a spatial voice is, in the listener's space
     float    min_distance;   // full volume up to here; 0 = default 1
-    float    max_distance;   // no further attenuation beyond here; 0 = default 100
+    float    max_distance;   // no further attenuation beyond here, not below min_distance; 0 = default 100
 } cog_voice_desc;
 
-COG_API COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed
+COG_API COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
 COG_API COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it; at once if paused or not yet started
 COG_API COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
 COG_API COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
 COG_API COG_THREADSAFE void      cog_voice_set_pan(cog_voice voice, float pan);
-COG_API COG_THREADSAFE void      cog_voice_set_position(cog_voice voice, cog_vec3 position);
+COG_API COG_THREADSAFE void      cog_voice_set_position(cog_voice voice, cog_vec3 position);   // a spatial voice's; never its pitch: no doppler
 COG_API COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   // silent, holding its place and its fade
 COG_API COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // until it ends, paused or not
 
 // Buses: a tree under the master bus
-COG_API COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master
-COG_API COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent
-COG_API COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master
-COG_API COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);
+COG_API COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
+COG_API COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent; 0, the master, stays
+COG_API COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master; a voice plays at its volume times its buses'
+COG_API COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);   // holds every voice and bus under it; their own pauses stay
 
-// Listener for spatial voices; usually the camera
+// Listener for spatial voices, facing -Z with +Y up as a camera does; usually the camera
 COG_API COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 
 typedef struct cog_scene { uint64_t id; } cog_scene;
@@ -894,7 +909,7 @@ typedef struct cog_mesh_layout {
 // vertices: one interleaved buffer, attributes in location order, each aligned to its size up to 4 bytes,
 // stride rounded up to 4. indices: uint32 triangle list, stored as 16-bit when they fit; empty = not indexed.
 COG_API COG_THREADSAFE cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
-COG_API COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change
+COG_API COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change; drawn once uploaded
 COG_API COG_THREADSAFE cog_box  cog_mesh_get_bounds(cog_mesh mesh);   // from the positions
 COG_API COG_THREADSAFE cog_mesh cog_mesh_get(const char *id);        // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
@@ -908,18 +923,21 @@ COG_API COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
+// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
-    bool            no_depth_write;
-    uint32_t        instance_size;   // bytes of per-node data the shader reads; 0 = none
+    bool            no_depth_write;  // writing depth, a blended node hides those drawn after it at its depth; sprites and text write none
+    uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
 } cog_material_desc;
 
 COG_API COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
-// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer.
-// Resolved once the shader is ready; a name the shader does not declare is logged then.
+// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer. Setting a
+// name again replaces it; name and data are copied. Resolved once the shader is ready; a name the shader does not
+// declare is logged then.
 COG_API COG_THREADSAFE void         cog_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_API COG_THREADSAFE cog_material cog_material_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
@@ -929,7 +947,7 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //                                                                 // ambient light, light count
 //   @group(0) @binding(1) var<storage> nodes: array<CogNode>;     // world transform; layers; animation and previous
 //                                                                 // animation: data offset, start, speed,
-//                                                                 // duration, loop; fade start and length
+//                                                                 // duration (0 = none), loop; fade start and length
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
 //                                                                 // declared by the shader, with its own T
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
@@ -938,7 +956,9 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
-//   #include cog:wgsl/scene declares group 0 except instances.
+//   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
+//   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
+//   0 to 1, to mix from the previous animation to the current one by.
 
 // Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -947,15 +967,15 @@ typedef enum cog_camera_projection { COG_CAMERA_PERSPECTIVE, COG_CAMERA_ORTHOGRA
 typedef struct cog_camera {
     cog_camera_projection projection;
     float           fov_y;          // perspective: vertical field of view, radians; 0 = default 60 degrees
-    float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
+    float           height;         // orthographic: world units visible vertically; 0 = viewport height in pixels
     float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
-    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
+    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target; clears only it
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
     int32_t         order;          // cameras of a scene draw in ascending order
     cog_color       clear_color;
     bool            keep_color;     // don't clear color: draw over what is there
-    bool            keep_depth;     // don't clear depth
+    bool            keep_depth;     // don't clear depth: test against the earlier cameras' on the target this frame
 } cog_camera;
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
@@ -980,6 +1000,7 @@ COG_API COG_THREADSAFE void          cog_animation_destroy(cog_animation animati
 
 // Lights. The light node's world transform places it; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// Hiding its node, or a node above it, switches it off: it gives no light and is listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
 
 typedef struct cog_light {
@@ -1007,15 +1028,17 @@ typedef struct cog_scene_pass {
     cog_node     camera_node;       // view, projection, viewport and layers from this camera
     cog_mat4     view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
     uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
-    cog_gfx_pass targets;           // color and depth attachments
+    cog_gfx_pass targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind bindings[8];       // group 2, array index = @binding
-    uint32_t     binding_count;
+    uint32_t     binding_count;     // at most 8
 } cog_scene_pass;
 
-// Culls, sorts and batches the visible nodes, then draws them in one gfx pass
+// Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
+// the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
+// a camera node without a camera does nothing and sets the last error.
 COG_API void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 COG_API const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same
+COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
 COG_API const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
 COG_API const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward calls it last in each color pass
@@ -1044,7 +1067,7 @@ COG_API cog_quat  cog_node_get_rotation(cog_node node);
 COG_API cog_vec3  cog_node_get_scale(cog_node node);
 COG_API cog_mat4  cog_node_get_world_transform(cog_node node);            // computed on request when a parent changed
 
-COG_API void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children; default true
+COG_API void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
 COG_API bool      cog_node_is_visible(cog_node node);                     // the node's own flag, not its parents'
 COG_API void      cog_node_set_layers(cog_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
 COG_API uint32_t  cog_node_get_layers(cog_node node);
@@ -1083,13 +1106,19 @@ COG_API cog_material cog_node_get_material(cog_node node);
 COG_API void cog_node_set_material_instance_data(cog_node node, uint32_t offset, cog_bytes data);
 COG_API void cog_node_set_light(cog_node node, const cog_light *light);    // copied
 COG_API void cog_node_set_camera(cog_node node, const cog_camera *camera); // copied
+// Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
+// to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
+// does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
+// any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
 COG_API void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice follows the node
 COG_API void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
 COG_API void  cog_node_play_animation(cog_node node, cog_animation animation, bool loop, float fade_seconds);
-COG_API void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point
-COG_API void  cog_node_stop_animation(cog_node node);
-COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped; computed on the CPU
+COG_API void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point;
+                                                                  // kept for the animations played next; 0 holds, < 0 reverses
+COG_API void  cog_node_stop_animation(cog_node node);   // time 0; shaders see none
+COG_API float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped, or held at its duration;
+                                                    // computed on the CPU; 0 while the animation is not ready
 
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
 // Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
@@ -1107,12 +1136,15 @@ COG_API void cog_node_set_sprite_color(cog_node node, cog_color color);   // mul
 // custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
 //   cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(node))
-// Text: a mesh of glyph quads owned by the node, rebuilt when the text or style changes; and the scene's text
-// material for the font ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance
-// offset 0 ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
-// The text appears once all its glyphs are rasterized, never half drawn.
+// Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
+// destroyed with the node or once it is given another mesh; and the scene's text material for the font
+// ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
+// ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
+// The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
+// before. A font whose id still loads is no error: the text is laid out once it is ready.
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
 COG_API void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
+// Kept through changes of text; a node with no text logs.
 COG_API void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
 COG_API void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 

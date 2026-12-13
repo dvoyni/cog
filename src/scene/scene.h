@@ -4,6 +4,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "gfx/gfx.h"
 #include "cog.h"
 
 #include <stddef.h>
@@ -13,9 +14,12 @@
 // into its place. A node holds a bit per kind it carries and the index of its record in that kind's table. Adding a
 // kind is a new entry here and its record's size in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,   // a cog_camera
-    COG_SCENE_MESH,     // a cog_mesh
-    COG_SCENE_MATERIAL, // a cog_material
+    COG_SCENE_CAMERA,    // a cog_camera
+    COG_SCENE_MESH,      // a cog_scene_node_mesh
+    COG_SCENE_MATERIAL,  // a cog_material
+    COG_SCENE_ANIMATION, // a cog_scene_animations
+    COG_SCENE_LIGHT,     // a cog_light
+    COG_SCENE_EMITTER,   // a cog_scene_emitter
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -40,6 +44,18 @@ void *cog_scene_get_record(cog_node node, cog_scene_kind kind, const char *call)
 // scene's table of kind, NULL if scene cannot be used.
 const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
 
+// Whether node can be used by call: false for 0 silently, and for a stale node or a call from a background job's item,
+// failing call.
+bool cog_scene_node_usable(cog_node node, const char *call);
+
+// node's material instance data as written so far by cog_node_set_material_instance_data, from offset 0: what was
+// never written reads zero, and empty for none. Bytes past its material's instance_size are kept, for render to drop.
+// Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
+cog_bytes cog_scene_node_instance_data(cog_node node);
+
+// Whether node and every node above it are visible. False, silently, for a node that cannot be used.
+bool cog_scene_node_shown(cog_node node);
+
 // Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_node node, uint32_t layers);
@@ -48,42 +64,376 @@ bool cog_scene_node_drawn(cog_node node, uint32_t layers);
 // node compute none.
 uint64_t cog_scene_world_transforms_computed(void);
 
-// Cameras.
+// The axis-aligned box around box's eight corners under m, computed by Arvo's method.
+static inline cog_box cog_scene_box_transform(cog_box box, cog_mat4 m) {
+    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
+    float lo[3], hi[3];
+    for (int i = 0; i < 3; i++) {
+        lo[i] = hi[i] = m.m[12 + i];
+        for (int j = 0; j < 3; j++) {
+            float a = m.m[j * 4 + i] * min[j], b = m.m[j * 4 + i] * max[j];
+            lo[i] += a < b ? a : b;
+            hi[i] += a < b ? b : a;
+        }
+    }
+    return (cog_box){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}};
+}
 
-// camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
-// the target's height, so one unit is one pixel.
+// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset.
+typedef struct cog_scene_frustum {
+    float planes[6][4];
+} cog_scene_frustum;
+
+// The frustum of view_projection, whose clip space has depth 0 to 1.
+cog_scene_frustum cog_scene_frustum_of(cog_mat4 view_projection);
+
+// Whether a sphere at center of radius reaches f: it lies on no plane's outer side.
+bool cog_scene_frustum_reaches_sphere(const cog_scene_frustum *f, cog_vec3 center, float radius);
+
+// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
+bool cog_scene_frustum_reaches_box(const cog_scene_frustum *f, cog_box box);
+
+// Rendering (render.c): each scene's clock, ambient light and what its prepare made for the frame, kept with the scene
+// from its create to its destroy.
+typedef struct cog_scene_render cog_scene_render;
+
+cog_scene_render *cog_scene_render_make(void);
+void cog_scene_render_free(cog_scene_render *render);
+
+// scene's rendering state, NULL if scene cannot be used.
+cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
+
+// How often scenes' per-frame work has run so far, across every scene, and how often group 0 was uploaded, once per
+// view a frame draws: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines through one
+// camera, do each once.
+uint64_t cog_scene_frames_prepared(void);
+uint64_t cog_scene_group_0_uploads(void);
+
+// The inspection hook (spec-v0.1.0.md, Testing Decisions): what each cog_scene_draw of the last frame that drew
+// anything gave gfx. Kept only while cog_scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
+// read between renders.
+typedef struct cog_scene_inspected_draw {
+    cog_mesh mesh;
+    cog_material material;
+    cog_gfx_pipeline pipeline; // the material's for the pass, its mesh's layout and the pass's targets
+    uint32_t instance_count;
+    const cog_node *nodes; // each instance's node, in instance order
+} cog_scene_inspected_draw;
+
+typedef struct cog_scene_inspected_pass {
+    const char *name;
+    cog_scene scene;
+    cog_node camera_node;      // {0} for a pass's own view
+    cog_mat4 view, projection; // the view drawn from
+    uint32_t layers;           // the layers it drew, 0 read as 1
+    cog_gfx_bind bindings[8];  // group 2, as the pass gave them
+    uint32_t binding_count;
+    const cog_scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
+    uint32_t draw_count;
+    const cog_node *culled; // in its layers, but with world bounds outside its frustum
+    uint32_t culled_count;
+} cog_scene_inspected_pass;
+
+// Starts keeping what draws give gfx, from the next cog_scene_draw, or stops and lets it go.
+void cog_scene_inspect(bool on);
+
+// The last frame's draws, in the order made, and their count in *count; valid until the next frame draws.
+const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
+
+// Cameras (camera.c).
+
+// camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
+// viewport's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit" and "cog:meshes/quad", made once, by the first
-// scene call that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene"
-// is registered before main().
+// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): emitters, an attachment kind whose record
+// is the voice following its node, and the listener, which at most one node, in any scene, is at a time.
+
+// The emitter kind's record: the voice following the node, and the position last sent it, so a voice whose node stays
+// put is sent none.
+typedef struct cog_scene_emitter {
+    cog_voice voice;
+    bool placed; // a position was sent
+    cog_vec3 sent;
+} cog_scene_emitter;
+
+// Moves the voice of each of scene's emitters to its node's world position, dropping silently those whose voice has
+// ended, and the listener to its node's world position and rotation if its node is in scene. Each prepare's.
+void cog_scene_sounds_follow(cog_scene scene, const char *call);
+
+// camera's viewport in a target of size pixels: its fractions of the target from its top left, each edge rounded to a
+// whole pixel and clamped to the target, so viewports sharing an edge neither overlap nor leave a gap; the whole target
+// for all zero. Its width or height may be 0.
+cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size);
+
+// A scene's cameras sorted by order, as cog_scene_get_cameras lists them, kept with its rendering state: each list
+// made since its last prepare stays valid until the next.
+typedef struct cog_scene_cameras {
+    cog_arena *arena;      // the lists made since the last prepare, NULL until the first
+    const cog_node *nodes; // the last list made, NULL for none
+    uint32_t count;
+} cog_scene_cameras;
+
+void cog_scene_cameras_free(cog_scene_cameras *cameras);
+
+// table's cameras sorted by order, those of one order in the table's order, into cameras: its last list where that
+// holds the same nodes, else a new one. A prepare first lets every list go with reset.
+void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *table, bool reset);
+
+// scene's cameras (render.c), NULL if scene cannot be used.
+cog_scene_cameras *cog_scene_get_camera_list(cog_scene scene, const char *call);
+
+// Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
+
+// cog:wgsl/scene's CogLight, as WGSL lays it out: a light in world space, with its defaults applied.
+typedef struct cog_scene_light {
+    cog_vec3 position;
+    uint32_t kind;      // its cog_light_type
+    cog_vec3 direction; // unit, down its node's -Z
+    float range;
+    cog_vec3 color;
+    float intensity;
+    float inner_cos, outer_cos; // of its half-angles
+    uint32_t layers, cast_shadows;
+} cog_scene_light;
+
+static_assert(sizeof(cog_scene_light) == 64);
+
+// A scene's lights as its prepare collected them, and each camera's visible ones, kept until its next prepare with its
+// rendering state, from the scene's create to its destroy.
+typedef struct cog_scene_lights {
+    cog_scene_light *lights; // in the light table's order
+    cog_node *nodes;         // each light's node
+    uint32_t count, capacity;
+    // Each camera's visible lights' nodes: cameras[i]'s are the visible_counts[i] from visible + i * count.
+    cog_node *cameras;
+    uint32_t *visible_counts;
+    uint32_t camera_count, camera_capacity;
+    cog_node *visible;
+    uint32_t visible_capacity;
+} cog_scene_lights;
+
+void cog_scene_lights_free(cog_scene_lights *lights);
+
+// Collects the lights of table into lights, from their nodes' world transforms, but for those cog_scene_node_shown
+// hides, with room for camera_count cameras' visible lights, those kept before dropped.
+void cog_scene_lights_collect(cog_scene_lights *lights, const cog_scene_table *table, uint32_t camera_count);
+
+// The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
+// count: every directional light, and each point and spot light whose range reaches the view's frustum.
+uint32_t cog_scene_lights_cull(const cog_scene_lights *lights, cog_mat4 view_projection, uint32_t *indices);
+
+// Keeps the lights camera_node's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after
+// a collect, up to its camera_count.
+void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_node camera_node, cog_mat4 view_projection);
+
+// scene's lights (render.c), NULL if scene cannot be used.
+cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
+
+// Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
+// "cog:shaders/text", "cog:shaders/clear", "cog:materials/default" and the meshes "cog:meshes/quad",
+// "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them:
+// a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
+// "cog:wgsl/text" are registered before main(). Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white
+// as unlit does.
 COG_THREADSAFE void cog_scene_embed(void);
 
-// Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
-// index buffer, each part of it, made on the main thread; it turns READY once they are.
+// The mesh kind's record: the mesh a node draws and, on a text node, its text, which owns that mesh (text.c). Removing
+// the record lets go of the text, mesh and all.
+typedef struct cog_scene_text cog_scene_text;
+typedef struct cog_scene_node_mesh {
+    cog_mesh mesh;        // 0 for none: a text node's until its first text is whole
+    cog_scene_text *text; // NULL but on a text node
+} cog_scene_node_mesh;
 
-// What drawing reads of a ready mesh.
+// The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
+// through their variant for the set of those locations the mesh has in a float, unorm or snorm format, from defines
+// naming them: HAS_UV for location 2 and HAS_COLOR for 4, and HAS_NORMAL, HAS_TANGENT, HAS_JOINTS and HAS_WEIGHTS for
+// 1, 3, 5 and 6. Locations a shader does not read, or holding an integer format, are left out of the set. A variant is
+// made the first time it is asked for, shared by every mesh with its set and kept for good; the shader itself is the
+// variant for the empty set. The main thread's.
+
+// A group 1 binding a built-in shader's material takes while it sets none of that name: a uniform's bytes, or an
+// embedded texture's or sampler's id.
+typedef struct cog_scene_default_binding {
+    const char *name;
+    cog_bytes data;
+    const char *texture, *sampler;
+} cog_scene_default_binding;
+
+// shader's group 1 defaults (api.md, Resources), their count in *count: none for a shader not built in.
+const cog_scene_default_binding *cog_scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
+
+// shader's variant for a mesh of layout; shader itself for any other shader.
+cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout);
+
+// Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
+bool cog_scene_shader_variants_pending(void);
+
+// Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
+// index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
+// drawn in its place once they are made.
+
+// The mesh resource type, for tests, which mark a mesh lost as the device's loss would.
+extern const cog_resource_type cog_scene_mesh_resource;
+
+// What drawing reads of a ready mesh. A gfx vertex layout holds 8 attributes, so a pipeline reading more of them reads
+// the rest through a second layout, in vertex buffer slot 1, over the same buffer.
 typedef struct cog_scene_mesh {
     cog_mesh_layout layout;
     uint32_t offsets[16]; // each location's, implied by the layout
     uint32_t stride;
+    uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1
     uint32_t vertex_count, index_count; // index_count 0: not indexed
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
+    cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } cog_scene_mesh;
+
+// Whether a shader reads format as floats: a float, half-float, unorm or snorm format, not an integer one or NONE.
+bool cog_scene_format_reads_as_float(uint8_t format);
 
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
 
-// Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader and its render state; it
-// turns READY with its shader, and FAILED with it.
+// Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader, its render state and its
+// group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
+// draws "cog:materials/default".
 
-// The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
-// first time it is asked for and kept with the material, and the material's instance size in *instance_size. 0 while
-// the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
-// pass: its shader lacks the pass's entry points, or reads a location mesh does not have, which is logged once. The
-// render callback's.
+// cog_material_create without embedding scene's resources, failing call: for the loader of "cog:materials/default",
+// which runs inside cog_scene_embed, under the lock a create's embedding would take again.
+COG_THREADSAFE cog_material cog_scene_material_create(cog_resource res, const cog_material_desc *desc,
+                                                      const char *call);
+
+// material's desc as its create kept it, the render state with it, its depth_compare DEFAULT read as LESS: false for 0
+// silently, for a stale handle failing call, and for one whose id still loads. What draws are ordered by and pipelines
+// made from. The main thread's.
+bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
+
+// The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
+// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout and
+// targets, from the variant of the material's shader for mesh's layout. Its fragment entry point is fs_<pass>, or none
+// where the shader has no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the
+// material or that variant is not ready, for 0 silently and a stale handle failing call, and where the material is
+// skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it reads a location mesh does not have,
+// logged once. The render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, uint32_t *instance_size, const char *call);
+                                             const cog_gfx_targets *targets, const char *call);
+
+// How many pipelines cog_scene_material_pipeline has made so far, across every material: for tests, which see later
+// frames reuse them.
+uint64_t cog_scene_pipelines_made(void);
+
+// Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
+// stale handle, failing call. The render callback's.
+bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
+
+// Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
+// name: for the materials scene keeps, such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md,
+// Resources), and what cog_material_set_binding does once it has checked its arguments. name and bind's data are
+// copied. From any thread, applied on the main thread at step 2 of the next frame, or at once inside the render
+// callback, as material changes are; a material destroyed first keeps nothing. Nothing for 0 silently, and for a stale
+// handle, failing call. On a material whose id still loads, it is held until the id's create puts the material, then
+// applied after it, in order. The name is resolved in group 1 of the shader once the shader is ready, a name it does
+// not declare there logged then, once.
+COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
+                                                   const char *call);
+
+// The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
+// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with a sampler of the
+// atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's
+// atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls are.
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+                                      const char *call);
+
+// Whether material is one of those cog_scene_atlas_material made, which a node's own material is not.
+bool cog_scene_material_kept(cog_material material);
+
+// Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
+// 1; one its shader does not declare there is left out. Nothing until the material is ready, for 0 silently, and for a
+// stale handle, failing call. The render callback's.
+void cog_scene_material_set_group_1(cog_material material, const char *call);
+
+// Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in
+// CPU memory, READY at its create, from any thread.
+
+// An animation a node plays, from when it was at 0: the time into it is scene_time * speed - start, so a change of
+// speed moves start and the time continues from where it was.
+typedef struct cog_scene_playing {
+    cog_animation animation; // 0 for none
+    double start;
+    float speed;
+    bool loop;
+} cog_scene_playing;
+
+// The animation kind's record: what a node plays, and what it fades from, from fade_start on the scene clock over
+// fade_length seconds, 0 for none. current.speed is the node's, kept while nothing plays, which the next animation
+// played takes.
+typedef struct cog_scene_animations {
+    cog_scene_playing current, previous;
+    double fade_start;
+    float fade_length;
+} cog_scene_animations;
+
+// cog:wgsl/scene's CogNodeAnimation and the animation fields of CogNode, as WGSL lays them out.
+typedef struct cog_scene_gpu_animation {
+    uint32_t data_offset; // in u32s
+    float start, speed, duration;
+    uint32_t looping;
+} cog_scene_gpu_animation;
+
+typedef struct cog_scene_gpu_animations {
+    cog_scene_gpu_animation current, previous;
+    float fade_start, fade_length;
+} cog_scene_gpu_animations;
+
+// The animation data of one prepare's group 0, from offset 0, each animation's once, padded to whole u32s. The main
+// thread's.
+typedef struct cog_scene_animation_data {
+    unsigned char *bytes;
+    uint32_t size, capacity;
+    uint64_t pack; // the prepare it is packed for: a new number for each
+} cog_scene_animation_data;
+
+// The animation fields of node's CogNode, each of its animations' data added to data the first time data's pack sees
+// it. An animation not READY, such as one whose id still loads, reads as none; a stale one fails call. Zero for a node
+// playing nothing. The render callback's.
+cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call);
+
+// Sprites (api.md, scene; architecture.md, Scene, Sprites).
+
+
+// cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
+typedef struct cog_scene_sprite {
+    cog_rect uv;           // on its page, 0..1
+    cog_insets nine_slice; // pixels
+    cog_vec2 size, pivot;
+    uint32_t page, flags;
+    uint32_t color; // sRGB-encoded R, G, B and linear alpha, a byte each from the lowest
+    uint32_t reserved;
+} cog_scene_sprite;
+
+static_assert(sizeof(cog_scene_sprite) == COG_SPRITE_INSTANCE_SIZE);
+
+// Text nodes (text.c; api.md, scene; architecture.md, Scene, Text). A text node's mesh record keeps the text, font and
+// style asked for, laid out once its font is ready, at once or by a prepare; the layout's glyph mesh replaces the one
+// drawn, with the font's material and CogText, once every glyph it needs is rasterized, so a text appears whole.
+
+// Lets go of record's text, destroying the mesh it owns, as the record goes or takes a mesh of the game's.
+void cog_scene_text_release(cog_scene_node_mesh *record);
+
+// Brings the text nodes among the mesh table's records up to date for a prepare: each laid out once its font is
+// ready, and its layout drawn once its glyphs are rasterized. The render callback's.
+void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call);
+
+// How many glyph meshes text nodes have built so far, each once its glyphs are rasterized, across every scene: for
+// tests, which see a mesh rebuilt once per change of text, font or style and on no other frame.
+uint64_t cog_scene_text_meshes_built(void);
+
+// An sRGB-encoded channel made linear, as colours reach shaders.
+static inline float cog_scene_linear(uint8_t channel) {
+    float c = channel / 255.0f;
+    return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
+}
 
 #endif // COG_SCENE_H

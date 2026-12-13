@@ -47,12 +47,11 @@ TEST(a_create_into_a_handle_neither_a_loading_ids_nor_from_cog_new_resource_id_r
                  cog_get_last_error());
 }
 
-TEST(a_streamed_sound_or_data_with_no_bytes_is_refused_with_why) {
-    EXPECT_ERROR("cog_sound_create: streaming is not supported yet");
+TEST(data_with_no_bytes_is_refused_with_why_decoded_or_streamed) {
     EXPECT_ERROR("cog_sound_create: data.ptr is NULL with a size of 4");
-    CHECK_EQ_UINT(0, cog_sound_create(cog_new_resource_id(), make_wav(), true).id);
-    CHECK_EQ_STR("cog_sound_create: streaming is not supported yet", cog_get_last_error());
     CHECK_EQ_UINT(0, cog_sound_create(cog_new_resource_id(), (cog_bytes){nullptr, 4}, false).id);
+    CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_sound_create(cog_new_resource_id(), (cog_bytes){nullptr, 4}, true).id);
     CHECK_EQ_STR("cog_sound_create: data.ptr is NULL with a size of 4", cog_get_last_error());
 }
 
@@ -138,7 +137,7 @@ TEST(a_sound_played_twice_gives_two_voices_whose_mix_is_their_sum) {
     check_child(&child);
 }
 
-// Created from a job: PENDING, then READY; bytes that are no WAV read FAILED, with the reason logged.
+// Created from a job: PENDING, then READY; bytes of no format read FAILED, with the reason logged.
 
 typedef struct from_a_job {
     cog_bytes data;
@@ -181,7 +180,7 @@ TEST_CHILD(creates_from_a_job) {
     printf("failed: 0x%016" PRIx64 "\n", failed.id);
 }
 
-TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_that_are_no_wav_read_failed_with_the_reason_logged) {
+TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_of_no_format_read_failed_with_the_reason_logged) {
     struct test_child child;
     SPAWN(creates_from_a_job, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -189,7 +188,7 @@ TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_that_are_no_w
     const char *line = strstr(child.output, "failed: 0x");
     CHECK(line && sscanf(line, "failed: 0x%" SCNx64, &handle) == 1);
     char expected[160];
-    snprintf(expected, sizeof expected, "ERROR: sound 0x%016" PRIx64 ": not a WAV file\nfailed: 0x%016" PRIx64 "\n",
+    snprintf(expected, sizeof expected, "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nfailed: 0x%016" PRIx64 "\n",
              handle, handle);
     CHECK_EQ_STR(expected, after_version(&child));
 }
@@ -218,10 +217,10 @@ TEST(playing_a_failed_sound_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(after_version(&child), ": not a WAV file\nERROR: cog_sound_play: sound 0x"));
+    CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x"));
 }
 
-// A sound whose id failed, since its loader's bytes are no WAV: playing it returns 0 with the id in the last error.
+// A sound whose id failed, since its loader's bytes are of no format: playing it returns 0 with the id in the last error.
 
 static void load_no_wav(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_sound_create(res, (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
@@ -245,7 +244,7 @@ TEST(playing_a_sound_whose_id_failed_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(plays_a_failed_id, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: not a WAV file\n"
+    CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: not Ogg Vorbis, MP3 or WAV\n"
                  "ERROR: cog_sound_play: \"audio/no wav.wav\" failed\n",
                  after_version(&child));
 }
@@ -322,15 +321,14 @@ TEST(a_sound_still_loading_plays_at_once_logging_nothing_and_starts_in_the_mix_r
     check_child(&child);
 }
 
-// Under cog_run, the default output plays a voice to its end. Opening an output may make sound, so this runs only on
-// GitHub Actions' disposable runner; a runner with no output skips it, as does single-thread mode, which opens none.
-// With no time limit: it ends once the voice has, or once the mix reports it has no output.
-
-static const char no_output[] = "audio: no output, so no sound";
+// Under cog_run, the default output plays a voice to its end, decoded or streamed, its stream decoded ahead by background
+// job items; on a runner with no output, miniaudio's null backend does, silently. Opening an output may make sound, so
+// this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none. With no time
+// limit: it ends once the voice has.
 
 static cog_sound on_device;
 static cog_voice device_voice;
-static bool device_played, had_no_output;
+static bool device_played;
 
 static void update_playing_on_the_device(void *) {
     if (!device_voice.id) {
@@ -341,32 +339,30 @@ static void update_playing_on_the_device(void *) {
     }
 }
 
-// The console's output, and the end of the run once the mix reports no output.
-static void log_hearing_no_output(void *, cog_log_level level, const char *message) {
-    fprintf(level >= COG_LOG_WARN ? stderr : stdout, "%s\n", message);
-    if (strstr(message, no_output)) {
-        __atomic_store_n(&had_no_output, true, __ATOMIC_SEQ_CST);
-        cog_quit();
-    }
+static void play_on_the_device(bool stream) {
+    on_device = cog_sound_create(cog_new_resource_id(), make_wav(), stream);
+    cog_on_update(update_playing_on_the_device, nullptr);
+    cog_run();
+    CHECK(device_played);
 }
 
 TEST_CHILD(plays_on_the_device) {
-    cog_on_log(log_hearing_no_output, nullptr);
-    on_device = cog_sound_create(cog_new_resource_id(), make_wav(), false);
-    cog_on_update(update_playing_on_the_device, nullptr);
-    cog_run();
-    if (__atomic_load_n(&had_no_output, __ATOMIC_SEQ_CST)) printf("%s\n", no_output);
-    else CHECK(device_played);
+    play_on_the_device(false);
 }
 
-TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end) {
+TEST_CHILD(streams_on_the_device) {
+    play_on_the_device(true);
+}
+
+TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end_decoded_or_streamed) {
     if (!on_github_actions()) SKIP("opening an audio output runs only on GitHub Actions");
 #ifdef COG_SINGLE_THREAD
     SKIP("single-thread mode opens no audio output");
 #endif
     struct test_child child;
     SPAWN(plays_on_the_device, &child);
-    if (strstr(child.output, no_output)) SKIP("%s", no_output);
+    CHECK_EQ_INT(0, child.exit_code);
+    SPAWN(streams_on_the_device, &child);
     CHECK_EQ_INT(0, child.exit_code);
 }
 

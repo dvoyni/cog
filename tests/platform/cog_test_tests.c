@@ -19,6 +19,29 @@ TEST(a_step_outside_cog_test_run_runs_nothing_and_fails) {
     CHECK(!cog_test_step());
 }
 
+// A child's output, read after its version's line: the lines the system logged are dropped, the child's and cog's
+// kept.
+
+TEST(a_childs_output_after_its_version_drops_the_lines_the_system_logged_and_keeps_cogs) {
+    struct test_child child = {};
+    snprintf(child.output, sizeof child.output, "%s",
+             "cog 0.1.0\n"
+             "2026-12-13 09:32:32.200 test-platform[10292:28752] TSM AdjustCapsLockLED - Auto\n"
+             "ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+             "2026-12-13 09:32:32.201 test-platform[10292:a0b] another\n"
+             "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+             "2026-12-13 09:32:32 test-platform[10292:28752] no milliseconds\n"
+             "2026-12-13 09:32:32.202 test-platform: no process id\n"
+             "2026-12-13 09:32:32.203 test-platform[10292:28752] at the end, unended");
+    const char *kept = "ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+                       "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+                       "2026-12-13 09:32:32 test-platform[10292:28752] no milliseconds\n"
+                       "2026-12-13 09:32:32.202 test-platform: no process id\n";
+    CHECK_EQ_STR(kept, after_version(&child));
+    CHECK_EQ_STR(kept, after_version(&child));
+    CHECK_EQ_INT(0, strncmp("cog 0.1.0\n", child.output, strlen("cog 0.1.0\n")));
+}
+
 #if TARGET_OS_OSX
 
 #include <pthread.h>
@@ -308,6 +331,37 @@ TEST_CHILD(runs_windowed) {
 TEST(a_windowed_run_opens_the_window_at_its_size_before_the_body_and_its_steps_render_to_the_surface_without_errors) {
     struct test_child child;
     SPAWN_DRAWN(runs_windowed, &child);
+    check_child(&child);
+}
+
+// A windowed run's window floats above other applications' normal windows and joins every Space, so the window server
+// shows it while the user works in another application. On a fake surface, so no GPU device is made.
+
+static cog_macos_window_info floating;
+
+static cog_gfx_texture acquire_fake(void) {
+    return (cog_gfx_texture){1};
+}
+
+static void present_nothing(void) {}
+
+static int body_reading_the_window(void *) {
+    cog_macos_read_window(&floating);
+    return 0;
+}
+
+TEST_CHILD(floats_the_window) {
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
+    CHECK(floating.above_normal);
+    CHECK(floating.on_every_space);
+}
+
+TEST(a_windowed_runs_window_sits_above_normal_windows_and_joins_every_space) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(floats_the_window, &child);
     check_child(&child);
 }
 

@@ -123,7 +123,8 @@ void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *
 // pending, and closed once the loader returns; a file not found, failed or at no valid path fails the id instead,
 // logged as "\"<id>\": ...", with no loader called. A cog_resource_read is such an item too, holding the request's
 // work open until its callback has returned, which runs as the request's work. Unloading the id closes its pending
-// reads, calling nothing. The built-in "*" loader, registered before the game's first registration, makes CPU data. The request's work is done once the loader and all
+// reads, calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader,
+// making CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all
 // the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if
 // it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
 // its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also

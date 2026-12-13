@@ -1,9 +1,12 @@
-// Texture readback: the offscreen target, the window's and an RGBA8 texture read back exactly, polled from PENDING to
-// READY, data kept until closed, reads refused outside the render callback, inside a pass and for stale textures,
-// handle 0, and the probe helper's failures (api.md, Readback; architecture.md, Graphics, Readback, and Testing).
-// Engine tests run in a child each.
+// Readback: the offscreen target, the window's and an RGBA8 texture read back exactly, polled from PENDING to READY,
+// data kept until closed, reads refused outside the render callback, inside a pass and for stale textures, handle 0,
+// and the probe helper's failures; regions of a mip, an array layer, a cube face, a 3D slice and the screen, every
+// uncompressed colour format and a DEPTH32F depth, a read between two passes, buffer ranges, polled from a job too,
+// the textures, regions and ranges refused, and a pending read abandoned (api.md, Readback; architecture.md, Graphics,
+// Readback, and Testing). Engine tests run in a child each.
 
 #include "gfx/gfx.h"
+#include "gfx/native/native.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "probe.h"
@@ -29,6 +32,16 @@ TEST(a_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) 
     EXPECT_ERROR("cog_gfx_read_texture: valid only inside the render callback");
     CHECK_EQ_UINT(0, cog_gfx_read_texture((cog_gfx_texture){1}, nullptr).id);
     CHECK_EQ_STR("cog_gfx_read_texture: valid only inside the render callback", cog_get_last_error());
+}
+
+TEST(a_buffer_read_outside_the_render_callback_returns_0_names_the_call_and_is_logged) {
+    EXPECT_ERROR("cog_gfx_read_buffer: valid only inside the render callback");
+    CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){1}, 0, 4).id);
+    CHECK_EQ_STR("cog_gfx_read_buffer: valid only inside the render callback", cog_get_last_error());
+}
+
+TEST(a_buffer_read_of_handle_0_returns_0_silently) {
+    CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id);
 }
 
 #if TARGET_OS_OSX
@@ -285,6 +298,458 @@ TEST(the_probe_helper_fails_naming_the_point_and_both_colours) {
     CHECK(strstr(child.output, "the pixel at (3, 1) is (0, 0, 255, 255), not (255, 0, 0, 255)"));
     // The point that matched is not named.
     CHECK(!strstr(child.output, "(1, 2)"));
+}
+
+// ---- Regions, formats, depth and buffers, each read the next render starts, its bytes checked once its step returns.
+
+// A read the next render starts: of the render's target's region, of texture's, or of buffer's range; and the readback
+// it started, with the last error then.
+typedef struct queued_read {
+    bool screen;
+    cog_gfx_texture texture;
+    cog_gfx_texture_region region;
+    cog_gfx_buffer buffer;
+    uint64_t offset, size;
+    cog_gfx_readback readback;
+    char error[160]; // the last error once started
+} queued_read;
+
+static queued_read reads[24];
+static uint32_t read_count;
+static bool clear_screen;            // the target cleared to red before the reads
+static cog_gfx_texture depth_target; // cleared to 0.25 before the reads, if any
+
+static void render_reads(void *, cog_gfx_texture target) {
+    if (clear_screen) {
+        cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+        cog_gfx_pass_end();
+    }
+    if (depth_target.id) {
+        cog_gfx_pass_begin(&(cog_gfx_pass){.depth = {.texture = depth_target, .clear = {0.25f}}});
+        cog_gfx_pass_end();
+    }
+    for (uint32_t i = 0; i < read_count; i++) {
+        queued_read *r = &reads[i];
+        if (r->readback.id) continue;
+        if (r->buffer.id)
+            r->readback = cog_gfx_read_buffer(r->buffer, r->offset, r->size);
+        else
+            r->readback = cog_gfx_read_texture(r->screen ? target : r->texture, &r->region);
+        snprintf(r->error, sizeof r->error, "%s", cog_get_last_error());
+    }
+}
+
+// Queues a read for the next render: its index.
+static uint32_t queue_read(queued_read r) {
+    reads[read_count] = r;
+    return read_count++;
+}
+
+static uint32_t read_region(cog_gfx_texture texture, cog_gfx_texture_region region) {
+    return queue_read((queued_read){.texture = texture, .region = region});
+}
+
+// Bytes for a texture's data: seed, then each the next 13 on, 1 to 61, which no 16- or 32-bit float reads as infinite
+// or NaN, so every format stores them as they are.
+static void fill(uint8_t *bytes, size_t size, uint32_t seed) {
+    for (size_t i = 0; i < size; i++) bytes[i] = (uint8_t)(1 + (seed + i * 13) % 61);
+}
+
+// Copies the w by h pixels of pixel_bytes at x, y of rows width pixels wide into region, tightly packed.
+static void cut(const uint8_t *rows, size_t width, size_t pixel_bytes, size_t x, size_t y, size_t w, size_t h,
+                uint8_t *region) {
+    for (size_t row = 0; row < h; row++)
+        memcpy(region + row * w * pixel_bytes, rows + ((y + row) * width + x) * pixel_bytes, w * pixel_bytes);
+}
+
+// Whether read i landed READY with exactly size bytes from want.
+static bool read_gave(uint32_t i, const void *want, size_t size) {
+    if (cog_gfx_readback_poll(reads[i].readback) != COG_GFX_READBACK_READY) return false;
+    cog_bytes data = cog_gfx_readback_get_data(reads[i].readback);
+    return data.size == size && memcmp(data.ptr, want, size) == 0;
+}
+
+static void close_reads(void) {
+    for (uint32_t i = 0; i < read_count; i++) cog_gfx_readback_close(reads[i].readback);
+    read_count = 0;
+}
+
+static cog_gfx_texture texture_of(cog_gfx_texture_type type, cog_gfx_format format, cog_size size, uint32_t layers,
+                                  uint32_t mips) {
+    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+                                                              .type = type,
+                                                              .format = format,
+                                                              .size = size,
+                                                              .layers = layers,
+                                                              .mips = mips,
+                                                          });
+}
+
+// A child running checks, whose CHECKs return from it, offscreen in a target of w by h pixels, 0 by 0 for the default,
+// rendering with render.
+#define OFFSCREEN_CHILD(child, render, w, h, checks)                                                                   \
+    static int body_##checks(void *) {                                                                                 \
+        checks();                                                                                                      \
+        return 0;                                                                                                      \
+    }                                                                                                                  \
+    TEST_CHILD(child) {                                                                                                \
+        cog_on_render(render, nullptr);                                                                                \
+        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {w, h}}, body_##checks, nullptr));    \
+    }
+
+// A mip, an array layer, a cube face and a 3D slice, each written whole by an update, read whole and in part; and a
+// part of the screen cleared to red, in BGRA order.
+
+static void check_regions(void) {
+    uint8_t mip1[4 * 3 * 4], layer2[5 * 3 * 4], face3[4 * 4 * 4], slice2[4 * 4 * 4], part[4 * 4 * 4];
+    fill(mip1, sizeof mip1, 1);
+    fill(layer2, sizeof layer2, 2);
+    fill(face3, sizeof face3, 3);
+    fill(slice2, sizeof slice2, 4);
+    cog_gfx_texture mips = texture_of(COG_GFX_TEXTURE_2D, COG_GFX_FORMAT_RGBA8, (cog_size){8, 6}, 1, 3);
+    cog_gfx_texture array = texture_of(COG_GFX_TEXTURE_2D_ARRAY, COG_GFX_FORMAT_RGBA8, (cog_size){5, 3}, 3, 1);
+    cog_gfx_texture cube = texture_of(COG_GFX_TEXTURE_CUBE, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 6, 1);
+    cog_gfx_texture volume = texture_of(COG_GFX_TEXTURE_3D, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 4, 1);
+    cog_gfx_texture_update(mips, &(cog_gfx_texture_region){.mip = 1}, COG_BYTES(mip1));
+    cog_gfx_texture_update(array, &(cog_gfx_texture_region){.layer = 2, .size = {5, 3}}, COG_BYTES(layer2));
+    cog_gfx_texture_update(cube, &(cog_gfx_texture_region){.layer = 3}, COG_BYTES(face3));
+    cog_gfx_texture_update(volume, &(cog_gfx_texture_region){.layer = 2}, COG_BYTES(slice2));
+    uint32_t whole_mip = read_region(mips, (cog_gfx_texture_region){.mip = 1});
+    uint32_t part_mip = read_region(mips, (cog_gfx_texture_region){.mip = 1, .x = 1, .y = 1, .size = {2, 2}});
+    uint32_t whole_layer = read_region(array, (cog_gfx_texture_region){.layer = 2});
+    uint32_t part_layer = read_region(array, (cog_gfx_texture_region){.layer = 2, .x = 2, .y = 1, .size = {3, 2}});
+    uint32_t whole_face = read_region(cube, (cog_gfx_texture_region){.layer = 3});
+    uint32_t part_slice = read_region(volume, (cog_gfx_texture_region){.layer = 2, .x = 1, .size = {3, 4}});
+    uint32_t screen = queue_read((queued_read){.screen = true, .region = {.x = 1, .y = 1, .size = {2, 2}}});
+    clear_screen = true;
+    // Uploaded and written at the step's start, then read in its render.
+    CHECK(cog_test_step());
+    CHECK(read_gave(whole_mip, mip1, sizeof mip1));
+    cut(mip1, 4, 4, 1, 1, 2, 2, part);
+    CHECK(read_gave(part_mip, part, 2 * 2 * 4));
+    CHECK(read_gave(whole_layer, layer2, sizeof layer2));
+    cut(layer2, 5, 4, 2, 1, 3, 2, part);
+    CHECK(read_gave(part_layer, part, 3 * 2 * 4));
+    CHECK(read_gave(whole_face, face3, sizeof face3));
+    cut(slice2, 4, 4, 1, 0, 3, 4, part);
+    CHECK(read_gave(part_slice, part, 3 * 4 * 4));
+    const uint8_t red[] = {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255};
+    CHECK(read_gave(screen, red, sizeof red));
+    close_reads();
+}
+
+OFFSCREEN_CHILD(reads_regions, render_reads, 6, 5, check_regions)
+
+TEST(regions_of_a_mip_an_array_layer_a_cube_face_a_3d_slice_and_the_screen_read_back_their_bytes_rows_packed) {
+    struct test_child child;
+    SPAWN(reads_regions, &child);
+    check_child(&child);
+}
+
+// Every uncompressed colour format, read as stored; a DEPTH32F depth attachment cleared to 0.25, whole and in part.
+
+static const cog_gfx_format color_formats[] = {
+    COG_GFX_FORMAT_R8,      COG_GFX_FORMAT_RG8,     COG_GFX_FORMAT_RGBA8,  COG_GFX_FORMAT_RGBA8_SRGB,
+    COG_GFX_FORMAT_BGRA8,   COG_GFX_FORMAT_BGRA8_SRGB, COG_GFX_FORMAT_RGB10A2, COG_GFX_FORMAT_R16F,
+    COG_GFX_FORMAT_RG16F,   COG_GFX_FORMAT_RGBA16F, COG_GFX_FORMAT_R32F,   COG_GFX_FORMAT_RG32F,
+    COG_GFX_FORMAT_RGBA32F, COG_GFX_FORMAT_R32U,
+};
+constexpr uint32_t color_format_count = sizeof color_formats / sizeof color_formats[0];
+
+static void check_formats(void) {
+    static uint8_t stored[color_format_count][3 * 2 * 16];
+    size_t sizes[color_format_count];
+    for (uint32_t i = 0; i < color_format_count; i++) {
+        sizes[i] = 3 * 2 * cog_gfx_pixel_bytes(color_formats[i]);
+        fill(stored[i], sizes[i], i);
+        cog_gfx_texture texture = cog_gfx_texture_create(
+            cog_new_resource_id(),
+            &(cog_gfx_texture_desc){.format = color_formats[i], .size = {3, 2}, .data = {stored[i], sizes[i]}});
+        read_region(texture, (cog_gfx_texture_region){});
+    }
+    depth_target = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+                                                                      .format = COG_GFX_FORMAT_DEPTH32F,
+                                                                      .size = {5, 3},
+                                                                      .render_target = true,
+                                                                  });
+    uint32_t whole_depth = read_region(depth_target, (cog_gfx_texture_region){});
+    uint32_t part_depth = read_region(depth_target, (cog_gfx_texture_region){.x = 1, .y = 1, .size = {3, 2}});
+    CHECK(cog_test_step());
+    for (uint32_t i = 0; i < color_format_count; i++) {
+        if (read_gave(i, stored[i], sizes[i])) continue;
+        char message[64];
+        snprintf(message, sizeof message, "%s did not read back as stored", cog_gfx_format_name(color_formats[i]));
+        CHECK_EQ_STR("", message);
+    }
+    float quarters[5 * 3];
+    for (int i = 0; i < 5 * 3; i++) quarters[i] = 0.25f;
+    CHECK(read_gave(whole_depth, quarters, 5 * 3 * sizeof(float)));
+    CHECK(read_gave(part_depth, quarters, 3 * 2 * sizeof(float)));
+    close_reads();
+}
+
+OFFSCREEN_CHILD(reads_formats, render_reads, 0, 0, check_formats)
+
+TEST(every_uncompressed_colour_format_reads_back_as_stored_and_a_depth32f_attachment_cleared_to_a_quarter_reads_it) {
+    struct test_child child;
+    SPAWN(reads_formats, &child);
+    check_child(&child);
+}
+
+// A read between two passes, which shows the first's red and not the second's blue.
+
+static cog_gfx_readback between, after;
+
+static void render_two_passes(void *, cog_gfx_texture target) {
+    if (between.id) return;
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 0, 1}}});
+    cog_gfx_pass_end();
+    between = cog_gfx_read_texture(target, nullptr);
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    cog_gfx_pass_end();
+    after = cog_gfx_read_texture(target, nullptr);
+}
+
+// Whether readback is READY with every pixel of size bytes in pixel's.
+static bool every_pixel(cog_gfx_readback readback, size_t size, const uint8_t pixel[4]) {
+    if (cog_gfx_readback_poll(readback) != COG_GFX_READBACK_READY) return false;
+    cog_bytes data = cog_gfx_readback_get_data(readback);
+    if (data.size != size) return false;
+    for (size_t i = 0; i < size; i += 4)
+        if (memcmp((const uint8_t *)data.ptr + i, pixel, 4) != 0) return false;
+    return true;
+}
+
+static void check_between_passes(void) {
+    CHECK(cog_test_step());
+    const uint8_t red[] = {0, 0, 255, 255}, blue[] = {255, 0, 0, 255};
+    CHECK(every_pixel(between, 3 * 2 * 4, red));
+    CHECK(every_pixel(after, 3 * 2 * 4, blue));
+    cog_gfx_readback_close(between);
+    cog_gfx_readback_close(after);
+}
+
+OFFSCREEN_CHILD(reads_between_passes, render_two_passes, 3, 2, check_between_passes)
+
+TEST(a_read_between_two_passes_shows_the_first_passs_pixels_and_not_the_seconds) {
+    struct test_child child;
+    SPAWN(reads_between_passes, &child);
+    check_child(&child);
+}
+
+// A buffer's range and the whole of it; the range polled and read from a job, on a worker where there are workers.
+
+typedef struct job_read {
+    cog_gfx_readback readback;
+    cog_gfx_readback_state state;
+    uint8_t data[64];
+    size_t size;
+    uint32_t thread;
+} job_read;
+
+static bool read_in_job(void *payload, uint32_t) {
+    job_read *j = payload;
+    j->state = cog_gfx_readback_poll(j->readback);
+    cog_bytes data = cog_gfx_readback_get_data(j->readback);
+    j->size = data.size;
+    if (data.size <= sizeof j->data) memcpy(j->data, data.ptr, data.size);
+    j->thread = cog_job_get_thread_index();
+    return true;
+}
+
+static void check_buffer(void) {
+    uint8_t contents[64];
+    fill(contents, sizeof contents, 5);
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(contents));
+    uint32_t range = queue_read((queued_read){.buffer = buffer, .offset = 8, .size = 20});
+    uint32_t whole = queue_read((queued_read){.buffer = buffer, .size = sizeof contents});
+    CHECK(cog_test_step());
+    CHECK(read_gave(range, contents + 8, 20));
+    CHECK(read_gave(whole, contents, sizeof contents));
+    job_read in_job = {.readback = reads[range].readback};
+    cog_job job = cog_job_run(read_in_job, &in_job, 1, COG_JOB_HIGH);
+    // Where there are workers, one runs it, the main thread waiting on its being done.
+    if (cog_job_get_worker_count()) {
+        while (!cog_job_is_done(job)) {}
+        CHECK(in_job.thread != 0);
+    } else {
+        cog_job_wait(job);
+    }
+    cog_job_release(job);
+    CHECK_EQ_INT(COG_GFX_READBACK_READY, in_job.state);
+    CHECK_EQ_UINT(20, in_job.size);
+    CHECK(memcmp(in_job.data, contents + 8, 20) == 0);
+    close_reads();
+}
+
+OFFSCREEN_CHILD(reads_a_buffer, render_reads, 0, 0, check_buffer)
+
+TEST(a_buffers_range_reads_back_its_bytes_the_same_polled_and_read_from_a_job) {
+    struct test_child child;
+    SPAWN(reads_a_buffer, &child);
+    check_child(&child);
+}
+
+// Textures and regions refused, each returning 0 with the last error set and logged.
+
+static cog_gfx_texture bc1, depth16, stencil, msaa, plain;
+
+// The end of a format's refusal.
+#define ONLY_READ "only uncompressed colour formats and DEPTH32F are"
+
+static const struct {
+    const cog_gfx_texture *texture;
+    cog_gfx_texture_region region;
+    const char *error;
+} texture_refusals[] = {
+    {&bc1, {}, "cog_gfx_read_texture: the texture is BC1, a format not read back: " ONLY_READ},
+    {&depth16, {}, "cog_gfx_read_texture: the texture is DEPTH16, a format not read back: " ONLY_READ},
+    {&stencil, {}, "cog_gfx_read_texture: the texture is DEPTH24_STENCIL8, a format not read back: " ONLY_READ},
+    {&msaa, {}, "cog_gfx_read_texture: the texture is multisampled, which is not read back: read its resolve texture"},
+    {&plain, {.mip = 2}, "cog_gfx_read_texture: region->mip 2 is past the texture's 2 mips"},
+    {&plain, {.layer = 1}, "cog_gfx_read_texture: region->layer 1 is past the 1 layers of mip 0"},
+    {&plain, {.x = 3, .size = {2, 2}}, "cog_gfx_read_texture: region {3, 0, 2, 2} is outside mip 0's {4, 4}"},
+    {&plain, {.mip = 1, .y = 2, .size = {1, 1}}, "cog_gfx_read_texture: region {0, 2, 1, 1} is outside mip 1's {2, 2}"},
+    {&plain, {.x = 1, .y = 1}, "cog_gfx_read_texture: region's size is {0, 0}, the whole mip, from {1, 1}, not {0, 0}"},
+};
+constexpr uint32_t texture_refusal_count = sizeof texture_refusals / sizeof texture_refusals[0];
+
+static cog_gfx_texture render_target_of(cog_gfx_format format, uint32_t samples) {
+    return cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+                                                              .format = format,
+                                                              .size = {4, 4},
+                                                              .samples = samples,
+                                                              .render_target = true,
+                                                          });
+}
+
+static void check_texture_refusals(void) {
+    static const uint8_t block[8] = {};
+    bc1 = cog_gfx_texture_create(cog_new_resource_id(), &(cog_gfx_texture_desc){
+                                                            .format = COG_GFX_FORMAT_BC1,
+                                                            .size = {4, 4},
+                                                            .data = COG_BYTES(block),
+                                                        });
+    depth16 = render_target_of(COG_GFX_FORMAT_DEPTH16, 1);
+    stencil = render_target_of(COG_GFX_FORMAT_DEPTH24_STENCIL8, 1);
+    msaa = render_target_of(COG_GFX_FORMAT_RGBA8, 4);
+    plain = texture_of(COG_GFX_TEXTURE_2D, COG_GFX_FORMAT_RGBA8, (cog_size){4, 4}, 1, 2);
+    for (uint32_t i = 0; i < texture_refusal_count; i++)
+        read_region(*texture_refusals[i].texture, texture_refusals[i].region);
+    CHECK(cog_test_step());
+    for (uint32_t i = 0; i < texture_refusal_count; i++) {
+        CHECK_EQ_UINT(0, reads[i].readback.id);
+        CHECK_EQ_STR(texture_refusals[i].error, reads[i].error);
+    }
+    read_count = 0;
+}
+
+OFFSCREEN_CHILD(refuses_textures, render_reads, 0, 0, check_texture_refusals)
+
+// Each error's line as logged, "ERROR: " and the error, in order, written into log.
+#define LOGGED(errors, count, log)                                                                                     \
+    do {                                                                                                               \
+        size_t at_ = 0;                                                                                                \
+        for (uint32_t i_ = 0; i_ < (count); i_++)                                                                      \
+            at_ += (size_t)snprintf((log) + at_, sizeof(log) - at_, "ERROR: %s\n", (errors)[i_].error);               \
+    } while (0)
+
+TEST(a_read_of_a_compressed_depth16_depth24_stencil8_or_multisampled_texture_or_outside_its_level_returns_0_logged) {
+    struct test_child child;
+    SPAWN(refuses_textures, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    char log[2048];
+    LOGGED(texture_refusals, texture_refusal_count, log);
+    CHECK_EQ_STR(log, after_version(&child));
+}
+
+// Buffer ranges refused, each returning 0 with the last error set and logged: inside a pass, past the end, off
+// multiples of 4; and handle 0, silently.
+
+static const struct {
+    bool in_pass;
+    uint64_t offset, size;
+    const char *error;
+} buffer_refusals[] = {
+    {true, 0, 4, "cog_gfx_read_buffer: valid only outside passes: end the pass first"},
+    {false, 60, 8, "cog_gfx_read_buffer: a range of 8 bytes at 60 runs past the buffer's 64"},
+    {false, 2, 4, "cog_gfx_read_buffer: a range of 4 bytes at 2: both must be multiples of 4, the size above 0"},
+    {false, 0, 6, "cog_gfx_read_buffer: a range of 6 bytes at 0: both must be multiples of 4, the size above 0"},
+    {false, 0, 0, "cog_gfx_read_buffer: a range of 0 bytes at 0: both must be multiples of 4, the size above 0"},
+};
+constexpr uint32_t buffer_refusal_count = sizeof buffer_refusals / sizeof buffer_refusals[0];
+
+static cog_gfx_buffer refused_buffer;
+static char buffer_errors[buffer_refusal_count][128];
+static bool buffer_reads_0, zero_buffer_silent;
+
+static void render_refusing_buffers(void *, cog_gfx_texture target) {
+    if (!refused_buffer.id || buffer_errors[0][0]) return;
+    buffer_reads_0 = true;
+    for (uint32_t i = 0; i < buffer_refusal_count; i++) {
+        if (buffer_refusals[i].in_pass) cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
+        buffer_reads_0 &= !cog_gfx_read_buffer(refused_buffer, buffer_refusals[i].offset, buffer_refusals[i].size).id;
+        snprintf(buffer_errors[i], sizeof buffer_errors[i], "%s", cog_get_last_error());
+        if (buffer_refusals[i].in_pass) cog_gfx_pass_end();
+    }
+    buffer_reads_0 &= !cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id;
+    zero_buffer_silent = strcmp(buffer_errors[buffer_refusal_count - 1], cog_get_last_error()) == 0;
+}
+
+static void check_buffer_refusals(void) {
+    uint8_t contents[64] = {};
+    refused_buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(contents));
+    CHECK(cog_test_step());
+    CHECK(buffer_reads_0);
+    for (uint32_t i = 0; i < buffer_refusal_count; i++) CHECK_EQ_STR(buffer_refusals[i].error, buffer_errors[i]);
+    CHECK(zero_buffer_silent);
+}
+
+OFFSCREEN_CHILD(refuses_buffer_ranges, render_refusing_buffers, 0, 0, check_buffer_refusals)
+
+TEST(a_buffer_read_in_a_pass_past_the_end_or_off_multiples_of_4_returns_0_logged_and_of_handle_0_returns_0_silently) {
+    struct test_child child;
+    SPAWN(refuses_buffer_ranges, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    char log[1024];
+    LOGGED(buffer_refusals, buffer_refusal_count, log);
+    CHECK_EQ_STR(log, after_version(&child));
+}
+
+// A pending read closed: its staging buffer is held until its copy completes, then freed, and its handle is stale.
+
+static uint32_t staged_before, staged_while_pending, staged_after_close;
+static cog_gfx_readback_state closed_state = COG_GFX_READBACK_PENDING;
+
+static void render_abandoning(void *, cog_gfx_texture target) {
+    if (closed_state != COG_GFX_READBACK_PENDING) return;
+    staged_before = cog_gfx_staging_buffer_count();
+    cog_gfx_readback readback = cog_gfx_read_texture(target, nullptr);
+    staged_while_pending = cog_gfx_staging_buffer_count();
+    cog_gfx_readback_close(readback);
+    staged_after_close = cog_gfx_staging_buffer_count();
+    closed_state = cog_gfx_readback_poll(readback);
+}
+
+static void check_abandoned(void) {
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(0, staged_before);
+    CHECK_EQ_UINT(1, staged_while_pending);
+    // Closing leaves the copy to complete, and its step waited for it.
+    CHECK_EQ_UINT(1, staged_after_close);
+    CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
+    CHECK_EQ_INT(COG_GFX_READBACK_FAILED, closed_state);
+}
+
+OFFSCREEN_CHILD(abandons_a_read, render_abandoning, 0, 0, check_abandoned)
+
+TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_its_handle_polls_failed_and_stale) {
+    struct test_child child;
+    SPAWN(abandons_a_read, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *logs = after_version(&child);
+    CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_poll: readback 0x"));
+    CHECK_EQ_STR("", logs);
 }
 
 #endif

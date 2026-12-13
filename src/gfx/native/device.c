@@ -10,6 +10,7 @@
 #include "cog.h"
 #include "wgpu.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,9 +32,15 @@ static struct {
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
-    WGPURenderPassEncoder pass; // the pass begun, if any
+    // The pass begun, if any: whether there is one, and while it is encoded, its encoder and what it draws into, its
+    // textures held. One refused, or whose textures are not ready, draws nothing.
+    bool in_pass;
+    WGPURenderPassEncoder pass;
+    cog_gfx_pass_plan plan;
     struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
 } gpu;
+
+uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
 
 // The adapter's vendor and name, written once as the device is made, then published by adapter_known, an atomic, for
 // any thread to read.
@@ -55,6 +62,10 @@ cog_gfx_format cog_gfx_get_screen_format(void) {
 
 WGPUDevice cog_gfx_device(void) {
     return gpu.device;
+}
+
+WGPUCommandEncoder cog_gfx_frame_encoder(void) {
+    return gpu.encoder;
 }
 
 // A string view's length, for "%.*s".
@@ -356,24 +367,43 @@ static cog_gfx_texture begin_frame(cog_gfx_texture target) {
     return target;
 }
 
+// Holds plan's textures while its pass is encoded, or, if not hold, lets them go.
+static void hold_textures(const cog_gfx_pass_plan *plan, bool hold) {
+    for (int i = 0; i < 5; i++) {
+        cog_gfx_object *objects[] = {plan->attached[i].texture, plan->attached[i].resolve};
+        for (int j = 0; j < 2; j++) {
+            if (!objects[j]) continue;
+            if (hold)
+                cog_gfx_object_hold(objects[j]);
+            else
+                cog_gfx_object_drop(objects[j]);
+        }
+    }
+}
+
 static void end_pass(void) {
     cog_gfx_draw_reset();
+    gpu.in_pass = false;
     if (!gpu.pass) return;
     wgpuRenderPassEncoderEnd(gpu.pass);
     wgpuRenderPassEncoderRelease(gpu.pass);
     gpu.pass = nullptr;
+    hold_textures(&gpu.plan, false);
+    gpu.plan = (cog_gfx_pass_plan){};
 }
 
 static void map_copies(void);
 
-// Ends the frame begin_frame started, with a pass the render left begun, submits its commands, maps its readbacks'
-// copies, and lands the readbacks whose copies are mapped by now, or, if wait and it made copies, once the GPU has
-// finished the frame.
+// Ends the frame begin_frame started, with a pass the render left begun, submits its commands after the uniform memory
+// its data bindings wrote and the mips of the layers written, maps its readbacks' copies, and lands the readbacks whose
+// copies are mapped by now, or, if wait and it made copies, once the GPU has finished the frame.
 static void end_frame(bool wait) {
     rendering = false;
     end_pass();
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
-    wgpuQueueSubmit(gpu.queue, 1, &commands);
+    // Submitted at once, the mips of the layers written so far go before the frame's draws.
+    cog_gfx_generate_written_mips();
+    cog_gfx_uniforms_submit(gpu.queue, commands);
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(gpu.encoder);
     gpu.encoder = nullptr;
@@ -500,6 +530,20 @@ static WGPUFilterMode filter_mode(cog_gfx_filter filter) {
     return filter == COG_GFX_FILTER_NEAREST ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear;
 }
 
+static WGPUCompareFunction compare_function(cog_gfx_compare compare) {
+    switch (compare) {
+    case COG_GFX_COMPARE_NEVER: return WGPUCompareFunction_Never;
+    case COG_GFX_COMPARE_LESS: return WGPUCompareFunction_Less;
+    case COG_GFX_COMPARE_LESS_EQUAL: return WGPUCompareFunction_LessEqual;
+    case COG_GFX_COMPARE_EQUAL: return WGPUCompareFunction_Equal;
+    case COG_GFX_COMPARE_GREATER: return WGPUCompareFunction_Greater;
+    case COG_GFX_COMPARE_GREATER_EQUAL: return WGPUCompareFunction_GreaterEqual;
+    case COG_GFX_COMPARE_NOT_EQUAL: return WGPUCompareFunction_NotEqual;
+    case COG_GFX_COMPARE_ALWAYS: return WGPUCompareFunction_Always;
+    default: return WGPUCompareFunction_Undefined;
+    }
+}
+
 // The device's first error since the scope was pushed: wgpu-native answers before popping returns.
 typedef struct scope_answer {
     bool failed;
@@ -539,6 +583,12 @@ static void make_buffer(cog_gfx_object *object) {
                                                          .size = buffer_size(object),
                                                          .mappedAtCreation = object->data != nullptr,
                                                      });
+    if (object->gpu) __atomic_add_fetch(&cog_gfx_gpu_buffers_made, 1, __ATOMIC_RELAXED);
+}
+
+static void unmake_buffer(WGPUBuffer buffer) {
+    wgpuBufferRelease(buffer);
+    __atomic_add_fetch(&cog_gfx_gpu_buffers_released, 1, __ATOMIC_RELAXED);
 }
 
 static void fill_buffer(cog_gfx_object *object) {
@@ -552,7 +602,9 @@ WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *sh
     WGPUTextureUsage usage = WGPUTextureUsage_TextureBinding;
     // A multisampled texture is neither copied nor written: its resolve texture is.
     if (shape->samples == 1) usage |= WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
-    if (shape->render_target) usage |= WGPUTextureUsage_RenderAttachment;
+    // Mips are generated by rendering each from the one above.
+    if (shape->render_target || (shape->mips > 1 && cog_gfx_mips_generated(shape, nullptr, 0)))
+        usage |= WGPUTextureUsage_RenderAttachment;
     if (shape->storage) usage |= WGPUTextureUsage_StorageBinding;
     cog_size size = cog_gfx_mip_size(shape, 0);
     return (WGPUTextureDescriptor){
@@ -624,6 +676,8 @@ static bool format_made(const cog_gfx_object *object, char why[cog_gfx_why_size]
 static void make_sampler(cog_gfx_object *object) {
     const cog_gfx_sampler_desc *desc = &object->sampler;
     WGPUAddressMode address = address_mode(desc->address);
+    // WebGPU clamps it to what the device supports, at most 16 everywhere, but takes only 16 bits of it.
+    uint16_t anisotropy = desc->anisotropy > 16 ? 16 : desc->anisotropy ? (uint16_t)desc->anisotropy : 1;
     object->gpu = wgpuDeviceCreateSampler(gpu.device, &(WGPUSamplerDescriptor){
                                                           .addressModeU = address,
                                                           .addressModeV = address,
@@ -634,7 +688,8 @@ static void make_sampler(cog_gfx_object *object) {
                                                                               ? WGPUMipmapFilterMode_Nearest
                                                                               : WGPUMipmapFilterMode_Linear,
                                                           .lodMaxClamp = 32,
-                                                          .maxAnisotropy = 1,
+                                                          .compare = compare_function(desc->compare),
+                                                          .maxAnisotropy = anisotropy,
                                                       });
 }
 
@@ -663,10 +718,11 @@ bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
 void cog_gfx_unmake(cog_gfx_object *object) {
     // The device's own, as a game destroying the target it was given cannot take it away.
     if (object->screen) return;
+    if (object->gpu) cog_gfx_bind_groups_forget(object);
     if (object->view) wgpuTextureViewRelease(object->view);
     if (object->gpu) {
         switch (object->kind) {
-        case COG_GFX_KIND_BUFFER: wgpuBufferRelease(object->gpu); break;
+        case COG_GFX_KIND_BUFFER: unmake_buffer(object->gpu); break;
         case COG_GFX_KIND_TEXTURE: wgpuTextureRelease(object->gpu); break;
         case COG_GFX_KIND_SAMPLER: wgpuSamplerRelease(object->gpu); break;
         }
@@ -676,8 +732,14 @@ void cog_gfx_unmake(cog_gfx_object *object) {
 
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     cog_gfx_catch_errors();
-    write_region(write->texture, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
+    write_region(write->object, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
                  write->size, 1, write->data, write->bytes);
+    return cog_gfx_caught(why);
+}
+
+bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
+    cog_gfx_catch_errors();
+    wgpuQueueWriteBuffer(gpu.queue, write->object->gpu, write->offset, write->data, write->bytes);
     return cog_gfx_caught(why);
 }
 
@@ -708,6 +770,7 @@ bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
         return false;
     }
     // Released, the old texture and its view go once the commands using them have finished.
+    cog_gfx_bind_groups_forget(texture);
     wgpuTextureViewRelease(texture->view);
     wgpuTextureRelease(old);
     texture->view = make_view(texture);
@@ -721,85 +784,163 @@ bool cog_gfx_may_draw(const char *call) {
     return rendering;
 }
 
+bool cog_gfx_in_pass(void) {
+    return gpu.in_pass;
+}
+
 WGPURenderPassEncoder cog_gfx_pass_begun(void) {
     return gpu.pass;
+}
+
+cog_gfx_targets cog_gfx_pass_targets(void) {
+    return gpu.plan.targets;
+}
+
+cog_size cog_gfx_pass_size(void) {
+    return gpu.plan.size;
+}
+
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture) {
+    if (!texture) return false;
+    for (int i = 0; i < 5; i++)
+        if (gpu.plan.attached[i].texture == texture || gpu.plan.attached[i].resolve == texture) return true;
+    return false;
+}
+
+// The views a pass begun draws through, released once it holds them.
+static struct {
+    WGPUTextureView views[9];
+    uint32_t count;
+} viewed;
+
+// A view of texture's one mip and one layer, or a 3D texture's mip, in its format, for a pass to draw through: the
+// render callback's target's in the screen format, which a surface of a plain format is drawn through.
+static WGPUTextureView view_of(const cog_gfx_object *texture, uint32_t mip, uint32_t layer) {
+    bool slices = texture->texture.type == COG_GFX_TEXTURE_3D;
+    WGPUTextureViewDescriptor desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+    desc.format = cog_gfx_texture_format(texture->texture.format);
+    desc.dimension = slices ? WGPUTextureViewDimension_3D : WGPUTextureViewDimension_2D;
+    desc.baseMipLevel = mip;
+    desc.mipLevelCount = 1;
+    desc.baseArrayLayer = slices ? 0 : layer;
+    desc.arrayLayerCount = 1;
+    return viewed.views[viewed.count++] = wgpuTextureCreateView(texture->gpu, &desc);
+}
+
+// The colour attachment at, drawing into its mip and layer, or resolving into them.
+static WGPURenderPassColorAttachment color_attachment(const cog_gfx_attached *at) {
+    bool resolved = at->resolve != nullptr;
+    WGPUTextureView view = view_of(at->texture, resolved ? 0 : at->mip, resolved ? 0 : at->layer);
+    bool slices = !resolved && at->texture->texture.type == COG_GFX_TEXTURE_3D;
+    return (WGPURenderPassColorAttachment){
+        .view = view,
+        .depthSlice = slices ? at->layer : WGPU_DEPTH_SLICE_UNDEFINED,
+        .resolveTarget = resolved ? view_of(at->resolve, at->mip, at->layer) : nullptr,
+        .loadOp = at->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
+        .storeOp = WGPUStoreOp_Store,
+        .clearValue = {at->clear.x, at->clear.y, at->clear.z, at->clear.w},
+    };
+}
+
+// The depth attachment at, its stencil cleared to 0 or kept where its format has one.
+static WGPURenderPassDepthStencilAttachment depth_attachment(const cog_gfx_attached *at) {
+    WGPULoadOp load = at->keep ? WGPULoadOp_Load : WGPULoadOp_Clear;
+    bool stencil = at->texture->texture.format == COG_GFX_FORMAT_DEPTH24_STENCIL8;
+    return (WGPURenderPassDepthStencilAttachment){
+        .view = view_of(at->texture, at->mip, at->layer),
+        .depthLoadOp = load,
+        .depthStoreOp = WGPUStoreOp_Store,
+        .depthClearValue = at->clear.x,
+        .stencilLoadOp = stencil ? load : WGPULoadOp_Undefined,
+        .stencilStoreOp = stencil ? WGPUStoreOp_Store : WGPUStoreOp_Undefined,
+    };
 }
 
 void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     static const char call[] = "cog_gfx_pass_begin";
     if (!cog_gfx_may_draw(call)) return;
-    if (!pass) {
-        cog_fail_at_call(call, "pass is NULL");
-        return;
-    }
-    if (gpu.pass) {
+    if (gpu.in_pass) {
         cog_fail_at_call(call, "a pass is begun already: end it first");
         return;
     }
-    WGPURenderPassColorAttachment colors[4] = {};
+    // Refused or not ready, it is begun still, drawing nothing until it ends.
+    gpu.in_pass = true;
+    cog_gfx_pass_plan plan;
+    if (!cog_gfx_pass_check(pass, &plan, call)) return;
+    WGPURenderPassColorAttachment colors[4];
     size_t count = 0;
     for (size_t i = 0; i < 4; i++) {
-        const cog_gfx_attachment *color = &pass->color[i];
-        if (!color->texture.id) continue;
-        const cog_gfx_object *target =
-            cog_resource_object(color->texture.id, &cog_gfx_texture_resource, call, nullptr, nullptr);
-        // A stale texture failed the call; one with no texture yet does nothing.
-        if (!target || !target->view) return;
-        cog_vec4 clear = color->clear;
-        colors[i] = (WGPURenderPassColorAttachment){
-            .view = target->view,
-            .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
-            .loadOp = color->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
-            .storeOp = WGPUStoreOp_Store,
-            .clearValue = {clear.x, clear.y, clear.z, clear.w},
-        };
-        count = i + 1;
+        const cog_gfx_attached *at = &plan.attached[i];
+        colors[i] = at->texture ? color_attachment(at)
+                                : (WGPURenderPassColorAttachment){.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED};
+        if (at->texture) count = i + 1;
     }
-    if (!count) return;
+    const cog_gfx_attached *depth = &plan.attached[cog_gfx_depth_attached];
+    WGPURenderPassDepthStencilAttachment depth_stencil;
+    if (depth->texture) depth_stencil = depth_attachment(depth);
+    hold_textures(&plan, true);
+    gpu.plan = plan;
     gpu.pass = wgpuCommandEncoderBeginRenderPass(
-        gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count, .colorAttachments = colors});
+        gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count,
+                                                 .colorAttachments = colors,
+                                                 .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr});
+    // The pass holds its views from here.
+    for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
+    viewed.count = 0;
 }
 
 void cog_gfx_pass_end(void) {
-    if (cog_gfx_may_draw("cog_gfx_pass_end")) end_pass();
+    static const char call[] = "cog_gfx_pass_end";
+    if (!cog_gfx_may_draw(call)) return;
+    if (!gpu.in_pass) {
+        cog_fail_at_call(call, "no pass is begun");
+        return;
+    }
+    end_pass();
 }
 
 // ---- Readback
 
-// A texture the frame's commands copy into a buffer, rows padded as copies need, until the buffer is mapped and the
-// rows land in its readback.
+// A texture's region or a buffer's range the frame's commands copy into a staging buffer, rows padded as copies need,
+// until the buffer is mapped and the region's rows land in its readback, tightly packed.
 typedef struct copy {
     cog_gfx_readback_object *readback;
+    const char *call; // the call that started it, for its failure
     WGPUBuffer buffer;
-    uint32_t row_bytes, padded_row_bytes, rows;
-    struct copy *next; // the frame's next, until mapped
+    size_t bytes;            // the staging buffer's
+    size_t padded_row_bytes; // its rows'
+    size_t row_bytes, rows;  // the region's
+    size_t first;            // its first byte in the staging buffer
+    struct copy *next;       // the frame's next, until mapped
 } copy;
 
 // Copies' rows are padded to a multiple of this.
 constexpr uint32_t row_alignment = 256;
 
-// The bytes of c's buffer, its padded rows.
-static size_t copy_size(const copy *c) {
-    return (size_t)c->padded_row_bytes * c->rows;
+// The staging buffers held now: from the read to the end of its copy.
+static uint32_t staging_buffers;
+
+uint32_t cog_gfx_staging_buffer_count(void) {
+    return staging_buffers;
 }
 
 static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, void *) {
     copy *c = to;
     cog_bytes data = {};
-    const uint8_t *rows = status == WGPUMapAsyncStatus_Success
-                              ? wgpuBufferGetConstMappedRange(c->buffer, 0, copy_size(c))
-                              : nullptr;
+    const uint8_t *rows =
+        status == WGPUMapAsyncStatus_Success ? wgpuBufferGetConstMappedRange(c->buffer, 0, c->bytes) : nullptr;
     if (rows) {
-        size_t size = (size_t)c->row_bytes * c->rows;
+        size_t size = c->row_bytes * c->rows;
         uint8_t *packed = cog_alloc(size);
-        for (uint32_t y = 0; y < c->rows; y++)
-            memcpy(packed + (size_t)y * c->row_bytes, rows + (size_t)y * c->padded_row_bytes, c->row_bytes);
+        for (size_t y = 0; y < c->rows; y++)
+            memcpy(packed + y * c->row_bytes, rows + c->first + y * c->padded_row_bytes, c->row_bytes);
         data = (cog_bytes){packed, size};
         wgpuBufferUnmap(c->buffer);
     } else {
-        cog_fail_later("cog_gfx_read_texture: the copy could not be read: %.*s", length(message), message.data);
+        cog_fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
     }
     wgpuBufferRelease(c->buffer);
+    staging_buffers--;
     cog_gfx_readback_land(c->readback, data);
     cog_free(c);
 }
@@ -807,7 +948,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
 static void map_copies(void) {
     for (copy *c = gpu.copies, *next; c; c = next) {
         next = c->next;
-        wgpuBufferMapAsync(c->buffer, WGPUMapMode_Read, 0, copy_size(c),
+        wgpuBufferMapAsync(c->buffer, WGPUMapMode_Read, 0, c->bytes,
                            (WGPUBufferMapCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                        .callback = mapped,
                                                        .userdata1 = c});
@@ -815,62 +956,93 @@ static void map_copies(void) {
     gpu.copies = nullptr;
 }
 
-// Whether region reads the whole of mip 0, the only region read yet: NULL, or all zero.
-static bool whole(const cog_gfx_texture_region *region) {
-    return !region || (!region->mip && !region->layer && !region->x && !region->y && !region->size.w && !region->size.h);
+// Whether a read may start: in the render callback, outside passes. Fails call if not.
+static bool may_read(const char *call) {
+    if (!cog_gfx_may_draw(call)) return false;
+    if (!gpu.in_pass) return true;
+    cog_fail_at_call(call, "valid only outside passes: end the pass first");
+    return false;
 }
 
-// The GPU texture handle holds: the frame's target's, or a ready texture's. NULL otherwise, failing call for a stale
-// handle.
-static WGPUTexture gpu_texture(cog_gfx_texture handle, const char *call) {
-    cog_resource_state state;
-    const cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
-    return object && state == COG_RESOURCE_READY ? object->gpu : nullptr;
-}
-
-// Whether source can be read yet: one layer, in RGBA8, BGRA8 or their sRGB formats. Fails call if not.
-static bool readable(WGPUTexture source, const char *call) {
-    if (wgpuTextureGetDepthOrArrayLayers(source) > 1) {
-        cog_fail_at_call(call, "a texture of layers is not read yet");
-        return false;
-    }
-    switch (wgpuTextureGetFormat(source)) {
-    case WGPUTextureFormat_RGBA8Unorm:
-    case WGPUTextureFormat_RGBA8UnormSrgb:
-    case WGPUTextureFormat_BGRA8Unorm:
-    case WGPUTextureFormat_BGRA8UnormSrgb: return true;
-    default: cog_fail_at_call(call, "only RGBA8, BGRA8 and their sRGB formats are read yet"); return false;
-    }
+// A copy of the frame's, as planned, into a new staging buffer of its bytes, which the frame's commands are to fill,
+// and its readback, in a new handle given in readback.
+static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
+    copy *c = cog_alloc(sizeof *c);
+    *c = *planned;
+    c->next = gpu.copies;
+    c->buffer = wgpuDeviceCreateBuffer(gpu.device, &(WGPUBufferDescriptor){
+                                                       .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
+                                                       .size = c->bytes,
+                                                   });
+    staging_buffers++;
+    gpu.copies = c;
+    c->readback = cog_gfx_readback_start(readback);
+    return c;
 }
 
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
     static const char call[] = "cog_gfx_read_texture";
-    if (!handle.id || !cog_gfx_may_draw(call)) return (cog_gfx_readback){};
-    if (gpu.pass) {
-        cog_fail_at_call(call, "valid only outside passes: end the pass first");
+    if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
+    cog_resource_state state;
+    const cog_gfx_object *texture = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    if (!texture) return (cog_gfx_readback){};
+    // Refused by its shape, known from its create, whether it is ready yet or not.
+    cog_gfx_read_plan plan;
+    char why[256];
+    if (!cog_gfx_read_resolve(&texture->texture, region, &plan, why, sizeof why)) {
+        cog_fail_at_call(call, "%s", why);
         return (cog_gfx_readback){};
     }
-    if (!whole(region)) {
-        cog_fail_at_call(call, "a region other than the whole of mip 0 is not read yet");
-        return (cog_gfx_readback){};
-    }
-    WGPUTexture source = gpu_texture(handle, call);
-    if (!source || !readable(source, call)) return (cog_gfx_readback){};
-    WGPUExtent3D size = {wgpuTextureGetWidth(source), wgpuTextureGetHeight(source), 1};
-    copy *c = cog_alloc(sizeof *c);
-    *c = (copy){.row_bytes = size.width * 4, .rows = size.height, .next = gpu.copies};
-    c->padded_row_bytes = (c->row_bytes + row_alignment - 1) / row_alignment * row_alignment;
-    c->buffer = wgpuDeviceCreateBuffer(gpu.device, &(WGPUBufferDescriptor){
-                                                       .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
-                                                       .size = copy_size(c),
-                                                   });
-    wgpuCommandEncoderCopyTextureToBuffer(
-        gpu.encoder, &(WGPUTexelCopyTextureInfo){.texture = source, .aspect = WGPUTextureAspect_All},
-        &(WGPUTexelCopyBufferInfo){.layout = {.bytesPerRow = c->padded_row_bytes, .rowsPerImage = c->rows},
-                                   .buffer = c->buffer},
-        &size);
-    gpu.copies = c;
+    if (state != COG_RESOURCE_READY || !texture->gpu) return (cog_gfx_readback){};
+    cog_gfx_texture_region r = plan.region, copied = plan.copied;
+    size_t copied_row_bytes = (size_t)copied.size.w * plan.pixel_bytes;
+    size_t padded_row_bytes = (copied_row_bytes + row_alignment - 1) / row_alignment * row_alignment;
+    copy planned = {
+        .call = call,
+        .bytes = padded_row_bytes * (size_t)copied.size.h,
+        .padded_row_bytes = padded_row_bytes,
+        .row_bytes = (size_t)r.size.w * plan.pixel_bytes,
+        .rows = (size_t)r.size.h,
+        .first = (size_t)(r.y - copied.y) * padded_row_bytes + (size_t)(r.x - copied.x) * plan.pixel_bytes,
+    };
     cog_gfx_readback readback;
-    c->readback = cog_gfx_readback_start(&readback);
+    copy *c = start_copy(&planned, &readback);
+    // DEPTH32F, the one depth format read, has its depth alone, which All copies.
+    wgpuCommandEncoderCopyTextureToBuffer(
+        gpu.encoder,
+        &(WGPUTexelCopyTextureInfo){.texture = texture->gpu,
+                                    .mipLevel = copied.mip,
+                                    .origin = {(uint32_t)copied.x, (uint32_t)copied.y, copied.layer},
+                                    .aspect = WGPUTextureAspect_All},
+        &(WGPUTexelCopyBufferInfo){.layout = {.bytesPerRow = (uint32_t)padded_row_bytes,
+                                              .rowsPerImage = (uint32_t)copied.size.h},
+                                   .buffer = c->buffer},
+        &(WGPUExtent3D){(uint32_t)copied.size.w, (uint32_t)copied.size.h, 1});
+    return readback;
+}
+
+cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer handle, uint64_t offset, uint64_t size) {
+    static const char call[] = "cog_gfx_read_buffer";
+    if (!handle.id || !may_read(call)) return (cog_gfx_readback){};
+    if (offset % 4 || size % 4 || !size) {
+        cog_fail_at_call(call,
+                         "a range of %" PRIu64 " bytes at %" PRIu64 ": both must be multiples of 4, the size above 0",
+                         size, offset);
+        return (cog_gfx_readback){};
+    }
+    cog_resource_state state;
+    const cog_gfx_object *buffer = cog_resource_object(handle.id, &cog_gfx_buffer_resource, call, &state, nullptr);
+    if (!buffer) return (cog_gfx_readback){};
+    if (offset > buffer->size || size > buffer->size - offset) {
+        cog_fail_at_call(call, "a range of %" PRIu64 " bytes at %" PRIu64 " runs past the buffer's %zu", size, offset,
+                         buffer->size);
+        return (cog_gfx_readback){};
+    }
+    if (state != COG_RESOURCE_READY || !buffer->gpu) return (cog_gfx_readback){};
+    // One row, the range.
+    copy planned = {.call = call, .bytes = size, .padded_row_bytes = size, .row_bytes = size, .rows = 1};
+    cog_gfx_readback readback;
+    copy *c = start_copy(&planned, &readback);
+    wgpuCommandEncoderCopyBufferToBuffer(gpu.encoder, buffer->gpu, offset, c->buffer, 0, size);
     return readback;
 }

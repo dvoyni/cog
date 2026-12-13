@@ -1,0 +1,31 @@
+// cog:shaders/sprite: a sprite node's quad, scaled to its size and drawn from its page of its atlas at its UV, in the
+// color pass (api.md, scene; architecture.md, Scene, Sprites). Scene's sprite material for each atlas binds the
+// atlas's texture and a sampler with its filter.
+
+#include cog:wgsl/scene
+#include cog:wgsl/sprite
+
+@group(0) @binding(2) var<storage> instances: array<CogSprite>;
+
+@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;
+@group(1) @binding(1) var atlas_sampler: sampler;
+
+struct Fragment {
+    @builtin(position) position: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) @interpolate(flat) page: u32,
+}
+
+@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f)
+    -> Fragment {
+    let sprite = instances[instance];
+    var out: Fragment;
+    out.position = scene.projection * scene.view * nodes[instance].world * vec4f(position.xy * sprite.size, position.z, 1.0);
+    out.uv = cog_sprite_uv(sprite, uv);
+    out.page = sprite.page;
+    return out;
+}
+
+@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+    return textureSample(atlas_texture, atlas_sampler, in.uv, in.page);
+}

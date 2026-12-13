@@ -1,0 +1,60 @@
+// The embedded textures and samplers, "cog:textures/*" and "cog:samplers/*" (api.md, Resources; architecture.md,
+// Resources): each created by a loader of its own into its id's handle, so a reload makes it again in the same handle.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "cog.h"
+
+// A 1×1 RGBA8 texture's texel, unencoded.
+typedef struct texel {
+    const char *id;
+    uint8_t rgba[4];
+} texel;
+
+static const texel textures[] = {
+    {"cog:textures/white", {255, 255, 255, 255}},
+    {"cog:textures/black", {0, 0, 0, 255}},
+    {"cog:textures/normal", {128, 128, 255, 255}},
+};
+
+typedef struct sampler {
+    const char *id;
+    cog_gfx_sampler_desc desc;
+} sampler;
+
+static const sampler samplers[] = {
+    {"cog:samplers/linear_clamp", {.address = COG_GFX_ADDRESS_CLAMP}},
+    {"cog:samplers/linear_repeat", {.address = COG_GFX_ADDRESS_REPEAT}},
+    {"cog:samplers/nearest_clamp",
+     {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_CLAMP}},
+    {"cog:samplers/nearest_repeat",
+     {.filter = COG_GFX_FILTER_NEAREST, .mip_filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_REPEAT}},
+};
+
+static void load_texture(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+    const texel *t = payload;
+    cog_gfx_texture_create(res, &(cog_gfx_texture_desc){
+                                    .format = COG_GFX_FORMAT_RGBA8,
+                                    .size = {1, 1},
+                                    .data = {t->rgba, sizeof t->rgba},
+                                });
+}
+
+static void load_sampler(void *payload, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_sampler_create(res, &((const sampler *)payload)->desc);
+}
+
+void cog_gfx_embed_defaults(void) {
+    static uint32_t embedded;
+    static cog_mutex embedding;
+    if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;
+    cog_mutex_lock(&embedding);
+    if (!embedded) {
+        for (size_t i = 0; i < sizeof textures / sizeof *textures; i++)
+            cog_resource_embed(textures[i].id, load_texture, (void *)&textures[i]);
+        for (size_t i = 0; i < sizeof samplers / sizeof *samplers; i++)
+            cog_resource_embed(samplers[i].id, load_sampler, (void *)&samplers[i]);
+        __atomic_store_n(&embedded, 1, __ATOMIC_RELEASE);
+    }
+    cog_mutex_unlock(&embedding);
+}

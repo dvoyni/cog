@@ -1,5 +1,5 @@
 // Pipelines, bindings and draws (api.md, Pipelines and Drawing; architecture.md, Graphics, Shaders and pipelines,
-// Bindings, and Passes and drawing; Resources): creates refused and handle 0 ignored, in this process; then, each in a
+// Bindings, and Passes and drawing; Resources): handle 0 ignored, in this process; then, each in a
 // child stepping an offscreen cog_test_run, a textured quad read back exactly and blended ALPHA, a pipeline created
 // inside the render callback ready at once, pipelines PENDING, READY and FAILED with their shaders or an entry point
 // they lack, draws of a shader or texture still loading drawing nothing until they are ready, and draws refused
@@ -43,39 +43,7 @@ static cog_gfx_pipeline_desc quad_desc(cog_gfx_shader shader, const char *fragme
     };
 }
 
-// ---- refused creates and handle 0, with no device
-
-TEST(a_pipeline_with_no_desc_no_shader_or_what_is_not_built_yet_is_0_and_sets_the_last_error) {
-    static const char *const refusals[] = {
-        "cog_gfx_pipeline_create: desc is NULL",
-        "cog_gfx_pipeline_create: desc->shader is 0",
-        "cog_gfx_pipeline_create: desc->vertex is NULL",
-        "cog_gfx_pipeline_create: culling is not supported yet",
-        "cog_gfx_pipeline_create: a blend other than NONE and ALPHA is not supported yet",
-        "cog_gfx_pipeline_create: depth is not supported yet",
-        "cog_gfx_pipeline_create: a vertex format other than FLOAT32 to FLOAT32X4 is not supported yet",
-    };
-    for (size_t i = 0; i < sizeof refusals / sizeof refusals[0]; i++) EXPECT_ERROR(refusals[i]);
-    cog_gfx_shader shader = {1};
-    cog_gfx_pipeline_desc descs[] = {
-        quad_desc((cog_gfx_shader){}, "fs", COG_GFX_BLEND_NONE),
-        quad_desc(shader, "fs", COG_GFX_BLEND_NONE),
-        quad_desc(shader, "fs", COG_GFX_BLEND_NONE),
-        quad_desc(shader, "fs", COG_GFX_BLEND_ADD),
-        quad_desc(shader, "fs", COG_GFX_BLEND_NONE),
-        quad_desc(shader, "fs", COG_GFX_BLEND_NONE),
-    };
-    descs[1].vertex = nullptr;
-    descs[2].cull = COG_GFX_CULL_BACK;
-    descs[4].depth = COG_GFX_FORMAT_DEPTH32F;
-    descs[5].buffers[0].attributes[1].format = COG_GFX_VERTEX_UNORM8X4;
-    CHECK_EQ_UINT(0, cog_gfx_pipeline_create(cog_new_resource_id(), nullptr).id);
-    CHECK_EQ_STR(refusals[0], cog_get_last_error());
-    for (size_t i = 0; i < sizeof descs / sizeof descs[0]; i++) {
-        CHECK_EQ_UINT(0, cog_gfx_pipeline_create(cog_new_resource_id(), &descs[i]).id);
-        CHECK_EQ_STR(refusals[i + 1], cog_get_last_error());
-    }
-}
+// ---- handle 0, with no device
 
 TEST(pipeline_calls_ignore_handle_0_silently) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_pipeline_get_state((cog_gfx_pipeline){}));
@@ -242,12 +210,6 @@ TEST(a_pipeline_created_inside_the_render_callback_reads_ready_before_it_returns
 }
 
 // ---- the quad blended ALPHA at half alpha over black
-
-// value, linear from 0 to 1, sRGB-encoded in a byte, as the target stores it.
-static uint8_t srgb_byte(double value) {
-    double encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055;
-    return (uint8_t)lround(encoded * 255);
-}
 
 static void blending_half_alpha(void) {
     make_quad((cog_vec4){0, 0, 0, 1}, "fs_half", COG_GFX_BLEND_ALPHA);
