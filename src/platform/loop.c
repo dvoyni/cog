@@ -274,6 +274,7 @@ static void suspend(bool before) {
     cog_file_wait_for_writes();
     loop.lifecycle = suspended;
     loop.suspended_at = cog_hooks.clock();
+    cog_audio_suspend();
 }
 
 void cog_loop_resume(void) {
@@ -282,6 +283,7 @@ void cog_loop_resume(void) {
     loop.origin += away;
     loop.suspended_for += away;
     loop.lifecycle = awake;
+    cog_audio_resume();
     cog_event_record_first((cog_event){COG_EVENT_RESUME});
 }
 

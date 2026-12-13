@@ -170,14 +170,16 @@ void cog_audio_reader_close(cog_audio_reader *reader) {
 
 #if !defined(__wasm__)
 
-// The mix: miniaudio's engine, each voice a node of its graph that renders it with cog's own pitch, gain and pan
-// (voice.c), since cog computes them itself (architecture.md, Audio). A node with no inputs renders only the frames
-// asked of it, where an engine sound reads its source ahead, so a call applied before a render reaches that render's
-// first frame; and the voice's own resampler gives its sound back sample for sample at pitch 1, where miniaudio's
-// delays it by a frame. Voices queued from any thread join the mix as it next renders, on the device's thread or a
-// test's, which alone reads its engine and voices from then on, until it stops on the main thread.
+// The mix: miniaudio's engine, run without a device of its own at 48 kHz, each voice a node of its graph that renders
+// it with cog's own pitch, gain and pan (voice.c), since cog computes them itself (architecture.md, Audio). A node with
+// no inputs renders only the frames asked of it, where an engine sound reads its source ahead, so a call applied
+// before a render reaches that render's first frame; and the voice's own resampler gives its sound back sample for
+// sample at pitch 1, where miniaudio's delays it by a frame. Voices queued from any thread join the mix as it next
+// renders, on its output's thread or a test's, which alone reads its engine and voices from then on, until it stops
+// on the main thread. The output is apart from the engine, so the main thread can close it and open another, or none
+// while suspended, with the voices kept where they were.
 
-constexpr uint32_t mix_channels = 2, mix_rate_without_device = 48000;
+constexpr uint32_t mix_channels = 2, mix_rate = 48000;
 
 // A voice in the engine: its node, which renders it.
 typedef struct playing {
@@ -191,11 +193,16 @@ static const ma_node_vtable voice_node = {.onProcess = render_voice, .inputBusCo
 typedef enum mix_mode { STOPPED, ON_DEVICE, WITHOUT_DEVICE } mix_mode;
 
 static struct {
-    cog_mutex lock; // guards the mode and the voices queued, which other threads hand the mix
+    cog_mutex lock; // guards the mode, output_asked and the voices queued, which other threads hand the mix
     mix_mode mode;
-    bool output_asked;       // its output's opening is queued, or done
+    bool output_asked;       // a voice was played on a device: its output's opening is queued, or done
     cog_audio_voice *queued; // the last queued first
-    // The rendering thread's.
+    bool suspended;          // atomic: set and cleared by the main thread, read by the rendering one
+    bool following;          // atomic: a notice's move to the default output is queued
+    // The main thread's.
+    bool output_open; // the system's default output, or the stand-in
+    bool warned;      // that there is no output, since one last opened
+    // The rendering thread's, the engine made and ended by the main thread around it.
     bool open;      // the engine is
     bool on_render; // without a device: streamed voices decode on the rendering thread
     ma_engine engine;
@@ -217,7 +224,7 @@ static void take_queued(void) {
 }
 
 static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out, ma_uint32 *frames) {
-    *frames = cog_audio_voice_read(((playing *)node)->voice, out[0], *frames, ma_engine_get_sample_rate(&mix.engine));
+    *frames = cog_audio_voice_read(((playing *)node)->voice, out[0], *frames, mix_rate);
 }
 
 // Starts voice in the engine, its node mixed into the output, with a stream of its sound where it is streamed: false
@@ -285,55 +292,170 @@ static void end_where(bool (*ends)(cog_audio_voice *voice)) {
 }
 
 // Renders the next frames: the voices queued joined and brought up to date, their calls applied, the engine read, and
-// the voices stopped or played to their end ended.
+// the voices stopped or played to their end ended. Silence while suspended, with nothing moved on.
 static void render(float *samples, uint32_t frames) {
+    if (__atomic_load_n(&mix.suspended, __ATOMIC_ACQUIRE)) {
+        memset(samples, 0, (size_t)frames * mix_channels * sizeof *samples);
+        return;
+    }
     take_queued();
     end_where(ends_before_render);
-    cog_audio_voices_apply(ma_engine_get_sample_rate(&mix.engine));
+    cog_audio_voices_apply(mix_rate);
     ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
     end_where(ended);
 }
+
+// ---- Outputs: miniaudio's devices, pulling the mix at its rate and format, which they convert to the output's.
+
+#ifndef COG_SINGLE_THREAD
+
+static struct {
+    ma_context context;
+    ma_device device;
+} device;
 
 static void render_to_device(ma_device *, void *samples, const void *, ma_uint32 frames) {
     render(samples, frames);
 }
 
-// Opens the default output and starts rendering to it, or logs why not. The main thread's.
-static void open_output(void *) {
-#ifdef COG_SINGLE_THREAD
-    // The device's thread would call into cog, whose locks single-thread mode leaves out.
-    cog_log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
+// A system whose own notices move the mix opens its default output by id, so that miniaudio does not follow it as
+// well: macOS.
+#if defined(__APPLE__) && TARGET_OS_OSX
+#define SYSTEM_WATCH cog_audio_macos_watch
 #else
-    ma_engine_config config = ma_engine_config_init();
-    config.channels = mix_channels;
-    config.dataCallback = render_to_device;
-    config.noAutoStart = MA_TRUE;
-    ma_result result = ma_engine_init(&config, &mix.engine);
-    if (result == MA_SUCCESS) {
-        mix.open = true;
-        result = ma_engine_start(&mix.engine);
-    }
-    if (result != MA_SUCCESS) cog_log(COG_LOG_WARN, "audio: no output, so no sound: %s", ma_result_description(result));
+#define SYSTEM_WATCH nullptr
 #endif
+
+// The default output's id, or false with why.
+static bool default_output(ma_context *context, ma_device_id *id, char why[cog_audio_why_size]) {
+    ma_device_info *outputs;
+    ma_uint32 count;
+    ma_result result = ma_context_get_devices(context, &outputs, &count, nullptr, nullptr);
+    if (result != MA_SUCCESS) {
+        snprintf(why, cog_audio_why_size, "%s", ma_result_description(result));
+        return false;
+    }
+    for (ma_uint32 i = 0; i < count; i++) {
+        if (!outputs[i].isDefault) continue;
+        *id = outputs[i].id;
+        return true;
+    }
+    snprintf(why, cog_audio_why_size, "the system has no default output");
+    return false;
+}
+
+static bool open_device(bool silent, char why[cog_audio_why_size]) {
+    // The system's backends are every one but the null backend, which stands in silently.
+    ma_backend backends[ma_backend_null], null = ma_backend_null;
+    for (int i = 0; i < ma_backend_null; i++) backends[i] = (ma_backend)i;
+    ma_result result = silent ? ma_context_init(&null, 1, nullptr, &device.context)
+                              : ma_context_init(backends, ma_backend_null, nullptr, &device.context);
+    if (result != MA_SUCCESS) {
+        snprintf(why, cog_audio_why_size, "%s", ma_result_description(result));
+        return false;
+    }
+    ma_device_config config = ma_device_config_init(ma_device_type_playback);
+    config.playback.format = ma_format_f32;
+    config.playback.channels = mix_channels;
+    config.sampleRate = mix_rate;
+    config.dataCallback = render_to_device;
+    ma_device_id id;
+    if (!silent && SYSTEM_WATCH != nullptr) {
+        if (!default_output(&device.context, &id, why)) goto fail;
+        config.playback.pDeviceID = &id;
+    }
+    result = ma_device_init(&device.context, &config, &device.device);
+    if (result == MA_SUCCESS) {
+        result = ma_device_start(&device.device);
+        if (result == MA_SUCCESS) return true;
+        ma_device_uninit(&device.device);
+    }
+    snprintf(why, cog_audio_why_size, "%s", ma_result_description(result));
+fail:
+    ma_context_uninit(&device.context);
+    return false;
+}
+
+static void close_device(void) {
+    // Its thread has rendered for the last time once it is uninitialised.
+    ma_device_uninit(&device.device);
+    ma_context_uninit(&device.context);
+}
+
+cog_audio_outputs cog_audio_output = {open_device, close_device, SYSTEM_WATCH};
+
+#else
+
+// The device's thread would call into cog, whose locks single-thread mode leaves out.
+cog_audio_outputs cog_audio_output = {};
+
+#endif
+
+// Opens the default output, or the stand-in, warning once that there is none. The main thread's.
+static void open_output(void) {
+    if (!cog_audio_output.open) {
+        if (!mix.warned) cog_log(COG_LOG_WARN, "audio: single-thread mode plays no sound");
+        mix.warned = true;
+        return;
+    }
+    char why[cog_audio_why_size] = "";
+    mix.output_open = cog_audio_output.open(false, why);
+    if (mix.output_open) {
+        mix.warned = false;
+        return;
+    }
+    if (!mix.warned) cog_log(COG_LOG_WARN, "audio: no output, so no sound until one appears: %s", why);
+    mix.warned = true;
+    mix.output_open = cog_audio_output.open(true, why);
+    if (!mix.output_open) cog_log(COG_LOG_WARN, "audio: no silent output either, so voices hold: %s", why);
+}
+
+static void close_output(void) {
+    if (mix.output_open) cog_audio_output.close();
+    mix.output_open = false;
+}
+
+// Closes the output, and opens the default anew if the mix is to play on one now: on a device, a voice played, and
+// the app not suspended. The main thread's.
+static void reopen_output(void) {
+    close_output();
+    cog_mutex_lock(&mix.lock);
+    bool wanted = mix.mode == ON_DEVICE && mix.output_asked;
+    cog_mutex_unlock(&mix.lock);
+    if (wanted && !__atomic_load_n(&mix.suspended, __ATOMIC_RELAXED)) open_output();
+}
+
+// The first voice's opening of the output, queued to the main thread.
+static void open_asked(void *) {
+    reopen_output();
+}
+
+// A system's notice, applied on the main thread, once for all those that came before it.
+static void follow_output(void *) {
+    __atomic_store_n(&mix.following, false, __ATOMIC_SEQ_CST);
+    reopen_output();
+}
+
+void cog_audio_output_changed(void) {
+    if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) cog_loop_queue(follow_output, nullptr, 0);
 }
 
 void cog_audio_start(bool device) {
-    if (!device) {
-        ma_engine_config config = ma_engine_config_init();
-        config.channels = mix_channels;
-        config.sampleRate = mix_rate_without_device;
-        config.noDevice = MA_TRUE;
-        ma_result result = ma_engine_init(&config, &mix.engine);
-        if (result != MA_SUCCESS) cog_log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
-        mix.open = true;
-    }
+    ma_engine_config config = ma_engine_config_init();
+    config.channels = mix_channels;
+    config.sampleRate = mix_rate;
+    config.noDevice = MA_TRUE;
+    ma_result result = ma_engine_init(&config, &mix.engine);
+    if (result != MA_SUCCESS) cog_log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
+    mix.open = true;
     mix.on_render = !device;
     cog_mutex_lock(&mix.lock);
     mix.mode = device ? ON_DEVICE : WITHOUT_DEVICE;
     bool open_now = device && mix.queued;
     mix.output_asked = open_now;
     cog_mutex_unlock(&mix.lock);
-    if (open_now) open_output(nullptr);
+    if (device && cog_audio_output.watch) cog_audio_output.watch(true);
+    if (open_now) open_output();
 }
 
 void cog_audio_mix_add(cog_audio_voice *voice) {
@@ -343,12 +465,22 @@ void cog_audio_mix_add(cog_audio_voice *voice) {
     bool ask = mix.mode == ON_DEVICE && !mix.output_asked;
     mix.output_asked |= ask;
     cog_mutex_unlock(&mix.lock);
-    if (ask) cog_loop_queue(open_output, nullptr, 0);
+    if (ask) cog_loop_queue(open_asked, nullptr, 0);
 }
 
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     render(samples, frames);
     return frames;
+}
+
+void cog_audio_suspend(void) {
+    __atomic_store_n(&mix.suspended, true, __ATOMIC_RELEASE);
+    close_output();
+}
+
+void cog_audio_resume(void) {
+    __atomic_store_n(&mix.suspended, false, __ATOMIC_RELEASE);
+    reopen_output();
 }
 
 static bool always(cog_audio_voice *) {
@@ -357,12 +489,16 @@ static bool always(cog_audio_voice *) {
 
 void cog_audio_stop(void) {
     cog_mutex_lock(&mix.lock);
+    bool on_device = mix.mode == ON_DEVICE;
     mix.mode = STOPPED;
     mix.output_asked = false;
     cog_mutex_unlock(&mix.lock);
+    if (on_device && cog_audio_output.watch) cog_audio_output.watch(false);
+    close_output();
+    mix.warned = false;
+    __atomic_store_n(&mix.suspended, false, __ATOMIC_RELAXED);
     if (!mix.open) return;
-    // The device's thread renders no more once it stops, and the engine's sounds go before it.
-    ma_engine_stop(&mix.engine);
+    // The engine's sounds go before it.
     take_queued();
     end_where(always);
     ma_engine_uninit(&mix.engine);
@@ -379,5 +515,8 @@ void cog_audio_stop(void) {}
 uint32_t cog_audio_render(float *, uint32_t) {
     return 0;
 }
+void cog_audio_suspend(void) {}
+void cog_audio_resume(void) {}
+void cog_audio_output_changed(void) {}
 
 #endif

@@ -1,0 +1,316 @@
+// The mix's outputs and the app's lifecycle, checked in the rendered mix: with no output, one warning, sounds loading
+// and voices played silently to their end, on a fake stand-in and on miniaudio's null backend; an output appearing
+// later, and a changed default, taking the mix on from where it was; a suspend that holds the mix silent and a resume
+// that goes on from the same sample, the game's own pauses kept; and focus loss pausing nothing (architecture.md,
+// Audio, Window events and lifecycle, and Testing; audio.h, The mix and Outputs). The system's outputs are a fake,
+// through audio's private header, whose output the test pulls the mix for as an output's thread would, so no test opens
+// a real output. Every engine test runs in a child each, since cog_test_run runs once per process, and on a fake
+// surface, making no GPU device.
+
+#include "audio/audio.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "mix.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#if TARGET_OS_OSX
+
+// The sound the tests play: 1000 frames of 48 kHz stereo, each sample its own value.
+
+constexpr uint32_t sound_frames = 1000;
+static float waveform[sound_frames * 2];
+
+static cog_sound decoded(void) {
+    for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
+    return decoded_from(wav_of(waveform, sound_frames, 2));
+}
+
+// Pulls the mix's next frames into rendered, as an output's thread does.
+static void pull(uint32_t frames) {
+    memset(rendered, 0xff, (size_t)frames * 2 * sizeof *rendered);
+    CHECK_EQ_UINT(frames, cog_audio_render(rendered, frames));
+}
+
+// The first of the samples rendered that differs from the waveform's from its frame `from` times scale, or frames * 2
+// if none does.
+static uint32_t first_unlike(uint32_t frames, uint32_t from, float scale) {
+    for (uint32_t i = 0; i < frames * 2; i++)
+        if (fabsf(rendered[i] - scale * waveform[from * 2 + i]) > 1e-6f) return i;
+    return frames * 2;
+}
+
+// The audio warnings logged, counted and kept; the rest of the log goes to mix.h's count_errors.
+static uint32_t warnings;
+static char last_warning[256];
+
+static void hear_log(void *payload, cog_log_level level, const char *message) {
+    if (level != COG_LOG_WARN || strncmp(message, "audio: ", 7) != 0) {
+        count_errors(payload, level, message);
+        return;
+    }
+    warnings++;
+    snprintf(last_warning, sizeof last_warning, "%s", message);
+}
+
+// The system's outputs, faked: its default output's name, or NULL while it has none, and what the mix opened and closed,
+// in order. The silent stand-in is a fake too, unless real_silent asks for miniaudio's null backend.
+static struct {
+    const char *default_output;
+    bool real_silent, real_open;
+    char heard[256];
+} fake;
+
+static cog_audio_outputs real;
+
+static void heard(const char *what) {
+    size_t length = strlen(fake.heard);
+    snprintf(fake.heard + length, sizeof fake.heard - length, "%s ", what);
+}
+
+static bool fake_open(bool silent, char why[cog_audio_why_size]) {
+    heard(silent ? "silent" : fake.default_output ? fake.default_output : "none");
+    if (!silent && !fake.default_output) {
+        snprintf(why, cog_audio_why_size, "the fake has none");
+        return false;
+    }
+    if (silent && fake.real_silent) return fake.real_open = real.open(true, why);
+    return true;
+}
+
+static void fake_close(void) {
+    heard("closed");
+    if (fake.real_open) real.close();
+    fake.real_open = false;
+}
+
+// Runs check as the body, offscreen with an audio device whose outputs are the fake's, rendering nothing.
+static void run_on_the_fake(const char *default_output, void (*check)(void)) {
+    real = cog_audio_output;
+    fake.default_output = default_output;
+    cog_audio_output = (cog_audio_outputs){fake_open, fake_close, nullptr};
+    cog_on_log(hear_log, nullptr);
+    checks = check;
+    cog_hooks.acquire = acquire_none;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
+    CHECK_EQ_UINT(0, errors_logged);
+}
+
+static const char no_output[] = "audio: no output, so no sound until one appears: the fake has none";
+
+// No output: one warning and no error; the sound reads READY, the voice played gets a handle, and the stand-in plays it
+// to its end. A notice while there is still none warns no more.
+
+static void check_playing_with_no_output(void) {
+    cog_sound sound = decoded();
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_sound_get_state(sound));
+    cog_voice voice = cog_sound_play(sound, nullptr);
+    CHECK(voice.id);
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("none silent ", fake.heard);
+    CHECK_EQ_UINT(1, warnings);
+    CHECK_EQ_STR(no_output, last_warning);
+    pull(600);
+    CHECK_EQ_UINT(1200, first_unlike(600, 0, 1));
+    CHECK(cog_voice_is_playing(voice));
+    pull(600);
+    CHECK(!cog_voice_is_playing(voice));
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("none silent closed none silent ", fake.heard);
+    CHECK_EQ_UINT(1, warnings);
+}
+
+TEST_CHILD(plays_with_no_output) {
+    run_on_the_fake(nullptr, check_playing_with_no_output);
+}
+
+TEST(with_no_output_one_warning_is_logged_and_no_error_and_a_ready_sounds_voice_plays_silently_to_its_end) {
+    struct test_child child;
+    SPAWN(plays_with_no_output, &child);
+    check_child(&child);
+}
+
+// The same on miniaudio's null backend, which pulls the mix on a thread of its own at the pace of real time: stepped
+// until the voice has ended, with no time limit.
+
+static void check_playing_on_the_null_backend(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(voice.id);
+    while (cog_voice_is_playing(voice)) CHECK(cog_test_step());
+    CHECK_EQ_STR("none silent ", fake.heard);
+    CHECK(fake.real_open);
+    CHECK_EQ_UINT(1, warnings);
+}
+
+TEST_CHILD(plays_on_the_null_backend) {
+    fake.real_silent = true;
+    run_on_the_fake(nullptr, check_playing_on_the_null_backend);
+}
+
+TEST(with_no_output_miniaudios_null_backend_plays_a_voice_to_its_end) {
+#ifdef COG_SINGLE_THREAD
+    SKIP("single-thread mode opens no output, not even a silent one");
+#endif
+    struct test_child child;
+    SPAWN(plays_on_the_null_backend, &child);
+    check_child(&child);
+}
+
+// An output appearing later: the mix moves onto it, the voice going on from where the stand-in left it; and once the
+// last output goes, the stand-in takes the mix again, warning anew.
+
+static void check_an_output_appearing(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 0, 1));
+    fake.default_output = "headphones";
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("none silent closed headphones ", fake.heard);
+    pull(200);
+    CHECK_EQ_UINT(400, first_unlike(200, 100, 1));
+    CHECK(cog_voice_is_playing(voice));
+    CHECK_EQ_UINT(1, warnings);
+    fake.default_output = nullptr;
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("none silent closed headphones closed none silent ", fake.heard);
+    CHECK_EQ_UINT(2, warnings);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 300, 1));
+}
+
+TEST_CHILD(follows_an_output_appearing) {
+    run_on_the_fake(nullptr, check_an_output_appearing);
+}
+
+TEST(an_output_appearing_later_starts_the_mix_on_it_with_the_voices_playing_on) {
+    struct test_child child;
+    SPAWN(follows_an_output_appearing, &child);
+    check_child(&child);
+}
+
+// A changed default: the mix moves to it, the voice going on from the same sample, with no warning. A notice before
+// any voice has asked for an output opens none.
+
+static void check_a_changed_default(void) {
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("", fake.heard);
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 0, 1));
+    fake.default_output = "headphones";
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed headphones ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    CHECK(cog_voice_is_playing(voice));
+    CHECK_EQ_UINT(0, warnings);
+}
+
+TEST_CHILD(follows_a_changed_default) {
+    run_on_the_fake("speakers", check_a_changed_default);
+}
+
+TEST(a_changed_default_output_moves_playback_to_it_without_failing_a_voice) {
+    struct test_child child;
+    SPAWN(follows_a_changed_default, &child);
+    check_child(&child);
+}
+
+// A suspend closes the output, a notice meanwhile opens none, and the resume opens the default as it is then, the voice
+// going on from the same sample.
+
+static void check_suspending_on_an_output(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    pull(100);
+    cog_test_app_suspend();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed ", fake.heard);
+    fake.default_output = "headphones";
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed ", fake.heard);
+    cog_test_app_resume();
+    CHECK_EQ_STR("speakers closed headphones ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    CHECK(cog_voice_is_playing(voice));
+}
+
+TEST_CHILD(suspends_on_an_output) {
+    run_on_the_fake("speakers", check_suspending_on_an_output);
+}
+
+TEST(a_suspend_closes_the_output_and_the_resume_opens_the_default_as_it_is_then) {
+    struct test_child child;
+    SPAWN(suspends_on_an_output, &child);
+    check_child(&child);
+}
+
+// Without a device: suspended, the mix renders silence and its voices hold their places; resumed, each goes on from the
+// same sample, and a voice the game paused before the suspend is still paused.
+
+static void check_suspending(void) {
+    cog_sound sound = decoded();
+    cog_voice going = cog_sound_play(sound, nullptr), paused = cog_sound_play(sound, nullptr);
+    render(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 0, 2));
+    cog_voice_set_paused(paused, true);
+    cog_test_app_suspend();
+    CHECK(cog_test_step());
+    render(500);
+    CHECK_EQ_UINT(1000, first_sound(0, 1000));
+    CHECK(cog_voice_is_playing(going));
+    CHECK(cog_voice_is_playing(paused));
+    cog_test_app_resume();
+    render(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    cog_voice_set_paused(paused, false);
+    render(100);
+    for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(waveform[400 + i] + waveform[200 + i], rendered[i], 1e-6);
+}
+
+TEST_CHILD(suspends) {
+    run_without_device(nullptr, check_suspending);
+}
+
+TEST(while_suspended_the_mix_is_silent_and_at_the_resume_each_voice_goes_on_from_its_sample_the_games_pauses_kept) {
+    struct test_child child;
+    SPAWN(suspends, &child);
+    check_child(&child);
+}
+
+// Focus loss pauses nothing: the game decides, through cog_on_window_focus.
+
+static void check_losing_focus(void) {
+    cog_sound_play(decoded(), nullptr);
+    render(100);
+    cog_test_window_focus(false);
+    CHECK(cog_test_step());
+    CHECK(!cog_has_window_focus());
+    render(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+}
+
+TEST_CHILD(loses_focus) {
+    run_without_device(nullptr, check_losing_focus);
+}
+
+TEST(losing_the_windows_focus_leaves_the_mix_playing) {
+    struct test_child child;
+    SPAWN(loses_focus, &child);
+    check_child(&child);
+}
+
+#endif
