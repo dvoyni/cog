@@ -82,9 +82,10 @@ const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommo
 /// Objective-C files compile with ARC; C ignores the flag.
 const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
 
-/// Each module's test program, by directory under `tests/`. Every program is
-/// built with the harness's `tests/test.c`, which holds its main
-/// (architecture.md, Testing).
+/// Each module's test program, by directory under `tests/`, and the release
+/// game's, built with its files under `examples/`. Every program is built
+/// with the harness's `tests/test.c`, which holds its main (architecture.md,
+/// Testing).
 const test_programs = [_]Sources{
     .{ .dir = "harness", .files = &.{"harness_tests.c"} },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
@@ -93,6 +94,7 @@ const test_programs = [_]Sources{
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "sounds.c" } },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
@@ -120,6 +122,9 @@ const Sources = struct {
     files: []const []const u8,
     /// An OS or group whose own directory compiles these files instead.
     except: ?OsDir = null,
+    /// A test program's game: the files under `examples/<dir>/` it is
+    /// built with, all but the game's `main.c`, compiled as an example is.
+    game: []const []const u8 = &.{},
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
     /// that OS's, unless `except` takes them.
@@ -394,6 +399,10 @@ fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, wi
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
     mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
+    if (p.game.len > 0) {
+        mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
+    }
     // Its tests include cogtool's own header.
     if (with_cogtool) {
         mod.addIncludePath(b.path("tools/cogtool"));
