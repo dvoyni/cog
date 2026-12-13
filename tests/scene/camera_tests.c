@@ -1,10 +1,16 @@
-// Cameras: copies set and read back, the scene's camera list, the camera table through scene's private header, and
-// projections over a target (api.md, scene; architecture.md, Scene).
+// Cameras: copies set and read back, the scene's camera list sorted by order, stale and zero handles, the camera table
+// through scene's private header, viewports and projections over a target, in this process (api.md, scene;
+// architecture.md, Scene, Cameras); then, each in a child stepping an offscreen cog_test_run, at probe pixels through
+// the forward pipeline: projections as set, the camera's node placing and aiming it, split screen, a camera drawing
+// into its own target for a later camera's material, layers, order and clears of a world and a UI camera, a viewport's
+// own clears, and keep_depth in the first camera drawing into a target.
 
 #include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "test.h"
+
+#include <string.h>
 
 static void check_mat4(cog_mat4 expected, cog_mat4 actual) {
     for (int i = 0; i < 16; i++) CHECK_EQ_FLOAT(expected.m[i], actual.m[i], 1e-6);
@@ -48,6 +54,62 @@ TEST(get_cameras_lists_the_nodes_given_a_camera) {
     CHECK(!cog_node_get_camera(plain));
     cog_scene_destroy(scene);
     cog_scene_destroy(other);
+}
+
+// Checks that cameras, count of them, are nodes, in order.
+static void check_cameras(const cog_node *cameras, uint32_t count, const cog_node *nodes, uint32_t expected) {
+    CHECK_EQ_UINT(expected, count);
+    for (uint32_t i = 0; i < expected && i < count; i++) CHECK_EQ_UINT(nodes[i].id, cameras[i].id);
+}
+
+TEST(get_cameras_sorts_them_by_order_whatever_order_they_were_made_in_and_drops_one_whose_camera_is_removed) {
+    cog_scene scene = cog_scene_create();
+    cog_node nodes[4];
+    const int32_t orders[4] = {3, -1, 2, 0};
+    for (int i = 0; i < 4; i++) {
+        nodes[i] = cog_node_create(scene, (cog_node){});
+        cog_node_set_camera(nodes[i], &(cog_camera){.order = orders[i]});
+    }
+    uint32_t count;
+    const cog_node *sorted = cog_scene_get_cameras(scene, &count);
+    check_cameras(sorted, count, (cog_node[]){nodes[1], nodes[3], nodes[2], nodes[0]}, 4);
+    // Asked again unchanged, the same list.
+    CHECK_EQ_PTR(sorted, cog_scene_get_cameras(scene, nullptr));
+    cog_node_set_camera(nodes[2], nullptr);
+    CHECK(!cog_node_get_camera(nodes[2]));
+    const cog_node *after = cog_scene_get_cameras(scene, &count);
+    check_cameras(after, count, (cog_node[]){nodes[1], nodes[3], nodes[0]}, 3);
+    // The earlier list stays as it was until the next prepare.
+    check_cameras(sorted, 4, (cog_node[]){nodes[1], nodes[3], nodes[2], nodes[0]}, 4);
+    // A changed order sorts it again; cameras of one order keep the table's order.
+    cog_node_set_camera(nodes[0], &(cog_camera){.order = -5});
+    cog_node_set_camera(nodes[3], &(cog_camera){.order = -1});
+    after = cog_scene_get_cameras(scene, &count);
+    check_cameras(after, count, (cog_node[]){nodes[0], nodes[1], nodes[3]}, 3);
+    cog_node_destroy(nodes[1]);
+    after = cog_scene_get_cameras(scene, &count);
+    check_cameras(after, count, (cog_node[]){nodes[0], nodes[3]}, 2);
+    cog_scene_destroy(scene);
+}
+
+TEST(a_stale_node_is_logged_handle_0_is_ignored_silently_and_get_cameras_of_scene_0_gives_null_and_0) {
+    cog_scene scene = cog_scene_create();
+    cog_node stale = cog_node_create(scene, (cog_node){});
+    cog_node_destroy(stale);
+    cog_node_set_camera((cog_node){}, &(cog_camera){});
+    cog_node_set_camera((cog_node){}, nullptr);
+    CHECK(!cog_node_get_camera((cog_node){}));
+    uint32_t count = 7;
+    CHECK(!cog_scene_get_cameras((cog_scene){}, &count));
+    CHECK_EQ_UINT(0, count);
+    EXPECT_ERROR("is stale");
+    cog_node_set_camera(stale, &(cog_camera){});
+    CHECK(strstr(cog_get_last_error(), "cog_node_set_camera: node 0x") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(!cog_node_get_camera(stale));
+    CHECK(strstr(cog_get_last_error(), "cog_node_get_camera: node 0x") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(!cog_scene_get_cameras(scene, &count));
+    CHECK_EQ_UINT(0, count);
+    cog_scene_destroy(scene);
 }
 
 // The camera table, packed: its records are its nodes' cameras, in place.
@@ -114,3 +176,351 @@ TEST(an_orthographic_cameras_height_is_the_world_height_it_shows) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .near_plane = -5, .far_plane = 5};
     check_mat4(cog_mat4_ortho(-10, 10, -5, 5, -5, 5), cog_scene_camera_projection(&camera, 400, 200));
 }
+
+static void check_rect(cog_rect expected, cog_rect actual) {
+    CHECK_EQ_FLOAT(expected.x, actual.x, 0);
+    CHECK_EQ_FLOAT(expected.y, actual.y, 0);
+    CHECK_EQ_FLOAT(expected.w, actual.w, 0);
+    CHECK_EQ_FLOAT(expected.h, actual.h, 0);
+}
+
+TEST(a_viewport_is_its_fractions_of_the_target_rounded_to_whole_pixels_and_clamped_and_all_zero_the_whole_target) {
+    const cog_size size = {640, 201};
+    check_rect((cog_rect){0, 0, 640, 201}, cog_scene_camera_viewport(&(cog_camera){}, size));
+    // Halves sharing an edge neither overlap nor leave a gap, measured from the top left.
+    check_rect((cog_rect){0, 0, 640, 101}, cog_scene_camera_viewport(&(cog_camera){.viewport = {0, 0, 1, 0.5f}}, size));
+    check_rect((cog_rect){0, 101, 640, 100},
+               cog_scene_camera_viewport(&(cog_camera){.viewport = {0, 0.5f, 1, 0.5f}}, size));
+    check_rect((cog_rect){320, 0, 320, 201},
+               cog_scene_camera_viewport(&(cog_camera){.viewport = {0.5f, 0, 0.5f, 1}}, size));
+    // Clamped to the target, and empty where it lies outside it.
+    check_rect((cog_rect){480, 0, 160, 201},
+               cog_scene_camera_viewport(&(cog_camera){.viewport = {0.75f, -1, 1, 3}}, size));
+    check_rect((cog_rect){640, 0, 0, 201}, cog_scene_camera_viewport(&(cog_camera){.viewport = {2, 0, 1, 1}}, size));
+}
+
+#if TARGET_OS_OSX
+
+#include "offscreen.h"
+
+static cog_gfx_shader colored_shader;
+static cog_material colored_material;
+
+// The shader and material drawing each node in the linear colour of its instance data, settled.
+static bool make_colored(void) {
+    colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    colored_material =
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader, .instance_size = 16});
+    return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/clear"));
+}
+
+// A node drawing the quad in colour, w by h, at x, y, z, in layers.
+static cog_node quad(float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
+    cog_node node = square((cog_node){}, 0, 0, colored_material);
+    cog_node_set_transform(node, (cog_vec3){x, y, z}, cog_quat_identity(), (cog_vec3){w, h, 1});
+    const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
+    cog_node_set_material_instance_data(node, 0, COG_BYTES(linear));
+    cog_node_set_layers(node, layers);
+    return node;
+}
+
+// A camera node at the origin, looking down -Z, with camera.
+static cog_node camera(cog_camera camera) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_camera(node, &camera);
+    return node;
+}
+
+static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255},
+                       yellow = {255, 255, 0, 255}, white = {255, 255, 255, 255}, black = {0, 0, 0, 255};
+
+// An orthographic camera, one unit a pixel of its viewport.
+#define PIXELS .projection = COG_CAMERA_ORTHOGRAPHIC
+
+static const float right_angle = 3.14159265f / 2;
+
+// ---- fov_y, near, far and height as set; a square stays square in a 2:1 viewport
+
+static void projecting(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    // At 100 units, a 90 degree field of view shows 200 units across the target's 200 pixels.
+    cog_node eye = camera((cog_camera){.fov_y = right_angle, .clear_color = blue});
+    quad(0, 0, -100, 100, 100, white, 1);
+    PROBE({320, 100, WHITE}, {274, 100, WHITE}, {266, 100, BLUE}, {320, 54, WHITE}, {320, 46, BLUE}, {320, 20, BLUE});
+    // The default 60 degrees shows less, so the square is larger.
+    cog_node_set_camera(eye, &(cog_camera){.clear_color = blue});
+    PROBE({320, 20, WHITE}, {240, 100, WHITE}, {220, 100, BLUE});
+    // Past the far plane, or nearer than the near one, it is not drawn.
+    cog_node_set_camera(eye, &(cog_camera){.fov_y = right_angle, .far_plane = 50, .clear_color = blue});
+    PROBE({320, 100, BLUE});
+    cog_node_set_camera(eye, &(cog_camera){.fov_y = right_angle, .near_plane = 150, .clear_color = blue});
+    PROBE({320, 100, BLUE});
+    cog_node_set_camera(eye,
+                        &(cog_camera){.fov_y = right_angle, .near_plane = 50, .far_plane = 150, .clear_color = blue});
+    PROBE({320, 100, WHITE});
+    // Orthographic, 100 units high on 200 pixels: two pixels a unit.
+    cog_node_set_camera(eye, &(cog_camera){PIXELS, .height = 100, .clear_color = blue});
+    PROBE({224, 100, WHITE}, {216, 100, BLUE}, {416, 100, WHITE}, {424, 100, BLUE}, {320, 2, WHITE});
+    // Height 0: a pixel a unit.
+    cog_node_set_camera(eye, &(cog_camera){PIXELS, .clear_color = blue});
+    PROBE({274, 100, WHITE}, {266, 100, BLUE}, {320, 46, BLUE});
+    // In a viewport of 400 by 200, at 2:1, the square is still 100 by 100 pixels, around the viewport's centre.
+    cog_node_set_camera(eye, &(cog_camera){.fov_y = right_angle, .viewport = {0, 0, 0.625f, 1}, .clear_color = blue});
+    PROBE({200, 100, WHITE}, {154, 100, WHITE}, {146, 100, BLUE}, {246, 100, WHITE}, {254, 100, BLUE},
+          {200, 54, WHITE}, {200, 46, BLUE}, {200, 146, WHITE}, {200, 154, BLUE});
+}
+
+BODY(projecting)
+
+TEST_CHILD(projects) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_projecting);
+}
+
+TEST(fov_y_near_far_and_an_orthographic_height_change_the_image_as_set_and_a_square_stays_square_in_a_2_to_1_viewport) {
+    struct test_child child;
+    SPAWN(projects, &child);
+    check_child(&child);
+}
+
+// ---- the camera's node places and aims it
+
+static void following_the_node(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    cog_node eye = camera((cog_camera){.fov_y = right_angle, .clear_color = blue});
+    // A node above the camera, along +Y, shows in the target's upper half.
+    quad(0, 50, -100, 20, 20, white, 1);
+    PROBE({320, 50, WHITE}, {320, 150, BLUE});
+    // Moved up past it, the camera sees it below its centre.
+    cog_node_set_position(eye, (cog_vec3){0, 100, 0});
+    PROBE({320, 150, WHITE}, {320, 50, BLUE});
+    // Turned a quarter to the left, toward -X, it sees a node there at its centre, and the first one no more.
+    cog_node_set_transform(eye, (cog_vec3){}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle),
+                           (cog_vec3){1, 1, 1});
+    cog_node side = quad(-100, 0, 0, 20, 20, red, 1);
+    cog_node_set_rotation(side, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle));
+    PROBE({320, 100, RED}, {320, 50, BLUE});
+}
+
+BODY(following_the_node)
+
+TEST_CHILD(follows_the_node) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_following_the_node);
+}
+
+TEST(moving_and_turning_the_cameras_node_moves_the_image_and_a_node_along_plus_y_shows_in_the_upper_half) {
+    struct test_child child;
+    SPAWN(follows_the_node, &child);
+    check_child(&child);
+}
+
+// ---- split screen, and all zero covering the whole target
+
+static void splitting(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    cog_node left = camera((cog_camera){PIXELS, .viewport = {0, 0, 0.5f, 1}, .clear_color = red});
+    cog_node right = camera((cog_camera){PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .order = 1, .clear_color = green});
+    quad(0, 0, -10, 50, 50, white, 1);
+    // Each half shows the node at its centre, on its own camera's clear, the later one leaving the earlier's half.
+    PROBE({160, 100, WHITE}, {480, 100, WHITE}, {20, 100, RED}, {300, 100, RED}, {340, 100, GREEN},
+          {620, 100, GREEN}, {320, 100, GREEN}, {319, 100, RED});
+    // All zero, the one camera left covers the whole target.
+    cog_node_set_camera(right, nullptr);
+    cog_node_set_camera(left, &(cog_camera){PIXELS, .clear_color = red});
+    PROBE({320, 100, WHITE}, {20, 100, RED}, {620, 100, RED}, {300, 100, WHITE}, {290, 100, RED});
+}
+
+BODY(splitting)
+
+TEST_CHILD(splits) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_splitting);
+}
+
+TEST(two_cameras_with_viewports_on_each_half_draw_split_screen_and_all_zero_covers_the_whole_target) {
+    struct test_child child;
+    SPAWN(splits, &child);
+    check_child(&child);
+}
+
+// ---- a camera drawing into its own target, which a later camera's material shows
+
+// Draws the quad with the material's image at its UVs.
+static const char imaged_wgsl[] = "#include cog:wgsl/scene\n"
+                                  "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+                                  "@group(1) @binding(0) var image: texture_2d<f32>;\n"
+                                  "@group(1) @binding(1) var image_sampler: sampler;\n"
+                                  "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }\n"
+                                  "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f,\n"
+                                  "                    @location(2) uv: vec2f) -> Out {\n"
+                                  "    let world = nodes[i].world * vec4f(p, 1.0);\n"
+                                  "    return Out(scene.projection * scene.view * world, uv);\n"
+                                  "}\n"
+                                  "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+                                  "    return textureSample(image, image_sampler, in.uv);\n"
+                                  "}\n";
+
+static void drawing_into_a_texture(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    cog_gfx_texture image = cog_gfx_texture_create(
+        cog_new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
+    // The first camera draws a green node in its layers on red into the image.
+    camera((cog_camera){PIXELS, .target = image, .layers = 2, .clear_color = red});
+    quad(0, 0, -10, 20, 20, green, 2);
+    // The second, keeping what the target holds, draws a quad showing the image, 200 pixels wide.
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), imaged_wgsl, nullptr, 0);
+    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader});
+    cog_material_set_binding(material, "image", (cog_gfx_bind){.texture = image});
+    cog_gfx_sampler_desc nearest = {.filter = COG_GFX_FILTER_NEAREST, .address = COG_GFX_ADDRESS_CLAMP};
+    cog_material_set_binding(material, "image_sampler",
+                             (cog_gfx_bind){.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &nearest)});
+    camera((cog_camera){PIXELS, .order = 1, .keep_color = true});
+    cog_node shown = square((cog_node){}, 0, 0, material);
+    cog_node_set_scale(shown, (cog_vec3){200, 200, 1});
+    CHECK(settle_shader(shader));
+    // The image's centre is green, its edges red; around the quad, the target holds nothing the first camera drew.
+    PROBE({320, 100, GREEN}, {320 - 90, 100, RED}, {320 + 90, 100, RED}, {320, 5, RED}, {20, 100, {0, 0, 0, 0}},
+          {620, 100, {0, 0, 0, 0}});
+}
+
+BODY(drawing_into_a_texture)
+
+TEST_CHILD(draws_into_a_texture) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_into_a_texture);
+}
+
+TEST(a_camera_with_its_own_target_draws_into_it_not_the_pipelines_and_a_later_cameras_material_binding_it_shows_it) {
+    struct test_child child;
+    SPAWN(draws_into_a_texture, &child);
+    check_child(&child);
+}
+
+// ---- a world camera and a UI camera: layers, order, keep_color and keep_depth
+
+static void layering(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    // Made first, the UI camera draws later by its order.
+    cog_node ui = camera((cog_camera){PIXELS, .layers = 2, .order = 1, .keep_color = true, .clear_color = black});
+    cog_node world = camera((cog_camera){PIXELS, .clear_color = blue});
+    // The world's wide red node, and the UI's green ones: one behind the red node, one beside it.
+    cog_node wide = quad(0, 0, -10, 200, 100, red, 1);
+    cog_node behind = quad(0, 0, -20, 50, 50, green, 2), beside = quad(200, 0, -20, 50, 50, green, 2);
+    cog_scene_inspect(true);
+    // Each camera draws only its layers' nodes, and the UI, its depth cleared, over the world.
+    PROBE({320, 100, GREEN}, {520, 100, GREEN}, {250, 100, RED}, {20, 100, BLUE});
+    const cog_scene_inspected_pass *p = passes_drawn(2);
+    if (p) {
+        CHECK_EQ_UINT(world.id, p[0].camera_node.id);
+        CHECK_EQ_UINT(1, p[0].layers);
+        CHECK_EQ_UINT(1, p[0].draw_count);
+        CHECK_EQ_UINT(1, p[0].draws[0].instance_count);
+        CHECK_EQ_UINT(wide.id, p[0].draws[0].nodes[0].id);
+        CHECK_EQ_UINT(ui.id, p[1].camera_node.id);
+        CHECK_EQ_UINT(2, p[1].layers);
+        CHECK_EQ_UINT(1, p[1].draw_count);
+        CHECK_EQ_UINT(2, p[1].draws[0].instance_count);
+        CHECK_EQ_UINT(behind.id, p[1].draws[0].nodes[0].id);
+        CHECK_EQ_UINT(beside.id, p[1].draws[0].nodes[1].id);
+    }
+    // Keeping depth too, the UI tests against the world's: the red node hides the green one behind it.
+    cog_camera kept = *cog_node_get_camera(ui);
+    kept.keep_depth = true;
+    cog_node_set_camera(ui, &kept);
+    PROBE({320, 100, RED}, {520, 100, GREEN}, {20, 100, BLUE});
+    // Without keep_color, the UI camera clears to its own colour.
+    kept.keep_color = kept.keep_depth = false;
+    cog_node_set_camera(ui, &kept);
+    PROBE({320, 100, GREEN}, {520, 100, GREEN}, {250, 100, BLACK}, {20, 100, BLACK});
+}
+
+BODY(layering)
+
+TEST_CHILD(layers) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_layering);
+}
+
+TEST(a_ui_camera_of_layers_2_with_a_later_order_and_keep_color_draws_over_the_world_and_keep_depth_tests_its_depth) {
+    struct test_child child;
+    SPAWN(layers, &child);
+    check_child(&child);
+}
+
+// ---- a camera whose viewport leaves part of the target out clears only its viewport, colour and depth
+
+static void clearing_a_viewport(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    // The whole target's camera draws a near red node where the right half's centre is.
+    camera((cog_camera){PIXELS, .clear_color = blue});
+    quad(160, 0, -10, 100, 100, red, 1);
+    // The right half's camera draws a farther yellow node at its centre, in its own layers.
+    cog_camera half = {PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .layers = 2, .order = 1, .clear_color = green};
+    cog_node right = camera(half);
+    quad(0, 0, -50, 50, 50, yellow, 2);
+    // Its clear covers its half alone: colour and depth, so its farther node shows where the red one was.
+    PROBE({480, 100, YELLOW}, {440, 100, GREEN}, {620, 100, GREEN}, {160, 100, BLUE}, {319, 100, BLUE});
+    // Keeping depth, it clears colour alone, and the red node's depth hides its own.
+    half.keep_depth = true;
+    cog_node_set_camera(right, &half);
+    PROBE({480, 100, GREEN}, {440, 100, GREEN}, {160, 100, BLUE});
+    // Keeping colour, it clears depth alone, over the red node and the blue.
+    half.keep_depth = false;
+    half.keep_color = true;
+    cog_node_set_camera(right, &half);
+    PROBE({480, 100, YELLOW}, {440, 100, RED}, {620, 100, BLUE}, {160, 100, BLUE});
+}
+
+BODY(clearing_a_viewport)
+
+TEST_CHILD(clears_a_viewport) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_clearing_a_viewport);
+}
+
+TEST(a_camera_whose_viewport_leaves_part_of_the_target_out_clears_only_its_viewport_colour_and_depth_as_it_keeps_them) {
+    struct test_child child;
+    SPAWN(clears_a_viewport, &child);
+    check_child(&child);
+}
+
+// ---- keep_depth in the first camera drawing into a target clears it still
+
+static void keeping_depth_alone(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    cog_node first = camera((cog_camera){PIXELS, .keep_depth = true, .clear_color = blue});
+    quad(0, 0, -10, 50, 50, white, 1);
+    // Its depth buffer, new, and then the last frame's, would hide the node at its own depth.
+    PROBE({320, 100, WHITE}, {20, 100, BLUE});
+    PROBE({320, 100, WHITE}, {20, 100, BLUE});
+    // Split screen: the first camera, on the left half, clears the whole of the depth, so the right half's keeping it
+    // finds no last frame's depth there either.
+    cog_node_set_camera(first, &(cog_camera){PIXELS, .viewport = {0, 0, 0.5f, 1}, .clear_color = blue});
+    camera((cog_camera){PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .order = 1, .keep_depth = true, .clear_color = blue});
+    PROBE({160, 100, WHITE}, {480, 100, WHITE}, {620, 100, BLUE});
+    PROBE({160, 100, WHITE}, {480, 100, WHITE}, {620, 100, BLUE});
+}
+
+BODY(keeping_depth_alone)
+
+TEST_CHILD(keeps_depth_alone) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_keeping_depth_alone);
+}
+
+TEST(the_first_camera_drawing_into_a_target_in_a_frame_clears_all_its_depth_even_with_keep_depth_or_a_viewport) {
+    struct test_child child;
+    SPAWN(keeps_depth_alone, &child);
+    check_child(&child);
+}
+
+#endif

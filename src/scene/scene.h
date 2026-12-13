@@ -139,11 +139,33 @@ void cog_scene_inspect(bool on);
 // The last frame's draws, in the order made, and their count in *count; valid until the next frame draws.
 const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
-// Cameras.
+// Cameras (camera.c).
 
-// camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
-// the target's height, so one unit is one pixel.
+// camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
+// viewport's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// camera's viewport in a target of size pixels: its fractions of the target from its top left, each edge rounded to a
+// whole pixel and clamped to the target, so viewports sharing an edge neither overlap nor leave a gap; the whole target
+// for all zero. Its width or height may be 0.
+cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size);
+
+// A scene's cameras sorted by order, as cog_scene_get_cameras lists them, kept with its rendering state: each list
+// made since its last prepare stays valid until the next.
+typedef struct cog_scene_cameras {
+    cog_arena *arena;      // the lists made since the last prepare, NULL until the first
+    const cog_node *nodes; // the last list made, NULL for none
+    uint32_t count;
+} cog_scene_cameras;
+
+void cog_scene_cameras_free(cog_scene_cameras *cameras);
+
+// table's cameras sorted by order, those of one order in the table's order, into cameras: its last list where that
+// holds the same nodes, else a new one. A prepare first lets every list go with reset.
+void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *table, bool reset);
+
+// scene's cameras (render.c), NULL if scene cannot be used.
+cog_scene_cameras *cog_scene_get_camera_list(cog_scene scene, const char *call);
 
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 
@@ -193,10 +215,11 @@ void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_node camera_nod
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
-// "cog:shaders/text", "cog:materials/default" and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube"
-// and "cog:meshes/sphere", made once, by the first scene call that may need them: a scene's create, a mesh's get, or a
-// material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
-// Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white as unlit does.
+// "cog:shaders/text", "cog:shaders/clear", "cog:materials/default" and the meshes "cog:meshes/quad",
+// "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them:
+// a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
+// "cog:wgsl/text" are registered before main(). Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white
+// as unlit does.
 COG_THREADSAFE void cog_scene_embed(void);
 
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one

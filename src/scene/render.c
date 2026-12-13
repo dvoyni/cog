@@ -17,10 +17,16 @@
 // then each draw's nodes and instance data, each draw's from an offset WebGPU can bind, so its shader finds its
 // instances from index 0. Each draw binds its ranges, and its material's group 1 where the material changes.
 //
-// A draw begins its gfx pass first, and draws with the pipeline its material makes for the pass's name, its mesh's
-// layout and the formats the pass draws into, with the pass's own bindings in group 2. The forward pipeline draws each
-// camera with a depth buffer of its own, kept with the scene, the size of the target the camera draws into and made
-// again when that changes; one no camera drew in the last frame goes.
+// A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
+// material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
+// bindings in group 2. A camera's projection takes its aspect from its viewport's size in pixels.
+//
+// The forward pipeline draws the scene's cameras in order, each into its own target or the pipeline's, with a depth
+// buffer kept with the scene for each target, its size and made again when that changes, which every camera drawing
+// into the target shares; one no camera drew into in the last frame goes. A camera clears colour and depth unless it
+// keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
+// what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
+// it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -101,9 +107,9 @@ typedef struct batch {
     uint32_t tree;
 } batch;
 
-// A camera's depth buffer, of its target's size and samples, and the frame the forward pipeline last drew it in.
+// A target's depth buffer, of its size and samples, and the frame the forward pipeline last drew a camera into it in.
 typedef struct depth_buffer {
-    cog_node camera;
+    cog_gfx_texture target;
     cog_gfx_texture texture;
     cog_size size;
     uint32_t samples;
@@ -134,6 +140,7 @@ struct cog_scene_render {
     uint32_t count, capacity;
     cog_scene_animation_data animation_data;
     cog_scene_lights lights;
+    cog_scene_cameras cameras;
     layout *layouts;
     uint32_t layout_count, layout_capacity;
     depth_buffer *depths;
@@ -162,6 +169,7 @@ void cog_scene_render_free(cog_scene_render *r) {
     cog_free(r->nodes);
     cog_free(r->animation_data.bytes);
     cog_scene_lights_free(&r->lights);
+    cog_scene_cameras_free(&r->cameras);
     cog_free(r);
 }
 
@@ -176,6 +184,11 @@ uint64_t cog_scene_group_0_uploads(void) {
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call) {
     cog_scene_render *r = cog_scene_get_render(scene, call);
     return r ? &r->lights : nullptr;
+}
+
+cog_scene_cameras *cog_scene_get_camera_list(cog_scene scene, const char *call) {
+    cog_scene_render *r = cog_scene_get_render(scene, call);
+    return r ? &r->cameras : nullptr;
 }
 
 // The clock and the ambient light.
@@ -264,35 +277,41 @@ static void gather(cog_scene scene, cog_scene_render *r, const char *call) {
     }
 }
 
-// The view of camera on camera_node, over the render callback's target: false while the target has no size.
-static bool camera_view(cog_node camera_node, const cog_camera *camera, view *v) {
-    // Only the render callback's target is drawn into yet; render targets come with gfx's (#1523, #1524). A camera's
-    // viewport waits for gfx's viewports (#1531).
-    cog_size size = cog_gfx_target_size();
-    if (size.w <= 0 || size.h <= 0) return false;
+// The size of texture at mip, {0, 0} while it is not ready, and for 0 silently and a stale one, failing call.
+static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *call) {
+    const cog_gfx_object *drawn = cog_gfx_texture_ready(texture, call);
+    return drawn ? cog_gfx_mip_size(&drawn->texture, mip) : (cog_size){};
+}
+
+// The view of camera on camera_node through viewport, in pixels: false while the viewport has no size.
+static bool camera_view(cog_node camera_node, const cog_camera *camera, cog_rect viewport, view *v) {
+    if (viewport.w <= 0 || viewport.h <= 0) return false;
     cog_mat4 world = cog_node_get_world_transform(camera_node);
     *v = (view){
         .view = cog_mat4_invert(world),
-        .projection = cog_scene_camera_projection(camera, (float)size.w, (float)size.h),
+        .projection = cog_scene_camera_projection(camera, viewport.w, viewport.h),
         .position = {world.m[12], world.m[13], world.m[14]},
         .layers = camera->layers ? camera->layers : 1,
     };
     return true;
 }
 
-// Collects scene's lights into r, and keeps each camera's visible ones.
+// Collects scene's lights into r, and keeps each camera's visible ones, each seen over its own target, or the render
+// callback's.
 static void prepare_lights(cog_scene scene, cog_scene_render *r, const char *call) {
     const cog_scene_table *lights = cog_scene_get_table(scene, COG_SCENE_LIGHT, call);
     const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
     cog_scene_lights_collect(&r->lights, lights, cameras->count);
     for (uint32_t i = 0; i < cameras->count; i++) {
+        const cog_camera *camera = &((const cog_camera *)cameras->records)[i];
+        cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
-        if (camera_view(cameras->nodes[i], &((const cog_camera *)cameras->records)[i], &v))
+        if (camera_view(cameras->nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
             cog_scene_lights_keep_visible(&r->lights, cameras->nodes[i], cog_mat4_mul(v.projection, v.view));
     }
 }
 
-// Lets go of the depth buffers of r's no camera drew in frame.
+// Lets go of the depth buffers of r's no camera drew into in frame.
 static void drop_depths(cog_scene_render *r, uint64_t frame) {
     uint32_t kept = 0;
     for (uint32_t i = 0; i < r->depth_count; i++) {
@@ -305,7 +324,7 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
 }
 
 // scene's work for the frame, unless done already: its clock advanced, its nodes kept, the last frame's layouts let go,
-// with the depth buffers no camera drew in it, and its lights collected.
+// with the depth buffers no camera drew into in it, its cameras sorted and its lights collected.
 static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     if (r->frame == frame) return;
@@ -322,6 +341,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->animation_data.size = 0;
     r->animation_data.pack = frames_prepared;
     gather(scene, r, call);
+    cog_scene_cameras_sort(&r->cameras, cog_scene_get_table(scene, COG_SCENE_CAMERA, call), true);
     prepare_lights(scene, r, call);
 }
 
@@ -510,8 +530,19 @@ static const layout *layout_of(cog_scene_render *r, const view *v, cog_arena *ar
 
 // Drawing.
 
-// pass's view, false, failing call, when its camera node has no camera or is in another scene.
-static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *call, view *v) {
+// The size of what targets draw into: their first colour attachment's, else their depth one's, at its mip. {0, 0} while
+// its texture is not ready, and for a stale one, failing call.
+static cog_size targets_size(const cog_gfx_pass *targets, const char *call) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i].texture.id) return texture_size(targets->color[i].texture, targets->color[i].mip, call);
+    return texture_size(targets->depth.texture, targets->depth.mip, call);
+}
+
+// pass's view, and in *viewport, the part of its targets it draws in, all zero for the whole of them: false, failing
+// call, when its camera node has no camera or is in another scene, and false while its camera's targets or viewport
+// have no size.
+static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *call, view *v, cog_rect *viewport) {
+    *viewport = (cog_rect){};
     if (!pass->camera_node.id) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
@@ -527,7 +558,11 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
         cog_fail_at_call(call, "pass->camera_node is in another scene");
         return false;
     }
-    return camera_view(pass->camera_node, camera, v);
+    cog_size size = targets_size(&pass->targets, call);
+    *viewport = cog_scene_camera_viewport(camera, size);
+    if (!camera_view(pass->camera_node, camera, *viewport, v)) return false;
+    if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
+    return true;
 }
 
 // Draws l's draws into the pass begun, each with its pipeline, those without one left out, and pass's group 2. A
@@ -661,22 +696,91 @@ static bool pass_valid(const cog_scene_pass *pass, const char *call) {
     return !wrong && pass->binding_count <= 8;
 }
 
-void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
+// The pipelines drawing "cog:shaders/clear" over a viewport, one for each set of targets and what it clears: made the
+// first time they are asked for and kept for good, as they are few. The main thread's.
+typedef struct clear_pipeline {
+    cog_gfx_targets targets;
+    bool color, depth;
+    cog_gfx_pipeline pipeline;
+} clear_pipeline;
+
+static struct {
+    clear_pipeline *pipelines;
+    uint32_t count, capacity;
+} clears;
+
+// cog:shaders/clear's uniform: the colour and the depth it writes.
+typedef struct gpu_clear {
+    cog_vec4 color;
+    float depth;
+    float padding[3];
+} gpu_clear;
+
+// The attachments of a pass whose clear covers only its camera's viewport.
+enum { clears_color = 1, clears_depth = 2 };
+
+// Clears the viewport set in the pass begun into targets to clear: colour attachment 0 where color is set, and the
+// depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
+static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
+    uint32_t i = 0;
+    while (i < clears.count && (memcmp(&clears.pipelines[i].targets, targets, sizeof *targets) ||
+                                clears.pipelines[i].color != color || clears.pipelines[i].depth != depth))
+        i++;
+    if (i == clears.count) {
+        if (clears.count == clears.capacity) {
+            clears.capacity = clears.capacity ? clears.capacity * 2 : 4;
+            clears.pipelines = cog_realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
+        }
+        // Every attachment's format, as a pipeline must match them; without a fragment stage, depth only, the colour
+        // targets left as they are. The depth test passes everywhere, writing depth only where it clears.
+        cog_gfx_pipeline_desc desc = {
+            .shader = cog_gfx_shader_get("cog:shaders/clear"),
+            .vertex = "vs_clear",
+            .fragment = color ? "fs_clear" : nullptr,
+            .depth = targets->depth,
+            .depth_compare = targets->depth != COG_GFX_FORMAT_NONE ? COG_GFX_COMPARE_ALWAYS : COG_GFX_COMPARE_DEFAULT,
+            .depth_write = depth,
+            .samples = targets->samples,
+        };
+        memcpy(desc.color, targets->color, sizeof desc.color);
+        clears.pipelines[clears.count++] = (clear_pipeline){
+            *targets, color, depth, cog_gfx_pipeline_create(cog_new_resource_id(), &desc)};
+    }
+    cog_gfx_set_pipeline(clears.pipelines[i].pipeline);
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
+    cog_gfx_draw(0, 3, 1);
+}
+
+// Draws pass, as cog_scene_draw does. Where its camera's viewport leaves part of its targets out, the attachments of
+// viewport_clears, cleared, clear only the viewport.
+static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears) {
     static const char call[] = "cog_scene_draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
     cog_scene_render *r = cog_scene_get_render(scene, call);
     view v;
-    if (!r || !view_of(scene, pass, call, &v)) return;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return;
+    bool partial = viewport.w > 0;
     // A pipeline that did not prepare the scene first draws what a prepare would have.
     prepare(scene, r, call);
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     const layout *l = layout_of(r, &v, arena);
-    cog_gfx_pass_begin(&pass->targets);
+    // The load would clear the whole of an attachment, so those the viewport clears load what they hold.
+    const cog_gfx_attachment *color = &pass->targets.color[0], *depth = &pass->targets.depth;
+    bool clear_color = partial && (viewport_clears & clears_color) && color->texture.id && !color->keep;
+    bool clear_depth = partial && (viewport_clears & clears_depth) && depth->texture.id && !depth->keep;
+    cog_gfx_pass begun = pass->targets;
+    begun.color[0].keep |= clear_color;
+    begun.depth.keep |= clear_depth;
+    cog_gfx_pass_begin(&begun);
     // Each draw's pipeline for the formats the pass draws into: none while it draws nothing, refused or waiting for a
     // texture, when they all read NONE.
     cog_gfx_targets targets = cog_gfx_pass_targets();
     bool drawn = targets.depth != COG_GFX_FORMAT_NONE || cog_gfx_targets_have_color(&targets);
+    if (drawn && partial) cog_gfx_set_viewport(viewport);
+    if (drawn && (clear_color || clear_depth))
+        clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
     cog_gfx_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
@@ -689,28 +793,35 @@ void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     cog_arena_reset_to(arena, start);
 }
 
+void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
+    draw(scene, pass, 0);
+}
+
 // An sRGB-encoded channel made linear.
 static float linear(uint8_t channel) {
     float c = channel / 255.0f;
     return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
 }
 
-// camera_node's depth buffer in r for drawing into target, kept for the frame: made the first time, and again whenever
-// the target's size or samples change. 0 while target is not ready, as the pass then draws nothing.
-static cog_gfx_texture depth_buffer_of(cog_scene_render *r, cog_node camera_node, cog_gfx_texture target) {
+// target's depth buffer in r, kept for the frame, and in *first whether no camera drew into target before in the frame:
+// made the first time, and again whenever the target's size or samples change. 0 while target is not ready, as the
+// pass then draws nothing.
+static cog_gfx_texture depth_buffer_of(cog_scene_render *r, cog_gfx_texture target, bool *first) {
+    *first = true;
     // A stale target is logged by the pass.
     const cog_gfx_object *drawn = cog_gfx_texture_ready(target, nullptr);
     if (!drawn) return (cog_gfx_texture){};
     uint32_t i = 0;
-    while (i < r->depth_count && r->depths[i].camera.id != camera_node.id) i++;
+    while (i < r->depth_count && r->depths[i].target.id != target.id) i++;
     if (i == r->depth_count) {
         if (r->depth_count == r->depth_capacity) {
             r->depth_capacity = r->depth_capacity ? r->depth_capacity * 2 : 4;
             r->depths = cog_realloc(r->depths, r->depth_capacity * sizeof *r->depths);
         }
-        r->depths[r->depth_count++] = (depth_buffer){.camera = camera_node};
+        r->depths[r->depth_count++] = (depth_buffer){.target = target};
     }
     depth_buffer *d = &r->depths[i];
+    *first = d->frame != r->frame;
     d->frame = r->frame;
     cog_size size = drawn->texture.size;
     uint32_t samples = drawn->texture.samples;
@@ -728,35 +839,28 @@ static cog_gfx_texture depth_buffer_of(cog_scene_render *r, cog_node camera_node
 void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     static const char call[] = "cog_scene_render_forward";
     if (!rendering(call)) return;
-    const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
-    if (!cameras) return;
-    cog_scene_prepare(scene);
     cog_scene_render *r = cog_scene_get_render(scene, call);
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
-    // In ascending order, those of one order as they were given cameras.
-    const cog_camera *records = (const cog_camera *)cameras->records;
-    uint32_t *order = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, cameras->count);
+    if (!r) return;
+    cog_scene_prepare(scene);
+    // Prepared, in order; the list stays as it is until the next prepare.
+    const cog_scene_cameras *cameras = &r->cameras;
     for (uint32_t i = 0; i < cameras->count; i++) {
-        uint32_t at = i;
-        for (; at > 0 && records[order[at - 1]].order > records[i].order; at--) order[at] = order[at - 1];
-        order[at] = i;
-    }
-    for (uint32_t i = 0; i < cameras->count; i++) {
-        const cog_camera *camera = &records[order[i]];
-        cog_node camera_node = cameras->nodes[order[i]];
+        cog_node camera_node = cameras->nodes[i];
+        const cog_camera *camera = cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call);
+        if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;
+        bool first;
+        cog_gfx_texture depth = depth_buffer_of(r, drawn, &first);
         cog_scene_pass pass = {
             .name = "color",
             .camera_node = camera_node,
             .targets.color[0] = {.texture = drawn,
                                  .keep = camera->keep_color,
                                  .clear = {linear(clear.r), linear(clear.g), linear(clear.b), clear.a / 255.0f}},
-            // Cleared: keep_depth is #1553's, with the cameras' clears.
-            .targets.depth = {.texture = depth_buffer_of(r, camera_node, drawn), .clear = {1}},
+            .targets.depth = {.texture = depth, .keep = camera->keep_depth && !first, .clear = {1}},
         };
-        cog_scene_draw(scene, &pass);
+        // The first camera into a target clears the whole of its depth, the last frame's.
+        draw(scene, &pass, first ? clears_color : clears_color | clears_depth);
     }
-    cog_arena_reset_to(arena, start);
 }

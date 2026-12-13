@@ -262,6 +262,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
 | `cog:shaders/debug` | shader | debug lines and text, for `cog_scene_draw_debug`; not a material shader |
+| `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogNode`, `CogLight` and their bindings |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its UV, 9-slice and wrapping |
@@ -1223,15 +1224,15 @@ typedef enum cog_camera_projection { COG_CAMERA_PERSPECTIVE, COG_CAMERA_ORTHOGRA
 typedef struct cog_camera {
     cog_camera_projection projection;
     float           fov_y;          // perspective: vertical field of view, radians; 0 = default 60 degrees
-    float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
+    float           height;         // orthographic: world units visible vertically; 0 = viewport height in pixels
     float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
-    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
+    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target; clears only it
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
     int32_t         order;          // cameras of a scene draw in ascending order
     cog_color       clear_color;
     bool            keep_color;     // don't clear color: draw over what is there
-    bool            keep_depth;     // don't clear depth
+    bool            keep_depth;     // don't clear depth: test against the earlier cameras' on the target this frame
 } cog_camera;
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
@@ -1284,7 +1285,7 @@ typedef struct cog_scene_pass {
     cog_node     camera_node;       // view, projection, viewport and layers from this camera
     cog_mat4     view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
     uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
-    cog_gfx_pass targets;           // color and depth attachments
+    cog_gfx_pass targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind bindings[8];       // group 2, array index = @binding
     uint32_t     binding_count;     // at most 8
 } cog_scene_pass;
