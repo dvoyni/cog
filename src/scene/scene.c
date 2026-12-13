@@ -47,6 +47,7 @@ typedef struct scene {
     uint32_t root;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_render *render;
+    cog_scene_debug debug;
 } scene;
 
 typedef struct node {
@@ -276,6 +277,7 @@ cog_scene cog_scene_create(void) {
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
     s->root = new_node(s, none);
     s->render = cog_scene_render_make();
+    s->debug.layers = UINT32_MAX;
     if (created.count == created.capacity) {
         created.capacity = created.capacity ? created.capacity * 2 : 4;
         created.scenes = cog_realloc(created.scenes, created.capacity * sizeof *created.scenes);
@@ -300,6 +302,7 @@ void cog_scene_destroy(cog_scene id) {
         cog_free(s->tables[kind].nodes);
     }
     cog_scene_render_free(s->render);
+    cog_scene_debug_free(&s->debug);
     cog_free(s);
 }
 
@@ -539,6 +542,15 @@ void cog_scene_render_default(cog_gfx_texture target) {
 cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     return s ? s->render : nullptr;
+}
+
+cog_scene_debug *cog_scene_get_debug(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? &s->debug : nullptr;
+}
+
+bool cog_scene_is_live(cog_scene id, const char *call) {
+    return cog_handle_get(&scenes, id.id, call, nullptr);
 }
 
 const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, const char *call) {

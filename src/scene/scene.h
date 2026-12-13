@@ -236,9 +236,9 @@ void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_node camera_nod
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
-// "cog:shaders/text", "cog:shaders/clear", "cog:materials/default" and the meshes "cog:meshes/quad",
-// "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them:
-// a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
+// "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
+// "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
+// that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene", "cog:wgsl/sprite" and
 // "cog:wgsl/text" are registered before main(). Until #1558 shades it, "cog:shaders/lit" is a stand-in drawing white
 // as unlit does.
 COG_THREADSAFE void cog_scene_embed(void);
@@ -468,5 +468,43 @@ static inline float cog_scene_linear(uint8_t channel) {
     float c = channel / 255.0f;
     return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
 }
+
+// Debug shapes (debug.c; api.md, scene; architecture.md, Scene, Debug drawing): lines, kept by one lock from any
+// thread, each for its scene, and each scene's debug layers and what render made of its lines for the frame.
+
+// A scene's debug layers and its lines' vertex buffer, the main thread's, kept with the scene.
+typedef struct cog_scene_debug {
+    uint32_t layers; // all, UINT32_MAX, until set
+    cog_gfx_buffer buffer;
+    uint32_t vertex_count;
+    uint64_t version; // of the lines the buffer was made from
+} cog_scene_debug;
+
+void cog_scene_debug_free(cog_scene_debug *debug);
+
+// scene's debug state, NULL if scene cannot be used.
+cog_scene_debug *cog_scene_get_debug(cog_scene scene, const char *call);
+
+// Whether scene is live: false for 0, silently, and for a stale scene, failing call. From any thread, and from a
+// background job's item.
+COG_THREADSAFE bool cog_scene_is_live(cog_scene scene, const char *call);
+
+// As each update starts, before its callback: the debug clock advanced by step, the update's 1/rate seconds, and the
+// lines whose seconds have passed by it dropped, with those whose scene is gone. The update's.
+void cog_scene_debug_update(double step);
+
+// scene's debug state if a view of layers, 0 meaning 1, draws any of its lines: its layers share a bit with scene's
+// debug layers and scene has lines, their vertex buffer made again if they changed. NULL otherwise, without a lock
+// while there are no lines. The render callback's.
+const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, const char *call);
+
+// Draws the lines cog_scene_debug_shown gave d for through view_projection into the pass begun, with
+// "cog:shaders/debug": where they are hidden, faint, then where they are not, depth-tested where the pass has depth.
+// Nothing while the shader is not ready. The render callback's.
+void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection);
+
+// How many times cog_scene_debug_draw has drawn lines so far, across every scene: for tests, which see a scene with
+// none draw none.
+uint64_t cog_scene_debug_draws(void);
 
 #endif // COG_SCENE_H

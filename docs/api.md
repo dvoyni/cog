@@ -1309,7 +1309,8 @@ const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // 
 const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
 const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
 const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
-// Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward calls it last in each color pass
+// Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward draws them last in each color pass.
+// Draws in a gfx pass of its own over what pass's targets hold, so call it after the pass's cog_scene_draw, outside a gfx pass.
 void              cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 
 // Nodes. Every scene has a root node, which cannot be destroyed or moved.

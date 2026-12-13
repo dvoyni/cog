@@ -19,9 +19,9 @@
 // 3. Unless an update is running or the window is minimised: the target from cog_hooks.acquire, the render callback
 //    given it, then cog_hooks.present. With no target, as when windowless, nothing renders.
 // 4. Unless an update is running: the updates due by cog_hooks.clock, in one job on a worker, or inline where there
-//    are no workers, the events recorded before it delivered at its start, each update given the input snapshot and
-//    the resource progress event first and followed by the high-priority items it left. With no update callback, a
-//    job runs only to deliver events.
+//    are no workers, the events recorded before it delivered at its start, each update given the input snapshot, the
+//    debug shapes' clear and the resource progress event first and followed by the high-priority items it left. With
+//    no update callback, a job runs only to deliver events.
 //
 // A frame asked to suspend runs the last update in place of steps 3 and 4, and from then on frames run neither until
 // the resume (see cog_loop_suspend).

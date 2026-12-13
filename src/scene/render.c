@@ -27,7 +27,9 @@
 // into the target shares; one no camera drew into in the last frame goes. A camera clears colour and depth unless it
 // keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
 // what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
-// it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest.
+// it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. Each of its passes draws
+// the scene's debug shapes last (debug.c); cog_scene_draw_debug draws them for a game's own pass in a gfx pass of its
+// own, over what the pass's targets hold.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -757,9 +759,9 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     cog_gfx_draw(0, 3, 1);
 }
 
-// Draws pass, as cog_scene_draw does. Where its camera's viewport leaves part of its targets out, the attachments of
-// viewport_clears, cleared, clear only the viewport.
-static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears) {
+// Draws pass, as cog_scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
+// part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport.
+static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
     static const char call[] = "cog_scene_draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
     cog_scene_render *r = cog_scene_get_render(scene, call);
@@ -794,13 +796,37 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
         pipelines[i] = cog_scene_material_pipeline(p->material, pass->name, p->drawn, &targets, call);
     }
     if (l->buffer.id && drawn) draw_all(r, l, pass, pipelines, call);
+    const cog_scene_debug *shapes = debug && drawn ? cog_scene_debug_shown(scene, v.layers, call) : nullptr;
+    if (shapes) cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view));
     cog_gfx_pass_end();
     if (inspection.on) inspect(scene, pass, r, l, pipelines);
     cog_arena_reset_to(arena, start);
 }
 
 void cog_scene_draw(cog_scene scene, const cog_scene_pass *pass) {
-    draw(scene, pass, 0);
+    draw(scene, pass, 0, false);
+}
+
+void cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
+    static const char call[] = "cog_scene_draw_debug";
+    if (!scene.id || !rendering(call)) return;
+    if (!pass) {
+        cog_fail_at_call(call, "pass is NULL");
+        return;
+    }
+    view v;
+    cog_rect viewport;
+    if (!cog_scene_get_debug(scene, call) || !view_of(scene, pass, call, &v, &viewport)) return;
+    const cog_scene_debug *shapes = cog_scene_debug_shown(scene, v.layers, call);
+    if (!shapes) return;
+    // Over what the pass's targets hold.
+    cog_gfx_pass kept = pass->targets;
+    for (int i = 0; i < 4; i++) kept.color[i].keep = true;
+    kept.depth.keep = true;
+    cog_gfx_pass_begin(&kept);
+    if (viewport.w > 0) cog_gfx_set_viewport(viewport);
+    cog_scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view));
+    cog_gfx_pass_end();
 }
 
 // target's depth buffer in r, kept for the frame, and in *first whether no camera drew into target before in the frame:
@@ -862,6 +888,6 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
             .targets.depth = {.texture = depth, .keep = camera->keep_depth && !first, .clear = {1}},
         };
         // The first camera into a target clears the whole of its depth, the last frame's.
-        draw(scene, &pass, first ? clears_color : clears_color | clears_depth);
+        draw(scene, &pass, first ? clears_color : clears_color | clears_depth, true);
     }
 }
