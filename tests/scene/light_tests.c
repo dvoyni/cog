@@ -130,12 +130,12 @@ static cog_material settled_material(const char *wgsl, uint32_t instance_size) {
     return material;
 }
 
-// The vertex stage the test shaders share.
+// The vertex stage the test shaders share, passing each node's instance index on.
 #define VERTEX                                                                                                         \
     "#include cog:wgsl/scene\n"                                                                                        \
-    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f)\n"                                    \
-    "    -> @builtin(position) vec4f {\n"                                                                              \
-    "    return scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0);\n"                                     \
+    "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"                      \
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"                           \
+    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"                             \
     "}\n"
 
 // ---- each visible light's fields, read by a shader, with its defaults applied
@@ -143,9 +143,9 @@ static cog_material settled_material(const char *wgsl, uint32_t instance_size) {
 // Draws one field of the light its instance data's x indexes, picked by its y, scaled into 0..1.
 static const char fields_wgsl[] =
     VERTEX "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-           "@fragment fn fs_color() -> @location(0) vec4f {\n"
-           "    let light = lights[u32(instances[0].x)];\n"
-           "    switch u32(instances[0].y) {\n"
+           "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+           "    let light = lights[u32(instances[in.i].x)];\n"
+           "    switch u32(instances[in.i].y) {\n"
            "        case 0u { return vec4f(f32(light.kind) / 2.0, f32(light.layers) / 8.0,\n"
            "                               f32(scene.light_count) / 4.0, 1.0); }\n"
            "        case 1u { return vec4f(light.color, 1.0); }\n"

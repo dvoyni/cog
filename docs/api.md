@@ -710,9 +710,11 @@ typedef enum cog_gfx_buffer_usage {
 // usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
-COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);   // copied
+// Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer
+// still loading, or reloading, is held and applied after its loader's data, in order.
+COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
 COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);
+COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);   // freed once the GPU is done with it
 ```
 
 ### Textures
@@ -747,13 +749,17 @@ typedef struct cog_gfx_texture_region {
 // target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
 // format; compressed sizes off whole 4x4 blocks.
 COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
-// From an encoded PNG or JPEG file: RGBA8_SRGB (linear: RGBA8), full mip chain. Size is known once decoded.
+// From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
+// PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns 0.
 COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
 // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole mip
 // at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
 // reloading, is held and applied after its loader's data, in order.
 COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
-COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture); // from mip 0
+// Fills every mip below mip 0, of each layer, from the one above, averaged in linear space. Queued in order with the
+// texture's updates, and like them applied before the frame's draws. A compressed, integer, depth, MSAA or 3D texture
+// takes none: it does nothing and sets the last error.
+COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture);
 COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized
 COG_THREADSAFE cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture);  // PENDING while an image decodes; FAILED if it did not
 COG_THREADSAFE cog_gfx_texture cog_gfx_texture_get(const char *id);                   // loads on first use; 0 if the id holds another type
@@ -796,8 +802,10 @@ typedef struct cog_gfx_atlas_desc {
     cog_gfx_format format;      // uncompressed: R8 (SDF, masks), RG8, RGBA8, RGBA8_SRGB, RGBA16F...
     cog_gfx_filter filter;      // how its sprites are sampled: LINEAR, or NEAREST for pixel art
     uint32_t       page_size;   // square pages, pixels; 0 = 2048; at most 8192
-    uint32_t       mips;        // 0 = 1 (none); sprites are aligned and padded so no level bleeds
-    uint32_t       padding;     // pixels around each sprite; 0 = what filtering and mips need
+    uint32_t       mips;        // 0 = 1 (none); up to a page's full chain, a color format's but R32U's; N aligns
+                                // sprites to 2^(N-1) pixels so no level bleeds, mips regenerated once a frame
+    uint32_t       padding;     // pixels around each sprite, filled from its edges; at least what filtering and mips
+                                // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
@@ -1073,7 +1081,8 @@ typedef enum cog_gfx_readback_state {
 } cog_gfx_readback_state;
 
 // Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
-// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture).
+// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies inside
+// its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range inside it.
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
@@ -1112,7 +1121,7 @@ typedef struct cog_voice_desc {
     float    max_distance;   // no further attenuation beyond here; 0 = default 100
 } cog_voice_desc;
 
-COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed
+COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
 COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it; at once if paused or not yet started
 COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
 COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
@@ -1122,10 +1131,10 @@ COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   /
 COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // until it ends, paused or not
 
 // Buses: a tree under the master bus
-COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master
-COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent
-COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master
-COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);
+COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
+COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent; 0, the master, stays
+COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master; a voice plays at its volume times its buses'
+COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);   // holds every voice and bus under it; their own pauses stay
 
 // Listener for spatial voices; usually the camera
 COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
@@ -1158,7 +1167,7 @@ typedef struct cog_mesh_layout {
 // vertices: one interleaved buffer, attributes in location order, each aligned to its size up to 4 bytes,
 // stride rounded up to 4. indices: uint32 triangle list, stored as 16-bit when they fit; empty = not indexed.
 COG_THREADSAFE cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
-COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change
+COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change; drawn once uploaded
 COG_THREADSAFE cog_box  cog_mesh_get_bounds(cog_mesh mesh);   // from the positions
 COG_THREADSAFE cog_mesh cog_mesh_get(const char *id);        // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
@@ -1178,7 +1187,7 @@ typedef struct cog_material_desc {
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;
-    uint32_t        instance_size;   // bytes of per-node data the shader reads; 0 = none
+    uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
 } cog_material_desc;
 
 COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);

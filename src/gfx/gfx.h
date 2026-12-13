@@ -347,7 +347,8 @@ extern bool cog_gfx_without_compression;
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render
 // callback, and the object turns READY, or FAILED if the device refused it. Uploads that find no device yet wait for
-// it, and are made once it opens. Destroying the object releases its GPU object on the main thread, after its upload.
+// it, and are made once it opens. Destroying the object releases its GPU object on the main thread at step 2 of the
+// next frame, after its upload, which makes none once the object is destroyed.
 
 typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_KIND_SAMPLER } cog_gfx_kind;
 
@@ -367,12 +368,21 @@ typedef struct cog_gfx_texture_shape {
 // forbids, or that cog does not build yet, as a screen-sized texture. Data, if given, must be mip 0 of every layer.
 bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc, cog_gfx_texture_shape *shape);
 
+// The mips of a full chain down to 1 pixel for a texture whose longest side, its depth's included for 3D, is longest.
+uint32_t cog_gfx_full_chain(uint32_t longest);
+
+// Whether a texture of shape has its mips generated, each rendered from the one above: a colour format, neither
+// compressed, integer nor depth, of one sample, and not 3D. False, with why, for the others; why may be NULL with a
+// why_size of 0.
+bool cog_gfx_mips_generated(const cog_gfx_texture_shape *shape, char *why, size_t why_size);
+
 // How a format's texels are laid out in the data written into it: in blocks of block by block pixels, 4 for the
 // compressed formats and 1 for the others, of block_bytes each.
 typedef struct cog_gfx_format_layout {
     uint32_t block;       // 0 for NONE and no cog_gfx_format
     uint32_t block_bytes; // 0 for DEPTH24_STENCIL8, whose texels only the device knows
     bool writable;        // whether data can be written into it: never into DEPTH32F nor DEPTH24_STENCIL8
+    bool readable;        // whether a texture of it is read back: the uncompressed colour formats and DEPTH32F
     bool compressed, depth, srgb;
 } cog_gfx_format_layout;
 
@@ -405,7 +415,9 @@ typedef struct cog_gfx_object {
     // cog_gfx_put's own.
     uint64_t handle;
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
-    bool released;  // the main thread's: its handle let it go
+    bool released;  // its handle let it go, atomically
+    bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
+                    // and its updates are held
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
 } cog_gfx_object;
 
@@ -433,16 +445,24 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
 void cog_gfx_object_hold(cog_gfx_object *object);
 void cog_gfx_object_drop(cog_gfx_object *object);
 
+// The layers WebGPU guarantees a texture, which bound an atlas's pages.
+constexpr uint32_t cog_gfx_max_pages = 256;
+
 // A write of pixels into a region of one mip of one layer, cube face or 3D slice of a texture, such as a sprite's into
-// its atlas's page. A texture whose layers were raised since it was made grows first, as cog_gfx_grow_texture grows it.
+// its atlas's page, or of bytes into a buffer at an offset. A texture whose layers were raised since it was made grows
+// first, as cog_gfx_grow_texture grows it.
 typedef struct cog_gfx_write {
-    cog_gfx_object *texture;
+    cog_gfx_object *object; // the texture or the buffer written into
+    uint64_t offset;        // a buffer's: where data goes, as data.size, a multiple of 4
     uint32_t mip, layer;
     int32_t x, y;
     cog_size size;    // in pixels, whole blocks in a compressed format, rounded up past the mip's edge
     const void *data; // tightly packed in the texture's format, rows of blocks in a compressed one; NULL writes nothing
     size_t bytes;     // data's
-    // Called on the main thread once written: ok, or not with why, as when the texture was not made.
+    bool mips;        // in place of data: renders every mip below mip 0, of every layer, from the one above
+    bool layer_mips;  // with data into mip 0 of a layer below cog_gfx_max_pages: once written, the layer's mips are
+                      // generated with the frame, as cog_gfx_generate_written_mips generates them
+    // Called on the main thread once written: ok, or not with why, as when the object was not made.
     void (*done)(void *payload, bool ok, const char *why);
     void *payload;
 } cog_gfx_write;
@@ -453,6 +473,19 @@ typedef struct cog_gfx_write {
 bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region, size_t bytes,
                            cog_gfx_write *write, char *why, size_t why_size);
 
+// A read of a texture: the region read, and the one copied, which holds it: the region itself, or for a depth texture,
+// which WebGPU copies a whole mip at a time, its whole mip, the region cut from it once mapped; and a pixel's bytes.
+typedef struct cog_gfx_read_plan {
+    cog_gfx_texture_region region, copied;
+    uint32_t pixel_bytes;
+} cog_gfx_read_plan;
+
+// Resolves region, NULL for the whole of mip 0 of layer 0, for a read of a texture of shape into *plan, its size {0, 0}
+// made the whole mip: false, with why, for a format not readable, a multisampled texture, a mip or layer past the
+// texture's, or a rectangle outside its mip.
+bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region,
+                          cog_gfx_read_plan *plan, char *why, size_t why_size);
+
 // The update of texture handle, data copied: queued as cog_gfx_queue_write queues a write, after the uploads before
 // it, its texture's included; or, while handle holds no texture yet and its id loads, or its id reloads and has not
 // created into it yet, held until that create lands and queued after its upload, in order. A write cog_gfx_write_resolve
@@ -460,13 +493,35 @@ bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_tex
 // none whose id does not load, does nothing.
 void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call);
 
-// Queues write, copied with its data and holding its texture, to run on the main thread after the uploads and writes
-// queued before it, its texture's upload among them: at step 2 of the next frame, or at once inside the render
+// The generation of texture handle's mips, queued and held as cog_gfx_queue_update queues and holds an update, in
+// order with them. A texture whose mips are not generated, as cog_gfx_mips_generated tells, fails call, or, held, is
+// logged once it lands.
+void cog_gfx_queue_mips(uint64_t handle, const char *call);
+
+// cog_gfx_queue_update for buffer handle: data, copied, written at offset, both multiples of 4, which the caller
+// checks. One ending past the buffer fails call, or, held, is logged once its buffer lands.
+void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes data, const char *call);
+
+// Queues write, copied with its data and holding its object, to run on the main thread after the uploads and writes
+// queued before it, its object's upload among them: at step 2 of the next frame, or at once inside the render
 // callback, waiting for the device as uploads do.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
-// The types' destroy: releases object on the main thread, after its upload, and gives up its handle's reference.
+// cog_gfx_queue_write taking write's data, from cog_alloc, rather than copying it.
+void cog_gfx_queue_write_taking(const cog_gfx_write *write);
+
+// The types' destroy: releases object on the main thread at step 2 of the next frame, even from the render callback,
+// so never while a frame's commands that may use it are encoded, and gives up its handle's reference.
 void cog_gfx_release(void *object);
+
+// Generates the mips of the layers written by layer_mips writes since the last call, each layer's once however many
+// landed on it, so a frame's inserts into one atlas page cost one generation. The device calls it once a frame, after
+// the render callback and before submitting its commands, so the frame draws with them. The main thread's.
+void cog_gfx_generate_written_mips(void);
+
+// For tests: how many times cog_gfx_generate_written_mips has generated each layer's mips, of any texture. The main
+// thread's.
+extern uint32_t cog_gfx_layer_mips_generated[cog_gfx_max_pages];
 
 // Makes the uploads waiting for the device: device.c's, once it has made it.
 void cog_gfx_upload_waiting(void);
@@ -505,11 +560,37 @@ bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const
 // call if not.
 bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
 
+// Images (api.md, Textures; architecture.md, Graphics and External libraries): a PNG or JPEG file decoded into
+// pixels. Natively stb_image decodes it, in stb_image.c, whose internal linkage keeps every call to it there; on the
+// web the browser's decoder is to take this step's place.
+typedef struct cog_gfx_image {
+    cog_size size;
+    uint8_t *pixels; // RGBA8, rows from the top, tightly packed, from cog_alloc
+} cog_gfx_image;
+
+// Decodes file into *image, whose pixels are the caller's to free: grey in R, G and B, alpha opaque where the file
+// has none, and 16-bit channels in 8. False, with why, a phrase, for a file that is no PNG or JPEG, "not a PNG or
+// JPEG", or that does not decode, such as a truncated one. Any thread's.
+bool cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
+
+// A texture from cog_gfx_texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
+// queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
+// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload
+// with the pixels, which it takes, and the generation of its mips are queued, then the updates held for it. Failed, it
+// fails with why, logged with its id, and the updates held for it are dropped. Each gives up the upload's reference.
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
+void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
+
+// For tests: while set, image textures' background items wait, decoding nothing, atomically.
+extern bool cog_gfx_image_decodes_held;
+
 // Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
-// cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. The
-// page is cut into shelves, rows from its top down, each cut into items from its left, as the Go engine's canvas
-// atlas's shelf allocator cuts it: a cell goes onto the shelf it wastes the fewest rows of, an existing one before a
-// new one cut from the empty rows below.
+// cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. Cells
+// are whole multiples of an alignment, and start on them, as does the sprite inside: the padding before it is rounded
+// up to one, and the one after it at least the padding. An atlas of N mips aligns to 2^(N-1) pixels, so every sprite
+// starts on a whole texel of its smallest level. The page is cut into shelves, rows from its top down, each cut into
+// items from its left, as the Go engine's canvas atlas's shelf allocator cuts it: a cell goes onto the shelf it wastes
+// the fewest rows of, an existing one before a new one cut from the empty rows below.
 
 typedef struct cog_gfx_shelf_item {
     int32_t x, width;
@@ -522,40 +603,52 @@ typedef struct cog_gfx_shelf {
     uint32_t count, capacity;
 } cog_gfx_shelf;
 
+// How a page is cut into cells: its side, the padding around each sprite, and the alignment, at least 1.
+typedef struct cog_gfx_cells {
+    int32_t page_size, padding, align;
+} cog_gfx_cells;
+
+// A sprite's cell: its size, and the pixels from its top left to the sprite's, across and down.
+typedef struct cog_gfx_cell {
+    cog_size size;
+    int32_t lead;
+} cog_gfx_cell;
+
+// The cell of a sprite of size, both sides above 0, in *cell: false when it does not fit an empty page.
+bool cog_gfx_cell_of(cog_gfx_cells cells, cog_size size, cog_gfx_cell *cell);
+
 typedef struct cog_gfx_packer {
-    int32_t page_size, padding;
+    cog_gfx_cells cells;
     cog_gfx_shelf *shelves; // covering the page from its top, in order
     uint32_t count, capacity;
 } cog_gfx_packer;
 
-// A packer of an empty square page of page_size pixels, its cells padding pixels larger on every side.
-void cog_gfx_packer_init(cog_gfx_packer *packer, int32_t page_size, int32_t padding);
+// A packer of an empty square page cut into cells.
+void cog_gfx_packer_init(cog_gfx_packer *packer, cog_gfx_cells cells);
 void cog_gfx_packer_release(cog_gfx_packer *packer);
 
-// Whether a cell of size fits on an empty page.
-bool cog_gfx_packer_fits(const cog_gfx_packer *packer, cog_size size);
+// Fills cell_pixels, cell's tightly packed, with a sprite of size from pixels, tightly packed, of pixel_bytes each, at
+// the cell's lead, its padding copying the nearest of the sprite's edge pixels, corners included, so filtering at its
+// edge reads only its own; or, wrap, the pixels the sprite repeated puts there, from its opposite edges, so filtering
+// across the seam is right. Padding wider than the sprite repeats it, or its edge, again.
+void cog_gfx_fill_cell(void *cell_pixels, cog_gfx_cell cell, const void *pixels, cog_size size, uint32_t pixel_bytes,
+                       bool wrap);
 
-// Takes a cell for a sprite of size, both sides above 0: true with the sprite's top left in *x and *y, padding in from
-// its cell's; false when no free part of the page holds the cell.
+// Takes a cell for a sprite of size, both sides above 0: true with the sprite's top left in *x and *y, its cell's lead
+// in from the cell's; false when no free part of the page holds the cell.
 bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int32_t *y);
 
 // An atlas's pages, a packer each, from the first: a cell goes onto the first page with room for it, and a page is
 // added only when none has, up to max.
 typedef struct cog_gfx_pages {
-    int32_t page_size, padding;
+    cog_gfx_cells cells;
     cog_gfx_packer *packers; // a page's each, in order
     uint32_t count, max;
 } cog_gfx_pages;
 
-// The layers WebGPU guarantees a texture, which bound an atlas's pages.
-constexpr uint32_t cog_gfx_max_pages = 256;
-
-// Pages of one empty square page of page_size pixels, its cells padding pixels larger on every side, up to max pages.
-void cog_gfx_pages_init(cog_gfx_pages *pages, int32_t page_size, int32_t padding, uint32_t max);
+// Pages of one empty square page cut into cells, up to max pages. Their cells are read without the lock place takes.
+void cog_gfx_pages_init(cog_gfx_pages *pages, cog_gfx_cells cells, uint32_t max);
 void cog_gfx_pages_release(cog_gfx_pages *pages);
-
-// Whether a cell of size fits on an empty page. It reads only what init set, so it needs no lock that place takes.
-bool cog_gfx_pages_fits(const cog_gfx_pages *pages, cog_size size);
 
 // Takes a cell for a sprite of size, both sides above 0, on the first page with room for it, adding a page when none
 // has: true with its page in *page and the sprite's top left on it in *x and *y; false when it fits no page, even an
@@ -566,7 +659,8 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
 // from cog_new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
 // into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
 // A page added raises the texture's layers, and the write into it makes the GPU texture again with them, as
-// cog_gfx_grow_texture does.
+// cog_gfx_grow_texture does. A sprite's write fills its cell, as cog_gfx_fill_cell fills it. An atlas of N mips aligns
+// its cells to 2^(N-1) pixels and pads its sprites by at least as many.
 
 extern const cog_resource_type cog_gfx_atlas_resource, cog_gfx_sprite_resource;
 
@@ -725,8 +819,15 @@ bool cog_gfx_rendering(void);
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
 void cog_gfx_unmake(cog_gfx_object *object);
 
-// Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
+// Writes write's data into its texture, or its buffer, made: false with the device's reason in why when it refused it.
+// The device's.
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+
+// Renders every mip of texture, made, below mip 0, of count layers from layer, from the one above, in commands of its
+// own submitted at once, so in order with the writes before and after it: false with the device's reason in why when
+// it refused it. Its mips must be generated, as cog_gfx_mips_generated tells. The device's.
+bool cog_gfx_generate_mips(cog_gfx_object *texture, uint32_t layer, uint32_t count, char why[cog_gfx_why_size]);
 
 // Makes texture's GPU texture, made, again with the layers it now has, if it was made with fewer: an array of more
 // layers, every level of the layers it had copied in, swapped in under the same object, and so the same handle, while
@@ -736,10 +837,10 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
-// copying into a buffer the frame's commands fill, and lands it on the main thread once that buffer is mapped; polls,
-// gets and closes come from any thread. A readback has two references: its handle's, which closing gives up, and its
-// copy's, which landing gives up. The last to give up its reference frees it, so closing a pending readback abandons
-// it.
+// copying a texture's region or a buffer's range into a staging buffer the frame's commands fill, and lands it on the
+// main thread once that buffer is mapped, its rows tightly packed; polls, gets and closes come from any thread. A
+// readback has two references: its handle's, which closing gives up, and its copy's, which landing gives up. The last
+// to give up its reference frees it, so closing a pending readback abandons it.
 typedef struct cog_gfx_readback_object cog_gfx_readback_object;
 
 // A new pending readback, in a new handle given in handle.

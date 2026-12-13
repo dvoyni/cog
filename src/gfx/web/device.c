@@ -80,6 +80,11 @@ cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_tex
     return (cog_gfx_readback){};
 }
 
+cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t, uint64_t) {
+    if (buffer.id) cog_fail_at_call("cog_gfx_read_buffer", "valid only inside the render callback");
+    return (cog_gfx_readback){};
+}
+
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **,
                                         cog_gfx_refusal *) {
     return COG_GFX_NO_DEVICE;
@@ -115,6 +120,16 @@ void cog_gfx_unmake(cog_gfx_object *) {}
 
 // Never called, with no device.
 bool cog_gfx_write_texture(const cog_gfx_write *, char *) {
+    return false;
+}
+
+// Never called, with no device.
+bool cog_gfx_write_buffer(const cog_gfx_write *, char *) {
+    return false;
+}
+
+// Never called, with no device.
+bool cog_gfx_generate_mips(cog_gfx_object *, uint32_t, uint32_t, char *) {
     return false;
 }
 

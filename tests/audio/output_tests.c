@@ -1,11 +1,11 @@
 // The mix's outputs and the app's lifecycle, checked in the rendered mix: with no output, one warning, sounds loading
 // and voices played silently to their end, on a fake stand-in and on miniaudio's null backend; an output appearing
 // later, and a changed default, taking the mix on from where it was; a suspend that holds the mix silent and a resume
-// that goes on from the same sample, the game's own pauses kept; and focus loss pausing nothing (architecture.md,
-// Audio, Window events and lifecycle, and Testing; audio.h, The mix and Outputs). The system's outputs are a fake,
-// through audio's private header, whose output the test pulls the mix for as an output's thread would, so no test opens
-// a real output. Every engine test runs in a child each, since cog_test_run runs once per process, and on a fake
-// surface, making no GPU device.
+// that goes on from the same sample, the game's own pauses of voices and buses kept; and focus loss pausing nothing
+// (architecture.md, Audio, Window events and lifecycle, and Testing; audio.h, The mix and Outputs). The system's
+// outputs are a fake, through audio's private header, whose output the test pulls the mix for as an output's thread
+// would, so no test opens a real output. Every engine test runs in a child each, since cog_test_run runs once per
+// process, and on a fake surface, making no GPU device.
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -56,8 +56,8 @@ static void hear_log(void *payload, cog_log_level level, const char *message) {
     snprintf(last_warning, sizeof last_warning, "%s", message);
 }
 
-// The system's outputs, faked: its default output's name, or NULL while it has none, and what the mix opened and closed,
-// in order. The silent stand-in is a fake too, unless real_silent asks for miniaudio's null backend.
+// The system's outputs, faked: its default output's name, or NULL while it has none, and what the mix opened and
+// closed, in order. The silent stand-in is a fake too, unless real_silent asks for miniaudio's null backend.
 static struct {
     const char *default_output;
     bool real_silent, real_open;
@@ -259,26 +259,34 @@ TEST(a_suspend_closes_the_output_and_the_resume_opens_the_default_as_it_is_then)
 }
 
 // Without a device: suspended, the mix renders silence and its voices hold their places; resumed, each goes on from the
-// same sample, and a voice the game paused before the suspend is still paused.
+// same sample, and a voice the game paused before the suspend is still paused, as is a bus, its voice silent and
+// holding its place, until the game unpauses them.
 
 static void check_suspending(void) {
     cog_sound sound = decoded();
-    cog_voice going = cog_sound_play(sound, nullptr), paused = cog_sound_play(sound, nullptr);
+    cog_bus bus = cog_bus_create((cog_bus){});
+    cog_voice going = cog_sound_play(sound, nullptr), paused = cog_sound_play(sound, nullptr),
+              under_paused = cog_sound_play(sound, &(cog_voice_desc){.bus = bus});
     render(100);
-    CHECK_EQ_UINT(200, first_unlike(100, 0, 2));
+    CHECK_EQ_UINT(200, first_unlike(100, 0, 3));
     cog_voice_set_paused(paused, true);
+    cog_bus_set_paused(bus, true);
+    render(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
     cog_test_app_suspend();
     CHECK(cog_test_step());
     render(500);
     CHECK_EQ_UINT(1000, first_sound(0, 1000));
     CHECK(cog_voice_is_playing(going));
     CHECK(cog_voice_is_playing(paused));
+    CHECK(cog_voice_is_playing(under_paused));
     cog_test_app_resume();
     render(100);
-    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    CHECK_EQ_UINT(200, first_unlike(100, 200, 1));
     cog_voice_set_paused(paused, false);
+    cog_bus_set_paused(bus, false);
     render(100);
-    for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(waveform[400 + i] + waveform[200 + i], rendered[i], 1e-6);
+    for (uint32_t i = 0; i < 200; i++) CHECK_EQ_FLOAT(waveform[600 + i] + 2 * waveform[200 + i], rendered[i], 1e-6);
 }
 
 TEST_CHILD(suspends) {
