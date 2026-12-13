@@ -315,8 +315,9 @@ void cog_gfx_open_window(const cog_gfx_window *window);
 
 // cog_hooks' acquire and present for the window. Acquiring gives the frame's target, the window's texture, or 0 to
 // render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface
-// outdated, or no longer the window's size, is configured again at the window's size. Presenting ends a pass the render
-// left open, submits the frame's commands and presents the target.
+// outdated, or no longer the window's size, is configured again at the window's size, and the textures following the
+// screen are made again at it, as cog_gfx_follow_screen makes them. Presenting ends a pass the render left open,
+// submits the frame's commands and presents the target.
 cog_gfx_texture cog_gfx_acquire_window(void);
 void cog_gfx_present_window(void);
 
@@ -327,9 +328,9 @@ void cog_gfx_present_window(void);
 void cog_gfx_open_offscreen(cog_size (*pixels)(void));
 
 // cog_hooks' acquire and present offscreen. Acquiring gives the offscreen target, or 0 before it is made, made again
-// under the same handle once pixels gives another size; presenting ends a pass the render left open and submits the
-// frame's commands, and where the frame started readbacks, waits for the GPU to finish them, so they have landed once
-// it returns.
+// under the same handle once pixels gives another size, as the textures following the screen are; presenting ends a
+// pass the render left open and submits the frame's commands, and where the frame started readbacks, waits for the GPU
+// to finish them, so they have landed once it returns.
 cog_gfx_texture cog_gfx_acquire_offscreen(void);
 void cog_gfx_present_offscreen(void);
 
@@ -399,16 +400,19 @@ typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_K
 typedef struct cog_gfx_texture_shape {
     cog_gfx_texture_type type;
     cog_gfx_format format;
-    cog_size size;    // mip 0's; the render callback's target's changes with the screen, atomically
+    cog_size size;    // mip 0's; the render callback's target's and a screen-sized one's change with the screen,
+                      // atomically, a screen-sized one's {0, 0} until made
     uint32_t layers;  // array layers, a cube's 6 faces or a 3D texture's depth, at least 1; an atlas raises its own as
                       // it adds pages, atomically
     uint32_t mips;    // at least 1, a full chain counted
     uint32_t samples; // 1, or 4 for MSAA
+    float screen_scale; // a screen-sized texture's, above 0: its size is the screen's times it; 0 for a fixed size
     bool render_target, storage;
 } cog_gfx_texture_shape;
 
 // Resolves desc into *shape, its defaults filled in: false, failing call with the field at fault, for a desc WebGPU
-// forbids, or that cog does not build yet, as a screen-sized texture. Data, if given, must be mip 0 of every layer.
+// forbids, or that cog does not build: a screen-sized texture that is no render target, is a cube, has mips or data.
+// Data, if given, must be mip 0 of every layer.
 bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc, cog_gfx_texture_shape *shape);
 
 // The mips of a full chain down to 1 pixel for a texture whose longest side, its depth's included for 3D, is longest.
@@ -748,9 +752,11 @@ cog_gfx_sprite cog_gfx_atlas_insert_part(cog_resource res, cog_gfx_atlas atlas, 
                                          const cog_gfx_sprite_desc *desc, cog_gfx_sprite_make_fn make, void *payload,
                                          const char *call);
 
-// What scene draws a sprite node with: the sprite's info. False for 0 silently, for a stale sprite failing call, and,
-// silently, for a sprite not placed yet: its id, or its atlas's, still loads.
-bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info);
+// What scene draws a sprite node with: the sprite's info, and its state in *state, as cog_resource_object gives it. False
+// for 0 silently, for a stale sprite failing call, and, silently, for a sprite not placed yet, its id, or its atlas's,
+// still loading, and for one that failed.
+bool cog_gfx_sprite_placed(cog_gfx_sprite sprite, const char *call, cog_gfx_sprite_info *info,
+                           cog_resource_state *state);
 
 // Fonts (api.md, Fonts; architecture.md, Graphics, Fonts). A face is a font file as stb_truetype reads it, in
 // stb_truetype.c, whose internal linkage keeps every call to it there; one face serves any number of threads at once.
@@ -900,6 +906,35 @@ bool cog_gfx_generate_mips(cog_gfx_object *texture, uint32_t layer, uint32_t cou
 // the old texture, so the cached bind groups holding the object are dropped, to be made again with the new. False with
 // the device's reason in why when it refused it, the old one kept. The device's.
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
+
+// Screen-sized textures (api.md, Textures; architecture.md, Graphics, Resources), screen.c's, all the main thread's.
+// A texture created with size {0, 0} is made at the screen's size, as the window last reported it, or a test's
+// offscreen target, times its screen_scale, and from then on follows the screen: as each frame's target is acquired,
+// before the render callback, one whose size the screen's no longer gives is made again at the new size under the
+// same object, and so the same handle, its contents cleared, while the old GPU texture goes once the GPU is done with
+// it. Unmaking the old one drops the cached bind groups holding the object, as cog_gfx_grow_texture does, so a draw
+// binding it by its handle samples the new.
+
+// The size of a texture following a screen of screen pixels at scale: each side scaled and rounded, at least 1.
+cog_size cog_gfx_screen_scaled(cog_size screen, float scale);
+
+// Whether object is a texture following the screen.
+static inline bool cog_gfx_screen_sized(const cog_gfx_object *object) {
+    return object->kind == COG_GFX_KIND_TEXTURE && object->texture.screen_scale > 0;
+}
+
+// Makes object, a texture following the screen, as cog_gfx_make does, at the screen's size as the window last
+// reported it, and follows the screen with it until cog_gfx_unfollow_screen.
+bool cog_gfx_make_screen_sized(cog_gfx_object *object, char why[cog_gfx_why_size]);
+void cog_gfx_unfollow_screen(cog_gfx_object *object); // object released
+
+// Makes again the textures following the screen whose size screen, the size of the frame's target, no longer gives,
+// while it has an area: the device's, as it acquires a frame's target. One the device refuses is logged with its
+// handle and left unmade, so its draws draw nothing.
+void cog_gfx_follow_screen(cog_size screen);
+
+// For tests: how many times a texture following the screen has been made again, atomically.
+extern uint32_t cog_gfx_screen_remakes;
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
 // copying a texture's region or a buffer's range into a staging buffer the frame's commands fill, and lands it on the

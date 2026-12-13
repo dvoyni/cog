@@ -189,7 +189,6 @@ static const refused refusals[] = {
     {{.format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .layers = 2},
      "layers is 2 for a 2D texture, which has one: use COG_GFX_TEXTURE_2D_ARRAY"},
     {{.format = COG_GFX_FORMAT_RGBA8, .size = {4, 4}, .mips = 4}, "mips is 4, more than the 3 of a full chain"},
-    {{.format = COG_GFX_FORMAT_RGBA8, .render_target = true}, "a screen-sized render target is not supported yet"},
     {{.format = COG_GFX_FORMAT_DEPTH32F, .size = {1, 1}, .data = {bytes, 4}},
      "data is given, but the texture is DEPTH32F, a format no data is written into"},
     {{.format = COG_GFX_FORMAT_DEPTH24_STENCIL8, .size = {1, 1}, .data = {bytes, 4}},
@@ -227,7 +226,7 @@ TEST(a_cube_of_layers_other_than_0_or_6_and_other_descs_webgpu_forbids_return_0_
 }
 
 TEST(data_of_the_wrong_size_or_for_a_texture_taking_none_returns_0_and_logs_the_field) {
-    CHECK_EQ_UINT(27, sizeof refusals / sizeof *refusals);
+    CHECK_EQ_UINT(26, sizeof refusals / sizeof *refusals);
     check_refusals(24);
 }
 

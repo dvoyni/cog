@@ -6,7 +6,8 @@
 // with no frame rendered for the loss; an id holding only CPU data not requested again; a readback pending at the loss
 // failing; a texture's and a buffer's updates lost with the device, and one made again in cog_on_gfx_lost kept over
 // its reload; bindings with a data binding, a pass into a render target, an indexed strip, an indirect draw from
-// dispatched arguments and an image decoding across the loss, each drawing or landing again; the window's surface
+// dispatched arguments and an image decoding across the loss, each drawing or landing again; an atlas written as the
+// device is lost; a render target following the screen, made again at the screen's size; the window's surface
 // configured again; and no device made again ending the process with 1.
 
 #include "core/core.h"
@@ -948,6 +949,63 @@ TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
 TEST(an_atlas_layer_written_in_the_step_the_device_is_lost_has_no_mips_generated_on_the_released_texture) {
     struct test_child child;
     SPAWN(writes_an_atlas_as_the_device_is_lost, &child);
+    check_child(&child);
+}
+
+// ---- a texture following the screen: lost with the device, followed no more, made again at the screen's size now
+
+static cog_gfx_texture following;
+
+static void make_following(void) {
+    if (!following.id) following.id = cog_new_resource_id().id;
+    cog_gfx_texture_create((cog_resource){following.id}, &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8,
+                                                                               .screen_scale = 0.5f,
+                                                                               .render_target = true});
+}
+
+// Whether the texture following the screen settles ready at w by h.
+static bool following_is(int32_t w, int32_t h) {
+    while (cog_gfx_texture_get_state(following) == COG_RESOURCE_PENDING)
+        if (!cog_test_step()) return false;
+    cog_size size = cog_gfx_texture_get_size(following);
+    return cog_gfx_texture_get_state(following) == COG_RESOURCE_READY && size.w == w && size.h == h;
+}
+
+static void making_a_screen_sized_target_again(void) {
+    make_following();
+    CHECK(following_is(10, 10));
+
+    // Lost and not made again, it follows the screen no more: a resize makes nothing on the new device.
+    cog_test_lose_device();
+    for (int i = 0; i < 2; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(1, losses);
+    uint32_t remakes = cog_gfx_screen_remakes;
+    cog_test_window_resize((cog_size){40, 30});
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(remakes, cog_gfx_screen_remakes);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(following));
+
+    // Made again by the lost event into its handle, it is the screen's size now, and follows it from then on alone.
+    on_lost = make_following;
+    cog_test_lose_device();
+    for (int i = 0; i < 2; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(2, losses);
+    CHECK(following_is(20, 15));
+    cog_test_window_resize((cog_size){60, 40});
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(remakes + 1, cog_gfx_screen_remakes);
+    CHECK(following_is(30, 20));
+}
+
+BODY(making_a_screen_sized_target_again)
+
+TEST_CHILD(makes_a_screen_sized_target_again) {
+    run_offscreen(body_making_a_screen_sized_target_again);
+}
+
+TEST(a_screen_sized_target_lost_follows_the_screen_no_more_and_made_again_in_the_lost_event_is_the_screens_size_now) {
+    struct test_child child;
+    SPAWN(makes_a_screen_sized_target_again, &child);
     check_child(&child);
 }
 

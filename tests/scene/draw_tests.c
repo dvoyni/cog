@@ -152,7 +152,8 @@ static void sharing_group_0(void) {
     const cog_gfx_shader_gpu *of_tinted = cog_gfx_shader_get_gpu(tinted), *of_unlit = cog_gfx_shader_get_gpu(unlit);
     CHECK(of_tinted && of_unlit);
     CHECK_EQ_UINT(1, of_tinted->group_count);
-    CHECK_EQ_UINT(1, of_unlit->group_count);
+    // Unlit also declares its material's group 1.
+    CHECK_EQ_UINT(2, of_unlit->group_count);
     CHECK_EQ_PTR(of_unlit->groups[0], of_tinted->groups[0]);
 }
 

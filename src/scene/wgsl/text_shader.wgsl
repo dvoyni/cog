@@ -1,6 +1,5 @@
-// cog:shaders/text: a text node's glyph quads, from its font's atlas, in its colour (api.md, scene; architecture.md,
-// Scene, Text). The glyph mesh holds each corner's position at location 0, its UV in the atlas's page at location 2,
-// and the page, a whole number, at location 7.
+// cog:shaders/text: a text node's glyph quads, from its font's atlas, in its colour and outline (api.md, scene;
+// architecture.md, Scene, Text), as cog:wgsl/text lays them out.
 
 #include cog:wgsl/scene
 #include cog:wgsl/text
@@ -17,14 +16,12 @@ struct Glyph {
 }
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f,
-                    @location(7) page: f32) -> Glyph {
+                    @location(7) page: u32) -> Glyph {
     let clip = scene.projection * scene.view * nodes[instance].world * vec4f(position, 1.0);
-    return Glyph(clip, uv, u32(page + 0.5), instance);
+    return Glyph(clip, uv, page, instance);
 }
 
 @fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {
-    let field = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;
-    let coverage = cog_text_sdf_coverage(field);
-    let text = instances[glyph.instance];
-    return vec4f(text.color.rgb, text.color.a * coverage);
+    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;
+    return cog_text_color(instances[glyph.instance], sample);
 }

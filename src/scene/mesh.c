@@ -192,6 +192,11 @@ static uint32_t format_size(uint8_t format) {
     return formats[format].kind == PACKED ? 4 : (uint32_t)formats[format].count * formats[format].bytes;
 }
 
+bool cog_scene_format_reads_as_float(uint8_t format) {
+    return format < sizeof formats / sizeof *formats && formats[format].count && formats[format].kind != UINT &&
+           formats[format].kind != SINT;
+}
+
 constexpr size_t wrong_size = 160;
 
 // Fills shape's offsets and stride from its layout: attributes in location order, each aligned to its size up to 4
@@ -541,11 +546,14 @@ void cog_node_set_mesh(cog_node node, cog_mesh mesh) {
     if (!cog_resource_object_why(mesh.id, &cog_scene_mesh_resource, __func__, &state, why) &&
         state == COG_RESOURCE_FAILED && !why[0])
         return;
-    cog_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, __func__);
-    if (record) *record = mesh;
+    cog_scene_node_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, __func__);
+    if (!record || record->mesh.id == mesh.id) return;
+    // Another mesh than its text's ends a text node.
+    cog_scene_text_release(record);
+    record->mesh = mesh;
 }
 
 cog_mesh cog_node_get_mesh(cog_node node) {
-    const cog_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, __func__);
-    return record ? *record : (cog_mesh){};
+    const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, __func__);
+    return record ? record->mesh : (cog_mesh){};
 }

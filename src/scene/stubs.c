@@ -18,8 +18,3 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_sound_emitter(cog_node, cog_voice) {}
-void cog_node_set_sound_listener(cog_node, bool) {}
-void cog_node_set_sprite_color(cog_node, cog_color) {}
-void cog_node_set_text_color(cog_node, cog_color) {}
-void cog_node_set_text_outline(cog_node, cog_color, float) {}

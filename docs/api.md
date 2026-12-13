@@ -262,9 +262,10 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat` | sampler | nearest filtering, for pixel art |
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
 | `cog:shaders/debug` | shader | debug lines and text, for `cog_scene_draw_debug`; not a material shader |
+| `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogNode`, `CogLight` and their bindings |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
-| `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its UV, 9-slice and wrapping |
+| `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its place, color, UV, 9-slice and wrapping |
 | `cog:wgsl/text` | WGSL source | `CogText`, the text instance data, and functions for SDF, bitmap and pixel glyphs |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by a node with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
@@ -748,7 +749,9 @@ typedef struct cog_gfx_texture_region {
 
 // Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D render
 // target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
-// format; compressed sizes off whole 4x4 blocks.
+// format; compressed sizes off whole 4x4 blocks. Size {0, 0} follows the screen, the window or a test's offscreen
+// target, times screen_scale, made again at each resize under the same handle, cleared: only for a render target that
+// is no cube, of one mip and no data, and 0 for a screen_scale below 0. Until there is a screen, its size reads {0, 0}.
 COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
 // From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
 // PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns 0.
@@ -1185,6 +1188,8 @@ COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
 // "cog:shaders/text".
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
+// Each set of them is a variant compiled in the background the first time a mesh with that set is drawn with the shader,
+// so such a mesh draws a few frames after its material reads READY, once its variant is ready.
 typedef struct cog_material_desc {
     cog_gfx_shader  shader;
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
@@ -1227,15 +1232,15 @@ typedef enum cog_camera_projection { COG_CAMERA_PERSPECTIVE, COG_CAMERA_ORTHOGRA
 typedef struct cog_camera {
     cog_camera_projection projection;
     float           fov_y;          // perspective: vertical field of view, radians; 0 = default 60 degrees
-    float           height;         // orthographic: world units visible vertically; 0 = target height in pixels
+    float           height;         // orthographic: world units visible vertically; 0 = viewport height in pixels
     float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
-    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target
+    cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target; clears only it
     uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
     int32_t         order;          // cameras of a scene draw in ascending order
     cog_color       clear_color;
     bool            keep_color;     // don't clear color: draw over what is there
-    bool            keep_depth;     // don't clear depth
+    bool            keep_depth;     // don't clear depth: test against the earlier cameras' on the target this frame
 } cog_camera;
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
@@ -1288,7 +1293,7 @@ typedef struct cog_scene_pass {
     cog_node     camera_node;       // view, projection, viewport and layers from this camera
     cog_mat4     view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
     uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
-    cog_gfx_pass targets;           // color and depth attachments
+    cog_gfx_pass targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind bindings[8];       // group 2, array index = @binding
     uint32_t     binding_count;     // at most 8
 } cog_scene_pass;
@@ -1366,6 +1371,10 @@ cog_material cog_node_get_material(cog_node node);
 void cog_node_set_material_instance_data(cog_node node, uint32_t offset, cog_bytes data);
 void cog_node_set_light(cog_node node, const cog_light *light);    // copied
 void cog_node_set_camera(cog_node node, const cog_camera *camera); // copied
+// Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
+// to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
+// does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
+// any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
 void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice follows the node
 void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
@@ -1382,6 +1391,9 @@ float cog_node_get_animation_time(cog_node node);   // seconds into the animatio
 // the node has a custom material, which is kept. A custom sprite material declares
 // instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset.
 // size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size; others scale.
+// The pivot, from the sprite's desc, is where the node is. A change of sprite rewrites only the sprite's part, color kept.
+// A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
+// with no further call; until then the node has no mesh, so draws nothing.
 #define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
 void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
 void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white
@@ -1392,12 +1404,15 @@ void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies 
 // custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
 //   cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(node))
-// Text: a mesh of glyph quads owned by the node, rebuilt when the text or style changes; and the scene's text
-// material for the font ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance
-// offset 0 ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
-// The text appears once all its glyphs are rasterized, never half drawn.
+// Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
+// destroyed with the node or once it is given another mesh; and the scene's text material for the font
+// ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
+// ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
+// The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
+// before. A font whose id still loads is no error: the text is laid out once it is ready.
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
 void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
+// Kept through changes of text; a node with no text logs.
 void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
 void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 ```
