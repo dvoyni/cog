@@ -10,6 +10,10 @@
 // it yet, is held, its data copied, until a create puts into that handle. Creates, updates and the settling take one
 // lock, so a held update is made after the create's version, and an update made at once after the one before it.
 //
+// A mesh drawn is listed for a device loss, which takes its parts: it is lost, its versions not drawn yet dropped, so
+// its id's reload, or a create into its handle, puts a new mesh in its place. An update to a lost mesh is held, as for
+// any mesh, while its id reloads, and otherwise does nothing: changes made before the loss go with it.
+//
 // A mesh has holds, each let go on the main thread under the lock: its resource's, which its type's destroy lets go
 // by queueing the release, and its settling's while one is queued. So the settling never runs on a freed mesh, a mesh
 // drawn stays until the frame ends, and its parts go with it once both have let go. An update finds the mesh under the
@@ -42,8 +46,10 @@ typedef struct mesh {
     bool settling;  // a settling is queued, holding the mesh
     uint32_t holds;
     bool destroyed; // set by its type's destroy, from any thread
+    bool lost;      // its parts went with the device
     // Written under the lock on the main thread, and read there.
     cog_scene_mesh drawn; // what is drawn: no vertices until the create's version is
+    cog_gfx_made made;    // listed from when the create's version is drawn until it is lost or freed
 } mesh;
 
 static cog_mutex lock;
@@ -63,6 +69,7 @@ static void let_go(mesh *m) {
     bool last = !--m->holds;
     cog_mutex_unlock(&lock);
     if (!last) return;
+    cog_gfx_made_remove(&m->made);
     destroy_parts(&m->drawn);
     for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
     cog_free(m->versions);
@@ -80,6 +87,17 @@ static void destroy(void *object) {
 }
 
 const cog_resource_type cog_scene_mesh_resource = {.name = "mesh", .destroy = destroy};
+
+// A device loss's release: m's parts went with the device, so m is lost, and the versions not drawn yet go.
+static bool lose(void *object) {
+    mesh *m = object;
+    cog_mutex_lock(&lock);
+    m->lost = true;
+    for (uint32_t i = 0; i < m->count; i++) destroy_parts(&m->versions[i].drawn);
+    m->count = 0;
+    cog_mutex_unlock(&lock);
+    return true;
+}
 
 // ---- settling
 
@@ -122,7 +140,9 @@ static bool settle(mesh *m) {
         if (!first) cog_loop_queue(destroy_parts_queued, &m->drawn, sizeof m->drawn);
         m->drawn = v.drawn;
         m->bounds = v.bounds;
-        if (first) cog_resource_ready(m->handle, m);
+        if (!first) continue;
+        cog_gfx_made_add(&m->made, m->handle, m, lose);
+        cog_resource_ready(m->handle, m);
     }
     return true;
 }
@@ -499,7 +519,7 @@ void cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices) {
     bool failed = m && state == COG_RESOURCE_FAILED, misfit = m && !failed && !fits(&drawn, vertices, indices, wrong);
     if (!failed && !misfit && waits(m, state, reloading)) {
         hold(mesh.id, vertices, indices);
-    } else if (!failed && !misfit && m) {
+    } else if (!failed && !misfit && m && !m->lost) {
         add_version(m, drawn, vertices, indices, call);
         settling = start_settling(m);
     }
@@ -524,6 +544,14 @@ cog_mesh cog_mesh_get(const char *id) {
 
 void cog_mesh_destroy(cog_mesh mesh) {
     cog_resource_destroy(mesh.id, &cog_scene_mesh_resource, __func__);
+}
+
+bool cog_scene_mesh_lost(cog_mesh mesh) {
+    cog_mutex_lock(&lock);
+    struct mesh *m = cog_resource_object(mesh.id, &cog_scene_mesh_resource, nullptr, nullptr, nullptr);
+    bool lost = m && m->lost;
+    cog_mutex_unlock(&lock);
+    return lost;
 }
 
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call) {

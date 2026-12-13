@@ -6,7 +6,8 @@
 // material of the font, unless the node has a custom material, and CogText at offset 0 of its instance data. So a
 // text appears whole, and a change shows what was drawn before until the new text is whole. The mesh is built once
 // per change of text, font or style, made the first time and updated after, and goes with the node, or once the node
-// is given another mesh.
+// is given another mesh. A device loss takes the glyph mesh: the node is laid out again, and draws nothing until the
+// glyphs its font rasterizes again are all back, when its mesh is made again in the same handle.
 //
 // Scene keeps one text material per font, cog_scene_atlas_material's for the font's atlas: "cog:shaders/text", alpha
 // blending, the atlas's texture and a sampler of its filter, which is nearest for a pixel font.
@@ -132,10 +133,12 @@ static void draw_if_whole(cog_node node, cog_scene_node_mesh *record, const char
     if (!t->vertex_count) {
         cog_mesh_destroy(record->mesh);
         record->mesh = (cog_mesh){};
-    } else if (record->mesh.id) {
+    } else if (record->mesh.id && !cog_scene_mesh_lost(record->mesh)) {
         cog_mesh_update(record->mesh, vertices, (cog_bytes){});
     } else {
-        record->mesh = cog_mesh_create(cog_new_resource_id(), glyph_layout, vertices, (cog_bytes){});
+        // One lost with the device is made again in its handle.
+        cog_resource res = record->mesh.id ? (cog_resource){record->mesh.id} : cog_new_resource_id();
+        record->mesh = cog_mesh_create(res, glyph_layout, vertices, (cog_bytes){});
     }
     meshes_built++;
     drop_waiting(t);
@@ -207,6 +210,18 @@ void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call) {
             else lay_out(meshes->nodes[i], record, call);
         }
         if (settled(t)) unsettled--;
+    }
+}
+
+void cog_scene_text_lose(const cog_scene_table *meshes) {
+    for (uint32_t i = 0; i < meshes->count; i++) {
+        cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
+        cog_scene_text *t = record->text;
+        if (!t || !cog_scene_mesh_lost(record->mesh)) continue;
+        bool before = settled(t);
+        drop_waiting(t);
+        t->laid_out = false;
+        recount(before, t);
     }
 }
 

@@ -30,6 +30,12 @@
 // it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. Each of its passes draws
 // the scene's debug shapes last (debug.c); cog_scene_draw_debug draws them for a game's own pass in a gfx pass of its
 // own, over what the pass's targets hold.
+//
+// A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
+// makes the shader variants again, lets go of the scene's depth buffers, made again as each camera draws, and lays out
+// again each text node whose glyph mesh went, which then draws nothing until its glyphs are back; group 0's buffers are
+// made each frame anyway, the materials' pipelines and the viewport clears' are made again as they are first drawn
+// with, and debug's buffers and pipelines as they are first drawn.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -149,6 +155,7 @@ struct cog_scene_render {
     uint32_t layout_count, layout_capacity;
     depth_buffer *depths;
     uint32_t depth_count, depth_capacity;
+    uint64_t losses; // the device losses taken at that prepare
 };
 
 static uint64_t frames_prepared, group_0_uploads;
@@ -331,10 +338,17 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
 }
 
 // scene's work for the frame, unless done already: its clock advanced, its nodes kept, the last frame's layouts let go,
-// with the depth buffers no camera drew into, its cameras sorted, its lights collected, and its sounds moved.
+// with the depth buffers no camera drew into, its cameras sorted, its lights collected, and its sounds moved. After a
+// device loss, scene's own objects are made again first.
 static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     if (r->frame == frame) return;
+    if (cog_gfx_lost_since(&r->losses)) {
+        cog_scene_shader_variants_renew();
+        // None drew into in this frame, so all go.
+        drop_depths(r, frame);
+        cog_scene_text_lose(cog_scene_get_table(scene, COG_SCENE_MESH, call));
+    }
     drop_depths(r, r->frame);
     r->frame = frame;
     r->time += cog_loop_frame_delta() * r->time_scale;
@@ -729,6 +743,7 @@ typedef struct clear_pipeline {
 static struct {
     clear_pipeline *pipelines;
     uint32_t count, capacity;
+    uint64_t losses; // the device losses taken when they were last let go
 } clears;
 
 // cog:shaders/clear's uniform: the colour and the depth it writes.
@@ -744,6 +759,11 @@ enum { clears_color = 1, clears_depth = 2 };
 // Clears the viewport set in the pass begun into targets to clear: colour attachment 0 where color is set, and the
 // depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
 static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
+    // Those made before a device loss went with it.
+    if (cog_gfx_lost_since(&clears.losses)) {
+        for (uint32_t i = 0; i < clears.count; i++) cog_gfx_pipeline_destroy(clears.pipelines[i].pipeline);
+        clears.count = 0;
+    }
     uint32_t i = 0;
     while (i < clears.count && (memcmp(&clears.pipelines[i].targets, targets, sizeof *targets) ||
                                 clears.pipelines[i].color != color || clears.pipelines[i].depth != depth))

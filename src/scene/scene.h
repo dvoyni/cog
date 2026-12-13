@@ -281,9 +281,14 @@ cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_la
 // Whether a variant made so far is still PENDING: for tests, which step until the variants a render asked for draw.
 bool cog_scene_shader_variants_pending(void);
 
+// Once per device loss, at the first call after it: every variant made so far made again on the new device, each into
+// a handle of its own, the old one destroyed, and debug's variant made with TEXT destroyed, made again as it is next
+// asked for. Each prepare's, so they compile while the ids the loss lost reload.
+void cog_scene_shader_variants_renew(void);
+
 // Meshes (api.md, scene; architecture.md, Scene, Meshes): a resource holding one vertex buffer and, when indexed, one
 // index buffer, each part of it, made on the main thread; it turns READY once they are. An update makes new parts,
-// drawn in its place once they are made.
+// drawn in its place once they are made. A device loss loses a mesh drawn, so its id reloads it.
 
 // The mesh resource type, for tests, which mark a mesh lost as the device's loss would.
 extern const cog_resource_type cog_scene_mesh_resource;
@@ -306,6 +311,10 @@ bool cog_scene_format_reads_as_float(uint8_t format);
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call);
+
+// Whether mesh holds a mesh lost with the device, whose parts went with it: a create into its handle puts a new one in
+// its place. False, silently, for any other handle.
+bool cog_scene_mesh_lost(cog_mesh mesh);
 
 // Materials (api.md, scene; architecture.md, Scene, Materials): a resource holding a shader, its render state and its
 // group 1 bindings by name; it turns READY with its shader, and FAILED with it. A node with a mesh and no material
@@ -355,9 +364,9 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
 cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
-// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with a sampler of the
-// atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's
-// atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls
+// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with the embedded sampler
+// of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its
+// sprite's atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls
 // are, or render's prepare's, setting the sprites nodes waited for.
 cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
                                       const char *call);
@@ -514,6 +523,11 @@ void cog_scene_text_release(cog_scene_node_mesh *record);
 // ready, and its layout drawn once its glyphs are rasterized. The render callback's.
 void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call);
 
+// After a device loss, before the prepare: each text node among the mesh table's records whose glyph mesh went with the
+// device is laid out again, so it draws nothing until its font has rasterized its glyphs again and its mesh is made
+// again, whole, in the same handle. The render callback's.
+void cog_scene_text_lose(const cog_scene_table *meshes);
+
 // How many glyph meshes text nodes have built so far, each once its glyphs are rasterized, across every scene: for
 // tests, which see a mesh rebuilt once per change of text, font or style and on no other frame.
 uint64_t cog_scene_text_meshes_built(void);
@@ -541,6 +555,7 @@ typedef struct cog_scene_debug {
     uint64_t text_version;
     float scale;
     bool waiting;
+    uint64_t losses; // the device losses taken when it was last shown
 } cog_scene_debug;
 
 void cog_scene_debug_free(cog_scene_debug *debug);
@@ -557,8 +572,8 @@ COG_THREADSAFE bool cog_scene_is_live(cog_scene scene, const char *call);
 void cog_scene_debug_update(double step);
 
 // scene's debug state if a view of layers, 0 meaning 1, draws any of its shapes: its layers share a bit with scene's
-// debug layers and scene has shapes, their vertex buffers made again if they changed, or the window's scale did. NULL
-// otherwise, without a lock while there are no shapes. The render callback's.
+// debug layers and scene has shapes, their vertex buffers made again if they changed, the window's scale did or the
+// device was lost. NULL otherwise, without a lock while there are no shapes. The render callback's.
 const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, const char *call);
 
 // Draws the shapes cog_scene_debug_shown gave d for through view_projection into the pass begun, whose view draws in

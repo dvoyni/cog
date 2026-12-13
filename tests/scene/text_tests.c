@@ -144,28 +144,11 @@ static cog_vec2 first_stroke(cog_gfx_font font, uint32_t codepoint, cog_rect rec
 static uint8_t drawn[target_width * target_height * 4];
 
 static bool read_target(void) {
-    if (!probe_step_until_read(__FILE__, __LINE__)) return false;
-    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
-    bool whole = data.size == sizeof drawn;
-    if (whole) memcpy(drawn, data.ptr, sizeof drawn);
-    cog_gfx_readback_close(probe.readback);
-    probe = (typeof(probe)){};
-    return test_check(whole, __FILE__, __LINE__, "the whole target was read");
+    return read_whole_target(drawn);
 }
 
 static const uint8_t *pixel_at(int32_t x, int32_t y) {
-    return drawn + ((size_t)y * target_width + (size_t)x) * 4;
-}
-
-// Whether node was drawn by the last frame, as the inspection hook saw it.
-static bool was_drawn(cog_node node) {
-    uint32_t count;
-    const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
-    for (uint32_t p = 0; p < count; p++)
-        for (uint32_t d = 0; d < passes[p].draw_count; d++)
-            for (uint32_t i = 0; i < passes[p].draws[d].instance_count; i++)
-                if (passes[p].draws[d].nodes[i].id == node.id) return true;
-    return false;
+    return pixel_in(drawn, x, y);
 }
 
 // Steps until the text shader is ready, and the text nodes have built count glyph meshes, then once more, so the next

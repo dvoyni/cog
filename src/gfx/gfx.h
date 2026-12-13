@@ -389,6 +389,11 @@ bool cog_gfx_loss_asked(void);
 // delivered at the start of the next update.
 void cog_gfx_lose_made(void);
 
+// Whether cog_gfx_lose_made has taken a loss since *seen, the count of losses it had taken when last asked, starting at
+// 0, which this brings up to date. A module whose own objects no id's reload makes again, such as scene's pipelines,
+// asks it with a count of its own, and makes them again on the new device when it says so.
+bool cog_gfx_lost_since(uint64_t *seen);
+
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render

@@ -2,7 +2,8 @@
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
 // the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout and set of target
 // formats it draws, from the variant of its shader for the layout, with the material's render state, in the render
-// callback, and keeps it with the material until the material goes.
+// callback, and keeps it with the material until the material goes, or the device does: the first draw after a loss
+// makes them again, on the new device, as at start, while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -57,6 +58,7 @@ typedef struct material {
     // The main thread's.
     variant *variants;
     uint32_t count, capacity;
+    uint64_t losses; // the device losses taken when variants was last emptied
     named *bindings;
     uint32_t binding_count, binding_capacity;
 } material;
@@ -426,6 +428,14 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
+    // Those made before a device loss went with it.
+    if (cog_gfx_lost_since(&m->losses)) {
+        for (uint32_t i = 0; i < m->count; i++) {
+            cog_gfx_pipeline_destroy(m->variants[i].pipeline);
+            cog_free(m->variants[i].pass);
+        }
+        m->count = 0;
+    }
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
         if (!memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
@@ -467,10 +477,10 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].atlas.id == atlas.id && kept.entries[i].shader.id == shader.id)
             return kept.entries[i].material;
-    cog_gfx_filter filter = cog_gfx_atlas_get_filter(atlas);
-    cog_gfx_sampler sampler = cog_gfx_sampler_create(
-        cog_new_resource_id(),
-        &(cog_gfx_sampler_desc){.filter = filter, .mip_filter = filter, .address = COG_GFX_ADDRESS_CLAMP});
+    // An embedded sampler, which a device loss reloads by itself.
+    cog_gfx_sampler sampler = cog_gfx_sampler_get(cog_gfx_atlas_get_filter(atlas) == COG_GFX_FILTER_NEAREST
+                                                      ? "cog:samplers/nearest_clamp"
+                                                      : "cog:samplers/linear_clamp");
     // Writing no depth, so sprites at one z draw over each other in tree order.
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
                                                                             .shader = shader,
