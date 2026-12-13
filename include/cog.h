@@ -838,7 +838,7 @@ typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = ma
 // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
 // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
 COG_API COG_THREADSAFE cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream);
-COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until decoded
+COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until it reads READY
 COG_API COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
 COG_API COG_THREADSAFE cog_sound cog_sound_get(const char *id);          // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices
@@ -896,7 +896,7 @@ typedef struct cog_mesh_layout {
 // vertices: one interleaved buffer, attributes in location order, each aligned to its size up to 4 bytes,
 // stride rounded up to 4. indices: uint32 triangle list, stored as 16-bit when they fit; empty = not indexed.
 COG_API COG_THREADSAFE cog_mesh cog_mesh_create(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
-COG_API COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change
+COG_API COG_THREADSAFE void     cog_mesh_update(cog_mesh mesh, cog_bytes vertices, cog_bytes indices);   // same layout; sizes may change; drawn once uploaded
 COG_API COG_THREADSAFE cog_box  cog_mesh_get_bounds(cog_mesh mesh);   // from the positions
 COG_API COG_THREADSAFE cog_mesh cog_mesh_get(const char *id);        // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void     cog_mesh_destroy(cog_mesh mesh);
@@ -920,8 +920,9 @@ typedef struct cog_material_desc {
 } cog_material_desc;
 
 COG_API COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
-// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer.
-// Resolved once the shader is ready; a name the shader does not declare is logged then.
+// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer. Setting a
+// name again replaces it; name and data are copied. Resolved once the shader is ready; a name the shader does not
+// declare is logged then.
 COG_API COG_THREADSAFE void         cog_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_API COG_THREADSAFE cog_material cog_material_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
@@ -984,6 +985,7 @@ COG_API COG_THREADSAFE void          cog_animation_destroy(cog_animation animati
 
 // Lights. The light node's world transform places it; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// Hiding its node, or a node above it, switches it off: it gives no light and is listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
 
 typedef struct cog_light {
@@ -1019,7 +1021,7 @@ typedef struct cog_scene_pass {
 // Culls, sorts and batches the visible nodes, then draws them in one gfx pass
 COG_API void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 COG_API const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same
+COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
 COG_API const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
 COG_API const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward calls it last in each color pass
@@ -1048,7 +1050,7 @@ COG_API cog_quat  cog_node_get_rotation(cog_node node);
 COG_API cog_vec3  cog_node_get_scale(cog_node node);
 COG_API cog_mat4  cog_node_get_world_transform(cog_node node);            // computed on request when a parent changed
 
-COG_API void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children; default true
+COG_API void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
 COG_API bool      cog_node_is_visible(cog_node node);                     // the node's own flag, not its parents'
 COG_API void      cog_node_set_layers(cog_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
 COG_API uint32_t  cog_node_get_layers(cog_node node);

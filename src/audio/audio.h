@@ -10,19 +10,52 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- Sounds (sound.c). A sound is a resource like any other: its create copies the file and decodes it in a
-// background job item, then turns it READY, or FAILED with the reason logged. The rendering thread takes a reference
-// on each sound its voices play, so a sound lives until its handle, its decode and every voice of it have let it go.
+// ---- Readers (miniaudio.c): a sound's file decoded in order, told apart by its bytes: Ogg Vorbis through stb_vorbis,
+// MP3 and WAV through miniaudio's own decoders, all behind miniaudio's decoder.
+
+typedef struct cog_audio_reader cog_audio_reader;
+
+// What a reader gives: frames of 1 or 2 channels, a file of more mixed down to 2, at sample_rate, and how many.
+typedef struct cog_audio_format {
+    uint32_t channels, sample_rate;
+    uint64_t frame_count;
+} cog_audio_format;
+
+// Why a file does not open or decode, for the sound's failure.
+constexpr size_t cog_audio_why_size = 128;
+
+// A reader of the size bytes at file, which must stay until it is closed, and their format, when format is given, its
+// length found then: NULL, with why, if they are none of the three formats, or an Ogg Vorbis file that gives no
+// length.
+cog_audio_reader *cog_audio_reader_open(const void *file, size_t size, cog_audio_format *format,
+                                        char why[cog_audio_why_size]);
+
+// Decodes the next frames, up to frames of them, into out, interleaved: how many, fewer only at the file's end. False,
+// with why, if the file stops decoding.
+bool cog_audio_reader_read(cog_audio_reader *reader, float *out, uint64_t frames, uint64_t *read,
+                           char why[cog_audio_why_size]);
+
+// Goes back to the first frame: false if it cannot.
+bool cog_audio_reader_rewind(cog_audio_reader *reader);
+
+void cog_audio_reader_close(cog_audio_reader *reader);
+
+// ---- Sounds (sound.c). A sound is a resource like any other: its create copies the file and reads it in a background
+// job item, then turns it READY, or FAILED with the reason logged. A decoded sound reads READY once all of it is
+// decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it decodes
+// as it plays (stream.c). The rendering thread takes a reference on each sound its voices play, so a sound lives until
+// its handle, its read and every voice of it have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
-    uint32_t refs;  // atomic: its handle's, its decode's while it runs, and one per voice of it the mix holds
+    uint32_t refs;  // atomic: its handle's, its read's while it runs, and one per voice of it the mix holds
     bool released;  // atomic: its handle let it go, destroyed or failed, so its voices stop
-    uint32_t state; // atomic: a cog_resource_state, READY once frames are set, FAILED if it did not decode
-    // The file's copy, until it is decoded.
+    uint32_t state; // atomic: a cog_resource_state, READY once its format is set, FAILED if it did not read
+    bool streamed;  // kept compressed and decoded while playing, rather than decoded once
+    // The file's copy: until it is decoded, or for good when streamed.
     void *file;
     size_t file_size;
-    // Once READY: interleaved 32-bit float frames, from cog_alloc.
+    // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from cog_alloc.
     float *frames;
     uint64_t frame_count;
     uint32_t channels, sample_rate;
@@ -36,9 +69,28 @@ cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_res
 // Gives up a reference; the last frees the sound.
 void cog_audio_sound_drop(cog_audio_sound *sound);
 
-// Decodes sound's file into its frames, miniaudio.c's: false, with why, if it is no WAV file.
-constexpr size_t cog_audio_why_size = 128;
-bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]);
+// ---- Streams (stream.c): a streamed sound's frames for one voice of it, decoded ahead into a ring of about half a
+// second by a background job item, off the device's thread, which the voice's render starts whenever less than half
+// of the ring is left. A mix rendered without a device, a test's, decodes on its rendering thread instead, as its
+// voices need the frames, so what it renders never depends on how fast a job ran. A looping voice's stream goes back
+// to the file's start after its last frame, so the ring holds the loop unrolled, with no gap at the seam.
+
+typedef struct cog_audio_stream cog_audio_stream;
+
+// A stream of sound, READY and streamed, taking a reference on it: decoded on the rendering thread when on_render
+// holds, by background job items otherwise.
+cog_audio_stream *cog_audio_stream_create(cog_audio_sound *sound, bool loop, bool on_render);
+
+// The voice lets its stream go: the stream goes once no job item decodes into it.
+void cog_audio_stream_drop(cog_audio_stream *stream);
+
+// The stream's frame the voice reads now and the one after it, in at and next, with next NULL when last says the
+// frame is the sound's last and it does not loop: false while the stream has not decoded them yet, an underrun, which
+// the voice renders as silence, holding its place.
+bool cog_audio_stream_frames(cog_audio_stream *stream, bool last, const float **at, const float **next);
+
+// Moves the stream on by frames, as its voice's place moves on: what is behind it may be decoded over.
+void cog_audio_stream_advance(cog_audio_stream *stream, uint64_t frames);
 
 // ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
 // thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
@@ -48,6 +100,7 @@ typedef struct cog_audio_voice {
     uint64_t handle;
     uint64_t sound_handle;   // what it plays
     cog_audio_sound *sound;  // with a reference taken; NULL until its id has created it
+    cog_audio_stream *stream; // a streamed sound's frames for this voice, once it has started
     struct cog_audio_voice *next;
     void *playing;           // the mix's own, once it has started
     // How it plays, from its desc and its calls. A fade runs volume_from to volume over fade_frames of the mix,

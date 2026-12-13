@@ -407,6 +407,8 @@ Decoded or streamed:
 - A sound is either decoded once into memory, for short effects that play often and many at once, or kept compressed and decoded while playing, for music and long ambience. The game chooses with the `stream` flag.
 - Decoded sounds start instantly and cost no CPU to play. Streamed sounds use about a tenth of the memory, and each playing one costs a little CPU: a three-minute track is about 3 MB compressed against 35 MB or more decoded, and about 69 MB on web, where decoding gives 32-bit floats.
 - Streamed sounds stream from memory, not from disk: the compressed file stays in memory with the sound.
+- A sound's format is told by its bytes, whatever its id's extension: Ogg Vorbis by its first page, WAV and MP3 by miniaudio's decoders, each of which takes only its own. Bytes of none of the three fail the sound, logged with its id. A decoded sound reads `READY` once it is all decoded, a streamed one once its header is read, and its duration is known from then on.
+- Natively, each voice of a streamed sound decodes its own place, ahead of the mix, into a ring of about half a second that a background job item refills whenever less than half of it is left, so nothing decodes on the output's thread. A looping voice's decode goes back to the start right after the last frame, so its seam has no gap. A voice whose ring has run dry renders silence, holding its place, until it is refilled. Without a device, as in tests, the thread rendering the mix decodes each voice's frames as it needs them, so what it renders never depends on how fast a job ran.
 
 Playing:
 
@@ -466,14 +468,15 @@ Meshes:
 
 - A mesh is a resource: one interleaved vertex buffer, optional indices, and bounds. It draws a triangle list.
 - Its layout is up to 16 vertex formats, one byte each, where the array index is the shader's `@location`. Any formats WebGPU supports can be mixed, and locations can be skipped. Offsets are implied: attributes follow each other in location order, each aligned to its size up to 4 bytes, and the stride is rounded up to 4.
-- Location 0 is the position. Scene computes the bounds from it for culling and picking.
-- Indices are always given as 32-bit; scene stores them as 16-bit when they fit.
+- Location 0 is the position. Scene computes the bounds from it for culling and picking, in any format: floats, half floats and normalized values as the shader reads them, integers as their values, and components the format lacks as 0.
+- Indices are always given as 32-bit; scene stores them as 16-bit when they all fit, and decides again at each update.
+- An update keeps the layout and may change the counts. It makes new buffers, and the mesh draws, and its bounds give, what it had until they are uploaded, at the next frame or at once inside the render callback; updates land in the order they were made. A gfx vertex layout holds 8 attributes, so a shader reading more of a mesh's locations reads the rest through a second layout over the same buffer.
 - Separate vertex streams and custom offsets are not supported in scene; gfx still offers full vertex layouts.
 - Per-node data for instancing, such as world transforms, does not use vertex attributes, so a mesh always has all 16 locations.
 
 Materials:
 
-- A material is a resource: a shader, its render state (blend, culling, depth) and its bindings. Bindings are set by name with `cog_gfx_bind`, so a material can hold any uniform data, textures, samplers or storage buffers its shader declares. Names are resolved once the shader is ready; a name the shader does not declare is logged then.
+- A material is a resource: a shader, its render state (blend, culling, depth) and its bindings. Bindings are set by name with `cog_gfx_bind`, so a material can hold any uniform data, textures, samplers or storage buffers its shader declares. Setting a name again replaces its binding, and data is copied at the call. Names are resolved once the shader is ready; a name the shader does not declare is logged then.
 - Its blend mode also decides draw order: opaque materials draw front to back, the others back to front. Blended nodes at equal depth draw in tree order, depth first, so sprites at one z draw as the tree orders them. A blended run starts a new instanced draw wherever that order changes mesh or material, so the order always holds and nodes batch as far as it allows.
 - Built-in and user shaders follow the same contract. Group 0 belongs to scene: the scene data (camera, time, ambient light), the per-node data (world transform, animation start), the material instance data and the lights. Group 1 belongs to the material. Group 2 belongs to the render pipeline. Vertex inputs are whatever the mesh layout declares. A shader declares group 0 with `#include cog:wgsl/scene`, and only declares the material instance data binding itself, with its own struct.
 - The built-in shaders are ordinary shader resources with reserved ids: `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite` and `cog:shaders/text`. They read vertex attributes at fixed locations (position, normal, UV, tangent, color, joints, weights) and adapt to the ones a mesh has. A node with a mesh and no material uses the `cog:materials/default` material. Lit uses the metallic-roughness model, matching glTF; a simpler lit shader may be added later. The built-in shaders provide the passes of every built-in pipeline.
@@ -503,7 +506,8 @@ Lights:
 - A light only describes itself: color, intensity as a plain multiplier, range, cone angles, layers, and whether it should cast shadows. Nothing in it names a rendering technique; shadow map sizes and similar settings belong to the render pipeline, and a pipeline without shadows ignores the request.
 - A light affects only nodes whose layers share a bit with its own, so a UI or a first-person weapon can stay unlit by the world. `CogNode` and `CogLight` in `cog:wgsl/scene` carry their layers, and the lit shader skips a light whose layers share no bit with the node's.
 - Each scene also has an ambient light: a flat color. Environment lighting from an image may come later.
-- Scene collects the lights, computes their world positions and directions, culls them per view by range, and gives shaders the visible ones in one array in group 0. Every pipeline reads the same array.
+- Hiding a light's node, or a node above it, switches the light off: it gives no light and no camera lists it, until the node is shown again.
+- Scene collects the lights, computes their world positions and directions, culls them per view by range, and gives shaders the visible ones in one array in group 0. Every pipeline reads the same array. A camera's visible lights are listed in no particular order.
 
 Render pipelines:
 

@@ -87,41 +87,85 @@
 #include "platform/platform.h"
 
 #include <inttypes.h>
+#include <string.h>
 
-bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-    config.encodingFormat = ma_encoding_format_wav;
+// ---- Readers: miniaudio's decoders, its Vorbis one stb_vorbis's, for Ogg Vorbis by its first page's capture pattern,
+// and its WAV then its MP3 one for the rest, each of which takes only its own format's bytes.
+
+struct cog_audio_reader {
     ma_decoder decoder;
-    if (ma_decoder_init_memory(sound->file, sound->file_size, &config, &decoder) != MA_SUCCESS) {
-        snprintf(why, cog_audio_why_size, "not a WAV file");
-        return false;
-    }
+    uint32_t channels;
+    const char *name; // the format's, in why
+};
+
+static bool open_decoder(cog_audio_reader *reader, const void *file, size_t size, ma_encoding_format encoding,
+                         cog_audio_format *format) {
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+    config.encodingFormat = encoding;
+    if (ma_decoder_init_memory(file, size, &config, &reader->decoder) != MA_SUCCESS) return false;
     ma_uint32 channels, sample_rate;
-    ma_uint64 length = 0, read = 0;
-    ma_decoder_get_data_format(&decoder, nullptr, &channels, &sample_rate, nullptr, 0);
+    ma_decoder_get_data_format(&reader->decoder, nullptr, &channels, &sample_rate, nullptr, 0);
     if (channels > 2) {
         // The pan law has two sides, so the decoder mixes more channels down to them.
-        ma_decoder_uninit(&decoder);
+        ma_decoder_uninit(&reader->decoder);
         config.channels = channels = 2;
-        if (ma_decoder_init_memory(sound->file, sound->file_size, &config, &decoder) != MA_SUCCESS) {
-            snprintf(why, cog_audio_why_size, "not a WAV file");
+        if (ma_decoder_init_memory(file, size, &config, &reader->decoder) != MA_SUCCESS) return false;
+    }
+    ma_uint64 length = 0;
+    if (format) {
+        ma_decoder_get_length_in_pcm_frames(&reader->decoder, &length);
+        // stb_vorbis gives 0 for a file whose last page it cannot find.
+        if (!length && encoding == ma_encoding_format_vorbis) {
+            ma_decoder_uninit(&reader->decoder);
+            return false;
+        }
+        *format = (cog_audio_format){channels, sample_rate, length};
+    }
+    static const char *const names[] = {
+        [ma_encoding_format_wav] = "WAV", [ma_encoding_format_mp3] = "MP3", [ma_encoding_format_vorbis] = "Ogg Vorbis"};
+    reader->channels = channels;
+    reader->name = names[encoding];
+    return true;
+}
+
+cog_audio_reader *cog_audio_reader_open(const void *file, size_t size, cog_audio_format *format,
+                                        char why[cog_audio_why_size]) {
+    cog_audio_reader *reader = cog_alloc(sizeof *reader);
+    bool ogg = size >= 4 && memcmp(file, "OggS", 4) == 0;
+    if (ogg ? open_decoder(reader, file, size, ma_encoding_format_vorbis, format)
+            : open_decoder(reader, file, size, ma_encoding_format_wav, format) ||
+                  open_decoder(reader, file, size, ma_encoding_format_mp3, format))
+        return reader;
+    cog_free(reader);
+    snprintf(why, cog_audio_why_size, "not Ogg Vorbis, MP3 or WAV");
+    return nullptr;
+}
+
+bool cog_audio_reader_read(cog_audio_reader *reader, float *out, uint64_t frames, uint64_t *read,
+                           char why[cog_audio_why_size]) {
+    *read = 0;
+    while (*read < frames) {
+        ma_uint64 got = 0;
+        ma_result result =
+            ma_decoder_read_pcm_frames(&reader->decoder, out + *read * reader->channels, frames - *read, &got);
+        *read += got;
+        if (result == MA_AT_END || (result == MA_SUCCESS && !got)) break;
+        if (result != MA_SUCCESS) {
+            snprintf(why, cog_audio_why_size, "the %s file does not decode: %s", reader->name,
+                     ma_result_description(result));
             return false;
         }
     }
-    ma_decoder_get_length_in_pcm_frames(&decoder, &length);
-    float *frames = cog_alloc((length ? length : 1) * channels * sizeof *frames);
-    ma_result result = ma_decoder_read_pcm_frames(&decoder, frames, length, &read);
-    ma_decoder_uninit(&decoder);
-    if (result != MA_SUCCESS && result != MA_AT_END) {
-        cog_free(frames);
-        snprintf(why, cog_audio_why_size, "the WAV file does not decode: %s", ma_result_description(result));
-        return false;
-    }
-    sound->frames = frames;
-    sound->frame_count = read;
-    sound->channels = channels;
-    sound->sample_rate = sample_rate;
     return true;
+}
+
+bool cog_audio_reader_rewind(cog_audio_reader *reader) {
+    return ma_decoder_seek_to_pcm_frame(&reader->decoder, 0) == MA_SUCCESS;
+}
+
+void cog_audio_reader_close(cog_audio_reader *reader) {
+    ma_decoder_uninit(&reader->decoder);
+    cog_free(reader);
 }
 
 #if !defined(__wasm__)
@@ -152,7 +196,8 @@ static struct {
     bool output_asked;       // its output's opening is queued, or done
     cog_audio_voice *queued; // the last queued first
     // The rendering thread's.
-    bool open; // the engine is
+    bool open;      // the engine is
+    bool on_render; // without a device: streamed voices decode on the rendering thread
     ma_engine engine;
     cog_audio_voice *voices; // started, or waiting for their sound
 } mix;
@@ -175,7 +220,8 @@ static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out
     *frames = cog_audio_voice_read(((playing *)node)->voice, out[0], *frames, ma_engine_get_sample_rate(&mix.engine));
 }
 
-// Starts voice in the engine, its node mixed into the output: false if miniaudio could not, logged.
+// Starts voice in the engine, its node mixed into the output, with a stream of its sound where it is streamed: false
+// if miniaudio could not, logged.
 static bool start(cog_audio_voice *voice) {
     playing *p = cog_alloc(sizeof *p);
     p->voice = voice;
@@ -194,6 +240,7 @@ static bool start(cog_audio_voice *voice) {
         return false;
     }
     voice->playing = p;
+    if (voice->sound->streamed) voice->stream = cog_audio_stream_create(voice->sound, voice->loop, mix.on_render);
     return true;
 }
 
@@ -280,6 +327,7 @@ void cog_audio_start(bool device) {
         if (result != MA_SUCCESS) cog_log(COG_LOG_FATAL, "audio: the mix does not start: %s", ma_result_description(result));
         mix.open = true;
     }
+    mix.on_render = !device;
     cog_mutex_lock(&mix.lock);
     mix.mode = device ? ON_DEVICE : WITHOUT_DEVICE;
     bool open_now = device && mix.queued;

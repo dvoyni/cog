@@ -71,18 +71,6 @@ TEST(a_material_without_a_shader_or_desc_is_0_and_sets_the_last_error) {
     CHECK_EQ_STR("cog_material_create: desc is NULL", cog_get_last_error());
 }
 
-TEST(a_material_with_a_blend_or_culling_pipelines_cannot_draw_yet_is_0_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_material_create: a blend other than NONE and ALPHA is not supported yet");
-    EXPECT_ERROR("cog_material_create: culling is not supported yet");
-    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
-                                         &(cog_material_desc){.shader = unlit, .blend = COG_GFX_BLEND_ADD})
-                         .id);
-    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
-                                         &(cog_material_desc){.shader = unlit, .cull = COG_GFX_CULL_BACK})
-                         .id);
-}
-
 TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
     CHECK(cog_mesh_get("cog:meshes/quad").id != 0);
     CHECK(cog_gfx_shader_get("cog:shaders/unlit").id != 0);
@@ -209,24 +197,6 @@ TEST(a_quad_scaled_to_100_under_a_pixel_camera_reads_white_at_its_centre_and_cle
 
 static const char held_mesh[] = "held/square.mesh";
 
-// The read of held_mesh, held until completed.
-static struct {
-    cog_mutex lock;
-    bool asked;
-    cog_fs_request request;
-} held;
-
-static void hold_read(void *, cog_fs_request request, const char *) {
-    cog_mutex_lock(&held.lock);
-    held.asked = true;
-    held.request = request;
-    cog_mutex_unlock(&held.lock);
-}
-
-static void answer_none(void *, cog_fs_request request, const char *) {
-    cog_fs_complete(request, COG_FS_NOT_FOUND);
-}
-
 // A square of side 1 in the XY plane, centred: two triangles of positions.
 static const float square_positions[] = {
     -0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0,
@@ -236,22 +206,8 @@ static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_mesh_create(res, position_only, COG_BYTES(square_positions), (cog_bytes){});
 }
 
-// Steps until the read of held_mesh is asked, then completes it.
-static bool release_read(void) {
-    for (;;) {
-        cog_mutex_lock(&held.lock);
-        bool asked = held.asked;
-        cog_mutex_unlock(&held.lock);
-        if (asked) break;
-        if (!cog_test_step()) return false;
-    }
-    cog_fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
-    return true;
-}
-
 static void skipping_what_is_not_there(void) {
-    cog_fs fs = cog_fs_create(&(cog_fs_reader){.read = hold_read, .stat = answer_none, .list = answer_none}, nullptr);
-    cog_fs_mount_read_only(fs, "held", 10);
+    mount_held();
     cog_material unlit = make_scene();
     // A material and no mesh.
     cog_node bare = cog_node_create(scene, (cog_node){});
@@ -268,7 +224,7 @@ static void skipping_what_is_not_there(void) {
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), BLUE});
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(held_mesh));
     CHECK(release_read());
-    while (cog_get_resource_state(held_mesh) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_id(held_mesh));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(held_mesh));
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
 }

@@ -97,7 +97,7 @@ static void destroy(void *object) {
     cog_loop_queue(let_go_queued, &s, sizeof s);
 }
 
-static const cog_resource_type shader_type = {.name = "shader", .destroy = destroy};
+const cog_resource_type cog_gfx_shader_resource = {.name = "shader", .destroy = destroy};
 
 // Fails s at the module's line of w, from 1, and its column, 0 for none: at the file and line the line map gives, as
 // "<place>: why", or with no place for line 0.
@@ -197,7 +197,7 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
     s->holds = 2;
     // Refused or dropped, s was destroyed, and the work only lets go of it. Destroyed after, the work closes the
     // reading.
-    uint64_t handle = cog_resource_put(res, &shader_type, s, COG_RESOURCE_PENDING, call);
+    uint64_t handle = cog_resource_put(res, &cog_gfx_shader_resource, s, COG_RESOURCE_PENDING, call);
     s->handle = handle;
     if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
         s->reading = cog_wgsl_read(cog_resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
@@ -207,22 +207,22 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
 }
 
 cog_gfx_shader cog_gfx_shader_get(const char *id) {
-    return (cog_gfx_shader){cog_resource_get(id, &shader_type, __func__, nullptr).id};
+    return (cog_gfx_shader){cog_resource_get(id, &cog_gfx_shader_resource, __func__, nullptr).id};
 }
 
 cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader) {
     cog_resource_state state;
-    cog_resource_object(shader.id, &shader_type, "cog_gfx_shader_get_state", &state, nullptr);
+    cog_resource_object(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_get_state", &state, nullptr);
     return state;
 }
 
 void cog_gfx_shader_destroy(cog_gfx_shader shader) {
-    cog_resource_destroy(shader.id, &shader_type, "cog_gfx_shader_destroy");
+    cog_resource_destroy(shader.id, &cog_gfx_shader_resource, "cog_gfx_shader_destroy");
 }
 
 // The shader handle holds once it is ready, NULL before, with its state in *state.
 static struct shader *ready(cog_gfx_shader shader, const char *call, cog_resource_state *state) {
-    struct shader *s = cog_resource_object(shader.id, &shader_type, call, state, nullptr);
+    struct shader *s = cog_resource_object(shader.id, &cog_gfx_shader_resource, call, state, nullptr);
     return *state == COG_RESOURCE_READY ? s : nullptr;
 }
 

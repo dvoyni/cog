@@ -204,6 +204,9 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 // register its sources before main(), ahead of any shader including them, without fixing the game's allocator.
 COG_THREADSAFE void cog_gfx_embed_wgsl(const char *path, const char *text);
 
+// The shader resource type, which scene's materials check a shader handle against.
+extern const cog_resource_type cog_gfx_shader_resource;
+
 // A ready shader's reflection, for pipelines and for scene's materials, which find bindings by name in it: NULL until
 // the shader is ready, and for 0 and a failed shader. It stays valid until the shader is destroyed.
 COG_THREADSAFE const cog_wgsl_reflection *cog_gfx_shader_reflection(cog_gfx_shader shader);

@@ -5,15 +5,10 @@
 #include "cog.h"
 
 // scene
-void cog_mesh_update(cog_mesh, cog_bytes, cog_bytes) {}
-cog_box cog_mesh_get_bounds(cog_mesh) { return (cog_box){}; }
-void cog_material_set_binding(cog_material, const char *, cog_gfx_bind) {}
 bool cog_node_get_camera_ray(cog_node, cog_vec2, cog_ray *) { return false; }
 bool cog_node_get_camera_target_pixel(cog_node, cog_vec3, cog_vec2 *) { return false; }
 cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *, uint32_t, const float *, float) { return (cog_animation){}; }
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
-const cog_node *cog_scene_get_visible_lights(cog_scene, cog_node, uint32_t *) { return NULL; }
-const cog_light *cog_node_get_light(cog_node) { return NULL; }
 void cog_scene_draw_debug(cog_scene, const cog_scene_pass *) {}
 bool cog_scene_raycast(cog_scene, cog_ray, uint32_t, cog_scene_hit *) { return false; }
 uint32_t cog_scene_raycast_all(cog_scene, cog_ray, uint32_t, cog_scene_hit *, uint32_t) { return 0; }
@@ -23,7 +18,6 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_light(cog_node, const cog_light *) {}
 void cog_node_set_sound_emitter(cog_node, cog_voice) {}
 void cog_node_set_sound_listener(cog_node, bool) {}
 void cog_node_set_sprite_color(cog_node, cog_color) {}
