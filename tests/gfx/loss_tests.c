@@ -12,6 +12,7 @@
 #include "gfx/native/native.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "gfx/images.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
 #include "probe.h"
@@ -488,15 +489,20 @@ static void render_picture(void *, cog_gfx_texture) {
     picture.readback = cog_gfx_read_texture(picture.texture, nullptr);
 }
 
-// Whether the picture reads back expected, read at the next render.
-static bool picture_reads(const uint8_t expected[16]) {
+// Whether the picture reads back size bytes of expected, read at the next render.
+static bool picture_reads_bytes(const uint8_t *expected, size_t size) {
     picture.wanted = true;
     while (picture.wanted || cog_gfx_readback_poll(picture.readback) == COG_GFX_READBACK_PENDING)
         if (!cog_test_step()) return false;
     cog_bytes data = cog_gfx_readback_get_data(picture.readback);
-    bool same = data.size == 16 && memcmp(data.ptr, expected, 16) == 0;
+    bool same = data.size == size && memcmp(data.ptr, expected, size) == 0;
     cog_gfx_readback_close(picture.readback);
     return same;
+}
+
+// Whether the picture, 2 by 2 texels, reads back expected.
+static bool picture_reads(const uint8_t expected[16]) {
+    return picture_reads_bytes(expected, 16);
 }
 
 static void update_green(void) {
@@ -792,6 +798,46 @@ TEST_CHILD(draws_strips_again) {
 TEST(an_indexed_strip_and_an_indirect_draw_a_dispatch_wrote_the_arguments_of_draw_again_after_a_loss) {
     struct test_child child;
     SPAWN(draws_strips_again, &child);
+    check_child(&child);
+}
+
+// ---- an image texture decoding across a loss: uploaded and its mips made on the new device
+
+// rgba_png's 4 by 4 RGBA bytes, which run 1, 4, 7, ... as i * 3 + 1.
+static void rgba_png_bytes(uint8_t bytes[64]) {
+    for (int i = 0; i < 64; i++) bytes[i] = (uint8_t)(i * 3 + 1);
+}
+
+static void decoding_across_a_loss(void) {
+    uint8_t expected[64];
+    rgba_png_bytes(expected);
+    // Decoded, uploaded and its mips made on the first device, whose mip objects a loss then releases.
+    picture.texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), true);
+    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(picture_reads_bytes(expected, sizeof expected));
+    // Decoding while the device is lost, it lands on the new one.
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    picture.texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), true);
+    cog_test_lose_device();
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(1, losses);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(picture.texture));
+    CHECK(picture_reads_bytes(expected, sizeof expected));
+}
+
+BODY(decoding_across_a_loss)
+
+TEST_CHILD(decodes_across_a_loss) {
+    run_with(render_picture, body_decoding_across_a_loss, false);
+}
+
+TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
+    struct test_child child;
+    SPAWN(decodes_across_a_loss, &child);
     check_child(&child);
 }
 

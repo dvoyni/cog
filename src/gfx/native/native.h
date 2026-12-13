@@ -150,6 +150,10 @@ WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group
 void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
 void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
 
+// A device loss's: releases mips.c's shader, layout and pipelines, made on the lost device, so the next generation makes
+// them on the new one.
+void cog_gfx_mips_lose(void);
+
 // A device loss's: drops every cached bind group, made on the lost device.
 void cog_gfx_bind_groups_forget_all(void);
 

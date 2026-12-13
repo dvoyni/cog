@@ -549,13 +549,17 @@ typedef struct cog_gfx_texture_region {
 // target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
 // format; compressed sizes off whole 4x4 blocks.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
-// From an encoded PNG or JPEG file: RGBA8_SRGB (linear: RGBA8), full mip chain. Size is known once decoded.
+// From an encoded PNG or JPEG file, copied: RGBA8_SRGB (linear: RGBA8), full mip chain. Decoded in the background:
+// PENDING, of size {0, 0}, until then, and FAILED, logged with its id, if it does not decode. An empty file returns 0.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
 // Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole mip
 // at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
 // reloading, is held and applied after its loader's data, in order.
 COG_API COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
-COG_API COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture); // from mip 0
+// Fills every mip below mip 0, of each layer, from the one above, averaged in linear space. Queued in order with the
+// texture's updates, and like them applied before the frame's draws. A compressed, integer, depth, MSAA or 3D texture
+// takes none: it does nothing and sets the last error.
+COG_API COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture);
 COG_API COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized
 COG_API COG_THREADSAFE cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture);  // PENDING while an image decodes; FAILED if it did not
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_get(const char *id);                   // loads on first use; 0 if the id holds another type

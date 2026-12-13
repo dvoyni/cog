@@ -399,6 +399,14 @@ typedef struct cog_gfx_texture_shape {
 // forbids, or that cog does not build yet, as a screen-sized texture. Data, if given, must be mip 0 of every layer.
 bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc, cog_gfx_texture_shape *shape);
 
+// The mips of a full chain down to 1 pixel for a texture whose longest side, its depth's included for 3D, is longest.
+uint32_t cog_gfx_full_chain(uint32_t longest);
+
+// Whether a texture of shape has its mips generated, each rendered from the one above: a colour format, neither
+// compressed, integer nor depth, of one sample, and not 3D. False, with why, for the others; why may be NULL with a
+// why_size of 0.
+bool cog_gfx_mips_generated(const cog_gfx_texture_shape *shape, char *why, size_t why_size);
+
 // How a format's texels are laid out in the data written into it: in blocks of block by block pixels, 4 for the
 // compressed formats and 1 for the others, of block_bytes each.
 typedef struct cog_gfx_format_layout {
@@ -438,6 +446,8 @@ typedef struct cog_gfx_object {
     uint64_t handle;
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
     bool released;  // the main thread's: its handle let it go
+    bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
+                    // and its updates are held
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
     cog_gfx_made made; // listed while made, but the screen's
 } cog_gfx_object;
@@ -475,6 +485,7 @@ typedef struct cog_gfx_write {
     cog_size size;    // in pixels, whole blocks in a compressed format, rounded up past the mip's edge
     const void *data; // tightly packed in the texture's format, rows of blocks in a compressed one; NULL writes nothing
     size_t bytes;     // data's
+    bool mips;        // in place of data: renders every mip below mip 0, of every layer, from the one above
     // Called on the main thread once written: ok, or not with why, as when the texture was not made.
     void (*done)(void *payload, bool ok, const char *why);
     void *payload;
@@ -492,6 +503,11 @@ bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_tex
 // refuses fails call, or, held, is logged once its texture lands. One into a texture that failed, or a handle holding
 // none whose id does not load, does nothing.
 void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call);
+
+// The generation of texture handle's mips, queued and held as cog_gfx_queue_update queues and holds an update, in
+// order with them. A texture whose mips are not generated, as cog_gfx_mips_generated tells, fails call, or, held, is
+// logged once it lands.
+void cog_gfx_queue_mips(uint64_t handle, const char *call);
 
 // Queues write, copied with its data and holding its texture, to run on the main thread after the uploads and writes
 // queued before it, its texture's upload among them: at step 2 of the next frame, or at once inside the render
@@ -537,6 +553,30 @@ bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const
 // Whether rect, in pixels from the target's top left, has no negative size and lies inside a target of size: failing
 // call if not.
 bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
+
+// Images (api.md, Textures; architecture.md, Graphics and External libraries): a PNG or JPEG file decoded into
+// pixels. Natively stb_image decodes it, in stb_image.c, whose internal linkage keeps every call to it there; on the
+// web the browser's decoder is to take this step's place.
+typedef struct cog_gfx_image {
+    cog_size size;
+    uint8_t *pixels; // RGBA8, rows from the top, tightly packed, from cog_alloc
+} cog_gfx_image;
+
+// Decodes file into *image, whose pixels are the caller's to free: grey in R, G and B, alpha opaque where the file
+// has none, and 16-bit channels in 8. False, with why, a phrase, for a file that is no PNG or JPEG, "not a PNG or
+// JPEG", or that does not decode, such as a truncated one. Any thread's.
+bool cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
+
+// A texture from cog_gfx_texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
+// queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
+// Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload
+// with the pixels, which it takes, and the generation of its mips are queued, then the updates held for it. Failed, it
+// fails with why, logged with its id, and the updates held for it are dropped. Each gives up the upload's reference.
+void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
+void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
+
+// For tests: while set, image textures' background items wait, decoding nothing, atomically.
+extern bool cog_gfx_image_decodes_held;
 
 // Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
 // cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. The
@@ -760,6 +800,11 @@ void cog_gfx_unmake(cog_gfx_object *object);
 
 // Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+
+// Renders every mip of texture, made, below mip 0, of each layer, from the one above, in commands of its own
+// submitted at once, so in order with the writes before and after it: false with the device's reason in why when it
+// refused it. Its mips must be generated, as cog_gfx_mips_generated tells. The device's.
+bool cog_gfx_generate_mips(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Makes texture's GPU texture, made, again with the layers it now has, if it was made with fewer: an array of more
 // layers, every level of the layers it had copied in, swapped in under the same object, and so the same handle, while

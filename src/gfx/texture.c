@@ -1,6 +1,6 @@
 // Textures created from any thread, of every type and format, with mip 0's data, and uploaded on the main thread;
-// their updates, size and state, and the gets (api.md, Textures, Handles and formats; architecture.md, Graphics and
-// Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing what WebGPU
+// their updates, mips generated, size and state, and the gets (api.md, Textures, Handles and formats; architecture.md,
+// Graphics and Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing what WebGPU
 // forbids; screen-sized render targets are refused until they are built.
 
 #include "core/core.h"
@@ -101,11 +101,27 @@ static uint32_t larger(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
 
-// The mips of a full chain down to 1 pixel for a texture whose longest side, its depth's included for 3D, is longest.
-static uint32_t full_chain(uint32_t longest) {
+uint32_t cog_gfx_full_chain(uint32_t longest) {
     uint32_t mips = 1;
     while (longest >>= 1) mips++;
     return mips;
+}
+
+bool cog_gfx_mips_generated(const cog_gfx_texture_shape *shape, char *why, size_t why_size) {
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    const char *name = cog_gfx_format_name(shape->format);
+    if (layout.compressed || layout.depth)
+        snprintf(why, why_size, "the texture is %s, a %s format, whose mips are not generated", name,
+                 layout.compressed ? "compressed" : "depth");
+    else if (shape->format == COG_GFX_FORMAT_R32U)
+        snprintf(why, why_size, "the texture is %s, an integer format, whose mips are not generated", name);
+    else if (shape->samples > 1)
+        snprintf(why, why_size, "the texture is multisampled, and has no mips");
+    else if (shape->type == COG_GFX_TEXTURE_3D)
+        snprintf(why, why_size, "the texture is 3D, whose mips are not generated");
+    else
+        return true;
+    return false;
 }
 
 cog_size cog_gfx_mip_size(const cog_gfx_texture_shape *shape, uint32_t mip) {
@@ -229,7 +245,7 @@ bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc,
     }
     uint32_t layers = desc->type == COG_GFX_TEXTURE_CUBE ? 6 : desc->layers ? desc->layers : 1;
     uint32_t longest = larger((uint32_t)desc->size.w, (uint32_t)desc->size.h);
-    uint32_t chain = full_chain(desc->type == COG_GFX_TEXTURE_3D ? larger(longest, layers) : longest);
+    uint32_t chain = cog_gfx_full_chain(desc->type == COG_GFX_TEXTURE_3D ? larger(longest, layers) : longest);
     uint32_t mips = desc->mips == COG_GFX_ALL_MIPS ? chain : desc->mips ? desc->mips : 1;
     if (mips > chain) {
         cog_fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain", mips, chain);
@@ -330,6 +346,10 @@ void cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_regio
         return;
     }
     cog_gfx_queue_update(texture.id, region, data, __func__);
+}
+
+void cog_gfx_texture_generate_mips(cog_gfx_texture texture) {
+    if (texture.id) cog_gfx_queue_mips(texture.id, __func__);
 }
 
 cog_size cog_gfx_texture_get_size(cog_gfx_texture texture) {

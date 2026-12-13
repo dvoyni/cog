@@ -8,10 +8,6 @@
 void cog_gfx_buffer_update(cog_gfx_buffer, uint64_t, cog_bytes) {}
 cog_gfx_buffer cog_gfx_buffer_get(const char *) { return (cog_gfx_buffer){}; }
 
-// Textures
-cog_gfx_texture cog_gfx_texture_create_image(cog_resource, cog_bytes, bool) { return (cog_gfx_texture){}; }
-void cog_gfx_texture_generate_mips(cog_gfx_texture) {}
-
 // Atlases
 cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource, cog_gfx_atlas, cog_bytes, const cog_gfx_sprite_desc *) { return (cog_gfx_sprite){}; }
 void cog_gfx_sprite_update(cog_gfx_sprite, cog_bytes) {}
