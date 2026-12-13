@@ -164,17 +164,21 @@ static const char *unique_app(void) {
 
 // ---- the file space
 
-// The file systems a test made, destroyed by the next test's begin.
+// The file systems a test made, destroyed once it ends, so their mounts never reach another test.
 static cog_fs made[4];
 static cog_fs_rw made_rw[4];
 static int made_count, made_rw_count;
 
-// Leaves the file space empty: the default mount unmounted, and an earlier test's file systems destroyed.
-static void begin(void) {
-    cog_fs_unmount(cog_fs_get_default());
+static void end(void) {
     for (int i = 0; i < made_count; i++) cog_fs_destroy(made[i]);
     for (int i = 0; i < made_rw_count; i++) cog_fs_rw_destroy(made_rw[i]);
     made_count = made_rw_count = 0;
+}
+
+// Leaves the file space empty, the default mount unmounted, and destroys the test's file systems once it ends.
+static void begin(void) {
+    cog_fs_unmount(cog_fs_get_default());
+    test_at_end(end);
 }
 
 static cog_fs keep(cog_fs fs) {

@@ -42,6 +42,7 @@ static int arg_count;
 constexpr int aborted_exit_code = 134;
 
 constexpr int max_expected = 8;
+constexpr int max_at_end = 4;
 
 // An error a test declared with EXPECT_ERROR, and whether it came.
 struct expected {
@@ -62,6 +63,9 @@ struct run {
     int expected_count;
     char unexpected[512]; // the first error logged that the test did not declare
     int unexpected_count;
+    // What test_at_end set, called in reverse once the test ends.
+    void (*at_end[max_at_end])(void);
+    int at_end_count;
 };
 
 static struct run *current;
@@ -181,6 +185,15 @@ void test_expect_error(const char *text, const char *file, int line, const char 
     unlock();
 }
 
+void test_at_end(void (*fn)(void)) {
+    if (current->at_end_count < max_at_end) {
+        current->at_end[current->at_end_count++] = fn;
+    } else {
+        current->outcome = TEST_FAILED;
+        say("test_at_end failed: more than %d in one test\n", max_at_end);
+    }
+}
+
 // cog's log sink while a test runs: it checks each error against the test's declarations.
 static void harness_sink(void *, cog_log_level level, const char *message) {
     if (level < COG_LOG_ERROR) return;
@@ -233,6 +246,7 @@ static enum test_outcome run_with(const struct test *test, char *message, size_t
     // Each test's errors are logged at their first failure, however recently the test before failed the same way.
     cog_forget_logged_errors();
     test->fn();
+    while (run.at_end_count > 0) run.at_end[--run.at_end_count]();
     if (harness_sinks) install_sink();
     lock();
     check_log();
