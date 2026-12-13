@@ -11,6 +11,7 @@
 #include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
+#include "scene/scene.h"
 #include "cog.h"
 
 #include <math.h>
@@ -301,8 +302,10 @@ double cog_loop_time(void) {
     return cog_hooks.clock() - loop.suspended_for;
 }
 
-// The default render: every scene with the forward pipeline, once scene draws.
-static void render_default(void *, cog_gfx_texture) {}
+// The render callback where the game sets none.
+static void render_default(void *, cog_gfx_texture target) {
+    cog_scene_render_default(target);
+}
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
 // presenting it.
