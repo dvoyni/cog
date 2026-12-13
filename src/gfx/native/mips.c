@@ -103,15 +103,16 @@ static void render_mip(WGPUDevice device, WGPUCommandEncoder encoder, WGPURender
     wgpuTextureViewRelease(target);
 }
 
-bool cog_gfx_generate_mips(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
+bool cog_gfx_generate_mips(cog_gfx_object *texture, uint32_t layer, uint32_t count, char why[cog_gfx_why_size]) {
     const cog_gfx_texture_shape *shape = &texture->texture;
     if (shape->mips < 2) return true;
     WGPUDevice device = cog_gfx_device();
     cog_gfx_catch_errors();
     WGPURenderPipeline pipeline = pipeline_for(device, shape->format);
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, nullptr);
-    for (uint32_t layer = 0, layers = cog_gfx_mip_layers(shape, 0); layer < layers; layer++)
-        for (uint32_t mip = 1; mip < shape->mips; mip++) render_mip(device, encoder, pipeline, texture->gpu, mip, layer);
+    for (uint32_t end = layer + count; layer < end; layer++)
+        for (uint32_t mip = 1; mip < shape->mips; mip++)
+            render_mip(device, encoder, pipeline, texture->gpu, mip, layer);
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
     WGPUQueue queue = wgpuDeviceGetQueue(device);
     wgpuQueueSubmit(queue, 1, &commands);

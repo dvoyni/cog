@@ -119,7 +119,7 @@ bool cog_gfx_write_texture(const cog_gfx_write *, char *) {
 }
 
 // Never called, with no device.
-bool cog_gfx_generate_mips(cog_gfx_object *, char *) {
+bool cog_gfx_generate_mips(cog_gfx_object *, uint32_t, uint32_t, char *) {
     return false;
 }
 

@@ -800,8 +800,10 @@ typedef struct cog_gfx_atlas_desc {
     cog_gfx_format format;      // uncompressed: R8 (SDF, masks), RG8, RGBA8, RGBA8_SRGB, RGBA16F...
     cog_gfx_filter filter;      // how its sprites are sampled: LINEAR, or NEAREST for pixel art
     uint32_t       page_size;   // square pages, pixels; 0 = 2048; at most 8192
-    uint32_t       mips;        // 0 = 1 (none); sprites are aligned and padded so no level bleeds
-    uint32_t       padding;     // pixels around each sprite; 0 = what filtering and mips need
+    uint32_t       mips;        // 0 = 1 (none); up to a page's full chain, a color format's but R32U's; N aligns
+                                // sprites to 2^(N-1) pixels so no level bleeds, mips regenerated once a frame
+    uint32_t       padding;     // pixels around each sprite, filled from its edges; at least what filtering and mips
+                                // need, 1 and 2^(N-1); 0 = that
 } cog_gfx_atlas_desc;
 
 COG_THREADSAFE cog_gfx_atlas   cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc);
