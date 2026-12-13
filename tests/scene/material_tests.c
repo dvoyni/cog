@@ -340,7 +340,8 @@ static void managing(void) {
     cog_material material = cog_material_get(white);
     CHECK(material.id != 0);
     square((cog_node){}, -150, 0, material);
-    CHECK(settle_id(white));
+    // Then a render asks for the quad's variant of unlit, which the next draws through once it is ready.
+    CHECK(settle_id(white) && cog_test_step() && settle_variants());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(white));
     PROBE({AT(-150, 0), WHITE});
     cog_resources_unload(&white, 1);

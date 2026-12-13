@@ -1,7 +1,7 @@
 // What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
 // one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
-// settling a shader or an id, reads held until released, a shader drawing each node in its instance data's colour,
-// and the passes the inspection hook kept.
+// settling a shader, its variants or an id, reads held until released, a shader drawing each node in its instance
+// data's colour, and the passes the inspection hook kept.
 
 #pragma once
 
@@ -52,12 +52,19 @@ static inline cog_node square(cog_node parent, float x, float y, cog_material ma
     return node;
 }
 
-// Steps until shader is ready, then once more, so the materials made with it are too and the next render draws with
-// them.
+// Steps while a variant of a built-in shader a render asked for is pending, so the next render draws through it.
+static inline bool settle_variants(void) {
+    while (cog_scene_shader_variants_pending())
+        if (!cog_test_step()) return false;
+    return true;
+}
+
+// Steps until shader is ready, then once more, so the materials made with it are too and a render asks for the
+// variants it draws through, then until those are ready, so the next render draws with them.
 static inline bool settle_shader(cog_gfx_shader shader) {
     while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING)
         if (!cog_test_step()) return false;
-    return cog_test_step();
+    return cog_test_step() && settle_variants();
 }
 
 // Reads under "held", each held until release_read completes it: a file system mounted by mount_held.
