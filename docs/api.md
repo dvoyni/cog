@@ -830,12 +830,15 @@ typedef struct cog_gfx_sprite_desc {
 // res: a sprite is a resource, managed in an id's handle and unmanaged in one from cog_new_resource_id; its atlas may be another id's.
 COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert(cog_resource res, cog_gfx_atlas atlas, cog_bytes pixels, cog_size size,
                                                      const cog_gfx_sprite_desc *desc);
-// file: PNG or JPEG, decoded in the background; channels are kept in order (R, RG or RGBA)
+// file: PNG or JPEG, decoded in the background into an atlas of 8-bit channels (R8, RG8, RGBA8 or BGRA8, sRGB or not),
+// its channels kept in order (R, RG or RGBA). Placed once decoded: until then its size is 0 and it reads PENDING.
 COG_THREADSAFE cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas, cog_bytes file,
                                                            const cog_gfx_sprite_desc *desc);
 COG_THREADSAFE cog_gfx_sprite cog_gfx_sprite_get(const char *id);   // loads on first use; 0 if the id holds another type
+// pixels: in the atlas format, of the sprite's size. An update of a sprite not placed yet, its image decoding or its atlas
+// loading, is held and applied in order once it is placed, its size checked then.
 COG_THREADSAFE void           cog_gfx_sprite_update(cog_gfx_sprite sprite, cog_bytes pixels);   // same size; refills an unmanaged sprite after device loss
-COG_THREADSAFE void           cog_gfx_sprite_destroy(cog_gfx_sprite sprite);                    // frees its space
+COG_THREADSAFE void           cog_gfx_sprite_destroy(cog_gfx_sprite sprite);                    // frees its space once its writes have landed
 
 typedef struct cog_gfx_sprite_info {
     cog_gfx_atlas       atlas;
