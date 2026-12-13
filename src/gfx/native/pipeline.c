@@ -100,8 +100,19 @@ static bool strip(const cog_gfx_pipeline_desc *desc) {
     return desc->primitive == COG_GFX_TRIANGLE_STRIP || desc->primitive == COG_GFX_LINE_STRIP;
 }
 
+// The fragment stage of a depth-only pipeline drawn into colour targets: no output, so each target's writeMask is 0 and
+// only depth is written. Made when first needed and kept with the device, as mips.c's module is.
+static WGPUShaderModule depth_only_module(WGPUDevice device) {
+    static WGPUShaderModule module;
+    static const char wgsl[] = "@fragment fn depth_only() {}\n";
+    if (module) return module;
+    WGPUShaderSourceWGSL source = {.chain = {.sType = WGPUSType_ShaderSourceWGSL}, .code = {wgsl, sizeof wgsl - 1}};
+    return module = wgpuDeviceCreateShaderModule(device, &(WGPUShaderModuleDescriptor){.nextInChain = &source.chain});
+}
+
 // desc's render pipeline from module and layout: a strip's drawn indexed with indices in strip_format, or not indexed
-// for Undefined.
+// for Undefined. A depth-only one, with no fragment entry point, has no fragment stage, or, with colour targets, an
+// empty one writing none of them.
 static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_desc *desc, WGPUShaderModule module,
                                       WGPUPipelineLayout layout, WGPUIndexFormat strip_format) {
     WGPUVertexAttribute attributes[4][8];
@@ -134,13 +145,13 @@ static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_
         targets[i] = (WGPUColorTargetState){
             .format = cog_gfx_texture_format(desc->color[i]),
             .blend = desc->blend[i] != COG_GFX_BLEND_NONE ? &blends[desc->blend[i]] : nullptr,
-            .writeMask = WGPUColorWriteMask_All,
+            .writeMask = desc->fragment ? WGPUColorWriteMask_All : WGPUColorWriteMask_None,
         };
         target_count = i + 1;
     }
     WGPUFragmentState fragment = {
-        .module = module,
-        .entryPoint = {desc->fragment, WGPU_STRLEN},
+        .module = desc->fragment ? module : target_count ? depth_only_module(device) : nullptr,
+        .entryPoint = {desc->fragment ? desc->fragment : "depth_only", WGPU_STRLEN},
         .targetCount = target_count,
         .targets = targets,
     };
@@ -163,7 +174,7 @@ static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_
                                   .cullMode = cull_modes[desc->cull]},
                     .depthStencil = desc->depth ? &depth : nullptr,
                     .multisample = {.count = desc->samples, .mask = ~0u},
-                    .fragment = desc->fragment ? &fragment : nullptr,
+                    .fragment = desc->fragment || target_count ? &fragment : nullptr,
                 });
 }
 

@@ -1,7 +1,7 @@
 // Pipelines (api.md, Pipelines; architecture.md, Graphics, Shaders and pipelines): a resource whose desc is checked and
 // copied at its create, from any thread, and whose GPU pipeline the main thread makes at step 2 of a frame, or at once
 // inside the render callback, once its shader is ready, waiting a frame at a time until then: a render pipeline, or a
-// compute one, which keeps only its shader and compute entry point, as a depth-only one keeps no colour targets.
+// compute one, which keeps only its shader and compute entry point, as a depth-only one keeps no blending.
 //
 // A pipeline has two holds, each let go on the main thread, as a shader's: its build's, and its resource's, which its
 // type's destroy lets go by queueing the release, so the build never runs on a freed pipeline, a pipeline set for a
@@ -202,10 +202,12 @@ static bool depth_format(cog_gfx_format format) {
 // Whether desc's targets and fixed state cannot make a render pipeline, with why.
 static bool wrong_targets(const cog_gfx_pipeline_desc *desc, char *why, size_t size) {
     bool any = desc->depth != COG_GFX_FORMAT_NONE;
-    for (uint32_t i = 0; desc->fragment && i < 4; i++) {
+    // A depth-only pipeline writes none of its colour targets and ignores its blending, so it needs a depth.
+    for (uint32_t i = 0; i < 4; i++) {
         cog_gfx_format format = desc->color[i];
         if (format != COG_GFX_FORMAT_NONE && !colour_format(format))
             return refuse(why, size, "desc->color[%u] is no colour target format", i);
+        if (!desc->fragment) continue;
         if (desc->blend[i] > COG_GFX_BLEND_MULTIPLY) return refuse(why, size, "desc->blend[%u] is no cog_gfx_blend", i);
         if (desc->blend[i] != COG_GFX_BLEND_NONE && format == COG_GFX_FORMAT_R32U)
             return refuse(why, size, "desc->blend[%u] blends into desc->color[%u], an integer format", i, i);
@@ -252,17 +254,14 @@ static void reach(const cog_gfx_pipeline_desc *desc, uint32_t reach[4]) {
 }
 
 // desc as a pipeline keeps it, its entry points copied into arena: a compute pipeline's only its shader and compute
-// entry point, and a depth-only one's no colour targets.
+// entry point, and a depth-only one's colour targets without blending.
 static cog_gfx_pipeline_desc kept(const cog_gfx_pipeline_desc *desc, cog_arena *arena) {
     if (desc->compute) return (cog_gfx_pipeline_desc){.shader = desc->shader, .compute = copy(arena, desc->compute)};
     cog_gfx_pipeline_desc keep = *desc;
     keep.vertex = copy(arena, desc->vertex);
     keep.fragment = copy(arena, desc->fragment);
     keep.samples = desc->samples ? desc->samples : 1;
-    if (!keep.fragment) {
-        memset(keep.color, 0, sizeof keep.color);
-        memset(keep.blend, 0, sizeof keep.blend);
-    }
+    if (!keep.fragment) memset(keep.blend, 0, sizeof keep.blend);
     return keep;
 }
 

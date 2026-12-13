@@ -1,7 +1,8 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
 // copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
-// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout and colour format it
-// draws, in the render callback, and keeps it with the material until the material goes.
+// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout and set of target
+// formats it draws, with the material's render state, in the render callback, and keeps it with the material until the
+// material goes.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -24,13 +25,19 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout and a colour format.
+// A pipeline made for a pass, a mesh layout and the formats of a pass's targets.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
-    cog_gfx_format color;
+    cog_gfx_targets targets;
     cog_gfx_pipeline pipeline; // 0 where the material is skipped
 } variant;
+
+static uint64_t pipelines_made;
+
+uint64_t cog_scene_pipelines_made(void) {
+    return pipelines_made;
+}
 
 // A group 1 binding, by the name its shader declares it by, and its @binding there once the shader is ready.
 constexpr int64_t unresolved = -2, not_declared = -1;
@@ -334,26 +341,35 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
     return nullptr;
 }
 
-// The pipeline drawing mesh with m in pass into color, or 0 where m is skipped in the pass.
+// The pipeline drawing mesh with m in pass into targets, with m's render state, or 0 where m is skipped in the pass.
 static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const cog_scene_mesh *mesh,
-                                      cog_gfx_format color) {
+                                      const cog_gfx_targets *targets) {
     const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(m->desc.shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
     snprintf(fragment, sizeof fragment, "fs_%s", pass);
+    // Without the pass's vertex entry point, the material is skipped in it. Without its fragment one, it draws depth
+    // only, its colour targets kept but left as they are.
     const cog_wgsl_entry *entry = reflection ? entry_named(reflection, COG_WGSL_VERTEX, vertex) : nullptr;
-    // Without the pass's vertex entry point, the material is skipped in it. Without its fragment one, the pass draws
-    // depth only, which pipelines cannot do yet (#1552), so it is skipped too.
-    if (!entry || !entry_named(reflection, COG_WGSL_FRAGMENT, fragment)) return (cog_gfx_pipeline){};
+    if (!entry) return (cog_gfx_pipeline){};
+    bool depth_only = !entry_named(reflection, COG_WGSL_FRAGMENT, fragment);
+    bool depth = targets->depth != COG_GFX_FORMAT_NONE;
     cog_gfx_pipeline_desc desc = {
         .shader = m->desc.shader,
         .vertex = vertex,
-        .fragment = fragment,
+        .fragment = depth_only ? nullptr : fragment,
         .buffers[0].stride = mesh->stride,
-        .color[0] = color,
-        .blend[0] = m->desc.blend,
         .cull = m->desc.cull,
+        .depth = targets->depth,
+        .depth_compare = depth ? m->desc.depth_compare : COG_GFX_COMPARE_DEFAULT,
+        .depth_write = depth && !m->desc.no_depth_write,
+        .samples = targets->samples,
     };
+    // Integer targets take no blending.
+    for (int i = 0; i < 4; i++) {
+        desc.color[i] = targets->color[i];
+        desc.blend[i] = targets->color[i] == COG_GFX_FORMAT_R32U ? COG_GFX_BLEND_NONE : m->desc.blend;
+    }
     // The mesh's attributes at the locations the entry point reads (#1557 adapts unlit to the ones a mesh lacks): the
     // first 8 in slot 0, the rest in slot 1, over the same buffer, as a vertex layout holds 8.
     for (uint32_t i = 0; i < entry->input_count; i++) {
@@ -367,17 +383,19 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
         layout->attributes[i % 8] = (cog_gfx_vertex_attribute){
             location, (cog_gfx_vertex_format)mesh->layout.formats[location], mesh->offsets[location]};
     }
+    pipelines_made++;
     return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
 }
 
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, const char *call) {
+                                             const cog_gfx_targets *targets, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->color == color && strcmp(v->pass, pass) == 0 && memcmp(&v->layout, &mesh->layout, sizeof v->layout) == 0)
+        if (!memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+            !memcmp(&v->layout, &mesh->layout, sizeof v->layout))
             return v->pipeline;
     }
     if (m->count == m->capacity) {
@@ -389,8 +407,8 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
     *v = (variant){
         .pass = memcpy(cog_alloc(length), pass, length),
         .layout = mesh->layout,
-        .color = color,
-        .pipeline = make_pipeline(m, pass, mesh, color),
+        .targets = *targets,
+        .pipeline = make_pipeline(m, pass, mesh, targets),
     };
     return v->pipeline;
 }
@@ -415,9 +433,13 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
     cog_gfx_sampler sampler = cog_gfx_sampler_create(
         cog_new_resource_id(),
         &(cog_gfx_sampler_desc){.filter = filter, .mip_filter = filter, .address = COG_GFX_ADDRESS_CLAMP});
-    cog_material material = cog_material_create(
-        cog_new_resource_id(),
-        &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_size = instance_size});
+    // Writing no depth, so sprites at one z draw over each other in tree order.
+    cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+                                                                            .shader = shader,
+                                                                            .blend = COG_GFX_BLEND_ALPHA,
+                                                                            .no_depth_write = true,
+                                                                            .instance_size = instance_size,
+                                                                        });
     cog_scene_material_set_binding(material, "atlas_texture",
                                    (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
     cog_scene_material_set_binding(material, "atlas_sampler", (cog_gfx_bind){.sampler = sampler}, call);

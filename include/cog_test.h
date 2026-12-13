@@ -58,7 +58,7 @@ COG_API void cog_test_app_resume(void);
 COG_API void cog_test_app_low_memory(void);
 
 // With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
-// Returns the frames written.
+// Silence while the app is suspended, its voices holding their places. Returns the frames written.
 COG_API uint32_t cog_test_audio_render(float *samples, uint32_t frames);
 
 #ifdef __cplusplus

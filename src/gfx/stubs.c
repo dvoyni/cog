@@ -4,8 +4,3 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Atlases
-cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource, cog_gfx_atlas, cog_bytes, const cog_gfx_sprite_desc *) { return (cog_gfx_sprite){}; }
-void cog_gfx_sprite_update(cog_gfx_sprite, cog_bytes) {}
-void cog_gfx_sprite_destroy(cog_gfx_sprite) {}
-cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite) { return 0; }

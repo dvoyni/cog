@@ -32,16 +32,20 @@ static bool decode_item(void *payload, uint32_t) {
     return true;
 }
 
-cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
-    if (!res.id) return (cog_gfx_texture){};
+bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
     if (!file.ptr && file.size) {
-        cog_fail_at_call(__func__, "file.ptr is NULL with a size of %zu", file.size);
-        return (cog_gfx_texture){};
+        cog_fail_at_call(call, "file.ptr is NULL with a size of %zu", file.size);
+        return false;
     }
     if (!file.size) {
-        cog_fail_at_call(__func__, "file is empty");
-        return (cog_gfx_texture){};
+        cog_fail_at_call(call, "file is empty");
+        return false;
     }
+    return true;
+}
+
+cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear) {
+    if (!res.id || !cog_gfx_image_file_ok(file, __func__)) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
     texture->texture = (cog_gfx_texture_shape){
         .type = COG_GFX_TEXTURE_2D,

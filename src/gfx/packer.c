@@ -1,7 +1,7 @@
-// Packing: an atlas page cut into shelves, the cells sprites take from them, aligned for mips, and their padding filled
-// from the sprite's edges or wrapped, and an atlas's pages, a packer each (gfx.h's Packing; architecture.md, Graphics,
-// Atlases). The Go engine's canvas atlas's shelf allocator, as etagere packs under WebRender and glyphon, and its
-// gutters, cells on a grid of 2^(levels-1) texels.
+// Packing: an atlas page cut into shelves, the cells sprites take from them and give back, aligned for mips, and their
+// padding filled from the sprite's edges or wrapped, and an atlas's pages, a packer each (gfx.h's Packing;
+// architecture.md, Graphics, Atlases). The Go engine's canvas atlas's shelf allocator, as etagere packs under WebRender
+// and glyphon, freed cells merged as it merges them, and its gutters, cells on a grid of 2^(levels-1) texels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -18,6 +18,13 @@ static void *insert_at(void **array, uint32_t *count, uint32_t *capacity, size_t
     memmove(at + size, at, (*count - index) * size);
     (*count)++;
     return at;
+}
+
+// Takes the element of size bytes at index out of array, of *count.
+static void remove_at(void *array, uint32_t *count, size_t size, uint32_t index) {
+    char *at = (char *)array + index * size;
+    memmove(at, at + size, (*count - index - 1) * size);
+    (*count)--;
 }
 
 static void insert_shelf(cog_gfx_packer *packer, uint32_t index, cog_gfx_shelf shelf) {
@@ -57,8 +64,13 @@ static int64_t aligned(int64_t n, int32_t align) {
     return (n + align - 1) / align * align;
 }
 
+// The cell's lead: the padding before a sprite, rounded up to the alignment.
+static int32_t lead_of(cog_gfx_cells cells) {
+    return (int32_t)aligned(cells.padding, cells.align);
+}
+
 bool cog_gfx_cell_of(cog_gfx_cells cells, cog_size size, cog_gfx_cell *cell) {
-    int64_t lead = aligned(cells.padding, cells.align);
+    int64_t lead = lead_of(cells);
     int64_t w = aligned(lead + size.w + cells.padding, cells.align);
     int64_t h = aligned(lead + size.h + cells.padding, cells.align);
     if (size.w <= 0 || size.h <= 0 || w > cells.page_size || h > cells.page_size) return false;
@@ -138,6 +150,45 @@ bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int
     return true;
 }
 
+// Merges the shelf at index, empty, into the empty shelf below it, and the one above it, empty, into it.
+static void merge_empty(cog_gfx_packer *packer, uint32_t index) {
+    cog_gfx_shelf *shelves = packer->shelves;
+    if (index + 1 < packer->count && is_empty(packer, &shelves[index + 1])) {
+        shelves[index].height += shelves[index + 1].height;
+        cog_free(shelves[index + 1].items);
+        remove_at(shelves, &packer->count, sizeof *shelves, index + 1);
+    }
+    if (index > 0 && is_empty(packer, &shelves[index - 1])) {
+        shelves[index - 1].height += shelves[index].height;
+        cog_free(shelves[index].items);
+        remove_at(shelves, &packer->count, sizeof *shelves, index);
+    }
+}
+
+void cog_gfx_packer_free(cog_gfx_packer *packer, int32_t x, int32_t y) {
+    int32_t lead = lead_of(packer->cells), cell_x = x - lead, cell_y = y - lead;
+    uint32_t index = 0;
+    while (index < packer->count && packer->shelves[index].y != cell_y) index++;
+    COG_ASSERT(index < packer->count);
+    if (index == packer->count) return;
+    cog_gfx_shelf *shelf = &packer->shelves[index];
+    uint32_t item = 0;
+    while (item < shelf->count && (shelf->items[item].x != cell_x || !shelf->items[item].taken)) item++;
+    COG_ASSERT(item < shelf->count);
+    if (item == shelf->count) return;
+    shelf->items[item].taken = false;
+    // Merged with the free items beside it.
+    if (item + 1 < shelf->count && !shelf->items[item + 1].taken) {
+        shelf->items[item].width += shelf->items[item + 1].width;
+        remove_at(shelf->items, &shelf->count, sizeof *shelf->items, item + 1);
+    }
+    if (item > 0 && !shelf->items[item - 1].taken) {
+        shelf->items[item - 1].width += shelf->items[item].width;
+        remove_at(shelf->items, &shelf->count, sizeof *shelf->items, item);
+    }
+    if (is_empty(packer, shelf)) merge_empty(packer, index);
+}
+
 void cog_gfx_pages_init(cog_gfx_pages *pages, cog_gfx_cells cells, uint32_t max) {
     *pages = (cog_gfx_pages){.cells = cells,
                              .packers = cog_alloc(sizeof *pages->packers),
@@ -167,4 +218,9 @@ bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, in
     *page = pages->count++;
     // An empty page holds any cell that fits a page.
     return cog_gfx_packer_place(added, size, x, y);
+}
+
+void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t y) {
+    COG_ASSERT(page < pages->count);
+    if (page < pages->count) cog_gfx_packer_free(&pages->packers[page], x, y);
 }

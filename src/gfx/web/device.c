@@ -107,6 +107,10 @@ bool cog_gfx_rendering(void) {
     return false;
 }
 
+cog_gfx_targets cog_gfx_pass_targets(void) {
+    return (cog_gfx_targets){};
+}
+
 cog_size cog_gfx_target_size(void) {
     return (cog_size){};
 }
