@@ -203,7 +203,7 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
         unref_atlas(a);
         return (cog_gfx_atlas){};
     }
-    cog_gfx_queue_write(&(cog_gfx_write){.texture = object, .done = texture_made, .payload = a});
+    cog_gfx_queue_write(&(cog_gfx_write){.object = object, .done = texture_made, .payload = a});
     return (cog_gfx_atlas){handle};
 }
 
@@ -286,7 +286,7 @@ static void sprite_written(void *payload, bool ok, const char *why) {
 
 // Queues the write of s's pixels to its place, which gives up the reference its write or its wait held.
 static void write_pixels(sprite *s, const void *pixels, size_t bytes) {
-    cog_gfx_queue_write(&(cog_gfx_write){.texture = s->placed_in->object,
+    cog_gfx_queue_write(&(cog_gfx_write){.object = s->placed_in->object,
                                          .layer = s->layer,
                                          .x = s->x,
                                          .y = s->y,

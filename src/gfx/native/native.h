@@ -63,6 +63,9 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
 WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
 WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
 
+// For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
+extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
+
 // Catches the device's errors from here to cog_gfx_caught, which is false, with the first one's message in why, if
 // one came.
 void cog_gfx_catch_errors(void);

@@ -1,8 +1,9 @@
 // Atlases that grow by pages and sprites inserted from raw pixels: the packer and the pages through gfx's private
 // header, creates and inserts refused with why, every page full, an atlas's texture, sprites placed from a job and
-// uploaded, pages added under the same texture handle with their pixels read from the device, sprites made stale by
-// their atlas's destroy, sprites as managed and unmanaged resources, and a sprite waiting for an atlas whose id still
-// loads (api.md, Atlases; architecture.md, Graphics, Atlases and Resources). Engine tests run in a child each.
+// uploaded, pages added under the same texture handle with their pixels read from the device, sprites drawn from their
+// layer and UV through one texture binding before and after a page is added, sprites made stale by their atlas's
+// destroy, sprites as managed and unmanaged resources, and a sprite waiting for an atlas whose id still loads (api.md,
+// Atlases; architecture.md, Graphics, Atlases and Resources). Engine tests run in a child each.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -293,6 +294,7 @@ TEST(every_call_ignores_handle_0_silently) {
 #if TARGET_OS_OSX
 
 #include "gfx/native/native.h"
+#include "probe.h"
 
 // Steps until sprite is no longer PENDING, and checks it READY.
 static void step_until_ready(cog_gfx_sprite sprite) {
@@ -499,6 +501,152 @@ TEST_CHILD(grows_by_pages) {
 TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_handle_keeping_the_first_pages_pixels) {
     struct test_child child;
     SPAWN(grows_by_pages, &child);
+    check_child(&child);
+}
+
+// ---- sprites drawn from their layer and UV, before and after a page is added, through one texture binding
+
+static const char pages_wgsl[] =
+    "@group(0) @binding(0) var pages: texture_2d_array<f32>;\n"
+    "@group(0) @binding(1) var nearest: sampler;\n"
+    "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) layer: u32 }\n"
+    "@vertex fn vs(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) layer: f32) -> Out {\n"
+    "    return Out(vec4f(position, 0, 1), uv, u32(layer));\n"
+    "}\n"
+    "@fragment fn fs(in: Out) -> @location(0) vec4f {\n"
+    "    return textureSample(pages, nearest, in.uv, in.layer);\n"
+    "}\n";
+
+// Sprite i is drawn over cell i of a 32 by 24 target, 8 pixels a side, four to a row from the top left.
+constexpr int32_t cell = 8, cells_across = 4;
+
+// What the render callback draws: each sprite given a vertex buffer, from the atlas's texture, bound the same way
+// every render, and how many renders it has drawn.
+static struct {
+    cog_gfx_pipeline pipeline;
+    cog_gfx_texture pages;
+    cog_gfx_sampler sampler;
+    cog_gfx_sprite sprites[12];
+    cog_gfx_buffer quads[12];
+    uint32_t count;
+    uint32_t renders;
+} drawn;
+
+static void render_sprites(void *, cog_gfx_texture target) {
+    drawn.renders++;
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    if (drawn.pipeline.id) {
+        cog_gfx_set_pipeline(drawn.pipeline);
+        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.pages});
+        cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.sampler = drawn.sampler});
+        for (uint32_t i = 0; i < drawn.count; i++) {
+            cog_gfx_set_vertex_buffers(&drawn.quads[i], 1);
+            cog_gfx_draw(0, 6, 1);
+        }
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// Sprite i's quad over its cell: position, its UV rectangle's corner and its layer, for each of two triangles.
+static void quad_for(cog_gfx_sprite sprite, uint32_t i) {
+    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+    float left = -1 + (float)(i % cells_across) * 0.5f, top = 1 - (float)(i / cells_across) * (2.0f / 3);
+    float right = left + 0.5f, bottom = top - 2.0f / 3;
+    float u0 = info.uv.x, v0 = info.uv.y, u1 = info.uv.x + info.uv.w, v1 = info.uv.y + info.uv.h;
+    float layer = (float)info.layer;
+    const float vertices[] = {
+        left, top, u0, v0, layer, right, top, u1, v0, layer, left, bottom, u0, v1, layer,
+        right, top, u1, v0, layer, right, bottom, u1, v1, layer, left, bottom, u0, v1, layer,
+    };
+    drawn.quads[i] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(vertices));
+}
+
+// Inserts sprites from to to, coloured, into atlas, each given its quad and drawn from the next render.
+static void insert_drawn(cog_gfx_atlas atlas, uint32_t from, uint32_t to) {
+    for (uint32_t i = from; i < to; i++) {
+        drawn.sprites[i] = insert(atlas, COG_BYTES(colored[i]), (cog_size){16, 16});
+        quad_for(drawn.sprites[i], i);
+    }
+    drawn.count = to;
+}
+
+// Cell i's corners and centre, each reading sprite i's colour in BGRA order, or the magenta clear if it is not drawn.
+static void cell_points(uint32_t i, bool shown, probe_point points[3]) {
+    int32_t x = (int32_t)(i % cells_across) * cell, y = (int32_t)(i / cells_across) * cell;
+    const unsigned char *c = colored[i];
+    probe_point colour = {.bytes = {c[2], c[1], c[0], 255}}, magenta = {.bytes = {255, 0, 255, 255}};
+    probe_point expected = shown ? colour : magenta;
+    int32_t at[3][2] = {{x, y}, {x + cell / 2, y + cell / 2}, {x + cell - 1, y + cell - 1}};
+    for (int p = 0; p < 3; p++) {
+        points[p] = expected;
+        points[p].x = at[p][0];
+        points[p].y = at[p][1];
+    }
+}
+
+// Checks every cell of the next render: the first shown drawn with their sprites' colours, the rest cleared.
+static bool cells_drawn(uint32_t shown, const char *file, int line) {
+    probe_point points[12 * 3];
+    for (uint32_t i = 0; i < 12; i++) cell_points(i, i < shown, &points[i * 3]);
+    return probe_check(points, 12 * 3, file, line);
+}
+
+static void check_drawing_pages(void) {
+    fill_colours();
+    // sRGB pages, sampled linear and drawn into the sRGB target, keep each byte.
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(
+        cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .page_size = grown_page});
+    drawn.pages = cog_gfx_atlas_get_texture(atlas);
+    drawn.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &(cog_gfx_sampler_desc){
+                                                                      .filter = COG_GFX_FILTER_NEAREST,
+                                                                      .mip_filter = COG_GFX_FILTER_NEAREST,
+                                                                      .address = COG_GFX_ADDRESS_CLAMP,
+                                                                  });
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), pages_wgsl, nullptr, 0);
+    drawn.pipeline = cog_gfx_pipeline_create(
+        cog_new_resource_id(), &(cog_gfx_pipeline_desc){
+                                   .shader = shader,
+                                   .vertex = "vs",
+                                   .fragment = "fs",
+                                   .buffers[0] = {.stride = 20,
+                                                  .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0},
+                                                                 {1, COG_GFX_VERTEX_FLOAT32X2, 8},
+                                                                 {2, COG_GFX_VERTEX_FLOAT32, 16}}},
+                                   .color[0] = COG_GFX_FORMAT_BGRA8_SRGB,
+                               });
+    // The nine sprites of the first page, drawn before it grows: the other cells stay clear.
+    insert_drawn(atlas, 0, 9);
+    while (cog_gfx_pipeline_get_state(drawn.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(drawn.pipeline));
+    if (!cells_drawn(9, __FILE__, __LINE__)) return;
+    // Three more, inserted between two renders onto a page added, draw from it in the very next render, through the
+    // same binding of the same texture handle; the first page's sprites are unchanged by the growth.
+    insert_drawn(atlas, 9, 12);
+    for (uint32_t i = 0; i < 12; i++) CHECK_EQ_UINT(i < 9 ? 0 : 1, cog_gfx_sprite_get_info(drawn.sprites[i]).layer);
+    uint32_t renders = drawn.renders;
+    if (!cells_drawn(12, __FILE__, __LINE__)) return;
+    CHECK_EQ_UINT(renders + 1, drawn.renders);
+    CHECK_EQ_UINT(drawn.pages.id, cog_gfx_atlas_get_texture(atlas).id);
+    CHECK_EQ_UINT(2, layers_made(drawn.pages));
+    drawn.pipeline = (cog_gfx_pipeline){};
+    cog_gfx_atlas_destroy(atlas);
+    CHECK(cog_test_step());
+}
+
+static int body_drawing_pages(void *) {
+    check_drawing_pages();
+    return 0;
+}
+
+TEST_CHILD(draws_sprites_from_their_pages) {
+    cog_on_render(render_sprites, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {32, 24}}, body_drawing_pages, nullptr));
+}
+
+TEST(each_sprite_draws_from_its_layer_and_uv_before_and_after_a_page_is_added_and_new_ones_in_the_next_render) {
+    struct test_child child;
+    SPAWN(draws_sprites_from_their_pages, &child);
     check_child(&child);
 }
 
