@@ -1,8 +1,8 @@
-// Sounds created from any thread into their handles, decoded in a background job item, their states, the gets and
-// destroys (api.md, audio and Resources; architecture.md, Audio, Resources and Errors; audio.h). Ogg Vorbis, MP3,
-// streaming and durations come with #1578.
+// Sounds created from any thread into their handles, decoded, or their format read when streamed, in a background job
+// item, their states, durations, gets and destroys (api.md, audio and Resources; architecture.md, Audio, Resources and
+// Errors; audio.h).
 //
-// A sound starts with two references, its handle's and its decode's; each voice of it the mix holds takes another.
+// A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
 // freed before its reference is taken.
 
@@ -43,12 +43,32 @@ cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_res
     return nullptr;
 }
 
-// A background job's item: decodes the sound, unless its handle let it go first, and gives up the decode's reference.
-static bool decode(void *payload, uint32_t) {
+// Reads sound's file: its format, and all of its frames unless it is streamed. False, with why, if it does not.
+static bool read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
+    cog_audio_format format;
+    cog_audio_reader *reader = cog_audio_reader_open(sound->file, sound->file_size, &format, why);
+    if (!reader) return false;
+    bool read = true;
+    if (!sound->streamed) {
+        float *frames = cog_alloc((format.frame_count ? format.frame_count : 1) * format.channels * sizeof *frames);
+        read = cog_audio_reader_read(reader, frames, format.frame_count, &format.frame_count, why);
+        if (read) sound->frames = frames;
+        else cog_free(frames);
+    }
+    cog_audio_reader_close(reader);
+    sound->frame_count = format.frame_count;
+    sound->channels = format.channels;
+    sound->sample_rate = format.sample_rate;
+    return read;
+}
+
+// A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference. A
+// streamed sound keeps its file for its voices.
+static bool read_item(void *payload, uint32_t) {
     cog_audio_sound *sound = payload;
     if (!__atomic_load_n(&sound->released, __ATOMIC_ACQUIRE)) {
         char why[cog_audio_why_size];
-        if (cog_audio_decode(sound, why)) {
+        if (read_sound(sound, why)) {
             // Before it reads READY, so a mix rendered after that starts its voices.
             __atomic_store_n(&sound->state, COG_RESOURCE_READY, __ATOMIC_RELEASE);
             cog_resource_ready(sound->handle, sound);
@@ -57,24 +77,23 @@ static bool decode(void *payload, uint32_t) {
             cog_resource_failed(sound->handle, sound, "%s", why);
         }
     }
-    cog_free(sound->file);
-    sound->file = nullptr;
+    if (!sound->streamed) {
+        cog_free(sound->file);
+        sound->file = nullptr;
+    }
     cog_audio_sound_drop(sound);
     return true;
 }
 
 cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
     if (!res.id) return (cog_sound){};
-    if (stream) {
-        cog_fail_at_call(__func__, "streaming is not supported yet");
-        return (cog_sound){};
-    }
     if (!data.ptr && data.size) {
         cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
         return (cog_sound){};
     }
     cog_audio_sound *sound = cog_alloc(sizeof *sound);
-    *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .file_size = data.size};
+    *sound = (cog_audio_sound){.handle = res.id, .refs = 2, .state = COG_RESOURCE_PENDING, .streamed = stream,
+                                .file_size = data.size};
     if (data.size) sound->file = memcpy(cog_alloc(data.size), data.ptr, data.size);
     uint64_t handle = cog_resource_put(res, &sound_resource, sound, COG_RESOURCE_PENDING, __func__);
     if (!handle) {
@@ -82,8 +101,21 @@ cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream) {
         cog_audio_sound_drop(sound);
         return (cog_sound){};
     }
-    cog_job_release(cog_job_run(decode, sound, 1, COG_JOB_BACKGROUND));
+    cog_job_release(cog_job_run(read_item, sound, 1, COG_JOB_BACKGROUND));
     return (cog_sound){handle};
+}
+
+float cog_sound_get_duration(cog_sound sound) {
+    // A stale handle is logged first, outside the lock; then, under it, the sound stays while its format is read.
+    cog_resource_state state;
+    if (!cog_resource_object(sound.id, &sound_resource, __func__, &state, nullptr)) return 0;
+    float duration = 0;
+    cog_mutex_lock(&lock);
+    const cog_audio_sound *s = cog_resource_object(sound.id, &sound_resource, nullptr, &state, nullptr);
+    if (s && __atomic_load_n(&s->state, __ATOMIC_ACQUIRE) == COG_RESOURCE_READY && s->sample_rate)
+        duration = (float)((double)s->frame_count / s->sample_rate);
+    cog_mutex_unlock(&lock);
+    return duration;
 }
 
 cog_resource_state cog_sound_get_state(cog_sound sound) {

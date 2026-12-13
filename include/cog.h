@@ -828,7 +828,7 @@ typedef struct cog_bus   { uint64_t id; } cog_bus;     // a mixing group; 0 = ma
 // Sounds. data: an encoded file (Ogg Vorbis, MP3 or WAV), copied.
 // stream: keep it compressed and decode while playing (music); otherwise decode once up front (effects).
 COG_API COG_THREADSAFE cog_sound cog_sound_create(cog_resource res, cog_bytes data, bool stream);
-COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until decoded
+COG_API COG_THREADSAFE float     cog_sound_get_duration(cog_sound sound); // seconds; 0 until it reads READY
 COG_API COG_THREADSAFE cog_resource_state cog_sound_get_state(cog_sound sound);   // PENDING until decoded, or opened if streamed; FAILED if not
 COG_API COG_THREADSAFE cog_sound cog_sound_get(const char *id);          // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void      cog_sound_destroy(cog_sound sound);      // stops its voices

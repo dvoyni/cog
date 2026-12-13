@@ -225,10 +225,19 @@ static void put_pattern(const char *pattern_text, bool read_file, cog_resource_l
     }
 }
 
-// Registers the built-in loaders, ordinary registrations made before the game's first: the "*" loader making CPU data.
-// Under the lock.
+// The built-in sound loader: a sound, streamed when its file is larger than COG_SOUND_STREAM_SIZE.
+static void load_sound(void *, cog_resource res, const char *, cog_bytes file, bool) {
+    cog_sound_create(res, file, file.size > COG_SOUND_STREAM_SIZE);
+}
+
+// Registers the built-in loaders, ordinary registrations made before the game's first: the "*" loader making CPU data,
+// and sounds'. Under the lock.
 static void register_builtins(void) {
-    if (!registry.registrations) put_pattern("*", true, cog_data_load, nullptr);
+    if (registry.registrations) return;
+    put_pattern("*", true, cog_data_load, nullptr);
+    put_pattern("*.ogg", true, load_sound, nullptr);
+    put_pattern("*.mp3", true, load_sound, nullptr);
+    put_pattern("*.wav", true, load_sound, nullptr);
 }
 
 void cog_on_resource_request(const char *pattern_text, bool read_file, cog_resource_loader_fn fn, void *payload) {

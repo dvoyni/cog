@@ -389,6 +389,8 @@ Decoded or streamed:
 - A sound is either decoded once into memory, for short effects that play often and many at once, or kept compressed and decoded while playing, for music and long ambience. The game chooses with the `stream` flag.
 - Decoded sounds start instantly and cost no CPU to play. Streamed sounds use about a tenth of the memory, and each playing one costs a little CPU: a three-minute track is about 3 MB compressed against 35 MB or more decoded, and about 69 MB on web, where decoding gives 32-bit floats.
 - Streamed sounds stream from memory, not from disk: the compressed file stays in memory with the sound.
+- A sound's format is told by its bytes, whatever its id's extension: Ogg Vorbis by its first page, WAV and MP3 by miniaudio's decoders, each of which takes only its own. Bytes of none of the three fail the sound, logged with its id. A decoded sound reads `READY` once it is all decoded, a streamed one once its header is read, and its duration is known from then on.
+- Natively, each voice of a streamed sound decodes its own place, ahead of the mix, into a ring of about half a second that a background job item refills whenever less than half of it is left, so nothing decodes on the output's thread. A looping voice's decode goes back to the start right after the last frame, so its seam has no gap. A voice whose ring has run dry renders silence, holding its place, until it is refilled. Without a device, as in tests, the thread rendering the mix decodes each voice's frames as it needs them, so what it renders never depends on how fast a job ran.
 
 Playing:
 
