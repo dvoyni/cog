@@ -118,7 +118,7 @@ static void check_table(cog_scene scene, uint32_t count) {
     CHECK(table);
     CHECK_EQ_UINT(count, table->count);
     for (uint32_t i = 0; i < count; i++)
-        CHECK_EQ_PTR(table->records + i * sizeof(cog_camera), cog_node_get_camera(table->nodes[i]));
+        CHECK_EQ_PTR(table->records + i * sizeof(cog_scene_camera), cog_node_get_camera(table->nodes[i]));
 }
 
 TEST(the_camera_table_holds_a_record_only_for_nodes_with_a_camera_and_stays_packed) {
@@ -197,6 +197,205 @@ TEST(a_viewport_is_its_fractions_of_the_target_rounded_to_whole_pixels_and_clamp
     check_rect((cog_rect){480, 0, 160, 201},
                cog_scene_camera_viewport(&(cog_camera){.viewport = {0.75f, -1, 1, 3}}, size));
     check_rect((cog_rect){640, 0, 0, 201}, cog_scene_camera_viewport(&(cog_camera){.viewport = {2, 0, 1, 1}}, size));
+}
+
+// ---- rays and target pixels over the target of the camera's last render, kept here through scene's private header
+
+// The size of the target the cameras made here last rendered into.
+static const cog_size rendered_size = {640, 200};
+
+// A node at the origin with camera, as if it last rendered into a target of rendered_size.
+static cog_node rendered_camera(cog_scene scene, cog_camera camera) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_camera(node, &camera);
+    cog_scene_camera *record = cog_scene_get_record(node, COG_SCENE_CAMERA, "test");
+    if (record) record->rendered = rendered_size;
+    return node;
+}
+
+static void check_vec2(cog_vec2 expected, cog_vec2 actual, double tolerance) {
+    CHECK_EQ_FLOAT(expected.x, actual.x, tolerance);
+    CHECK_EQ_FLOAT(expected.y, actual.y, tolerance);
+}
+
+static void check_vec3(cog_vec3 expected, cog_vec3 actual, double tolerance) {
+    CHECK_EQ_FLOAT(expected.x, actual.x, tolerance);
+    CHECK_EQ_FLOAT(expected.y, actual.y, tolerance);
+    CHECK_EQ_FLOAT(expected.z, actual.z, tolerance);
+}
+
+// Checks that both calls on node give false and write zeros over what their outputs held.
+static void check_false_and_zeros(cog_node node) {
+    cog_ray ray = {{1, 1, 1}, {1, 0, 0}};
+    cog_vec2 pixel = {7, 7};
+    CHECK(!cog_node_get_camera_ray(node, (cog_vec2){10, 10}, &ray));
+    check_vec3((cog_vec3){}, ray.origin, 0);
+    check_vec3((cog_vec3){}, ray.direction, 0);
+    CHECK(!cog_node_get_camera_target_pixel(node, (cog_vec3){0, 0, -10}, &pixel));
+    check_vec2((cog_vec2){}, pixel, 0);
+}
+
+TEST(before_the_cameras_first_render_both_give_false_and_zeros_silently) {
+    cog_scene scene = cog_scene_create();
+    cog_node eye = cog_node_create(scene, (cog_node){});
+    cog_node_set_camera(eye, &(cog_camera){});
+    check_false_and_zeros(eye);
+    cog_scene_destroy(scene);
+}
+
+TEST(node_0_gives_false_silently_a_stale_node_is_logged_and_a_node_without_a_camera_sets_the_last_error) {
+    cog_scene scene = cog_scene_create();
+    cog_node plain = cog_node_create(scene, (cog_node){}), stale = cog_node_create(scene, (cog_node){});
+    cog_node_destroy(stale);
+    check_false_and_zeros((cog_node){});
+    EXPECT_ERROR("is stale");
+    cog_ray ray;
+    cog_vec2 pixel;
+    CHECK(!cog_node_get_camera_ray(stale, (cog_vec2){}, &ray));
+    CHECK(strstr(cog_get_last_error(), "cog_node_get_camera_ray: node 0x") && strstr(cog_get_last_error(), "is stale"));
+    CHECK(!cog_node_get_camera_target_pixel(stale, (cog_vec3){}, &pixel));
+    CHECK(strstr(cog_get_last_error(), "cog_node_get_camera_target_pixel: node 0x"));
+    EXPECT_ERROR("camera_node has no camera");
+    check_false_and_zeros(plain);
+    CHECK_EQ_STR("cog_node_get_camera_target_pixel: camera_node has no camera", cog_get_last_error());
+    CHECK(!cog_node_get_camera_ray(plain, (cog_vec2){}, &ray));
+    CHECK_EQ_STR("cog_node_get_camera_ray: camera_node has no camera", cog_get_last_error());
+    cog_scene_destroy(scene);
+}
+
+// Checks that eye's ray through pixel, inside its viewport, is true, and that points along it map back to pixel,
+// shown from 1 unit along it.
+static void check_round_trip(cog_node eye, cog_vec2 pixel) {
+    cog_ray ray;
+    CHECK(cog_node_get_camera_ray(eye, pixel, &ray));
+    CHECK_EQ_FLOAT(1, cog_vec3_length(ray.direction), 1e-5);
+    const float along[] = {0, 1, 10, 100, 500};
+    for (size_t i = 0; i < sizeof along / sizeof *along; i++) {
+        cog_vec2 back;
+        bool shown = cog_node_get_camera_target_pixel(eye, cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction,
+                                                                                                    along[i])),
+                                                      &back);
+        CHECK(shown || !along[i]);
+        check_vec2(pixel, back, 0.02);
+    }
+}
+
+TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_cameras_with_and_without_a_viewport) {
+    cog_scene scene = cog_scene_create();
+    const cog_quat turned = cog_quat_from_euler(0.3f, 1.1f, -0.2f);
+    const cog_camera cameras[] = {
+        {},
+        {.fov_y = 1.2f, .near_plane = 0.5f, .far_plane = 2000, .viewport = {0.25f, 0.5f, 0.5f, 0.5f}},
+        {.projection = COG_CAMERA_ORTHOGRAPHIC},
+        {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 30, .viewport = {0.5f, 0, 0.5f, 1}},
+    };
+    for (size_t i = 0; i < sizeof cameras / sizeof *cameras; i++) {
+        cog_node eye = rendered_camera(scene, cameras[i]);
+        cog_node_set_transform(eye, (cog_vec3){3, -2, 7}, turned, (cog_vec3){1, 1, 1});
+        cog_rect v = cog_scene_camera_viewport(&cameras[i], rendered_size);
+        const cog_vec2 pixels[] = {{v.x + 0.5f, v.y + 0.5f},
+                                   {v.x + v.w / 2, v.y + v.h / 2},
+                                   {v.x + v.w - 0.5f, v.y + 10},
+                                   {v.x + 3, v.y + v.h - 0.5f}};
+        for (size_t j = 0; j < sizeof pixels / sizeof *pixels; j++) check_round_trip(eye, pixels[j]);
+    }
+    cog_scene_destroy(scene);
+}
+
+TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_centre) {
+    cog_scene scene = cog_scene_create();
+    cog_node eye = rendered_camera(scene, (cog_camera){.near_plane = 0.5f, .viewport = {0.5f, 0, 0.5f, 1}});
+    cog_node_set_position(eye, (cog_vec3){1, 2, 3});
+    cog_ray ray;
+    CHECK(cog_node_get_camera_ray(eye, (cog_vec2){480, 100}, &ray));
+    check_vec3((cog_vec3){1, 2, 2.5f}, ray.origin, 1e-5);
+    check_vec3((cog_vec3){0, 0, -1}, ray.direction, 1e-6);
+    // Orthographic, one unit a pixel, every ray runs down -Z from its own point of the near plane.
+    eye = rendered_camera(scene, (cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC});
+    CHECK(cog_node_get_camera_ray(eye, (cog_vec2){320 + 40, 100 - 30}, &ray));
+    check_vec3((cog_vec3){40, 30, 1000}, ray.origin, 1e-3);
+    check_vec3((cog_vec3){0, 0, -1}, ray.direction, 1e-6);
+    cog_scene_destroy(scene);
+}
+
+TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_right_ones_ray_runs_past_its_edge) {
+    cog_scene scene = cog_scene_create();
+    cog_node left = rendered_camera(scene, (cog_camera){.viewport = {0, 0, 0.5f, 1}});
+    cog_node right = rendered_camera(scene, (cog_camera){.viewport = {0.5f, 0, 0.5f, 1}, .order = 1});
+    const cog_vec2 pixel = {100, 60};
+    cog_ray ray;
+    CHECK(cog_node_get_camera_ray(left, pixel, &ray));
+    CHECK(!cog_node_get_camera_ray(right, pixel, &ray));
+    CHECK_EQ_FLOAT(1, cog_vec3_length(ray.direction), 1e-5);
+    // 380 pixels left of the right camera's centre, past its viewport's edge, the ray leans left of -Z and up, and its
+    // points map back to the pixel, though that camera does not show them.
+    CHECK(ray.direction.x < 0 && ray.direction.y > 0);
+    cog_vec2 back;
+    CHECK(!cog_node_get_camera_target_pixel(right, cog_vec3_add(ray.origin, cog_vec3_scale(ray.direction, 50)),
+                                            &back));
+    check_vec2(pixel, back, 0.02);
+    // The edge between them is the right camera's.
+    CHECK(!cog_node_get_camera_ray(left, (cog_vec2){320, 60}, &ray));
+    CHECK(cog_node_get_camera_ray(right, (cog_vec2){320, 60}, &ray));
+    CHECK(cog_node_get_camera_ray(left, (cog_vec2){319.5f, 60}, &ray));
+    cog_scene_destroy(scene);
+}
+
+TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_shown_but_one_hidden_or_off_its_layers_is) {
+    cog_scene scene = cog_scene_create();
+    // A right angle across 200 pixels: at 100 units, a unit a pixel.
+    cog_node eye = rendered_camera(scene, (cog_camera){.fov_y = 3.14159265f / 2,
+                                                       .near_plane = 10,
+                                                       .far_plane = 200,
+                                                       .viewport = {0.25f, 0, 0.5f, 1},
+                                                       .layers = 2});
+    cog_vec2 pixel;
+    CHECK(cog_node_get_camera_target_pixel(eye, (cog_vec3){30, 40, -100}, &pixel));
+    check_vec2((cog_vec2){320 + 30, 100 - 40}, pixel, 1e-3);
+    // Outside the viewport, 160 pixels either side of its centre.
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){170, 0, -100}, &pixel));
+    check_vec2((cog_vec2){490, 100}, pixel, 1e-3);
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){0, -120, -100}, &pixel));
+    check_vec2((cog_vec2){320, 220}, pixel, 1e-3);
+    // Nearer than near, and past far.
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){3, 0, -5}, &pixel));
+    check_vec2((cog_vec2){320 + 60, 100}, pixel, 1e-3);
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){0, 300, -300}, &pixel));
+    check_vec2((cog_vec2){320, 0}, pixel, 1e-3);
+    // Behind a node in front of it, and in no layer of the camera's: geometry and layers do not apply to a position.
+    cog_node wall = cog_node_create(scene, (cog_node){});
+    cog_node_set_mesh(wall, cog_mesh_get("cog:meshes/quad"));
+    cog_node_set_transform(wall, (cog_vec3){0, 0, -50}, cog_quat_identity(), (cog_vec3){500, 500, 1});
+    cog_node_set_layers(wall, 2);
+    cog_node hidden = cog_node_create(scene, (cog_node){});
+    cog_node_set_position(hidden, (cog_vec3){10, 10, -150});
+    cog_node_set_layers(hidden, 1);
+    cog_mat4 at = cog_node_get_world_transform(hidden);
+    CHECK(cog_node_get_camera_target_pixel(eye, (cog_vec3){at.m[12], at.m[13], at.m[14]}, &pixel));
+    check_vec2((cog_vec2){320 + 10 * 100 / 150.0f, 100 - 10 * 100 / 150.0f}, pixel, 1e-3);
+    cog_scene_destroy(scene);
+}
+
+TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_outside_and_orthographic_not_mirrored) {
+    cog_scene scene = cog_scene_create();
+    cog_node eye = rendered_camera(scene, (cog_camera){.fov_y = 3.14159265f / 2});
+    // Behind and to the left, and below: left of the centre and below it, as an off-screen marker points.
+    cog_vec2 pixel;
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){-30, -10, 100}, &pixel));
+    check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
+    // In the camera's own plane, far outside the target on its side.
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){-5, 0, 0}, &pixel));
+    CHECK(pixel.x < -1e5f);
+    CHECK_EQ_FLOAT(100, pixel.y, 1e-3);
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){0, 5, 0}, &pixel));
+    CHECK(pixel.y < -1e5f);
+    // Orthographic, behind it but past its near plane of -1000, at its own pixel: nothing to mirror.
+    eye = rendered_camera(scene, (cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC});
+    CHECK(cog_node_get_camera_target_pixel(eye, (cog_vec3){-30, -10, 100}, &pixel));
+    check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
+    CHECK(!cog_node_get_camera_target_pixel(eye, (cog_vec3){-30, -10, 1500}, &pixel));
+    check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
+    cog_scene_destroy(scene);
 }
 
 #if TARGET_OS_OSX
@@ -520,6 +719,58 @@ TEST_CHILD(keeps_depth_alone) {
 TEST(the_first_camera_drawing_into_a_target_in_a_frame_clears_all_its_depth_even_with_keep_depth_or_a_viewport) {
     struct test_child child;
     SPAWN(keeps_depth_alone, &child);
+    check_child(&child);
+}
+
+// ---- rays and target pixels after a render: a quad at a world position draws at the pixel given for it, and a camera
+// with its own target reads that target's size
+
+static void anchoring(void) {
+    scene = cog_scene_create();
+    CHECK(make_colored());
+    const cog_quat turned = cog_quat_from_euler(0.2f, -0.4f, 0.1f);
+    cog_node eye = camera((cog_camera){.fov_y = right_angle, .viewport = {0.25f, 0, 0.75f, 1}, .clear_color = blue});
+    cog_node_set_transform(eye, (cog_vec3){5, -3, 20}, turned, (cog_vec3){1, 1, 1});
+    // 80 units ahead of the camera, up and to the left, a quad facing it, 10 pixels across.
+    cog_vec3 position = cog_mat4_transform_point(cog_node_get_world_transform(eye), (cog_vec3){-25, 10, -80});
+    cog_node marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
+    cog_node_set_rotation(marker, turned);
+    cog_gfx_texture image = cog_gfx_texture_create(
+        cog_new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 48}, .render_target = true});
+    cog_node own = camera((cog_camera){PIXELS, .target = image, .layers = 2});
+    // Before their first render, neither has target pixels.
+    cog_vec2 pixel;
+    CHECK(!cog_node_get_camera_target_pixel(eye, position, &pixel));
+    CHECK(!cog_node_get_camera_target_pixel(own, (cog_vec3){}, &pixel));
+    PROBE({480, 20, BLUE});
+    CHECK(cog_node_get_camera_target_pixel(eye, position, &pixel));
+    CHECK(pixel.x > 160 + 15 && pixel.x < 400 && pixel.y > 15 && pixel.y < 100);
+    int32_t x = (int32_t)pixel.x, y = (int32_t)pixel.y;
+    PROBE({x, y, RED}, {x - 15, y, BLUE}, {x + 15, y, BLUE}, {x, y - 15, BLUE}, {x, y + 15, BLUE});
+    // The pixel's ray runs through the position.
+    cog_ray ray;
+    CHECK(cog_node_get_camera_ray(eye, pixel, &ray));
+    cog_vec3 to = cog_vec3_sub(position, ray.origin);
+    CHECK_EQ_FLOAT(0, cog_vec3_length(cog_vec3_sub(to, cog_vec3_scale(ray.direction, cog_vec3_dot(to, ray.direction)))),
+                   1e-2);
+    // The camera drawing into its own target reads its size: one unit a pixel, about its centre.
+    CHECK(cog_node_get_camera_target_pixel(own, (cog_vec3){3, 4, -10}, &pixel));
+    CHECK_EQ_FLOAT(32 + 3, pixel.x, 1e-3);
+    CHECK_EQ_FLOAT(24 - 4, pixel.y, 1e-3);
+    CHECK(!cog_node_get_camera_ray(own, (cog_vec2){100, 20}, &ray));
+}
+
+BODY(anchoring)
+
+TEST_CHILD(anchors) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_anchoring);
+}
+
+TEST(after_a_render_a_quad_at_a_world_position_draws_at_its_target_pixel_and_an_own_target_gives_its_own_size) {
+    struct test_child child;
+    SPAWN(anchors, &child);
     check_child(&child);
 }
 

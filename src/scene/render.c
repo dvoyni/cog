@@ -310,7 +310,7 @@ static void prepare_lights(cog_scene scene, cog_scene_render *r, const char *cal
     const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
     cog_scene_lights_collect(&r->lights, lights, cameras->count);
     for (uint32_t i = 0; i < cameras->count; i++) {
-        const cog_camera *camera = &((const cog_camera *)cameras->records)[i];
+        const cog_camera *camera = &((const cog_scene_camera *)cameras->records)[i].camera;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
         if (camera_view(cameras->nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
@@ -560,7 +560,7 @@ static cog_rect drawn_area(const cog_scene_pass *pass, cog_rect viewport, const 
 
 // pass's view, and in *viewport, the part of its targets it draws in, all zero for the whole of them: false, failing
 // call, when its camera node has no camera or is in another scene, and false while its camera's targets or viewport
-// have no size.
+// have no size. A camera's view keeps its targets' size as the size it last rendered into.
 static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *call, view *v, cog_rect *viewport) {
     *viewport = (cog_rect){};
     if (!pass->camera_node.id) {
@@ -569,8 +569,8 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
                     pass->layers ? pass->layers : 1};
         return true;
     }
-    const cog_camera *camera = cog_scene_get_record(pass->camera_node, COG_SCENE_CAMERA, call);
-    if (!camera) {
+    cog_scene_camera *record = cog_scene_get_record(pass->camera_node, COG_SCENE_CAMERA, call);
+    if (!record) {
         if (cog_node_is_valid(pass->camera_node)) cog_fail_at_call(call, "pass->camera_node has no camera");
         return false;
     }
@@ -578,9 +578,11 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
         cog_fail_at_call(call, "pass->camera_node is in another scene");
         return false;
     }
+    const cog_camera *camera = &record->camera;
     cog_size size = targets_size(&pass->targets, call);
     *viewport = cog_scene_camera_viewport(camera, size);
     if (!camera_view(pass->camera_node, camera, *viewport, v)) return false;
+    record->rendered = size;
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
 }

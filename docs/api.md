@@ -1250,7 +1250,8 @@ typedef struct cog_camera {
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
 // Both use the size of the camera's target at its last render; before its first, they return false and give zeros.
-// true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge.
+// true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge,
+// from the near plane.
 bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
 // true if the camera shows the position: inside its viewport, between near and far. pixel is given either way;
 // for a position behind a perspective camera, mirrored back onto its side, for off-screen markers.
