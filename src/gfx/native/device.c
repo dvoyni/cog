@@ -104,8 +104,11 @@ static WGPUSurface make_surface(const cog_gfx_window *window) {
     WGPUSurfaceSourceXlibWindow xlib = {.chain.sType = WGPUSType_SurfaceSourceXlibWindow,
                                         .display = window->xlib_display,
                                         .window = window->xlib_window};
-    const WGPUChainedStruct *source = window->metal_layer  ? &metal.chain
+    WGPUSurfaceSourceWindowsHWND hwnd = {
+        .chain.sType = WGPUSType_SurfaceSourceWindowsHWND, .hinstance = window->hinstance, .hwnd = window->hwnd};
+    const WGPUChainedStruct *source = window->metal_layer    ? &metal.chain
                                       : window->xlib_display ? &xlib.chain
+                                      : window->hwnd         ? &hwnd.chain
                                                              : nullptr;
     WGPUSurface surface = nullptr;
     if (source) surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = source});
