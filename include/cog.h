@@ -1128,12 +1128,15 @@ COG_API void cog_node_set_sprite_color(cog_node node, cog_color color);   // mul
 // custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
 //   cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(node))
-// Text: a mesh of glyph quads owned by the node, rebuilt when the text or style changes; and the scene's text
-// material for the font ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance
-// offset 0 ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
-// The text appears once all its glyphs are rasterized, never half drawn.
+// Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
+// destroyed with the node or once it is given another mesh; and the scene's text material for the font
+// ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
+// ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
+// The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
+// before. A font whose id still loads is no error: the text is laid out once it is ready.
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
 COG_API void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
+// Kept through changes of text; a node with no text logs.
 COG_API void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
 COG_API void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 

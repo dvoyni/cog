@@ -541,11 +541,14 @@ void cog_node_set_mesh(cog_node node, cog_mesh mesh) {
     if (!cog_resource_object_why(mesh.id, &cog_scene_mesh_resource, __func__, &state, why) &&
         state == COG_RESOURCE_FAILED && !why[0])
         return;
-    cog_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, __func__);
-    if (record) *record = mesh;
+    cog_scene_node_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, __func__);
+    if (!record || record->mesh.id == mesh.id) return;
+    // Another mesh than its text's ends a text node.
+    cog_scene_text_release(record);
+    record->mesh = mesh;
 }
 
 cog_mesh cog_node_get_mesh(cog_node node) {
-    const cog_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, __func__);
-    return record ? *record : (cog_mesh){};
+    const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, __func__);
+    return record ? record->mesh : (cog_mesh){};
 }
