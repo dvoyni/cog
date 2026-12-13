@@ -367,6 +367,7 @@ typedef struct cog_gfx_format_layout {
     uint32_t block;       // 0 for NONE and no cog_gfx_format
     uint32_t block_bytes; // 0 for DEPTH24_STENCIL8, whose texels only the device knows
     bool writable;        // whether data can be written into it: never into DEPTH32F nor DEPTH24_STENCIL8
+    bool readable;        // whether a texture of it is read back: the uncompressed colour formats and DEPTH32F
     bool compressed, depth, srgb;
 } cog_gfx_format_layout;
 
@@ -446,6 +447,19 @@ typedef struct cog_gfx_write {
 // another size, or into a format or an MSAA texture no data is written into. Sets write's mip, layer, place and size.
 bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region, size_t bytes,
                            cog_gfx_write *write, char *why, size_t why_size);
+
+// A read of a texture: the region read, and the one copied, which holds it: the region itself, or for a depth texture,
+// which WebGPU copies a whole mip at a time, its whole mip, the region cut from it once mapped; and a pixel's bytes.
+typedef struct cog_gfx_read_plan {
+    cog_gfx_texture_region region, copied;
+    uint32_t pixel_bytes;
+} cog_gfx_read_plan;
+
+// Resolves region, NULL for the whole of mip 0 of layer 0, for a read of a texture of shape into *plan, its size {0, 0}
+// made the whole mip: false, with why, for a format not readable, a multisampled texture, a mip or layer past the
+// texture's, or a rectangle outside its mip.
+bool cog_gfx_read_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region,
+                          cog_gfx_read_plan *plan, char *why, size_t why_size);
 
 // The update of texture handle, data copied: queued as cog_gfx_queue_write queues a write, after the uploads before
 // it, its texture's included; or, while handle holds no texture yet and its id loads, or its id reloads and has not
@@ -730,10 +744,10 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]);
 
 // Readbacks (api.md, Readback; architecture.md, Graphics, Readback). The device starts one in the render callback,
-// copying into a buffer the frame's commands fill, and lands it on the main thread once that buffer is mapped; polls,
-// gets and closes come from any thread. A readback has two references: its handle's, which closing gives up, and its
-// copy's, which landing gives up. The last to give up its reference frees it, so closing a pending readback abandons
-// it.
+// copying a texture's region or a buffer's range into a staging buffer the frame's commands fill, and lands it on the
+// main thread once that buffer is mapped, its rows tightly packed; polls, gets and closes come from any thread. A
+// readback has two references: its handle's, which closing gives up, and its copy's, which landing gives up. The last
+// to give up its reference frees it, so closing a pending readback abandons it.
 typedef struct cog_gfx_readback_object cog_gfx_readback_object;
 
 // A new pending readback, in a new handle given in handle.

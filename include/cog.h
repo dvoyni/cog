@@ -822,7 +822,8 @@ typedef enum cog_gfx_readback_state {
 } cog_gfx_readback_state;
 
 // Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
-// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture).
+// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies inside
+// its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range inside it.
 COG_API cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 COG_API cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 

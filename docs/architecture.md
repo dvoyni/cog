@@ -348,8 +348,10 @@ Passes and drawing:
 Readback:
 
 - `cog_gfx_read_texture` copies a region of a texture back to the CPU, for screenshots (the render callback's target can be read too) or picking (one pixel of an object-id target under the cursor). `cog_gfx_read_buffer` copies a buffer range, for compute results.
-- It is called in the render callback, outside passes, and copies the texture as drawn so far in this frame.
-- The result is asynchronous: the game polls it from any thread, usually a frame or two later, reads the data, and closes it. Closing a pending readback abandons it.
+- It is called in the render callback, outside passes, and copies the texture as drawn so far in this frame, so a read between two passes shows the first's pixels and not the second's.
+- A texture read is a region of one mip of one array layer, cube face or 3D slice, or the whole mip, in any uncompressed colour format or DEPTH32F, as stored: the screen in its format, BGRA order on most platforms. A compressed, DEPTH16, DEPTH24_STENCIL8 or multisampled texture is refused at the call, as is a region outside its mip; a multisampled texture is read through its resolve texture. WebGPU copies a depth texture a whole mip at a time, so a depth region is cut from its mip's copy. A buffer read is a range whose offset and size are multiples of 4, as WebGPU copies buffers, inside the buffer.
+- The data comes with its rows tightly packed, though WebGPU copies rows at 256-byte strides: they are packed once the copy is mapped.
+- The result is asynchronous: the game polls it from any thread, usually a frame or two later, reads the data, and closes it. Closing a pending readback abandons it: its staging buffer is freed once its copy completes.
 - Occlusion queries may come later with the same polled model.
 
 Atlases:
@@ -652,7 +654,7 @@ A call that cannot do what it was asked never stops the game: it reports the err
 
 At the call:
 
-- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
+- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` and `cog_gfx_read_buffer` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
 - A void call given bad arguments does nothing.
 - Either way, `cog_get_last_error` gives the reason: the calling thread's last error, or `""` if there was none. It stays until the same thread's next failing call; successful calls leave it. There are messages only, no error codes.
 - Every call ignores handle 0 silently, as `free` ignores NULL, so a failed create does not turn every later call into another error.
