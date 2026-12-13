@@ -4,9 +4,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Handles and formats
-void cog_on_gfx_lost(cog_event_fn, void *) {}
-
 // Buffers
 void cog_gfx_buffer_update(cog_gfx_buffer, uint64_t, cog_bytes) {}
 cog_gfx_buffer cog_gfx_buffer_get(const char *) { return (cog_gfx_buffer){}; }

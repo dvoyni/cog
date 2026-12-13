@@ -5,7 +5,8 @@
 //
 // A pipeline has two holds, each let go on the main thread, as a shader's: its build's, and its resource's, which its
 // type's destroy lets go by queueing the release, so the build never runs on a freed pipeline, a pipeline set for a
-// draw stays until the frame ends, and GPU objects are only ever released on the main thread.
+// draw stays until the frame ends, and GPU objects are only ever released on the main thread. A made pipeline is listed
+// for a device loss, which releases its GPU pipeline and marks it lost, as a shader's.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -22,10 +23,12 @@ typedef struct pipeline {
     uint32_t holds; // the main thread's
     bool destroyed; // set by its type's destroy, from any thread
     cog_arena *arena; // the entry points and the bindings
+    cog_gfx_made made; // listed while object.gpu is made
 } pipeline;
 
 static void let_go(pipeline *p) {
     if (--p->holds) return;
+    cog_gfx_made_remove(&p->made);
     cog_gfx_pipeline_release(p->object.gpu);
     cog_arena_destroy(p->arena);
     cog_free(p);
@@ -42,6 +45,13 @@ static void destroy(void *object) {
 }
 
 static const cog_resource_type pipeline_type = {.name = "pipeline", .destroy = destroy};
+
+// A device loss's release: p's GPU pipeline, its desc and bindings kept.
+static void release_gpu(void *object) {
+    pipeline *p = object;
+    cog_gfx_pipeline_release(p->object.gpu);
+    p->object.gpu = nullptr;
+}
 
 static const char *copy(cog_arena *arena, const char *text) {
     if (!text) return nullptr;
@@ -109,6 +119,7 @@ static bool build(pipeline *p) {
     case COG_GFX_COMPILED: break;
     }
     keep_bindings(p, reflection);
+    cog_gfx_made_add(&p->made, p->handle, p, release_gpu);
     cog_resource_ready(p->handle, p);
     return true;
 }

@@ -33,6 +33,8 @@ typedef struct callbacks {
     void *resume_payload;
     cog_event_fn low_memory;
     void *low_memory_payload;
+    cog_event_fn gfx_lost;
+    void *gfx_lost_payload;
 } callbacks;
 
 static struct {
@@ -88,6 +90,13 @@ void cog_on_app_low_memory(cog_event_fn fn, void *payload) {
     cog_mutex_lock(&events.lock);
     events.set.low_memory = fn;
     events.set.low_memory_payload = payload;
+    cog_mutex_unlock(&events.lock);
+}
+
+void cog_on_gfx_lost(cog_event_fn fn, void *payload) {
+    cog_mutex_lock(&events.lock);
+    events.set.gfx_lost = fn;
+    events.set.gfx_lost_payload = payload;
     cog_mutex_unlock(&events.lock);
 }
 
@@ -150,6 +159,9 @@ static void deliver(const cog_event *event) {
         break;
     case COG_EVENT_LOW_MEMORY:
         if (set.low_memory) set.low_memory(set.low_memory_payload);
+        break;
+    case COG_EVENT_GFX_LOST:
+        if (set.gfx_lost) set.gfx_lost(set.gfx_lost_payload);
         break;
     }
 }

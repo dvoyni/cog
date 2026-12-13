@@ -8,7 +8,8 @@
 // A shader has two holds, each let go on the main thread: its queued work's, and its resource's, which its type's
 // destroy lets go by queueing the release after the work. So the work never runs on a freed shader, and GPU objects
 // are only ever released on the main thread. The reading is the work's: it is closed once the shader has compiled,
-// failed or been destroyed, closing the reads still pending.
+// failed or been destroyed, closing the reads still pending. A compiled shader is listed for a device loss, which
+// releases its GPU objects and marks it lost: its id's reload, or the game's create, puts a new shader in its place.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -24,6 +25,7 @@ typedef struct shader {
     cog_wgsl_reading *reading; // the work's, until it ends; NULL for a shader refused or dropped at its create
     cog_wgsl_reflection *reflection;
     cog_gfx_shader_gpu *gpu;
+    cog_gfx_made made; // listed while gpu is made
 } shader;
 
 // ---- embedded sources
@@ -79,6 +81,7 @@ static cog_file_state find_embedded(void *, const char *path, cog_bytes *text) {
 
 static void let_go(shader *s) {
     if (--s->holds) return;
+    cog_gfx_made_remove(&s->made);
     cog_gfx_shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
     cog_free(s);
@@ -108,6 +111,13 @@ static void fail_at(shader *s, const cog_wgsl *w, uint32_t line, uint32_t column
     cog_resource_failed(s->handle, s, "%s: %s", place, why);
 }
 
+// A device loss's release: s's GPU objects, its reflection kept.
+static void release_gpu(void *object) {
+    shader *s = object;
+    cog_gfx_shader_release(s->gpu);
+    s->gpu = nullptr;
+}
+
 // Reflects s's preprocessed module w, false once s has failed in preprocessing or reflecting.
 static bool prepare(shader *s, const cog_wgsl *w) {
     if (w->error) {
@@ -134,7 +144,10 @@ static void compile(void *data) {
             cog_gfx_refusal refusal;
             switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
             case COG_GFX_NO_DEVICE: cog_loop_queue(compile, &s, sizeof s); return;
-            case COG_GFX_COMPILED: cog_resource_ready(s->handle, s); break;
+            case COG_GFX_COMPILED:
+                cog_gfx_made_add(&s->made, s->handle, s, release_gpu);
+                cog_resource_ready(s->handle, s);
+                break;
             case COG_GFX_COMPILE_FAILED: fail_at(s, w, refusal.line, refusal.column, refusal.why); break;
             }
         }

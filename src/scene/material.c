@@ -247,6 +247,13 @@ typedef struct binding_set {
     cog_gfx_bind bind;
 } binding_set;
 
+// The index of m's binding named name, m->binding_count for none.
+static uint32_t binding_named(const material *m, const char *name) {
+    uint32_t i = 0;
+    while (i < m->binding_count && strcmp(m->bindings[i].name, name) != 0) i++;
+    return i;
+}
+
 // Sets the binding named b->name on b->m, replacing one of that name, unless the material was destroyed first.
 static void set_binding(void *data) {
     binding_set *b = data;
@@ -254,8 +261,7 @@ static void set_binding(void *data) {
     if (__atomic_load_n(&m->destroyed, __ATOMIC_ACQUIRE)) {
         cog_free(b->name);
     } else {
-        uint32_t i = 0;
-        while (i < m->binding_count && strcmp(m->bindings[i].name, b->name) != 0) i++;
+        uint32_t i = binding_named(m, b->name);
         if (i < m->binding_count) {
             cog_free(b->name);
         } else {
@@ -280,6 +286,12 @@ void cog_scene_material_set_binding(cog_material material, const char *name, cog
         set_binding(&b);
     else
         cog_loop_queue(set_binding, &b, sizeof b);
+}
+
+cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call) {
+    const struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
+    uint32_t i = m ? binding_named(m, name) : 0;
+    return m && i < m->binding_count ? m->bindings[i].bind : (cog_gfx_bind){};
 }
 
 void cog_scene_material_set_group_1(cog_material material, const char *call) {

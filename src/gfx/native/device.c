@@ -1,7 +1,8 @@
 // gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
 // each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures and their
-// growth by layers, passes, and readbacks' copies (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes, Readback;
-// architecture.md, Graphics, Main loop, Window and Errors).
+// growth by layers, passes, readbacks' copies, and the device made again after a loss (api.md, Handles and formats,
+// Buffers, Textures, Samplers, Atlases, Passes, Readback; architecture.md, Graphics, Main loop, Window, Resources and
+// Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
 #include "core/core.h"
@@ -15,10 +16,11 @@
 #include <string.h>
 
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
-bool cog_gfx_window_occluded, cog_gfx_without_compression;
+bool cog_gfx_window_occluded, cog_gfx_without_compression, cog_gfx_readbacks_held;
 
 static struct {
     WGPUInstance instance;
+    WGPUAdapter adapter; // the device's, kept to make it again after a loss
     WGPUDevice device;
     WGPUQueue queue;
     WGPUSurface surface;             // NULL offscreen
@@ -33,7 +35,9 @@ static struct {
     WGPUCommandEncoder encoder; // the frame's, while rendering
     WGPURenderPassEncoder pass; // the pass begun, if any
     cog_gfx_targets targets;    // what it draws into
-    struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
+    struct copy *copies;        // the readbacks' copies the frames' commands made, mapped once submitted
+    bool lost;                  // the device was lost, atomically: made again at the next acquire
+    bool ending;                // the device is being destroyed: its copies' maps fail silently
 } gpu;
 
 // The adapter's vendor and name, written once as the device is made, then published by adapter_known, an atomic, for
@@ -115,14 +119,14 @@ static void device_given(WGPURequestDeviceStatus, WGPUDevice device, WGPUStringV
     answer_with(to, device, why);
 }
 
-static WGPUAdapter request_adapter(WGPUSurface compatible) {
+// An adapter compatible with surface, if any, given or refused with why.
+static answer request_adapter(WGPUSurface compatible) {
     answer adapter = unanswered;
     wgpuInstanceRequestAdapter(gpu.instance, &(WGPURequestAdapterOptions){.compatibleSurface = compatible},
                                (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                                 .callback = adapter_given,
                                                                 .userdata1 = &adapter});
-    if (!adapter.given) cannot_go_on("no GPU adapter", adapter.why);
-    return adapter.given;
+    return adapter;
 }
 
 // The feature a compressed format needs, or 0 for an uncompressed one.
@@ -163,12 +167,25 @@ bool cog_gfx_is_format_supported(cog_gfx_format format) {
            __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
+// The device's loss, called once: counted unless the instance's end cancelled its callback, or its creation failed.
+static void device_lost(WGPUDevice const *, WGPUDeviceLostReason reason, WGPUStringView, void *, void *) {
+    if (reason == WGPUDeviceLostReason_CallbackCancelled || reason == WGPUDeviceLostReason_FailedCreation) return;
+    __atomic_store_n(&gpu.lost, true, __ATOMIC_RELEASE);
+}
+
+static bool device_is_lost(void) {
+    return __atomic_load_n(&gpu.lost, __ATOMIC_ACQUIRE);
+}
+
 // The device, with each of these features the adapter has: float32-filterable, so 32-bit float textures can be bound
 // to the filterable bindings reflection gives every f32 texture; bgra8unorm-storage, for BGRA8 storage textures; and
-// the texture compressions, unless a test asks for none.
-static WGPUDevice request_device(WGPUAdapter adapter) {
-    if (cog_gfx_device_failure) cannot_go_on("no GPU device", cog_gfx_device_failure);
+// the texture compressions, unless a test asks for none. Given, or refused with why.
+static answer request_device(WGPUAdapter adapter) {
     answer device = unanswered;
+    if (cog_gfx_device_failure) {
+        snprintf(device.why, sizeof device.why, "%s", cog_gfx_device_failure);
+        return device;
+    }
     static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
     static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
                                                    WGPUFeatureName_TextureCompressionETC2,
@@ -183,14 +200,14 @@ static WGPUDevice request_device(WGPUAdapter adapter) {
         .requiredFeatureCount = count,
         .requiredFeatures = features,
         .uncapturedErrorCallbackInfo = {.callback = uncaptured_error},
+        .deviceLostCallbackInfo = {.mode = WGPUCallbackMode_AllowSpontaneous, .callback = device_lost},
     };
     wgpuAdapterRequestDevice(adapter, &desc,
                              (WGPURequestDeviceCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                              .callback = device_given,
                                                              .userdata1 = &device});
-    if (!device.given) cannot_go_on("no GPU device", device.why);
-    keep_supported_formats(device.given);
-    return device.given;
+    if (device.given) keep_supported_formats(device.given);
+    return device;
 }
 
 // The sRGB variant of a plain format, or Undefined.
@@ -251,14 +268,15 @@ const char *cog_gfx_adapter_name(void) {
     return __atomic_load_n(&adapter_known, __ATOMIC_ACQUIRE) ? adapter_name : "";
 }
 
-// Makes the device and its queue on an adapter compatible with surface, if any: the adapter, to be released.
-static WGPUAdapter make_device(WGPUSurface compatible) {
-    WGPUAdapter adapter = request_adapter(compatible);
-    gpu.device = request_device(adapter);
-    keep_adapter_info(adapter);
+// Makes the device and its queue on an adapter compatible with surface, if any, kept.
+static void make_device(WGPUSurface compatible) {
+    answer adapter = request_adapter(compatible);
+    if (!(gpu.adapter = adapter.given)) cannot_go_on("no GPU adapter", adapter.why);
+    answer device = request_device(gpu.adapter);
+    if (!(gpu.device = device.given)) cannot_go_on("no GPU device", device.why);
+    keep_adapter_info(gpu.adapter);
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
     cog_gfx_upload_waiting();
-    return adapter;
 }
 
 // The screen's target's GPU texture and view, or none, and its size.
@@ -289,9 +307,8 @@ static void make_screen(void) {
 void cog_gfx_open_window(const cog_gfx_window *window) {
     make_instance();
     gpu.surface = make_surface(window);
-    WGPUAdapter adapter = make_device(gpu.surface);
-    WGPUTextureFormat format = pick_format(adapter);
-    wgpuAdapterRelease(adapter);
+    make_device(gpu.surface);
+    WGPUTextureFormat format = pick_format(gpu.adapter);
     gpu.pixels = window->pixels;
     gpu.config = (WGPUSurfaceConfiguration){
         .device = gpu.device,
@@ -326,7 +343,7 @@ static void make_offscreen_target(cog_size size) {
 
 void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
     make_instance();
-    wgpuAdapterRelease(make_device(nullptr));
+    make_device(nullptr);
     gpu.view_format = WGPUTextureFormat_BGRA8UnormSrgb;
     gpu.pixels = pixels;
     make_screen();
@@ -367,24 +384,32 @@ static void end_pass(void) {
 static void map_copies(void);
 
 // Ends the frame begin_frame started, with a pass the render left begun, submits its commands, maps its readbacks'
-// copies, and lands the readbacks whose copies are mapped by now, or, if wait and it made copies, once the GPU has
-// finished the frame.
+// copies, unless a test holds them, and lands the readbacks whose copies are mapped by now, or, if wait and it made
+// copies, once the GPU has finished the frame. A frame whose device was lost meanwhile submits nothing.
 static void end_frame(bool wait) {
     rendering = false;
     end_pass();
-    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
-    wgpuQueueSubmit(gpu.queue, 1, &commands);
-    wgpuCommandBufferRelease(commands);
+    bool submit = !device_is_lost();
+    if (submit) {
+        WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
+        wgpuQueueSubmit(gpu.queue, 1, &commands);
+        wgpuCommandBufferRelease(commands);
+    }
     wgpuCommandEncoderRelease(gpu.encoder);
     gpu.encoder = nullptr;
+    if (!submit || cog_gfx_readbacks_held) return;
     wait &= gpu.copies != nullptr;
     map_copies();
     // What finished is let go too.
     wgpuDevicePoll(gpu.device, wait, nullptr);
 }
 
+// Takes a loss cog_test_lose_device asked for, and makes a lost device again: false then, so the frame renders
+// nothing. Device loss's section.
+static bool keep_device(void);
+
 cog_gfx_texture cog_gfx_acquire_window(void) {
-    if (!gpu.surface || !fit_surface()) return (cog_gfx_texture){};
+    if (!gpu.surface || !keep_device() || !fit_surface()) return (cog_gfx_texture){};
     cog_size size = {(int32_t)gpu.config.width, (int32_t)gpu.config.height};
     WGPUSurfaceTexture acquired = {};
     wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
@@ -410,7 +435,7 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
 }
 
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
-    if (!gpu.screen || !gpu.screen->gpu) return (cog_gfx_texture){};
+    if (!gpu.screen || !gpu.screen->gpu || !keep_device()) return (cog_gfx_texture){};
     cog_size size = gpu.pixels();
     if ((uint32_t)size.w != wgpuTextureGetWidth(gpu.screen->gpu) ||
         (uint32_t)size.h != wgpuTextureGetHeight(gpu.screen->gpu))
@@ -432,7 +457,7 @@ void cog_gfx_present_offscreen(void) {
 void cog_gfx_present_window(void) {
     if (!rendering) return;
     end_frame(false);
-    wgpuSurfacePresent(gpu.surface);
+    if (!device_is_lost()) wgpuSurfacePresent(gpu.surface);
     wgpuTextureViewRelease(gpu.screen->view);
     wgpuTextureRelease(gpu.screen->gpu);
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
@@ -804,7 +829,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
             memcpy(packed + (size_t)y * c->row_bytes, rows + (size_t)y * c->padded_row_bytes, c->row_bytes);
         data = (cog_bytes){packed, size};
         wgpuBufferUnmap(c->buffer);
-    } else {
+    } else if (!gpu.ending && !device_is_lost()) {
         cog_fail_later("cog_gfx_read_texture: the copy could not be read: %.*s", length(message), message.data);
     }
     wgpuBufferRelease(c->buffer);
@@ -881,4 +906,63 @@ cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_text
     cog_gfx_readback readback;
     c->readback = cog_gfx_readback_start(&readback);
     return readback;
+}
+
+// ---- Device loss
+
+// Destroys the device, and waits for the GPU to be done with it: the maps of its readbacks' copies end, failing
+// silently, and the loss callback is called, as wgpu-native calls them once a destroyed device's queue is done with.
+// Destroying a device lost already changes nothing.
+static void end_device(void) {
+    gpu.ending = true;
+    wgpuDeviceDestroy(gpu.device);
+    wgpuDevicePoll(gpu.device, true, nullptr);
+    gpu.ending = false;
+}
+
+// Lands the readbacks whose copies a test held back FAILED.
+static void abandon_copies(void) {
+    for (copy *c = gpu.copies, *next; c; c = next) {
+        next = c->next;
+        wgpuBufferRelease(c->buffer);
+        cog_gfx_readback_land(c->readback, (cog_bytes){});
+        cog_free(c);
+    }
+    gpu.copies = nullptr;
+}
+
+// Makes the device, ended, again, from its adapter or, if that refuses, from a new one, configures the surface for it
+// at the next acquire, or makes the offscreen target on it, then loses what the old device held and lets it go. If no
+// device can be made, the engine cannot go on.
+static void replace_device(void) {
+    WGPUDevice old = gpu.device;
+    WGPUQueue old_queue = gpu.queue;
+    __atomic_store_n(&gpu.lost, false, __ATOMIC_RELEASE);
+    abandon_copies();
+    answer device = request_device(gpu.adapter);
+    if (!device.given) {
+        wgpuAdapterRelease(gpu.adapter);
+        answer adapter = request_adapter(gpu.surface);
+        device = adapter;
+        if ((gpu.adapter = adapter.given)) device = request_device(gpu.adapter);
+    }
+    if (!(gpu.device = device.given)) cannot_go_on("the lost GPU device cannot be made again", device.why);
+    gpu.queue = wgpuDeviceGetQueue(gpu.device);
+    gpu.config.device = gpu.device;
+    gpu.reconfigure = true;
+    if (!gpu.surface) make_offscreen_target(gpu.pixels());
+    cog_gfx_lose_made();
+    wgpuQueueRelease(old_queue);
+    wgpuDeviceRelease(old);
+}
+
+static bool keep_device(void) {
+    // Destroyed, the device's loss callback reports it as it reports a real loss.
+    bool asked = cog_gfx_loss_asked();
+    if (asked) end_device();
+    if (!device_is_lost()) return true;
+    // A real loss's device ends too, so its copies' maps end.
+    if (!asked) end_device();
+    replace_device();
+    return false;
 }

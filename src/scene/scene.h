@@ -104,6 +104,10 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
 COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind,
                                                    const char *call);
 
+// For tests: the bind set as material's binding named name, applied so far; {} for none, for 0 silently, and for a
+// stale handle, failing call. The main thread's.
+cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
+
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
 // 1, resolved the first time; one its shader does not declare there is left out. Nothing until the shader is ready, for 0 silently, and for a stale
 // handle, failing call. The render callback's.

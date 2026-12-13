@@ -337,6 +337,38 @@ extern bool cog_gfx_window_occluded;
 // cog_gfx_is_format_supported is false for every compressed format, and a compressed texture fails.
 extern bool cog_gfx_without_compression;
 
+// For tests: while set, the frames' readbacks' copies are not mapped, so their readbacks stay pending, as a window's do
+// until the GPU has finished their frame. The main thread's.
+extern bool cog_gfx_readbacks_held;
+
+// Device loss (architecture.md, Resources, Device loss), loss.c's. Every resource holding GPU objects of the device is
+// listed while it does, with how it releases them: a loss releases them and marks the resource lost with
+// cog_resource_lost, so its id's reload, or the game's create into an unmanaged one's handle, puts a new one in its
+// place, made on the new device. Each system's device notices a loss, asked for or real, at the next acquire, which
+// then renders nothing: it makes the new device, then calls cog_gfx_lose_made. All of it is the main thread's.
+
+typedef struct cog_gfx_made {
+    struct cog_gfx_made *prev, *next; // NULL while not listed
+    uint64_t handle;
+    void *object;
+    void (*release)(void *object);
+} cog_gfx_made;
+
+// Lists made, the entry of object, the resource in handle, which holds GPU objects of the device now, released by
+// release; taken off the list as it is lost, or with cog_gfx_made_remove as the resource releases them. Removing an
+// entry not listed does nothing.
+void cog_gfx_made_add(cog_gfx_made *made, uint64_t handle, void *object, void (*release)(void *object));
+void cog_gfx_made_remove(cog_gfx_made *made);
+
+// Whether cog_test_lose_device asked for a loss since the last call, from any thread: the device's, at each acquire.
+bool cog_gfx_loss_asked(void);
+
+// Once a lost device has been made again: releases what every listed resource holds, each taken off the list first,
+// and marks it lost; then requests again
+// every id holding a lost resource with cog_resource_reload_lost, and records the lost event, delivered at the start of
+// the next update.
+void cog_gfx_lose_made(void);
+
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render
@@ -401,6 +433,7 @@ typedef struct cog_gfx_object {
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
     bool released;  // the main thread's: its handle let it go
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
+    cog_gfx_made made; // listed while made, but the screen's
 } cog_gfx_object;
 
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
