@@ -947,6 +947,14 @@ bool cog_resource_managed(uint64_t handle) {
     return managed;
 }
 
+const char *cog_resource_id_of(uint64_t handle) {
+    cog_mutex_lock(&registry.lock);
+    const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
+    const char *id = h && h->entry ? h->entry->id : nullptr;
+    cog_mutex_unlock(&registry.lock);
+    return id;
+}
+
 // The holder of handle if it holds object, and object is neither FAILED nor lost. Under the lock.
 static holder *holding(uint64_t handle, const void *object) {
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);

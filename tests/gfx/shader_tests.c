@@ -1,10 +1,12 @@
 // Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines): the calls refused and handle 0
-// ignored, in this process; then, each in a child stepping an offscreen cog_test_run, shaders compiled at the step
-// after their create, their bind group layouts, visible by kind and shared between shaders, cog: includes, and WGSL
-// the device rejects.
+// ignored, in this process; then, each in a child stepping an offscreen cog_test_run, shaders compiled once their
+// sources are in, their bind group layouts, visible by kind and shared between shaders, cog: includes and includes
+// read from a game file system, variants from defines, loaders' shaders and their gets, errors at file and line, and
+// a shader destroyed while its includes load.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/served.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "run.h"
@@ -17,6 +19,27 @@ TEST(a_shader_created_with_null_wgsl_is_0_and_sets_the_last_error) {
     EXPECT_ERROR("cog_gfx_shader_create: wgsl is NULL");
     CHECK_EQ_UINT(0, cog_gfx_shader_create(cog_new_resource_id(), nullptr, nullptr, 0).id);
     CHECK_EQ_STR("cog_gfx_shader_create: wgsl is NULL", cog_get_last_error());
+}
+
+TEST(a_define_with_an_empty_name_or_value_or_a_newline_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR("cog_gfx_shader_create: defines[1] \"=16\" has an empty name");
+    EXPECT_ERROR("cog_gfx_shader_create: defines[0] contains a newline");
+    EXPECT_ERROR("cog_gfx_shader_create: defines[0] \"N=\" has an empty value");
+    const char *const empty_name[] = {"ON", "=16"}, *const newline[] = {"N=1\n6"}, *const empty_value[] = {"N="};
+    CHECK_EQ_UINT(0, cog_gfx_shader_create(cog_new_resource_id(), "fn f() {}\n", empty_name, 2).id);
+    CHECK_EQ_STR("cog_gfx_shader_create: defines[1] \"=16\" has an empty name", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_shader_create(cog_new_resource_id(), "fn f() {}\n", newline, 1).id);
+    CHECK_EQ_STR("cog_gfx_shader_create: defines[0] contains a newline", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_shader_create(cog_new_resource_id(), "fn f() {}\n", empty_value, 1).id);
+    CHECK_EQ_STR("cog_gfx_shader_create: defines[0] \"N=\" has an empty value", cog_get_last_error());
+}
+
+TEST(a_shader_created_into_an_ids_handle_outside_its_loader_is_0_and_sets_the_last_error) {
+    const char *refused = "cog_gfx_shader_create: \"gfx/shader not loading\" is an id's handle, which only its loader "
+                          "creates into";
+    EXPECT_ERROR(refused);
+    CHECK_EQ_UINT(0, cog_gfx_shader_create(cog_resource_id("gfx/shader not loading"), "fn f() {}\n", nullptr, 0).id);
+    CHECK_EQ_STR(refused, cog_get_last_error());
 }
 
 TEST(state_and_destroy_ignore_handle_0) {
@@ -51,6 +74,41 @@ static void run_offscreen(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr));
 }
 
+// Steps until shader has left PENDING: preprocessed in the background, by the workers or by steps' background items,
+// then compiled at a step. Gives its state.
+static cog_resource_state settle_shader(cog_gfx_shader shader) {
+    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) cog_test_step();
+    return cog_gfx_shader_get_state(shader);
+}
+
+// Steps until id has left PENDING, its loader's work ended on its own thread. Gives its state.
+static cog_resource_state settle_id(const char *id) {
+    while (cog_get_resource_state(id) == COG_RESOURCE_PENDING) cog_test_step();
+    return cog_get_resource_state(id);
+}
+
+// The name of the first entry point of a ready shader's reflection, "" for none.
+static const char *first_entry(cog_gfx_shader shader) {
+    const cog_wgsl_reflection *r = cog_gfx_shader_reflection(shader);
+    return r && r->entry_count ? r->entries[0].name : "";
+}
+
+// How many lines of text contain part.
+static int lines_with(const char *text, const char *part) {
+    int count = 0;
+    for (const char *line = text; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t length = end ? (size_t)(end - line) : strlen(line);
+        for (const char *c = line; c + strlen(part) <= line + length; c++)
+            if (strncmp(c, part, strlen(part)) == 0) {
+                count++;
+                break;
+            }
+        line += length + (end != nullptr);
+    }
+    return count;
+}
+
 // ---- created from a job, ready after one step
 
 static const char textured[] = "struct Camera { view: mat4x4f, tint: vec4f }\n"
@@ -83,8 +141,7 @@ static void creating_from_a_job(void) {
     cog_job_wait(job);
     cog_job_release(job);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(from_job));
-    cog_test_step();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(from_job));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(from_job));
     const cog_wgsl_binding *found = cog_wgsl_find_binding(cog_gfx_shader_reflection(from_job), "filtering");
     CHECK(found);
     CHECK_EQ_UINT(1, found->group);
@@ -100,7 +157,7 @@ TEST_CHILD(creates_a_shader_from_a_job) {
     run_offscreen(body_creating_from_a_job);
 }
 
-TEST(a_shader_created_from_a_job_reads_pending_then_ready_after_one_step_its_bindings_found_by_name) {
+TEST(a_shader_created_from_a_job_reads_pending_then_ready_after_steps_its_bindings_found_by_name) {
     struct test_child child;
     SPAWN(creates_a_shader_from_a_job, &child);
     check_child(&child);
@@ -179,7 +236,7 @@ static bool device_accepts_a_compute_pipeline(const cog_gfx_shader_gpu *gpu, con
 
 static void checking_layouts(void) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), textured, nullptr, 0);
-    cog_test_step();
+    settle_shader(shader);
     const cog_wgsl_reflection *r = cog_gfx_shader_reflection(shader);
     const cog_gfx_shader_gpu *gpu = cog_gfx_shader_get_gpu(shader);
     CHECK(r && gpu);
@@ -254,8 +311,7 @@ static const char every_kind[] = "struct Particle { position: vec4f, velocity: v
 
 static void compiling_every_kind(void) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), every_kind, nullptr, 0);
-    cog_test_step();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(shader));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(shader));
     const cog_wgsl_reflection *r = cog_gfx_shader_reflection(shader);
     const cog_gfx_shader_gpu *gpu = cog_gfx_shader_get_gpu(shader);
     CHECK(r && gpu);
@@ -336,7 +392,9 @@ static void sharing_layouts(void) {
     cog_gfx_shader a = cog_gfx_shader_create(cog_new_resource_id(), filtered, nullptr, 0);
     cog_gfx_shader same = cog_gfx_shader_create(cog_new_resource_id(), filtered, nullptr, 0);
     cog_gfx_shader other = cog_gfx_shader_create(cog_new_resource_id(), compared, nullptr, 0);
-    cog_test_step();
+    settle_shader(a);
+    settle_shader(same);
+    settle_shader(other);
     const cog_gfx_shader_gpu *gpu_a = cog_gfx_shader_get_gpu(a), *gpu_same = cog_gfx_shader_get_gpu(same),
                              *gpu_other = cog_gfx_shader_get_gpu(other);
     CHECK(gpu_a && gpu_same && gpu_other);
@@ -418,10 +476,9 @@ static void including(void) {
                                                    "//#include cog:test/missing\n"
                                                    "@fragment fn fs() -> @location(0) vec4f { return vec4f(1); }\n",
                                                    nullptr, 0);
-    cog_test_step();
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(found));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(found));
     CHECK(cog_wgsl_find_binding(cog_gfx_shader_reflection(found), "tint"));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(missing));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(missing));
 }
 
 BODY(including)
@@ -436,7 +493,7 @@ TEST(a_shader_including_a_registered_cog_source_compiles_and_one_including_an_un
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
     CHECK(strncmp(output, "ERROR: shader 0x", 16) == 0);
-    CHECK(strstr(output, "#include \"cog:test/missing\" not found"));
+    CHECK(strstr(output, ": line 1: #include \"cog:test/missing\" not found\n"));
     CHECK_EQ_PTR(nullptr, strchr(strchr(output, '\n') + 1, '\n'));
 }
 
@@ -445,8 +502,7 @@ TEST(a_shader_including_a_registered_cog_source_compiles_and_one_including_an_un
 static void compiling_rejected_wgsl(void) {
     cog_gfx_shader shader = cog_gfx_shader_create(
         cog_new_resource_id(), "@fragment fn fs() -> @location(0) vec4f { return undefined_color; }\n", nullptr, 0);
-    cog_test_step();
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(shader));
     CHECK_EQ_PTR(nullptr, cog_gfx_shader_reflection(shader));
 }
 
@@ -456,13 +512,254 @@ TEST_CHILD(compiles_rejected_wgsl) {
     run_offscreen(body_compiling_rejected_wgsl);
 }
 
-TEST(wgsl_the_device_rejects_reads_failed_with_the_devices_message_logged) {
+TEST(wgsl_the_device_rejects_reads_failed_with_the_devices_message_logged_on_one_line_at_its_line_and_column) {
     struct test_child child;
     SPAWN(compiles_rejected_wgsl, &child);
     CHECK_EQ_INT(0, child.exit_code);
     const char *output = after_version(&child);
     CHECK(strncmp(output, "ERROR: shader 0x", 16) == 0);
-    CHECK(strstr(output, "undefined_color"));
+    CHECK(strstr(output, ": line 1, column 50: no definition in scope for identifier: `undefined_color`"));
+    CHECK_EQ_PTR(nullptr, strchr(strchr(output, '\n') + 1, '\n'));
+}
+
+// ---- includes from the file space
+
+static const char tint[] = "struct Tint { color: vec4f }\n@group(0) @binding(0) var<uniform> tint: Tint;\n";
+
+// Includes lib/tint.wgsl from the file space's root, or from a root in shaders/.
+static const char tinted[] = "#include lib/tint.wgsl\n"
+                             "@fragment fn fs() -> @location(0) vec4f { return tint.color; }\n";
+static const char tinted_in_shaders[] = "#include ../lib/tint.wgsl\n"
+                                        "@fragment fn fs() -> @location(0) vec4f { return tint.color; }\n";
+
+static void load_tinted(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader_create(res, tinted_in_shaders, nullptr, 0);
+}
+
+static void including_files(void) {
+    serve(FILES({"lib/tint.wgsl", tint}), true);
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tinted, nullptr, 0);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(shader));
+    cog_gfx_shader managed = cog_gfx_shader_get("shaders/tinted.wgsl");
+    CHECK_EQ_UINT(cog_resource_id("shaders/tinted.wgsl").id, managed.id);
+    // While their reads are held, frames pass with both shaders, and the id, pending.
+    while (held_count() < 2) cog_test_step();
+    cog_test_step();
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(shader));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(managed));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("shaders/tinted.wgsl"));
+    answer_held();
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(shader));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(managed));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("shaders/tinted.wgsl"));
+    CHECK(cog_wgsl_find_binding(cog_gfx_shader_reflection(managed), "tint"));
+    CHECK_EQ_INT(2, reads_of("lib/tint.wgsl"));
+}
+
+BODY(including_files)
+
+TEST_CHILD(includes_files) {
+    cog_on_resource_request("shaders/tinted.wgsl", false, load_tinted, nullptr);
+    run_offscreen(body_including_files);
+}
+
+TEST(a_shader_including_a_file_reads_pending_until_it_is_read_then_ready_and_a_loaders_id_only_then) {
+    struct test_child child;
+    SPAWN(includes_files, &child);
+    check_child(&child);
+}
+
+// ---- variants
+
+// A flag picks the entry point, and N's value, asserted when it compiles, is 1 unless a define overrides it.
+static const char variants[] = "#const N=1\n"
+                               "#if WIDE\n"
+                               "const_assert N == 2;\n"
+                               "@fragment fn wide() -> @location(0) vec4f { return vec4f(f32(N)); }\n"
+                               "#else\n"
+                               "const_assert N == 1;\n"
+                               "@fragment fn narrow() -> @location(0) vec4f { return vec4f(f32(N)); }\n"
+                               "#endif\n";
+static const char *const wide_defines[] = {"WIDE", "N=2"};
+
+static void load_variants(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader_create(res, variants, nullptr, 0);
+    cog_gfx_shader_create(cog_resource_id("variants.wgsl#WIDE"), variants, wide_defines, 2);
+}
+
+static void making_variants(void) {
+    cog_gfx_shader narrow = cog_gfx_shader_create(cog_new_resource_id(), variants, nullptr, 0);
+    cog_gfx_shader wider = cog_gfx_shader_create(cog_new_resource_id(), variants, wide_defines, 2);
+    CHECK(narrow.id != wider.id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(narrow));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(wider));
+    CHECK_EQ_STR("narrow", first_entry(narrow));
+    CHECK_EQ_STR("wide", first_entry(wider));
+
+    cog_gfx_shader loaded = cog_gfx_shader_get("variants.wgsl");
+    cog_gfx_shader loaded_wide = cog_gfx_shader_get("variants.wgsl#WIDE");
+    CHECK_EQ_UINT(cog_resource_id("variants.wgsl").id, loaded.id);
+    CHECK_EQ_UINT(cog_resource_id("variants.wgsl#WIDE").id, loaded_wide.id);
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("variants.wgsl"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(loaded));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(loaded_wide));
+    CHECK_EQ_STR("narrow", first_entry(loaded));
+    CHECK_EQ_STR("wide", first_entry(loaded_wide));
+}
+
+BODY(making_variants)
+
+TEST_CHILD(makes_variants) {
+    cog_on_resource_request("variants.wgsl", false, load_variants, nullptr);
+    run_offscreen(body_making_variants);
+}
+
+TEST(one_source_with_two_sets_of_defines_gives_two_shaders_a_flag_picking_a_branch_and_a_value_overriding_a_const) {
+    struct test_child child;
+    SPAWN(makes_variants, &child);
+    check_child(&child);
+}
+
+// A value is WGSL text: 16 is an abstract integer, which an i32 takes, and 16u a u32, which it does not.
+static const char typed[] = "#const N=1\n"
+                            "@fragment fn fs() -> @location(0) vec4f {\n"
+                            "    let x: i32 = N;\n"
+                            "    return vec4f(f32(x));\n"
+                            "}\n";
+
+static void typing_values(void) {
+    const char *const untyped[] = {"N=16"}, *const unsigned_[] = {"N=16u"};
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_shader(cog_gfx_shader_create(cog_new_resource_id(), typed, untyped, 1)));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED,
+                 settle_shader(cog_gfx_shader_create(cog_new_resource_id(), typed, unsigned_, 1)));
+}
+
+BODY(typing_values)
+
+TEST_CHILD(types_values) {
+    run_offscreen(body_typing_values);
+}
+
+TEST(a_value_is_wgsl_text_so_n_16u_fails_a_shader_using_n_as_an_i32_and_n_16_compiles) {
+    struct test_child child;
+    SPAWN(types_values, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    CHECK(strncmp(output, "ERROR: shader 0x", 16) == 0);
+    CHECK(strstr(output, ": line 3, column 9: the type of `x` is expected to be `i32`, but got `u32`"));
+    CHECK_EQ_INT(1, lines_with(output, "ERROR"));
+}
+
+// ---- errors at file and line
+
+// Its line 7 names what nothing defines.
+static const char broken[] = "// fine until line 7\n"
+                             "\n"
+                             "\n"
+                             "fn fine() -> f32 {\n"
+                             "    return 1.0;\n"
+                             "}\n"
+                             "fn broken() -> f32 { return undefined_value; }\n";
+static const char including_broken[] = "#include lib/broken.wgsl\n"
+                                       "@fragment fn fs() -> @location(0) vec4f { return vec4f(fine()); }\n";
+
+static void load_including_broken(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader_create(res, including_broken, nullptr, 0);
+}
+
+static void failing_in_an_include(void) {
+    serve(FILES({"lib/broken.wgsl", broken}), false);
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), including_broken, nullptr, 0);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(shader));
+    cog_gfx_shader managed = cog_gfx_shader_get("broken.wgsl");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("broken.wgsl"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(managed));
+}
+
+BODY(failing_in_an_include)
+
+TEST_CHILD(fails_in_an_include) {
+    cog_on_resource_request("broken.wgsl", false, load_including_broken, nullptr);
+    run_offscreen(body_failing_in_an_include);
+}
+
+TEST(a_compile_error_on_line_7_of_an_include_is_logged_at_that_file_and_line_failing_the_shader_and_a_loaders_id) {
+    struct test_child child;
+    SPAWN(fails_in_an_include, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    const char *at = ": lib/broken.wgsl:7:29: no definition in scope for identifier: `undefined_value`";
+    CHECK(strncmp(output, "ERROR: shader 0x", 16) == 0);
+    CHECK_EQ_INT(2, lines_with(output, at));
+    CHECK_EQ_INT(1, lines_with(output, "ERROR: \"broken.wgsl\": shader: lib/broken.wgsl:7:29: "));
+    CHECK_EQ_INT(2, lines_with(output, "ERROR"));
+}
+
+// A missing include, and a preprocessing error in an include.
+static void load_misplaced(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_shader_create(res, "\n#include lib/misplaced.wgsl\n", nullptr, 0);
+}
+
+static void failing_to_preprocess(void) {
+    serve(FILES({"lib/misplaced.wgsl", "fn a() {}\n\n#endif\n"}), false);
+    cog_gfx_shader missing = cog_gfx_shader_create(cog_new_resource_id(), "\n#include lib/missing.wgsl\n", nullptr, 0);
+    cog_gfx_shader misplaced = cog_gfx_shader_get("misplaced.wgsl");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_shader(missing));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("misplaced.wgsl"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(misplaced));
+    // Failed once, each is logged once, however many frames pass.
+    for (int i = 0; i < 3; i++) cog_test_step();
+}
+
+BODY(failing_to_preprocess)
+
+TEST_CHILD(fails_to_preprocess) {
+    cog_on_resource_request("misplaced.wgsl", false, load_misplaced, nullptr);
+    run_offscreen(body_failing_to_preprocess);
+}
+
+TEST(a_missing_include_and_a_preprocessing_error_fail_the_shader_each_logged_once_at_its_file_and_line) {
+    struct test_child child;
+    SPAWN(fails_to_preprocess, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    CHECK_EQ_INT(1, lines_with(output, ": line 2: #include \"lib/missing.wgsl\" not found"));
+    CHECK_EQ_INT(1, lines_with(output, "ERROR: \"misplaced.wgsl\": shader: lib/misplaced.wgsl:3: "));
+    CHECK_EQ_INT(1, lines_with(output, "; included through misplaced.wgsl:2"));
+    CHECK_EQ_INT(2, lines_with(output, "ERROR"));
+}
+
+// ---- destroyed while its includes load
+
+static void destroying_while_reading(void) {
+    serve(FILES({"lib/tint.wgsl", tint}), true);
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tinted, nullptr, 0);
+    while (held_count() < 1) cog_test_step();
+    cog_gfx_shader_destroy(shader);
+    // The next step closes the read: answered after, its data is released at once.
+    cog_test_step();
+    answer_held();
+    CHECK_EQ_INT(1, served.releases);
+    for (int i = 0; i < 3; i++) cog_test_step();
+    CHECK_EQ_INT(1, served.read_count);
+    CHECK_EQ_UINT(0, cog_gfx_shared_layout_count());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
+}
+
+BODY(destroying_while_reading)
+
+TEST_CHILD(destroys_while_reading) {
+    run_offscreen(body_destroying_while_reading);
+}
+
+TEST(destroying_a_shader_whose_includes_load_closes_its_reads_compiles_nothing_and_logs_only_its_stale_use) {
+    struct test_child child;
+    SPAWN(destroys_while_reading, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    CHECK(strncmp(output, "ERROR: cog_gfx_shader_get_state: ", 33) == 0);
+    CHECK(strstr(output, "is stale"));
+    CHECK_EQ_INT(1, lines_with(output, "ERROR"));
 }
 
 #endif

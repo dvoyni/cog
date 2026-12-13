@@ -911,7 +911,7 @@ A shader's bind group layouts hold every binding it declares. An `f32` texture b
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
 // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
-// defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
+// defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ. An empty name or value, or a newline, fails the call.
 // Preprocessing and compile errors are logged with file and line, and the shader fails.
 COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl,
                                                       const char *const *defines, uint32_t define_count);

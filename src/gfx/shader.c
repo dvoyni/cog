@@ -1,30 +1,27 @@
-// Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines): a resource whose source is copied at
-// its create, from any thread, then preprocessed, reflected and compiled on the main thread at step 2 of the next
-// frame, once there is a device. Includes are the cog: sources registered with cog_gfx_embed_wgsl. Once compiled, a
-// shader keeps only its reflection and its GPU objects.
+// Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines): a resource whose source and defines
+// are checked and copied at its create, from any thread, and preprocessed in the background by cog_wgsl_read, which
+// reads its includes through the file space; then, on the main thread at step 2 of the first frame finding it
+// preprocessed and a device, reflected and compiled. Includes starting with cog: are the sources registered with
+// cog_gfx_embed_wgsl. Once compiled, a shader keeps only its reflection and its GPU objects. Its errors name the file
+// and line they point to, mapped back from the module's lines by the preprocessor's line map.
 //
 // A shader has two holds, each let go on the main thread: its queued work's, and its resource's, which its type's
 // destroy lets go by queueing the release after the work. So the work never runs on a freed shader, and GPU objects
-// are only ever released on the main thread.
+// are only ever released on the main thread. The reading is the work's: it is closed once the shader has compiled,
+// failed or been destroyed, closing the reads still pending.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
 
-#include <stdio.h>
 #include <string.h>
 
 typedef struct shader {
     uint64_t handle;
-    uint32_t holds; // the main thread's
-    bool destroyed; // set by its type's destroy, from any thread
-    // Until preprocessed: the source and defines, copied into the arena.
-    cog_arena *arena;
-    cog_bytes source;
-    const char **defines;
-    uint32_t define_count;
-    cog_wgsl *wgsl; // until compiled
+    uint32_t holds;            // the main thread's
+    bool destroyed;            // set by its type's destroy, from any thread
+    cog_wgsl_reading *reading; // the work's, until it ends; NULL for a shader refused or dropped at its create
     cog_wgsl_reflection *reflection;
     cog_gfx_shader_gpu *gpu;
 } shader;
@@ -54,7 +51,7 @@ void cog_gfx_embed_wgsl(const char *path, const char *text) {
     cog_mutex_unlock(&embedded.lock);
 }
 
-// The preprocessor's lookup: the cog: sources registered; every other path is not found.
+// cog_wgsl_read's lookup of cog: paths: the sources registered.
 static cog_file_state find_embedded(void *, const char *path, cog_bytes *text) {
     cog_file_state state = COG_FILE_NOT_FOUND;
     cog_mutex_lock(&embedded.lock);
@@ -74,8 +71,6 @@ static void let_go(shader *s) {
     if (--s->holds) return;
     cog_gfx_shader_release(s->gpu);
     cog_wgsl_reflection_destroy(s->reflection);
-    cog_wgsl_destroy(s->wgsl);
-    cog_arena_destroy(s->arena);
     cog_free(s);
 }
 
@@ -91,51 +86,70 @@ static void destroy(void *object) {
 
 static const cog_resource_type shader_type = {.name = "shader", .destroy = destroy};
 
-// Frees what only compiling needed: the source and the preprocessed module.
-static void drop_source(shader *s) {
-    cog_wgsl_destroy(s->wgsl);
-    s->wgsl = nullptr;
-    cog_arena_destroy(s->arena);
-    s->arena = nullptr;
+// Fails s at the module's line of w, from 1, and its column, 0 for none: at the file and line the line map gives, as
+// "<place>: why", or with no place for line 0.
+static void fail_at(shader *s, const cog_wgsl *w, uint32_t line, uint32_t column, const char *why) {
+    if (line == 0 || line > w->line_count) {
+        cog_resource_failed(s->handle, s, "%s", why);
+        return;
+    }
+    char place[512];
+    cog_wgsl_place(w->lines[line - 1], column, place, sizeof place);
+    cog_resource_failed(s->handle, s, "%s: %s", place, why);
 }
 
-// Preprocesses and reflects s, false once it has failed.
-static bool prepare(shader *s) {
-    if (s->wgsl) return true;
-    s->wgsl = cog_wgsl_preprocess(nullptr, s->source, s->defines, s->define_count, find_embedded, nullptr);
-    if (s->wgsl->error) {
-        cog_resource_failed(s->handle, s, "%s", s->wgsl->error);
+// Reflects s's preprocessed module w, false once s has failed in preprocessing or reflecting.
+static bool prepare(shader *s, const cog_wgsl *w) {
+    if (w->error) {
+        cog_resource_failed(s->handle, s, "%s", w->error);
         return false;
     }
-    s->reflection = cog_wgsl_reflect((cog_bytes){s->wgsl->text, s->wgsl->size});
-    const char *error = s->reflection->error;
-    if (!error) return true;
-    const cog_wgsl_location *at = &s->wgsl->lines[s->reflection->error_line - 1];
-    cog_resource_failed(s->handle, s, "%s:%u: %s", at->source, at->line, error);
+    if (!s->reflection) s->reflection = cog_wgsl_reflect((cog_bytes){w->text, w->size});
+    if (!s->reflection->error) return true;
+    fail_at(s, w, s->reflection->error_line, 0, s->reflection->error);
     return false;
 }
 
-// The queued work: prepares s and compiles it, or waits for a device, queueing itself again for the next frame.
+// The queued work: once s is preprocessed, reflects and compiles it; until then, and while there is no device, it
+// queues itself again for the next frame.
 static void compile(void *data) {
     shader *s = *(shader **)data;
-    if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && prepare(s)) {
-        char why[1024];
-        cog_bytes text = {s->wgsl->text, s->wgsl->size};
-        switch (cog_gfx_shader_compile(text, s->reflection, &s->gpu, why, sizeof why)) {
-        case COG_GFX_NO_DEVICE: cog_loop_queue(compile, &s, sizeof s); return;
-        case COG_GFX_COMPILED: cog_resource_ready(s->handle, s); break;
-        case COG_GFX_COMPILE_FAILED: cog_resource_failed(s->handle, s, "%s", why); break;
+    if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && s->reading) {
+        const cog_wgsl *w = cog_wgsl_reading_poll(s->reading);
+        if (!w) {
+            cog_loop_queue(compile, &s, sizeof s);
+            return;
+        }
+        if (prepare(s, w)) {
+            cog_gfx_refusal refusal;
+            switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
+            case COG_GFX_NO_DEVICE: cog_loop_queue(compile, &s, sizeof s); return;
+            case COG_GFX_COMPILED: cog_resource_ready(s->handle, s); break;
+            case COG_GFX_COMPILE_FAILED: fail_at(s, w, refusal.line, refusal.column, refusal.why); break;
+            }
         }
     }
-    drop_source(s);
+    cog_wgsl_reading_close(s->reading);
+    s->reading = nullptr;
     let_go(s);
 }
 
-static const char *copy(cog_arena *arena, const char *text, size_t size) {
-    char *c = cog_arena_alloc(arena, size + 1, 1);
-    if (size) memcpy(c, text, size);
-    c[size] = '\0';
-    return c;
+// Fails call for a define that is malformed: an empty name or value, or a newline, which would split its line.
+static bool check_define(const char *call, uint32_t i, const char *define) {
+    const char *equals = strchr(define, '=');
+    if (define[0] == '=' || !define[0]) {
+        cog_fail_at_call(call, "defines[%u] \"%s\" has an empty name", i, define);
+        return false;
+    }
+    if (strpbrk(define, "\r\n")) {
+        cog_fail_at_call(call, "defines[%u] contains a newline", i);
+        return false;
+    }
+    if (equals && !equals[1]) {
+        cog_fail_at_call(call, "defines[%u] \"%s\" has an empty value", i, define);
+        return false;
+    }
+    return true;
 }
 
 cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const char *const *defines,
@@ -149,24 +163,28 @@ cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl, const c
         cog_fail_at_call(call, "defines is NULL with a count of %u", define_count);
         return (cog_gfx_shader){};
     }
-    for (uint32_t i = 0; i < define_count; i++)
+    for (uint32_t i = 0; i < define_count; i++) {
         if (!defines[i]) {
             cog_fail_at_call(call, "defines[%u] is NULL", i);
             return (cog_gfx_shader){};
         }
-    size_t size = strlen(wgsl);
+        if (!check_define(call, i, defines[i])) return (cog_gfx_shader){};
+    }
     shader *s = cog_alloc_zero(sizeof *s);
     s->holds = 2;
-    s->arena = cog_arena_create(size + 1024);
-    s->source = (cog_bytes){copy(s->arena, wgsl, size), size};
-    s->defines = cog_arena_alloc_zero(s->arena, (define_count + 1) * sizeof *s->defines, alignof(const char *));
-    s->define_count = define_count;
-    for (uint32_t i = 0; i < define_count; i++) s->defines[i] = copy(s->arena, defines[i], strlen(defines[i]));
-    // Refused or dropped, s was destroyed, and the work only lets go of it. Once queued, s may be gone.
+    // Refused or dropped, s was destroyed, and the work only lets go of it. Destroyed after, the work closes the
+    // reading.
     uint64_t handle = cog_resource_put(res, &shader_type, s, COG_RESOURCE_PENDING, call);
     s->handle = handle;
+    if (handle && !__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE))
+        s->reading = cog_wgsl_read(cog_resource_id_of(handle), (cog_bytes){wgsl, strlen(wgsl)}, defines, define_count,
+                                   find_embedded, nullptr);
     cog_loop_queue(compile, &s, sizeof s);
     return (cog_gfx_shader){handle};
+}
+
+cog_gfx_shader cog_gfx_shader_get(const char *id) {
+    return (cog_gfx_shader){cog_resource_get(id, &shader_type, __func__, nullptr).id};
 }
 
 cog_resource_state cog_gfx_shader_get_state(cog_gfx_shader shader) {

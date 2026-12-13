@@ -18,7 +18,8 @@ void cog_gfx_pass_end(void) {
     cog_fail_at_call("cog_gfx_pass_end", "valid only inside the render callback");
 }
 
-cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **, char *, size_t) {
+cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **,
+                                        cog_gfx_refusal *) {
     return COG_GFX_NO_DEVICE;
 }
 
