@@ -353,8 +353,10 @@ Passes and drawing:
 Readback:
 
 - `cog_gfx_read_texture` copies a region of a texture back to the CPU, for screenshots (the render callback's target can be read too) or picking (one pixel of an object-id target under the cursor). `cog_gfx_read_buffer` copies a buffer range, for compute results.
-- It is called in the render callback, outside passes, and copies the texture as drawn so far in this frame.
-- The result is asynchronous: the game polls it from any thread, usually a frame or two later, reads the data, and closes it. Closing a pending readback abandons it. One pending when the device is lost reads FAILED (see Resources, Device loss).
+- It is called in the render callback, outside passes, and copies the texture as drawn so far in this frame, so a read between two passes shows the first's pixels and not the second's.
+- A texture read is a region of one mip of one array layer, cube face or 3D slice, or the whole mip, in any uncompressed colour format or DEPTH32F, as stored: the screen in its format, BGRA order on most platforms. A compressed, DEPTH16, DEPTH24_STENCIL8 or multisampled texture is refused at the call, as is a region outside its mip; a multisampled texture is read through its resolve texture. WebGPU copies a depth texture a whole mip at a time, so a depth region is cut from its mip's copy. A buffer read is a range whose offset and size are multiples of 4, as WebGPU copies buffers, inside the buffer.
+- The data comes with its rows tightly packed, though WebGPU copies rows at 256-byte strides: they are packed once the copy is mapped.
+- The result is asynchronous: the game polls it from any thread, usually a frame or two later, reads the data, and closes it. Closing a pending readback abandons it: its staging buffer is freed once its copy completes. One pending when the device is lost reads FAILED (see Resources, Device loss).
 - Occlusion queries may come later with the same polled model.
 
 Atlases:
@@ -480,7 +482,7 @@ Meshes:
 Materials:
 
 - A material is a resource: a shader, its render state (blend, culling, depth) and its bindings. Bindings are set by name with `cog_gfx_bind`, so a material can hold any uniform data, textures, samplers or storage buffers its shader declares. Setting a name again replaces its binding, and data is copied at the call. Names are resolved once the shader is ready; a name the shader does not declare is logged then.
-- Its blend mode also decides draw order: opaque materials draw front to back, the others back to front. Blended nodes at equal depth draw in tree order, depth first, so sprites at one z draw as the tree orders them. A blended run starts a new instanced draw wherever that order changes mesh or material, so the order always holds and nodes batch as far as it allows.
+- Its blend mode also decides draw order: opaque materials draw front to back, the others back to front, by the centre of each node's world bounds along the view. Blended nodes at equal depth draw in tree order, depth first, so sprites at one z draw as the tree orders them. A blended run starts a new instanced draw wherever that order changes mesh or material, so the order always holds and nodes batch as far as it allows.
 - Built-in and user shaders follow the same contract. Group 0 belongs to scene: the scene data (camera, time, ambient light), the per-node data (world transform, animation start), the material instance data and the lights. Group 1 belongs to the material. Group 2 belongs to the render pipeline. Vertex inputs are whatever the mesh layout declares. A shader declares group 0 with `#include cog:wgsl/scene`, and only declares the material instance data binding itself, with its own struct.
 - The built-in shaders are ordinary shader resources with reserved ids: `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite` and `cog:shaders/text`. They read vertex attributes at fixed locations (position, normal, UV, tangent, color, joints, weights) and adapt to the ones a mesh has. A node with a mesh and no material uses the `cog:materials/default` material. Lit uses the metallic-roughness model, matching glTF; a simpler lit shader may be added later. The built-in shaders provide the passes of every built-in pipeline.
 - Passes are names. A pass named `color` uses the entry points `vs_color` and `fs_color`; a pass whose fragment entry point is missing draws depth only, as shadows need. A material without the pass's vertex entry point is skipped in that pass. Pipelines can invent their own passes, such as `outline`.
@@ -488,7 +490,7 @@ Materials:
 Instancing:
 
 - Nodes that share a mesh and a material are drawn as one instanced draw. Shaders find each node's data with `instance_index`.
-- Per-node values that the shader needs, such as an atlas frame or a tint, are material instance data: raw bytes per node, up to the size the material declares, starting zeroed. Each write gives an offset and changes only its own bytes, so several writers share one block: a sprite owns the start, and a custom material its fields after it. The game keeps its C structs in step with the WGSL structs. This keeps per-node values out of the material, so a thousand sprites with different frames and tints still share one material and one draw.
+- Per-node values that the shader needs, such as an atlas frame or a tint, are material instance data: raw bytes per node, up to the size the material declares, starting zeroed. Each write gives an offset and changes only its own bytes, so several writers share one block: a sprite owns the start, and a custom material its fields after it. The game keeps its C structs in step with the WGSL structs. This keeps per-node values out of the material, so a thousand sprites with different frames and tints still share one material and one draw. The nodes of one draw have their instance data packed one after another, so a material's instance size is its shader's instance struct as WGSL lays it out, padding included.
 
 Cameras:
 
@@ -517,7 +519,7 @@ Render pipelines:
 - Scene owns the data: nodes, attachments, transforms, lights. A render pipeline owns the technique: which passes are drawn, into which targets, and how shadows are made. Lights are therefore the same for every pipeline.
 - A render pipeline is a plain function that renders a scene into a target. cog provides the forward pipeline, `cog_scene_render_forward`, and a deferred one later. A game's own pipeline is its own function, built from the same public calls as the built-in ones, so it can do anything they do.
 - Every pipeline first calls `cog_scene_prepare`, which does the work all pipelines share: it advances the scene clock, computes world transforms, moves sound emitters and the listener, and culls and uploads lights. It does this once per frame per scene, so a scene drawn by two pipelines, or prepared by the game first, is never prepared twice.
-- A pipeline then draws passes with `cog_scene_draw`. A pass has a name, a view (a camera node, or explicit matrices such as a light's shadow view), targets, and the pipeline's own bindings in group 2. Scene culls the nodes for that view, sorts them by their materials' blend modes, batches them into instanced draws, and draws them in one gfx pass.
+- A pipeline then draws passes with `cog_scene_draw`. A pass has a name, a view (a camera node, or explicit matrices such as a light's shadow view), targets, and the pipeline's own bindings in group 2. Scene culls the nodes for that view by their world bounds, their meshes' bounds under their world transforms, sorts them by their materials' blend modes, batches them into instanced draws, and draws them in one gfx pass.
 - To plan its passes, a pipeline reads the scene's cameras in order, the lights visible to each camera, and their attachments and world transforms.
 - The forward pipeline draws a `color` pass per camera, in order, and has no group 2 of its own. It has no shadows yet; they come in v0.4 (see Roadmap).
 - Different scenes can use different pipelines in the same frame, such as a deferred world and a forward UI.
@@ -665,7 +667,7 @@ A call that cannot do what it was asked never stops the game: it reports the err
 
 At the call:
 
-- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
+- A call that can fail at the call returns handle 0 or false: every create function, a get of an id holding a resource of another type, `cog_sound_play`, `cog_gfx_read_texture` and `cog_gfx_read_buffer` outside the render callback, and the file operations given a bad path, such as one containing `..`. Polling file handle 0 reads `COG_FILE_FAILED`, so code that only polls still works.
 - A void call given bad arguments does nothing.
 - Either way, `cog_get_last_error` gives the reason: the calling thread's last error, or `""` if there was none. It stays until the same thread's next failing call; successful calls leave it. There are messages only, no error codes.
 - Every call ignores handle 0 silently, as `free` ignores NULL, so a failed create does not turn every later call into another error.

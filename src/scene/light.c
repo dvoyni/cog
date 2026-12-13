@@ -104,48 +104,13 @@ void cog_scene_lights_collect(cog_scene_lights *l, const cog_scene_table *table,
     }
 }
 
-// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset.
-typedef struct frustum {
-    float planes[6][4];
-} frustum;
-
-// The frustum of view_projection, whose clip space has depth 0 to 1.
-static frustum frustum_of(cog_mat4 view_projection) {
-    const float *m = view_projection.m;
-    frustum f;
-    // From the matrix's rows, row r being m[r], m[4 + r], m[8 + r], m[12 + r] in its column-major elements.
-    for (int c = 0; c < 4; c++) {
-        float x = m[c * 4], y = m[c * 4 + 1], z = m[c * 4 + 2], w = m[c * 4 + 3];
-        f.planes[0][c] = w + x; // left
-        f.planes[1][c] = w - x; // right
-        f.planes[2][c] = w + y; // bottom
-        f.planes[3][c] = w - y; // top
-        f.planes[4][c] = z;     // near
-        f.planes[5][c] = w - z; // far
-    }
-    for (int i = 0; i < 6; i++) {
-        float *p = f.planes[i], length = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
-        if (length)
-            for (int c = 0; c < 4; c++) p[c] /= length;
-    }
-    return f;
-}
-
-// Whether a sphere at center of radius reaches f: it lies on no plane's outer side.
-static bool reaches(const frustum *f, cog_vec3 center, float radius) {
-    for (int i = 0; i < 6; i++) {
-        const float *p = f->planes[i];
-        if (p[0] * center.x + p[1] * center.y + p[2] * center.z + p[3] < -radius) return false;
-    }
-    return true;
-}
-
 uint32_t cog_scene_lights_cull(const cog_scene_lights *l, cog_mat4 view_projection, uint32_t *indices) {
-    frustum f = frustum_of(view_projection);
+    cog_scene_frustum f = cog_scene_frustum_of(view_projection);
     uint32_t count = 0;
     for (uint32_t i = 0; i < l->count; i++) {
         const cog_scene_light *light = &l->lights[i];
-        if (light->kind == COG_LIGHT_DIRECTIONAL || reaches(&f, light->position, light->range)) indices[count++] = i;
+        if (light->kind == COG_LIGHT_DIRECTIONAL || cog_scene_frustum_reaches_sphere(&f, light->position, light->range))
+            indices[count++] = i;
     }
     return count;
 }

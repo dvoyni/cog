@@ -163,4 +163,8 @@ void cog_gfx_bind_groups_forget_all(void);
 // For tests: the bind groups cached.
 uint32_t cog_gfx_bind_group_count(void);
 
+// For tests: the staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or
+// fails, whether its readback was closed or not.
+uint32_t cog_gfx_staging_buffer_count(void);
+
 #endif // COG_GFX_NATIVE_H

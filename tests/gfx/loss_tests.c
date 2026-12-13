@@ -4,8 +4,10 @@
 // sampler, buffer, shader, and render and compute pipelines requested again into their handles and drawing again;
 // unmanaged ones lost until cog_on_gfx_lost creates them again into their handles; the event once, before the update,
 // with no frame rendered for the loss; an id holding only CPU data not requested again; a readback pending at the loss
-// failing; a texture's updates lost with the device and one made again in cog_on_gfx_lost kept over its reload; the
-// window's surface configured again; and no device made again ending the process with 1.
+// failing; a texture's and a buffer's updates lost with the device, and one made again in cog_on_gfx_lost kept over
+// its reload; bindings with a data binding, a pass into a render target, an indexed strip, an indirect draw from
+// dispatched arguments and an image decoding across the loss, each drawing or landing again; the window's surface
+// configured again; and no device made again ending the process with 1.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -353,9 +355,11 @@ static void failing_a_pending_readback(void) {
     reading.wanted = true;
     CHECK(cog_test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_PENDING, cog_gfx_readback_poll(reading.readback));
+    CHECK_EQ_UINT(1, cog_gfx_staging_buffer_count());
     cog_test_lose_device();
     CHECK(cog_test_step());
     CHECK_EQ_INT(COG_GFX_READBACK_FAILED, cog_gfx_readback_poll(reading.readback));
+    CHECK_EQ_UINT(0, cog_gfx_staging_buffer_count());
     CHECK_EQ_UINT(0, cog_gfx_readback_get_data(reading.readback).size);
     cog_gfx_readback_close(reading.readback);
 }
@@ -838,6 +842,82 @@ TEST_CHILD(decodes_across_a_loss) {
 TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
     struct test_child child;
     SPAWN(decodes_across_a_loss, &child);
+    check_child(&child);
+}
+
+// ---- a managed buffer's updates: lost with the device, and one made again in the lost event kept over its reload
+
+static const uint32_t loaded[4] = {1, 2, 3, 4}, updated_once[4] = {5, 6, 7, 8}, updated_in_lost[4] = {9, 10, 11, 12};
+
+static void load_numbers(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_gfx_buffer_create(res, 0, COG_BYTES(loaded));
+}
+
+// The numbers' buffer, and its read: asked for, then started by the render callback.
+static struct {
+    cog_gfx_buffer buffer;
+    bool wanted;
+    cog_gfx_readback readback;
+} numbers;
+
+static void render_numbers(void *, cog_gfx_texture) {
+    if (!numbers.wanted) return;
+    numbers.wanted = false;
+    numbers.readback = cog_gfx_read_buffer(numbers.buffer, 0, sizeof loaded);
+}
+
+// Whether the buffer reads back expected, read at the next render.
+static bool numbers_read(const uint32_t expected[4]) {
+    numbers.wanted = true;
+    while (numbers.wanted || cog_gfx_readback_poll(numbers.readback) == COG_GFX_READBACK_PENDING)
+        if (!cog_test_step()) return false;
+    cog_bytes data = cog_gfx_readback_get_data(numbers.readback);
+    bool same = data.size == sizeof loaded && memcmp(data.ptr, expected, sizeof loaded) == 0;
+    cog_gfx_readback_close(numbers.readback);
+    return same;
+}
+
+static void update_numbers_in_lost(void) {
+    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_in_lost));
+}
+
+static void updating_a_reloading_buffer(void) {
+    serve(FILES({"loss/numbers", "-"}), false);
+    cog_on_resource_request("loss/numbers", true, load_numbers, nullptr);
+    numbers.buffer = cog_gfx_buffer_get("loss/numbers");
+    CHECK(settle_id("loss/numbers"));
+    CHECK(numbers_read(loaded));
+    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
+    CHECK(numbers_read(updated_once));
+
+    // Its update is lost with the device: it comes back as its loader makes it.
+    cog_test_lose_device();
+    CHECK(cog_test_step());
+    CHECK(settle_id("loss/numbers"));
+    CHECK(numbers_read(loaded));
+
+    // Updated in the lost event while its reload's file is still read, the update is held, and lands after its data.
+    cog_gfx_buffer_update(numbers.buffer, 0, COG_BYTES(updated_once));
+    CHECK(numbers_read(updated_once));
+    served.later = true;
+    on_lost = update_numbers_in_lost;
+    cog_test_lose_device();
+    while (losses < 2 || !held_count()) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("loss/numbers"));
+    answer_held();
+    CHECK(settle_id("loss/numbers"));
+    CHECK(numbers_read(updated_in_lost));
+}
+
+BODY(updating_a_reloading_buffer)
+
+TEST_CHILD(updates_a_reloading_buffer) {
+    run_with(render_numbers, body_updating_a_reloading_buffer, false);
+}
+
+TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_event_lands_after_its_reload) {
+    struct test_child child;
+    SPAWN(updates_a_reloading_buffer, &child);
     check_child(&child);
 }
 

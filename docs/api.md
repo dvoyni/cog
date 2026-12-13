@@ -1080,7 +1080,8 @@ typedef enum cog_gfx_readback_state {
 } cog_gfx_readback_state;
 
 // Render callback only, outside passes: the region as drawn so far this frame. Elsewhere they return 0.
-// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture).
+// Uncompressed color formats and DEPTH32F; not multisampled textures (read the resolve texture). The region lies inside
+// its mip (NULL: the whole of mip 0, layer 0). A buffer's offset and size are multiples of 4, the range inside it.
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture texture, const cog_gfx_texture_region *region);
 cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t offset, uint64_t size);
 
@@ -1185,7 +1186,7 @@ typedef struct cog_material_desc {
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;
-    uint32_t        instance_size;   // bytes of per-node data the shader reads; 0 = none
+    uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
 } cog_material_desc;
 
 COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
