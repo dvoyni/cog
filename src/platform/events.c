@@ -9,6 +9,8 @@
 #include "platform/platform.h"
 #include "cog.h"
 
+#include <string.h>
+
 // An event's list, grown from cog_alloc.
 typedef struct event_list {
     cog_event *events;
@@ -23,6 +25,12 @@ typedef struct callbacks {
     void *resize_payload;
     cog_window_focus_fn focus;
     void *focus_payload;
+    cog_event_fn suspend;
+    void *suspend_payload;
+    cog_event_fn resume;
+    void *resume_payload;
+    cog_event_fn low_memory;
+    void *low_memory_payload;
 } callbacks;
 
 static struct {
@@ -53,13 +61,45 @@ void cog_on_window_focus(cog_window_focus_fn fn, void *payload) {
     cog_mutex_unlock(&events.lock);
 }
 
+void cog_on_app_suspend(cog_event_fn fn, void *payload) {
+    cog_mutex_lock(&events.lock);
+    events.set.suspend = fn;
+    events.set.suspend_payload = payload;
+    cog_mutex_unlock(&events.lock);
+}
+
+void cog_on_app_resume(cog_event_fn fn, void *payload) {
+    cog_mutex_lock(&events.lock);
+    events.set.resume = fn;
+    events.set.resume_payload = payload;
+    cog_mutex_unlock(&events.lock);
+}
+
+void cog_on_app_low_memory(cog_event_fn fn, void *payload) {
+    cog_mutex_lock(&events.lock);
+    events.set.low_memory = fn;
+    events.set.low_memory_payload = payload;
+    cog_mutex_unlock(&events.lock);
+}
+
+// Makes room for one more recorded event.
+static void grow(event_list *list) {
+    if (list->count < list->capacity) return;
+    list->capacity = list->capacity ? list->capacity * 2 : 8;
+    list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
+}
+
 void cog_event_record(cog_event event) {
+    grow(&events.recorded);
+    events.recorded.events[events.recorded.count++] = event;
+}
+
+void cog_event_record_first(cog_event event) {
     event_list *list = &events.recorded;
-    if (list->count == list->capacity) {
-        list->capacity = list->capacity ? list->capacity * 2 : 8;
-        list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
-    }
-    list->events[list->count++] = event;
+    grow(list);
+    memmove(list->events + 1, list->events, list->count * sizeof *list->events);
+    list->events[0] = event;
+    list->count++;
 }
 
 bool cog_events_recorded(void) {
@@ -89,6 +129,15 @@ static void deliver(const cog_event *event) {
         break;
     case COG_EVENT_FOCUS:
         if (set.focus) set.focus(set.focus_payload, event->focused);
+        break;
+    case COG_EVENT_SUSPEND:
+        if (set.suspend) set.suspend(set.suspend_payload);
+        break;
+    case COG_EVENT_RESUME:
+        if (set.resume) set.resume(set.resume_payload);
+        break;
+    case COG_EVENT_LOW_MEMORY:
+        if (set.low_memory) set.low_memory(set.low_memory_payload);
         break;
     }
 }

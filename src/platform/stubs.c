@@ -12,11 +12,6 @@ bool cog_is_cursor_locked(void) { return false; }
 cog_size cog_get_display_size(void) { return (cog_size){}; }
 float cog_get_display_refresh_rate(void) { return 0; }
 
-// Window events and lifecycle
-void cog_on_app_suspend(cog_event_fn, void *) {}
-void cog_on_app_resume(cog_event_fn, void *) {}
-void cog_on_app_low_memory(cog_event_fn, void *) {}
-
 // Input
 bool cog_is_key_down(cog_key) { return false; }
 bool cog_is_key_pressed(cog_key) { return false; }
@@ -61,7 +56,4 @@ void cog_test_gamepad_disconnect(uint32_t) {}
 void cog_test_gamepad_button_down(uint32_t, cog_gamepad_button) {}
 void cog_test_gamepad_button_up(uint32_t, cog_gamepad_button) {}
 void cog_test_gamepad_axis(uint32_t, cog_gamepad_axis, float) {}
-void cog_test_app_suspend(void) {}
-void cog_test_app_resume(void) {}
-void cog_test_app_low_memory(void) {}
 uint32_t cog_test_audio_render(float *, uint32_t) { return 0; }

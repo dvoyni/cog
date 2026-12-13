@@ -1,11 +1,11 @@
 // cog_test.h's steps, shared by every system: the desc checked and its defaults, the steps' clock, cog_test_step and
-// the window's injected events (api.md, Tests; architecture.md, Testing; platform.h). Each system's cog_test_run starts
-// its engine between cog_test_begin and cog_test_body.
+// the window's and the app's injected events (api.md, Tests; architecture.md, Testing; platform.h). Each system's
+// cog_test_run starts its engine between cog_test_begin and cog_test_body.
 //
 // An injected event is reported or recorded at once, as the system's window code does when its event comes: so the
 // next step's update sees it, and an injected resize resizes the surface, or offscreen the target, which follow the
 // size reported. Offscreen, the target stands for the window: its size is reported as the window's, focused, at scale
-// 1, all of it safe.
+// 1, all of it safe. The app's suspend, resume and low memory go to the loop, as each system's own code sends them.
 //
 // Time in a test is the loop's clock, which reads the frame time times the steps begun, so the updates each step runs
 // repeat exactly. With a clock that stands still through a step, the background items of a round all run, whatever
@@ -135,4 +135,16 @@ void cog_test_window_safe_area(cog_rect area) {
 
 void cog_test_window_close(void) {
     if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
+}
+
+void cog_test_app_suspend(void) {
+    if (in_body(__func__)) cog_loop_suspend();
+}
+
+void cog_test_app_resume(void) {
+    if (in_body(__func__)) cog_loop_resume();
+}
+
+void cog_test_app_low_memory(void) {
+    if (in_body(__func__)) cog_loop_low_memory();
 }

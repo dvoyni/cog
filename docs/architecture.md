@@ -96,12 +96,12 @@ Window state:
 
 App lifecycle:
 
-- **Suspend:** on mobile when the app goes to the background, and on web when the tab is hidden. Desktop apps are never suspended. Before suspending, the engine runs one last update that calls `cog_on_app_suspend`, so the game can save, and waits for it and for pending file writes, as far as the platform allows. Then updates and rendering stop.
-- **Resume:** `cog_on_app_resume` is called at the start of the first update after resume. The time spent suspended is not caught up: updates carry on from where they stopped.
-- **Low memory:** `cog_on_app_low_memory` is called when the OS warns that memory is low, so the game can free caches.
+- **Suspend:** on mobile when the app goes to the background, and on web when the tab is hidden. Desktop apps are never suspended. Before suspending, the engine runs one last update that calls `cog_on_app_suspend` before the update callback, so the game can save, and waits for it and for pending file writes, as far as the platform allows; in single-thread mode the wait runs the pending background work itself. Then updates and rendering stop, and events wait for the resume. A suspend while suspended, or a resume while running, is ignored.
+- **Resume:** `cog_on_app_resume` is called at the start of the first update after resume, before the events that waited. The time spent suspended is not caught up: updates carry on from where they stopped, and the scene clocks do not count it.
+- **Low memory:** `cog_on_app_low_memory` is called when the OS warns that memory is low, so the game can free caches. On macOS, the system's memory-pressure warning sends it.
 - **Losing the window's surface** while suspended is handled by the engine; the game sees nothing.
 - **Losing the GPU device** loses every GPU resource. Managed resources are reloaded automatically; unmanaged ones are the game's (see Resources).
-- **Quitting:** where apps cannot quit themselves, such as on iOS, `cog_quit` does nothing.
+- **Quitting:** after `cog_quit`, the running update finishes and the file writes in flight complete before `cog_run` returns or `cog_test_step` returns false, so a save started just before is never cut short. Where apps cannot quit themselves, such as on iOS, `cog_quit` does nothing.
 
 ## Input
 
@@ -229,7 +229,7 @@ One file space:
 
 Rules:
 
-- Every operation is asynchronous and returns a `cog_file` the caller polls. A backend may complete at once, inside its callback, or later from any thread; the path it was given stays valid until it completes.
+- Every operation is asynchronous and returns a `cog_file` the caller polls. A backend may complete at once, inside its callback, or later from any thread; the path it was given stays valid until it completes. Suspending and quitting wait for its writes and removes, so it completes them through its own work, such as a background job or a thread of its own, never by waiting for a later update or frame.
 - Data a backend hands over on a read stays valid until the engine releases it, which happens when the game closes the file. A memory pack can hand out pointers into the pack without copying.
 - Destroying a file system unmounts it at once, but its backend is destroyed only after its pending requests complete.
 - Paths use forward slashes, are relative, are case-sensitive, and may not contain `..`. On disks that ignore case, as macOS's and Windows' do by default, the disk file system checks each name's exact case and answers not found on a mismatch, so a game that runs on one system finds its files on all.
