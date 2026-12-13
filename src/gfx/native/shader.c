@@ -7,6 +7,7 @@
 #include "gfx/native/native.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const WGPUTextureViewDimension dimensions[] = {
@@ -157,23 +158,111 @@ static void let_go_group(WGPUBindGroupLayout layout) {
     wgpuBindGroupLayoutRelease(layout);
 }
 
+// ---- the device's message
+
+// The bytes of "┌─ " and "│", which frame a source snippet in the message.
+static const char snippet_start[] = "\xe2\x94\x8c\xe2\x94\x80 ", gutter[] = "\xe2\x94\x82";
+
+// Appends text's first length bytes to refusal's why, cut where it is full.
+static void say(cog_gfx_refusal *refusal, const char *text, size_t length) {
+    size_t at = strlen(refusal->why), room = sizeof refusal->why - 1 - at;
+    if (length > room) length = room;
+    memcpy(refusal->why + at, text, length);
+    refusal->why[at + length] = '\0';
+}
+
+static const char *skip_spaces(const char *c, const char *end) {
+    while (c < end && (*c == ' ' || *c == '\t')) c++;
+    return c;
+}
+
+// The line at *at, from its first character that is no space to its '\n' or end, moving *at past it; false once
+// *at is end.
+static bool next_line(const char **at, const char *end, const char **line, const char **eol) {
+    if (*at >= end) return false;
+    const char *newline = memchr(*at, '\n', end - *at);
+    *eol = newline ? newline : end;
+    *line = skip_spaces(*at, *eol);
+    *at = *eol + 1;
+    return true;
+}
+
+// Where in text, up to end, word starts; NULL if nowhere.
+static const char *find(const char *text, const char *end, const char *word) {
+    size_t length = strlen(word);
+    for (const char *c = text; c + length <= end; c++)
+        if (memcmp(c, word, length) == 0) return c;
+    return nullptr;
+}
+
+// Reads "<name>:<line>:<column>" from the end of the span's text into refusal.
+static void read_span(cog_gfx_refusal *refusal, const char *text, const char *end) {
+    const char *column = end;
+    while (column > text && column[-1] != ':') column--;
+    const char *line = column > text ? column - 1 : text;
+    while (line > text && line[-1] != ':') line--;
+    if (line == text) return;
+    refusal->line = (uint32_t)strtoul(line, nullptr, 10);
+    refusal->column = (uint32_t)strtoul(column, nullptr, 10);
+}
+
+// Makes wgpu-native's message for a module one line in refusal. The message is the error's chain, then its
+// diagnostic as naga renders it: "Shader '' parsing error: <what>" or "Shader validation error: <what>", a span
+// "┌─ wgsl:<line>:<column>", the source line with a label after its carets, notes as "= <note>", then a blank line.
+// The line keeps <what>, the first label and each note, "<what>: <label>; <note>", and the span gives line and
+// column; a message with no such diagnostic keeps all its lines, joined.
+static void refuse(cog_gfx_refusal *refusal, const char *message, size_t size) {
+    *refusal = (cog_gfx_refusal){};
+    const char *end = message + size, *at = message, *line, *eol, *headline = nullptr;
+    while (!headline && next_line(&at, end, &line, &eol)) {
+        const char *error = find(line, eol, "error: ");
+        if (strncmp(line, "Shader ", 7) == 0 && error) headline = error + 7;
+    }
+    if (!headline) {
+        for (at = message; next_line(&at, end, &line, &eol);) {
+            if (line == eol) continue;
+            if (refusal->why[0]) say(refusal, " ", 1);
+            say(refusal, line, eol - line);
+        }
+        return;
+    }
+    say(refusal, headline, eol - headline);
+    bool labelled = false;
+    while (next_line(&at, end, &line, &eol) && line < eol) {
+        const char *caret = memchr(line, '^', eol - line);
+        if (strncmp(line, snippet_start, strlen(snippet_start)) == 0) {
+            read_span(refusal, line, eol);
+        } else if (eol - line > 2 && line[0] == '=' && line[1] == ' ') {
+            say(refusal, "; ", 2);
+            say(refusal, line + 2, eol - line - 2);
+        } else if (!labelled && caret && find(line, eol, gutter)) {
+            while (caret < eol && *caret == '^') caret++;
+            const char *label = skip_spaces(caret, eol);
+            if (label == eol) continue;
+            say(refusal, ": ", 2);
+            say(refusal, label, eol - label);
+            labelled = true;
+        }
+    }
+}
+
 // The error scope's answer, which wgpu-native gives before the pop returns.
 typedef struct scope {
-    bool answered;
-    char *why;
-    size_t why_size;
+    bool answered, refused;
+    cog_gfx_refusal *refusal;
 } scope;
 
 static void scope_popped(WGPUPopErrorScopeStatus, WGPUErrorType type, WGPUStringView message, void *to, void *) {
     scope *s = to;
     s->answered = true;
     if (type == WGPUErrorType_NoError) return;
-    int length = !message.data ? 0 : (int)(message.length == WGPU_STRLEN ? strlen(message.data) : message.length);
-    snprintf(s->why, s->why_size, "%.*s", length, message.data);
+    s->refused = true;
+    size_t length = !message.data ? 0 : message.length == WGPU_STRLEN ? strlen(message.data) : message.length;
+    refuse(s->refusal, message.data ? message.data : "", length);
 }
 
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
-                                        char *why, size_t why_size) {
+                                        cog_gfx_refusal *refusal) {
     WGPUDevice device = cog_gfx_device();
     if (!device) return COG_GFX_NO_DEVICE;
     uint32_t groups = reflection->group_count;
@@ -186,13 +275,15 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
     for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, reflection, g);
     made->layout = wgpuDeviceCreatePipelineLayout(
         device, &(WGPUPipelineLayoutDescriptor){.bindGroupLayoutCount = groups, .bindGroupLayouts = made->groups});
-    scope answer = {.why = why, .why_size = why_size};
-    why[0] = '\0';
+    scope answer = {.refusal = refusal};
     wgpuDevicePopErrorScope(device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                                      .callback = scope_popped,
                                                                      .userdata1 = &answer});
-    if (!answer.answered) snprintf(why, why_size, "the device did not answer whether it compiled");
-    if (why[0]) {
+    if (!answer.answered) {
+        *refusal = (cog_gfx_refusal){};
+        snprintf(refusal->why, sizeof refusal->why, "the device did not answer whether it compiled");
+    }
+    if (!answer.answered || answer.refused) {
         cog_gfx_shader_release(made);
         return COG_GFX_COMPILE_FAILED;
     }

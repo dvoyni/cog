@@ -44,12 +44,16 @@ typedef struct cog_wgsl {
 } cog_wgsl;
 
 // Preprocesses root_text, named root, which is where the root's own "./" and "../" resolve: the part before '#' for a
-// sub-id, and the root of the paths for "" or NULL. defines are "NAME", a
+// sub-id, and the root of the paths for "" or NULL, whose lines errors name "line N". defines are "NAME", a
 // flag, or "NAME=VALUE", overriding the #const of that name with VALUE as written; the last of one name wins, and a
 // value for a name no source declares is ignored. Never NULL; free it with cog_wgsl_destroy.
 COG_THREADSAFE cog_wgsl *cog_wgsl_preprocess(const char *root, cog_bytes root_text, const char *const *defines,
                                              uint32_t define_count, cog_wgsl_lookup_fn lookup, void *payload);
 COG_THREADSAFE void cog_wgsl_destroy(cog_wgsl *wgsl);
+
+// Writes the place at names in errors into buffer, as snprintf writes: "file:line", or "line N" in a root named "",
+// then for a column above 0, ":column", or ", column N" after "line N".
+COG_THREADSAFE int cog_wgsl_place(cog_wgsl_location at, uint32_t column, char *buffer, size_t size);
 
 // Gives found the path of each #include line in text, a source named name, resolved as cog_wgsl_preprocess resolves
 // it, the root's against its name's part before '#'; a path it would refuse is left out, for it to report.
@@ -189,9 +193,11 @@ COG_THREADSAFE void cog_wgsl_reflection_destroy(cog_wgsl_reflection *reflection)
 // The binding named name in reflection, NULL for none and for a NULL reflection.
 COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_reflection *reflection, const char *name);
 
-// Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines). A shader's source is preprocessed,
-// reflected and compiled on the main thread, at step 2 of the next frame, once there is a device; until then it
-// waits, reading PENDING. Its includes are the cog: sources registered here, which need no file system.
+// Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines). A shader's source is preprocessed by
+// cog_wgsl_read in the background, its includes read through the file space, then reflected and compiled on the main
+// thread at step 2 of the first frame that finds it preprocessed and a device; until then it reads PENDING. Its
+// errors name the file and line they point to, the root named by the handle's id, or "line N" in an unmanaged one's.
+// Includes starting with cog: are the sources registered here, which need no file system.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
 // replaces its text. Both stay valid for good.
@@ -210,12 +216,19 @@ const cog_gfx_shader_gpu *cog_gfx_shader_get_gpu(cog_gfx_shader shader);
 
 typedef enum cog_gfx_compiled { COG_GFX_COMPILED, COG_GFX_COMPILE_FAILED, COG_GFX_NO_DEVICE } cog_gfx_compiled;
 
+// Why the device refused a module: its message, made one line, and where in the module it points, from 1; line 0
+// where it points nowhere.
+typedef struct cog_gfx_refusal {
+    uint32_t line, column;
+    char why[1024];
+} cog_gfx_refusal;
+
 // The device's side of a shader, on the main thread: compiles text, the preprocessed module, and makes a bind group
 // layout for each of reflection's groups, or shares the one another shader declaring the group identically holds.
-// COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE while there is no device to compile on.
+// COMPILED with *gpu set; FAILED with *refusal set; NO_DEVICE while there is no device to compile on.
 // cog_gfx_shader_release frees what it made, letting go of its shared layouts; NULL does nothing.
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
-                                        char *why, size_t why_size);
+                                        cog_gfx_refusal *refusal);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
 
 // What a pipeline is made from, on the main thread: the shader's state, as cog_gfx_shader_get_state reads it but

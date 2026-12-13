@@ -38,8 +38,8 @@ typedef struct cog_loop_hooks {
 
 extern cog_loop_hooks cog_hooks;
 
-// Starts the loop: logs cog's version, and counts updates from cog_hooks.clock's time. Called once, before the first
-// frame, by cog_run.
+// Starts the loop: logs cog's version, counts updates from cog_hooks.clock's time, and starts audio's mix. Called
+// once, before the first frame, by cog_run.
 void cog_loop_start(void);
 
 // Runs one frame on the main thread. False once the engine has quit, when it runs nothing.
@@ -70,7 +70,7 @@ void cog_loop_sleep(void);
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update, then lets go of
-// what the engine held while it ran, as keep-awake.
+// what the engine held while it ran, as keep-awake and audio's mix.
 void cog_loop_stop(void);
 
 // ---- Platform info and device (architecture.md, Platform info and device). device.c holds what every system
@@ -128,6 +128,10 @@ bool cog_test_begin(const cog_test_desc *given, cog_test_fn body, cog_test_desc 
 // Calls body with payload, letting it step; its exit code.
 int cog_test_body(cog_test_fn body, void *payload);
 
+// Whether cog_test_run's desc asked for no_audio, so that cog_loop_start starts the mix without a device: false under
+// cog_run.
+bool cog_test_no_audio(void);
+
 // ---- Events (architecture.md, Window events and lifecycle)
 
 // The main thread records events as they happen. As the update job starts, the main thread takes those recorded so
@@ -161,6 +165,7 @@ void cog_events_deliver(void);          // the update job's, at its start
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
+void cog_input_key_repeat(cog_key key); // the system marked a down as its repeat: repeated, never pressed or down
 void cog_input_mouse_button(cog_mouse_button button, bool down);
 void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the move from the last position
 void cog_input_mouse_wheel(cog_vec2 notches);
@@ -174,6 +179,15 @@ void cog_input_touch_up(uint64_t id);
 
 void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too
 void cog_input_snapshot(void);         // the update's thread, as each update starts
+
+// What a layout types on a key, UTF-8 and terminated, upper-cased as on its cap: "" for nothing.
+typedef char cog_key_label[16];
+
+// The main thread's: what the current layout types on each key, COG_KEY_COUNT of them, read as the system starts and
+// whenever its layout changes, for the next snapshot. Only the letters, digits, Space and punctuation take their
+// label from the layout, and none that is empty or starts with a space or a control: the others, and every key until
+// then, give the US name every system shares.
+void cog_input_labels(const cog_key_label *labels);
 
 // Whether key or button is in its enum's range; if not, fails call.
 bool cog_key_ok(const char *call, cog_key key);
@@ -353,6 +367,32 @@ void cog_macos_read_cursor(cog_macos_cursor_info *info);
 // Whether IOKit's list of this process's power assertions holds PreventUserIdleDisplaySleep, keep-awake's. From any
 // thread.
 bool cog_macos_display_kept_awake(void);
+
+// The keyboard. A key code is HIToolbox's kVK_ code, and flags are NSEventModifierFlags, the device-dependent ones
+// included: IOKit's NX_*MASK.
+
+// The cog_key of the key of code, as an ISO keyboard where iso, or not; COG_KEY_UNKNOWN for a code with none.
+cog_key cog_macos_key_of_code(uint16_t code, bool iso);
+bool cog_macos_iso_keyboard(void); // whether the keyboard typed on last is ISO, as LMGetKbdType tells
+// Whether flagsChanged's flags hold key, a modifier key but Caps Lock; false for another key.
+bool cog_macos_modifier_down(cog_key key, uint64_t flags);
+
+// The NSEventTypes of the keyboard.
+typedef enum cog_macos_key_event {
+    COG_MACOS_KEY_DOWN = 10,
+    COG_MACOS_KEY_UP = 11,
+    COG_MACOS_FLAGS_CHANGED = 12,
+} cog_macos_key_event;
+
+// Posts to the application's own queue, read at the next step, the event of the key of code with flags, repeating
+// where repeat, typing typed, UTF-8, or nothing where NULL; a change of the modifiers types nothing.
+void cog_macos_post_key(cog_macos_key_event type, uint16_t code, uint64_t flags, bool repeat, const char *typed);
+
+// The layout changes this process was told of, each counted once its labels were read.
+uint64_t cog_macos_layout_changes(void);
+
+bool cog_macos_application_hidden(void); // as ⌘H hides it
+void cog_macos_unhide(void);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)

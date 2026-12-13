@@ -179,6 +179,10 @@ uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, 
 // Whether handle is an id's or a sub-id's, managed: false for one from cog_new_resource_id, for 0 and for a stale one.
 bool cog_resource_managed(uint64_t handle);
 
+// The id whose handle, or sub-id's, handle is, as cog_resource_id was given it: valid for the life of the process,
+// since an id keeps its handle. NULL for a handle from cog_new_resource_id, for 0 and for a stale one.
+const char *cog_resource_id_of(uint64_t handle);
+
 // A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
 // once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
 // returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing
@@ -193,6 +197,16 @@ void cog_resource_ready(uint64_t handle, const void *object);
 // updates to the resource until that create has landed, and applies them after its data, in order.
 void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
                           bool *reloading);
+
+// cog_resource_object for a call that refuses a handle reading FAILED, as playing a failed sound is refused: why gets
+// the reason for the call to fail with, logged once the caller's locks are let go, or "" where the read logged it
+// already, for a stale handle or one holding another type, and for 0 and a handle not reading FAILED. An id's handle
+// reads "\"<id>\" is not loaded", "\"<id>\" holds no <type>" when its id is READY without creating into it, and
+// "\"<id>\" failed" otherwise; an unmanaged one "<type> 0x<handle> failed", or "resource 0x<handle> holds no <type>"
+// while it holds nothing.
+constexpr size_t cog_resource_why_size = 256;
+void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[cog_resource_why_size]);
 
 // The game's destroy of what handle holds, which must be of type: an unmanaged resource is destroyed, and its handle
 // retired, so it is stale after; destroying an id's resource is refused, failing call. 0 and a handle of an id holding

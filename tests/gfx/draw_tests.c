@@ -161,6 +161,14 @@ static cog_gfx_shader make_quad(cog_vec4 clear, const char *fragment, cog_gfx_bl
     return shader;
 }
 
+// Steps while pipeline reads PENDING, as its shader is preprocessed in the background, reflected and compiled, for
+// as many steps as that takes: false if the engine quits first.
+static bool settle(cog_gfx_pipeline pipeline) {
+    while (cog_gfx_pipeline_get_state(pipeline) == COG_RESOURCE_PENDING)
+        if (!cog_test_step()) return false;
+    return true;
+}
+
 // Clear magenta, in BGRA order, as the target reads it.
 #define MAGENTA {255, 0, 255, 255}
 
@@ -178,6 +186,8 @@ static cog_gfx_shader make_quad(cog_vec4 clear, const char *fragment, cog_gfx_bl
 
 static void drawing_the_quad(void) {
     make_quad((cog_vec4){1, 0, 1, 1}, "fs", COG_GFX_BLEND_NONE);
+    CHECK(settle(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
     PROBE(QUAD_DRAWN);
 }
 
@@ -212,6 +222,8 @@ static void render_creating(void *, cog_gfx_texture target) {
 static void creating_in_the_render_callback(void) {
     make_resources((cog_vec4){1, 0, 1, 1});
     created_from = cog_gfx_shader_create(cog_new_resource_id(), quad_wgsl, nullptr, 0);
+    // The render callback creates the pipeline in the first frame the shader is ready.
+    while (!quad.pipeline.id) CHECK(cog_test_step());
     PROBE(QUAD_DRAWN);
     CHECK_EQ_INT(COG_RESOURCE_READY, state_once_created);
 }
@@ -239,6 +251,8 @@ static uint8_t srgb_byte(double value) {
 
 static void blending_half_alpha(void) {
     make_quad((cog_vec4){0, 0, 0, 1}, "fs_half", COG_GFX_BLEND_ALPHA);
+    CHECK(settle(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
     // Half the linear colour over black, within one step; alpha 0.5 + 1·(1 − 0.5).
     uint8_t half = srgb_byte(0.5);
     PROBE({7, 7, {0, 0, half, 255}, 1}, {12, 7, {0, half, 0, 255}, 1}, {7, 12, {half, 0, 0, 255}, 1},
@@ -268,9 +282,13 @@ static void reading_states(void) {
     cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
     CHECK(pipeline.id != 0);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(shader));
-    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(pipeline));
-    CHECK(cog_test_step());
+    // PENDING for as long as the shader is, which is preprocessed in the background for as many steps as it takes.
+    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) {
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(pipeline));
+        CHECK(cog_test_step());
+    }
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(shader));
+    CHECK(settle(pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(pipeline));
 
     cog_gfx_shader broken = cog_gfx_shader_create(
@@ -278,7 +296,7 @@ static void reading_states(void) {
     desc = quad_desc(broken, "fs", COG_GFX_BLEND_NONE);
     cog_gfx_pipeline of_broken = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
     failed_with_shader = of_broken.id;
-    CHECK(cog_test_step());
+    CHECK(settle(of_broken));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(broken));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_pipeline_get_state(of_broken));
 
@@ -390,7 +408,7 @@ static void waiting_for_loads(void) {
     PROBE(ALL_CLEAR);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(quad.pipeline));
     CHECK(release_read(0));
-    while (cog_gfx_pipeline_get_state(quad.pipeline) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle(quad.pipeline));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
     PROBE(QUAD_DRAWN);
     // A texture bound whose id still loads is skipped, and the draw needing it draws nothing until it is ready.
@@ -462,7 +480,8 @@ static void refusing_draws(void) {
     cog_gfx_pipeline_desc desc = quad_desc(shader, "fs", COG_GFX_BLEND_NONE);
     refused.stale = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
     cog_gfx_pipeline_destroy(refused.stale);
-    CHECK(cog_test_step());
+    CHECK(settle(quad.pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(quad.pipeline));
     PROBE(ALL_CLEAR);
     CHECK(refused.tried);
     CHECK_EQ_STR("cog_gfx_draw: valid only inside a pass: begin one first", refused.outside_pass);

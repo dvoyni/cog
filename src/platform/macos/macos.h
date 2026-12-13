@@ -1,4 +1,4 @@
-// What macOS's AppKit files in platform/macos/ offer each other. All of it is the main thread's.
+// What macOS's AppKit files in platform/macos/ offer each other, in Objective-C. All of it is the main thread's.
 
 #ifndef COG_PLATFORM_MACOS_H
 #define COG_PLATFORM_MACOS_H
@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-@class NSCursor, NSWindow;
+@class NSCursor, NSEvent, NSWindow;
 
 // Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
 // it could not.
@@ -46,5 +46,13 @@ void cog_macos_cursor_focus(bool focused);
 
 // The cursor the content view's cursor rect shows.
 NSCursor *cog_macos_cursor_shown(void);
+
+// Records event where it is a key's going down or up or a change of the modifiers, and gives whether it is kept from
+// AppKit: a key's going down or up without ⌘, which no menu item takes, so no responder beeps for it.
+bool cog_macos_read_key(NSEvent *event);
+
+// Reads the current layout's labels, and again whenever the selected input source changes, as the main run loop
+// delivers it. Called once, as the engine starts with a window to come.
+void cog_macos_follow_layout(void);
 
 #endif // COG_PLATFORM_MACOS_H

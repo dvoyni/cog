@@ -947,6 +947,14 @@ bool cog_resource_managed(uint64_t handle) {
     return managed;
 }
 
+const char *cog_resource_id_of(uint64_t handle) {
+    cog_mutex_lock(&registry.lock);
+    const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
+    const char *id = h && h->entry ? h->entry->id : nullptr;
+    cog_mutex_unlock(&registry.lock);
+    return id;
+}
+
 // The holder of handle if it holds object, and object is neither FAILED nor lost. Under the lock.
 static holder *holding(uint64_t handle, const void *object) {
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
@@ -985,13 +993,31 @@ void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, .
     finish(&a);
 }
 
-void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
-                          bool *reloading) {
+// Why h, the holder of handle, reads FAILED for type with no message logged: failed, or holding nothing while its id
+// is not PENDING. Under the lock.
+static void why_failed(const holder *h, uint64_t handle, const cog_resource_type *type,
+                       char why[cog_resource_why_size]) {
+    const entry *e = h->entry;
+    if (!e && h->type) {
+        snprintf(why, cog_resource_why_size, "%s 0x%016" PRIx64 " failed", type->name, handle);
+        return;
+    }
+    int n = name_of(e ? e->id : nullptr, handle, why, cog_resource_why_size);
+    if (n < 0 || (size_t)n >= cog_resource_why_size) return;
+    if (e && !e->root->refs) snprintf(why + n, cog_resource_why_size - (size_t)n, " is not loaded");
+    else if (!h->type && (!e || e->root->state == COG_RESOURCE_READY))
+        snprintf(why + n, cog_resource_why_size - (size_t)n, " holds no %s", type->name);
+    else snprintf(why + n, cog_resource_why_size - (size_t)n, " failed");
+}
+
+static void *read_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
+                         bool *reloading, char *why) {
     void *object = nullptr;
     cog_resource_state got = COG_RESOURCE_FAILED;
     bool stale = false, awaiting = false;
     const cog_resource_type *held = nullptr;
     const char *id = nullptr;
+    if (why) *why = '\0';
     cog_mutex_lock(&registry.lock);
     holder *h = cog_handle_get(&handles, handle, nullptr, &stale);
     if (h && h->type == type) {
@@ -1004,12 +1030,23 @@ void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const 
     } else if (h && h->entry && h->entry->root->refs && h->entry->root->state == COG_RESOURCE_PENDING) {
         got = COG_RESOURCE_PENDING;
     }
+    if (why && h && !held && got == COG_RESOURCE_FAILED) why_failed(h, handle, type, why);
     cog_mutex_unlock(&registry.lock);
     if (stale && handle) cog_handle_fail_stale(&handles, handle, call);
     if (held) fail_holds_another(call, id, handle, held, type);
     if (state) *state = got;
     if (reloading) *reloading = awaiting;
     return object;
+}
+
+void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
+                          bool *reloading) {
+    return read_object(handle, type, call, state, reloading, nullptr);
+}
+
+void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[cog_resource_why_size]) {
+    return read_object(handle, type, call, state, nullptr, why);
 }
 
 void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call) {

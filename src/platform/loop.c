@@ -7,6 +7,7 @@
 // at a frame are the slots passed since the last counted, however late the frame or long the previous update. Changing
 // the rate moves the origin to the next slot under the old rate and counts again from there.
 
+#include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -235,11 +236,13 @@ void cog_loop_start(void) {
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
     cog_device_start();
+    cog_audio_start(!cog_test_no_audio());
 }
 
 void cog_loop_stop(void) {
     cog_loop_wait_for_update();
     cog_device_stop();
+    cog_audio_stop();
 }
 
 // The default render: every scene with the forward pipeline, once scene draws.

@@ -301,7 +301,7 @@ COG_API COG_THREADSAFE bool        cog_is_key_down(cog_key key);
 COG_API COG_THREADSAFE bool        cog_is_key_pressed(cog_key key);
 COG_API COG_THREADSAFE bool        cog_is_key_released(cog_key key);
 COG_API COG_THREADSAFE bool        cog_is_key_repeated(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
-COG_API COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout; valid until the next update
+COG_API COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
 
 // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
 COG_API COG_THREADSAFE void        cog_set_text_input_enabled(bool enabled);   // default off; enables the IME, shows the on-screen keyboard
@@ -679,7 +679,7 @@ COG_API COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_fon
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
 // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
-// defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ.
+// defines: "NAME" (a flag) or "NAME=VALUE" (overrides a #const); WGSL text, not interpreted: "16" and "16u" differ. An empty name or value, or a newline, fails the call.
 // Preprocessing and compile errors are logged with file and line, and the shader fails.
 COG_API COG_THREADSAFE cog_gfx_shader cog_gfx_shader_create(cog_resource res, const char *wgsl,
                                                               const char *const *defines, uint32_t define_count);
