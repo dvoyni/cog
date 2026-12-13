@@ -14,7 +14,7 @@
 // into its place. A node holds a bit per kind it carries and the index of its record in that kind's table. Adding a
 // kind is a new entry here and its record's size in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,    // a cog_camera
+    COG_SCENE_CAMERA,    // a cog_scene_camera
     COG_SCENE_MESH,      // a cog_scene_node_mesh
     COG_SCENE_MATERIAL,  // a cog_material
     COG_SCENE_ANIMATION, // a cog_scene_animations
@@ -141,6 +141,13 @@ void cog_scene_inspect(bool on);
 const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
 // Cameras (camera.c).
+
+// The camera kind's record: the game's camera, and the size of the target it last rendered into, {0, 0} before its
+// first render, which a camera's rays and target pixels read between renders.
+typedef struct cog_scene_camera {
+    cog_camera camera;
+    cog_size rendered;
+} cog_scene_camera;
 
 // camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
 // viewport's height, so one unit is one pixel.

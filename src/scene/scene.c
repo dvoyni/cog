@@ -24,7 +24,7 @@
 constexpr uint32_t none = UINT32_MAX;
 
 static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
-    [COG_SCENE_CAMERA] = sizeof(cog_camera),
+    [COG_SCENE_CAMERA] = sizeof(cog_scene_camera),
     [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
     [COG_SCENE_MATERIAL] = sizeof(cog_material),
     [COG_SCENE_ANIMATION] = sizeof(cog_scene_animations),

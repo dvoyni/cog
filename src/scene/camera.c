@@ -1,5 +1,6 @@
-// Cameras: an attachment kind whose record is a copy of the game's cog_camera, a scene's cameras sorted by order, and a
-// camera's viewport and projection over a target (api.md, scene; architecture.md, Scene).
+// Cameras: an attachment kind whose record is a copy of the game's cog_camera with the size of its last render's
+// target, a scene's cameras sorted by order, a camera's viewport and projection over a target, and its rays and target
+// pixels over the target of its last render (api.md, scene; architecture.md, Scene, Cameras).
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -16,12 +17,13 @@ void cog_node_set_camera(cog_node node, const cog_camera *camera) {
         cog_scene_detach(node, COG_SCENE_CAMERA, __func__);
         return;
     }
-    cog_camera *record = cog_scene_attach(node, COG_SCENE_CAMERA, __func__);
-    if (record) *record = *camera;
+    cog_scene_camera *record = cog_scene_attach(node, COG_SCENE_CAMERA, __func__);
+    if (record) record->camera = *camera;
 }
 
 const cog_camera *cog_node_get_camera(cog_node node) {
-    return cog_scene_get_record(node, COG_SCENE_CAMERA, __func__);
+    const cog_scene_camera *record = cog_scene_get_record(node, COG_SCENE_CAMERA, __func__);
+    return record ? &record->camera : nullptr;
 }
 
 void cog_scene_cameras_free(cog_scene_cameras *cameras) {
@@ -36,11 +38,11 @@ void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *t
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     // An insertion sort, stable, as cameras are few.
-    const cog_camera *records = (const cog_camera *)table->records;
+    const cog_scene_camera *records = (const cog_scene_camera *)table->records;
     uint32_t *order = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, table->count);
     for (uint32_t i = 0; i < table->count; i++) {
         uint32_t at = i;
-        for (; at > 0 && records[order[at - 1]].order > records[i].order; at--) order[at] = order[at - 1];
+        for (; at > 0 && records[order[at - 1]].camera.order > records[i].camera.order; at--) order[at] = order[at - 1];
         order[at] = i;
     }
     cog_node *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_node, table->count);
@@ -83,4 +85,72 @@ cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, floa
     return cog_mat4_perspective(camera->fov_y ? camera->fov_y : cog_deg_to_rad(default_fov_y_degrees), width / height,
                                 camera->near_plane ? camera->near_plane : default_near,
                                 camera->far_plane ? camera->far_plane : default_far);
+}
+
+// camera_node's viewport in the target of its last render, its projection over that viewport, and its world
+// transform: false for 0 silently, for a stale node or one without a camera failing call, and
+// before its first render or while its viewport there has no size.
+static bool rendered_view(cog_node camera_node, const char *call, cog_rect *viewport, cog_mat4 *projection,
+                          cog_mat4 *world) {
+    const cog_scene_camera *record = cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call);
+    if (!record) {
+        if (cog_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
+        return false;
+    }
+    *viewport = cog_scene_camera_viewport(&record->camera, record->rendered);
+    if (viewport->w <= 0 || viewport->h <= 0) return false;
+    *projection = cog_scene_camera_projection(&record->camera, viewport->w, viewport->h);
+    *world = cog_node_get_world_transform(camera_node);
+    return true;
+}
+
+// Whether pixel lies in viewport, its left and top edges in and its right and bottom ones out, so viewports sharing an
+// edge never both hold a pixel.
+static bool holds(cog_rect viewport, cog_vec2 pixel) {
+    return pixel.x >= viewport.x && pixel.x < viewport.x + viewport.w && pixel.y >= viewport.y &&
+           pixel.y < viewport.y + viewport.h;
+}
+
+// m times (p, 1), with its w.
+static cog_vec4 transform(cog_mat4 m, cog_vec3 p) {
+    cog_vec3 xyz = cog_mat4_transform_point(m, p);
+    return (cog_vec4){xyz.x, xyz.y, xyz.z, m.m[3] * p.x + m.m[7] * p.y + m.m[11] * p.z + m.m[15]};
+}
+
+// The view-space point under clip x, y at depth, through inverse, a projection's inverse.
+static cog_vec3 unproject(cog_mat4 inverse, float x, float y, float depth) {
+    cog_vec4 p = transform(inverse, (cog_vec3){x, y, depth});
+    return (cog_vec3){p.x / p.w, p.y / p.w, p.z / p.w};
+}
+
+bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray) {
+    if (ray) *ray = (cog_ray){};
+    cog_rect viewport;
+    cog_mat4 projection, world;
+    if (!rendered_view(camera_node, __func__, &viewport, &projection, &world)) return false;
+    // In clip space, through the projection's inverse to the near and far planes, then into the world: inverted apart,
+    // the far plane loses less to rounding.
+    float x = (target_pixel.x - viewport.x) / viewport.w * 2 - 1;
+    float y = 1 - (target_pixel.y - viewport.y) / viewport.h * 2;
+    cog_mat4 inverse = cog_mat4_invert(projection);
+    cog_vec3 near_point = unproject(inverse, x, y, 0), far_point = unproject(inverse, x, y, 1);
+    if (ray)
+        *ray = (cog_ray){cog_mat4_transform_point(world, near_point),
+                         cog_vec3_normalize(cog_mat4_transform_direction(world, cog_vec3_sub(far_point, near_point)))};
+    return holds(viewport, target_pixel);
+}
+
+bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position, cog_vec2 *pixel) {
+    if (pixel) *pixel = (cog_vec2){};
+    cog_rect viewport;
+    cog_mat4 projection, world;
+    if (!rendered_view(camera_node, __func__, &viewport, &projection, &world)) return false;
+    cog_vec4 clip = transform(projection, cog_mat4_transform_point(cog_mat4_invert(world), world_position));
+    // A perspective w is the distance in front of the camera: behind it, dividing by its size keeps the position's side
+    // of the centre, and in the camera's plane, near 0, puts it far outside. An orthographic w is always 1.
+    float w = fmaxf(fabsf(clip.w), 1e-6f);
+    cog_vec2 at = {viewport.x + (clip.x / w + 1) / 2 * viewport.w, viewport.y + (1 - clip.y / w) / 2 * viewport.h};
+    if (pixel) *pixel = at;
+    float depth = clip.z / clip.w;
+    return clip.w > 0 && depth >= 0 && depth <= 1 && holds(viewport, at);
 }
