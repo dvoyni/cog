@@ -99,6 +99,15 @@ bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
     ma_uint32 channels, sample_rate;
     ma_uint64 length = 0, read = 0;
     ma_decoder_get_data_format(&decoder, nullptr, &channels, &sample_rate, nullptr, 0);
+    if (channels > 2) {
+        // The pan law has two sides, so the decoder mixes more channels down to them.
+        ma_decoder_uninit(&decoder);
+        config.channels = channels = 2;
+        if (ma_decoder_init_memory(sound->file, sound->file_size, &config, &decoder) != MA_SUCCESS) {
+            snprintf(why, cog_audio_why_size, "not a WAV file");
+            return false;
+        }
+    }
     ma_decoder_get_length_in_pcm_frames(&decoder, &length);
     float *frames = cog_alloc((length ? length : 1) * channels * sizeof *frames);
     ma_result result = ma_decoder_read_pcm_frames(&decoder, frames, length, &read);
@@ -117,17 +126,23 @@ bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
 
 #if !defined(__wasm__)
 
-// The mix: miniaudio's engine, with its spatializer off, since cog computes gain and pan itself (architecture.md,
-// Audio). Voices queued from any thread join it as it next renders, on the device's thread or a test's, which alone
-// reads its engine and voices from then on, until it stops on the main thread.
+// The mix: miniaudio's engine, each voice a node of its graph that renders it with cog's own pitch, gain and pan
+// (voice.c), since cog computes them itself (architecture.md, Audio). A node with no inputs renders only the frames
+// asked of it, where an engine sound reads its source ahead, so a call applied before a render reaches that render's
+// first frame; and the voice's own resampler gives its sound back sample for sample at pitch 1, where miniaudio's
+// delays it by a frame. Voices queued from any thread join the mix as it next renders, on the device's thread or a
+// test's, which alone reads its engine and voices from then on, until it stops on the main thread.
 
 constexpr uint32_t mix_channels = 2, mix_rate_without_device = 48000;
 
-// A voice in the engine: the reader of its sound's frames, and its engine sound.
+// A voice in the engine: its node, which renders it.
 typedef struct playing {
-    ma_audio_buffer_ref source;
-    ma_sound sound;
+    ma_node_base node;
+    cog_audio_voice *voice;
 } playing;
+
+static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out, ma_uint32 *frames);
+static const ma_node_vtable voice_node = {.onProcess = render_voice, .inputBusCount = 0, .outputBusCount = 1};
 
 typedef enum mix_mode { STOPPED, ON_DEVICE, WITHOUT_DEVICE } mix_mode;
 
@@ -156,25 +171,29 @@ static void take_queued(void) {
     }
 }
 
-// Starts voice's sound in the engine: false if miniaudio could not, logged.
+static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out, ma_uint32 *frames) {
+    *frames = cog_audio_voice_read(((playing *)node)->voice, out[0], *frames, ma_engine_get_sample_rate(&mix.engine));
+}
+
+// Starts voice in the engine, its node mixed into the output: false if miniaudio could not, logged.
 static bool start(cog_audio_voice *voice) {
-    const cog_audio_sound *sound = voice->sound;
     playing *p = cog_alloc(sizeof *p);
-    ma_audio_buffer_ref_init(ma_format_f32, sound->channels, sound->frames, sound->frame_count, &p->source);
-    p->source.sampleRate = sound->sample_rate;
-    // miniaudio's pitch resampler delays a sound by a frame even at pitch 1, so it runs only where the sound's rate is
-    // not the mix's; pitches come with #1543.
-    ma_result result = ma_sound_init_from_data_source(
-        &mix.engine, &p->source, MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_NO_PITCH, nullptr, &p->sound);
+    p->voice = voice;
+    ma_node_config config = ma_node_config_init();
+    config.vtable = &voice_node;
+    config.pOutputChannels = &mix_channels;
+    ma_result result = ma_node_init(ma_engine_get_node_graph(&mix.engine), &config, nullptr, &p->node);
+    if (result == MA_SUCCESS) {
+        result = ma_node_attach_output_bus(&p->node, 0, ma_engine_get_endpoint(&mix.engine), 0);
+        if (result != MA_SUCCESS) ma_node_uninit(&p->node, nullptr);
+    }
     if (result != MA_SUCCESS) {
-        ma_audio_buffer_ref_uninit(&p->source);
         cog_free(p);
         cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
                        ma_result_description(result));
         return false;
     }
     voice->playing = p;
-    ma_sound_start(&p->sound);
     return true;
 }
 
@@ -195,15 +214,14 @@ static bool ends_before_render(cog_audio_voice *voice) {
 static void end(cog_audio_voice *voice) {
     playing *p = voice->playing;
     if (p) {
-        ma_sound_uninit(&p->sound);
-        ma_audio_buffer_ref_uninit(&p->source);
+        ma_node_uninit(&p->node, nullptr);
         cog_free(p);
     }
     cog_audio_voice_end(voice);
 }
 
-static bool at_end(cog_audio_voice *voice) {
-    return voice->playing && ma_sound_at_end(&((playing *)voice->playing)->sound);
+static bool ended(cog_audio_voice *voice) {
+    return voice->ended;
 }
 
 // Ends the mix's voices for which ends holds.
@@ -219,13 +237,14 @@ static void end_where(bool (*ends)(cog_audio_voice *voice)) {
     }
 }
 
-// Renders the next frames: the voices queued joined and brought up to date, the engine read, and the voices it
-// played to their end ended.
+// Renders the next frames: the voices queued joined and brought up to date, their calls applied, the engine read, and
+// the voices stopped or played to their end ended.
 static void render(float *samples, uint32_t frames) {
     take_queued();
     end_where(ends_before_render);
+    cog_audio_voices_apply(ma_engine_get_sample_rate(&mix.engine));
     ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
-    end_where(at_end);
+    end_where(ended);
 }
 
 static void render_to_device(ma_device *, void *samples, const void *, ma_uint32 frames) {

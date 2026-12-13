@@ -846,13 +846,13 @@ typedef struct cog_voice_desc {
 } cog_voice_desc;
 
 COG_API COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed
-COG_API COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);
-COG_API COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);
-COG_API COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);
+COG_API COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it; at once if paused or not yet started
+COG_API COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
+COG_API COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
 COG_API COG_THREADSAFE void      cog_voice_set_pan(cog_voice voice, float pan);
 COG_API COG_THREADSAFE void      cog_voice_set_position(cog_voice voice, cog_vec3 position);
-COG_API COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);
-COG_API COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);
+COG_API COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   // silent, holding its place and its fade
+COG_API COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // until it ends, paused or not
 
 // Buses: a tree under the master bus
 COG_API COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master

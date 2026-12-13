@@ -91,7 +91,7 @@ const test_programs = [_]Sources{
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "device_tests.c", "includes_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c" } },
     .{ .dir = "scene", .files = &.{ "camera_tests.c", "node_tests.c", "transform_tests.c", "tree_tests.c" } },
-    .{ .dir = "audio", .files = &.{"sound_tests.c"} },
+    .{ .dir = "audio", .files = &.{ "sound_tests.c", "voice_tests.c" } },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own

@@ -8,6 +8,7 @@
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "mix.h"
 #include "run.h"
 #include "test.h"
 
@@ -19,36 +20,12 @@
 // The sound the tests play: 1000 frames of 48 kHz stereo, each sample its own value, in a WAV file of 32-bit floats,
 // so the mix gives them back exactly.
 
-constexpr uint32_t sound_frames = 1000, rate = 48000;
+constexpr uint32_t sound_frames = 1000;
 static float waveform[sound_frames * 2];
-static unsigned char wav[44 + sizeof waveform];
-
-static void put_u16(unsigned char *at, uint16_t value) {
-    at[0] = (unsigned char)value;
-    at[1] = (unsigned char)(value >> 8);
-}
-
-static void put_u32(unsigned char *at, uint32_t value) {
-    put_u16(at, (uint16_t)value);
-    put_u16(at + 2, (uint16_t)(value >> 16));
-}
 
 static cog_bytes make_wav(void) {
-    for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = (float)((i * 37 + i % 2 * 11) % 200) / 200 - 0.5f;
-    memcpy(wav, "RIFF", 4);
-    put_u32(wav + 4, sizeof wav - 8);
-    memcpy(wav + 8, "WAVEfmt ", 8);
-    put_u32(wav + 16, 16);
-    put_u16(wav + 20, 3); // IEEE float
-    put_u16(wav + 22, 2);
-    put_u32(wav + 24, rate);
-    put_u32(wav + 28, rate * 2 * sizeof(float));
-    put_u16(wav + 32, 2 * sizeof(float));
-    put_u16(wav + 34, 32);
-    memcpy(wav + 36, "data", 4);
-    put_u32(wav + 40, sizeof waveform);
-    memcpy(wav + 44, waveform, sizeof waveform);
-    return COG_BYTES(wav);
+    for (uint32_t i = 0; i < sound_frames * 2; i++) waveform[i] = waveform_at(i);
+    return wav_of(waveform, sound_frames, 2);
 }
 
 static const char not_a_wav[] = "certainly not a RIFF WAVE file";
@@ -87,59 +64,14 @@ TEST(rendering_the_mix_outside_cog_test_run_fails) {
 
 #if TARGET_OS_OSX
 
-// What the engine tests share: the run, a sound created and decoded, and the mix rendered and compared.
-
-static cog_gfx_texture acquire_none(void) {
-    return (cog_gfx_texture){};
-}
-
-static void (*checks)(void);
-
-static int body_checking(void *) {
-    checks();
-    return 0;
-}
-
-// Runs check as the body, offscreen without an audio device, rendering nothing, each update calling update.
-static void run_without_device(cog_update_fn update, void (*check)(void)) {
-    checks = check;
-    cog_hooks.acquire = acquire_none;
-    cog_on_update(update, nullptr);
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_checking, nullptr));
-}
-
-// Steps until sound is no longer pending, however long its decode takes, and gives its state.
-static cog_resource_state settle(cog_sound sound) {
-    while (cog_sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
-    return cog_sound_get_state(sound);
-}
-
 static cog_sound decoded(void) {
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), make_wav(), false);
-    settle(sound);
-    return sound;
-}
-
-constexpr uint32_t most_frames = 2048;
-static float rendered[most_frames * 2];
-
-// Renders frames, which must all be written.
-static void render(uint32_t frames) {
-    memset(rendered, 0xff, sizeof rendered);
-    CHECK_EQ_UINT(frames, cog_test_audio_render(rendered, frames));
+    return decoded_from(make_wav());
 }
 
 // The first index of count samples rendered from at that differs from the waveform's from its frame `from`, or count.
 static uint32_t first_unlike(uint32_t at, uint32_t from, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
         if (fabsf(rendered[at + i] - waveform[from * 2 + i]) > 1e-6f) return i;
-    return count;
-}
-
-// The first index of count samples rendered from at that is not silent, or count.
-static uint32_t first_sound(uint32_t at, uint32_t count) {
-    for (uint32_t i = 0; i < count; i++)
-        if (rendered[at + i] != 0) return i;
     return count;
 }
 
@@ -240,9 +172,11 @@ static void check_creating_from_a_job(void) {
     failed = create_from_a_job((cog_bytes){not_a_wav, sizeof not_a_wav});
     CHECK(failed.id);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(failed));
+    wait_for_errors(1);
 }
 
 TEST_CHILD(creates_from_a_job) {
+    hear_errors();
     run_without_device(nullptr, check_creating_from_a_job);
     printf("failed: 0x%016" PRIx64 "\n", failed.id);
 }
@@ -267,6 +201,7 @@ static char play_error[160];
 static void check_playing_a_failed_sound(void) {
     cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
+    wait_for_errors(1);
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
     snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
     char expected[160];
@@ -275,6 +210,7 @@ static void check_playing_a_failed_sound(void) {
 }
 
 TEST_CHILD(plays_a_failed_sound) {
+    hear_errors();
     run_without_device(nullptr, check_playing_a_failed_sound);
 }
 
@@ -294,11 +230,13 @@ static void load_no_wav(void *, cog_resource res, const char *, cog_bytes, bool)
 static void check_playing_a_failed_id(void) {
     cog_sound sound = cog_sound_get("audio/no wav.wav");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
+    wait_for_errors(1);
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
     CHECK_EQ_STR("cog_sound_play: \"audio/no wav.wav\" failed", cog_get_last_error());
 }
 
 TEST_CHILD(plays_a_failed_id) {
+    hear_errors();
     cog_on_resource_request("audio/*.wav", false, load_no_wav, nullptr);
     run_without_device(nullptr, check_playing_a_failed_id);
 }
@@ -307,9 +245,9 @@ TEST(playing_a_sound_whose_id_failed_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(plays_a_failed_id, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    // The id's failure is logged on the thread that decoded it, so either line may come first.
-    CHECK(strstr(after_version(&child), "ERROR: \"audio/no wav.wav\": sound: not a WAV file\n"));
-    CHECK(strstr(after_version(&child), "ERROR: cog_sound_play: \"audio/no wav.wav\" failed\n"));
+    CHECK_EQ_STR("ERROR: \"audio/no wav.wav\": sound: not a WAV file\n"
+                 "ERROR: cog_sound_play: \"audio/no wav.wav\" failed\n",
+                 after_version(&child));
 }
 
 // Destroyed while its voice plays: the mix is silent from the next step on, and the voice ends.
@@ -368,7 +306,7 @@ static void check_playing_while_pending(void) {
     __atomic_store_n(&loader_gate, 1, __ATOMIC_RELEASE);
     cog_wake_all(&loader_gate);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
-    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("audio/pending.wav"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("audio/pending.wav"));
     render(500);
     CHECK_EQ_UINT(1000, first_unlike(0, 0, 1000));
 }
