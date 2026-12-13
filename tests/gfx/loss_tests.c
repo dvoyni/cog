@@ -231,8 +231,10 @@ static void reloading_a_loaders_resources(void) {
     CHECK_EQ_UINT(1, loader.calls);
     CHECK(!loader.reload);
 
-    // The done event is heard at the next update.
+    // The done event is heard at the next update. Whether a loading event came before it depends on whether an update
+    // ran while the first load was in flight, so only the reload's events, which the held read makes certain, are read.
     while (heard_done() < 1) CHECK(cog_test_step());
+    size_t first_load = strlen(progress);
     cog_test_lose_device();
     while (!__atomic_load_n(&loader.held, __ATOMIC_ACQUIRE)) CHECK(cog_test_step());
     // An update sees the reload in flight before it is let go.
@@ -247,9 +249,9 @@ static void reloading_a_loaders_resources(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(quad.shader));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(quad.texture));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_pipeline_get_state(cog_gfx_pipeline_get("loss/quad#compute")));
-    // Loading while it reloads, then done, as for its first load.
+    // Loading while it reloads, then done.
     while (heard_done() < 2) CHECK(cog_test_step());
-    CHECK(loaded_then_done(progress, 2));
+    CHECK(loaded_then_done(progress + first_load, 1));
     CHECK_EQ_UINT(1, losses);
 }
 
