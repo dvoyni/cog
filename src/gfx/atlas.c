@@ -231,7 +231,7 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
         unref_atlas(a);
         return (cog_gfx_atlas){};
     }
-    cog_gfx_queue_write(&(cog_gfx_write){.texture = object, .done = texture_made, .payload = a});
+    cog_gfx_queue_write(&(cog_gfx_write){.object = object, .done = texture_made, .payload = a});
     return (cog_gfx_atlas){handle};
 }
 
@@ -323,7 +323,7 @@ static void write_pixels(sprite *s, const void *pixels) {
     size_t bytes = (size_t)cell.size.w * (size_t)cell.size.h * pixel_bytes;
     void *filled = cog_alloc(bytes);
     cog_gfx_fill_cell(filled, cell, pixels, s->size, pixel_bytes, s->desc.flags & COG_GFX_SPRITE_WRAP);
-    cog_gfx_queue_write_taking(&(cog_gfx_write){.texture = a->object,
+    cog_gfx_queue_write_taking(&(cog_gfx_write){.object = a->object,
                                                 .layer = s->layer,
                                                 .x = s->x - cell.lead,
                                                 .y = s->y - cell.lead,

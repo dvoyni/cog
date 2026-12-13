@@ -89,7 +89,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "bindings_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c", "text_tests.c", "texture_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "shader_tests.c", "text_tests.c", "texture_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "camera_tests.c", "draw_tests.c", "light_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "prepare_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c" } },
     .{ .dir = "audio", .files = &.{ "sound_tests.c", "stream_tests.c", "voice_tests.c" } },
 };

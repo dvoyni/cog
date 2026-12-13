@@ -7,12 +7,11 @@
 // its buffers hold. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends, across pipeline changes: a ready pipeline's object, which stays
-// until the frame ends; a hold on each ready buffer, texture and sampler, whose GPU object a destroy inside the render
-// callback may release at once; and each data binding's bytes, copied into the frame's uniform memory as it is set,
-// so each draw reads the bytes set before it. One set before it was ready, or released since, is skipped: a draw
-// needing it draws nothing, and logs nothing (architecture.md, Resources). A binding the shader takes as a uniform
-// buffer among its first few takes a dynamic offset, so draws whose data bindings differ only in their bytes share a
-// bind group.
+// until the frame ends; a hold on each ready buffer, texture and sampler, whose GPU object a destroy releases only at
+// step 2 of the next frame; and each data binding's bytes, copied into the frame's uniform memory as it is set, so each
+// draw reads the bytes set before it. One set before it was ready, or released since, is skipped: a draw needing it
+// draws nothing, and logs nothing (architecture.md, Resources). A binding the shader takes as a uniform buffer among
+// its first few takes a dynamic offset, so draws whose data bindings differ only in their bytes share a bind group.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
