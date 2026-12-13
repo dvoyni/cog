@@ -262,6 +262,107 @@ bool cog_gamepad_slot_ok(const char *call, uint32_t slot);
 bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button);
 bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis);
 
+// ---- Gamepad mappings (architecture.md, Input)
+
+// Windows and Linux map a raw device to the standard layout through SDL_GameControllerDB, embedded in their libraries
+// alone, its lines read as SDL reads them and applied as GLFW applies them (platform/native/gamepad_mappings.c). A
+// device no line maps gets no slot. Every call is pure: none touches the slots.
+
+#if defined(_WIN32)
+#define COG_GAMEPAD_PLATFORM "Windows" // the database's platform: field for the built system
+#elif defined(__linux__) && !defined(__ANDROID__)
+#define COG_GAMEPAD_PLATFORM "Linux"
+#endif
+
+#if defined(COG_GAMEPAD_PLATFORM)
+// A device's GUID, as SDL builds it.
+typedef struct cog_gamepad_guid {
+    uint8_t bytes[16];
+} cog_gamepad_guid;
+
+// SDL's GUID for a device: the bus, the CRC-16 of name, NULL reading as "", then with a vendor the vendor, product and
+// version, each 16 bits little-endian and the first two followed by zeros, else name's first 11 bytes. SDL's driver
+// mark and data in bytes 14 and 15 are 0: a backend sets 'x' in byte 14 for an XInput device.
+cog_gamepad_guid cog_gamepad_make_guid(uint16_t bus, uint16_t vendor, uint16_t product, uint16_t version,
+                                       const char *name);
+
+typedef enum cog_gamepad_input_kind : uint8_t {
+    COG_GAMEPAD_INPUT_NONE, // unbound: its button reads up, its axis 0
+    COG_GAMEPAD_INPUT_BUTTON,
+    COG_GAMEPAD_INPUT_AXIS,
+    COG_GAMEPAD_INPUT_HAT,
+} cog_gamepad_input_kind;
+
+// The raw input a line binds one output to: `bN`, `aN` or `hN.M`.
+typedef struct cog_gamepad_input {
+    cog_gamepad_input_kind kind;
+    uint8_t index;         // the button's, axis's or hat's
+    uint8_t hat_direction; // a hat's bits that press it, SDL's: 1 up, 2 right, 4 down, 8 left
+    // The axis's range read, from its rest to its far end: -1 to 1 for the whole axis, 0 to 1 for `+`, 0 to -1 for
+    // `-`, each swapped by `~`.
+    int8_t from, to;
+} cog_gamepad_input;
+
+// A line, parsed: what each output of the standard layout reads.
+typedef struct cog_gamepad_mapping {
+    cog_gamepad_guid guid; // its CRC bytes 0, as the database writes it; all 0 for the "xinput" line
+    bool xinput;           // the line for an XInput device no other line maps, whose GUID field is "xinput"
+    uint16_t crc;          // the line's crc: field, the CRC-16 of the names it maps; 0 without one
+    cog_gamepad_input buttons[COG_GAMEPAD_BUTTON_COUNT];
+    cog_gamepad_input axes[COG_GAMEPAD_AXIS_COUNT];
+    // The sticks' halves a `-` or `+` output binds, as in `-leftx:b2`: [axis][0] the negative, [axis][1] the positive.
+    cog_gamepad_input stick_halves[COG_GAMEPAD_LEFT_TRIGGER][2];
+} cog_gamepad_mapping;
+
+typedef enum cog_gamepad_line_kind : uint8_t {
+    COG_GAMEPAD_LINE_MAPPING,   // a mapping for the platform, parsed
+    COG_GAMEPAD_LINE_OTHER,     // blank, a comment, another platform's or one its hint: leaves out
+    COG_GAMEPAD_LINE_MALFORMED, // the platform's, but not a mapping
+} cog_gamepad_line_kind;
+
+// Parses one line of a database, without its line break, for platform, such as COG_GAMEPAD_PLATFORM: mapping is
+// filled only for a COG_GAMEPAD_LINE_MAPPING. A hint: on SDL's button labels reads them off, so of two lines that
+// differ in it the positional one is taken; any other hint reads its default. `misc1`, the paddles, the touchpad and
+// other fields are dropped.
+cog_gamepad_line_kind cog_gamepad_parse_line(const char *line, size_t length, const char *platform,
+                                             cog_gamepad_mapping *mapping);
+
+// Finds guid's line among text's lines for platform, as SDL does: the line whose crc: field is guid's CRC, else the
+// first without one; failing both, the same ignoring the version where guid has a vendor and product; failing that,
+// for a GUID with 'x' in byte 14, the "xinput" line. True with mapping filled, false when no line maps guid.
+bool cog_gamepad_find_mapping_in(const char *text, size_t size, const char *platform, cog_gamepad_guid guid,
+                                 cog_gamepad_mapping *mapping);
+// As cog_gamepad_find_mapping_in among the embedded database's lines for COG_GAMEPAD_PLATFORM.
+bool cog_gamepad_find_mapping(cog_gamepad_guid guid, cog_gamepad_mapping *mapping);
+
+// The embedded database's text, of size bytes: for tests.
+const char *cog_gamepad_database(size_t *size);
+
+// A raw device's state, numbered as SDL numbers its inputs on the system. An input past the counts reads unbound.
+typedef struct cog_gamepad_raw_state {
+    const float *axes; // -1 to 1 each, in the system's own direction: SDL's, +Y down
+    uint32_t axis_count;
+    const bool *buttons;
+    uint32_t button_count;
+    const uint8_t *hats; // SDL's direction bits each
+    uint32_t hat_count;
+} cog_gamepad_raw_state;
+
+// The standard layout's state: sticks -1 to 1, +Y down, triggers 0 to 1, raw.
+typedef struct cog_gamepad_layout_state {
+    bool buttons[COG_GAMEPAD_BUTTON_COUNT];
+    float axes[COG_GAMEPAD_AXIS_COUNT];
+} cog_gamepad_layout_state;
+
+// Applies mapping to raw as GLFW's glfwGetGamepadState does, a trigger's -1 to 1 there reading 0 to 1 here: an axis
+// read into an axis keeps its value, scaled from its half where `+` or `-` names one and negated by `~`; into a button
+// it presses from its range's middle on; a button or hat reads its range's ends. A stick's halves add to its whole.
+// Where GLFW reads a `-` half into an axis from its far end and ignores `~` into a button, they read as SDL reads
+// them: from rest, and reversed.
+cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *mapping,
+                                                   const cog_gamepad_raw_state *raw);
+#endif
+
 // ---- Files (architecture.md, Files)
 
 // The writes and removes the file space has started that their file systems have not completed, those the game
