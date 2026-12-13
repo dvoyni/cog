@@ -710,9 +710,11 @@ typedef enum cog_gfx_buffer_usage {
 // usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
-COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);   // copied
+// Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer
+// still loading, or reloading, is held and applied after its loader's data, in order.
+COG_THREADSAFE void           cog_gfx_buffer_update(cog_gfx_buffer buffer, uint64_t offset, cog_bytes data);
 COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_get(const char *id);   // loads on first use; 0 if the id holds another type
-COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);
+COG_THREADSAFE void           cog_gfx_buffer_destroy(cog_gfx_buffer buffer);   // freed once the GPU is done with it
 ```
 
 ### Textures

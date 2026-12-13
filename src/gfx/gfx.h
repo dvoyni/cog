@@ -347,7 +347,8 @@ extern bool cog_gfx_without_compression;
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
 // main thread makes the object's GPU object with cog_gfx_make at step 2 of the next frame, or at once inside the render
 // callback, and the object turns READY, or FAILED if the device refused it. Uploads that find no device yet wait for
-// it, and are made once it opens. Destroying the object releases its GPU object on the main thread, after its upload.
+// it, and are made once it opens. Destroying the object releases its GPU object on the main thread at step 2 of the
+// next frame, after its upload, which makes none once the object is destroyed.
 
 typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_KIND_SAMPLER } cog_gfx_kind;
 
@@ -413,7 +414,7 @@ typedef struct cog_gfx_object {
     // cog_gfx_put's own.
     uint64_t handle;
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
-    bool released;  // the main thread's: its handle let it go
+    bool released;  // its handle let it go, atomically
     bool decoding;  // an image texture's until its file has decoded, under the held lock: its shape is not known yet,
                     // and its updates are held
     bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
@@ -444,16 +445,18 @@ void cog_gfx_object_hold(cog_gfx_object *object);
 void cog_gfx_object_drop(cog_gfx_object *object);
 
 // A write of pixels into a region of one mip of one layer, cube face or 3D slice of a texture, such as a sprite's into
-// its atlas's page. A texture whose layers were raised since it was made grows first, as cog_gfx_grow_texture grows it.
+// its atlas's page, or of bytes into a buffer at an offset. A texture whose layers were raised since it was made grows
+// first, as cog_gfx_grow_texture grows it.
 typedef struct cog_gfx_write {
-    cog_gfx_object *texture;
+    cog_gfx_object *object; // the texture or the buffer written into
+    uint64_t offset;        // a buffer's: where data goes, as data.size, a multiple of 4
     uint32_t mip, layer;
     int32_t x, y;
     cog_size size;    // in pixels, whole blocks in a compressed format, rounded up past the mip's edge
     const void *data; // tightly packed in the texture's format, rows of blocks in a compressed one; NULL writes nothing
     size_t bytes;     // data's
     bool mips;        // in place of data: renders every mip below mip 0, of every layer, from the one above
-    // Called on the main thread once written: ok, or not with why, as when the texture was not made.
+    // Called on the main thread once written: ok, or not with why, as when the object was not made.
     void (*done)(void *payload, bool ok, const char *why);
     void *payload;
 } cog_gfx_write;
@@ -476,12 +479,17 @@ void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region,
 // logged once it lands.
 void cog_gfx_queue_mips(uint64_t handle, const char *call);
 
-// Queues write, copied with its data and holding its texture, to run on the main thread after the uploads and writes
-// queued before it, its texture's upload among them: at step 2 of the next frame, or at once inside the render
+// cog_gfx_queue_update for buffer handle: data, copied, written at offset, both multiples of 4, which the caller
+// checks. One ending past the buffer fails call, or, held, is logged once its buffer lands.
+void cog_gfx_queue_buffer_update(uint64_t handle, uint64_t offset, cog_bytes data, const char *call);
+
+// Queues write, copied with its data and holding its object, to run on the main thread after the uploads and writes
+// queued before it, its object's upload among them: at step 2 of the next frame, or at once inside the render
 // callback, waiting for the device as uploads do.
 void cog_gfx_queue_write(const cog_gfx_write *write);
 
-// The types' destroy: releases object on the main thread, after its upload, and gives up its handle's reference.
+// The types' destroy: releases object on the main thread at step 2 of the next frame, even from the render callback,
+// so never while a frame's commands that may use it are encoded, and gives up its handle's reference.
 void cog_gfx_release(void *object);
 
 // Makes the uploads waiting for the device: device.c's, once it has made it.
@@ -765,8 +773,10 @@ bool cog_gfx_rendering(void);
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]);
 void cog_gfx_unmake(cog_gfx_object *object);
 
-// Writes write's data into its texture, made: false with the device's reason in why when it refused it. The device's.
+// Writes write's data into its texture, or its buffer, made: false with the device's reason in why when it refused it.
+// The device's.
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]);
 
 // Renders every mip of texture, made, below mip 0, of each layer, from the one above, in commands of its own
 // submitted at once, so in order with the writes before and after it: false with the device's reason in why when it

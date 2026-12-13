@@ -261,9 +261,10 @@ static struct {
     cog_gfx_pipeline pipeline;
     cog_gfx_texture white, green;
     cog_gfx_sampler nearest;
-    bool measured;
-    // The bind groups cached in the measured frame: once the pipeline's are dropped, then after each step.
-    uint32_t dropped, after_one, after_two, after_green, after_destroy, after_replace, after_redraw;
+    bool measured, released;
+    // The bind groups cached in the measured frame: once the pipeline's are dropped, then after each step; and in the
+    // frame after it, before it draws.
+    uint32_t dropped, after_one, after_two, after_green, after_destroy, after_replace, after_redraw, after_release;
 } cached;
 
 static cog_gfx_texture one_texel(const uint8_t rgba[4]) {
@@ -289,9 +290,14 @@ static void replace(cog_gfx_texture texture, const uint8_t rgba[4]) {
 // The top left quadrant tinted white and the top right magenta, from the white texture. Once, in the frame PROBE
 // reads, with the pipeline's bind groups dropped first and counted after each step: the bottom left from the green
 // texture, white; the green texture destroyed; the white one's GPU object replaced, red, and the top left drawn again.
+// They are counted once more in the next frame, before it draws, once the green texture's release has run.
 static void render_cached(void *, cog_gfx_texture target) {
     pass_begin(target, false);
     if (cog_gfx_pipeline_get_state(cached.pipeline) == COG_RESOURCE_READY) {
+        if (cached.measured && !cached.released) {
+            cached.released = true;
+            cached.after_release = cog_gfx_bind_group_count();
+        }
         bool measure = probe.wanted && !cached.measured;
         if (measure) {
             cached.measured = true;
@@ -312,7 +318,8 @@ static void render_cached(void *, cog_gfx_texture target) {
             COG_GFX_SET_GROUP(0, {.texture = cached.green}, {}, {.data = quad_bytes(&bottom_left)});
             cog_gfx_draw(0, 6, 1);
             cached.after_green = cog_gfx_bind_group_count();
-            // Inside the render callback, the destroy applies at once.
+            // Inside the render callback, the destroy applies to the handle at once, and its GPU object goes at step 2
+            // of the next frame, once this frame's commands, which use it, are submitted.
             cog_gfx_texture_destroy(cached.green);
             cached.after_destroy = cog_gfx_bind_group_count();
             replace(cached.white, (uint8_t[]){255, 0, 0, 255});
@@ -341,13 +348,16 @@ static void caching_groups(void) {
     CHECK_EQ_UINT(1, cached.after_one);
     CHECK_EQ_UINT(1, cached.after_two);
     CHECK_EQ_UINT(2, cached.after_green);
-    // Destroying the green texture drops the bind group holding it, and replacing the white one's GPU object the one
-    // holding that; the next draw makes one with the new.
-    CHECK_EQ_UINT(1, cached.after_destroy);
-    CHECK_EQ_UINT(0, cached.after_replace);
-    CHECK_EQ_UINT(1, cached.after_redraw);
-    // The next frames draw from the new one.
+    // Replacing the white texture's GPU object drops the bind group holding it at once, and the next draw makes one with
+    // the new. Destroying the green one keeps the bind group holding it until its GPU object goes, at the next frame's
+    // step 2.
+    CHECK_EQ_UINT(2, cached.after_destroy);
+    CHECK_EQ_UINT(1, cached.after_replace);
+    CHECK_EQ_UINT(2, cached.after_redraw);
+    // The next frames draw from the new one, and the green texture's bind group went with its release.
     PROBE({5, 5, RED}, {15, 5, RED}, {5, 15, BLACK});
+    CHECK(cached.released);
+    CHECK_EQ_UINT(1, cached.after_release);
 }
 
 BODY(caching_groups)
