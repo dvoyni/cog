@@ -5,5 +5,6 @@ targets:         [ arm64-macos ]
 install-name:    '/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics'
 exports:
   - targets:         [ arm64-macos ]
-    symbols:         [ _CGAssociateMouseAndMouseCursorPosition, _CGEventKeyboardSetUnicodeString, _CGWarpMouseCursorPosition ]
+    symbols:         [ _CGAssociateMouseAndMouseCursorPosition, _CGEventKeyboardSetUnicodeString, _CGEventSetIntegerValueField,
+                       _CGEventSetType, _CGWarpMouseCursorPosition ]
 ...

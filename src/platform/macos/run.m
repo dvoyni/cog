@@ -209,13 +209,14 @@ static NSEvent *next_event(NSDate *until) {
     return [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
 }
 
-// Hands AppKit an event, unless it is a tick, which it takes from the queue instead, or a key kept from it, which it
-// records. True for a tick.
+// Hands AppKit an event, the mouse's recorded first, unless it is a tick, which it takes from the queue instead, or a
+// key kept from it, which it records. True for a tick.
 static bool handle(NSEvent *event) {
     if (event.type == NSEventTypeApplicationDefined && event.subtype == tick_subtype) {
         __atomic_store_n(&tick_posted, false, __ATOMIC_RELEASE);
         return true;
     }
+    cog_macos_read_mouse(event);
     if (!cog_macos_read_key(event)) [NSApp sendEvent:event];
     return false;
 }

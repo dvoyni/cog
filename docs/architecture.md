@@ -129,7 +129,9 @@ Keyboard:
 Mouse:
 
 - Position in window pixels, origin at the top left. Delta and wheel are totals since the previous update.
+- The wheel is in notches, +Y away from the user and +X to the right, whatever natural scrolling says. A precise device, such as a trackpad, gives fractions of a notch.
 - Cursor visibility, lock and shape are window settings; see Window.
+- On macOS, the event pump reads AppKit's mouse events before AppKit handles them. A move inside the content, and any drag, gives the position: the content view's points, flipped and times the backing scale. Each event's `deltaX` and `deltaY` add up into the delta, which goes on while the lock holds the cursor still and the position stays. A button counts going down inside the content, never on the title bar, and going up anywhere; `buttonNumber` 0 to 4 are left, right, middle, back and forward. A scroll inside the content gives `scrollingDeltaY` and `scrollingDeltaX` in notches, a line each, or ten of a precise device's points each, as SDL counts them, turned back to the device's own direction where `isDirectionInvertedFromDevice` says natural scrolling inverted them.
 
 Touch:
 

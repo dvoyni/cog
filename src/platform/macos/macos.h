@@ -48,6 +48,12 @@ void cog_macos_cursor_focus(bool focused);
 // The cursor the content view's cursor rect shows.
 NSCursor *cog_macos_cursor_shown(void);
 
+// Whether the lock holds the cursor detached from the mouse.
+bool cog_macos_cursor_locked(void);
+
+// The mouse, mouse.m's. Records event where it is the mouse's in the window: a move, a drag, a button or a scroll.
+void cog_macos_read_mouse(NSEvent *event);
+
 // Records event where it is a key's going down or up or a change of the modifiers, and gives whether it is kept from
 // AppKit: a key's going down or up without ⌘, which no menu item takes, so no responder beeps for it. A key going down
 // kept from AppKit goes to the text input system too, while text input is on.

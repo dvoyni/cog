@@ -208,6 +208,10 @@ void cog_input_key(cog_key key, bool down);
 void cog_input_key_repeat(cog_key key); // the system marked a down as its repeat: repeated, never pressed or down
 void cog_input_mouse_button(cog_mouse_button button, bool down);
 void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the move from the last position
+// A move the system measured itself, as macOS's events do: at position, by delta rather than the move from the last
+// position. Delta alone is a move that leaves the position, as while the cursor is locked.
+void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta);
+void cog_input_mouse_delta(cog_vec2 delta);
 void cog_input_mouse_wheel(cog_vec2 notches);
 void cog_input_text(const char *utf8); // committed text, not NULL; its control characters, C0, DEL and C1, dropped
 
@@ -411,6 +415,16 @@ typedef struct cog_macos_cursor_info {
 } cog_macos_cursor_info;
 
 void cog_macos_read_cursor(cog_macos_cursor_info *info);
+
+// The mouse's events, as AppKit makes them, posted to the application's own queue for the next step to read, each in
+// the window at x and y, its locationInWindow: points up from the window's bottom left. They wait, the run loop run,
+// until AppKit would place them there, which it does once the window server has told it where the window is.
+void cog_macos_post_mouse_button(int32_t number, bool down, double x, double y); // buttonNumber: 0 left, 1 right, 2...
+// A move by dx and dy, its deltaX and deltaY, +Y down: a drag of the button numbered dragging, or none where it is -1.
+void cog_macos_post_mouse_move(double x, double y, int32_t dx, int32_t dy, int32_t dragging);
+// A scroll of dx and dy, its scrollingDeltaX and scrollingDeltaY: lines, or a precise device's points where precise;
+// inverted as natural scrolling marks it, isDirectionInvertedFromDevice.
+void cog_macos_post_scroll(double x, double y, int32_t dx, int32_t dy, bool precise, bool inverted);
 
 // Whether IOKit's list of this process's power assertions holds PreventUserIdleDisplaySleep, keep-awake's. From any
 // thread.

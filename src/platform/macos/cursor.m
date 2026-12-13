@@ -143,6 +143,10 @@ void cog_macos_cursor_focus(bool focused) {
     hold(cog_macos_window(), cog_macos_cursor_shown());
 }
 
+bool cog_macos_cursor_locked(void) {
+    return cursor.locked;
+}
+
 void cog_macos_read_cursor(cog_macos_cursor_info *info) {
     *info = (cog_macos_cursor_info){
         .shape = cursor.shape,

@@ -320,7 +320,7 @@ COG_API COG_THREADSAFE bool     cog_is_mouse_button_pressed(cog_mouse_button but
 COG_API COG_THREADSAFE bool     cog_is_mouse_button_released(cog_mouse_button button);
 COG_API COG_THREADSAFE cog_vec2 cog_get_mouse_position(void);
 COG_API COG_THREADSAFE cog_vec2 cog_get_mouse_delta(void);   // movement since the previous update; works while the cursor is locked
-COG_API COG_THREADSAFE cog_vec2 cog_get_mouse_wheel(void);   // notches since the previous update; +Y = away from the user
+COG_API COG_THREADSAFE cog_vec2 cog_get_mouse_wheel(void);   // notches since the previous update; +Y = away from the user, +X = right
 
 // Touch
 typedef struct cog_touch {

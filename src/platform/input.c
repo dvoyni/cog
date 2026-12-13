@@ -141,6 +141,19 @@ void cog_input_mouse_move(cog_vec2 position) {
     cog_mutex_unlock(&input.lock);
 }
 
+void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta) {
+    cog_mutex_lock(&input.lock);
+    input.recorded.position = position;
+    input.recorded.delta = cog_vec2_add(input.recorded.delta, delta);
+    cog_mutex_unlock(&input.lock);
+}
+
+void cog_input_mouse_delta(cog_vec2 delta) {
+    cog_mutex_lock(&input.lock);
+    input.recorded.delta = cog_vec2_add(input.recorded.delta, delta);
+    cog_mutex_unlock(&input.lock);
+}
+
 void cog_input_mouse_wheel(cog_vec2 notches) {
     cog_mutex_lock(&input.lock);
     input.recorded.wheel = cog_vec2_add(input.recorded.wheel, notches);
