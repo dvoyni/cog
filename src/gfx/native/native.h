@@ -28,10 +28,11 @@ WGPUBindGroupLayoutEntry cog_gfx_layout_entry(const cog_wgsl_binding *binding);
 // For tests: how many distinct bind group layouts the shaders alive now hold.
 uint32_t cog_gfx_shared_layout_count(void);
 
-// A made pipeline's GPU objects: the render pipeline, and a hold on each of its shader's bind group layouts, which
-// its draws' bind groups are made with.
+// A made pipeline's GPU objects: the render pipeline, or the compute one, and a hold on each of its shader's bind group
+// layouts, which its draws' bind groups are made with.
 struct cog_gfx_pipeline_gpu {
-    WGPURenderPipeline pipeline;
+    WGPURenderPipeline pipeline; // NULL for a compute pipeline
+    WGPUComputePipeline compute; // NULL for a render pipeline
     uint32_t group_count;
     WGPUBindGroupLayout groups[];
 };
@@ -56,6 +57,9 @@ bool cog_gfx_may_draw(const char *call);
 
 // The pass begun in the render callback, NULL outside one.
 WGPURenderPassEncoder cog_gfx_pass_begun(void);
+
+// What the pass begun draws into; all NONE outside one.
+cog_gfx_targets cog_gfx_pass_targets(void);
 
 // Forgets what draws were given, draw.c's: called as each pass ends, and the frame with it.
 void cog_gfx_draw_reset(void);

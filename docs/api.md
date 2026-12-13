@@ -953,13 +953,13 @@ typedef enum cog_gfx_vertex_format {
 } cog_gfx_vertex_format;
 
 typedef struct cog_gfx_vertex_attribute {
-    uint32_t              location;   // @location in the shader
+    uint32_t              location;   // @location in the shader, below 16; each used once in a pipeline
     cog_gfx_vertex_format format;     // NONE ends the list
     uint32_t              offset;
 } cog_gfx_vertex_attribute;
 
 typedef struct cog_gfx_vertex_layout {
-    uint32_t            stride;        // 0 = buffer slot unused
+    uint32_t            stride;        // 0 = buffer slot unused; a multiple of 4 holding every attribute
     bool                per_instance;
     cog_gfx_vertex_attribute attributes[8];
 } cog_gfx_vertex_layout;
@@ -983,13 +983,13 @@ typedef struct cog_gfx_pipeline_desc {
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
     cog_gfx_cull          cull;
-    cog_gfx_format        color[4];        // target formats
-    cog_gfx_blend         blend[4];
+    cog_gfx_format        color[4];        // target formats; NONE = unused; at least one, or a depth
+    cog_gfx_blend         blend[4];        // an R32U target takes only NONE
     cog_gfx_format        depth;           // NONE = no depth
     cog_gfx_compare       depth_compare;   // DEFAULT = LESS
     bool                  depth_write;
-    float                 depth_bias, depth_bias_slope;
-    uint32_t              samples;         // 0 = 1; must match the targets
+    float                 depth_bias, depth_bias_slope;   // triangles only
+    uint32_t              samples;         // 0 = 1; 1 or 4; must match the targets
 } cog_gfx_pipeline_desc;
 
 COG_THREADSAFE cog_gfx_pipeline cog_gfx_pipeline_create(cog_resource res, const cog_gfx_pipeline_desc *desc);
@@ -1035,7 +1035,7 @@ typedef struct cog_gfx_bind {
 
 typedef enum cog_gfx_index_format { COG_GFX_INDEX_U16, COG_GFX_INDEX_U32 } cog_gfx_index_format;
 
-void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline);
+void cog_gfx_set_pipeline(cog_gfx_pipeline pipeline);   // one not matching the pass's target formats and samples is refused: in a pass at once, else by each draw
 void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t count);
 void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
 void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);

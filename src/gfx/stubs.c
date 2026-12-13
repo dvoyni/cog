@@ -26,7 +26,6 @@ cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_tex
 uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
 
 // Pipelines
-cog_gfx_pipeline cog_gfx_pipeline_get(const char *) { return (cog_gfx_pipeline){}; }
 
 // Drawing
 void cog_gfx_set_index_buffer(cog_gfx_buffer, cog_gfx_index_format) {}
