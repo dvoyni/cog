@@ -7,8 +7,15 @@
 //
 // An animation is freed on the main thread, at step 2 of the frame after its destroy, so a render reading it keeps it
 // until the frame ends.
+//
+// A flipbook (architecture.md, Scene, Flipbooks) is an animation whose data is its frame table, cog_scene_flipbook's
+// format, which cog:wgsl/sprite reads. Its create checks its frames and makes its end times at once; the rest of its
+// table, each frame's page, UV, size and pivot, is filled once every frame is placed: at once, or by a settling queued
+// for the main thread each frame until they are, which turns it READY, or FAILED for a frame that failed or frames of
+// several atlases. Its settling holds it, as its resource does, each hold let go on the main thread.
 
 #include "core/core.h"
+#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -26,15 +33,28 @@ typedef struct animation {
     // The main thread's: the pack it was last added to, and its place there, in u32s.
     uint64_t packed_in;
     uint32_t packed_at;
-    unsigned char data[];
+    // A flipbook's: its frame count, 0 for an animation of the game's own format, its handle, and, while its settling
+    // runs, the frames it waits for.
+    uint32_t frames;
+    uint64_t handle;
+    cog_gfx_sprite *waiting;
+    uint32_t holds; // atomically: its resource's, and its settling's while it waits; let go on the main thread
+    bool destroyed; // set by its type's destroy, from any thread
+    alignas(16) unsigned char data[];
 } animation;
 
-static void free_queued(void *data) {
-    cog_free(*(animation **)data);
+static void let_go(animation *a) {
+    if (!__atomic_sub_fetch(&a->holds, 1, __ATOMIC_ACQ_REL)) cog_free(a);
+}
+
+static void let_go_queued(void *data) {
+    let_go(*(animation **)data);
 }
 
 static void destroy(void *object) {
-    cog_loop_queue(free_queued, &object, sizeof object);
+    animation *a = object;
+    __atomic_store_n(&a->destroyed, true, __ATOMIC_RELEASE);
+    cog_loop_queue(let_go_queued, &a, sizeof a);
 }
 
 static const cog_resource_type animation_type = {.name = "animation", .destroy = destroy};
@@ -56,6 +76,7 @@ cog_animation cog_animation_create(cog_resource res, cog_bytes data, float durat
         return (cog_animation){};
     }
     animation *a = cog_alloc_zero(sizeof *a + data.size);
+    a->holds = 1;
     a->duration = duration;
     a->size = (uint32_t)data.size;
     if (data.size) memcpy(a->data, data.ptr, data.size);
@@ -76,6 +97,177 @@ static animation *ready(cog_animation id, const char *call) {
     cog_resource_state state;
     animation *a = cog_resource_object(id.id, &animation_type, call, &state, nullptr);
     return state == COG_RESOURCE_READY ? a : nullptr;
+}
+
+// Flipbooks.
+
+// a's frame table, after its head.
+static cog_scene_flipbook_frame *table_of(const animation *a) {
+    return (cog_scene_flipbook_frame *)(a->data + sizeof(cog_scene_flipbook));
+}
+
+// Fills frame from the placed sprite of info, keeping its end.
+static void fill(cog_scene_flipbook_frame *frame, const cog_gfx_sprite_info *info) {
+    frame->page = info->layer;
+    frame->uv = info->uv;
+    frame->size = (cog_vec2){(float)info->size.w, (float)info->size.h};
+    frame->pivot = info->desc.pivot;
+}
+
+// How filling a flipbook's table from its frames went.
+typedef enum filling {
+    FILLED,  // every frame is placed, in one atlas
+    WAITING, // a frame is not placed yet
+    FAILED,  // frame failed
+    MIXED,   // frame is of another atlas than first, the first placed
+} filling;
+
+// Fills the table of a from frames, its own: each frame placed so far, those placed checked to share an atlas, and
+// gives how it went, the frame it stopped at in *frame and the first placed in *first. A frame that failed or is of
+// another atlas stops it at once.
+static filling fill_table(animation *a, const cog_gfx_sprite *frames, uint32_t *frame, uint32_t *first,
+                          const char *call) {
+    cog_gfx_atlas atlas = {};
+    filling how = FILLED;
+    for (uint32_t i = 0; i < a->frames; i++) {
+        cog_resource_state state;
+        cog_gfx_sprite_info info;
+        *frame = i;
+        if (!cog_gfx_sprite_placed(frames[i], call, &info, &state)) {
+            if (state == COG_RESOURCE_FAILED) return FAILED;
+            how = WAITING;
+            continue;
+        }
+        if (!atlas.id) {
+            atlas = info.atlas;
+            *first = i;
+        } else if (info.atlas.id != atlas.id) {
+            return MIXED;
+        }
+        fill(&table_of(a)[i], &info);
+    }
+    return how;
+}
+
+// Fills a's table once every frame it waits for is placed, turning it READY, or FAILED for a frame that failed or
+// frames of several atlases: true once it has, false while any frame is not placed yet.
+static bool settle(animation *a) {
+    uint32_t frame = 0, first = 0;
+    switch (fill_table(a, a->waiting, &frame, &first, "cog_animation_create_flipbook")) {
+    case WAITING: return false;
+    case FILLED: cog_resource_ready(a->handle, a); return true;
+    case FAILED: cog_resource_failed(a->handle, a, "frame %" PRIu32 " failed", frame); return true;
+    case MIXED:
+        cog_resource_failed(a->handle, a, "frames %" PRIu32 " and %" PRIu32 " are of different atlases", first, frame);
+        return true;
+    }
+    return true;
+}
+
+// The queued settling: tries again at the next frame while a frame is not placed, then lets go of the frames and of
+// its hold.
+static void settle_queued(void *data) {
+    animation *a = *(animation **)data;
+    if (!__atomic_load_n(&a->destroyed, __ATOMIC_ACQUIRE) && !settle(a)) {
+        cog_loop_queue(settle_queued, &a, sizeof a);
+        return;
+    }
+    cog_free(a->waiting);
+    let_go(a);
+}
+
+// Whether the arguments of a flipbook's create describe one, failing call with why if not. A stale frame, or one
+// holding another type, fails call by itself.
+static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint32_t count, const float *durations,
+                           float fps) {
+    constexpr uint32_t most = (largest_data - sizeof(cog_scene_flipbook)) / sizeof(cog_scene_flipbook_frame);
+    if (!frames || !count || count > most) {
+        if (!frames)
+            cog_fail_at_call(call, "frames is NULL");
+        else if (!count)
+            cog_fail_at_call(call, "count is 0");
+        else
+            cog_fail_at_call(call, "count is %" PRIu32 ", past the %" PRIu32 " frames a storage binding holds", count,
+                             most);
+        return false;
+    }
+    if (!durations && (!(fps > 0) || !isfinite(fps))) {
+        cog_fail_at_call(call, "durations is NULL and fps is %g, not a finite number above 0", (double)fps);
+        return false;
+    }
+    double sum = 0;
+    for (uint32_t i = 0; durations && i < count; i++) {
+        if (!(durations[i] > 0) || !isfinite(durations[i])) {
+            cog_fail_at_call(call, "durations[%" PRIu32 "] is %g, not a finite number above 0", i,
+                             (double)durations[i]);
+            return false;
+        }
+        sum += durations[i];
+    }
+    if (!isfinite((float)(durations ? sum : count / (double)fps))) {
+        cog_fail_at_call(call, "the frames' durations add up to more than a float holds");
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!frames[i].id) {
+            cog_fail_at_call(call, "frames[%" PRIu32 "] is 0", i);
+            return false;
+        }
+        cog_resource_state state;
+        char why[cog_resource_why_size];
+        cog_resource_object_why(frames[i].id, &cog_gfx_sprite_resource, call, &state, why);
+        if (state == COG_RESOURCE_FAILED && !why[0]) return false;
+    }
+    return true;
+}
+
+cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_sprite *frames, uint32_t count,
+                                            const float *durations, float fps) {
+    static const char call[] = "cog_animation_create_flipbook";
+    if (!res.id || !flipbook_valid(call, frames, count, durations, fps)) return (cog_animation){};
+    uint32_t size = (uint32_t)(sizeof(cog_scene_flipbook) + count * sizeof(cog_scene_flipbook_frame));
+    animation *a = cog_alloc_zero(sizeof *a + size);
+    a->size = size;
+    a->frames = count;
+    a->handle = res.id;
+    memcpy(a->data, &(cog_scene_flipbook){cog_scene_flipbook_mark, count}, sizeof(cog_scene_flipbook));
+    // The end times, summed in a double, so uneven timings stay exact.
+    double end = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        end += durations ? durations[i] : 1.0 / fps;
+        table_of(a)[i].end = (float)end;
+    }
+    a->duration = (float)end;
+    // Frames placed already in several atlases fail the call; one that failed fails the flipbook, at its settling.
+    uint32_t frame = 0, first = 0;
+    filling how = fill_table(a, frames, &frame, &first, call);
+    if (how == MIXED) {
+        cog_free(a);
+        cog_fail_at_call(call, "frames[%" PRIu32 "] and frames[%" PRIu32 "] are of different atlases", first, frame);
+        return (cog_animation){};
+    }
+    if (how == FILLED) {
+        a->holds = 1;
+        return (cog_animation){cog_resource_put(res, &animation_type, a, COG_RESOURCE_READY, call)};
+    }
+    // Refused or dropped, a was destroyed, and the settling only lets go of it. Once queued, a may be gone.
+    a->holds = 2;
+    a->waiting = memcpy(cog_alloc(count * sizeof *frames), frames, count * sizeof *frames);
+    uint64_t handle = cog_resource_put(res, &animation_type, a, COG_RESOURCE_PENDING, call);
+    cog_loop_queue(settle_queued, &a, sizeof a);
+    return (cog_animation){handle};
+}
+
+uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
+    static const char call[] = "cog_animation_get_flipbook_frame";
+    if (!id.id) return 0;
+    const animation *a = ready(id, call);
+    if (!a) return 0;
+    if (!a->frames) {
+        cog_fail_at_call(call, "animation 0x%016" PRIx64 " is no flipbook", id.id);
+        return 0;
+    }
+    return cog_scene_flipbook_frame_at(table_of(a), a->frames, time);
 }
 
 // The attachment.
@@ -146,6 +338,19 @@ void cog_node_stop_animation(cog_node node) {
     if (record) *record = (cog_scene_animations){.current.speed = record->current.speed};
 }
 
+// The animation node plays, while it is READY, and its record in *record; NULL otherwise.
+static const animation *playing_now(cog_node node, const cog_scene_animations **record, const char *call) {
+    *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
+    return *record && (*record)->current.animation.id ? ready((*record)->current.animation, call) : nullptr;
+}
+
+const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_node node, uint32_t *count, const char *call) {
+    const cog_scene_animations *record;
+    const animation *a = playing_now(node, &record, call);
+    *count = a ? a->frames : 0;
+    return *count ? table_of(a) : nullptr;
+}
+
 // The seconds into playing at time, wrapped at its duration when it loops, held between 0 and it otherwise, as
 // cog:wgsl/scene's cog_animation_time gives it.
 static double wrapped(const cog_scene_playing *playing, double time, float duration) {
@@ -157,8 +362,8 @@ static double wrapped(const cog_scene_playing *playing, double time, float durat
 float cog_node_get_animation_time(cog_node node) {
     static const char call[] = "cog_node_get_animation_time";
     if (!cog_scene_node_usable(node, call)) return 0;
-    const cog_scene_animations *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
-    const animation *a = record && record->current.animation.id ? ready(record->current.animation, call) : nullptr;
+    const cog_scene_animations *record;
+    const animation *a = playing_now(node, &record, call);
     return a ? (float)wrapped(&record->current, now(node), a->duration) : 0;
 }
 

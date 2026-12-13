@@ -11,12 +11,17 @@
 // holds, so a change of sprite keeps the colour while a node never given one draws white. The record goes with its
 // node. Letting a destroyed atlas's material go is not done yet: the material and its sampler stay. cog:shaders/sprite
 // draws 9-slice and wrapped sprites from the CogSprite alone, so they batch with the rest.
+//
+// A sprite node playing a flipbook keeps its CogSprite: cog:wgsl/sprite takes the current frame's page, UV, size and
+// pivot from the flipbook's table, the size only where the CogSprite's flags hold cog_scene_sprite_pixel_size, and
+// the node's bounds cover every frame.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -28,14 +33,15 @@ static_assert(sizeof(cog_color) == sizeof(uint32_t));
 // atlas's material unless node has its own, and its CogSprite at offset 0, in the colour node holds, else white.
 static void set(cog_node node, cog_scene_sprite_node *record, const cog_gfx_sprite_info *info, cog_vec2 size,
                 const char *call) {
-    if (size.x == 0 && size.y == 0) size = (cog_vec2){(float)info->size.w, (float)info->size.h};
+    bool pixel_size = size.x == 0 && size.y == 0;
+    if (pixel_size) size = (cog_vec2){(float)info->size.w, (float)info->size.h};
     cog_scene_sprite data = {
         .uv = info->uv,
         .nine_slice = info->desc.nine_slice,
         .size = size,
         .pivot = info->desc.pivot,
         .page = info->layer,
-        .flags = info->desc.flags,
+        .flags = info->desc.flags | (pixel_size ? cog_scene_sprite_pixel_size : 0),
         .color = 0xffffffff,
     };
     if (record->holds >= COG_SCENE_SPRITE_COLOR)
@@ -92,13 +98,33 @@ void cog_scene_sprites_resolve(cog_scene scene) {
     }
 }
 
-cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call) {
+bool cog_scene_sprite_whole(cog_node node, const char *call) {
     const cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, call);
-    if (!record || record->holds != COG_SCENE_SPRITE_WHOLE) return bounds;
+    return record && record->holds == COG_SCENE_SPRITE_WHOLE;
+}
+
+// The span from low to high scaled by size around pivot, (position - pivot) * size, as cog_sprite_position places it,
+// widening *min and *max to it.
+static void widen(float low, float high, float size, float pivot, float *min, float *max) {
+    float a = (low - pivot) * size, b = (high - pivot) * size;
+    *min = fminf(*min, fminf(a, b));
+    *max = fmaxf(*max, fmaxf(a, b));
+}
+
+cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call) {
+    if (!cog_scene_sprite_whole(node, call)) return bounds;
     cog_scene_sprite sprite;
     memcpy(&sprite, cog_scene_node_instance_data(node).ptr, sizeof sprite);
-    // (position - pivot) * size, as cog_sprite_position places it.
-    cog_vec2 size = sprite.size, pivot = sprite.pivot;
-    return cog_scene_box_transform(bounds, cog_mat4_trs((cog_vec3){-pivot.x * size.x, -pivot.y * size.y, 0},
-                                                        cog_quat_identity(), (cog_vec3){size.x, size.y, 1}));
+    uint32_t count;
+    const cog_scene_flipbook_frame *frames = cog_scene_node_flipbook(node, &count, call);
+    bool pixel_size = sprite.flags & cog_scene_sprite_pixel_size;
+    cog_box placed = {{INFINITY, INFINITY, bounds.min.z}, {-INFINITY, -INFINITY, bounds.max.z}};
+    // The sprite's own place, or every frame's, so the largest counts.
+    for (uint32_t i = 0; i < (frames ? count : 1); i++) {
+        cog_vec2 size = frames && pixel_size ? frames[i].size : sprite.size;
+        cog_vec2 pivot = frames ? frames[i].pivot : sprite.pivot;
+        widen(bounds.min.x, bounds.max.x, size.x, pivot.x, &placed.min.x, &placed.max.x);
+        widen(bounds.min.y, bounds.max.y, size.y, pivot.y, &placed.min.y, &placed.max.y);
+    }
+    return placed;
 }

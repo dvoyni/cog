@@ -409,6 +409,45 @@ typedef struct cog_scene_animation_data {
 // playing nothing. The render callback's.
 cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call);
 
+// Flipbooks (animation.c; api.md, scene; architecture.md, Scene, Flipbooks): an animation whose data, which
+// cog:wgsl/sprite reads, is a cog_scene_flipbook followed by its frames' table, and whose duration is its last frame's
+// end.
+typedef struct cog_scene_flipbook {
+    uint32_t mark; // cog_scene_flipbook_mark: what cog:wgsl/sprite tells a flipbook's data from other formats by
+    uint32_t count; // of frames
+} cog_scene_flipbook;
+
+constexpr uint32_t cog_scene_flipbook_mark = 0x70696c66; // "flip"
+
+// A frame of a flipbook's table, as cog:wgsl/sprite reads it through cog_flipbook_at.
+typedef struct cog_scene_flipbook_frame {
+    float end; // seconds into the flipbook at which its frame ends: the sum of its own duration and those before it
+    uint32_t page;
+    cog_rect uv;
+    cog_vec2 size; // pixels
+    cog_vec2 pivot;
+} cog_scene_flipbook_frame;
+
+static_assert(sizeof(cog_scene_flipbook_frame) == 40);
+
+// The frame of the count in frames shown at time seconds in, as cog:wgsl/sprite finds it: the first whose end lies past
+// time, else the last.
+static inline uint32_t cog_scene_flipbook_frame_at(const cog_scene_flipbook_frame *frames, uint32_t count, float time) {
+    uint32_t low = 0, high = count - 1;
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (frames[middle].end > time)
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    return low;
+}
+
+// The frames of the flipbook node plays, and their count in *count: NULL and 0 where it plays none, or one not READY.
+// A stale animation fails call. The main thread's.
+const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_node node, uint32_t *count, const char *call);
+
 // Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites).
 
 // What a sprite node's instance data holds of its CogSprite, in the order they come.
@@ -432,18 +471,28 @@ typedef struct cog_scene_sprite_node {
 void cog_scene_sprites_resolve(cog_scene scene);
 
 // node's mesh's bounds, bounds, placed as the sprite shaders place the mesh where node holds a whole CogSprite: scaled
-// to its size around its pivot. For render's prepare.
+// to its size around its pivot, or, while it plays a flipbook, around every frame's, each at its own pixel size where
+// the CogSprite takes it, so the largest frame counts. For render's prepare.
 cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call);
+
+// Whether node's instance data holds a whole CogSprite, whose node field render sets as it draws. For render's
+// prepare.
+bool cog_scene_sprite_whole(cog_node node, const char *call);
 
 // cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
 typedef struct cog_scene_sprite {
     cog_rect uv;           // on its page, 0..1
     cog_insets nine_slice; // pixels
     cog_vec2 size, pivot;
-    uint32_t page, flags;
+    uint32_t page;
+    uint32_t flags; // cog_gfx_sprite_flags, and cog_scene_sprite_pixel_size
     uint32_t color; // sRGB-encoded R, G, B and linear alpha, a byte each from the lowest
-    uint32_t reserved;
+    uint32_t node;  // its index in the nodes of its draw, which render writes as it uploads them
 } cog_scene_sprite;
+
+// A flag of CogSprite: its size is its sprite's pixel size, given as {0, 0}, so each frame of a flipbook it plays
+// keeps its own.
+constexpr uint32_t cog_scene_sprite_pixel_size = 1u << 31;
 
 static_assert(sizeof(cog_scene_sprite) == COG_SPRITE_INSTANCE_SIZE);
 
