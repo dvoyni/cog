@@ -1,5 +1,6 @@
-// Linux's X11 keyboard: keys read by their place from the window's key events, and their labels from the server's
-// keymap through xkbcommon-x11 (architecture.md, Input and Platform code; x11.h).
+// Linux's X11 keyboard: keys read by their place from the window's key events, their labels from the server's keymap
+// through xkbcommon-x11, and typed text through the locale's Compose sequences (architecture.md, Input and Platform
+// code; x11.h).
 //
 // A key event's keycode is its evdev code plus 8, read through keyboard.c's table, which Wayland's keys share; a code
 // with no cog_key is dropped. XKB's detectable autorepeat is set as the keyboard opens, so a held key comes as presses
@@ -11,6 +12,11 @@
 // keymap as Wayland's compositor gives one. They are read again once after the events of a frame where XKB told of a
 // new keyboard or keymap, which setxkbmap sends several of, and after one where it told of a new group. Without those
 // libraries, or XKB, keys show their US labels, which is logged once.
+//
+// While text input is on, each key going down, a held key's repeats included, is typed through keyboard.c's Compose
+// state with the modifiers and group in force, which XKB's state events keep in the server's state as they change, as
+// Qt's xcb code keeps it. Without the server's keymap, no text is typed. Turning text input off drops a sequence in
+// progress, as x11_window.c drops it when the focus goes.
 
 #include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
@@ -53,9 +59,10 @@ static struct {
     bool detectable;         // whether the server took detectable autorepeat
     bool keymap_stale;       // whether XKB told of a new keyboard or keymap since the keymap was read
     bool labels_stale;       // whether XKB told of a new group since the labels were read
+    bool typing;             // whether text input is on
     xcb_connection_t *xcb;   // the window's connection, as xcb's; NULL until xkbcommon-x11 set XKB up on it
     int32_t device;          // the core keyboard's XInput device
-    struct xkb_state *state; // the server's, with its keymap, as last read; kept as XKB tells of a new group
+    struct xkb_state *state; // the server's, with its keymap, as last read; kept as XKB tells of a new state
 } keyboard = {.xkb_event_base = -1};
 
 // Loads xkbcommon-x11 and libX11-xcb, once: NULL, or why they could not, the same each time.
@@ -142,7 +149,8 @@ void cog_x11_open_keyboard(void) {
     keyboard.detectable = cog_xlib.XkbSetDetectableAutoRepeat(connection, True, &supported) && supported;
     unsigned long keymap_events = XkbNewKeyboardNotifyMask | XkbMapNotifyMask;
     cog_xlib.XkbSelectEvents(connection, XkbUseCoreKbd, keymap_events, keymap_events);
-    cog_xlib.XkbSelectEventDetails(connection, XkbUseCoreKbd, XkbStateNotify, XkbGroupStateMask, XkbGroupStateMask);
+    unsigned long state_changes = XkbModifierStateMask | XkbGroupStateMask;
+    cog_xlib.XkbSelectEventDetails(connection, XkbUseCoreKbd, XkbStateNotify, state_changes, state_changes);
     read_keymap();
 }
 
@@ -158,9 +166,11 @@ static bool is_repeat_release(const XKeyEvent *released) {
 }
 
 static void read_key(const XKeyEvent *event) {
+    bool down = event->type == KeyPress;
+    // A key cog names no key for types too.
+    if (down && keyboard.typing && keyboard.state) cog_linux_type_key(keyboard.state, event->keycode);
     cog_key key = cog_linux_key_of_xkb_keycode(event->keycode);
     if (key == COG_KEY_UNKNOWN) return;
-    bool down = event->type == KeyPress;
     if (!down && !keyboard.detectable && is_repeat_release(event)) return;
     cog_input_key(key, down);
 }
@@ -181,7 +191,7 @@ void cog_x11_read_keyboard_event(const XEvent *event) {
                                             xkb->state.locked_mods, (xkb_layout_index_t)xkb->state.base_group,
                                             (xkb_layout_index_t)xkb->state.latched_group,
                                             (xkb_layout_index_t)xkb->state.locked_group);
-        keyboard.labels_stale = true;
+        if (xkb->state.changed & XkbGroupStateMask) keyboard.labels_stale = true;
         break;
     default: break;
     }
@@ -194,4 +204,10 @@ void cog_x11_follow_keyboard_changes(void) {
         keyboard.labels_stale = false;
         cog_linux_read_labels(keyboard.state);
     }
+}
+
+void cog_x11_apply_text_input(const cog_window_changes *changes) {
+    if (!changes->text_input_set || changes->text_input == keyboard.typing) return;
+    keyboard.typing = changes->text_input;
+    if (!keyboard.typing) cog_linux_drop_composition();
 }

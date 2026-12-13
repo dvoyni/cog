@@ -9,7 +9,7 @@
 // those following the pointer under PointerRoot, NotifyPointer, as SDL ignores them; minimised while _NET_WM_STATE
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
 // RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events, keys
-// and XKB's, go to x11_keys.c.
+// and XKB's, go to x11_keys.c, and text input's changes too; a focus loss drops a Compose sequence in progress.
 //
 // The minimum size and resizability are WM_NORMAL_HINTS: a window that isn't resizable has the size last given it as
 // both its minimum and its maximum, but while fullscreen is asked, so that the window manager can size it to the
@@ -23,6 +23,7 @@
 #define _DEFAULT_SOURCE
 
 #include "core/core.h"
+#include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -257,6 +258,7 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     cog_xlib.XMapWindow(connection, window);
     cog_xlib.XFlush(connection);
     cog_x11_open_keyboard();
+    cog_x11_apply_text_input(changes);
     state = (cog_window_state){.size = asked.size, .scale = read_scale()};
     report();
     cog_x11_apply_cursor(changes);
@@ -277,6 +279,7 @@ void cog_x11_apply_window_changes(const cog_window_changes *changes) {
         resize(state.size);
     if (changes->fullscreen_set) ask_fullscreen(changes->fullscreen);
     cog_x11_apply_cursor(changes);
+    cog_x11_apply_text_input(changes);
 }
 
 // The window manager's ping, answered to the root as it asks.
@@ -308,6 +311,7 @@ static void handle(XEvent *event) {
         // A child's focus is still the window's, and the pointer's position says nothing of the keyboard's focus.
         if (event->xfocus.detail == NotifyInferior || event->xfocus.detail == NotifyPointer) break;
         state.focused = event->type == FocusIn;
+        if (!state.focused) cog_linux_drop_composition();
         report();
         if (!state.focused) cog_x11_cursor_focus_lost();
         break;

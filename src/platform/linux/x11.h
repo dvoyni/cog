@@ -172,11 +172,14 @@ void cog_x11_sync(void);
 void cog_x11_open_keyboard(void);
 
 // Reads event if it is the keyboard's: a key going down or up, its release dropped where it is the first half of a
-// repeat a server without detectable autorepeat makes, which the events read next, queued, tell; or XKB telling of a
-// new keyboard, keymap or group.
+// repeat a server without detectable autorepeat makes, which the events read next, queued, tell, and a key going down
+// typed while text input is on; or XKB telling of a new keyboard, keymap, modifiers or group.
 void cog_x11_read_keyboard_event(const XEvent *event);
 
 // Reads the labels again where the events read since told of a new keyboard or keymap, once however many did.
 void cog_x11_follow_keyboard_changes(void);
+
+// Turns text input on or off as changes ask, off dropping a Compose sequence in progress.
+void cog_x11_apply_text_input(const cog_window_changes *changes);
 
 #endif // COG_PLATFORM_LINUX_X11_H

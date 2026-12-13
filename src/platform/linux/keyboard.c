@@ -1,6 +1,7 @@
 // Linux's keyboard, shared by X11 and Wayland (keyboard.h): the evdev codes of the keys by their place, as the Go
-// engine's host and SDL place them, and their labels from an xkbcommon keymap, xkbcommon dlopen'd once, as the first
-// keymap is read, so a game links no xkbcommon library (architecture.md, Input and Platform code).
+// engine's host and SDL place them, their labels from an xkbcommon keymap, and typed text through xkbcommon's Compose,
+// as SDL's and GLFW's Wayland code types it; xkbcommon dlopen'd once, as the first keymap is read, so a game links no
+// xkbcommon library (architecture.md, Input and Platform code).
 
 #include "platform/linux/keyboard.h"
 #include "platform/platform.h"
@@ -8,6 +9,7 @@
 #include <dlfcn.h>
 #include <linux/input-event-codes.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 // The cog_key of each evdev code, COG_KEY_UNKNOWN for one cog names no key for. The key beside the right Super is
 // KEY_COMPOSE, as SDL maps it.
@@ -115,4 +117,65 @@ void cog_linux_use_us_labels(const char *why_not) {
     if (!logged) cog_log(COG_LOG_WARN, "keyboard: keys show their US labels, since %s", why_not);
     logged = true;
     cog_input_labels((const cog_key_label[COG_KEY_COUNT]){});
+}
+
+// The Compose state keys are typed through, built from the locale's table as the first key is typed: NULL where the
+// locale has none, or before then.
+static struct {
+    bool table_asked;                // whether the locale's table was asked for
+    struct xkb_compose_state *state; // NULL where the locale has no table
+} compose;
+
+// The locale whose Compose table keys are typed through: LC_ALL, LC_CTYPE, then LANG, the first set and not empty, as
+// setlocale reads LC_CTYPE; else "C", which xkbcommon reads as en_US.UTF-8.
+static const char *compose_locale(void) {
+    static const char *const variables[] = {"LC_ALL", "LC_CTYPE", "LANG"};
+    for (size_t i = 0; i < sizeof variables / sizeof *variables; i++) {
+        const char *locale = getenv(variables[i]);
+        if (locale && *locale) return locale;
+    }
+    return "C";
+}
+
+static struct xkb_compose_state *compose_state(void) {
+    if (compose.table_asked) return compose.state;
+    compose.table_asked = true;
+    const char *locale = compose_locale();
+    struct xkb_compose_table *table = cog_xkbcommon.xkb_compose_table_new_from_locale(
+        cog_xkbcommon_context(), locale, XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (!table) {
+        cog_log(COG_LOG_WARN,
+                "keyboard: keys type their own characters, since xkbcommon has no Compose table for \"%s\"", locale);
+        return nullptr;
+    }
+    compose.state = cog_xkbcommon.xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
+    // The state holds the table.
+    cog_xkbcommon.xkb_compose_table_unref(table);
+    return compose.state;
+}
+
+void cog_linux_type_key(struct xkb_state *state, xkb_keycode_t keycode) {
+    // Room for any Compose result the locales' tables hold; xkbcommon cuts a longer one, terminated.
+    char text[64];
+    struct xkb_compose_state *sequence_state = compose_state();
+    xkb_keysym_t keysym = cog_xkbcommon.xkb_state_key_get_one_sym(state, keycode);
+    // A modifier's keysym is ignored, leaving a sequence in progress as it was, and types nothing of its own.
+    if (sequence_state && cog_xkbcommon.xkb_compose_state_feed(sequence_state, keysym) == XKB_COMPOSE_FEED_ACCEPTED)
+        switch (cog_xkbcommon.xkb_compose_state_get_status(sequence_state)) {
+        case XKB_COMPOSE_COMPOSING:
+        case XKB_COMPOSE_CANCELLED: return;
+        case XKB_COMPOSE_COMPOSED:
+            // The next key fed starts a new sequence.
+            cog_xkbcommon.xkb_compose_state_get_utf8(sequence_state, text, sizeof text);
+            cog_input_text(text);
+            return;
+        case XKB_COMPOSE_NOTHING: break;
+        }
+    // With Ctrl, xkbcommon gives a letter's control character, which cog_input_text drops, as it drops Enter's.
+    cog_xkbcommon.xkb_state_key_get_utf8(state, keycode, text, sizeof text);
+    cog_input_text(text);
+}
+
+void cog_linux_drop_composition(void) {
+    if (compose.state) cog_xkbcommon.xkb_compose_state_reset(compose.state);
 }
