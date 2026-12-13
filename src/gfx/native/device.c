@@ -1,6 +1,7 @@
 // gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
-// each frame's target and commands, the GPU objects of buffers, textures and samplers, and passes (api.md, Handles and
-// formats, Buffers, Textures, Samplers, Passes; architecture.md, Graphics, Main loop, Window and Errors).
+// each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures, and passes
+// (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes; architecture.md, Graphics, Main loop,
+// Window and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
 #include "core/core.h"
@@ -458,7 +459,8 @@ static void fill_buffer(cog_gfx_object *object) {
 }
 
 static WGPUExtent3D texture_size(const cog_gfx_object *object) {
-    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h, 1};
+    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h,
+                          object->texture.layers ? object->texture.layers : 1};
 }
 
 static void make_texture(cog_gfx_object *object) {
@@ -474,7 +476,9 @@ static void make_texture(cog_gfx_object *object) {
 }
 
 static void fill_texture(cog_gfx_object *object) {
-    object->view = wgpuTextureCreateView(object->gpu, nullptr);
+    WGPUTextureViewDescriptor view = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+    if (object->texture.type == COG_GFX_TEXTURE_2D_ARRAY) view.dimension = WGPUTextureViewDimension_2DArray;
+    object->view = wgpuTextureCreateView(object->gpu, &view);
     if (!object->data) return;
     WGPUExtent3D size = texture_size(object);
     wgpuQueueWriteTexture(gpu.queue, &(WGPUTexelCopyTextureInfo){.texture = object->gpu, .aspect = WGPUTextureAspect_All},
@@ -532,6 +536,20 @@ void cog_gfx_unmake(cog_gfx_object *object) {
         }
     }
     object->gpu = object->view = nullptr;
+}
+
+bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
+    WGPUExtent3D size = {(uint32_t)write->size.w, (uint32_t)write->size.h, 1};
+    catch_errors();
+    wgpuQueueWriteTexture(gpu.queue,
+                          &(WGPUTexelCopyTextureInfo){.texture = write->texture->gpu,
+                                                      .origin = {(uint32_t)write->x, (uint32_t)write->y, write->layer},
+                                                      .aspect = WGPUTextureAspect_All},
+                          write->data, write->bytes,
+                          &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)(write->bytes / size.height),
+                                                       .rowsPerImage = size.height},
+                          &size);
+    return caught(why);
 }
 
 // ---- Passes

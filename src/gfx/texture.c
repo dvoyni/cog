@@ -11,8 +11,7 @@
 
 const cog_resource_type cog_gfx_texture_resource = {.name = "texture", .destroy = cog_gfx_release};
 
-// A pixel's bytes in format, or 0 for a format a texture cannot be created in yet.
-static uint32_t pixel_bytes(cog_gfx_format format) {
+uint32_t cog_gfx_pixel_bytes(cog_gfx_format format) {
     switch (format) {
     case COG_GFX_FORMAT_R8: return 1;
     case COG_GFX_FORMAT_RG8:
@@ -40,7 +39,7 @@ static bool supported(const char *call, const cog_gfx_texture_desc *desc) {
                        : desc->samples > 1                          ? "multisampling"
                        : desc->render_target                        ? "a render target"
                        : desc->storage                              ? "a storage texture"
-                       : !pixel_bytes(desc->format)                 ? "a depth or compressed format"
+                       : !cog_gfx_pixel_bytes(desc->format)         ? "a depth or compressed format"
                                                                     : nullptr;
     if (what) cog_fail_at_call(call, "%s is not supported yet", what);
     return !what;
@@ -61,7 +60,7 @@ static bool valid(const char *call, const cog_gfx_texture_desc *desc) {
         cog_fail_at_call(call, "data.ptr is NULL with a size of %zu", desc->data.size);
         return false;
     }
-    uint64_t want = (uint64_t)desc->size.w * (uint64_t)desc->size.h * pixel_bytes(desc->format);
+    uint64_t want = (uint64_t)desc->size.w * (uint64_t)desc->size.h * cog_gfx_pixel_bytes(desc->format);
     if (desc->data.ptr && desc->data.size != want) {
         cog_fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
                          desc->data.size, want, desc->size.w, desc->size.h);

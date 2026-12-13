@@ -39,6 +39,11 @@ bool cog_gfx_make(cog_gfx_object *, char *) {
 
 void cog_gfx_unmake(cog_gfx_object *) {}
 
+// Never called, with no device.
+bool cog_gfx_write_texture(const cog_gfx_write *, char *) {
+    return false;
+}
+
 // The web's adapter info comes with cog.js's webgpu.h.
 const char *cog_gfx_adapter_vendor(void) {
     return "";
