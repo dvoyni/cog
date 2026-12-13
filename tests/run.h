@@ -27,13 +27,42 @@ static inline bool count_update(void) {
     return false;
 }
 
-// The child's output after the version's line, which its failures write.
-static inline const char *after_version(const struct test_child *child) {
-    const char *rest = strchr(child->output, '\n');
-    return rest ? rest + 1 : child->output;
+// Whether the line at `line` is one the system logged, not cog or the child: Apple's frameworks log through NSLog and
+// CFLog to stderr where no terminal reads it, as macOS's Text Services Manager does while the layout switches or Caps
+// Lock toggles, each line starting with the time and the process, such as "2026-12-13 09:32:32.200
+// test-platform[10292:28752] TSM ...". cog's lines start with their level and a failed check's with its file, never so.
+static inline bool is_system_log_line(const char *line) {
+    for (const char *shape = "0000-00-00 00:00:00.000 "; *shape; shape++, line++)
+        if (*shape == '0' ? *line < '0' || *line > '9' : *line != *shape) return false;
+    line += strcspn(line, "[ \n");
+    if (*line++ != '[') return false;
+    size_t pid = strspn(line, "0123456789");
+    if (!pid || line[pid] != ':') return false;
+    line += pid + 1;
+    size_t thread = strspn(line, "0123456789abcdefABCDEF");
+    return thread && line[thread] == ']' && line[thread + 1] == ' ';
 }
 
-// A child that wrote nothing but the version's line, and exited with 0.
+// The child's output after the version's line, which its failures write, with the lines the system logged dropped
+// from it.
+static inline const char *after_version(struct test_child *child) {
+    char *rest = strchr(child->output, '\n');
+    rest = rest ? rest + 1 : child->output;
+    char *kept = rest;
+    for (const char *line = rest; *line;) {
+        size_t length = strcspn(line, "\n");
+        if (line[length] == '\n') length++;
+        if (!is_system_log_line(line)) {
+            memmove(kept, line, length);
+            kept += length;
+        }
+        line += length;
+    }
+    *kept = '\0';
+    return rest;
+}
+
+// A child that wrote nothing but the version's line and what the system logged, and exited with 0.
 static inline void check_child(struct test_child *child) {
     CHECK_EQ_STR("", after_version(child));
     CHECK_EQ_INT(0, child->exit_code);
