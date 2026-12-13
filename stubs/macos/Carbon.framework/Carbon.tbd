@@ -1,0 +1,13 @@
+# What libcog.a takes from Carbon (architecture.md, Build: Cross-compiled), whose
+# HIToolbox and CoreServices the real Carbon re-exports: dyld finds
+# each symbol through those re-exports, so the stub lists them as Carbon's own.
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _KBGetLayoutType, _LMGetKbdType,
+                       _TISCopyCurrentKeyboardLayoutInputSource, _TISGetInputSourceProperty, _UCKeyTranslate,
+                       _kTISNotifySelectedKeyboardInputSourceChanged, _kTISPropertyUnicodeKeyLayoutData ]
+...

@@ -46,6 +46,21 @@
 
 @end
 
+// The window, which takes the key-downs and key-ups that reach the end of its responder chain, ⌘ chords no menu item
+// took, so AppKit does not beep for them: run.m's pump has read them already.
+@interface CogWindow : NSWindow
+@end
+
+@implementation CogWindow
+
+- (void)keyDown:(NSEvent *)event {
+}
+
+- (void)keyUp:(NSEvent *)event {
+}
+
+@end
+
 static NSWindow *window;
 
 // What the game asked that AppKit may not show yet, and fullscreen's animation.
@@ -234,7 +249,7 @@ const char *cog_macos_open_window(const cog_window_changes *changes) {
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                               NSWindowStyleMaskResizable;
     NSRect frame = NSMakeRect(0, 0, changes->size.w, changes->size.h);
-    window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+    window = [[CogWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     if (!window) return "AppKit made no NSWindow";
     // ARC releases it; closing must not release it again.
     window.releasedWhenClosed = NO;

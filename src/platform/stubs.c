@@ -12,7 +12,6 @@ void cog_on_app_resume(cog_event_fn, void *) {}
 void cog_on_app_low_memory(cog_event_fn, void *) {}
 
 // Input
-const char *cog_key_get_label(cog_key) { return ""; }
 void cog_set_text_input_enabled(bool) {}
 const cog_touch *cog_get_touches(uint32_t *) { return NULL; }
 void cog_set_touch_drives_mouse(bool) {}
