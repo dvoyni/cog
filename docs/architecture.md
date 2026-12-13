@@ -472,7 +472,7 @@ Debug drawing:
 - Text uses `cog:fonts/default` at 16 pixels per em times the window's scale; world text faces the camera.
 - Only cameras whose layers share a bit with the scene's debug layers draw debug shapes, all by default, so a UI camera can leave world shapes out.
 - They have their own embedded shader, `cog:shaders/debug`: colored lines, and glyphs from the default font's atlas. It is not a material shader and needs nothing from the pipeline, so `cog_scene_draw_debug` works in any color pass.
-- The forward pipeline draws them last in each color pass; a custom pipeline calls `cog_scene_draw_debug`.
+- The forward pipeline draws them last in each color pass; a custom pipeline calls `cog_scene_draw_debug` after a color pass's `cog_scene_draw`, which draws them in a gfx pass of its own over what the pass's targets hold, so it is never called inside a gfx pass the game began.
 - Debug drawing stays in release builds and costs nothing unused; a game that wants it gone wraps the calls.
 - Later: rays, arrows, crosses and frustums, as wrappers around lines.
 

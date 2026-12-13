@@ -1,7 +1,7 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/sprite" and
 // "cog:wgsl/text", registered before main(), so any shader can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text" and "cog:shaders/clear", the material
-// "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
+// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
+// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
 // "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
 // for good. The WGSL is the files beside this one, in src/scene/wgsl/; until #1558 shades lit, it is unlit's source, so
 // the default material draws. Unlit and lit adapt to a mesh's attributes through variants made from defines, one for
@@ -40,6 +40,10 @@ static const char text_shader_wgsl[] = {
 
 static const char clear_wgsl[] = {
 #embed "wgsl/clear.wgsl"
+    , 0};
+
+static const char debug_wgsl[] = {
+#embed "wgsl/debug.wgsl"
     , 0};
 
 // A vertex of the built-in meshes: position, normal, UV and tangent, at locations 0 to 3. Their UVs start at the top
@@ -171,6 +175,7 @@ static struct built_in {
     {"cog:shaders/sprite", sprite_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, 0, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, 0, nullptr, 0},
+    {"cog:shaders/debug", debug_wgsl, 0, nullptr, 0},
 };
 
 constexpr size_t built_in_count = sizeof built_in_shaders / sizeof *built_in_shaders;
