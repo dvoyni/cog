@@ -92,6 +92,63 @@ bool cog_audio_stream_frames(cog_audio_stream *stream, bool last, const float **
 // Moves the stream on by frames, as its voice's place moves on: what is behind it may be decoded over.
 void cog_audio_stream_advance(cog_audio_stream *stream, uint64_t frames);
 
+// ---- Fades (voice.c): a gain that voices and buses change linearly in amplitude, counted in the mix's frames.
+
+typedef struct cog_audio_fade {
+    float volume;          // where it ends, and stays
+    float gain, from;      // the gain now, and where the fade began
+    uint64_t frames, done; // its length in the mix's frames, and how many of them have rendered
+} cog_audio_fade;
+
+// Fades from the gain now to volume over seconds at rate; at once for 0.
+void cog_audio_fade_to(cog_audio_fade *fade, float volume, float seconds, uint32_t rate);
+
+// The gain of the next frame, the fade moved on by it.
+float cog_audio_fade_next(cog_audio_fade *fade);
+
+// Whether the fade has reached its volume.
+static inline bool cog_audio_fade_over(const cog_audio_fade *fade) {
+    return fade->done == fade->frames;
+}
+
+// Fails call, naming the value, unless value is finite and at least 0: a volume or a fade's seconds.
+bool cog_audio_at_least_0(float value, const char *name, const char *call);
+
+// ---- Buses (bus.c). A bus's handle is made as it is created and retired as it is destroyed. The rendering thread
+// alone reads and changes a bus once its create is queued: its calls are queued, and applied before each render by
+// cog_audio_buses_apply, in the order they were made, so a destroy comes after every call that named the bus. The
+// master is a bus that is never destroyed, which bus 0 names.
+
+typedef struct cog_audio_bus {
+    uint64_t handle;              // 0 for the master
+    struct cog_audio_bus *parent; // NULL for the master
+    struct cog_audio_bus *next;   // the next bus whose create is applied
+    void *node;                   // the mix's own, once its create is applied
+    cog_audio_fade fade;
+    bool paused;
+} cog_audio_bus;
+
+// Fails call for the bus handle unless it is 0, the master, or a bus not destroyed.
+bool cog_audio_bus_check(uint64_t handle, const char *call);
+
+// The bus handle names, logging nothing: the master for 0, NULL for a bus destroyed. A bus it gives stays until the
+// rendering thread applies its destroy, which is queued after every call that found it.
+cog_audio_bus *cog_audio_bus_of(uint64_t handle);
+
+// Whether bus, or a bus above it, is paused.
+bool cog_audio_bus_paused(const cog_audio_bus *bus);
+
+// Applies the buses' queued calls, the mix running at rate: a create makes the bus's node in its parent's, a destroy
+// ends its voices and moves its child buses into its parent, volumes fade and pauses stop the bus's node. The master's
+// node is made first, into the mix's output.
+void cog_audio_buses_apply(uint32_t rate);
+
+// Writes frames of in, interleaved stereo, to out with bus's gain, its fade moved on frame by frame.
+void cog_audio_bus_read(cog_audio_bus *bus, const float *in, float *out, uint32_t frames);
+
+// Unmakes every bus's node as the mix stops.
+void cog_audio_buses_stop(void);
+
 // ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
 // thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
 // render by cog_audio_voices_apply.
@@ -101,15 +158,15 @@ typedef struct cog_audio_voice {
     uint64_t sound_handle;   // what it plays
     cog_audio_sound *sound;  // with a reference taken; NULL until its id has created it
     cog_audio_stream *stream; // a streamed sound's frames for this voice, once it has started
+    uint64_t bus_handle;      // where it plays
+    cog_audio_bus *bus;       // once it joins the mix
     struct cog_audio_voice *next;
     void *playing;           // the mix's own, once it has started
-    // How it plays, from its desc and its calls. A fade runs volume_from to volume over fade_frames of the mix,
-    // fade_done of them rendered; a stop's ends at 0 and ends the voice.
-    float volume, gain, volume_from;
-    uint64_t fade_frames, fade_done;
+    // How it plays, from its desc and its calls; a stop's fade ends at 0 and ends the voice.
+    cog_audio_fade fade;
     float pitch, pan;
     bool loop, paused, stopping;
-    bool ended; // stopped, or played to its end: the mix ends it after its render
+    bool ended; // stopped, played to its end, or its bus destroyed: the mix ends it after its render
     // Where it reads its sound: a frame, and how far on towards the next, from 0 to 1.
     uint64_t frame;
     double between;
@@ -121,7 +178,7 @@ typedef struct cog_audio_voice {
 void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 
 // Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice at its
-// fade's end, and at once one that renders nothing, unstarted or paused.
+// fade's end, and at once one that renders nothing: unstarted, or paused, itself or by a bus above it.
 void cog_audio_voices_apply(uint32_t rate);
 
 // Renders up to frames of voice into out, interleaved stereo at the mix's rate: its sound resampled by linear
@@ -145,6 +202,22 @@ void cog_audio_stop(void);
 
 // Queues voice to start in the mix, once its sound is READY: the mix owns it from here.
 void cog_audio_mix_add(cog_audio_voice *voice);
+
+// What buses do in the mix, the rendering thread's. Makes bus's node, mixed into its parent's, or into the output for
+// the master; logged if miniaudio could not.
+void cog_audio_mix_bus_make(cog_audio_bus *bus);
+
+// Moves bus's node into its parent's.
+void cog_audio_mix_bus_move(cog_audio_bus *bus);
+
+// Stops or starts bus's node as it is paused or not: a node stopped reads none of the nodes mixed into it.
+void cog_audio_mix_bus_pause(cog_audio_bus *bus);
+
+// Unmakes bus's node.
+void cog_audio_mix_bus_unmake(cog_audio_bus *bus);
+
+// Ends the voices on bus before they next render, their handles going stale.
+void cog_audio_mix_end_voices_on(const cog_audio_bus *bus);
 
 // Renders the next frames of a mix started without a device into samples, on the thread that started it: the frames
 // written.
