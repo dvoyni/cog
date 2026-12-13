@@ -31,8 +31,11 @@ static struct {
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
-    WGPURenderPassEncoder pass; // the pass begun, if any
-    cog_gfx_targets targets;    // what it draws into
+    // The pass begun, if any: whether there is one, and while it is encoded, its encoder and what it draws into, its
+    // textures held. One refused, or whose textures are not ready, draws nothing.
+    bool in_pass;
+    WGPURenderPassEncoder pass;
+    cog_gfx_pass_plan plan;
     struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
 } gpu;
 
@@ -359,13 +362,29 @@ static cog_gfx_texture begin_frame(cog_gfx_texture target) {
     return target;
 }
 
+// Holds plan's textures while its pass is encoded, or, if not hold, lets them go.
+static void hold_textures(const cog_gfx_pass_plan *plan, bool hold) {
+    for (int i = 0; i < 5; i++) {
+        cog_gfx_object *objects[] = {plan->attached[i].texture, plan->attached[i].resolve};
+        for (int j = 0; j < 2; j++) {
+            if (!objects[j]) continue;
+            if (hold)
+                cog_gfx_object_hold(objects[j]);
+            else
+                cog_gfx_object_drop(objects[j]);
+        }
+    }
+}
+
 static void end_pass(void) {
     cog_gfx_draw_reset();
+    gpu.in_pass = false;
     if (!gpu.pass) return;
     wgpuRenderPassEncoderEnd(gpu.pass);
     wgpuRenderPassEncoderRelease(gpu.pass);
     gpu.pass = nullptr;
-    gpu.targets = (cog_gfx_targets){};
+    hold_textures(&gpu.plan, false);
+    gpu.plan = (cog_gfx_pass_plan){};
 }
 
 static void map_copies(void);
@@ -727,55 +746,119 @@ bool cog_gfx_may_draw(const char *call) {
     return rendering;
 }
 
+bool cog_gfx_in_pass(void) {
+    return gpu.in_pass;
+}
+
 WGPURenderPassEncoder cog_gfx_pass_begun(void) {
     return gpu.pass;
 }
 
 cog_gfx_targets cog_gfx_pass_targets(void) {
-    return gpu.targets;
+    return gpu.plan.targets;
+}
+
+cog_size cog_gfx_pass_size(void) {
+    return gpu.plan.size;
+}
+
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture) {
+    if (!texture) return false;
+    for (int i = 0; i < 5; i++)
+        if (gpu.plan.attached[i].texture == texture || gpu.plan.attached[i].resolve == texture) return true;
+    return false;
+}
+
+// The views a pass begun draws through, released once it holds them.
+static struct {
+    WGPUTextureView views[9];
+    uint32_t count;
+} viewed;
+
+// A view of texture's one mip and one layer, or a 3D texture's mip, in its format, for a pass to draw through: the
+// render callback's target's in the screen format, which a surface of a plain format is drawn through.
+static WGPUTextureView view_of(const cog_gfx_object *texture, uint32_t mip, uint32_t layer) {
+    bool slices = texture->texture.type == COG_GFX_TEXTURE_3D;
+    WGPUTextureViewDescriptor desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+    desc.format = cog_gfx_texture_format(texture->texture.format);
+    desc.dimension = slices ? WGPUTextureViewDimension_3D : WGPUTextureViewDimension_2D;
+    desc.baseMipLevel = mip;
+    desc.mipLevelCount = 1;
+    desc.baseArrayLayer = slices ? 0 : layer;
+    desc.arrayLayerCount = 1;
+    return viewed.views[viewed.count++] = wgpuTextureCreateView(texture->gpu, &desc);
+}
+
+// The colour attachment at, drawing into its mip and layer, or resolving into them.
+static WGPURenderPassColorAttachment color_attachment(const cog_gfx_attached *at) {
+    bool resolved = at->resolve != nullptr;
+    WGPUTextureView view = view_of(at->texture, resolved ? 0 : at->mip, resolved ? 0 : at->layer);
+    bool slices = !resolved && at->texture->texture.type == COG_GFX_TEXTURE_3D;
+    return (WGPURenderPassColorAttachment){
+        .view = view,
+        .depthSlice = slices ? at->layer : WGPU_DEPTH_SLICE_UNDEFINED,
+        .resolveTarget = resolved ? view_of(at->resolve, at->mip, at->layer) : nullptr,
+        .loadOp = at->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
+        .storeOp = WGPUStoreOp_Store,
+        .clearValue = {at->clear.x, at->clear.y, at->clear.z, at->clear.w},
+    };
+}
+
+// The depth attachment at, its stencil cleared to 0 or kept where its format has one.
+static WGPURenderPassDepthStencilAttachment depth_attachment(const cog_gfx_attached *at) {
+    WGPULoadOp load = at->keep ? WGPULoadOp_Load : WGPULoadOp_Clear;
+    bool stencil = at->texture->texture.format == COG_GFX_FORMAT_DEPTH24_STENCIL8;
+    return (WGPURenderPassDepthStencilAttachment){
+        .view = view_of(at->texture, at->mip, at->layer),
+        .depthLoadOp = load,
+        .depthStoreOp = WGPUStoreOp_Store,
+        .depthClearValue = at->clear.x,
+        .stencilLoadOp = stencil ? load : WGPULoadOp_Undefined,
+        .stencilStoreOp = stencil ? WGPUStoreOp_Store : WGPUStoreOp_Undefined,
+    };
 }
 
 void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     static const char call[] = "cog_gfx_pass_begin";
     if (!cog_gfx_may_draw(call)) return;
-    if (!pass) {
-        cog_fail_at_call(call, "pass is NULL");
-        return;
-    }
-    if (gpu.pass) {
+    if (gpu.in_pass) {
         cog_fail_at_call(call, "a pass is begun already: end it first");
         return;
     }
-    WGPURenderPassColorAttachment colors[4] = {};
-    // The only textures a pass draws into yet are the screen's target, in the screen format.
-    cog_gfx_targets targets = {.samples = 1};
+    // Refused or not ready, it is begun still, drawing nothing until it ends.
+    gpu.in_pass = true;
+    cog_gfx_pass_plan plan;
+    if (!cog_gfx_pass_check(pass, &plan, call)) return;
+    WGPURenderPassColorAttachment colors[4];
     size_t count = 0;
     for (size_t i = 0; i < 4; i++) {
-        const cog_gfx_attachment *color = &pass->color[i];
-        if (!color->texture.id) continue;
-        const cog_gfx_object *target =
-            cog_resource_object(color->texture.id, &cog_gfx_texture_resource, call, nullptr, nullptr);
-        // A stale texture failed the call; one with no texture yet does nothing.
-        if (!target || !target->view) return;
-        cog_vec4 clear = color->clear;
-        colors[i] = (WGPURenderPassColorAttachment){
-            .view = target->view,
-            .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
-            .loadOp = color->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
-            .storeOp = WGPUStoreOp_Store,
-            .clearValue = {clear.x, clear.y, clear.z, clear.w},
-        };
-        targets.color[i] = cog_gfx_get_screen_format();
-        count = i + 1;
+        const cog_gfx_attached *at = &plan.attached[i];
+        colors[i] = at->texture ? color_attachment(at)
+                                : (WGPURenderPassColorAttachment){.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED};
+        if (at->texture) count = i + 1;
     }
-    if (!count) return;
-    gpu.targets = targets;
+    const cog_gfx_attached *depth = &plan.attached[cog_gfx_depth_attached];
+    WGPURenderPassDepthStencilAttachment depth_stencil;
+    if (depth->texture) depth_stencil = depth_attachment(depth);
+    hold_textures(&plan, true);
+    gpu.plan = plan;
     gpu.pass = wgpuCommandEncoderBeginRenderPass(
-        gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count, .colorAttachments = colors});
+        gpu.encoder, &(WGPURenderPassDescriptor){.colorAttachmentCount = count,
+                                                 .colorAttachments = colors,
+                                                 .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr});
+    // The pass holds its views from here.
+    for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
+    viewed.count = 0;
 }
 
 void cog_gfx_pass_end(void) {
-    if (cog_gfx_may_draw("cog_gfx_pass_end")) end_pass();
+    static const char call[] = "cog_gfx_pass_end";
+    if (!cog_gfx_may_draw(call)) return;
+    if (!gpu.in_pass) {
+        cog_fail_at_call(call, "no pass is begun");
+        return;
+    }
+    end_pass();
 }
 
 // ---- Readback
@@ -837,9 +920,8 @@ static bool whole(const cog_gfx_texture_region *region) {
 // The GPU texture handle holds: the frame's target's, or a ready texture's. NULL otherwise, failing call for a stale
 // handle.
 static WGPUTexture gpu_texture(cog_gfx_texture handle, const char *call) {
-    cog_resource_state state;
-    const cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
-    return object && state == COG_RESOURCE_READY ? object->gpu : nullptr;
+    const cog_gfx_object *object = cog_gfx_texture_ready(handle, call);
+    return object ? object->gpu : nullptr;
 }
 
 // Whether source can be read yet: one layer, in RGBA8, BGRA8 or their sRGB formats. Fails call if not.
@@ -860,7 +942,7 @@ static bool readable(WGPUTexture source, const char *call) {
 cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
     static const char call[] = "cog_gfx_read_texture";
     if (!handle.id || !cog_gfx_may_draw(call)) return (cog_gfx_readback){};
-    if (gpu.pass) {
+    if (gpu.in_pass) {
         cog_fail_at_call(call, "valid only outside passes: end the pass first");
         return (cog_gfx_readback){};
     }

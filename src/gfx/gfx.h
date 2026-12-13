@@ -409,6 +409,10 @@ typedef struct cog_gfx_object {
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
 extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
 
+// The texture handle holds once it is ready and made, the render callback's target's included: NULL while it is not,
+// and for 0 and a failed one silently, and for a stale one, failing call. The main thread's.
+cog_gfx_object *cog_gfx_texture_ready(cog_gfx_texture handle, const char *call);
+
 // A pixel's bytes in an uncompressed colour format, or 0 for the depth and compressed formats, which an atlas or a
 // colour target cannot have yet.
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
@@ -463,6 +467,40 @@ void cog_gfx_release(void *object);
 
 // Makes the uploads waiting for the device: device.c's, once it has made it.
 void cog_gfx_upload_waiting(void);
+
+// Passes (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing), on the main thread. A pass is
+// checked before anything is encoded, since one WebGPU validation error would lose the whole frame's commands.
+
+// Where one attachment draws: a ready texture at a mip and a layer, an array layer, a cube face or a 3D slice; or, for
+// a multisampled texture resolved, its only mip and layer, and the resolve texture at mip and layer.
+typedef struct cog_gfx_attached {
+    cog_gfx_object *texture; // NULL for an attachment unused
+    uint32_t mip, layer;
+    cog_gfx_object *resolve; // NULL for none
+    bool keep;
+    cog_vec4 clear;
+} cog_gfx_attached;
+
+// A pass as cog_gfx_pass_check resolved it: its attachments, the four colour ones then the depth one, what the
+// pipelines drawing in it must match, and the size every attachment has.
+constexpr int cog_gfx_depth_attached = 4;
+typedef struct cog_gfx_pass_plan {
+    cog_gfx_attached attached[5];
+    cog_gfx_targets targets;
+    cog_size size;
+} cog_gfx_pass_plan;
+
+// Resolves pass into *plan: false, drawing nothing, silently for one with no attachment and while a texture it names
+// is not ready, as one whose id still loads; and failing call, naming the attachment at fault, for a stale texture,
+// one without render_target, a depth format as a colour attachment or the reverse, a mip or layer out of range, a
+// resolve of another format or size, into a 3D texture or from an unresolvable format or texture, attachments of
+// different sizes or samples, more colour bytes a sample than WebGPU's 32, a depth clear outside 0 to 1, or two
+// attachments writing one mip and layer.
+bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const char *call);
+
+// Whether rect, in pixels from the target's top left, has no negative size and lies inside a target of size: failing
+// call if not.
+bool cog_gfx_rect_inside(cog_rect rect, cog_size size, const char *call);
 
 // Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
 // cell, its size with the padding around it on every side, so neighbours sit at least twice the padding apart. The
@@ -580,6 +618,11 @@ uint32_t cog_gfx_face_glyph_index(const cog_gfx_face *face, uint32_t codepoint);
 // How far glyph moves the pen, in ems, from the face's hmtx table: 0 for a glyph index it lacks.
 float cog_gfx_face_advance(const cog_gfx_face *face, uint32_t glyph);
 
+// How far the face's kerning moves glyph right's pen when it follows glyph left, in ems, negative to close them up:
+// from its GPOS table's pair adjustments, or its kern table where it has no GPOS table; 0 for a pair it does not kern
+// and a glyph index it lacks.
+float cog_gfx_face_kern(const cog_gfx_face *face, uint32_t left, uint32_t right);
+
 // A glyph rasterized at raster_size pixels to the em, in its box: the pixels its outline touches, grown by a padding
 // on every side.
 typedef struct cog_gfx_glyph_raster {
@@ -659,6 +702,11 @@ typedef struct cog_gfx_font_char {
 // codepoint of font's text placed at pen, in ems from the line's start on its baseline, +Y up; all 0 for 0 and a font
 // that failed, and a stale font fails call. From any thread.
 cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint, cog_vec2 pen, const char *call);
+
+// How far the kerning moves right's pen when font places it after left, in ems: the kerning of the font of the chain
+// both come from, 0 when they come from two or either is all 0, and on whole design pixels for a pixel font. From any
+// thread; a stale font fails call.
+float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call);
 
 // The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
 uint32_t cog_gfx_next_codepoint(const char **text);

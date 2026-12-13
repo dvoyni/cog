@@ -401,6 +401,21 @@ cog_gfx_font_char cog_gfx_font_place_char(cog_gfx_font font, uint32_t codepoint,
     return placed;
 }
 
+float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_char right, const char *call) {
+    if (!left.font.id || left.font.id != right.font.id) return 0;
+    struct font *f = font_of(font, call, nullptr);
+    if (!f || !f->how.face) return 0;
+    // The font's own pair reads its face as placing does; a fallback's is held while read.
+    struct font *from = left.font.id == font.id
+                            ? f
+                            : hold(cog_resource_object(left.font.id, &cog_gfx_font_resource, call, nullptr, nullptr));
+    if (!from) return 0;
+    float kern = from->how.face ? cog_gfx_face_kern(from->how.face, left.glyph, right.glyph) : 0;
+    if (from != f) unref_font(from);
+    float size = f->how.raster_size;
+    return f->how.rendering == COG_GFX_FONT_PIXEL ? roundf(kern * size) / size : kern;
+}
+
 uint32_t cog_gfx_next_codepoint(const char **text) {
     const unsigned char *s = (const unsigned char *)*text;
     uint32_t length = s[0] < 0x80 ? 1 : s[0] >> 5 == 6 ? 2 : s[0] >> 4 == 14 ? 3 : s[0] >> 3 == 30 ? 4 : 0;

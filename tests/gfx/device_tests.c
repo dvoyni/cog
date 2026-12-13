@@ -140,7 +140,8 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     snprintf(expected, sizeof expected, "cog_gfx_pass_begin: resource 0x%016llx is stale", (unsigned long long)stale);
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = {stale}});
     stale_refused = strcmp(cog_get_last_error(), expected) == 0;
-    // Nothing was begun: ending does nothing, and a pass on the target begins.
+    // It draws nothing, and ends logging nothing; one with no attachment does the same, and a pass on the target
+    // begins.
     cog_gfx_pass_end();
     cog_gfx_pass_begin(&(cog_gfx_pass){});
     cog_gfx_pass_end();

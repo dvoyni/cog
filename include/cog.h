@@ -663,10 +663,10 @@ typedef enum cog_gfx_text_align {
 
 typedef struct cog_gfx_text_style {
     float              size;             // em size, in the caller's units: world units for text nodes
-    float              max_width;        // wraps at word boundaries; 0 = only at '\n'
+    float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
-    float              letter_spacing;   // extra advance, in ems
+    float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
 } cog_gfx_text_style;
 
@@ -760,8 +760,8 @@ COG_API COG_THREADSAFE void             cog_gfx_pipeline_destroy(cog_gfx_pipelin
 typedef struct cog_gfx_attachment {
     cog_gfx_texture texture;   // a render-target texture, or the render callback's target
     uint32_t        mip;
-    uint32_t        layer;     // array layer or cube face
-    cog_gfx_texture resolve;   // MSAA: texture to resolve into; 0 = none
+    uint32_t        layer;     // array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice
+    cog_gfx_texture resolve;   // MSAA: texture to resolve into, at mip and layer; 0 = none
     bool            keep;      // false: clear first; true: keep the contents
     cog_vec4        clear;     // clear color; for depth, clear.x
 } cog_gfx_attachment;
@@ -772,7 +772,7 @@ typedef struct cog_gfx_pass {
 } cog_gfx_pass;
 
 COG_API void cog_gfx_pass_begin(const cog_gfx_pass *pass);   // one at a time: fails while a pass is begun
-COG_API void cog_gfx_pass_end(void);                         // a pass the render callback leaves begun ends with it
+COG_API void cog_gfx_pass_end(void);                         // fails with no pass begun; a pass the render callback leaves begun ends with it
 
 // One binding: set exactly one of buffer, texture, sampler, data.
 typedef struct cog_gfx_bind {
@@ -790,8 +790,8 @@ COG_API void cog_gfx_set_vertex_buffers(const cog_gfx_buffer *buffers, uint32_t 
 COG_API void cog_gfx_set_index_buffer(cog_gfx_buffer buffer, cog_gfx_index_format format);
 COG_API void cog_gfx_set_binding(cog_gfx_slot slot, cog_gfx_bind bind);
 COG_API void cog_gfx_set_group(uint32_t group, const cog_gfx_bind *binds, uint32_t count);   // array index = @binding
-COG_API void cog_gfx_set_viewport(cog_rect rect);   // pixels; default: the whole target
-COG_API void cog_gfx_set_scissor(cog_rect rect);    // pixels; default: the whole target
+COG_API void cog_gfx_set_viewport(cog_rect rect);   // pixels from the target's top left, +Y down, inside it; each pass starts with the whole target
+COG_API void cog_gfx_set_scissor(cog_rect rect);    // as the viewport; its edges rounded to whole pixels
 
 #ifndef __cplusplus
 #define COG_GFX_SET_GROUP(group, ...) \
