@@ -1,15 +1,15 @@
 // Linux's keys on X11: evdev codes read as cog_keys, and under an X server, XTest's key events for every key read by
 // their place, a tap between two steps, a held key's repeats with detectable autorepeat and without it, the labels of
-// the layouts setxkbmap loads, the US labels without xkbcommon, and a focus loss releasing what is down (api.md, Input;
-// architecture.md, Input and Testing). cog_test_run runs once per process, so each engine test runs its body in a
-// child.
+// the layouts setxkbmap loads, the US labels without xkbcommon, a focus loss releasing what is down, and the text keys
+// type while text input is on, through the locale's Compose sequences (api.md, Input; architecture.md, Input and
+// Testing). cog_test_run runs once per process, so each engine test runs its body in a child.
 //
 // XTest's events and setxkbmap act on the X server as the user's own keyboard would, so those tests run only on CI's
 // disposable runner, where GITHUB_ACTIONS is "true", under its own Xvfb. The test's connection and cog's are two
 // clients of the server: XTest's events have been delivered once the test's XSync returns, and cog_x11_sync then reads
 // them, for the next step to take.
 
-// usleep, which glibc declares under -std=c23 only when asked, before the first header.
+// usleep, setenv and unsetenv, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
 #include "platform/platform.h"
@@ -455,6 +455,262 @@ TEST(the_x11_windows_focus_moved_away_by_the_test_releases_a_key_still_down) {
     SKIP_WITHOUT_X11_KEYS();
     struct test_child child;
     SPAWN(x11_keys_loses_focus, &child);
+    check_child(&child);
+}
+
+
+// Typed text, while text input is on, through the locale's Compose sequences: XTest's keys typing their characters on
+// the US layout, on US international its dead acute and with compose:ralt Right Alt's sequences; control keys and
+// typing while it is off giving keys alone; a sequence cut off by text input turning off or the focus going committing
+// nothing; and a held key's repeats typing again.
+
+// Text input asked by the next update: -1 for nothing.
+static int ask_text_input = -1;
+
+static void update_typing(void *) {
+    focused_in_update = cog_has_window_focus();
+    if (ask_text_input < 0) return;
+    cog_set_text_input_enabled(ask_text_input);
+    ask_text_input = -1;
+}
+
+// A window as run_window's, whose updates also ask for text input, typing through en_US.UTF-8's Compose table, and
+// with WAYLAND_DISPLAY unset, so that it is X11's.
+static int run_typing_window(cog_test_fn body) {
+    unsetenv("WAYLAND_DISPLAY");
+    setenv("LC_ALL", "en_US.UTF-8", 1);
+    unsetenv("XCOMPOSEFILE");
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    cog_on_update(update_typing, nullptr);
+    return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
+}
+
+// Text input asked through the update, then the step that applies it.
+static void turn_text_input(bool enabled) {
+    ask_text_input = enabled;
+    cog_test_step();
+    cog_test_step();
+}
+
+// The key of evdev code tapped, read at the next step.
+static void tap_key(uint32_t code) {
+    post_key(code, true);
+    post_key(code, false);
+}
+
+// The keys of the US layout's rows, from the evdev code of each row's first, and with Shift.
+static const struct {
+    const char *characters, *shifted;
+    uint32_t first_code;
+} us_rows[] = {
+    {"1234567890", "!@#$%^&*()", KEY_1},
+    {"qwertyuiop", "QWERTYUIOP", KEY_Q},
+    {"asdfghjkl", "ASDFGHJKL", KEY_A},
+    {"zxcvbnm,./", "ZXCVBNM<>?", KEY_Z},
+    {" ", " ", KEY_SPACE},
+};
+
+// Types text, of the characters us_rows holds, with XTest's keys as on the US layout.
+static void type_on_us(const char *text) {
+    for (; *text; text++)
+        for (size_t row = 0; row < sizeof us_rows / sizeof *us_rows; row++) {
+            const char *plain = strchr(us_rows[row].characters, *text), *shifted = strchr(us_rows[row].shifted, *text);
+            if (!plain && !shifted) continue;
+            uint32_t code = us_rows[row].first_code + (uint32_t)(plain ? plain - us_rows[row].characters
+                                                                       : shifted - us_rows[row].shifted);
+            if (!plain) post_key(KEY_LEFTSHIFT, true);
+            tap_key(code);
+            if (!plain) post_key(KEY_LEFTSHIFT, false);
+            break;
+        }
+}
+
+static void copy_text(char *text, size_t size) {
+    snprintf(text, size, "%s", cog_get_text_input());
+}
+
+// Typed while on, then at the update after, and typed while off, with the keys still read.
+
+static char typed_on[32], typed_after[32], typed_off[32];
+static bool h_pressed_while_off;
+
+static int body_typing_hello(void *) {
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    type_on_us("Hello, world!");
+    cog_test_step();
+    copy_text(typed_on, sizeof typed_on);
+    cog_test_step();
+    copy_text(typed_after, sizeof typed_after);
+    turn_text_input(false);
+    type_on_us("Hello, world!");
+    cog_test_step();
+    copy_text(typed_off, sizeof typed_off);
+    h_pressed_while_off = cog_is_key_pressed(COG_KEY_H);
+    return 0;
+}
+
+TEST_CHILD(x11_text_types_hello) {
+    CHECK_EQ_INT(0, run_typing_window(body_typing_hello));
+    CHECK_EQ_STR("Hello, world!", typed_on);
+    CHECK_EQ_STR("", typed_after);
+    CHECK_EQ_STR("", typed_off);
+    CHECK(h_pressed_while_off);
+}
+
+TEST(x11_xtest_typing_with_text_input_on_gives_its_text_joined_at_the_next_update_gone_after_and_with_it_off_nothing) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    SPAWN(x11_text_types_hello, &child);
+    check_child(&child);
+}
+
+// Enter, Backspace, Tab, Escape and Ctrl+A: their keys, and no text.
+
+static char typed_controls[32], controls_unpressed[64];
+
+static int body_typing_controls(void *) {
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    static const uint32_t codes[] = {KEY_ENTER, KEY_BACKSPACE, KEY_TAB, KEY_ESC};
+    for (size_t i = 0; i < sizeof codes / sizeof *codes; i++) tap_key(codes[i]);
+    post_key(KEY_LEFTCTRL, true);
+    tap_key(KEY_A);
+    post_key(KEY_LEFTCTRL, false);
+    cog_test_step();
+    copy_text(typed_controls, sizeof typed_controls);
+    static const cog_key keys[] = {COG_KEY_ENTER, COG_KEY_BACKSPACE, COG_KEY_TAB, COG_KEY_ESCAPE, COG_KEY_LEFT_CTRL,
+                                   COG_KEY_A};
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+        size_t length = strlen(controls_unpressed);
+        if (!cog_is_key_pressed(keys[i]))
+            snprintf(controls_unpressed + length, sizeof controls_unpressed - length, "%s ",
+                     cog_key_get_label(keys[i]));
+    }
+    return 0;
+}
+
+TEST_CHILD(x11_text_types_controls) {
+    CHECK_EQ_INT(0, run_typing_window(body_typing_controls));
+    CHECK_EQ_STR("", typed_controls);
+    CHECK_EQ_STR("", controls_unpressed);
+}
+
+TEST(x11_enter_backspace_tab_escape_and_ctrl_a_typed_with_text_input_on_give_their_keys_and_no_text) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    SPAWN(x11_text_types_controls, &child);
+    check_child(&child);
+}
+
+// A held key's repeats typing again: its text gathered over the steps until it reads repeated twice.
+
+static char typed_held[64];
+static uint32_t repeated_steps;
+
+static bool gather_held_until_repeated_twice(void) {
+    size_t length = strlen(typed_held);
+    snprintf(typed_held + length, sizeof typed_held - length, "%s", cog_get_text_input());
+    repeated_steps += cog_is_key_repeated(COG_KEY_A);
+    return repeated_steps >= 2 || strlen(typed_held) >= sizeof typed_held - 8;
+}
+
+static int body_holding_a_key(void *) {
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    unsigned delay, interval;
+    test_x11.XkbGetAutoRepeatRate(test_connection, XkbUseCoreKbd, &delay, &interval);
+    test_x11.XkbSetAutoRepeatRate(test_connection, XkbUseCoreKbd, 50, 20);
+    post_key(KEY_A, true);
+    bool stepped = step_until(gather_held_until_repeated_twice);
+    post_key(KEY_A, false);
+    test_x11.XkbSetAutoRepeatRate(test_connection, XkbUseCoreKbd, delay, interval);
+    cog_xlib.XSync(test_connection, False);
+    return stepped ? 0 : 2;
+}
+
+// Whether text is two or more of character and nothing else.
+static bool is_repeated_character(const char *text, char character) {
+    size_t length = strlen(text);
+    return length >= 2 && strspn(text, (char[]){character, 0}) == length;
+}
+
+TEST_CHILD(x11_text_types_repeats) {
+    CHECK_EQ_INT(0, run_typing_window(body_holding_a_key));
+    CHECK(is_repeated_character(typed_held, 'a'));
+}
+
+TEST(x11_a_key_held_with_text_input_on_types_again_at_each_repeat) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    SPAWN(x11_text_types_repeats, &child);
+    check_child(&child);
+}
+
+// On US international, its dead acute then e; with compose:ralt, Right Alt then o and c; a sequence cut off by text
+// input turning off, and one cut off by the focus going, committing nothing, the e after typing its own.
+
+// Loads options, setxkbmap's arguments, and takes the keymap at the next step: the server has sent its events once
+// setxkbmap has exited, and cog's connection has them once it syncs.
+static bool load_keymap(const char *options) {
+    if (!load_layout(options)) return false;
+    sync_both();
+    return cog_test_step();
+}
+
+// The US layout, its variant and options cleared.
+static void load_plain_us_layout(void) {
+    load_layout("-layout us -variant '' -option ''");
+}
+
+static char typed_dead_acute[32], typed_compose[32], typed_cut_by_off[32], typed_cut_by_focus[32];
+
+static int body_composing(void *) {
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    if (!load_keymap("-layout us -variant intl")) return 2;
+    tap_key(KEY_APOSTROPHE);
+    tap_key(KEY_E);
+    cog_test_step();
+    copy_text(typed_dead_acute, sizeof typed_dead_acute);
+    tap_key(KEY_APOSTROPHE);
+    cog_test_step();
+    turn_text_input(false);
+    turn_text_input(true);
+    tap_key(KEY_E);
+    cog_test_step();
+    copy_text(typed_cut_by_off, sizeof typed_cut_by_off);
+    tap_key(KEY_APOSTROPHE);
+    cog_test_step();
+    cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
+    if (!step_until(is_unfocused)) return 3;
+    if (!focus_cogs_window()) return 4;
+    tap_key(KEY_E);
+    cog_test_step();
+    copy_text(typed_cut_by_focus, sizeof typed_cut_by_focus);
+    if (!load_keymap("-layout us -variant intl -option compose:ralt")) return 5;
+    tap_key(KEY_RIGHTALT);
+    tap_key(KEY_O);
+    tap_key(KEY_C);
+    cog_test_step();
+    copy_text(typed_compose, sizeof typed_compose);
+    return 0;
+}
+
+TEST_CHILD(x11_text_composes) {
+    CHECK_EQ_INT(0, run_typing_window(body_composing));
+    CHECK_EQ_STR("é", typed_dead_acute);
+    CHECK_EQ_STR("e", typed_cut_by_off);
+    CHECK_EQ_STR("e", typed_cut_by_focus);
+    CHECK_EQ_STR("©", typed_compose);
+}
+
+TEST(x11_on_us_intl_dead_acute_then_e_types_e_acute_with_compose_ralt_right_alt_o_c_types_copyright_and_a_cut_off_one_nothing) {
+    SKIP_WITHOUT_SETXKBMAP();
+    test_at_end(load_plain_us_layout);
+    struct test_child child;
+    SPAWN(x11_text_composes, &child);
     check_child(&child);
 }
 

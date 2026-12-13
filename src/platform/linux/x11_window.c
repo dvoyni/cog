@@ -9,12 +9,13 @@
 // those following the pointer under PointerRoot, NotifyPointer, as SDL ignores them; minimised while _NET_WM_STATE
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
 // RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events, keys
-// and XKB's, go to x11_keys.c.
+// and XKB's, go to x11_keys.c, and text input's changes too; a focus loss drops a Compose sequence in progress.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
 #include "core/core.h"
+#include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
 #include "cog.h"
@@ -163,6 +164,7 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     cog_xlib.XMapWindow(connection, window);
     cog_xlib.XFlush(connection);
     cog_x11_open_keyboard();
+    cog_x11_apply_text_input(changes);
     state = (cog_window_state){.size = changes->size, .scale = read_scale()};
     report();
     return nullptr;
@@ -172,6 +174,7 @@ void cog_x11_apply_window_changes(const cog_window_changes *changes) {
     if (changes->title) set_title(changes->title);
     if (changes->size.w)
         cog_xlib.XResizeWindow(connection, window, (unsigned)changes->size.w, (unsigned)changes->size.h);
+    cog_x11_apply_text_input(changes);
 }
 
 // The window manager's ping, answered to the root as it asks.
@@ -200,6 +203,7 @@ static void handle(XEvent *event) {
         // A child's focus is still the window's, and the pointer's position says nothing of the keyboard's focus.
         if (event->xfocus.detail == NotifyInferior || event->xfocus.detail == NotifyPointer) break;
         state.focused = event->type == FocusIn;
+        if (!state.focused) cog_linux_drop_composition();
         report();
         break;
     case PropertyNotify:
