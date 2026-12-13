@@ -462,7 +462,7 @@ COG_THREADSAFE bool        cog_is_key_down(cog_key key);
 COG_THREADSAFE bool        cog_is_key_pressed(cog_key key);
 COG_THREADSAFE bool        cog_is_key_released(cog_key key);
 COG_THREADSAFE bool        cog_is_key_repeated(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
-COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout; valid until the next update
+COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
 
 // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
 COG_THREADSAFE void        cog_set_text_input_enabled(bool enabled);   // default off; enables the IME, shows the on-screen keyboard

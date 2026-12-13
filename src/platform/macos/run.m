@@ -13,7 +13,8 @@
 //
 // The display getters read the main screen from cog_run's start, and the window's screen from its opening, again
 // whenever the window changes screens or the screens' parameters change, when the display link moves to the window's
-// display too.
+// display too. The keys' labels are read from the start of cog_run and of a windowed test; an offscreen test keeps
+// the US names.
 
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
@@ -57,15 +58,15 @@ static CogApplicationDelegate *app_delegate;
 static CVDisplayLinkRef display_link;
 static bool tick_posted;
 
-// The main menu: the application's menu, with Quit on ⌘Q.
+// The main menu: the application's menu, with Hide on ⌘H and Quit on ⌘Q.
 static NSMenu *main_menu(void) {
     NSMenu *bar = [NSMenu new];
     NSMenuItem *item = [NSMenuItem new];
     [bar addItem:item];
     NSMenu *menu = [NSMenu new];
-    [menu addItemWithTitle:[@"Quit " stringByAppendingString:NSProcessInfo.processInfo.processName]
-                    action:@selector(terminate:)
-             keyEquivalent:@"q"];
+    NSString *name = NSProcessInfo.processInfo.processName;
+    [menu addItemWithTitle:[@"Hide " stringByAppendingString:name] action:@selector(hide:) keyEquivalent:@"h"];
+    [menu addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(terminate:) keyEquivalent:@"q"];
     item.submenu = menu;
     return bar;
 }
@@ -175,13 +176,14 @@ static NSEvent *next_event(NSDate *until) {
     return [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
 }
 
-// Hands AppKit an event, unless it is a tick, which it takes from the queue instead. True for a tick.
+// Hands AppKit an event, unless it is a tick, which it takes from the queue instead, or a key kept from it, which it
+// records. True for a tick.
 static bool handle(NSEvent *event) {
     if (event.type == NSEventTypeApplicationDefined && event.subtype == tick_subtype) {
         __atomic_store_n(&tick_posted, false, __ATOMIC_RELEASE);
         return true;
     }
-    [NSApp sendEvent:event];
+    if (!cog_macos_read_key(event)) [NSApp sendEvent:event];
     return false;
 }
 
@@ -195,8 +197,9 @@ static void begin_frame(void) {
     }
 }
 
-// The hooks of the window and its surface, but those a test put in place.
+// The hooks of the window and its surface, but those a test put in place, and the layout's labels.
 static void use_window_hooks(void) {
+    cog_macos_follow_layout();
     cog_hooks.begin_frame = begin_frame;
     if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
     if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
