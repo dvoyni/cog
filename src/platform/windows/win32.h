@@ -23,4 +23,10 @@ void cog_windows_pump_messages(void);
 // Closes the window for good, as cog_run ends.
 void cog_windows_close_window_now(void);
 
+// The keyboard, from keys.c.
+void cog_windows_receive_key(UINT message, WPARAM wparam, LPARAM lparam); // a key message, in the window procedure
+void cog_windows_release_lost_keys(void); // once the messages waiting are handled: a Shift Windows has up goes up
+void cog_windows_forget_keys(void);       // the window lost focus: no key is held
+void cog_windows_read_labels(void);       // the thread's layout's labels into the input
+
 #endif // COG_PLATFORM_WIN32_H

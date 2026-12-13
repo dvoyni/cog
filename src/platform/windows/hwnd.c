@@ -8,7 +8,8 @@
 // same size is no resize; focus from activation; the scale as the window's DPI over 96, from WM_DPICHANGED, whose
 // suggested rectangle is applied as a resize. WM_CLOSE is recorded as the close event, and the window stays open
 // (architecture.md, Window events and lifecycle). Nothing is reported until the window is made and shown, so opening it
-// is no resize.
+// is no resize. Key messages and the layout's changes go to keys.c, and the window menu, which Alt or F10 would open
+// and which takes the next key, is refused.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -57,6 +58,7 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
     case WM_ACTIVATE:
         // DefWindowProcW gives the activated window the keyboard focus.
         window.focused = LOWORD(wparam) != WA_INACTIVE;
+        if (!window.focused) cog_windows_forget_keys();
         report();
         break;
     case WM_DPICHANGED: {
@@ -67,6 +69,21 @@ static LRESULT CALLBACK window_procedure(HWND hwnd, UINT message, WPARAM wparam,
         report();
         return 0;
     }
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+        // DefWindowProcW still makes Alt+F4 the close command.
+        cog_windows_receive_key(message, wparam, lparam);
+        break;
+    case WM_SYSCOMMAND:
+        // Alt or F10 alone, or Alt with a key, would open the window menu, which takes the next key: refused, as GLFW
+        // and SDL refuse it.
+        if ((wparam & 0xFFF0) == SC_KEYMENU) return 0;
+        break;
+    case WM_INPUTLANGCHANGE:
+        cog_windows_read_labels();
+        break;
     case WM_PAINT:
         // gfx's surface draws the client area.
         ValidateRect(hwnd, nullptr);
@@ -185,6 +202,7 @@ void cog_windows_pump_messages(void) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+    cog_windows_release_lost_keys();
 }
 
 void cog_windows_close_window_now(void) {

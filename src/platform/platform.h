@@ -620,6 +620,28 @@ extern void *cog_windows_low_memory_notification;
 // with a wrong structure size, which Windows refuses, so the window cannot be made.
 void *cog_windows_window(void);
 extern bool cog_windows_class_refused;
+
+// Windows' keyboard, from platform/windows/keys.c. All are the main thread's.
+
+// The cog_key of the key a key message's scancode names, lParam's bits 16 to 23, extended where its bit 24 is set: by
+// its place, as SDL's table places it; COG_KEY_UNKNOWN for a scancode it places nowhere.
+cog_key cog_windows_key_of_scancode(uint32_t scancode, bool extended);
+
+// A key message as the window procedure is given it, with the time GetMessageTime gives it.
+typedef struct cog_windows_key_message {
+    uint32_t message; // WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN or WM_SYSKEYUP
+    uintptr_t wparam; // its virtual key
+    intptr_t lparam;  // its repeat count, scancode and flags
+    int32_t time;
+} cog_windows_key_message;
+
+// Reads key into the input, as the window procedure does, with SDL's corrections; next is the message after it in the
+// thread's queue, or NULL. A left Ctrl going down with a right Alt going down next at the same time is AltGr's, dropped
+// with its repeats and its release.
+void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_key_message *next);
+
+// What layout, an HKL, types on each key, as cog_input_labels takes them, into the labels of the keys it labels.
+void cog_windows_read_layout_labels(void *layout, cog_key_label *labels);
 #endif
 
 // ---- Packs (architecture.md, Files: Pack files)
