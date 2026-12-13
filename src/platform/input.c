@@ -1,10 +1,15 @@
-// The input snapshot, shared by every system: the main thread records keys, mouse buttons, the mouse and typed text as
-// each system's translation sees them, and each update takes the snapshot it reads as it starts, which the getters read
-// from any thread, unchanged until the next update starts (api.md, Input; architecture.md, Input; platform.h).
+// The input snapshot, shared by every system: the main thread records keys, mouse buttons, the mouse, typed text and
+// touches as each system's translation sees them, and each update takes the snapshot it reads as it starts, which the
+// getters read from any thread, unchanged until the next update starts (api.md, Input; architecture.md, Input;
+// platform.h).
 //
 // Down is a key's or button's state when the snapshot was taken; pressed, released and repeated, the mouse's delta and
 // wheel, and the text add up since the snapshot before, so a tap between two updates reads pressed and released but
 // not down. Both states are under one lock: the main thread holds it only to record one piece of input.
+//
+// A finger is recorded from its down until the snapshot after its up, so the snapshot lists it once lifted, and is
+// known by the system's id only while down: a down with that id afterwards is a new finger, with an id of cog's own.
+// The first finger, one that goes down while no other is down, drives the mouse until it lifts, unless that is off.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -23,10 +28,24 @@ typedef struct input_state {
     size_t length, capacity;
 } input_state;
 
+// A finger since its down, until the snapshot after its up.
+typedef struct finger {
+    uint64_t system_id; // the system's or the test's, the finger's only while it is down
+    bool down;
+    cog_touch touch; // as the snapshot lists it, pressed and released since the last snapshot
+} finger;
+
 static struct {
     cog_mutex lock;
     input_state recorded; // since the last snapshot
     input_state snapshot; // the running update's
+    finger *fingers;      // recorded, in the order they went down; from cog_alloc
+    uint32_t finger_count, finger_capacity;
+    cog_touch *touches;   // the snapshot's, as many as fingers fit; from cog_alloc
+    uint32_t touch_count, touch_capacity;
+    uint64_t last_touch_id;
+    uint64_t mouse_finger;   // the touch id of the finger driving the mouse, 0 for none
+    bool touch_leaves_mouse; // cog_set_touch_drives_mouse(false)
 } input;
 
 bool cog_key_ok(const char *call, cog_key key) {
@@ -62,10 +81,15 @@ void cog_input_mouse_button(cog_mouse_button button, bool down) {
     cog_mutex_unlock(&input.lock);
 }
 
-void cog_input_mouse_move(cog_vec2 position) {
-    cog_mutex_lock(&input.lock);
+// Under the lock.
+static void move_mouse(cog_vec2 position) {
     input.recorded.delta = cog_vec2_add(input.recorded.delta, cog_vec2_sub(position, input.recorded.position));
     input.recorded.position = position;
+}
+
+void cog_input_mouse_move(cog_vec2 position) {
+    cog_mutex_lock(&input.lock);
+    move_mouse(position);
     cog_mutex_unlock(&input.lock);
 }
 
@@ -90,8 +114,77 @@ void cog_input_text(const char *utf8) {
     cog_mutex_unlock(&input.lock);
 }
 
+// The finger down with the system's id, or NULL. Under the lock, as is everything below that touches fingers.
+static finger *finger_down(uint64_t system_id) {
+    for (uint32_t i = 0; i < input.finger_count; i++)
+        if (input.fingers[i].down && input.fingers[i].system_id == system_id) return &input.fingers[i];
+    return nullptr;
+}
+
+// Lets the mouse go: the left button the finger driving it held goes up.
+static void leave_mouse(void) {
+    if (!input.mouse_finger) return;
+    input.mouse_finger = 0;
+    press(&input.recorded.buttons[COG_MOUSE_LEFT], false);
+}
+
+static void place(finger *f, cog_vec2 position) {
+    f->touch.position = position;
+    if (f->touch.id == input.mouse_finger) move_mouse(position);
+}
+
+static void lift(finger *f) {
+    f->down = false;
+    f->touch.released = true;
+    if (f->touch.id == input.mouse_finger) leave_mouse();
+}
+
+void cog_input_touch_down(uint64_t id, cog_vec2 position) {
+    cog_mutex_lock(&input.lock);
+    finger *f = finger_down(id);
+    if (!f) {
+        bool first = true;
+        for (uint32_t i = 0; i < input.finger_count; i++) first &= !input.fingers[i].down;
+        if (input.finger_count == input.finger_capacity) {
+            input.finger_capacity = input.finger_capacity ? input.finger_capacity * 2 : 4;
+            input.fingers = cog_realloc(input.fingers, input.finger_capacity * sizeof *input.fingers);
+        }
+        f = &input.fingers[input.finger_count++];
+        *f = (finger){.system_id = id, .down = true, .touch = {.id = ++input.last_touch_id, .pressed = true}};
+        if (first && !input.touch_leaves_mouse) {
+            input.mouse_finger = f->touch.id;
+            press(&input.recorded.buttons[COG_MOUSE_LEFT], true);
+        }
+    }
+    place(f, position);
+    cog_mutex_unlock(&input.lock);
+}
+
+void cog_input_touch_move(uint64_t id, cog_vec2 position) {
+    cog_mutex_lock(&input.lock);
+    finger *f = finger_down(id);
+    if (f) place(f, position);
+    cog_mutex_unlock(&input.lock);
+}
+
+void cog_input_touch_up(uint64_t id) {
+    cog_mutex_lock(&input.lock);
+    finger *f = finger_down(id);
+    if (f) lift(f);
+    cog_mutex_unlock(&input.lock);
+}
+
+void cog_set_touch_drives_mouse(bool enabled) {
+    cog_mutex_lock(&input.lock);
+    input.touch_leaves_mouse = !enabled;
+    if (!enabled) leave_mouse();
+    cog_mutex_unlock(&input.lock);
+}
+
 void cog_input_release_all(void) {
     cog_mutex_lock(&input.lock);
+    for (uint32_t i = 0; i < input.finger_count; i++)
+        if (input.fingers[i].down) lift(&input.fingers[i]);
     for (uint32_t i = 0; i < COG_KEY_COUNT; i++) press(&input.recorded.keys[i], false);
     for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press(&input.recorded.buttons[i], false);
     cog_mutex_unlock(&input.lock);
@@ -109,6 +202,21 @@ void cog_input_snapshot(void) {
     next->text = spare;
     next->capacity = spare_capacity;
     next->length = 0;
+
+    if (input.touch_capacity < input.finger_capacity) {
+        input.touch_capacity = input.finger_capacity;
+        input.touches = cog_realloc(input.touches, input.touch_capacity * sizeof *input.touches);
+    }
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < input.finger_count; i++) {
+        finger *f = &input.fingers[i];
+        input.touches[i] = f->touch;
+        if (!f->down) continue;
+        f->touch.pressed = false;
+        input.fingers[kept++] = *f;
+    }
+    input.touch_count = input.finger_count;
+    input.finger_count = kept;
     cog_mutex_unlock(&input.lock);
 }
 
@@ -182,4 +290,16 @@ const char *cog_get_text_input(void) {
     const char *text = input.snapshot.length ? input.snapshot.text : "";
     cog_mutex_unlock(&input.lock);
     return text;
+}
+
+const cog_touch *cog_get_touches(uint32_t *count) {
+    if (!count) {
+        cog_fail_at_call(__func__, "count is NULL");
+        return nullptr;
+    }
+    cog_mutex_lock(&input.lock);
+    *count = input.touch_count;
+    const cog_touch *touches = input.touch_count ? input.touches : nullptr;
+    cog_mutex_unlock(&input.lock);
+    return touches;
 }

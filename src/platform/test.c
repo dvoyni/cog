@@ -169,3 +169,15 @@ void cog_test_mouse_button_up(cog_mouse_button button) {
 void cog_test_mouse_wheel(cog_vec2 notches) {
     if (in_body(__func__)) cog_input_mouse_wheel(notches);
 }
+
+void cog_test_touch_down(uint64_t id, cog_vec2 position) {
+    if (in_body(__func__)) cog_input_touch_down(id, position);
+}
+
+void cog_test_touch_move(uint64_t id, cog_vec2 position) {
+    if (in_body(__func__)) cog_input_touch_move(id, position);
+}
+
+void cog_test_touch_up(uint64_t id) {
+    if (in_body(__func__)) cog_input_touch_up(id);
+}

@@ -152,7 +152,8 @@ void cog_events_deliver(void);          // the update job's, at its start
 // ---- Input (architecture.md, Input)
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
-// getters read as each update starts, before the update callback. A focus loss releases everything still down.
+// getters read as each update starts, before the update callback. A focus loss releases everything still down, and
+// lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
@@ -160,7 +161,14 @@ void cog_input_mouse_button(cog_mouse_button button, bool down);
 void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the move from the last position
 void cog_input_mouse_wheel(cog_vec2 notches);
 void cog_input_text(const char *utf8); // committed text, not NULL
-void cog_input_release_all(void);      // the window lost focus: every key and button down goes up
+
+// Fingers by the system's id, which names one only while it is down: a down with the id of a finger down moves it, and
+// a move or up with an id none down has does nothing. Positions are window pixels.
+void cog_input_touch_down(uint64_t id, cog_vec2 position);
+void cog_input_touch_move(uint64_t id, cog_vec2 position);
+void cog_input_touch_up(uint64_t id);
+
+void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up
 void cog_input_snapshot(void);         // the update's thread, as each update starts
 
 // Whether key or button is in its enum's range; if not, fails call.

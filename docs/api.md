@@ -491,6 +491,8 @@ typedef struct cog_touch {
 
 COG_THREADSAFE const cog_touch *cog_get_touches(uint32_t *count);   // valid until the update returns
 COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // default on: the first finger drives the mouse
+// The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
+// it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
 // Gamepads: four slots, one standard layout
 #define COG_GAMEPAD_COUNT 4
