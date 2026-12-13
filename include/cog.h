@@ -495,7 +495,7 @@ typedef enum cog_gfx_format {
     COG_GFX_FORMAT_ETC2_RGB8, COG_GFX_FORMAT_ETC2_RGBA8, COG_GFX_FORMAT_ASTC_4X4,           // mobile
 } cog_gfx_format;
 
-COG_API COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // compressed formats vary by device
+COG_API COG_THREADSAFE bool           cog_gfx_is_format_supported(cog_gfx_format format); // false until the device exists; compressed formats vary by device
 COG_API COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);                 // BGRA8_SRGB or RGBA8_SRGB by platform; NONE until the window exists, or a test's offscreen target
 
 // Event: the GPU device was lost and recreated. Managed resources reload by themselves;
@@ -530,23 +530,29 @@ typedef struct cog_gfx_texture_desc {
     cog_gfx_format       format;
     cog_size             size;            // {0, 0}: follows the screen size (render targets only)
     float                screen_scale;    // for screen-sized textures; 0 = 1
-    uint32_t             layers;          // array layers or 3D depth; 0 = 1; cube: 6
+    uint32_t             layers;          // array layers or 3D depth; 0 = 1; cube: 0 or 6, faces +X, -X, +Y, -Y, +Z, -Z
     uint32_t             mips;            // 0 = 1; COG_GFX_ALL_MIPS = full chain
     uint32_t             samples;         // 0 = 1; 4 = MSAA
     bool                 render_target;
     bool                 storage;         // writable from compute shaders
-    cog_bytes            data;            // mip 0 of every layer, tightly packed, copied; optional
+    cog_bytes            data;            // mip 0 of every layer, tightly packed, copied; optional; none for DEPTH32F, DEPTH24_STENCIL8 or MSAA
 } cog_gfx_texture_desc;
 
 typedef struct cog_gfx_texture_region {
-    uint32_t mip, layer;
+    uint32_t mip, layer;   // layer: an array layer, a cube face or a 3D slice
     int32_t  x, y;
-    cog_size size;   // {0, 0} = the whole mip level
+    cog_size size;   // {0, 0} = the whole mip level; compressed: whole 4x4 blocks
 } cog_gfx_texture_region;
 
+// Returns 0 for a desc WebGPU forbids: a compressed render target, storage or MSAA texture; MSAA other than a 2D render
+// target of one mip; storage in an sRGB, depth or other format no storage texture takes; 3D in a compressed or depth
+// format; compressed sizes off whole 4x4 blocks.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc);
 // From an encoded PNG or JPEG file: RGBA8_SRGB (linear: RGBA8), full mip chain. Size is known once decoded.
 COG_API COG_THREADSAFE cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, bool linear);
+// Writes data, tightly packed and copied, into region (NULL: the whole of mip 0, layer 0). DEPTH16 takes a whole mip
+// at a time; DEPTH32F, DEPTH24_STENCIL8 and MSAA textures take none. An update to a texture still loading, or
+// reloading, is held and applied after its loader's data, in order.
 COG_API COG_THREADSAFE void            cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data);
 COG_API COG_THREADSAFE void            cog_gfx_texture_generate_mips(cog_gfx_texture texture); // from mip 0
 COG_API COG_THREADSAFE cog_size        cog_gfx_texture_get_size(cog_gfx_texture texture);      // current size, also for screen-sized

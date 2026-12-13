@@ -297,7 +297,10 @@ Resources:
 - WebGPU applies all buffer and texture updates of a frame before that frame's draws. Updating one buffer several times during a render therefore leaves only the last contents for every draw. Per-draw data belongs in `data` bindings.
 - Destroying a resource still used by the GPU is safe: it is freed once the GPU is done with it.
 - A render target created with size `{0, 0}` follows the screen size, scaled by `screen_scale`. The engine recreates it when the window is resized, and its handle stays the same.
-- Compressed texture formats differ between desktop (BC) and mobile (ETC2, ASTC); `cog_gfx_is_format_supported` tells which the device has.
+- Compressed texture formats differ between desktop (BC) and mobile (ETC2, ASTC); `cog_gfx_is_format_supported` tells which the device has. The device requests every texture compression the adapter has; a compressed texture whose compression the device lacks fails once uploaded, its reason logged with its id.
+- A texture is 2D, a 2D array, a cube, whose six faces are layers in WebGPU's order, +X, −X, +Y, −Y, +Z, −Z, or 3D, whose `layers` are its depth. It has mips, up to a full chain; 4 samples make it multisampled, which only a 2D render target of one mip can be; and it can be a render target and a storage texture, which compute writes. A desc WebGPU forbids is refused at the call, naming the field at fault: a compressed render target, storage or multisampled texture, a storage texture in an sRGB or depth format, a 3D texture in a compressed or depth format, a cube of other than six layers. Compressed sizes are whole 4×4 blocks.
+- A texture's `data` fills mip 0 of every layer. An update writes a region of one mip of one array layer, cube face or 3D slice, compressed in whole blocks; WebGPU writes a DEPTH16 texture a whole mip at a time, and never writes DEPTH32F, DEPTH24_STENCIL8 or multisampled ones, whose contents only passes give. Updates are queued like creates, after them, so an update to a texture still uploading lands after its data; one to a texture whose id still loads, or reloads after a device loss, is held until its loader's create and applied after its data, in order.
+- The render callback's target is a texture resource like any other, which only cog destroys: its state reads READY and its size the screen's.
 
 Shaders and pipelines:
 

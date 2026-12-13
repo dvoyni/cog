@@ -55,25 +55,6 @@ TEST(a_texture_with_format_none_a_side_of_0_or_data_of_the_wrong_length_is_refus
     check_texture_refused(desc, "cog_gfx_texture_create: data.ptr is NULL with a size of 4");
 }
 
-TEST(a_texture_asking_for_what_is_not_built_yet_is_refused_with_why) {
-    EXPECT_ERROR("cog_gfx_texture_create: a texture type other than 2D is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: mips is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: a render target is not supported yet");
-    EXPECT_ERROR("cog_gfx_texture_create: a depth or compressed format is not supported yet");
-    cog_gfx_texture_desc desc = rgba8_2x2();
-    desc.type = COG_GFX_TEXTURE_CUBE;
-    check_texture_refused(desc, "cog_gfx_texture_create: a texture type other than 2D is not supported yet");
-    desc = rgba8_2x2();
-    desc.mips = COG_GFX_ALL_MIPS;
-    check_texture_refused(desc, "cog_gfx_texture_create: mips is not supported yet");
-    desc = rgba8_2x2();
-    desc.render_target = true;
-    check_texture_refused(desc, "cog_gfx_texture_create: a render target is not supported yet");
-    desc = rgba8_2x2();
-    desc.format = COG_GFX_FORMAT_BC7;
-    check_texture_refused(desc, "cog_gfx_texture_create: a depth or compressed format is not supported yet");
-}
-
 TEST(a_buffer_of_0_bytes_or_with_unknown_usage_flags_is_refused_with_why) {
     EXPECT_ERROR("cog_gfx_buffer_create: data.size is 0");
     EXPECT_ERROR("cog_gfx_buffer_create: usage 0x20 has flags no cog_gfx_buffer_usage names");

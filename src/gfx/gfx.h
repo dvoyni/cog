@@ -318,8 +318,9 @@ extern const char *cog_gfx_surface_failure;
 // macOS gives no frame to draw. The main thread's.
 extern bool cog_gfx_window_occluded;
 
-// The texture handles: the window's target, and for tests, which make stale ones.
-extern cog_handles cog_gfx_textures;
+// For tests: while set, the device is made without the texture compression features the adapter has, so
+// cog_gfx_is_format_supported is false for every compressed format, and a compressed texture fails.
+extern bool cog_gfx_without_compression;
 
 // Buffers, textures and samplers (architecture.md, Graphics, Resources and Threading). A create, from any thread,
 // checks its desc, copies its data and puts its object into the handle it was given, PENDING, with cog_gfx_put; the
@@ -329,17 +330,50 @@ extern cog_handles cog_gfx_textures;
 
 typedef enum cog_gfx_kind { COG_GFX_KIND_BUFFER, COG_GFX_KIND_TEXTURE, COG_GFX_KIND_SAMPLER } cog_gfx_kind;
 
+// A texture as its create resolved its desc (api.md, Textures): what the device makes.
+typedef struct cog_gfx_texture_shape {
+    cog_gfx_texture_type type;
+    cog_gfx_format format;
+    cog_size size;    // mip 0's; the render callback's target's changes with the screen, atomically
+    uint32_t layers;  // array layers, a cube's 6 faces or a 3D texture's depth, at least 1; an atlas raises its own as
+                      // it adds pages, atomically
+    uint32_t mips;    // at least 1, a full chain counted
+    uint32_t samples; // 1, or 4 for MSAA
+    bool render_target, storage;
+} cog_gfx_texture_shape;
+
+// Resolves desc into *shape, its defaults filled in: false, failing call with the field at fault, for a desc WebGPU
+// forbids, or that cog does not build yet, as a screen-sized texture. Data, if given, must be mip 0 of every layer.
+bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc, cog_gfx_texture_shape *shape);
+
+// How a format's texels are laid out in the data written into it: in blocks of block by block pixels, 4 for the
+// compressed formats and 1 for the others, of block_bytes each.
+typedef struct cog_gfx_format_layout {
+    uint32_t block;       // 0 for NONE and no cog_gfx_format
+    uint32_t block_bytes; // 0 for DEPTH24_STENCIL8, whose texels only the device knows
+    bool writable;        // whether data can be written into it: never into DEPTH32F nor DEPTH24_STENCIL8
+    bool compressed, depth, srgb;
+} cog_gfx_format_layout;
+
+cog_gfx_format_layout cog_gfx_format_layout_of(cog_gfx_format format);
+
+// The blocks of layout across and down a region of size pixels, rounded up to whole blocks.
+cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size);
+
+// The format's name in messages, as cog_gfx_format names it without its prefix: "RGBA8_SRGB"; "?" for none.
+const char *cog_gfx_format_name(cog_gfx_format format);
+
+// The size of shape's mip, in pixels, each side at least 1, and the layers it has: a 3D texture's depth halves with
+// each mip as its sides do, the others' layers stay.
+cog_size cog_gfx_mip_size(const cog_gfx_texture_shape *shape, uint32_t mip);
+uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip);
+
 // A buffer, texture or sampler: what its create was given, and once made, its GPU object.
 typedef struct cog_gfx_object {
     cog_gfx_kind kind;
     union {
         uint32_t usage; // a buffer's cog_gfx_buffer_usage flags, never ALL
-        struct {
-            cog_gfx_format format;
-            cog_size size;
-            cog_gfx_texture_type type; // 2D, or 2D_ARRAY for an atlas's pages
-            uint32_t layers;           // 0 = 1; an atlas's raises it as it adds pages, atomically
-        } texture;
+        cog_gfx_texture_shape texture;
         cog_gfx_sampler_desc sampler;
     };
     const void *data; // the contents, copied, until made: NULL for none, a buffer's zero-filled
@@ -351,13 +385,14 @@ typedef struct cog_gfx_object {
     uint64_t handle;
     uint32_t refs;  // its handle's and its upload's, and each cog_gfx_object_hold's, atomically
     bool released;  // the main thread's: its handle let it go
+    bool screen;    // the render callback's target, whose GPU objects the device swaps, and never unmade
 } cog_gfx_object;
 
 // The resource types, which destroy with cog_gfx_release, and which tests read objects through.
 extern const cog_resource_type cog_gfx_buffer_resource, cog_gfx_texture_resource, cog_gfx_sampler_resource;
 
-// A pixel's bytes in format, or 0 for a format a texture or an atlas cannot be created in yet: depth and compressed
-// formats.
+// A pixel's bytes in an uncompressed colour format, or 0 for the depth and compressed formats, which an atlas or a
+// colour target cannot have yet.
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format);
 
 // A new object of kind, from cog_alloc, with a copy of size bytes from data unless data is NULL.
@@ -373,19 +408,32 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
 void cog_gfx_object_hold(cog_gfx_object *object);
 void cog_gfx_object_drop(cog_gfx_object *object);
 
-// A write of pixels into a region of one layer of a texture's mip 0, such as a sprite's into its atlas's page. A
-// texture whose layers were raised since it was made grows first, as cog_gfx_grow_texture grows it.
+// A write of pixels into a region of one mip of one layer, cube face or 3D slice of a texture, such as a sprite's into
+// its atlas's page. A texture whose layers were raised since it was made grows first, as cog_gfx_grow_texture grows it.
 typedef struct cog_gfx_write {
     cog_gfx_object *texture;
-    uint32_t layer;
+    uint32_t mip, layer;
     int32_t x, y;
-    cog_size size;
-    const void *data; // tightly packed in the texture's format; NULL writes nothing
+    cog_size size;    // in pixels, whole blocks in a compressed format, rounded up past the mip's edge
+    const void *data; // tightly packed in the texture's format, rows of blocks in a compressed one; NULL writes nothing
     size_t bytes;     // data's
     // Called on the main thread once written: ok, or not with why, as when the texture was not made.
     void (*done)(void *payload, bool ok, const char *why);
     void *payload;
 } cog_gfx_write;
+
+// Resolves region, NULL for the whole of mip 0 of layer 0, for a write of bytes into a texture of shape: false, with
+// why, for a region outside its mip or layer, off whole blocks, short of a depth texture's whole mip, of data of
+// another size, or into a format or an MSAA texture no data is written into. Sets write's mip, layer, place and size.
+bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region, size_t bytes,
+                           cog_gfx_write *write, char *why, size_t why_size);
+
+// The update of texture handle, data copied: queued as cog_gfx_queue_write queues a write, after the uploads before
+// it, its texture's included; or, while handle holds no texture yet and its id loads, or its id reloads and has not
+// created into it yet, held until that create lands and queued after its upload, in order. A write cog_gfx_write_resolve
+// refuses fails call, or, held, is logged once its texture lands. One into a texture that failed, or a handle holding
+// none whose id does not load, does nothing.
+void cog_gfx_queue_update(uint64_t handle, const cog_gfx_texture_region *region, cog_bytes data, const char *call);
 
 // Queues write, copied with its data and holding its texture, to run on the main thread after the uploads and writes
 // queued before it, its texture's upload among them: at step 2 of the next frame, or at once inside the render

@@ -175,10 +175,12 @@ static cog_gfx_atlas create(cog_resource res, const cog_gfx_atlas_desc *desc, pu
     uint32_t page_size;
     if (!res.id || !valid(call, desc, &page_size)) return (cog_gfx_atlas){};
     cog_gfx_object *object = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
-    object->texture.format = desc->format;
-    object->texture.size = (cog_size){(int32_t)page_size, (int32_t)page_size};
-    object->texture.type = COG_GFX_TEXTURE_2D_ARRAY;
-    object->texture.layers = 1;
+    object->texture = (cog_gfx_texture_shape){.type = COG_GFX_TEXTURE_2D_ARRAY,
+                                              .format = desc->format,
+                                              .size = {(int32_t)page_size, (int32_t)page_size},
+                                              .layers = 1,
+                                              .mips = 1,
+                                              .samples = 1};
     cog_gfx_object_hold(object);
     atlas *a = cog_alloc(sizeof *a);
     // Its handle's reference, and its texture's first write's.

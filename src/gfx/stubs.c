@@ -5,7 +5,6 @@
 #include "cog.h"
 
 // Handles and formats
-bool cog_gfx_is_format_supported(cog_gfx_format) { return false; }
 void cog_on_gfx_lost(cog_event_fn, void *) {}
 
 // Buffers
@@ -14,7 +13,6 @@ cog_gfx_buffer cog_gfx_buffer_get(const char *) { return (cog_gfx_buffer){}; }
 
 // Textures
 cog_gfx_texture cog_gfx_texture_create_image(cog_resource, cog_bytes, bool) { return (cog_gfx_texture){}; }
-void cog_gfx_texture_update(cog_gfx_texture, const cog_gfx_texture_region *, cog_bytes) {}
 void cog_gfx_texture_generate_mips(cog_gfx_texture) {}
 
 // Atlases
