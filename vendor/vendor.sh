@@ -43,6 +43,14 @@ JETBRAINS_MONO_ZIP_SHA256=6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7e
 FONTTOOLS_WHEEL=fonttools-4.69.1-py3-none-any.whl
 FONTTOOLS_WHEEL_SHA256=20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835
 
+# The test fonts, for tests alone.
+PROGGY_REV=139ec08a38096161291792313ef5803fc4f0e37b
+PROGGY_CLEAN_SHA256=527d2a443ce051f93f7e77b855609722b8cb220a9f104b4aa037be5c90b71324
+NOTO_CJK_REV=523d033d6cb47f4a80c58a35753646f5c3608a78 # Sans2.004
+NOTO_SANS_SC_SHA256=faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9
+GOOGLE_FONTS_REV=8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5
+NOTO_SANS_SYMBOLS2_SHA256=7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21
+
 VENDOR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -289,30 +297,81 @@ gamecontrollerdb() {
 	EOF
 }
 
+# pyftsubset: the pinned fontTools' subsetter, installed into a virtual environment once.
+PY=$TMP/fonttools
+pyftsubset() {
+	if [ ! -x "$PY/venv/bin/pyftsubset" ]; then
+		get "https://files.pythonhosted.org/packages/py3/f/fonttools/$FONTTOOLS_WHEEL" "$PY/wheel/$FONTTOOLS_WHEEL"
+		checksum "$PY/wheel/$FONTTOOLS_WHEEL" $FONTTOOLS_WHEEL_SHA256
+		python3 -m venv "$PY/venv"
+		"$PY/venv/bin/pip" install -q --no-deps --no-index "$PY/wheel/$FONTTOOLS_WHEEL"
+	fi
+	"$PY/venv/bin/pyftsubset" "$@"
+}
+
 jetbrains_mono() {
-	local d dl=$TMP/jetbrains-mono py=$TMP/fonttools zip=JetBrainsMono-${JETBRAINS_MONO_RELEASE#v}.zip
+	local d dl=$TMP/jetbrains-mono zip=JetBrainsMono-${JETBRAINS_MONO_RELEASE#v}.zip
 	d=$(fresh jetbrains_mono)
 	get "https://github.com/JetBrains/JetBrainsMono/releases/download/$JETBRAINS_MONO_RELEASE/$zip" "$dl/$zip"
 	checksum "$dl/$zip" $JETBRAINS_MONO_ZIP_SHA256
 	unzip -q "$dl/$zip" fonts/ttf/JetBrainsMono-Regular.ttf OFL.txt -d "$dl/unzipped"
 	cp "$dl/unzipped/OFL.txt" "$d/"
 
-	get "https://files.pythonhosted.org/packages/py3/f/fonttools/$FONTTOOLS_WHEEL" "$py/wheel/$FONTTOOLS_WHEEL"
-	checksum "$py/wheel/$FONTTOOLS_WHEEL" $FONTTOOLS_WHEEL_SHA256
-	python3 -m venv "$py/venv"
-	"$py/venv/bin/pip" install -q --no-deps --no-index "$py/wheel/$FONTTOOLS_WHEEL"
-
 	# Latin-1 with kerning, the copyright and licence names kept, and no hinting, which stb_truetype ignores.
 	local args=(fonts/ttf/JetBrainsMono-Regular.ttf --unicodes=U+0020-007E,U+00A0-00FF --layout-features=kern
 		--name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names
 		--output-file=JetBrainsMono-Latin1.ttf)
-	(cd "$dl/unzipped" && "$py/venv/bin/pyftsubset" "${args[@]}")
+	(cd "$dl/unzipped" && pyftsubset "${args[@]}")
 	mv "$dl/unzipped/JetBrainsMono-Latin1.ttf" "$d/"
 
 	cat > "$d/VERSION" <<- EOF
 		JetBrains Mono $JETBRAINS_MONO_RELEASE, Regular, subset to Latin-1 by vendor/vendor.sh with fontTools 4.69.1:
 		pyftsubset ${args[*]}
 		https://github.com/JetBrains/JetBrainsMono/releases/tag/$JETBRAINS_MONO_RELEASE, $zip with SHA-256 $JETBRAINS_MONO_ZIP_SHA256
+	EOF
+}
+
+# Fonts for gfx's tests alone, which reach no library, zip or NOTICES.txt: ProggyClean as it is, a pixel font, and
+# subsets of a CJK font and a symbol font, small enough to commit, for fallbacks.
+test_fonts() {
+	local d dl=$TMP/test-fonts
+	d=$(fresh test_fonts)
+	get "https://raw.githubusercontent.com/bluescan/proggyfonts/$PROGGY_REV/ProggyOriginal/ProggyClean.ttf" "$d/ProggyClean.ttf"
+	checksum "$d/ProggyClean.ttf" $PROGGY_CLEAN_SHA256
+	github bluescan/proggyfonts $PROGGY_REV "$dl/proggy" LICENSE
+	cp "$dl/proggy/LICENSE" "$d/LICENSE.ProggyClean"
+
+	local sc=NotoSansSC-Regular.otf symbols=NotoSansSymbols2-Regular.ttf
+	get "https://raw.githubusercontent.com/notofonts/noto-cjk/$NOTO_CJK_REV/Sans/SubsetOTF/SC/$sc" "$dl/$sc"
+	checksum "$dl/$sc" $NOTO_SANS_SC_SHA256
+	github notofonts/noto-cjk $NOTO_CJK_REV "$dl/noto-cjk" LICENSE
+	cp "$dl/noto-cjk/LICENSE" "$d/OFL.NotoSansSC.txt"
+	get "https://raw.githubusercontent.com/google/fonts/$GOOGLE_FONTS_REV/ofl/notosanssymbols2/$symbols" "$dl/$symbols"
+	checksum "$dl/$symbols" $NOTO_SANS_SYMBOLS2_SHA256
+	github google/fonts $GOOGLE_FONTS_REV "$dl/symbols" ofl/notosanssymbols2/OFL.txt
+	cp "$dl/symbols/OFL.txt" "$d/OFL.NotoSansSymbols2.txt"
+
+	# 日本語, and the chess knight and king, which the CJK font lacks; the copyright and licence names kept.
+	local common=(--name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features=)
+	local sc_args=("$sc" --unicodes=U+65E5,U+672C,U+8A9E "${common[@]}" --output-file=NotoSansSC-Subset.otf)
+	local symbols_args=("$symbols" --unicodes=U+2654,U+265E "${common[@]}" --output-file=NotoSansSymbols2-Subset.ttf)
+	(cd "$dl" && pyftsubset "${sc_args[@]}" && pyftsubset "${symbols_args[@]}")
+	mv "$dl/NotoSansSC-Subset.otf" "$dl/NotoSansSymbols2-Subset.ttf" "$d/"
+
+	cat > "$d/VERSION" <<- EOF
+		Fonts for gfx's tests alone: none reaches libcog, a zip or NOTICES.txt.
+
+		ProggyClean.ttf by Tristan Grimmer, as it is, under LICENSE.ProggyClean:
+		https://github.com/bluescan/proggyfonts commit $PROGGY_REV, ProggyOriginal/ProggyClean.ttf
+
+		NotoSansSC-Subset.otf, under OFL.NotoSansSC.txt: Noto Sans SC Regular, subset by vendor/vendor.sh with fontTools 4.69.1,
+		which only vendoring needs:
+		pyftsubset ${sc_args[*]}
+		https://github.com/notofonts/noto-cjk commit $NOTO_CJK_REV, Sans/SubsetOTF/SC/$sc
+
+		NotoSansSymbols2-Subset.ttf, under OFL.NotoSansSymbols2.txt: Noto Sans Symbols 2 Regular, subset the same way:
+		pyftsubset ${symbols_args[*]}
+		https://github.com/google/fonts commit $GOOGLE_FONTS_REV, ofl/notosanssymbols2/$symbols
 	EOF
 }
 
@@ -324,3 +383,4 @@ xkbcommon
 wayland
 gamecontrollerdb
 jetbrains_mono
+test_fonts

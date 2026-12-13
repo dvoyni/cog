@@ -1,0 +1,13 @@
+Fonts for gfx's tests alone: none reaches libcog, a zip or NOTICES.txt.
+
+ProggyClean.ttf by Tristan Grimmer, as it is, under LICENSE.ProggyClean:
+https://github.com/bluescan/proggyfonts commit 139ec08a38096161291792313ef5803fc4f0e37b, ProggyOriginal/ProggyClean.ttf
+
+NotoSansSC-Subset.otf, under OFL.NotoSansSC.txt: Noto Sans SC Regular, subset by vendor/vendor.sh with fontTools 4.69.1,
+which only vendoring needs:
+pyftsubset NotoSansSC-Regular.otf --unicodes=U+65E5,U+672C,U+8A9E --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features= --output-file=NotoSansSC-Subset.otf
+https://github.com/notofonts/noto-cjk commit 523d033d6cb47f4a80c58a35753646f5c3608a78, Sans/SubsetOTF/SC/NotoSansSC-Regular.otf
+
+NotoSansSymbols2-Subset.ttf, under OFL.NotoSansSymbols2.txt: Noto Sans Symbols 2 Regular, subset the same way:
+pyftsubset NotoSansSymbols2-Regular.ttf --unicodes=U+2654,U+265E --name-IDs=0,1,2,3,4,5,6,13,14 --no-hinting --notdef-outline --no-glyph-names --layout-features= --output-file=NotoSansSymbols2-Subset.ttf
+https://github.com/google/fonts commit 8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5, ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf

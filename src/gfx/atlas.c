@@ -220,6 +220,11 @@ cog_gfx_texture cog_gfx_atlas_get_texture(cog_gfx_atlas atlas) {
     return a ? a->texture : (cog_gfx_texture){};
 }
 
+cog_gfx_filter cog_gfx_atlas_get_filter(cog_gfx_atlas atlas) {
+    const struct atlas *a = cog_resource_object(atlas.id, &cog_gfx_atlas_resource, __func__, nullptr, nullptr);
+    return a ? a->filter : COG_GFX_FILTER_LINEAR;
+}
+
 cog_gfx_atlas cog_gfx_atlas_get(const char *id) {
     return (cog_gfx_atlas){cog_resource_get(id, &cog_gfx_atlas_resource, __func__, nullptr).id};
 }

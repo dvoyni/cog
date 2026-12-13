@@ -862,10 +862,13 @@ typedef struct cog_gfx_font_desc {
 COG_THREADSAFE cog_gfx_font  cog_gfx_font_create(cog_resource res, cog_bytes file, const cog_gfx_font_desc *desc);   // copied
 COG_THREADSAFE cog_gfx_font  cog_gfx_font_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void          cog_gfx_font_destroy(cog_gfx_font font);   // and its atlas
-COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);   // for missing glyphs; chains
+// For the glyphs font lacks, drawn from font's atlas; chains. 0 removes it; one closing a cycle is refused.
+// An id's font may be one, loaded or not, giving glyphs while loaded; any other destroyed leaves every chain, its
+// own fallback taking its place.
+COG_THREADSAFE void          cog_gfx_font_set_fallback(cog_gfx_font font, cog_gfx_font fallback);
 COG_THREADSAFE cog_gfx_atlas cog_gfx_font_get_atlas(cog_gfx_font font);
 COG_THREADSAFE cog_resource_state cog_gfx_font_get_state(cog_gfx_font font);   // FAILED if the file is not a font it can read
-COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead
+COG_THREADSAFE void          cog_gfx_font_preload(cog_gfx_font font, const char *text);   // rasterizes its glyphs ahead, in the background, fallbacks' included
 
 typedef enum cog_gfx_text_align {
     COG_GFX_TEXT_ALIGN_LEFT,
