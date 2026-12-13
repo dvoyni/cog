@@ -6,7 +6,7 @@
 // in order, depth first, past hidden subtrees, and keeps each node with a mesh and a material both ready: its world
 // transform and bounds, its group 0 fields, the data of each animation it plays, packed once, and its material instance
 // data, cut to its material's instance_size. It also collects the lights in world space and keeps each camera's visible
-// ones.
+// ones, and moves the scene's sound emitters and the listener to their nodes.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the nodes in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
@@ -273,7 +273,7 @@ static void prepare_lights(cog_scene scene, cog_scene_render *r, const char *cal
 }
 
 // scene's work for the frame, unless done already: its clock advanced, its nodes kept, the last frame's layouts let go,
-// and its lights collected.
+// its lights collected, and its sounds moved.
 static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     if (r->frame == frame) return;
@@ -290,6 +290,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->animation_data.pack = frames_prepared;
     gather(scene, r, call);
     prepare_lights(scene, r, call);
+    cog_scene_sounds_follow(scene, call);
 }
 
 // Culling, sorting and batching.

@@ -1097,6 +1097,10 @@ COG_API cog_material cog_node_get_material(cog_node node);
 COG_API void cog_node_set_material_instance_data(cog_node node, uint32_t offset, cog_bytes data);
 COG_API void cog_node_set_light(cog_node node, const cog_light *light);    // copied
 COG_API void cog_node_set_camera(cog_node node, const cog_camera *camera); // copied
+// Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
+// to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
+// does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
+// any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
 COG_API void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice follows the node
 COG_API void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)

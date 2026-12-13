@@ -18,6 +18,7 @@ typedef enum cog_scene_kind {
     COG_SCENE_MATERIAL,  // a cog_material
     COG_SCENE_ANIMATION, // a cog_scene_animations
     COG_SCENE_LIGHT,     // a cog_light
+    COG_SCENE_EMITTER,   // a cog_scene_emitter
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -142,6 +143,21 @@ const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): emitters, an attachment kind whose record
+// is the voice following its node, and the listener, which at most one node, in any scene, is at a time.
+
+// The emitter kind's record: the voice following the node, and the position last sent it, so a voice whose node stays
+// put is sent none.
+typedef struct cog_scene_emitter {
+    cog_voice voice;
+    bool placed; // a position was sent
+    cog_vec3 sent;
+} cog_scene_emitter;
+
+// Moves the voice of each of scene's emitters to its node's world position, dropping silently those whose voice has
+// ended, and the listener to its node's world position and rotation if its node is in scene. Each prepare's.
+void cog_scene_sounds_follow(cog_scene scene, const char *call);
 
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 

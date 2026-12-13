@@ -578,7 +578,8 @@ Time and animation:
 Threads and sound:
 
 - Render pipelines run on the main thread, inside the render callback.
-- `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, so 3D sound follows the scene without the game doing anything.
+- `cog_scene_prepare` moves sound emitter voices and the listener to the world positions of their nodes, and the listener to its node's world rotation, so 3D sound follows the scene without the game doing anything. Visibility is drawing's, so a hidden node's sounds follow it too. A scene that is not rendered leaves its emitters and the listener where they were, and an emitter or the listener removed keeps its last place. An emitter whose voice has ended is dropped silently, since voices end by themselves.
+- Audio has one listener, so at most one node, in any scene, is the listener: `cog_node_set_sound_listener(node, true)` takes it from whichever node had it, and false on a node that is not the listener does nothing. While a node is the listener, each prepare of its scene sets the listener over what the game gave `cog_set_listener`.
 - Mesh, material and animation functions are thread-safe and queued, like gfx resource functions, so loaders running as background jobs can create them. Node functions are not thread-safe. The game calls them from its update, or from `main()` before `cog_run`, and render reads the nodes; the two never run at the same time, so no locks or copies are needed. Background jobs must not change nodes; a node function called from one's item, or from an item of a job one started, whatever its priority, does nothing (see Errors).
 
 ## Resources
