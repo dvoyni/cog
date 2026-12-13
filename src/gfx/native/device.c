@@ -1,6 +1,6 @@
 // gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
-// each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures, passes,
-// and readbacks' copies (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes, Readback;
+// each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures and their
+// growth by layers, passes, and readbacks' copies (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes, Readback;
 // architecture.md, Graphics, Main loop, Window and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
@@ -472,9 +472,10 @@ static void fill_buffer(cog_gfx_object *object) {
     wgpuBufferUnmap(object->gpu);
 }
 
+// Its layers are read atomically, since an atlas raises them from any thread as it adds pages.
 static WGPUExtent3D texture_size(const cog_gfx_object *object) {
-    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h,
-                          object->texture.layers ? object->texture.layers : 1};
+    uint32_t layers = __atomic_load_n(&object->texture.layers, __ATOMIC_ACQUIRE);
+    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h, layers ? layers : 1};
 }
 
 static void make_texture(cog_gfx_object *object) {
@@ -489,10 +490,14 @@ static void make_texture(cog_gfx_object *object) {
                     });
 }
 
-static void fill_texture(cog_gfx_object *object) {
+static WGPUTextureView make_view(const cog_gfx_object *object) {
     WGPUTextureViewDescriptor view = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
     if (object->texture.type == COG_GFX_TEXTURE_2D_ARRAY) view.dimension = WGPUTextureViewDimension_2DArray;
-    object->view = wgpuTextureCreateView(object->gpu, &view);
+    return wgpuTextureCreateView(object->gpu, &view);
+}
+
+static void fill_texture(cog_gfx_object *object) {
+    object->view = make_view(object);
     if (!object->data) return;
     WGPUExtent3D size = texture_size(object);
     wgpuQueueWriteTexture(gpu.queue, &(WGPUTexelCopyTextureInfo){.texture = object->gpu, .aspect = WGPUTextureAspect_All},
@@ -564,6 +569,38 @@ bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size
                                                        .rowsPerImage = size.height},
                           &size);
     return caught(why);
+}
+
+bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
+    WGPUTexture old = texture->gpu;
+    uint32_t had = wgpuTextureGetDepthOrArrayLayers(old);
+    if (texture_size(texture).depthOrArrayLayers <= had) return true;
+    catch_errors();
+    make_texture(texture);
+    WGPUTexture grown = texture->gpu;
+    // Its own commands, submitted at once, so the copy lands before the writes queued after it.
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(gpu.device, nullptr);
+    uint32_t width = wgpuTextureGetWidth(old), height = wgpuTextureGetHeight(old);
+    for (uint32_t level = 0, levels = wgpuTextureGetMipLevelCount(old); level < levels; level++) {
+        WGPUExtent3D size = {width >> level ? width >> level : 1, height >> level ? height >> level : 1, had};
+        wgpuCommandEncoderCopyTextureToTexture(
+            encoder, &(WGPUTexelCopyTextureInfo){.texture = old, .mipLevel = level, .aspect = WGPUTextureAspect_All},
+            &(WGPUTexelCopyTextureInfo){.texture = grown, .mipLevel = level, .aspect = WGPUTextureAspect_All}, &size);
+    }
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
+    wgpuQueueSubmit(gpu.queue, 1, &commands);
+    wgpuCommandBufferRelease(commands);
+    wgpuCommandEncoderRelease(encoder);
+    if (!caught(why)) {
+        if (grown) wgpuTextureRelease(grown);
+        texture->gpu = old;
+        return false;
+    }
+    // Released, the old texture and its view go once the commands using them have finished.
+    wgpuTextureViewRelease(texture->view);
+    wgpuTextureRelease(old);
+    texture->view = make_view(texture);
+    return true;
 }
 
 // ---- Passes

@@ -1,5 +1,6 @@
-// Packing: an atlas page cut into shelves, and the cells sprites take from them (gfx.h's Packing; architecture.md,
-// Graphics, Atlases). The Go engine's canvas atlas's shelf allocator, as etagere packs under WebRender and glyphon.
+// Packing: an atlas page cut into shelves, and the cells sprites take from them, and an atlas's pages, a packer each
+// (gfx.h's Packing; architecture.md, Graphics, Atlases). The Go engine's canvas atlas's shelf allocator, as etagere
+// packs under WebRender and glyphon.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -106,4 +107,39 @@ bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int
     *x = item->x + packer->padding;
     *y = shelf->y + packer->padding;
     return true;
+}
+
+void cog_gfx_pages_init(cog_gfx_pages *pages, int32_t page_size, int32_t padding, uint32_t max) {
+    *pages = (cog_gfx_pages){.page_size = page_size,
+                             .padding = padding,
+                             .packers = cog_alloc(sizeof *pages->packers),
+                             .count = 1,
+                             .max = max};
+    cog_gfx_packer_init(&pages->packers[0], page_size, padding);
+}
+
+void cog_gfx_pages_release(cog_gfx_pages *pages) {
+    for (uint32_t i = 0; i < pages->count; i++) cog_gfx_packer_release(&pages->packers[i]);
+    cog_free(pages->packers);
+    *pages = (cog_gfx_pages){};
+}
+
+bool cog_gfx_pages_fits(const cog_gfx_pages *pages, cog_size size) {
+    return cog_gfx_packer_fits(&(cog_gfx_packer){.page_size = pages->page_size, .padding = pages->padding}, size);
+}
+
+bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, int32_t *x, int32_t *y) {
+    if (!cog_gfx_pages_fits(pages, size)) return false;
+    for (uint32_t i = 0; i < pages->count; i++) {
+        if (!cog_gfx_packer_place(&pages->packers[i], size, x, y)) continue;
+        *page = i;
+        return true;
+    }
+    if (pages->count == pages->max) return false;
+    pages->packers = cog_realloc(pages->packers, (pages->count + 1) * sizeof *pages->packers);
+    cog_gfx_packer *added = &pages->packers[pages->count];
+    cog_gfx_packer_init(added, pages->page_size, pages->padding);
+    *page = pages->count++;
+    // An empty page holds any cell that fits a page.
+    return cog_gfx_packer_place(added, size, x, y);
 }

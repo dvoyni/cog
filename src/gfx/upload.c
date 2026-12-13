@@ -64,10 +64,12 @@ static void upload(cog_gfx_object *object) {
     cog_gfx_object_drop(object);
 }
 
-// Writes into write's texture, if made, tells done how it went, and frees the write. The main thread's.
+// Writes into write's texture, if made, grown first to the layers it now has, tells done how it went, and frees the
+// write. The main thread's.
 static void run_write(cog_gfx_write *write) {
     char why[cog_gfx_why_size] = "its texture was not made";
-    bool ok = write->texture->gpu && (!write->data || cog_gfx_write_texture(write, why));
+    bool ok = write->texture->gpu && cog_gfx_grow_texture(write->texture, why) &&
+              (!write->data || cog_gfx_write_texture(write, why));
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(write->texture);
     cog_free((void *)write->data);

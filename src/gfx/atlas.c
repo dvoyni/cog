@@ -1,15 +1,17 @@
-// Atlases of one page, and sprites inserted into them from raw pixels (api.md, Atlases; architecture.md, Graphics,
-// Atlases and Resources; gfx.h). An atlas's page is a 2D array texture of one layer, put as the atlas's part into a
-// handle of its own before the atlas, so every write into it, queued after, finds it made; the atlas reads PENDING
-// until a write of nothing queued after the page has run. A sprite is placed by the packer from any thread, and its
-// pixels written to its place on the main thread; one inserted into an atlas whose id still loads waits in a
-// background job item until the atlas exists.
+// Atlases that grow by pages, and sprites inserted into them from raw pixels (api.md, Atlases; architecture.md,
+// Graphics, Atlases and Resources; gfx.h). An atlas's pages are the layers of a 2D array texture, put as the atlas's
+// part into a handle of its own before the atlas, so every write into it, queued after, finds it made; the atlas reads
+// PENDING until a write of nothing queued after the texture has run. A sprite is placed by the packer from any thread,
+// on the first page with room for it, and its pixels written to its place on the main thread; one inserted into an
+// atlas whose id still loads waits in a background job item until the atlas exists. A page added raises the texture's
+// layers, and the next write into it grows its GPU texture under the same object and handle.
 //
-// One lock guards every atlas's packer, sprites and references, and the placement of every sprite. An atlas lives
-// while its handle holds it, its page's first write is pending, or any sprite placed in it lives; it holds its page.
+// One lock guards every atlas's pages, sprites and references, and the placement of every sprite. An atlas lives
+// while its handle holds it, its texture's first write is pending, or any sprite placed in it lives; it holds its
+// texture.
 // A sprite lives while its handle holds it and while its write or its wait is pending. Destroying an atlas destroys
-// its page and its unmanaged sprites, and fails its managed ones, which goes with their id. Growing by pages, borders,
-// mips, images, sprite states, updates and freed space are still to come.
+// its texture and its unmanaged sprites, and fails its managed ones, which goes with their id. Borders, mips, images,
+// sprite states, updates and freed space are still to come.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -29,11 +31,10 @@ typedef struct atlas {
     uint64_t handle;
     cog_gfx_format format;
     cog_gfx_filter filter;
-    uint32_t page_size;
-    cog_gfx_texture texture; // the page's handle, for good
-    cog_gfx_object *page;    // held
+    cog_gfx_texture texture; // the pages' handle, for good
+    cog_gfx_object *object;  // the texture's, held
     // Under the lock.
-    cog_gfx_packer packer;
+    cog_gfx_pages pages;
     sprite **sprites; // placed, their handles not yet letting them go
     uint32_t sprite_count, sprite_capacity;
     uint32_t refs;
@@ -59,9 +60,9 @@ struct sprite {
 static cog_mutex lock;
 
 static void free_atlas(atlas *a) {
-    cog_gfx_packer_release(&a->packer);
+    cog_gfx_pages_release(&a->pages);
     cog_free(a->sprites);
-    cog_gfx_object_drop(a->page);
+    cog_gfx_object_drop(a->object);
     cog_free(a);
 }
 
@@ -150,8 +151,8 @@ static bool valid(const char *call, const cog_gfx_atlas_desc *desc, uint32_t *pa
     return true;
 }
 
-// The page's first write has run: the atlas is ready, or failed with its page.
-static void page_made(void *payload, bool ok, const char *why) {
+// The texture's first write has run: the atlas is ready, or failed with its texture.
+static void texture_made(void *payload, bool ok, const char *why) {
     atlas *a = payload;
     if (ok)
         cog_resource_ready(a->handle, a);
@@ -163,34 +164,34 @@ static void page_made(void *payload, bool ok, const char *why) {
 cog_gfx_atlas cog_gfx_atlas_create(cog_resource res, const cog_gfx_atlas_desc *desc) {
     uint32_t page_size;
     if (!res.id || !valid(__func__, desc, &page_size)) return (cog_gfx_atlas){};
-    cog_gfx_object *page = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
-    page->texture.format = desc->format;
-    page->texture.size = (cog_size){(int32_t)page_size, (int32_t)page_size};
-    page->texture.type = COG_GFX_TEXTURE_2D_ARRAY;
-    page->texture.layers = 1;
-    cog_gfx_object_hold(page);
+    cog_gfx_object *object = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
+    object->texture.format = desc->format;
+    object->texture.size = (cog_size){(int32_t)page_size, (int32_t)page_size};
+    object->texture.type = COG_GFX_TEXTURE_2D_ARRAY;
+    object->texture.layers = 1;
+    cog_gfx_object_hold(object);
     atlas *a = cog_alloc(sizeof *a);
-    // Its handle's reference, and its page's first write's.
+    // Its handle's reference, and its texture's first write's.
     *a = (atlas){.handle = res.id,
                  .format = desc->format,
                  .filter = desc->filter,
-                 .page_size = page_size,
                  .texture = {cog_new_resource_id().id},
-                 .page = page,
+                 .object = object,
                  .refs = 2};
-    cog_gfx_packer_init(&a->packer, (int32_t)page_size, (int32_t)(desc->padding ? desc->padding : default_padding));
-    // The page first, so every write into it queues after its upload.
-    if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, page, __func__)) {
+    cog_gfx_pages_init(&a->pages, (int32_t)page_size, (int32_t)(desc->padding ? desc->padding : default_padding),
+                       cog_gfx_max_pages);
+    // The texture first, so every write into it queues after its upload.
+    if (!cog_gfx_put_part((cog_resource){a->texture.id}, &cog_gfx_texture_resource, object, __func__)) {
         free_atlas(a);
         return (cog_gfx_atlas){};
     }
-    // Refused, the atlas is destroyed, and its page with it.
+    // Refused, the atlas is destroyed, and its texture with it.
     uint64_t handle = cog_resource_put(res, &cog_gfx_atlas_resource, a, COG_RESOURCE_PENDING, __func__);
     if (!handle) {
         unref_atlas(a);
         return (cog_gfx_atlas){};
     }
-    cog_gfx_queue_write(&(cog_gfx_write){.texture = page, .done = page_made, .payload = a});
+    cog_gfx_queue_write(&(cog_gfx_write){.texture = object, .done = texture_made, .payload = a});
     return (cog_gfx_atlas){handle};
 }
 
@@ -207,8 +208,8 @@ void cog_gfx_atlas_destroy(cog_gfx_atlas atlas) {
     cog_resource_destroy(atlas.id, &cog_gfx_atlas_resource, __func__);
 }
 
-// Places s on a: false, with why, when its pixels, of bytes, are not of its size in the atlas's format, its cell does
-// not fit a page, or no room is left for it.
+// Places s on a's first page with room for it, adding a page when none has: false, with why, when its pixels, of
+// bytes, are not of its size in the atlas's format, its cell does not fit a page, or every page is full.
 static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size) {
     uint64_t want = (uint64_t)s->size.w * (uint64_t)s->size.h * cog_gfx_pixel_bytes(a->format);
     if (bytes != want) {
@@ -217,15 +218,17 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
                  bytes, want, s->size.w, s->size.h);
         return false;
     }
-    if (!cog_gfx_packer_fits(&a->packer, s->size)) {
+    if (!cog_gfx_pages_fits(&a->pages, s->size)) {
         snprintf(why, why_size,
                  "{%" PRId32 ", %" PRId32 "} with its padding is larger than the atlas's page of %" PRIu32, s->size.w,
-                 s->size.h, a->page_size);
+                 s->size.h, a->pages.page_size);
         return false;
     }
     cog_mutex_lock(&lock);
-    bool placed = !a->destroyed && cog_gfx_packer_place(&a->packer, s->size, &s->x, &s->y);
+    bool placed = !a->destroyed && cog_gfx_pages_place(&a->pages, s->size, &s->layer, &s->x, &s->y);
     if (placed) {
+        // A page added is a layer more, which the write into it grows the texture to.
+        __atomic_store_n(&a->object->texture.layers, a->pages.count, __ATOMIC_RELEASE);
         if (a->sprite_count == a->sprite_capacity) {
             a->sprite_capacity = a->sprite_capacity ? a->sprite_capacity * 2 : 16;
             a->sprites = cog_realloc(a->sprites, a->sprite_capacity * sizeof *a->sprites);
@@ -237,11 +240,14 @@ static bool place(atlas *a, sprite *s, size_t bytes, char *why, size_t why_size)
     }
     bool destroyed = a->destroyed;
     cog_mutex_unlock(&lock);
-    if (!placed) snprintf(why, why_size, destroyed ? "the atlas was destroyed" : "no room is left on the atlas's page");
+    if (destroyed)
+        snprintf(why, why_size, "the atlas was destroyed");
+    else if (!placed)
+        snprintf(why, why_size, "every one of the atlas's %" PRIu32 " pages is full", cog_gfx_max_pages);
     return placed;
 }
 
-// A sprite's pixels written: it is ready, or failed with its page.
+// A sprite's pixels written: it is ready, or failed with its atlas's texture.
 static void sprite_written(void *payload, bool ok, const char *why) {
     sprite *s = payload;
     if (ok)
@@ -253,7 +259,7 @@ static void sprite_written(void *payload, bool ok, const char *why) {
 
 // Queues the write of s's pixels to its place, which gives up the reference its write or its wait held.
 static void write_pixels(sprite *s, const void *pixels, size_t bytes) {
-    cog_gfx_queue_write(&(cog_gfx_write){.texture = s->placed_in->page,
+    cog_gfx_queue_write(&(cog_gfx_write){.texture = s->placed_in->object,
                                          .layer = s->layer,
                                          .x = s->x,
                                          .y = s->y,
@@ -342,7 +348,7 @@ cog_gfx_sprite_info cog_gfx_sprite_get_info(cog_gfx_sprite sprite) {
     cog_mutex_lock(&lock);
     cog_gfx_sprite_info info = {.atlas = {s->atlas}, .size = s->size, .desc = s->desc};
     if (s->placed_in) {
-        float page = (float)s->placed_in->page_size;
+        float page = (float)s->placed_in->pages.page_size;
         info.layer = s->layer;
         info.uv = (cog_rect){s->x / page, s->y / page, s->size.w / page, s->size.h / page};
     }
