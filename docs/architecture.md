@@ -393,10 +393,14 @@ Decoded or streamed:
 Playing:
 
 - Every audio function can be called from any thread. Calls are queued and applied by the audio backend; nothing waits.
-- Natively, the mix is miniaudio's engine, rendered on its output's own thread, which applies the queued calls before each render. The output opens once the first voice is played, so a game that plays nothing opens none. Native single-thread mode, whose locks do nothing, opens no output: its voices play nothing.
+- Natively, the mix is miniaudio's engine, rendered on its output's own thread, which applies the queued calls before each render. Each voice and each bus is a node of its graph, a voice's mixed into its bus's and a bus's into its parent's, the master's into the output. The output opens once the first voice is played, so a game that plays nothing opens none. Native single-thread mode, whose locks do nothing, opens no output: its voices play nothing.
 - Volume changes and stops take a fade time, so the game needs no per-frame ramping, and starting or stopping never clicks. Fades are linear in amplitude, on every platform.
 - Pitch scales the rate: 2 is an octave up, playing the sound in half the time. Natively each voice resamples its own sound, by linear interpolation, at its pitch and its sound's rate over the mix's, so at pitch 1 a sound at the mix's rate plays back sample for sample.
-- A paused voice renders silence and holds its place and its fade; it is still playing, and goes on from the same sample when unpaused. A stop ends at once a voice that renders nothing, paused or still waiting for its sound, and while a stop fades, volume changes are ignored. A voice that has ended, by itself or stopped, is stale: calls on it do nothing and log nothing.
+- A paused voice renders silence and holds its place and its fade; it is still playing, and goes on from the same sample when unpaused. A stop ends at once a voice that renders nothing, paused, itself or by a bus above it, or still waiting for its sound, and while a stop fades, volume changes are ignored. A voice that has ended, by itself or stopped, is stale: calls on it do nothing and log nothing.
+- A voice's level is its own volume times the volume of every bus up to the master. A bus's volume fades as a voice's does, linear in amplitude, and goes on fading with nothing playing under it.
+- Pausing a bus pauses every voice and bus under it, each holding its place and its fade, without changing their own pauses: a voice paused on its own stays paused when its bus is unpaused, and the others go on from the same sample.
+- Bus 0 is the master: a bus created under 0 nests under it, and setting the volume or pause of 0 sets the master's. The master cannot be destroyed, so destroying 0 does nothing. Destroying a bus stops its voices at once, their handles going stale, and moves its child buses to its parent, each keeping its volume, fade and pause.
+- A destroyed bus is stale: calls on it do nothing and are logged, and `cog_sound_play` on it and `cog_bus_create` under it return 0 and set the last error.
 - A value out of range, such as a negative volume or fade, a pitch not above 0 or a pan outside −1 to 1, makes the call do nothing and sets the last error, and makes `cog_sound_play` return 0.
 - Spatial voices are positioned in 3D relative to the listener, usually set from the camera, or kept in place by a scene node with a listener attachment. Volume falls off between the voice's minimum and maximum distance, and the voice is panned by direction.
 - cog computes a spatial voice's gain and pan itself, from the listener and the voice, with the same code on every platform, so a sound plays alike natively and on web. The backends receive only volume and pan: natively, miniaudio's spatializer is off and cog applies its own gain per channel; on web, a voice is its source, a gain node, a channel splitter with a gain per side and a merger, then its bus.
@@ -653,7 +657,7 @@ Logging:
 - Every error is logged at `COG_LOG_ERROR`, in every build. A message is one line of plain English. It starts with the call that failed and names what it was given, such as `cog_file_read: "../save.dat": paths may not contain ".."`; a failure found later starts with the id or path, such as `"ui/logo.png": texture: not a PNG or JPEG`.
 - Each distinct error message is logged at most once a second. Repeats in between are counted and reported with the next one, as `(repeated 59 times)`. The last error is still set every time.
 - These mistakes are caught in every build:
-  - using a stale resource handle; a stale voice is not logged, since voices end by themselves;
+  - using a stale resource handle, or a destroyed bus; a stale voice is not logged, since voices end by themselves;
   - creating into a handle that is not the loading id's or one of its sub-ids', or that already holds a resource, which returns 0;
   - two loader patterns matching an id equally well, where the later registration wins;
   - a dependency cycle, where the load that would close it fails;

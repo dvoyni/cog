@@ -1099,7 +1099,7 @@ typedef struct cog_voice_desc {
     float    max_distance;   // no further attenuation beyond here; 0 = default 100
 } cog_voice_desc;
 
-COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed
+COG_THREADSAFE cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc);   // desc may be NULL; a voice of a sound still loading starts once it is ready; 0 if the sound failed or the bus is destroyed
 COG_THREADSAFE void      cog_voice_stop(cog_voice voice, float fade_seconds);   // fades to silence, then ends it; at once if paused or not yet started
 COG_THREADSAFE void      cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds);   // fades from the volume now; ignored while a stop fades
 COG_THREADSAFE void      cog_voice_set_pitch(cog_voice voice, float pitch);   // more than 0: 2 is an octave up, in half the time
@@ -1109,10 +1109,10 @@ COG_THREADSAFE void      cog_voice_set_paused(cog_voice voice, bool paused);   /
 COG_THREADSAFE bool      cog_voice_is_playing(cog_voice voice);   // until it ends, paused or not
 
 // Buses: a tree under the master bus
-COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master
-COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent
-COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master
-COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);
+COG_THREADSAFE cog_bus cog_bus_create(cog_bus parent);   // 0 = under master; 0 if parent is destroyed
+COG_THREADSAFE void    cog_bus_destroy(cog_bus bus);     // stops its voices; child buses move to its parent; 0, the master, stays
+COG_THREADSAFE void    cog_bus_set_volume(cog_bus bus, float volume, float fade_seconds);   // 0 = master; a voice plays at its volume times its buses'
+COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);   // holds every voice and bus under it; their own pauses stay
 
 // Listener for spatial voices; usually the camera
 COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);

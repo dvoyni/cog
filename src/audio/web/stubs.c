@@ -1,6 +1,6 @@
 // audio's functions this system still stubs where another implements them: each does nothing and returns its zero
 // value until its ticket implements it here, moving it out of this file.
-// The web's decoded sounds come with #1635, and its voices with #1628.
+// The web's decoded sounds come with #1635, and its voices and buses with #1628.
 
 #include "core/core.h"
 #include "cog.h"
@@ -16,3 +16,7 @@ void cog_voice_set_pitch(cog_voice, float) {}
 void cog_voice_set_pan(cog_voice, float) {}
 void cog_voice_set_paused(cog_voice, bool) {}
 bool cog_voice_is_playing(cog_voice) { return false; }
+cog_bus cog_bus_create(cog_bus) { return (cog_bus){}; }
+void cog_bus_destroy(cog_bus) {}
+void cog_bus_set_volume(cog_bus, float, float) {}
+void cog_bus_set_paused(cog_bus, bool) {}

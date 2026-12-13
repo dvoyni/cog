@@ -130,8 +130,13 @@ bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
 // (voice.c), since cog computes them itself (architecture.md, Audio). A node with no inputs renders only the frames
 // asked of it, where an engine sound reads its source ahead, so a call applied before a render reaches that render's
 // first frame; and the voice's own resampler gives its sound back sample for sample at pitch 1, where miniaudio's
-// delays it by a frame. Voices queued from any thread join the mix as it next renders, on the device's thread or a
-// test's, which alone reads its engine and voices from then on, until it stops on the main thread.
+// delays it by a frame. Each bus is a node too, which its voices and child buses are mixed into and which applies its
+// gain (bus.c), the master's mixed into the output: miniaudio's sound groups would fade by their own clock, and a node
+// of cog's own fades in the mix's frames, as voices do. A bus's node processes every frame asked of it, so its fade
+// goes on with nothing mixed into it, and a bus paused stops its node, which then reads nothing mixed into it, holding
+// every voice and bus under it where they were. Voices queued from any thread join the mix as it next renders, on the
+// device's thread or a test's, which alone reads its engine, voices and buses from then on, until it stops on the main
+// thread.
 
 constexpr uint32_t mix_channels = 2, mix_rate_without_device = 48000;
 
@@ -143,6 +148,20 @@ typedef struct playing {
 
 static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out, ma_uint32 *frames);
 static const ma_node_vtable voice_node = {.onProcess = render_voice, .inputBusCount = 0, .outputBusCount = 1};
+
+// A bus in the engine: its node, which mixes what is mixed into it with its gain.
+typedef struct mixing {
+    ma_node_base node;
+    cog_audio_bus *bus;
+} mixing;
+
+static void render_bus(ma_node *node, const float **in, ma_uint32 *frames_in, float **out, ma_uint32 *frames_out);
+static const ma_node_vtable bus_node = {
+    .onProcess = render_bus,
+    .inputBusCount = 1,
+    .outputBusCount = 1,
+    .flags = MA_NODE_FLAG_CONTINUOUS_PROCESSING,
+};
 
 typedef enum mix_mode { STOPPED, ON_DEVICE, WITHOUT_DEVICE } mix_mode;
 
@@ -157,7 +176,8 @@ static struct {
     cog_audio_voice *voices; // started, or waiting for their sound
 } mix;
 
-// Moves the voices queued to the mix's, in the order they were queued.
+// Moves the voices queued to the mix's, in the order they were queued, each finding its bus: one destroyed by then
+// ends it.
 static void take_queued(void) {
     cog_mutex_lock(&mix.lock);
     cog_audio_voice *queued = mix.queued;
@@ -165,6 +185,8 @@ static void take_queued(void) {
     cog_mutex_unlock(&mix.lock);
     while (queued) {
         cog_audio_voice *next = queued->next;
+        queued->bus = cog_audio_bus_of(queued->bus_handle);
+        queued->ended |= !queued->bus;
         queued->next = mix.voices;
         mix.voices = queued;
         queued = next;
@@ -175,18 +197,36 @@ static void render_voice(ma_node *node, const float **, ma_uint32 *, float **out
     *frames = cog_audio_voice_read(((playing *)node)->voice, out[0], *frames, ma_engine_get_sample_rate(&mix.engine));
 }
 
-// Starts voice in the engine, its node mixed into the output: false if miniaudio could not, logged.
+static void render_bus(ma_node *node, const float **in, ma_uint32 *frames_in, float **out, ma_uint32 *frames_out) {
+    *frames_in = *frames_out = *frames_in < *frames_out ? *frames_in : *frames_out;
+    cog_audio_bus_read(((mixing *)node)->bus, in[0], out[0], *frames_out);
+}
+
+// The node bus is mixed into: its parent's, or the output's for the master; NULL for a parent whose node failed.
+static ma_node *mixed_into(const cog_audio_bus *bus) {
+    if (!bus->parent) return ma_engine_get_endpoint(&mix.engine);
+    return bus->parent->node;
+}
+
+// Makes node with config, base being its first member, mixed into the node into: false if miniaudio could not, or there
+// is no node to mix it into.
+static ma_result make_node(ma_node_base *base, const ma_node_config *config, ma_node *into) {
+    if (!into) return MA_INVALID_OPERATION;
+    ma_result result = ma_node_init(ma_engine_get_node_graph(&mix.engine), config, nullptr, base);
+    if (result != MA_SUCCESS) return result;
+    result = ma_node_attach_output_bus(base, 0, into, 0);
+    if (result != MA_SUCCESS) ma_node_uninit(base, nullptr);
+    return result;
+}
+
+// Starts voice in the engine, its node mixed into its bus's: false if miniaudio could not, logged.
 static bool start(cog_audio_voice *voice) {
     playing *p = cog_alloc(sizeof *p);
     p->voice = voice;
     ma_node_config config = ma_node_config_init();
     config.vtable = &voice_node;
     config.pOutputChannels = &mix_channels;
-    ma_result result = ma_node_init(ma_engine_get_node_graph(&mix.engine), &config, nullptr, &p->node);
-    if (result == MA_SUCCESS) {
-        result = ma_node_attach_output_bus(&p->node, 0, ma_engine_get_endpoint(&mix.engine), 0);
-        if (result != MA_SUCCESS) ma_node_uninit(&p->node, nullptr);
-    }
+    ma_result result = make_node(&p->node, &config, voice->bus->node);
     if (result != MA_SUCCESS) {
         cog_free(p);
         cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: %s", voice->sound_handle,
@@ -198,8 +238,9 @@ static bool start(cog_audio_voice *voice) {
 }
 
 // Brings voice up to date before a render: its sound taken once its id has created it, and started once READY.
-// Whether it ends instead: its sound failed, or went.
+// Whether it ends instead: ended already, as by its bus's destroy, or its sound failed, or went.
 static bool ends_before_render(cog_audio_voice *voice) {
+    if (voice->ended) return true;
     if (!voice->sound) {
         cog_resource_state state;
         voice->sound = cog_audio_sound_take(voice->sound_handle, nullptr, &state);
@@ -237,12 +278,52 @@ static void end_where(bool (*ends)(cog_audio_voice *voice)) {
     }
 }
 
-// Renders the next frames: the voices queued joined and brought up to date, their calls applied, the engine read, and
-// the voices stopped or played to their end ended.
+// The buses' calls are applied just before the voices are brought up to date, which ends those marked.
+void cog_audio_mix_end_voices_on(const cog_audio_bus *bus) {
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) voice->ended |= voice->bus == bus;
+}
+
+void cog_audio_mix_bus_make(cog_audio_bus *bus) {
+    mixing *m = cog_alloc(sizeof *m);
+    m->bus = bus;
+    ma_node_config config = ma_node_config_init();
+    config.vtable = &bus_node;
+    config.pInputChannels = &mix_channels;
+    config.pOutputChannels = &mix_channels;
+    ma_result result = make_node(&m->node, &config, mixed_into(bus));
+    if (result != MA_SUCCESS) {
+        cog_free(m);
+        cog_fail_later("bus 0x%016" PRIx64 ": its node is not made: %s", bus->handle, ma_result_description(result));
+        return;
+    }
+    bus->node = m;
+}
+
+void cog_audio_mix_bus_move(cog_audio_bus *bus) {
+    ma_node *into = mixed_into(bus);
+    if (bus->node && into) ma_node_attach_output_bus(bus->node, 0, into, 0);
+}
+
+void cog_audio_mix_bus_pause(cog_audio_bus *bus) {
+    if (bus->node) ma_node_set_state(bus->node, bus->paused ? ma_node_state_stopped : ma_node_state_started);
+}
+
+void cog_audio_mix_bus_unmake(cog_audio_bus *bus) {
+    mixing *m = bus->node;
+    if (!m) return;
+    ma_node_uninit(&m->node, nullptr);
+    cog_free(m);
+    bus->node = nullptr;
+}
+
+// Renders the next frames: the voices queued joined, the buses' calls applied, the voices brought up to date and their
+// calls applied, the engine read, and the voices stopped or played to their end ended.
 static void render(float *samples, uint32_t frames) {
+    uint32_t rate = ma_engine_get_sample_rate(&mix.engine);
     take_queued();
+    cog_audio_buses_apply(rate);
     end_where(ends_before_render);
-    cog_audio_voices_apply(ma_engine_get_sample_rate(&mix.engine));
+    cog_audio_voices_apply(rate);
     ma_engine_read_pcm_frames(&mix.engine, samples, frames, nullptr);
     end_where(ended);
 }
@@ -317,6 +398,7 @@ void cog_audio_stop(void) {
     ma_engine_stop(&mix.engine);
     take_queued();
     end_where(always);
+    cog_audio_buses_stop();
     ma_engine_uninit(&mix.engine);
     mix.open = false;
 }
