@@ -30,6 +30,7 @@ static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_ANIMATION] = sizeof(cog_scene_animations),
     [COG_SCENE_LIGHT] = sizeof(cog_light),
     [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
+    [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
 };
 
 static void release_mesh(void *record) {

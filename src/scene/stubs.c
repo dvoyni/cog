@@ -18,4 +18,3 @@ void cog_scene_debug_sphere(cog_scene, cog_vec3, float, cog_color, float) {}
 void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
 void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}
 void cog_scene_set_debug_layers(cog_scene, uint32_t) {}
-void cog_node_set_sprite_color(cog_node, cog_color) {}

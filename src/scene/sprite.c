@@ -1,31 +1,44 @@
 // Sprite nodes (api.md, scene; architecture.md, Scene, Sprites): cog_node_set_sprite sets the quad, writes the sprite's
-// CogSprite at offset 0 of the node's material instance data, and sets the scene's sprite material for its atlas.
+// CogSprite at offset 0 of the node's material instance data, and sets the scene's sprite material for its atlas;
+// cog_node_set_sprite_color writes the CogSprite's colour.
 //
 // Scene keeps one sprite material per atlas, cog_scene_atlas_material's: cog:shaders/sprite, alpha blending, and the
 // atlas's texture with a sampler of the atlas's filter bound in group 1. A node's own material, one that is none of
-// the materials scene keeps, is kept. Pivot and colour, the shared instance block of custom sprite materials, and letting a
-// destroyed atlas's material go are #1559's; 9-slice and wrapping #1560's.
+// the materials scene keeps, is kept, and so are the bytes after the CogSprite, its custom fields.
+//
+// Each sprite node keeps a record of the sprite kind beside its attachments: the sprite it waits for, given before it
+// was placed, its mesh let go so it draws nothing, which render's prepare sets once it is; and what its instance data
+// holds, so a change of sprite keeps the colour while a node never given one draws white. The record goes with its node. Letting a destroyed
+// atlas's material go is not done yet: the material and its sampler stay. 9-slice and wrapping are #1560's.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "scene/scene.h"
 #include "cog.h"
 
-void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size) {
-    static const char call[] = "cog_node_set_sprite";
-    cog_gfx_sprite_info info;
-    // A sprite not placed yet, its id or its atlas's still loading, sets nothing (#1559).
-    if (!cog_scene_node_usable(node, call) || !cog_gfx_sprite_placed(sprite, call, &info)) return;
-    if (size.x == 0 && size.y == 0) size = (cog_vec2){(float)info.size.w, (float)info.size.h};
+#include <stddef.h>
+#include <string.h>
+
+constexpr uint32_t color_at = offsetof(cog_scene_sprite, color);
+
+static_assert(sizeof(cog_color) == sizeof(uint32_t));
+
+// Sets node, whose record is record, to draw the placed sprite of info at size, {0, 0} its pixel size: the quad, its
+// atlas's material unless node has its own, and its CogSprite at offset 0, in the colour node holds, else white.
+static void set(cog_node node, cog_scene_sprite_node *record, const cog_gfx_sprite_info *info, cog_vec2 size,
+                const char *call) {
+    if (size.x == 0 && size.y == 0) size = (cog_vec2){(float)info->size.w, (float)info->size.h};
     cog_scene_sprite data = {
-        .uv = info.uv,
-        .nine_slice = info.desc.nine_slice,
+        .uv = info->uv,
+        .nine_slice = info->desc.nine_slice,
         .size = size,
-        .pivot = info.desc.pivot,
-        .page = info.layer,
-        .flags = info.desc.flags,
+        .pivot = info->desc.pivot,
+        .page = info->layer,
+        .flags = info->desc.flags,
         .color = 0xffffffff,
     };
+    if (record->holds >= COG_SCENE_SPRITE_COLOR)
+        memcpy(&data.color, (const unsigned char *)cog_scene_node_instance_data(node).ptr + color_at, sizeof data.color);
     // Embedded, so loaded for good.
     static cog_mesh quad;
     static cog_gfx_shader shader;
@@ -33,6 +46,58 @@ void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size) {
     cog_node_set_mesh(node, quad);
     cog_material material = cog_node_get_material(node);
     if (!material.id || cog_scene_material_kept(material))
-        cog_node_set_material(node, cog_scene_atlas_material(info.atlas, shader, COG_SPRITE_INSTANCE_SIZE, call));
+        cog_node_set_material(node, cog_scene_atlas_material(info->atlas, shader, COG_SPRITE_INSTANCE_SIZE, call));
     cog_node_set_material_instance_data(node, 0, COG_BYTES(data));
+    record->holds = COG_SCENE_SPRITE_WHOLE;
+}
+
+void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size) {
+    static const char call[] = "cog_node_set_sprite";
+    if (!cog_scene_node_usable(node, call) || !sprite.id) return;
+    cog_resource_state state;
+    cog_gfx_sprite_info info;
+    // A stale sprite fails the call; one that failed was logged where it failed.
+    bool now = cog_gfx_sprite_placed(sprite, call, &info, &state);
+    if (!now && state == COG_RESOURCE_FAILED) return;
+    cog_scene_sprite_node *record = cog_scene_attach(node, COG_SCENE_SPRITE, call);
+    record->waiting = now ? (cog_gfx_sprite){} : sprite;
+    record->size = size;
+    if (now)
+        set(node, record, &info, size, call);
+    else
+        cog_node_set_mesh(node, (cog_mesh){});
+}
+
+void cog_node_set_sprite_color(cog_node node, cog_color color) {
+    cog_scene_sprite_node *record = cog_scene_attach(node, COG_SCENE_SPRITE, __func__);
+    if (!record) return;
+    // R, G, B and A a byte each from the lowest, as CogSprite's colour holds them.
+    cog_node_set_material_instance_data(node, color_at, COG_BYTES(color));
+    if (record->holds < COG_SCENE_SPRITE_COLOR) record->holds = COG_SCENE_SPRITE_COLOR;
+}
+
+void cog_scene_sprites_resolve(cog_scene scene) {
+    static const char call[] = "cog_node_set_sprite";
+    const cog_scene_table *table = cog_scene_get_table(scene, COG_SCENE_SPRITE, call);
+    // Setting a sprite attaches nothing of the sprite kind, so the table stays as it is.
+    for (uint32_t i = 0; table && i < table->count; i++) {
+        cog_scene_sprite_node *record = (cog_scene_sprite_node *)table->records + i;
+        if (!record->waiting.id) continue;
+        cog_resource_state state;
+        cog_gfx_sprite_info info;
+        bool now = cog_gfx_sprite_placed(record->waiting, call, &info, &state);
+        if (now || state == COG_RESOURCE_FAILED) record->waiting = (cog_gfx_sprite){};
+        if (now) set(table->nodes[i], record, &info, record->size, call);
+    }
+}
+
+cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call) {
+    const cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, call);
+    if (!record || record->holds != COG_SCENE_SPRITE_WHOLE) return bounds;
+    cog_scene_sprite sprite;
+    memcpy(&sprite, cog_scene_node_instance_data(node).ptr, sizeof sprite);
+    // (position - pivot) * size, as cog_sprite_position places it.
+    cog_vec2 size = sprite.size, pivot = sprite.pivot;
+    return cog_scene_box_transform(bounds, cog_mat4_trs((cog_vec3){-pivot.x * size.x, -pivot.y * size.y, 0},
+                                                        cog_quat_identity(), (cog_vec3){size.x, size.y, 1}));
 }

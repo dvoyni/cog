@@ -2,11 +2,12 @@
 // and Cameras): the work all pipelines share, done by cog_scene_prepare once per frame per scene, and the forward
 // pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx pass, in the render callback.
 //
-// A scene's prepare advances its clock by the time since the previous frame times its time scale, then walks its tree
-// in order, depth first, past hidden subtrees, and keeps each node with a mesh and a material both ready: its world
-// transform and bounds, its group 0 fields, the data of each animation it plays, packed once, and its material instance
-// data, cut to its material's instance_size. It also collects the lights in world space and keeps each camera's visible
-// ones, and moves the scene's sound emitters and the listener to their nodes.
+// A scene's prepare advances its clock by the time since the previous frame times its time scale, sets the sprites its
+// nodes waited for that are placed now, then walks its tree in order, depth first, past hidden subtrees, and keeps each
+// node with a mesh and a material both ready: its world transform and bounds, its group 0 fields, the data of each
+// animation it plays, packed once, and its material instance data, cut to its material's instance_size. It also
+// collects the lights in world space and keeps each camera's visible ones, and moves the scene's sound emitters and the
+// listener to their nodes.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the nodes in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
@@ -228,7 +229,8 @@ static cog_material default_material(void) {
 }
 
 // Keeps node in r if it has layers, a mesh and a material, its own or the default, both ready. One not ready, such as
-// one whose id still loads, is left out silently, and a stale one failing call.
+// one whose id still loads, is left out silently, and a stale one failing call. A sprite node's bounds are its mesh's
+// as its sprite's size and pivot place it.
 static void keep(cog_scene_render *r, cog_node node, const char *call) {
     const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
     uint32_t layers = cog_node_get_layers(node);
@@ -257,7 +259,7 @@ static void keep(cog_scene_render *r, cog_node node, const char *call) {
         .blended = desc.blend != COG_GFX_BLEND_NONE,
         .instance_size = size,
         .instance = instance,
-        .bounds = cog_scene_box_transform(cog_mesh_get_bounds(mesh), world),
+        .bounds = cog_scene_box_transform(cog_scene_sprite_bounds(node, cog_mesh_get_bounds(mesh), call), world),
         .gpu = {.world = world,
                 .layers = layers,
                 .animations = cog_scene_node_animations(node, &r->animation_data, call)},
@@ -341,6 +343,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->count = 0;
     r->animation_data.size = 0;
     r->animation_data.pack = frames_prepared;
+    cog_scene_sprites_resolve(scene);
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     gather(scene, r, call);
     cog_scene_cameras_sort(&r->cameras, cog_scene_get_table(scene, COG_SCENE_CAMERA, call), true);

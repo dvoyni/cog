@@ -539,14 +539,16 @@ Attachments:
 - Each node can carry at most one of each kind: mesh, material, light, camera, sound emitter, sound listener and animation. A node that needs two meshes gets a child node for the second.
 - The set of kinds is fixed. A way to add custom kinds, such as particles, may come later.
 - Each kind keeps its records in a table of its own, packed and indexed through the node, and a node holds a bit per kind it carries. A pass walks only the tables it needs, so a node costs only what it carries. Every kind implements the same private interface: removing a node's record, clearing its scene, and its part in preparing, drawing and bounds. Adding a kind is a new table, with no change to nodes or to the other kinds.
-- Sprites, models and text are helpers that set the right combination of attachments, not kinds of their own. A flipbook is not even a helper: it is a sprite playing a flipbook animation.
+- Sprites, models and text are helpers that set the right combination of attachments, not kinds of their own. A flipbook is not even a helper: it is a sprite playing a flipbook animation. Beside a sprite node, scene privately keeps only what the helper needs: the sprite it waits for, and whether its color is set.
 
 Sprites:
 
 - `cog_node_set_sprite` turns a node into a sprite in one call: it sets the quad mesh, writes the sprite's description at the start of the material instance data, and sets the sprite material for the sprite's atlas unless the node already has a custom material.
 - Scene keeps one sprite material per atlas: the built-in sprite shader, alpha blending writing no depth, the atlas texture, and a sampler with the atlas's filter, nearest for pixel art. All sprites of one atlas therefore share a mesh and a material, and draw as one instanced draw, whatever their pages, sizes and colors.
 - The size is in world units, and defaults to the sprite's pixel size, so one unit is one pixel with a pixel-perfect camera. A 9-slice sprite stretches to the size while its corners keep their pixel size; other sprites scale. Mirroring is a negative node scale.
-- A color multiplies the sprite, for tints and fading.
+- The pivot, from the sprite's desc, is the point of the sprite that sits at its node: measured from the sprite's centre in sprite sizes, +Y up, so (0, -0.5) stands the sprite on its node. A sprite node is culled by where it draws: its mesh's bounds scaled to its size around its pivot.
+- A color multiplies the sprite, for tints and fading. It is white until one is set, and stays when the sprite changes.
+- A sprite not placed yet, its image still decoding or its id still loading, is set on its node once it is placed, as if given then, with no further call from the game: at its own pixel size for a size of {0, 0}. Until then the node has no mesh, so it draws nothing. A later sprite replaces the one it waits for.
 - A custom sprite material, such as a dissolve or an outline, extends the sprite rather than replacing it. Its shader includes `cog:wgsl/sprite` and declares its instance struct as `CogSprite` followed by its own fields; its instance size is `COG_SPRITE_INSTANCE_SIZE` plus theirs. The game writes those fields from that offset, and changing the sprite later rewrites only the sprite's part and keeps the material. Nodes sharing a custom material still batch.
 
 Flipbooks:
