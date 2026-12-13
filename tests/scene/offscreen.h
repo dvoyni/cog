@@ -1,10 +1,11 @@
 // What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
 // one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
-// settling a shader, its variants or an id, reads held until released, a shader drawing each node in its instance
-// data's colour, and the passes the inspection hook kept.
+// a sprite node, settling a shader, its variants, a sprite or an id, reads held until released, a shader drawing each
+// node in its instance data's colour, and the passes the inspection hook kept.
 
 #pragma once
 
+#include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -102,6 +103,21 @@ static inline bool release_read(void) {
     }
     cog_fs_complete_read(held.request, COG_FS_OK, (cog_bytes){"held", 4});
     return true;
+}
+
+// Steps until sprite is ready, then until cog:shaders/sprite is, then once more, so its materials are too.
+static inline bool settle_sprite(cog_gfx_sprite sprite) {
+    while (state_of(sprite.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING)
+        if (!cog_test_step()) return false;
+    return settle_shader(cog_gfx_shader_get("cog:shaders/sprite"));
+}
+
+// A sprite node drawing sprite at size, {0, 0} its pixel size, at x, y.
+static inline cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
+    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_node_set_sprite(node, sprite, size);
+    cog_node_set_position(node, (cog_vec3){x, y, 0});
+    return node;
 }
 
 // Steps while id reads PENDING.
