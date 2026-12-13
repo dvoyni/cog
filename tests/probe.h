@@ -1,0 +1,110 @@
+// Probe pixels (architecture.md, Testing): a test's render callback reads its target with probe_read once it has
+// drawn, and the test's body checks the bytes read at chosen points with PROBE, which steps until the read is ready.
+// Bytes are the target's, in its format's order: B, G, R, A for the screen format on macOS.
+
+#pragma once
+
+#include "cog.h"
+#include "cog_test.h"
+#include "gfx/gfx.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+// A point of the target, in pixels from its top left, and the bytes expected there.
+typedef struct probe_point {
+    int32_t x, y;
+    uint8_t bytes[4];
+} probe_point;
+
+// The read PROBE waits for: asked for, then started by the render callback, of a target of size. The main thread's.
+static struct {
+    bool wanted;
+    cog_gfx_readback readback;
+    cog_size size;
+} probe;
+
+// The steps PROBE takes before it gives up on a read that never lands, a guard against a hang. Offscreen, a read lands
+// in the step that started it; a window's steps wait for its display, at most a few frames behind.
+constexpr int probe_guard_steps = 1000;
+
+// From the render callback, once it has drawn: reads target if PROBE waits for it.
+static inline void probe_read(cog_gfx_texture target) {
+    if (!probe.wanted || probe.readback.id) return;
+    probe.readback = cog_gfx_read_texture(target, nullptr);
+    probe.size = cog_gfx_target_size();
+}
+
+// Fails the test with message, false.
+[[gnu::format(printf, 3, 4)]] static inline bool probe_fail(const char *file, int line, const char *fmt, ...) {
+    char message[256];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(message, sizeof message, fmt, args);
+    va_end(args);
+    return test_check(false, file, line, message);
+}
+
+// Steps until the next render's read of its target has landed: false, failing the test, if it never does or fails.
+// Where the window is occluded, and never drawn, prints run.h's never_drawn instead of failing, as SPAWN_DRAWN asks.
+static inline bool probe_step_until_read(const char *file, int line) {
+    probe.wanted = true;
+    cog_gfx_readback_state state = COG_GFX_READBACK_PENDING;
+    for (int steps = 0;
+         !probe.readback.id || (state = cog_gfx_readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING; steps++) {
+        if (steps == probe_guard_steps) return probe_fail(file, line, "the target was not read in %d steps", steps);
+        if (!cog_test_step()) return probe_fail(file, line, "the engine quit before the target was read");
+#if TARGET_OS_OSX
+        if (cog_gfx_window_occluded) {
+            printf("%s\n", never_drawn);
+            return false;
+        }
+#endif
+    }
+    if (state == COG_GFX_READBACK_FAILED)
+        return probe_fail(file, line, "the target's readback failed");
+    return true;
+}
+
+// Checks the read's bytes: their count, and those at each point. False, failing the test, if any differ.
+static inline bool probe_check_bytes(const probe_point *points, size_t count, const char *file, int line) {
+    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    size_t want = (size_t)probe.size.w * (size_t)probe.size.h * 4;
+    if (data.size != want)
+        return probe_fail(file, line, "read %zu bytes, not the %zu of a {%d, %d} target", data.size, want,
+                          (int)probe.size.w, (int)probe.size.h);
+    bool same = true;
+    for (size_t i = 0; i < count; i++) {
+        const probe_point *p = &points[i];
+        if (p->x < 0 || p->y < 0 || p->x >= probe.size.w || p->y >= probe.size.h) {
+            same = probe_fail(file, line, "the point (%d, %d) is outside the {%d, %d} target", (int)p->x, (int)p->y,
+                              (int)probe.size.w, (int)probe.size.h);
+            continue;
+        }
+        const uint8_t *read = (const uint8_t *)data.ptr + ((size_t)p->y * (size_t)probe.size.w + (size_t)p->x) * 4;
+        if (memcmp(read, p->bytes, 4) == 0) continue;
+        same = probe_fail(file, line, "the pixel at (%d, %d) is (%u, %u, %u, %u), not (%u, %u, %u, %u)", (int)p->x,
+                          (int)p->y, read[0], read[1], read[2], read[3], p->bytes[0], p->bytes[1], p->bytes[2],
+                          p->bytes[3]);
+    }
+    return same;
+}
+
+// Reads the target at the next render, as probe_read leaves it, and checks the bytes at count points.
+static inline bool probe_check(const probe_point *points, size_t count, const char *file, int line) {
+    bool same = probe_step_until_read(file, line) && probe_check_bytes(points, count, file, line);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    return same;
+}
+
+// Checks the target's bytes at the points given, each a probe_point: PROBE({0, 0, {0, 0, 255, 255}}, ...). A
+// difference fails the test, naming the point and both colours, and returns from the function it is written in.
+#define PROBE(...)                                                                                                     \
+    do {                                                                                                               \
+        const probe_point probe_points_[] = {__VA_ARGS__};                                                             \
+        if (!probe_check(probe_points_, sizeof probe_points_ / sizeof probe_points_[0], __FILE__, __LINE__)) return;   \
+    } while (0)

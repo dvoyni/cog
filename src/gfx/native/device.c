@@ -1,7 +1,7 @@
 // gfx's device natively: wgpu-native's instance, adapter and device, the window's surface or a test's offscreen target,
-// each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures, and passes
-// (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes; architecture.md, Graphics, Main loop,
-// Window and Errors).
+// each frame's target and commands, the GPU objects of buffers, textures and samplers, writes into textures, passes,
+// and readbacks' copies (api.md, Handles and formats, Buffers, Textures, Samplers, Atlases, Passes, Readback;
+// architecture.md, Graphics, Main loop, Window and Errors).
 // All of it is the main thread's, but the screen format, which any thread reads.
 
 #include "core/core.h"
@@ -38,6 +38,7 @@ static struct {
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
     WGPURenderPassEncoder pass; // the pass begun, if any
+    struct copy *copies;        // the readbacks' copies the frame's commands make, mapped once submitted
 } gpu;
 
 // The adapter's vendor and name, written once as the device is made, then published by adapter_known, an atomic, for
@@ -297,8 +298,12 @@ static void end_pass(void) {
     gpu.pass = nullptr;
 }
 
-// Ends the frame begin_frame started, with a pass the render left begun, and submits its commands.
-static void end_frame(void) {
+static void map_copies(void);
+
+// Ends the frame begin_frame started, with a pass the render left begun, submits its commands, maps its readbacks'
+// copies, and lands the readbacks whose copies are mapped by now, or, if wait and it made copies, once the GPU has
+// finished the frame.
+static void end_frame(bool wait) {
     rendering = false;
     end_pass();
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, nullptr);
@@ -306,6 +311,10 @@ static void end_frame(void) {
     wgpuCommandBufferRelease(commands);
     wgpuCommandEncoderRelease(gpu.encoder);
     gpu.encoder = nullptr;
+    wait &= gpu.copies != nullptr;
+    map_copies();
+    // What finished is let go too.
+    wgpuDevicePoll(gpu.device, wait, nullptr);
 }
 
 cog_gfx_texture cog_gfx_acquire_window(void) {
@@ -348,16 +357,14 @@ cog_size cog_gfx_target_size(void) {
     return (cog_size){(int32_t)wgpuTextureGetWidth(target), (int32_t)wgpuTextureGetHeight(target)};
 }
 
+// A test's step that reads back waits for the GPU, so its readbacks land in the step that started them.
 void cog_gfx_present_offscreen(void) {
-    if (!rendering) return;
-    end_frame();
-    // What finished is let go, since no present does it.
-    wgpuDevicePoll(gpu.device, false, nullptr);
+    if (rendering) end_frame(true);
 }
 
 void cog_gfx_present_window(void) {
     if (!rendering) return;
-    end_frame();
+    end_frame(false);
     wgpuSurfacePresent(gpu.surface);
     wgpuTextureViewRelease(gpu.screen.view);
     wgpuTextureRelease(gpu.screen.texture);
@@ -603,4 +610,117 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
 
 void cog_gfx_pass_end(void) {
     if (may_draw("cog_gfx_pass_end")) end_pass();
+}
+
+// ---- Readback
+
+// A texture the frame's commands copy into a buffer, rows padded as copies need, until the buffer is mapped and the
+// rows land in its readback.
+typedef struct copy {
+    cog_gfx_readback_object *readback;
+    WGPUBuffer buffer;
+    uint32_t row_bytes, padded_row_bytes, rows;
+    struct copy *next; // the frame's next, until mapped
+} copy;
+
+// Copies' rows are padded to a multiple of this.
+constexpr uint32_t row_alignment = 256;
+
+// The bytes of c's buffer, its padded rows.
+static size_t copy_size(const copy *c) {
+    return (size_t)c->padded_row_bytes * c->rows;
+}
+
+static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, void *) {
+    copy *c = to;
+    cog_bytes data = {};
+    const uint8_t *rows = status == WGPUMapAsyncStatus_Success
+                              ? wgpuBufferGetConstMappedRange(c->buffer, 0, copy_size(c))
+                              : nullptr;
+    if (rows) {
+        size_t size = (size_t)c->row_bytes * c->rows;
+        uint8_t *packed = cog_alloc(size);
+        for (uint32_t y = 0; y < c->rows; y++)
+            memcpy(packed + (size_t)y * c->row_bytes, rows + (size_t)y * c->padded_row_bytes, c->row_bytes);
+        data = (cog_bytes){packed, size};
+        wgpuBufferUnmap(c->buffer);
+    } else {
+        cog_fail_later("cog_gfx_read_texture: the copy could not be read: %.*s", length(message), message.data);
+    }
+    wgpuBufferRelease(c->buffer);
+    cog_gfx_readback_land(c->readback, data);
+    cog_free(c);
+}
+
+static void map_copies(void) {
+    for (copy *c = gpu.copies, *next; c; c = next) {
+        next = c->next;
+        wgpuBufferMapAsync(c->buffer, WGPUMapMode_Read, 0, copy_size(c),
+                           (WGPUBufferMapCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
+                                                       .callback = mapped,
+                                                       .userdata1 = c});
+    }
+    gpu.copies = nullptr;
+}
+
+// Whether region reads the whole of mip 0, the only region read yet: NULL, or all zero.
+static bool whole(const cog_gfx_texture_region *region) {
+    return !region || (!region->mip && !region->layer && !region->x && !region->y && !region->size.w && !region->size.h);
+}
+
+// The GPU texture handle holds: the frame's target's, or a ready texture's. NULL otherwise, failing call for a stale
+// handle.
+static WGPUTexture gpu_texture(cog_gfx_texture handle, const char *call) {
+    texture *target = cog_handle_get(&cog_gfx_textures, handle.id, nullptr, nullptr);
+    if (target) return target->texture;
+    cog_resource_state state;
+    const cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
+    return object && state == COG_RESOURCE_READY ? object->gpu : nullptr;
+}
+
+// Whether source can be read yet: one layer, in RGBA8, BGRA8 or their sRGB formats. Fails call if not.
+static bool readable(WGPUTexture source, const char *call) {
+    if (wgpuTextureGetDepthOrArrayLayers(source) > 1) {
+        cog_fail_at_call(call, "a texture of layers is not read yet");
+        return false;
+    }
+    switch (wgpuTextureGetFormat(source)) {
+    case WGPUTextureFormat_RGBA8Unorm:
+    case WGPUTextureFormat_RGBA8UnormSrgb:
+    case WGPUTextureFormat_BGRA8Unorm:
+    case WGPUTextureFormat_BGRA8UnormSrgb: return true;
+    default: cog_fail_at_call(call, "only RGBA8, BGRA8 and their sRGB formats are read yet"); return false;
+    }
+}
+
+cog_gfx_readback cog_gfx_read_texture(cog_gfx_texture handle, const cog_gfx_texture_region *region) {
+    static const char call[] = "cog_gfx_read_texture";
+    if (!handle.id || !may_draw(call)) return (cog_gfx_readback){};
+    if (gpu.pass) {
+        cog_fail_at_call(call, "valid only outside passes: end the pass first");
+        return (cog_gfx_readback){};
+    }
+    if (!whole(region)) {
+        cog_fail_at_call(call, "a region other than the whole of mip 0 is not read yet");
+        return (cog_gfx_readback){};
+    }
+    WGPUTexture source = gpu_texture(handle, call);
+    if (!source || !readable(source, call)) return (cog_gfx_readback){};
+    WGPUExtent3D size = {wgpuTextureGetWidth(source), wgpuTextureGetHeight(source), 1};
+    copy *c = cog_alloc(sizeof *c);
+    *c = (copy){.row_bytes = size.width * 4, .rows = size.height, .next = gpu.copies};
+    c->padded_row_bytes = (c->row_bytes + row_alignment - 1) / row_alignment * row_alignment;
+    c->buffer = wgpuDeviceCreateBuffer(gpu.device, &(WGPUBufferDescriptor){
+                                                       .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
+                                                       .size = copy_size(c),
+                                                   });
+    wgpuCommandEncoderCopyTextureToBuffer(
+        gpu.encoder, &(WGPUTexelCopyTextureInfo){.texture = source, .aspect = WGPUTextureAspect_All},
+        &(WGPUTexelCopyBufferInfo){.layout = {.bytesPerRow = c->padded_row_bytes, .rowsPerImage = c->rows},
+                                   .buffer = c->buffer},
+        &size);
+    gpu.copies = c;
+    cog_gfx_readback readback;
+    c->readback = cog_gfx_readback_start(&readback);
+    return readback;
 }
