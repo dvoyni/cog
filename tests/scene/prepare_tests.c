@@ -207,16 +207,17 @@ TEST(a_stale_scene_prepared_in_the_render_callback_is_logged) {
 // ---- the scene time and the ambient light, read by a shader through cog:wgsl/scene
 
 // Draws the ambient light where its node's instance data's x is 1, and the scene time as grey elsewhere.
-static const char scene_wgsl[] = "#include cog:wgsl/scene\n"
-                                 "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-                                 "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f)\n"
-                                 "    -> @builtin(position) vec4f {\n"
-                                 "    return scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0);\n"
-                                 "}\n"
-                                 "@fragment fn fs_color() -> @location(0) vec4f {\n"
-                                 "    if instances[0].x == 1.0 { return vec4f(scene.ambient_light, 1.0); }\n"
-                                 "    return vec4f(vec3f(scene.time), 1.0);\n"
-                                 "}\n";
+static const char scene_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+    "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
+    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"
+    "}\n"
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
+    "    if instances[in.i].x == 1.0 { return vec4f(scene.ambient_light, 1.0); }\n"
+    "    return vec4f(vec3f(scene.time), 1.0);\n"
+    "}\n";
 
 // The time, linear, as the target stores grey, within one step of rounding.
 #define GREY(time) {srgb_byte(time), srgb_byte(time), srgb_byte(time), 255}, 1
