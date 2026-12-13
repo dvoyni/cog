@@ -1,24 +1,116 @@
 // Voices: a sound played from any thread, its voice's handle returned at once and the voice queued to the mix, which
-// ends it, its handle going stale (api.md, audio; architecture.md, Audio, Resources and Errors; audio.h). The voice
-// desc's fields come with #1543.
+// ends it, its handle going stale; the calls that change a voice, queued for the mix to apply before its next render;
+// and what a voice renders (api.md, audio; architecture.md, Audio, Resources and Errors; audio.h). Buses come with
+// #1544, spatial voices with #1545.
 
 #include "audio/audio.h"
 #include "core/core.h"
 #include "cog.h"
 
+#include <math.h>
+#include <string.h>
+
 // Voices end by themselves, so a stale one is no mistake.
 static cog_handles voices = {.name = "voice", .silent = true};
 
-cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *) {
+// ---- Calls queued: the mix swaps the two lists under the lock, so callers alone grow them.
+
+typedef enum change_kind { STOP, VOLUME, PITCH, PAN, PAUSE } change_kind;
+
+typedef struct change {
+    uint64_t voice;
+    change_kind kind;
+    float value, fade_seconds;
+} change;
+
+typedef struct change_list {
+    change *items;
+    uint32_t count, capacity;
+} change_list;
+
+static struct {
+    cog_mutex lock; // guards queued
+    change_list queued, applying;
+} changes;
+
+static void queue(cog_voice voice, change c) {
+    c.voice = voice.id;
+    cog_mutex_lock(&changes.lock);
+    change_list *list = &changes.queued;
+    if (list->count == list->capacity) {
+        list->capacity = list->capacity ? list->capacity * 2 : 16;
+        list->items = cog_realloc(list->items, list->capacity * sizeof *list->items);
+    }
+    list->items[list->count++] = c;
+    cog_mutex_unlock(&changes.lock);
+}
+
+// Fails call unless value is finite and at least 0.
+static bool at_least_0(float value, const char *name, const char *call) {
+    if (value >= 0 && isfinite(value)) return true;
+    cog_fail_at_call(call, "%s is %g, not 0 or more", name, (double)value);
+    return false;
+}
+
+static bool pan_valid(float pan, const char *name, const char *call) {
+    if (pan >= -1 && pan <= 1) return true;
+    cog_fail_at_call(call, "%s is %g, not from -1 to 1", name, (double)pan);
+    return false;
+}
+
+static bool pitch_valid(float pitch, const char *call) {
+    if (pitch > 0 && isfinite(pitch)) return true;
+    cog_fail_at_call(call, "pitch is %g, not more than 0", (double)pitch);
+    return false;
+}
+
+// ---- The calls.
+
+cog_voice cog_sound_play(cog_sound sound, const cog_voice_desc *desc) {
     if (!sound.id) return (cog_voice){};
+    cog_voice_desc d = desc ? *desc : (cog_voice_desc){};
+    if (!at_least_0(d.volume, "desc->volume", __func__) || !at_least_0(d.pitch, "desc->pitch", __func__) ||
+        !pan_valid(d.pan, "desc->pan", __func__))
+        return (cog_voice){};
     cog_resource_state state;
     cog_audio_sound *taken = cog_audio_sound_take(sound.id, __func__, &state);
     if (state == COG_RESOURCE_FAILED) return (cog_voice){};
     cog_audio_voice *voice = cog_alloc(sizeof *voice);
-    *voice = (cog_audio_voice){.sound_handle = sound.id, .sound = taken};
+    float volume = d.volume ? d.volume : 1;
+    *voice = (cog_audio_voice){
+        .sound_handle = sound.id,
+        .sound = taken,
+        .volume = volume,
+        .gain = volume,
+        .pitch = d.pitch ? d.pitch : 1,
+        .pan = d.pan,
+        .loop = d.loop,
+    };
     uint64_t handle = voice->handle = cog_handle_make(&voices, voice);
     cog_audio_mix_add(voice);
     return (cog_voice){handle};
+}
+
+void cog_voice_stop(cog_voice voice, float fade_seconds) {
+    if (voice.id && at_least_0(fade_seconds, "fade_seconds", __func__))
+        queue(voice, (change){.kind = STOP, .fade_seconds = fade_seconds});
+}
+
+void cog_voice_set_volume(cog_voice voice, float volume, float fade_seconds) {
+    if (voice.id && at_least_0(volume, "volume", __func__) && at_least_0(fade_seconds, "fade_seconds", __func__))
+        queue(voice, (change){.kind = VOLUME, .value = volume, .fade_seconds = fade_seconds});
+}
+
+void cog_voice_set_pitch(cog_voice voice, float pitch) {
+    if (voice.id && pitch_valid(pitch, __func__)) queue(voice, (change){.kind = PITCH, .value = pitch});
+}
+
+void cog_voice_set_pan(cog_voice voice, float pan) {
+    if (voice.id && pan_valid(pan, "pan", __func__)) queue(voice, (change){.kind = PAN, .value = pan});
+}
+
+void cog_voice_set_paused(cog_voice voice, bool paused) {
+    if (voice.id) queue(voice, (change){.kind = PAUSE, .value = paused});
 }
 
 bool cog_voice_is_playing(cog_voice voice) {
@@ -29,4 +121,119 @@ void cog_audio_voice_end(cog_audio_voice *voice) {
     cog_handle_retire(&voices, voice->handle, nullptr);
     if (voice->sound) cog_audio_sound_drop(voice->sound);
     cog_free(voice);
+}
+
+// ---- The rendering thread's.
+
+// Ends voice if it is stopping, now that its fade has.
+static void fade_ended(cog_audio_voice *voice) {
+    voice->gain = voice->volume;
+    voice->ended |= voice->stopping;
+}
+
+// Fades voice from its gain now to volume over fade_seconds; at once for 0.
+static void fade_to(cog_audio_voice *voice, float volume, float fade_seconds, uint32_t rate) {
+    double frames = round((double)fade_seconds * rate);
+    voice->volume_from = voice->gain;
+    voice->volume = volume;
+    voice->fade_frames = frames < 0x1p63 ? (uint64_t)frames : UINT64_C(1) << 63;
+    voice->fade_done = 0;
+    if (!voice->fade_frames) fade_ended(voice);
+}
+
+static void apply(cog_audio_voice *voice, const change *c, uint32_t rate) {
+    switch (c->kind) {
+    case STOP:
+        // A voice that renders nothing has nothing to fade.
+        voice->stopping = true;
+        if (!voice->playing || voice->paused) voice->ended = true;
+        else fade_to(voice, 0, c->fade_seconds, rate);
+        break;
+    case VOLUME:
+        // A stop's fade goes on to its end.
+        if (!voice->stopping) fade_to(voice, c->value, c->fade_seconds, rate);
+        break;
+    case PITCH: voice->pitch = c->value; break;
+    case PAN: voice->pan = c->value; break;
+    case PAUSE: voice->paused = c->value; break;
+    }
+}
+
+void cog_audio_voices_apply(uint32_t rate) {
+    cog_mutex_lock(&changes.lock);
+    change_list applying = changes.queued;
+    changes.queued = changes.applying;
+    changes.queued.count = 0;
+    changes.applying = applying;
+    cog_mutex_unlock(&changes.lock);
+    for (uint32_t i = 0; i < applying.count; i++) {
+        // Only this thread ends voices, so one read live here stays until it is done with.
+        cog_audio_voice *voice = cog_handle_get(&voices, applying.items[i].voice, nullptr, nullptr);
+        if (voice) apply(voice, &applying.items[i], rate);
+    }
+}
+
+void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]) {
+    constexpr float quarter_pi = 3.14159265358979323846f / 4;
+    if (channels == 1) {
+        gains[0] = sinf((1 - pan) * quarter_pi);
+        gains[1] = sinf((1 + pan) * quarter_pi);
+    } else {
+        gains[0] = pan > 0 ? 1 - pan : 1;
+        gains[1] = pan < 0 ? 1 + pan : 1;
+    }
+}
+
+// The gain of voice's next frame, its fade moved on by it.
+static float next_gain(cog_audio_voice *voice) {
+    if (voice->fade_done < voice->fade_frames) {
+        voice->fade_done++;
+        double t = (double)voice->fade_done / (double)voice->fade_frames;
+        if (voice->fade_done == voice->fade_frames) fade_ended(voice);
+        else voice->gain = (float)(voice->volume_from + (voice->volume - voice->volume_from) * t);
+    }
+    return voice->gain;
+}
+
+uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate) {
+    if (voice->ended) return 0;
+    if (voice->paused) {
+        memset(out, 0, (size_t)frames * 2 * sizeof *out);
+        return frames;
+    }
+    const cog_audio_sound *sound = voice->sound;
+    const uint32_t channels = sound->channels;
+    const uint64_t count = sound->frame_count;
+    if (!count) {
+        voice->ended = true;
+        return 0;
+    }
+    const double step = (double)voice->pitch * sound->sample_rate / rate;
+    float pan[2];
+    cog_audio_pan_gains(channels, voice->pan, pan);
+    uint32_t written = 0;
+    while (written < frames && !voice->ended) {
+        // The frame after this one: the first again for a loop, silence past the end otherwise.
+        const float *at = sound->frames + voice->frame * channels;
+        const float *next = voice->frame + 1 < count ? at + channels : voice->loop ? sound->frames : nullptr;
+        float t = (float)voice->between, gain = next_gain(voice);
+        for (uint32_t side = 0; side < 2; side++) {
+            uint32_t c = channels == 1 ? 0 : side;
+            float a = at[c], b = next ? next[c] : 0;
+            out[written * 2 + side] = cog_lerp(a, b, t) * gain * pan[side];
+        }
+        written++;
+        // A sound that does not loop ends with its last frame, as a stop does with its fade.
+        voice->between += step;
+        if (voice->between >= 1) {
+            double whole = floor(voice->between), to = (double)voice->frame + whole;
+            voice->between -= whole;
+            if (to >= (double)count) {
+                if (!voice->loop) voice->ended = true;
+                to = voice->loop ? fmod(to, (double)count) : (double)count - 1;
+            }
+            voice->frame = (uint64_t)to;
+        }
+    }
+    return written;
 }

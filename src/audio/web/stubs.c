@@ -10,4 +10,9 @@ cog_resource_state cog_sound_get_state(cog_sound) { return 0; }
 cog_sound cog_sound_get(const char *) { return (cog_sound){}; }
 void cog_sound_destroy(cog_sound) {}
 cog_voice cog_sound_play(cog_sound, const cog_voice_desc *) { return (cog_voice){}; }
+void cog_voice_stop(cog_voice, float) {}
+void cog_voice_set_volume(cog_voice, float, float) {}
+void cog_voice_set_pitch(cog_voice, float) {}
+void cog_voice_set_pan(cog_voice, float) {}
+void cog_voice_set_paused(cog_voice, bool) {}
 bool cog_voice_is_playing(cog_voice) { return false; }

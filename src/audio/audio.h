@@ -40,7 +40,9 @@ void cog_audio_sound_drop(cog_audio_sound *sound);
 constexpr size_t cog_audio_why_size = 128;
 bool cog_audio_decode(cog_audio_sound *sound, char why[cog_audio_why_size]);
 
-// ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it.
+// ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
+// thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
+// render by cog_audio_voices_apply.
 
 typedef struct cog_audio_voice {
     uint64_t handle;
@@ -48,7 +50,31 @@ typedef struct cog_audio_voice {
     cog_audio_sound *sound;  // with a reference taken; NULL until its id has created it
     struct cog_audio_voice *next;
     void *playing;           // the mix's own, once it has started
+    // How it plays, from its desc and its calls. A fade runs volume_from to volume over fade_frames of the mix,
+    // fade_done of them rendered; a stop's ends at 0 and ends the voice.
+    float volume, gain, volume_from;
+    uint64_t fade_frames, fade_done;
+    float pitch, pan;
+    bool loop, paused, stopping;
+    bool ended; // stopped, or played to its end: the mix ends it after its render
+    // Where it reads its sound: a frame, and how far on towards the next, from 0 to 1.
+    uint64_t frame;
+    double between;
 } cog_audio_voice;
+
+// The gain of each side, left then right, of a sound of channels at pan, from -1 to 1 (architecture.md, Audio): a mono
+// sound pans with equal power, each side sin((1 ± pan)·π/4), so 0.7071 at the centre; a stereo one balances, the far
+// side fading to 0 and the near side staying at 1.
+void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
+
+// Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice at its
+// fade's end, and at once one that renders nothing, unstarted or paused.
+void cog_audio_voices_apply(uint32_t rate);
+
+// Renders up to frames of voice into out, interleaved stereo at the mix's rate: its sound resampled by linear
+// interpolation at its pitch times its rate over rate, then its gain and pan applied. Fewer frames once it ends, which
+// sets ended; silence while it is paused, which holds its place and its fade.
+uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate);
 
 // Ends voice: its handle goes stale, and its reference to its sound and the voice go.
 void cog_audio_voice_end(cog_audio_voice *voice);
