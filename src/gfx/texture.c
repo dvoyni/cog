@@ -1,6 +1,7 @@
-// Textures created from any thread, 2D with mip 0's data, and uploaded on the main thread; their size and state, and
-// the gets (api.md, Textures; architecture.md, Graphics and Resources; gfx.h). Other types, mips, render targets,
-// storage, and depth and compressed formats are refused until they are built.
+// Textures created from any thread, of every type and format, with mip 0's data, and uploaded on the main thread;
+// their updates, size and state, and the gets (api.md, Textures, Handles and formats; architecture.md, Graphics and
+// Resources; gfx.h). A desc is resolved into the shape the device makes, its defaults filled in, refusing what WebGPU
+// forbids; screen-sized render targets are refused until they are built.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -8,79 +9,333 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 
 const cog_resource_type cog_gfx_texture_resource = {.name = "texture", .destroy = cog_gfx_release};
 
+static const char *const format_names[] = {
+    [COG_GFX_FORMAT_NONE] = "NONE",
+    [COG_GFX_FORMAT_R8] = "R8",
+    [COG_GFX_FORMAT_RG8] = "RG8",
+    [COG_GFX_FORMAT_RGBA8] = "RGBA8",
+    [COG_GFX_FORMAT_RGBA8_SRGB] = "RGBA8_SRGB",
+    [COG_GFX_FORMAT_BGRA8] = "BGRA8",
+    [COG_GFX_FORMAT_BGRA8_SRGB] = "BGRA8_SRGB",
+    [COG_GFX_FORMAT_RGB10A2] = "RGB10A2",
+    [COG_GFX_FORMAT_R16F] = "R16F",
+    [COG_GFX_FORMAT_RG16F] = "RG16F",
+    [COG_GFX_FORMAT_RGBA16F] = "RGBA16F",
+    [COG_GFX_FORMAT_R32F] = "R32F",
+    [COG_GFX_FORMAT_RG32F] = "RG32F",
+    [COG_GFX_FORMAT_RGBA32F] = "RGBA32F",
+    [COG_GFX_FORMAT_R32U] = "R32U",
+    [COG_GFX_FORMAT_DEPTH16] = "DEPTH16",
+    [COG_GFX_FORMAT_DEPTH32F] = "DEPTH32F",
+    [COG_GFX_FORMAT_DEPTH24_STENCIL8] = "DEPTH24_STENCIL8",
+    [COG_GFX_FORMAT_BC1] = "BC1",
+    [COG_GFX_FORMAT_BC3] = "BC3",
+    [COG_GFX_FORMAT_BC5] = "BC5",
+    [COG_GFX_FORMAT_BC7] = "BC7",
+    [COG_GFX_FORMAT_ETC2_RGB8] = "ETC2_RGB8",
+    [COG_GFX_FORMAT_ETC2_RGBA8] = "ETC2_RGBA8",
+    [COG_GFX_FORMAT_ASTC_4X4] = "ASTC_4X4",
+};
+
+static const char *const type_names[] = {"2D", "2D_ARRAY", "CUBE", "3D"};
+
+const char *cog_gfx_format_name(cog_gfx_format format) {
+    return format <= COG_GFX_FORMAT_ASTC_4X4 ? format_names[format] : "?";
+}
+
 uint32_t cog_gfx_pixel_bytes(cog_gfx_format format) {
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(format);
+    return layout.compressed || layout.depth ? 0 : layout.block_bytes;
+}
+
+cog_gfx_format_layout cog_gfx_format_layout_of(cog_gfx_format format) {
     switch (format) {
-    case COG_GFX_FORMAT_R8: return 1;
+    case COG_GFX_FORMAT_R8: return (cog_gfx_format_layout){1, 1, true};
     case COG_GFX_FORMAT_RG8:
-    case COG_GFX_FORMAT_R16F: return 2;
-    case COG_GFX_FORMAT_RGBA8:
+    case COG_GFX_FORMAT_R16F: return (cog_gfx_format_layout){1, 2, true};
     case COG_GFX_FORMAT_RGBA8_SRGB:
+    case COG_GFX_FORMAT_BGRA8_SRGB: return (cog_gfx_format_layout){1, 4, true, .srgb = true};
+    case COG_GFX_FORMAT_RGBA8:
     case COG_GFX_FORMAT_BGRA8:
-    case COG_GFX_FORMAT_BGRA8_SRGB:
     case COG_GFX_FORMAT_RGB10A2:
     case COG_GFX_FORMAT_RG16F:
     case COG_GFX_FORMAT_R32F:
-    case COG_GFX_FORMAT_R32U: return 4;
+    case COG_GFX_FORMAT_R32U: return (cog_gfx_format_layout){1, 4, true};
     case COG_GFX_FORMAT_RGBA16F:
-    case COG_GFX_FORMAT_RG32F: return 8;
-    case COG_GFX_FORMAT_RGBA32F: return 16;
-    default: return 0;
+    case COG_GFX_FORMAT_RG32F: return (cog_gfx_format_layout){1, 8, true};
+    case COG_GFX_FORMAT_RGBA32F: return (cog_gfx_format_layout){1, 16, true};
+    // WebGPU copies into depth16unorm, but only out of depth32float, and neither way for depth24plus-stencil8's depth.
+    case COG_GFX_FORMAT_DEPTH16: return (cog_gfx_format_layout){1, 2, true, .depth = true};
+    case COG_GFX_FORMAT_DEPTH32F: return (cog_gfx_format_layout){1, 4, false, .depth = true};
+    case COG_GFX_FORMAT_DEPTH24_STENCIL8: return (cog_gfx_format_layout){1, 0, false, .depth = true};
+    case COG_GFX_FORMAT_BC1:
+    case COG_GFX_FORMAT_ETC2_RGB8: return (cog_gfx_format_layout){4, 8, true, .compressed = true};
+    case COG_GFX_FORMAT_BC3:
+    case COG_GFX_FORMAT_BC5:
+    case COG_GFX_FORMAT_BC7:
+    case COG_GFX_FORMAT_ETC2_RGBA8:
+    case COG_GFX_FORMAT_ASTC_4X4: return (cog_gfx_format_layout){4, 16, true, .compressed = true};
+    default: return (cog_gfx_format_layout){};
     }
 }
 
-// Whether desc asks for nothing but what a texture can be created with yet, failing call if not.
-static bool supported(const char *call, const cog_gfx_texture_desc *desc) {
-    const char *what = desc->type != COG_GFX_TEXTURE_2D             ? "a texture type other than 2D"
-                       : desc->layers > 1                           ? "layers"
-                       : desc->mips > 1                             ? "mips"
-                       : desc->samples > 1                          ? "multisampling"
-                       : desc->render_target                        ? "a render target"
-                       : desc->storage                              ? "a storage texture"
-                       : !cog_gfx_pixel_bytes(desc->format)         ? "a depth or compressed format"
-                                                                    : nullptr;
-    if (what) cog_fail_at_call(call, "%s is not supported yet", what);
-    return !what;
+// Whether a storage texture can have format: the formats WGSL declares storage textures in, which cog's formats have.
+static bool storable(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_RGBA8:
+    case COG_GFX_FORMAT_BGRA8:
+    case COG_GFX_FORMAT_RGBA16F:
+    case COG_GFX_FORMAT_R32F:
+    case COG_GFX_FORMAT_RG32F:
+    case COG_GFX_FORMAT_RGBA32F:
+    case COG_GFX_FORMAT_R32U: return true;
+    default: return false;
+    }
 }
 
-// Whether desc describes a texture, failing call with why if not.
-static bool valid(const char *call, const cog_gfx_texture_desc *desc) {
-    const char *wrong = !desc                                      ? "desc is NULL"
-                        : desc->format == COG_GFX_FORMAT_NONE      ? "format is NONE"
-                        : desc->format > COG_GFX_FORMAT_ASTC_4X4   ? "format is no cog_gfx_format"
-                                                                   : nullptr;
-    if (wrong) {
-        cog_fail_at_call(call, "%s", wrong);
+static uint32_t larger(uint32_t a, uint32_t b) {
+    return a > b ? a : b;
+}
+
+// The mips of a full chain down to 1 pixel for a texture whose longest side, its depth's included for 3D, is longest.
+static uint32_t full_chain(uint32_t longest) {
+    uint32_t mips = 1;
+    while (longest >>= 1) mips++;
+    return mips;
+}
+
+cog_size cog_gfx_mip_size(const cog_gfx_texture_shape *shape, uint32_t mip) {
+    int32_t w = __atomic_load_n(&shape->size.w, __ATOMIC_RELAXED), h = __atomic_load_n(&shape->size.h, __ATOMIC_RELAXED);
+    return (cog_size){w >> mip ? w >> mip : 1, h >> mip ? h >> mip : 1};
+}
+
+uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip) {
+    uint32_t layers = __atomic_load_n(&shape->layers, __ATOMIC_ACQUIRE);
+    if (shape->type != COG_GFX_TEXTURE_3D) return layers;
+    return layers >> mip ? layers >> mip : 1;
+}
+
+// Whether desc's layers, samples, render_target, storage or size do not go with its type and format, with why.
+static bool layers_and_usage_wrong(const cog_gfx_texture_desc *desc, char *why, size_t size) {
+    const char *name = cog_gfx_format_name(desc->format);
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(desc->format);
+    const char *kind = layout.compressed ? "a compressed" : layout.depth ? "a depth" : layout.srgb ? "an sRGB" : nullptr;
+    bool msaa = desc->samples == 4;
+    if (desc->type == COG_GFX_TEXTURE_2D && desc->layers > 1)
+        snprintf(why, size, "layers is %" PRIu32 " for a 2D texture, which has one: use COG_GFX_TEXTURE_2D_ARRAY",
+                 desc->layers);
+    else if (desc->type == COG_GFX_TEXTURE_CUBE && desc->layers && desc->layers != 6)
+        snprintf(why, size, "layers is %" PRIu32 " for a cube, not 0 or 6", desc->layers);
+    else if (desc->type == COG_GFX_TEXTURE_CUBE && desc->size.w != desc->size.h)
+        snprintf(why, size, "size {%" PRId32 ", %" PRId32 "} is not square, as a cube's faces are", desc->size.w,
+                 desc->size.h);
+    else if (desc->samples > 1 && !msaa)
+        snprintf(why, size, "samples is %" PRIu32 ", not 1 or 4", desc->samples);
+    else if (layout.compressed && desc->render_target)
+        snprintf(why, size, "render_target is set for %s, a compressed format", name);
+    else if (layout.compressed && msaa)
+        snprintf(why, size, "samples is 4 for %s, a compressed format", name);
+    else if ((layout.compressed || layout.depth) && desc->type == COG_GFX_TEXTURE_3D)
+        snprintf(why, size, "type is 3D for %s, %s format", name, kind);
+    else if (desc->storage && kind)
+        snprintf(why, size, "storage is set for %s, %s format", name, kind);
+    else if (desc->storage && !storable(desc->format))
+        snprintf(why, size, "storage is set for %s, a format no storage texture takes", name);
+    else if (msaa && desc->mips > 1)
+        snprintf(why, size, "samples is 4 with mips %" PRIu32 ": a multisampled texture has one", desc->mips);
+    else if (msaa && desc->type != COG_GFX_TEXTURE_2D)
+        snprintf(why, size, "samples is 4 for a %s texture: a multisampled texture is 2D", type_names[desc->type]);
+    else if (msaa && !desc->render_target)
+        snprintf(why, size, "samples is 4 without render_target: only a render target is multisampled");
+    else if (msaa && desc->storage)
+        snprintf(why, size, "samples is 4 with storage: no storage texture is multisampled");
+    else if (layout.compressed && (desc->size.w % 4 || desc->size.h % 4))
+        snprintf(why, size, "size {%" PRId32 ", %" PRId32 "} is not whole 4x4 blocks of %s", desc->size.w,
+                 desc->size.h, name);
+    else
         return false;
-    }
-    if (!supported(call, desc) || !cog_size_ok(call, desc->size)) return false;
+    return true;
+}
+
+cog_size cog_gfx_blocks(cog_gfx_format_layout layout, cog_size size) {
+    int32_t block = (int32_t)layout.block;
+    return (cog_size){(size.w + block - 1) / block, (size.h + block - 1) / block};
+}
+
+// The bytes of a region of size in layout's blocks, rounded up to whole blocks.
+static uint64_t region_bytes(cog_gfx_format_layout layout, cog_size size) {
+    cog_size blocks = cog_gfx_blocks(layout, size);
+    return (uint64_t)blocks.w * (uint64_t)blocks.h * layout.block_bytes;
+}
+
+// Whether no data is written into a texture of shape, for its format or its samples, with what it is in what.
+static bool unwritable(const cog_gfx_texture_shape *shape, char *what, size_t size) {
+    if (!cog_gfx_format_layout_of(shape->format).writable)
+        snprintf(what, size, "%s, a format no data is written into", cog_gfx_format_name(shape->format));
+    else if (shape->samples > 1)
+        snprintf(what, size, "multisampled, which no data is written into");
+    else
+        return false;
+    return true;
+}
+
+// Whether desc's data is mip 0 of every one of shape's layers, failing call if not.
+static bool data_fits(const char *call, const cog_gfx_texture_desc *desc, const cog_gfx_texture_shape *shape) {
     if (!desc->data.ptr && desc->data.size) {
         cog_fail_at_call(call, "data.ptr is NULL with a size of %zu", desc->data.size);
         return false;
     }
-    uint64_t want = (uint64_t)desc->size.w * (uint64_t)desc->size.h * cog_gfx_pixel_bytes(desc->format);
-    if (desc->data.ptr && desc->data.size != want) {
-        cog_fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
-                         desc->data.size, want, desc->size.w, desc->size.h);
+    if (!desc->data.ptr) return true;
+    char what[96];
+    if (unwritable(shape, what, sizeof what)) {
+        cog_fail_at_call(call, "data is given, but the texture is %s", what);
         return false;
     }
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    uint64_t want = region_bytes(layout, shape->size) * shape->layers;
+    if (desc->data.size == want) return true;
+    if (shape->layers == 1)
+        cog_fail_at_call(call, "data is %zu bytes, not the %" PRIu64 " of {%" PRId32 ", %" PRId32 "} pixels",
+                         desc->data.size, want, shape->size.w, shape->size.h);
+    else
+        cog_fail_at_call(call,
+                         "data is %zu bytes, not the %" PRIu64 " of %" PRIu32 " layers of {%" PRId32 ", %" PRId32
+                         "} pixels",
+                         desc->data.size, want, shape->layers, shape->size.w, shape->size.h);
+    return false;
+}
+
+bool cog_gfx_texture_resolve(const char *call, const cog_gfx_texture_desc *desc, cog_gfx_texture_shape *shape) {
+    const char *wrong = !desc                                      ? "desc is NULL"
+                        : desc->type > COG_GFX_TEXTURE_3D          ? "type is no cog_gfx_texture_type"
+                        : desc->format == COG_GFX_FORMAT_NONE      ? "format is NONE"
+                        : desc->format > COG_GFX_FORMAT_ASTC_4X4   ? "format is no cog_gfx_format"
+                        : desc->render_target && !desc->size.w && !desc->size.h
+                            ? "a screen-sized render target is not supported yet"
+                            : nullptr;
+    if (wrong) {
+        cog_fail_at_call(call, "%s", wrong);
+        return false;
+    }
+    if (!cog_size_ok(call, desc->size)) return false;
+    char why[256];
+    if (layers_and_usage_wrong(desc, why, sizeof why)) {
+        cog_fail_at_call(call, "%s", why);
+        return false;
+    }
+    uint32_t layers = desc->type == COG_GFX_TEXTURE_CUBE ? 6 : desc->layers ? desc->layers : 1;
+    uint32_t longest = larger((uint32_t)desc->size.w, (uint32_t)desc->size.h);
+    uint32_t chain = full_chain(desc->type == COG_GFX_TEXTURE_3D ? larger(longest, layers) : longest);
+    uint32_t mips = desc->mips == COG_GFX_ALL_MIPS ? chain : desc->mips ? desc->mips : 1;
+    if (mips > chain) {
+        cog_fail_at_call(call, "mips is %" PRIu32 ", more than the %" PRIu32 " of a full chain", mips, chain);
+        return false;
+    }
+    *shape = (cog_gfx_texture_shape){
+        .type = desc->type,
+        .format = desc->format,
+        .size = desc->size,
+        .layers = layers,
+        .mips = mips,
+        .samples = desc->samples ? desc->samples : 1,
+        .render_target = desc->render_target,
+        .storage = desc->storage,
+    };
+    return data_fits(call, desc, shape);
+}
+
+bool cog_gfx_write_resolve(const cog_gfx_texture_shape *shape, const cog_gfx_texture_region *region, size_t bytes,
+                           cog_gfx_write *write, char *why, size_t why_size) {
+    cog_gfx_texture_region r = region ? *region : (cog_gfx_texture_region){};
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(shape->format);
+    const char *name = cog_gfx_format_name(shape->format);
+    char what[96];
+    if (unwritable(shape, what, sizeof what)) {
+        snprintf(why, why_size, "the texture is %s", what);
+        return false;
+    }
+    if (r.mip >= shape->mips) {
+        snprintf(why, why_size, "region->mip %" PRIu32 " is past the texture's %" PRIu32 " mips", r.mip, shape->mips);
+        return false;
+    }
+    uint32_t layers = cog_gfx_mip_layers(shape, r.mip);
+    if (r.layer >= layers) {
+        snprintf(why, why_size, "region->layer %" PRIu32 " is past the %" PRIu32 " %s of mip %" PRIu32, r.layer, layers,
+                 shape->type == COG_GFX_TEXTURE_3D ? "slices" : "layers", r.mip);
+        return false;
+    }
+    cog_size mip = cog_gfx_mip_size(shape, r.mip);
+    // A compressed mip smaller than a block is still one block.
+    int32_t block = (int32_t)layout.block;
+    cog_size blocks = cog_gfx_blocks(layout, mip), whole = {blocks.w * block, blocks.h * block};
+    if (!r.size.w && !r.size.h) {
+        if (r.x || r.y) {
+            snprintf(why, why_size, "region's size is {0, 0}, the whole mip, from {%" PRId32 ", %" PRId32 "}, not {0, 0}",
+                     r.x, r.y);
+            return false;
+        }
+        r.size = whole;
+    }
+    if (r.size.w <= 0 || r.size.h <= 0 || r.x < 0 || r.y < 0 || r.x > whole.w - r.size.w ||
+        r.y > whole.h - r.size.h) {
+        snprintf(why, why_size,
+                 "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is outside mip %" PRIu32 "'s {%" PRId32
+                 ", %" PRId32 "}",
+                 r.x, r.y, r.size.w, r.size.h, r.mip, mip.w, mip.h);
+        return false;
+    }
+    if (r.x % block || r.y % block || r.size.w % block || r.size.h % block) {
+        snprintf(why, why_size,
+                 "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is not whole 4x4 blocks of %s", r.x, r.y,
+                 r.size.w, r.size.h, name);
+        return false;
+    }
+    if (layout.depth && (r.x || r.y || r.size.w != mip.w || r.size.h != mip.h)) {
+        snprintf(why, why_size,
+                 "region {%" PRId32 ", %" PRId32 ", %" PRId32 ", %" PRId32 "} is not the whole of mip %" PRIu32
+                 ", as WebGPU writes %s",
+                 r.x, r.y, r.size.w, r.size.h, r.mip, name);
+        return false;
+    }
+    uint64_t want = region_bytes(layout, r.size);
+    if (bytes != want) {
+        snprintf(why, why_size, "data is %zu bytes, not the %" PRIu64 " of the region's {%" PRId32 ", %" PRId32 "}",
+                 bytes, want, r.size.w, r.size.h);
+        return false;
+    }
+    write->mip = r.mip;
+    write->layer = r.layer;
+    write->x = r.x;
+    write->y = r.y;
+    write->size = r.size;
     return true;
 }
 
 cog_gfx_texture cog_gfx_texture_create(cog_resource res, const cog_gfx_texture_desc *desc) {
-    if (!res.id || !valid(__func__, desc)) return (cog_gfx_texture){};
+    cog_gfx_texture_shape shape;
+    if (!res.id || !cog_gfx_texture_resolve(__func__, desc, &shape)) return (cog_gfx_texture){};
     cog_gfx_object *texture = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, desc->data.ptr, desc->data.size);
-    texture->texture.format = desc->format;
-    texture->texture.size = desc->size;
+    texture->texture = shape;
     return (cog_gfx_texture){cog_gfx_put(res, &cog_gfx_texture_resource, texture, __func__)};
+}
+
+void cog_gfx_texture_update(cog_gfx_texture texture, const cog_gfx_texture_region *region, cog_bytes data) {
+    if (!texture.id) return;
+    if (!data.ptr) {
+        cog_fail_at_call(__func__, "data.ptr is NULL");
+        return;
+    }
+    cog_gfx_queue_update(texture.id, region, data, __func__);
 }
 
 cog_size cog_gfx_texture_get_size(cog_gfx_texture texture) {
     cog_resource_state state;
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, __func__, &state, nullptr);
-    return object && state == COG_RESOURCE_READY ? object->texture.size : (cog_size){};
+    return object && state == COG_RESOURCE_READY ? cog_gfx_mip_size(&object->texture, 0) : (cog_size){};
 }
 
 cog_resource_state cog_gfx_texture_get_state(cog_gfx_texture texture) {

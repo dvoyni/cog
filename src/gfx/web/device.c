@@ -1,6 +1,7 @@
 // gfx's device on the web: none until cog.js implements webgpu.h, so no window renders, every pass, draw and readback
 // is called outside the render callback, shaders and pipelines wait for a device, and so do the uploads of buffers,
-// textures and samplers (api.md, Handles and formats, Shaders, Pipelines, Passes, Drawing, Readback; gfx.h).
+// textures and samplers, and no texture format is supported (api.md, Handles and formats, Shaders, Pipelines, Passes,
+// Drawing, Readback; gfx.h).
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -8,6 +9,10 @@
 
 cog_gfx_format cog_gfx_get_screen_format(void) {
     return COG_GFX_FORMAT_NONE;
+}
+
+bool cog_gfx_is_format_supported(cog_gfx_format) {
+    return false;
 }
 
 void cog_gfx_pass_begin(const cog_gfx_pass *) {

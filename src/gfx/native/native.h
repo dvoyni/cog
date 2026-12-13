@@ -39,6 +39,13 @@ struct cog_gfx_pipeline_gpu {
 // The device's texture format of format, Undefined for none.
 WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
 
+// What the device makes a texture of shape as, which needs no adapter: its dimension, 3D or else 2D, a cube's six
+// faces as layers in WebGPU's order, +X, -X, +Y, -Y, +Z, -Z; its layers or depth, mips and samples; and its usages,
+// every texture's sampled, copied from and written into but a multisampled one's, which is never copied, and a render
+// target's and a storage texture's besides. Its view is the whole of it, of the type's dimension.
+WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
+WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
+
 // Catches the device's errors from here to cog_gfx_caught, which is false, with the first one's message in why, if
 // one came.
 void cog_gfx_catch_errors(void);

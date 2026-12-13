@@ -14,16 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-cog_handles cog_gfx_textures = {.name = "texture"};
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
-bool cog_gfx_window_occluded;
-
-// A texture handle's object: for the window's target, the frame's texture, NULL between frames; for the offscreen
-// target, its texture for good.
-typedef struct texture {
-    WGPUTexture texture;
-    WGPUTextureView view;
-} texture;
+bool cog_gfx_window_occluded, cog_gfx_without_compression;
 
 static struct {
     WGPUInstance instance;
@@ -34,7 +26,9 @@ static struct {
     WGPUTextureFormat view_format;   // the sRGB format the target is drawn through
     bool reconfigure;                // the surface reported outdated
     cog_size (*pixels)(void);
-    texture screen; // the window's target or the offscreen one, under screen_handle
+    // The window's target or the offscreen one, a texture resource of the screen's size in its handle: the window's
+    // GPU texture and view are the frame's, NULL between frames; the offscreen ones are kept until it is resized.
+    cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
     WGPUCommandEncoder encoder; // the frame's, while rendering
     WGPURenderPassEncoder pass; // the pass begun, if any
@@ -48,6 +42,9 @@ static bool adapter_known;
 
 // A cog_gfx_format, which updates read.
 static uint32_t screen_format;
+
+// The formats a texture can be made in, a bit for each cog_gfx_format, set once the device is made, atomically.
+static uint64_t supported_formats;
 
 // The main thread's, from acquiring a target to presenting it: while the render callback runs.
 static thread_local bool rendering;
@@ -127,14 +124,62 @@ static WGPUAdapter request_adapter(WGPUSurface compatible) {
     return adapter.given;
 }
 
-// The device, with float32-filterable where the adapter has it, so 32-bit float textures can be bound to the
-// filterable bindings reflection gives every f32 texture.
+// The feature a compressed format needs, or 0 for an uncompressed one.
+static WGPUFeatureName feature_of(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_BC1:
+    case COG_GFX_FORMAT_BC3:
+    case COG_GFX_FORMAT_BC5:
+    case COG_GFX_FORMAT_BC7: return WGPUFeatureName_TextureCompressionBC;
+    case COG_GFX_FORMAT_ETC2_RGB8:
+    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUFeatureName_TextureCompressionETC2;
+    case COG_GFX_FORMAT_ASTC_4X4: return WGPUFeatureName_TextureCompressionASTC;
+    default: return 0;
+    }
+}
+
+static const char *feature_name(WGPUFeatureName feature) {
+    switch (feature) {
+    case WGPUFeatureName_TextureCompressionBC: return "texture-compression-bc";
+    case WGPUFeatureName_TextureCompressionETC2: return "texture-compression-etc2";
+    default: return "texture-compression-astc";
+    }
+}
+
+// Keeps the formats the device makes textures in: every uncompressed one, and the compressed ones whose features it
+// has.
+static void keep_supported_formats(WGPUDevice device) {
+    uint64_t formats = 0;
+    for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= COG_GFX_FORMAT_ASTC_4X4; format++) {
+        WGPUFeatureName feature = feature_of(format);
+        if (!feature || wgpuDeviceHasFeature(device, feature)) formats |= (uint64_t)1 << format;
+    }
+    __atomic_store_n(&supported_formats, formats, __ATOMIC_RELEASE);
+}
+
+bool cog_gfx_is_format_supported(cog_gfx_format format) {
+    return format <= COG_GFX_FORMAT_ASTC_4X4 &&
+           __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
+}
+
+// The device, with each of these features the adapter has: float32-filterable, so 32-bit float textures can be bound
+// to the filterable bindings reflection gives every f32 texture; bgra8unorm-storage, for BGRA8 storage textures; and
+// the texture compressions, unless a test asks for none.
 static WGPUDevice request_device(WGPUAdapter adapter) {
     if (cog_gfx_device_failure) cannot_go_on("no GPU device", cog_gfx_device_failure);
     answer device = unanswered;
-    WGPUFeatureName features[] = {WGPUFeatureName_Float32Filterable};
+    static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
+    static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
+                                                   WGPUFeatureName_TextureCompressionETC2,
+                                                   WGPUFeatureName_TextureCompressionASTC};
+    WGPUFeatureName features[2 + 3];
+    size_t count = 0;
+    for (size_t i = 0; i < 2; i++)
+        if (wgpuAdapterHasFeature(adapter, wanted[i])) features[count++] = wanted[i];
+    for (size_t i = 0; i < 3 && !cog_gfx_without_compression; i++)
+        if (wgpuAdapterHasFeature(adapter, compressions[i])) features[count++] = compressions[i];
     WGPUDeviceDescriptor desc = {
-        .requiredFeatureCount = wgpuAdapterHasFeature(adapter, WGPUFeatureName_Float32Filterable) ? 1 : 0,
+        .requiredFeatureCount = count,
         .requiredFeatures = features,
         .uncapturedErrorCallbackInfo = {.callback = uncaptured_error},
     };
@@ -143,6 +188,7 @@ static WGPUDevice request_device(WGPUAdapter adapter) {
                                                              .callback = device_given,
                                                              .userdata1 = &device});
     if (!device.given) cannot_go_on("no GPU device", device.why);
+    keep_supported_formats(device.given);
     return device.given;
 }
 
@@ -214,11 +260,28 @@ static WGPUAdapter make_device(WGPUSurface compatible) {
     return adapter;
 }
 
-// Makes the handle of the screen's target, and gives the screen format the format it is drawn through.
+// The screen's target's GPU texture and view, or none, and its size.
+static void set_screen(WGPUTexture texture, WGPUTextureView view, cog_size size) {
+    gpu.screen->gpu = texture;
+    gpu.screen->view = view;
+    __atomic_store_n(&gpu.screen->texture.size.w, size.w, __ATOMIC_RELAXED);
+    __atomic_store_n(&gpu.screen->texture.size.h, size.h, __ATOMIC_RELAXED);
+}
+
+// Makes the screen's target, a texture resource whose GPU objects the frames give, in an unmanaged handle, and gives
+// the screen format the format it is drawn through.
 static void make_screen(void) {
-    gpu.screen_handle.id = cog_handle_make(&cog_gfx_textures, &gpu.screen);
     cog_gfx_format screen =
         gpu.view_format == WGPUTextureFormat_BGRA8UnormSrgb ? COG_GFX_FORMAT_BGRA8_SRGB : COG_GFX_FORMAT_RGBA8_SRGB;
+    // Its handle's reference, and the device's, kept for good.
+    gpu.screen = cog_gfx_object_new(COG_GFX_KIND_TEXTURE, nullptr, 0);
+    gpu.screen->screen = true;
+    gpu.screen->texture = (cog_gfx_texture_shape){.format = screen, .size = gpu.pixels(), .layers = 1, .mips = 1,
+                                                  .samples = 1, .render_target = true};
+    cog_resource res = cog_new_resource_id();
+    gpu.screen->handle = res.id;
+    gpu.screen_handle.id =
+        cog_resource_put_part(res, &cog_gfx_texture_resource, gpu.screen, COG_RESOURCE_READY, "cog_run");
     __atomic_store_n(&screen_format, screen, __ATOMIC_RELEASE);
 }
 
@@ -243,11 +306,11 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
 
 // Makes the offscreen target at size, in place of the one before, if any: the handle stays.
 static void make_offscreen_target(cog_size size) {
-    if (gpu.screen.texture) {
-        wgpuTextureViewRelease(gpu.screen.view);
-        wgpuTextureRelease(gpu.screen.texture);
+    if (gpu.screen->gpu) {
+        wgpuTextureViewRelease(gpu.screen->view);
+        wgpuTextureRelease(gpu.screen->gpu);
     }
-    gpu.screen.texture = wgpuDeviceCreateTexture(
+    WGPUTexture texture = wgpuDeviceCreateTexture(
         gpu.device, &(WGPUTextureDescriptor){
                         .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
                                  WGPUTextureUsage_TextureBinding,
@@ -257,7 +320,7 @@ static void make_offscreen_target(cog_size size) {
                         .mipLevelCount = 1,
                         .sampleCount = 1,
                     });
-    gpu.screen.view = wgpuTextureCreateView(gpu.screen.texture, nullptr);
+    set_screen(texture, wgpuTextureCreateView(texture, nullptr), size);
 }
 
 void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
@@ -265,8 +328,8 @@ void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
     wgpuAdapterRelease(make_device(nullptr));
     gpu.view_format = WGPUTextureFormat_BGRA8UnormSrgb;
     gpu.pixels = pixels;
-    make_offscreen_target(pixels());
     make_screen();
+    make_offscreen_target(pixels());
 }
 
 // ---- Frames
@@ -320,6 +383,7 @@ static void end_frame(bool wait) {
 
 cog_gfx_texture cog_gfx_acquire_window(void) {
     if (!gpu.surface || !fit_surface()) return (cog_gfx_texture){};
+    cog_size size = {(int32_t)gpu.config.width, (int32_t)gpu.config.height};
     WGPUSurfaceTexture acquired = {};
     wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
     cog_gfx_window_occluded = acquired.status == (WGPUSurfaceGetCurrentTextureStatus)WGPUSurfaceGetCurrentTextureStatus_Occluded;
@@ -332,29 +396,29 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
         if (acquired.texture) wgpuTextureRelease(acquired.texture);
         return (cog_gfx_texture){};
     }
-    gpu.screen.texture = acquired.texture;
-    gpu.screen.view = wgpuTextureCreateView(acquired.texture, &(WGPUTextureViewDescriptor){
-                                                                  .format = gpu.view_format,
-                                                                  .dimension = WGPUTextureViewDimension_2D,
-                                                                  .mipLevelCount = 1,
-                                                                  .arrayLayerCount = 1,
-                                                                  .aspect = WGPUTextureAspect_All,
-                                                              });
+    WGPUTextureView view = wgpuTextureCreateView(acquired.texture, &(WGPUTextureViewDescriptor){
+                                                                       .format = gpu.view_format,
+                                                                       .dimension = WGPUTextureViewDimension_2D,
+                                                                       .mipLevelCount = 1,
+                                                                       .arrayLayerCount = 1,
+                                                                       .aspect = WGPUTextureAspect_All,
+                                                                   });
+    set_screen(acquired.texture, view, size);
     return begin_frame(gpu.screen_handle);
 }
 
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
-    if (!gpu.screen.texture) return (cog_gfx_texture){};
+    if (!gpu.screen || !gpu.screen->gpu) return (cog_gfx_texture){};
     cog_size size = gpu.pixels();
-    if ((uint32_t)size.w != wgpuTextureGetWidth(gpu.screen.texture) ||
-        (uint32_t)size.h != wgpuTextureGetHeight(gpu.screen.texture))
+    if ((uint32_t)size.w != wgpuTextureGetWidth(gpu.screen->gpu) ||
+        (uint32_t)size.h != wgpuTextureGetHeight(gpu.screen->gpu))
         make_offscreen_target(size);
     return begin_frame(gpu.screen_handle);
 }
 
 cog_size cog_gfx_target_size(void) {
     if (!rendering) return (cog_size){};
-    WGPUTexture target = gpu.screen.texture;
+    WGPUTexture target = gpu.screen->gpu;
     return (cog_size){(int32_t)wgpuTextureGetWidth(target), (int32_t)wgpuTextureGetHeight(target)};
 }
 
@@ -367,9 +431,9 @@ void cog_gfx_present_window(void) {
     if (!rendering) return;
     end_frame(false);
     wgpuSurfacePresent(gpu.surface);
-    wgpuTextureViewRelease(gpu.screen.view);
-    wgpuTextureRelease(gpu.screen.texture);
-    gpu.screen = (texture){};
+    wgpuTextureViewRelease(gpu.screen->view);
+    wgpuTextureRelease(gpu.screen->gpu);
+    set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
 }
 
 // ---- Buffers, textures and samplers
@@ -398,6 +462,16 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
     case COG_GFX_FORMAT_RG32F: return WGPUTextureFormat_RG32Float;
     case COG_GFX_FORMAT_RGBA32F: return WGPUTextureFormat_RGBA32Float;
     case COG_GFX_FORMAT_R32U: return WGPUTextureFormat_R32Uint;
+    case COG_GFX_FORMAT_DEPTH16: return WGPUTextureFormat_Depth16Unorm;
+    case COG_GFX_FORMAT_DEPTH32F: return WGPUTextureFormat_Depth32Float;
+    case COG_GFX_FORMAT_DEPTH24_STENCIL8: return WGPUTextureFormat_Depth24PlusStencil8;
+    case COG_GFX_FORMAT_BC1: return WGPUTextureFormat_BC1RGBAUnorm;
+    case COG_GFX_FORMAT_BC3: return WGPUTextureFormat_BC3RGBAUnorm;
+    case COG_GFX_FORMAT_BC5: return WGPUTextureFormat_BC5RGUnorm;
+    case COG_GFX_FORMAT_BC7: return WGPUTextureFormat_BC7RGBAUnorm;
+    case COG_GFX_FORMAT_ETC2_RGB8: return WGPUTextureFormat_ETC2RGB8Unorm;
+    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUTextureFormat_ETC2RGBA8Unorm;
+    case COG_GFX_FORMAT_ASTC_4X4: return WGPUTextureFormat_ASTC4x4Unorm;
     default: return WGPUTextureFormat_Undefined;
     }
 }
@@ -472,39 +546,77 @@ static void fill_buffer(cog_gfx_object *object) {
     wgpuBufferUnmap(object->gpu);
 }
 
-// Its layers are read atomically, since an atlas raises them from any thread as it adds pages.
-static WGPUExtent3D texture_size(const cog_gfx_object *object) {
-    uint32_t layers = __atomic_load_n(&object->texture.layers, __ATOMIC_ACQUIRE);
-    return (WGPUExtent3D){(uint32_t)object->texture.size.w, (uint32_t)object->texture.size.h, layers ? layers : 1};
+WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape) {
+    WGPUTextureUsage usage = WGPUTextureUsage_TextureBinding;
+    // A multisampled texture is neither copied nor written: its resolve texture is.
+    if (shape->samples == 1) usage |= WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
+    if (shape->render_target) usage |= WGPUTextureUsage_RenderAttachment;
+    if (shape->storage) usage |= WGPUTextureUsage_StorageBinding;
+    cog_size size = cog_gfx_mip_size(shape, 0);
+    return (WGPUTextureDescriptor){
+        .usage = usage,
+        .dimension = shape->type == COG_GFX_TEXTURE_3D ? WGPUTextureDimension_3D : WGPUTextureDimension_2D,
+        .size = {(uint32_t)size.w, (uint32_t)size.h, cog_gfx_mip_layers(shape, 0)},
+        .format = cog_gfx_texture_format(shape->format),
+        .mipLevelCount = shape->mips,
+        .sampleCount = shape->samples,
+    };
+}
+
+WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape) {
+    static const WGPUTextureViewDimension dimensions[] = {
+        [COG_GFX_TEXTURE_2D] = WGPUTextureViewDimension_2D,
+        [COG_GFX_TEXTURE_2D_ARRAY] = WGPUTextureViewDimension_2DArray,
+        [COG_GFX_TEXTURE_CUBE] = WGPUTextureViewDimension_Cube,
+        [COG_GFX_TEXTURE_3D] = WGPUTextureViewDimension_3D,
+    };
+    WGPUTextureViewDescriptor view = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+    view.dimension = dimensions[shape->type];
+    return view;
 }
 
 static void make_texture(cog_gfx_object *object) {
-    object->gpu = wgpuDeviceCreateTexture(
-        gpu.device, &(WGPUTextureDescriptor){
-                        .usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc,
-                        .dimension = WGPUTextureDimension_2D,
-                        .size = texture_size(object),
-                        .format = cog_gfx_texture_format(object->texture.format),
-                        .mipLevelCount = 1,
-                        .sampleCount = 1,
-                    });
+    WGPUTextureDescriptor desc = cog_gfx_texture_descriptor(&object->texture);
+    object->gpu = wgpuDeviceCreateTexture(gpu.device, &desc);
 }
 
 static WGPUTextureView make_view(const cog_gfx_object *object) {
-    WGPUTextureViewDescriptor view = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
-    if (object->texture.type == COG_GFX_TEXTURE_2D_ARRAY) view.dimension = WGPUTextureViewDimension_2DArray;
+    WGPUTextureViewDescriptor view = cog_gfx_texture_view_descriptor(&object->texture);
     return wgpuTextureCreateView(object->gpu, &view);
 }
 
+// Writes data, rows of blocks of the texture's format tightly packed, into a region of size of mip of texture,
+// starting at origin, its z the first layer or slice, and over layers of them.
+static void write_region(const cog_gfx_object *texture, uint32_t mip, WGPUOrigin3D origin, cog_size size,
+                         uint32_t layers, const void *data, size_t bytes) {
+    cog_gfx_format_layout layout = cog_gfx_format_layout_of(texture->texture.format);
+    cog_size blocks = cog_gfx_blocks(layout, size);
+    wgpuQueueWriteTexture(gpu.queue,
+                          &(WGPUTexelCopyTextureInfo){.texture = texture->gpu,
+                                                      .mipLevel = mip,
+                                                      .origin = origin,
+                                                      .aspect = WGPUTextureAspect_All},
+                          data, bytes,
+                          &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)blocks.w * layout.block_bytes,
+                                                       .rowsPerImage = (uint32_t)blocks.h},
+                          &(WGPUExtent3D){(uint32_t)size.w, (uint32_t)size.h, layers});
+}
+
+// Makes object's view, and writes its data into mip 0 of every layer.
 static void fill_texture(cog_gfx_object *object) {
     object->view = make_view(object);
     if (!object->data) return;
-    WGPUExtent3D size = texture_size(object);
-    wgpuQueueWriteTexture(gpu.queue, &(WGPUTexelCopyTextureInfo){.texture = object->gpu, .aspect = WGPUTextureAspect_All},
-                          object->data, object->size,
-                          &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)(object->size / size.height),
-                                                       .rowsPerImage = size.height},
-                          &size);
+    write_region(object, 0, (WGPUOrigin3D){}, cog_gfx_mip_size(&object->texture, 0),
+                 cog_gfx_mip_layers(&object->texture, 0), object->data, object->size);
+}
+
+// Whether the device makes textures in object's format, with why if not.
+static bool format_made(const cog_gfx_object *object, char why[cog_gfx_why_size]) {
+    cog_gfx_format format = object->texture.format;
+    if (cog_gfx_is_format_supported(format)) return true;
+    snprintf(why, cog_gfx_why_size, "the device lacks %s, which %s needs", feature_name(feature_of(format)),
+             cog_gfx_format_name(format));
+    return false;
 }
 
 static void make_sampler(cog_gfx_object *object) {
@@ -525,6 +637,7 @@ static void make_sampler(cog_gfx_object *object) {
 }
 
 bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
+    if (object->kind == COG_GFX_KIND_TEXTURE && !format_made(object, why)) return false;
     cog_gfx_catch_errors();
     switch (object->kind) {
     case COG_GFX_KIND_BUFFER: make_buffer(object); break;
@@ -546,6 +659,8 @@ bool cog_gfx_make(cog_gfx_object *object, char why[cog_gfx_why_size]) {
 }
 
 void cog_gfx_unmake(cog_gfx_object *object) {
+    // The device's own, as a game destroying the target it was given cannot take it away.
+    if (object->screen) return;
     if (object->view) wgpuTextureViewRelease(object->view);
     if (object->gpu) {
         switch (object->kind) {
@@ -558,23 +673,17 @@ void cog_gfx_unmake(cog_gfx_object *object) {
 }
 
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
-    WGPUExtent3D size = {(uint32_t)write->size.w, (uint32_t)write->size.h, 1};
     cog_gfx_catch_errors();
-    wgpuQueueWriteTexture(gpu.queue,
-                          &(WGPUTexelCopyTextureInfo){.texture = write->texture->gpu,
-                                                      .origin = {(uint32_t)write->x, (uint32_t)write->y, write->layer},
-                                                      .aspect = WGPUTextureAspect_All},
-                          write->data, write->bytes,
-                          &(WGPUTexelCopyBufferLayout){.bytesPerRow = (uint32_t)(write->bytes / size.height),
-                                                       .rowsPerImage = size.height},
-                          &size);
+    write_region(write->texture, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
+                 write->size, 1, write->data, write->bytes);
     return cog_gfx_caught(why);
 }
 
 bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
+    if (texture->texture.type != COG_GFX_TEXTURE_2D_ARRAY) return true;
     WGPUTexture old = texture->gpu;
     uint32_t had = wgpuTextureGetDepthOrArrayLayers(old);
-    if (texture_size(texture).depthOrArrayLayers <= had) return true;
+    if (cog_gfx_mip_layers(&texture->texture, 0) <= had) return true;
     cog_gfx_catch_errors();
     make_texture(texture);
     WGPUTexture grown = texture->gpu;
@@ -630,7 +739,8 @@ void cog_gfx_pass_begin(const cog_gfx_pass *pass) {
     for (size_t i = 0; i < 4; i++) {
         const cog_gfx_attachment *color = &pass->color[i];
         if (!color->texture.id) continue;
-        texture *target = cog_handle_get(&cog_gfx_textures, color->texture.id, call, nullptr);
+        const cog_gfx_object *target =
+            cog_resource_object(color->texture.id, &cog_gfx_texture_resource, call, nullptr, nullptr);
         // A stale texture failed the call; one with no texture yet does nothing.
         if (!target || !target->view) return;
         cog_vec4 clear = color->clear;
@@ -711,8 +821,6 @@ static bool whole(const cog_gfx_texture_region *region) {
 // The GPU texture handle holds: the frame's target's, or a ready texture's. NULL otherwise, failing call for a stale
 // handle.
 static WGPUTexture gpu_texture(cog_gfx_texture handle, const char *call) {
-    texture *target = cog_handle_get(&cog_gfx_textures, handle.id, nullptr, nullptr);
-    if (target) return target->texture;
     cog_resource_state state;
     const cog_gfx_object *object = cog_resource_object(handle.id, &cog_gfx_texture_resource, call, &state, nullptr);
     return object && state == COG_RESOURCE_READY ? object->gpu : nullptr;
