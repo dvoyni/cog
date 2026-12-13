@@ -68,10 +68,7 @@ TEST(the_inspection_hook_holds_nothing_while_off) {
 
 // The only pass the last frame drew, failing the test with none or several.
 static const cog_scene_inspected_pass *only_pass(void) {
-    uint32_t count;
-    const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
-    if (!test_check(count == 1, __FILE__, __LINE__, "one pass drawn")) return nullptr;
-    return passes;
+    return passes_drawn(1);
 }
 
 // A draw as a test expects it: its material, and its instances' nodes in order.
@@ -113,16 +110,6 @@ static bool settle_unlit(void) {
 }
 
 // ---- a thousand nodes sharing a mesh and a material: one draw, each instance at its place with its own colour
-
-// Draws each node in the colour of its instance data.
-static const char colored_wgsl[] =
-    "#include cog:wgsl/scene\n"
-    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-    "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
-    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
-    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"
-    "}\n"
-    "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[in.i]; }\n";
 
 // The grid of a thousand: 40 columns of 16 pixels by 25 rows of 8, filling the target from its top left.
 constexpr int columns = 40, rows = 25;

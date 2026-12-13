@@ -920,7 +920,7 @@ typedef struct cog_material_desc {
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
-    bool            no_depth_write;
+    bool            no_depth_write;  // writing depth, a blended node hides those drawn after it at its depth; sprites and text write none
     uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
 } cog_material_desc;
 
@@ -944,8 +944,9 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
-//   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
+//   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only, in passes with no
+//   colour target. A material without vs_<name> is skipped in that pass. Index nodes and instances with
+//   @builtin(instance_index).
 //   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
 //   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
 //   0 to 1, to mix from the previous animation to the current one by.
@@ -1020,10 +1021,12 @@ typedef struct cog_scene_pass {
     uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
     cog_gfx_pass targets;           // color and depth attachments
     cog_gfx_bind bindings[8];       // group 2, array index = @binding
-    uint32_t     binding_count;
+    uint32_t     binding_count;     // at most 8
 } cog_scene_pass;
 
-// Culls, sorts and batches the visible nodes, then draws them in one gfx pass
+// Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
+// the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
+// a camera node without a camera does nothing and sets the last error.
 COG_API void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 COG_API const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
 COG_API const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order

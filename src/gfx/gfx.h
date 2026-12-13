@@ -282,9 +282,20 @@ typedef struct cog_gfx_targets {
     uint32_t samples;
 } cog_gfx_targets;
 
+// Whether targets have a colour target.
+static inline bool cog_gfx_targets_have_color(const cog_gfx_targets *targets) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i] != COG_GFX_FORMAT_NONE) return true;
+    return false;
+}
+
 // Whether p can draw into targets: a render pipeline of their formats and samples. A WebGPU validation error would lose
 // the whole frame's commands, so one that cannot is never encoded. Fails call naming the difference if not.
 bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targets *targets, const char *call);
+
+// What the pass begun draws into, for scene's pipelines: all NONE outside one, and while the one begun draws nothing,
+// refused or waiting for a texture. The main thread's.
+cog_gfx_targets cog_gfx_pass_targets(void);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing), natively: the web's come with cog.js's webgpu.h. All of it is the main thread's.

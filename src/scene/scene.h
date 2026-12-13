@@ -4,6 +4,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "gfx/gfx.h"
 #include "cog.h"
 
 #include <stddef.h>
@@ -113,6 +114,7 @@ uint64_t cog_scene_group_0_uploads(void);
 typedef struct cog_scene_inspected_draw {
     cog_mesh mesh;
     cog_material material;
+    cog_gfx_pipeline pipeline; // the material's for the pass, its mesh's layout and the pass's targets
     uint32_t instance_count;
     const cog_node *nodes; // each instance's node, in instance order
 } cog_scene_inspected_draw;
@@ -125,7 +127,7 @@ typedef struct cog_scene_inspected_pass {
     uint32_t layers;           // the layers it drew, 0 read as 1
     cog_gfx_bind bindings[8];  // group 2, as the pass gave them
     uint32_t binding_count;
-    const cog_scene_inspected_draw *draws; // in the order drawn
+    const cog_scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
     const cog_node *culled; // in its layers, but with world bounds outside its frustum
     uint32_t culled_count;
@@ -230,16 +232,23 @@ COG_THREADSAFE cog_material cog_scene_material_create(cog_resource res, const co
                                                       const char *call);
 
 // material's desc as its create kept it, the render state with it, its depth_compare DEFAULT read as LESS: false for 0
-// silently, for a stale handle failing call, and for one whose id still loads. What #1551 orders draws by and #1552
-// makes pipelines from. The main thread's.
+// silently, for a stale handle failing call, and for one whose id still loads. What draws are ordered by and pipelines
+// made from. The main thread's.
 bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
-// The pipeline that draws mesh with material in the pass named pass into a colour target of format color, made the
-// first time it is asked for and kept with the material. 0 while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the
-// pass: its shader lacks the pass's entry points, or reads a location mesh does not have, which is logged once. The
-// render callback's.
+// The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
+// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout and
+// targets. Its fragment entry point is fs_<pass>, or none, drawing depth only, where the shader has no fs_<pass>. 0
+// while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped
+// in the pass: its shader has no vs_<pass>, silently; or, logged once, it reads a location mesh does not have, or it
+// has no fs_<pass> and targets have a colour target, which a depth-only pipeline cannot draw into. The render
+// callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             cog_gfx_format color, const char *call);
+                                             const cog_gfx_targets *targets, const char *call);
+
+// How many pipelines cog_scene_material_pipeline has made so far, across every material: for tests, which see later
+// frames reuse them.
+uint64_t cog_scene_pipelines_made(void);
 
 // Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
 // stale handle, failing call. The render callback's.
@@ -257,9 +266,9 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
                                                    const char *call);
 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
-// blending, instance_size bytes of instance data, and the atlas's texture, with a sampler of the atlas's filter
-// clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's atlas, a text
-// node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls are.
+// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with a sampler of the
+// atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its sprite's
+// atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls are.
 cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
                                       const char *call);
 
