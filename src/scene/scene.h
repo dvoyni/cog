@@ -238,11 +238,10 @@ bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, con
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout and
-// targets. Its fragment entry point is fs_<pass>, or none, drawing depth only, where the shader has no fs_<pass>. 0
-// while the material is not ready, for 0 silently and a stale handle failing call, and where the material is skipped
-// in the pass: its shader has no vs_<pass>, silently; or, logged once, it reads a location mesh does not have, or it
-// has no fs_<pass> and targets have a colour target, which a depth-only pipeline cannot draw into. The render
-// callback's.
+// targets. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
+// leaving any colour targets as they are. 0 while the material is not ready, for 0 silently and a stale handle failing
+// call, and where the material is skipped in the pass: its shader has no vs_<pass>, silently, or it reads a location
+// mesh does not have, logged once. The render callback's.
 cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
                                              const cog_gfx_targets *targets, const char *call);
 

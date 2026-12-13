@@ -744,7 +744,7 @@ typedef enum cog_gfx_blend {
 typedef struct cog_gfx_pipeline_desc {
     cog_gfx_shader        shader;
     const char           *vertex;          // entry points, copied
-    const char           *fragment;        // NULL = depth only, e.g. shadow maps
+    const char           *fragment;        // NULL = depth only, e.g. shadow maps; colour targets given are left as they are
     const char           *compute;         // set = a compute pipeline; vertex, fragment and everything below are ignored
     cog_gfx_vertex_layout buffers[4];      // per vertex buffer slot
     cog_gfx_primitive     primitive;
@@ -944,9 +944,8 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
-//   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only, in passes with no
-//   colour target. A material without vs_<name> is skipped in that pass. Index nodes and instances with
-//   @builtin(instance_index).
+//   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
+//   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
 //   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
 //   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
 //   0 to 1, to mix from the previous animation to the current one by.

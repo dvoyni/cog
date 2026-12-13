@@ -342,15 +342,10 @@ static cog_gfx_pipeline make_pipeline(const material *m, const char *pass, const
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
     snprintf(fragment, sizeof fragment, "fs_%s", pass);
     // Without the pass's vertex entry point, the material is skipped in it. Without its fragment one, it draws depth
-    // only, which WebGPU draws only in a pass with no colour target.
+    // only, its colour targets kept but left as they are.
     const cog_wgsl_entry *entry = reflection ? entry_named(reflection, COG_WGSL_VERTEX, vertex) : nullptr;
     if (!entry) return (cog_gfx_pipeline){};
     bool depth_only = !entry_named(reflection, COG_WGSL_FRAGMENT, fragment);
-    if (depth_only && cog_gfx_targets_have_color(targets)) {
-        fail(m, "its shader has %s but no %s, so it draws depth only, which a pass with colour targets cannot take",
-             vertex, fragment);
-        return (cog_gfx_pipeline){};
-    }
     bool depth = targets->depth != COG_GFX_FORMAT_NONE;
     cog_gfx_pipeline_desc desc = {
         .shader = m->desc.shader,

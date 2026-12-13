@@ -1,9 +1,9 @@
 // Passes drawn through gfx (api.md, scene; architecture.md, Scene, Materials and Render pipelines): cog_scene_draw
 // refused outside the render callback, in this process; then, each in a child stepping an offscreen cog_test_run, its
-// arguments refused inside it, a pass's entry points by name, a depth-only pass with its own view writing a depth
-// target a later pass keeps, one pipeline per material, pass, mesh layout and targets made once, the render state at
-// probe pixels, each camera's depth buffer in the forward pipeline, also after a resize, and group 2's data, read
-// through scene's inspection hook and at probe pixels.
+// arguments refused inside it, a pass's entry points by name, depth only in a pass drawing colour too, a depth-only
+// pass with its own view writing a depth target a later pass keeps, one pipeline per material, pass, mesh layout and
+// targets made once, the render state at probe pixels, each camera's depth buffer in the forward pipeline, also after
+// a resize, and group 2's data, read through scene's inspection hook and at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -114,16 +114,13 @@ static cog_gfx_attachment blue_target(cog_gfx_texture target) {
 // Each child's depth target.
 static cog_gfx_texture depth;
 
-// An outline pass into the depth target alone, then one into the target alone.
+// An outline pass into the target, cleared to blue, and the depth target.
 static void render_outline(void *, cog_gfx_texture target) {
-    cog_scene_prepare(scene);
     cog_scene_pass pass = {
         .name = "outline",
         .camera_node = camera_node(),
-        .targets.depth = {.texture = depth, .clear = {1}},
+        .targets = {.color[0] = blue_target(target), .depth = {.texture = depth, .clear = {1}}},
     };
-    cog_scene_draw(scene, &pass);
-    pass.targets = (cog_gfx_pass){.color[0] = blue_target(target)};
     cog_scene_draw(scene, &pass);
     probe_read(target);
 }
@@ -131,36 +128,43 @@ static void render_outline(void *, cog_gfx_texture target) {
 static void drawing_an_outline(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     depth = depth_target();
-    cog_gfx_shader full = shader_of(GROUP_0 VERTEX("outline") FRAGMENT("outline", "0.0, 1.0, 0.0, 1.0"));
+    cog_gfx_shader green = shader_of(GROUP_0 VERTEX("outline") FRAGMENT("outline", "0.0, 1.0, 0.0, 1.0"));
+    cog_gfx_shader red = shader_of(GROUP_0 VERTEX("outline") FRAGMENT("outline", "1.0, 0.0, 0.0, 1.0"));
     cog_gfx_shader vertex_only = shader_of(GROUP_0 VERTEX("outline"));
     cog_gfx_shader other = shader_of(GROUP_0 VERTEX("color") FRAGMENT("color", "1.0"));
-    cog_material a = material_of(&(cog_material_desc){.shader = full});
+    cog_material a = material_of(&(cog_material_desc){.shader = green});
     cog_material b = material_of(&(cog_material_desc){.shader = vertex_only});
     cog_material c = material_of(&(cog_material_desc){.shader = other});
-    cog_node na = square((cog_node){}, -200, 0, a), nb = square((cog_node){}, 0, 0, b);
-    square((cog_node){}, 200, 0, c);
+    cog_material d = material_of(&(cog_material_desc){.shader = red});
+    // Nearer, a green node and a depth-only one; behind them a wide red one, drawn after them, front to back; and one
+    // without vs_outline.
+    cog_node na = colored(-200, 0, -10, a, 0, 0, 0, 0), nb = colored(0, 0, -10, b, 0, 0, 0, 0);
+    cog_node nd = colored(0, 0, -20, d, 0, 0, 0, 0);
+    cog_node_set_scale(nd, (cog_vec3){300, 100, 1});
+    colored(250, 0, -10, c, 0, 0, 0, 0);
     cog_scene_inspect(true);
-    CHECK(settle_shader(full) && settle_shader(vertex_only) && settle_shader(other));
-    // Into the target, only a's fragment entry point draws: b draws depth only, which no colour target takes.
-    PROBE({AT(-200, 0), GREEN}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
-    const cog_scene_inspected_pass *p = passes_drawn(2);
+    CHECK(settle_shader(green) && settle_shader(red) && settle_shader(vertex_only) && settle_shader(other));
+    // b colours nothing, but its depth hides the red node behind it; c draws nothing.
+    PROBE({AT(-220, 0), GREEN}, {AT(0, 0), BLUE}, {AT(45, 0), BLUE}, {AT(-120, 0), RED}, {AT(100, 0), RED},
+          {AT(250, 0), BLUE});
+    const cog_scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
-    // Into the depth target alone, a and b each draw, b with no fragment stage; c is in neither pass.
-    CHECK_EQ_STR("outline", p[0].name);
-    CHECK_EQ_UINT(2, p[0].draw_count);
-    CHECK_EQ_UINT(a.id, p[0].draws[0].material.id);
-    CHECK_EQ_UINT(na.id, p[0].draws[0].nodes[0].id);
-    CHECK_EQ_UINT(b.id, p[0].draws[1].material.id);
-    CHECK_EQ_UINT(nb.id, p[0].draws[1].nodes[0].id);
-    const cog_gfx_pipeline_object *drawn_a = cog_gfx_pipeline_ready(p[0].draws[0].pipeline, "test");
-    const cog_gfx_pipeline_object *drawn_b = cog_gfx_pipeline_ready(p[0].draws[1].pipeline, "test");
+    CHECK_EQ_STR("outline", p->name);
+    CHECK_EQ_UINT(3, p->draw_count);
+    CHECK_EQ_UINT(a.id, p->draws[0].material.id);
+    CHECK_EQ_UINT(na.id, p->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(b.id, p->draws[1].material.id);
+    CHECK_EQ_UINT(nb.id, p->draws[1].nodes[0].id);
+    CHECK_EQ_UINT(d.id, p->draws[2].material.id);
+    const cog_gfx_pipeline_object *drawn_a = cog_gfx_pipeline_ready(p->draws[0].pipeline, "test");
+    const cog_gfx_pipeline_object *drawn_b = cog_gfx_pipeline_ready(p->draws[1].pipeline, "test");
     CHECK(drawn_a && drawn_b);
     CHECK_EQ_STR("vs_outline", drawn_a->desc.vertex);
     CHECK_EQ_STR("fs_outline", drawn_a->desc.fragment);
+    // Depth only, with the pass's colour target, which it leaves as it is.
     CHECK_EQ_PTR(nullptr, drawn_b->desc.fragment);
+    CHECK_EQ_INT(cog_gfx_get_screen_format(), drawn_b->desc.color[0]);
     CHECK_EQ_INT(COG_GFX_FORMAT_DEPTH32F, drawn_b->desc.depth);
-    CHECK_EQ_UINT(1, p[1].draw_count);
-    CHECK_EQ_UINT(a.id, p[1].draws[0].material.id);
 }
 
 BODY(drawing_an_outline)
@@ -173,8 +177,7 @@ TEST_CHILD(draws_an_outline) {
 TEST(a_pass_named_outline_draws_its_entry_points_depth_only_without_fs_outline_and_skips_those_without_vs_outline) {
     struct test_child child;
     SPAWN(draws_an_outline, &child);
-    CHECK_CHILD_LOGGED(&child, "its shader has vs_outline but no fs_outline, so it draws depth only, which a pass with "
-                               "colour targets cannot take");
+    check_child(&child);
 }
 
 // ---- a depth-only pass with its own view writes a depth target, which a later pass keeps

@@ -252,7 +252,7 @@ typedef struct cog_gfx_pipeline_gpu cog_gfx_pipeline_gpu;
 
 typedef struct cog_gfx_pipeline_object {
     cog_gfx_pipeline_desc desc; // its entry points copied; a compute one's only its shader and entry point, a depth-only
-                                // one's no colour targets, and samples 1 for 0
+                                // one's no blending, and samples 1 for 0
     // Each vertex buffer slot's reach: the bytes from a vertex's start to where its last attribute ends, 0 for a slot
     // unused. A buffer of size bytes holds (size - reach) / stride + 1 vertices, as WebGPU counts them.
     uint32_t reach[4];
