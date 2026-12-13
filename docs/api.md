@@ -1182,8 +1182,9 @@ typedef struct cog_material_desc {
 } cog_material_desc;
 
 COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
-// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer.
-// Resolved once the shader is ready; a name the shader does not declare is logged then.
+// Any binding the shader declares in group 1, by name: uniform data, texture, sampler or storage buffer. Setting a
+// name again replaces it; name and data are copied. Resolved once the shader is ready; a name the shader does not
+// declare is logged then.
 COG_THREADSAFE void         cog_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind);
 COG_THREADSAFE cog_material cog_material_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void         cog_material_destroy(cog_material material);

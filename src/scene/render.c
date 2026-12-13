@@ -142,6 +142,13 @@ static uint32_t room_for(uint32_t size) {
     return aligned(size > 16 ? size : 16, binding_alignment);
 }
 
+// "cog:materials/default", which a node with a mesh and no material draws: an embedded id, whose handle never changes.
+static cog_material default_material(void) {
+    static cog_material material; // the main thread's
+    if (!material.id) material = cog_material_get("cog:materials/default");
+    return material;
+}
+
 // Puts the nodes of meshes into r, their instance data, cut, into instances, and their animations' data into r's: each
 // node some view may draw, with a mesh and a material both ready. Gives the largest instance size of their materials.
 static uint32_t gather(cog_scene_render *r, const cog_scene_table *meshes, cog_bytes *instances, const char *call) {
@@ -154,11 +161,11 @@ static uint32_t gather(cog_scene_render *r, const cog_scene_table *meshes, cog_b
         cog_node node = meshes->nodes[i];
         if (!cog_scene_node_drawn(node, UINT32_MAX)) continue;
         cog_material material = cog_node_get_material(node);
+        if (!material.id) material = default_material();
         const cog_scene_mesh *mesh = cog_scene_mesh_ready(((const cog_mesh *)meshes->records)[i], call);
-        // A node with no material draws "cog:materials/default", which comes with #1549. A mesh not ready yet, such as
-        // one whose id still loads, is skipped silently.
+        // A mesh not ready yet, such as one whose id still loads, is skipped silently.
         uint32_t size = 0;
-        if (!material.id || !mesh || !cog_scene_material_ready(material, &size, call)) continue;
+        if (!mesh || !cog_scene_material_ready(material, &size, call)) continue;
         if (size > largest) largest = size;
         cog_bytes instance = cog_scene_node_instance_data(node);
         if (instance.size > size) instance.size = size;
