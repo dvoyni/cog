@@ -154,20 +154,8 @@ static void run_shown(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 
-// The target's bytes, in BGRA order, as the screen format on macOS stores them.
+// The clear's bytes, in BGRA order, as the screen format on macOS stores them.
 #define MAGENTA {255, 0, 255, 255}
-#define BGRA(r, g, b, a) {(b), (g), (r), (a)}
-
-// rgba_png's byte of channel c at (x, y).
-#define RGBA_PNG(x, y, c) ((uint8_t)((((y) * 16 + (x) * 4 + (c)) * 3 + 1) & 255))
-#define RGBA_PNG_AT(x, y) {x, y, BGRA(RGBA_PNG(x, y, 0), RGBA_PNG(x, y, 1), RGBA_PNG(x, y, 2), RGBA_PNG(x, y, 3))}
-
-// The JPEG's quadrants, within what its compression gives, at their centres and near their corners.
-constexpr uint8_t jpeg_tolerance = 12;
-#define QUADRANTS                                                                                                      \
-    {4, 4, BGRA(255, 0, 0, 255), jpeg_tolerance}, {12, 4, BGRA(0, 255, 0, 255), jpeg_tolerance},                      \
-        {4, 12, BGRA(0, 0, 255, 255), jpeg_tolerance}, {12, 12, BGRA(255, 255, 255, 255), jpeg_tolerance},            \
-        {1, 1, BGRA(255, 0, 0, 255), jpeg_tolerance}, {14, 14, BGRA(255, 255, 255, 255), jpeg_tolerance}
 
 // ---- PENDING, drawing nothing, until decoded
 

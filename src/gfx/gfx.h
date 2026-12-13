@@ -521,6 +521,11 @@ void cog_gfx_queue_write(const cog_gfx_write *write);
 // cog_gfx_queue_write taking write's data, from cog_alloc, rather than copying it.
 void cog_gfx_queue_write_taking(const cog_gfx_write *write);
 
+// Embeds "cog:textures/white", "cog:textures/black", "cog:textures/normal" and the four "cog:samplers/*" once, with
+// cog_resource_embed, each a 1×1 RGBA8 texture or a sampler as api.md's Resources table gives it, created by a loader
+// of its own into its id's handle: embedded.c's, called by the texture and sampler gets, before they read an id.
+COG_THREADSAFE void cog_gfx_embed_defaults(void);
+
 // The types' destroy: releases object on the main thread at step 2 of the next frame, even from the render callback,
 // so never while a frame's commands that may use it are encoded, and gives up its handle's reference.
 void cog_gfx_release(void *object);
@@ -584,6 +589,9 @@ typedef struct cog_gfx_image {
 // JPEG", or that does not decode, such as a truncated one. Any thread's.
 bool cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_t why_size);
 
+// Whether file may be given to a create from an image, failing call if not: one empty, or NULL with a size.
+bool cog_gfx_image_file_ok(cog_bytes file, const char *call);
+
 // A texture from cog_gfx_texture_create_image, image.c's, is put into its handle PENDING and decoding, with no upload
 // queued, and its file decoded by a background job item, which then calls one of these, under the background budget.
 // Decoded, it takes its image's size, RGBA8 or RGBA8_SRGB as it was made, and a full chain of mips, and its upload
@@ -592,7 +600,8 @@ bool cog_gfx_image_decode(cog_bytes file, cog_gfx_image *image, char *why, size_
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image);
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why);
 
-// For tests: while set, image textures' background items wait, decoding nothing, atomically.
+// For tests: while set, the background items of image textures and of sprites from images wait, decoding nothing,
+// atomically.
 extern bool cog_gfx_image_decodes_held;
 
 // Packing (architecture.md, Graphics, Atlases): where sprites go on an atlas's page, above the GPU. A sprite takes a
@@ -601,7 +610,9 @@ extern bool cog_gfx_image_decodes_held;
 // up to one, and the one after it at least the padding. An atlas of N mips aligns to 2^(N-1) pixels, so every sprite
 // starts on a whole texel of its smallest level. The page is cut into shelves, rows from its top down, each cut into
 // items from its left, as the Go engine's canvas atlas's shelf allocator cuts it: a cell goes onto the shelf it wastes
-// the fewest rows of, an existing one before a new one cut from the empty rows below.
+// the fewest rows of, an existing one before a new one cut from the empty rows below. A cell given back merges with
+// the free items beside it, and its shelf, once empty, with the empty shelves beside it, so a page emptied takes a
+// page-sized cell again.
 
 typedef struct cog_gfx_shelf_item {
     int32_t x, width;
@@ -649,6 +660,9 @@ void cog_gfx_fill_cell(void *cell_pixels, cog_gfx_cell cell, const void *pixels,
 // in from the cell's; false when no free part of the page holds the cell.
 bool cog_gfx_packer_place(cog_gfx_packer *packer, cog_size size, int32_t *x, int32_t *y);
 
+// Gives back the cell of the sprite cog_gfx_packer_place placed at x, y, for later sprites.
+void cog_gfx_packer_free(cog_gfx_packer *packer, int32_t x, int32_t y);
+
 // An atlas's pages, a packer each, from the first: a cell goes onto the first page with room for it, and a page is
 // added only when none has, up to max.
 typedef struct cog_gfx_pages {
@@ -666,9 +680,16 @@ void cog_gfx_pages_release(cog_gfx_pages *pages);
 // empty one, or every one of max pages is full.
 bool cog_gfx_pages_place(cog_gfx_pages *pages, cog_size size, uint32_t *page, int32_t *x, int32_t *y);
 
+// Gives back the cell of the sprite cog_gfx_pages_place placed on page at x, y, for later sprites. Pages stay.
+void cog_gfx_pages_free(cog_gfx_pages *pages, uint32_t page, int32_t x, int32_t y);
+
 // Atlases (api.md, Atlases; architecture.md, Graphics, Atlases): pages, the layers of a 2D array texture whose handle,
 // from cog_new_resource_id, is put as the atlas's part, and never changes. A sprite inserted is placed at once, or,
 // into an atlas whose id still loads, by a background job item once the atlas exists; its pixels are written after.
+// A sprite from an image is placed by a background job item once the atlas exists and its file has decoded, through
+// cog_gfx_image_decode, with cog_gfx_image_decodes_held holding it as it holds image textures. A sprite's updates are
+// held until its first write is queued, then queued after it, in order. Its cell is given back once its handle has let
+// it go and its writes have run, so no write of it lands on a later sprite's.
 // A page added raises the texture's layers, and the write into it makes the GPU texture again with them, as
 // cog_gfx_grow_texture does. A sprite's write fills its cell, as cog_gfx_fill_cell fills it. An atlas of N mips aligns
 // its cells to 2^(N-1) pixels and pads its sprites by at least as many.
