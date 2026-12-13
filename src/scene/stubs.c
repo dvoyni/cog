@@ -11,5 +11,3 @@ cog_animation cog_animation_create_flipbook(cog_resource, const cog_gfx_sprite *
 uint32_t cog_animation_get_flipbook_frame(cog_animation, float) { return 0; }
 bool cog_scene_raycast(cog_scene, cog_ray, uint32_t, cog_scene_hit *) { return false; }
 uint32_t cog_scene_raycast_all(cog_scene, cog_ray, uint32_t, cog_scene_hit *, uint32_t) { return 0; }
-void cog_scene_debug_text(cog_scene, cog_vec3, const char *, cog_color, float) {}
-void cog_scene_debug_text_2d(cog_scene, cog_vec2, const char *, cog_color, float) {}

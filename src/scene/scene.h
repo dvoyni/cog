@@ -469,15 +469,23 @@ static inline float cog_scene_linear(uint8_t channel) {
     return c <= 0.04045f ? c / 12.92f : __builtin_powf((c + 0.055f) / 1.055f, 2.4f);
 }
 
-// Debug shapes (debug.c; api.md, scene; architecture.md, Scene, Debug drawing): lines, kept by one lock from any
-// thread, each for its scene, and each scene's debug layers and what render made of its lines for the frame.
+// Debug shapes (debug.c; api.md, scene; architecture.md, Scene, Debug drawing): lines and texts, kept by one lock from
+// any thread, each for its scene, and each scene's debug layers and what render made of its shapes for the frame.
 
-// A scene's debug layers and its lines' vertex buffer, the main thread's, kept with the scene.
+// A scene's debug layers and the vertex buffers of its lines and its texts' glyphs, the main thread's, kept with the
+// scene.
 typedef struct cog_scene_debug {
     uint32_t layers; // all, UINT32_MAX, until set
     cog_gfx_buffer buffer;
     uint32_t vertex_count;
     uint64_t version; // of the lines the buffer was made from
+    // The glyph quads of the texts in the world, then of the overlays, laid out at scale, the window's scale then, and
+    // waiting while the font or a glyph was not ready, so made again at the next draw.
+    cog_gfx_buffer text_buffer;
+    uint32_t world_vertices, overlay_vertices;
+    uint64_t text_version;
+    float scale;
+    bool waiting;
 } cog_scene_debug;
 
 void cog_scene_debug_free(cog_scene_debug *debug);
@@ -490,20 +498,25 @@ cog_scene_debug *cog_scene_get_debug(cog_scene scene, const char *call);
 COG_THREADSAFE bool cog_scene_is_live(cog_scene scene, const char *call);
 
 // As each update starts, before its callback: the debug clock advanced by step, the update's 1/rate seconds, and the
-// lines whose seconds have passed by it dropped, with those whose scene is gone. The update's.
+// shapes whose seconds have passed by it dropped, with those whose scene is gone. The update's.
 void cog_scene_debug_update(double step);
 
-// scene's debug state if a view of layers, 0 meaning 1, draws any of its lines: its layers share a bit with scene's
-// debug layers and scene has lines, their vertex buffer made again if they changed. NULL otherwise, without a lock
-// while there are no lines. The render callback's.
+// scene's debug state if a view of layers, 0 meaning 1, draws any of its shapes: its layers share a bit with scene's
+// debug layers and scene has shapes, their vertex buffers made again if they changed, or the window's scale did. NULL
+// otherwise, without a lock while there are no shapes. The render callback's.
 const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, const char *call);
 
-// Draws the lines cog_scene_debug_shown gave d for through view_projection into the pass begun, with
-// "cog:shaders/debug": where they are hidden, faint, then where they are not, depth-tested where the pass has depth.
-// Nothing while the shader is not ready. The render callback's.
-void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection);
+// Draws the shapes cog_scene_debug_shown gave d for through view_projection into the pass begun, whose view draws in
+// area, in target pixels, with "cog:shaders/debug": lines and world text where they are hidden, faint, then where they
+// are not, depth-tested where the pass has depth, and overlays over them. Nothing while the shader is not ready. The
+// render callback's.
+void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection, cog_rect area);
 
-// How many times cog_scene_debug_draw has drawn lines so far, across every scene: for tests, which see a scene with
+// "cog:shaders/debug"'s variant made with TEXT, which draws the texts, made by the first call: for tests, which step
+// until it is ready. The main thread's.
+cog_gfx_shader cog_scene_debug_text_shader(void);
+
+// How many times cog_scene_debug_draw has drawn shapes so far, across every scene: for tests, which see a scene with
 // none draw none.
 uint64_t cog_scene_debug_draws(void);
 

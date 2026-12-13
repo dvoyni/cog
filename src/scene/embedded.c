@@ -5,7 +5,7 @@
 // "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
 // for good. The WGSL is the files beside this one, in src/scene/wgsl/; until #1558 shades lit, it is unlit's source, so
 // the default material draws. Unlit and lit adapt to a mesh's attributes through variants made from defines, one for
-// each set of them that meshes drawn with the shader have.
+// each set of them that meshes drawn with the shader have, and debug text draws through debug's variant made with TEXT.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -232,6 +232,12 @@ cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_la
     cog_gfx_shader made = cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
     variants.items[variants.count++] = (struct variant){b, has, made};
     return made;
+}
+
+cog_gfx_shader cog_scene_debug_text_shader(void) {
+    static cog_gfx_shader shader;
+    if (!shader.id) shader = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
+    return shader;
 }
 
 bool cog_scene_shader_variants_pending(void) {
