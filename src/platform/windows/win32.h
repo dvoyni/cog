@@ -39,4 +39,9 @@ void cog_windows_release_lost_keys(void); // once the messages waiting are handl
 void cog_windows_forget_keys(void);       // the window lost focus: no key is held
 void cog_windows_read_labels(void);       // the thread's layout's labels into the input
 
+// Text input, from text.c: on or off, the window given its IME context or none, as the window opens and as asked; and a
+// WM_CHAR message's UTF-16 code unit, in the window procedure.
+void cog_windows_set_text_input(bool on);
+void cog_windows_receive_char(WPARAM wparam);
+
 #endif // COG_PLATFORM_WIN32_H

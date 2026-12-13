@@ -731,7 +731,7 @@ typedef struct cog_windows_key_message {
 
 // Reads key into the input, as the window procedure does, with SDL's corrections; next is the message after it in the
 // thread's queue, or NULL. A left Ctrl going down with a right Alt going down next at the same time is AltGr's, dropped
-// with its repeats and its release.
+// with its repeats and its release; VK_PACKET, a character SendInput sends as Unicode, is no key.
 void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_key_message *next);
 
 // What layout, an HKL, types on each key, as cog_input_labels takes them, into the labels of the keys it labels.
