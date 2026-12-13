@@ -1,8 +1,8 @@
 // Sounds and voices checked in the rendered mix: a WAV decoded and played sample for sample from the step after its
-// play, then silence; voices ending, their handles reading false; sounds decoded from a job, failing to, destroyed while
-// they play, played while pending, and created by a loader; the calls refused (api.md, audio and Tests; architecture.md,
-// Audio, Resources, Errors and Testing). Every engine test runs without an audio device, in a child each, since
-// cog_test_run runs once per process, and on a fake surface, making no GPU device.
+// play, then silence; voices ending, their handles reading false; sounds decoded from a job, failing to, destroyed
+// while they play, played while pending, created by a loader, and played once their id failed; the calls refused
+// (api.md, audio and Tests; architecture.md, Audio, Resources, Errors and Testing). Every engine test runs without an
+// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -283,6 +283,33 @@ TEST(playing_a_failed_sound_returns_0_and_sets_the_last_error) {
     SPAWN(plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(after_version(&child), ": not a WAV file\nERROR: cog_sound_play: sound 0x"));
+}
+
+// A sound whose id failed, since its loader's bytes are no WAV: playing it returns 0 with the id in the last error.
+
+static void load_no_wav(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_sound_create(res, (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
+}
+
+static void check_playing_a_failed_id(void) {
+    cog_sound sound = cog_sound_get("audio/no wav.wav");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
+    CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
+    CHECK_EQ_STR("cog_sound_play: \"audio/no wav.wav\" failed", cog_get_last_error());
+}
+
+TEST_CHILD(plays_a_failed_id) {
+    cog_on_resource_request("audio/*.wav", false, load_no_wav, nullptr);
+    run_without_device(nullptr, check_playing_a_failed_id);
+}
+
+TEST(playing_a_sound_whose_id_failed_returns_0_and_sets_the_last_error) {
+    struct test_child child;
+    SPAWN(plays_a_failed_id, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // The id's failure is logged on the thread that decoded it, so either line may come first.
+    CHECK(strstr(after_version(&child), "ERROR: \"audio/no wav.wav\": sound: not a WAV file\n"));
+    CHECK(strstr(after_version(&child), "ERROR: cog_sound_play: \"audio/no wav.wav\" failed\n"));
 }
 
 // Destroyed while its voice plays: the mix is silent from the next step on, and the voice ends.

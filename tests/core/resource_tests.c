@@ -951,6 +951,54 @@ TEST(a_use_of_a_handle_holding_another_type_gives_null_and_sets_the_last_error) 
     cog_resource_destroy(res.id, &widget_type, "widget_destroy");
 }
 
+// Why a module's call refuses handle, as a play of a failed sound is refused: "" where the read logged why itself, and
+// "not FAILED" for a handle that does not read FAILED.
+static char refused[cog_resource_why_size];
+
+static const char *why_refused(uint64_t handle) {
+    cog_resource_state state;
+    cog_resource_object_why(handle, &test_type, "test_use", &state, refused);
+    return state == COG_RESOURCE_FAILED ? refused : "not FAILED";
+}
+
+TEST(a_read_refused_for_an_ids_handle_reading_failed_gives_why_not_loaded_failed_or_holding_nothing) {
+    cog_on_resource_request("refuse/bad", false, fail_twice, nullptr);
+    hear("\"refuse/bad\"");
+    load("refuse/bad");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("refuse/bad"));
+    CHECK_EQ_INT(1, errors_heard(1));
+    forget_loader("refuse/bad");
+    cog_on_resource_request("refuse/good", false, note, (void *)0);
+    load("refuse/good");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("refuse/good"));
+    forget_loader("refuse/good");
+    CHECK_EQ_STR("\"refuse/never\" is not loaded", why_refused(cog_resource_id("refuse/never").id));
+    CHECK_EQ_STR("\"refuse/bad\" failed", why_refused(cog_resource_id("refuse/bad").id));
+    CHECK_EQ_STR("\"refuse/good#never\" holds no test", why_refused(cog_resource_id("refuse/good#never").id));
+    unload("refuse/bad");
+    unload("refuse/good");
+}
+
+TEST(a_read_refused_for_an_unmanaged_handle_reading_failed_gives_why_and_for_0_stale_or_another_type_nothing) {
+    cog_resource res = cog_new_resource_id(), widget = cog_new_resource_id();
+    char holds_no[64], failed[64];
+    snprintf(holds_no, sizeof holds_no, "resource 0x%016llx holds no test", (unsigned long long)res.id);
+    snprintf(failed, sizeof failed, "test 0x%016llx failed", (unsigned long long)res.id);
+    CHECK_EQ_STR(holds_no, why_refused(res.id));
+    create_as(res, &test_type, COG_RESOURCE_PENDING);
+    EXPECT_ERROR(": no pixels");
+    cog_resource_failed(res.id, last_made, "no pixels");
+    CHECK_EQ_STR(failed, why_refused(res.id));
+    CHECK_EQ_STR("", why_refused(0));
+    create_as(widget, &widget_type, COG_RESOURCE_READY);
+    EXPECT_ERROR("holds a widget, not a test");
+    CHECK_EQ_STR("", why_refused(widget.id));
+    cog_resource_destroy(res.id, &test_type, "test_destroy");
+    EXPECT_ERROR("is stale");
+    CHECK_EQ_STR("", why_refused(res.id));
+    cog_resource_destroy(widget.id, &widget_type, "widget_destroy");
+}
+
 TEST(an_unmanaged_resource_failing_is_logged_with_its_handle_and_kept_reading_failed) {
     cog_resource res = cog_new_resource_id();
     create_as(res, &test_type, COG_RESOURCE_PENDING);
