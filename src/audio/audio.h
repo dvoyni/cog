@@ -29,8 +29,8 @@ typedef struct cog_audio_sound {
 } cog_audio_sound;
 
 // The sound handle holds, with a reference taken, unless it reads FAILED, when it is NULL: a sound still decoding, and
-// NULL while its id loads, reading PENDING. A failed sound handle holds fails call, and the reason for any other is
-// logged already: stale or holding another type by cog_resource_object, a failed id when it failed.
+// NULL while its id loads, reading PENDING. Reading FAILED fails call, naming why, by cog_resource_object_why; the
+// mix's take, with call NULL, adds nothing for a failed sound, logged when it failed.
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state);
 
 // Gives up a reference; the last frees the sound.

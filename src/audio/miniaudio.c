@@ -183,7 +183,7 @@ static bool start(cog_audio_voice *voice) {
 static bool ends_before_render(cog_audio_voice *voice) {
     if (!voice->sound) {
         cog_resource_state state;
-        voice->sound = cog_audio_sound_take(voice->sound_handle, "cog_sound_play", &state);
+        voice->sound = cog_audio_sound_take(voice->sound_handle, nullptr, &state);
         if (!voice->sound) return state != COG_RESOURCE_PENDING;
     }
     if (__atomic_load_n(&voice->sound->released, __ATOMIC_ACQUIRE)) return true;

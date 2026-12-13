@@ -10,7 +10,6 @@
 #include "core/core.h"
 #include "cog.h"
 
-#include <inttypes.h>
 #include <string.h>
 
 static cog_mutex lock;
@@ -34,15 +33,14 @@ static void release(void *object) {
 static const cog_resource_type sound_resource = {.name = "sound", .destroy = release};
 
 cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_resource_state *state) {
+    char why[cog_resource_why_size];
     cog_mutex_lock(&lock);
-    cog_audio_sound *sound = cog_resource_object(handle, &sound_resource, call, state, nullptr);
+    cog_audio_sound *sound = cog_resource_object_why(handle, &sound_resource, call, state, why);
     if (sound && *state != COG_RESOURCE_FAILED) __atomic_add_fetch(&sound->refs, 1, __ATOMIC_RELAXED);
     cog_mutex_unlock(&lock);
-    if (sound && *state == COG_RESOURCE_FAILED) {
-        cog_fail_at_call(call, "sound 0x%016" PRIx64 " failed", handle);
-        return nullptr;
-    }
-    return sound;
+    if (*state != COG_RESOURCE_FAILED) return sound;
+    if (call && *why) cog_fail_at_call(call, "%s", why);
+    return nullptr;
 }
 
 // A background job's item: decodes the sound, unless its handle let it go first, and gives up the decode's reference.
