@@ -21,10 +21,6 @@ void cog_gfx_sprite_update(cog_gfx_sprite, cog_bytes) {}
 void cog_gfx_sprite_destroy(cog_gfx_sprite) {}
 cog_resource_state cog_gfx_sprite_get_state(cog_gfx_sprite) { return 0; }
 
-// Fonts
-cog_vec2 cog_gfx_font_measure_text(cog_gfx_font, const char *, const cog_gfx_text_style *) { return (cog_vec2){}; }
-uint32_t cog_gfx_font_layout_text(cog_gfx_font, const char *, const cog_gfx_text_style *, cog_gfx_text_glyph *, uint32_t) { return 0; }
-
 // Pipelines
 cog_gfx_pipeline cog_gfx_pipeline_get(const char *) { return (cog_gfx_pipeline){}; }
 

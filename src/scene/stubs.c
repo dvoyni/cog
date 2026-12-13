@@ -38,6 +38,5 @@ void cog_node_set_animation_speed(cog_node, float) {}
 void cog_node_stop_animation(cog_node) {}
 float cog_node_get_animation_time(cog_node) { return 0; }
 void cog_node_set_sprite_color(cog_node, cog_color) {}
-void cog_node_set_text(cog_node, cog_gfx_font, const char *, const cog_gfx_text_style *) {}
 void cog_node_set_text_color(cog_node, cog_color) {}
 void cog_node_set_text_outline(cog_node, cog_color, float) {}
