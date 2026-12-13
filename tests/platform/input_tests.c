@@ -1,6 +1,7 @@
 // The input snapshot: keys and mouse buttons down, pressed, released and repeated, the mouse's position, delta and
-// wheel, and typed text, injected with cog_test.h's calls and read by each update and the high-priority jobs it waits
-// for, with everything down released when focus is lost (api.md, Input, Tests; architecture.md, Input, Testing).
+// wheel, typed text, and touches with the first finger driving the mouse, injected with cog_test.h's calls and read by
+// each update and the high-priority jobs it waits for, with everything down released when focus is lost (api.md,
+// Input, Tests; architecture.md, Input, Testing).
 // cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
@@ -44,6 +45,21 @@ TEST(keys_and_buttons_out_of_their_enums_range_read_false_and_set_the_last_error
                  "ERROR: cog_is_mouse_button_pressed: button -1 is not a cog_mouse_button\n"
                  "ERROR: cog_is_mouse_button_released: button 5 is not a cog_mouse_button\n",
                  child.output);
+}
+
+TEST_CHILD(reads_touches_into_null) {
+    CHECK(!cog_get_touches(nullptr));
+    CHECK_EQ_STR("cog_get_touches: count is NULL", cog_get_last_error());
+    uint32_t count = 1;
+    CHECK(!cog_get_touches(&count));
+    CHECK_EQ_UINT(0, count);
+}
+
+TEST(cog_get_touches_with_a_null_count_returns_null_and_sets_the_last_error) {
+    struct test_child child;
+    SPAWN(reads_touches_into_null, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_get_touches: count is NULL\n", child.output);
 }
 
 TEST(an_input_injection_outside_cog_test_run_fails) {
@@ -320,6 +336,218 @@ TEST_CHILD(reads_in_a_job) {
 TEST(a_high_priority_job_the_update_waits_for_reads_the_same_input_as_the_update) {
     struct test_child child;
     SPAWN(reads_in_a_job, &child);
+    check_child(&child);
+}
+
+// Touches, as each update listed them: each finger named by a letter in the order its id was first seen, so ids that
+// stay the same keep their letter and distinct ids read distinct, with its position and flags, joined by " | "; and
+// the left button and the mouse beside them.
+
+typedef struct touch_reading {
+    char touches[128];
+    char left[48];
+    cog_vec2 position, delta;
+} touch_reading;
+
+static touch_reading touch_readings[most_readings];
+static uint64_t ids_seen[8];
+static uint32_t ids_seen_count;
+
+static char letter(uint64_t id) {
+    for (uint32_t i = 0; i < ids_seen_count; i++)
+        if (ids_seen[i] == id) return (char)('a' + i);
+    if (ids_seen_count == sizeof ids_seen / sizeof *ids_seen) return '?';
+    ids_seen[ids_seen_count] = id;
+    return (char)('a' + ids_seen_count++);
+}
+
+static void read_touches(void *) {
+    if (updates_read < most_readings) {
+        touch_reading *read = &touch_readings[updates_read];
+        uint32_t count = 0;
+        const cog_touch *touches = cog_get_touches(&count);
+        size_t length = 0;
+        for (uint32_t i = 0; i < count; i++)
+            length += (size_t)snprintf(read->touches + length, sizeof read->touches - length, "%s%c %g,%g%s%s",
+                                       i ? " | " : "", letter(touches[i].id), (double)touches[i].position.x,
+                                       (double)touches[i].position.y, touches[i].pressed ? " pressed" : "",
+                                       touches[i].released ? " released" : "");
+        describe(read->left, sizeof read->left, cog_is_mouse_button_down(COG_MOUSE_LEFT),
+                 cog_is_mouse_button_pressed(COG_MOUSE_LEFT), cog_is_mouse_button_released(COG_MOUSE_LEFT), false);
+        read->position = cog_get_mouse_position();
+        read->delta = cog_get_mouse_delta();
+    }
+    updates_read++;
+}
+
+// Two fingers down in one step, with the system's ids 7 and 3, then moved: listed pressed with distinct ids, then with
+// the same ids at their new positions.
+
+static int body_touching_twice(void *) {
+    cog_test_touch_down(7, (cog_vec2){10, 20});
+    cog_test_touch_down(3, (cog_vec2){30, 40});
+    cog_test_step();
+    cog_test_touch_move(7, (cog_vec2){11, 21});
+    cog_test_touch_move(3, (cog_vec2){31, 41});
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(touches_twice) {
+    RUN_OFFSCREEN(read_touches, body_touching_twice);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("a 10,20 pressed | b 30,40 pressed", touch_readings[0].touches);
+    CHECK_EQ_STR("a 11,21 | b 31,41", touch_readings[1].touches);
+}
+
+TEST(two_fingers_down_in_one_step_are_listed_pressed_with_distinct_ids_which_they_keep_when_moved) {
+    struct test_child child;
+    SPAWN(touches_twice, &child);
+    check_child(&child);
+}
+
+// A finger lifted is listed once more, released, then no longer; a tap within one step is listed once, pressed and
+// released; and a finger put down with a lifted one's system id is another touch, with another id.
+
+static int body_lifting(void *) {
+    cog_test_touch_down(1, (cog_vec2){5, 5});
+    cog_test_step();
+    cog_test_touch_up(1);
+    cog_test_step();
+    cog_test_step();
+    cog_test_touch_down(1, (cog_vec2){6, 6});
+    cog_test_touch_up(1);
+    cog_test_step();
+    cog_test_step();
+    cog_test_touch_down(1, (cog_vec2){7, 7});
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(lifts_and_taps) {
+    RUN_OFFSCREEN(read_touches, body_lifting);
+    CHECK_EQ_UINT(6, updates_read);
+    CHECK_EQ_STR("a 5,5 pressed", touch_readings[0].touches);
+    CHECK_EQ_STR("a 5,5 released", touch_readings[1].touches);
+    CHECK_EQ_STR("", touch_readings[2].touches);
+    CHECK_EQ_STR("b 6,6 pressed released", touch_readings[3].touches);
+    CHECK_EQ_STR("", touch_readings[4].touches);
+    CHECK_EQ_STR("c 7,7 pressed", touch_readings[5].touches);
+}
+
+TEST(a_finger_lifted_is_listed_released_once_then_no_longer_a_tap_once_and_a_reused_system_id_gets_a_new_id) {
+    struct test_child child;
+    SPAWN(lifts_and_taps, &child);
+    check_child(&child);
+}
+
+// The first finger moves the mouse and holds the left button until it lifts; a second finger down beside it, and moved
+// after it lifts, leaves the mouse alone; with touch driving the mouse off, a finger leaves it alone too.
+
+static int body_driving_the_mouse(void *) {
+    cog_test_touch_down(1, (cog_vec2){10, 20});
+    cog_test_step();
+    cog_test_touch_down(2, (cog_vec2){50, 60});
+    cog_test_touch_move(1, (cog_vec2){12, 25});
+    cog_test_step();
+    cog_test_touch_up(1);
+    cog_test_touch_move(2, (cog_vec2){70, 80});
+    cog_test_step();
+    cog_test_touch_up(2);
+    cog_test_step();
+    cog_set_touch_drives_mouse(false);
+    cog_test_touch_down(3, (cog_vec2){100, 100});
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(drives_the_mouse) {
+    RUN_OFFSCREEN(read_touches, body_driving_the_mouse);
+    CHECK_EQ_UINT(5, updates_read);
+    CHECK_EQ_STR("down pressed", touch_readings[0].left);
+    check_vec2((cog_vec2){10, 20}, touch_readings[0].position);
+    check_vec2((cog_vec2){10, 20}, touch_readings[0].delta);
+    CHECK_EQ_STR("down", touch_readings[1].left);
+    check_vec2((cog_vec2){12, 25}, touch_readings[1].position);
+    check_vec2((cog_vec2){2, 5}, touch_readings[1].delta);
+    CHECK_EQ_STR("released", touch_readings[2].left);
+    check_vec2((cog_vec2){12, 25}, touch_readings[2].position);
+    check_vec2((cog_vec2){0, 0}, touch_readings[2].delta);
+    CHECK_EQ_STR("", touch_readings[3].left);
+    CHECK_EQ_STR("c 100,100 pressed", touch_readings[4].touches);
+    CHECK_EQ_STR("", touch_readings[4].left);
+    check_vec2((cog_vec2){12, 25}, touch_readings[4].position);
+    check_vec2((cog_vec2){0, 0}, touch_readings[4].delta);
+}
+
+TEST(the_first_finger_drives_the_mouse_and_holds_the_left_button_a_second_finger_or_touch_driving_off_leaves_it) {
+    struct test_child child;
+    SPAWN(drives_the_mouse, &child);
+    check_child(&child);
+}
+
+// Turning touch driving the mouse off while a finger drives it lets go of the left button and stops the mouse
+// following; turning it back on gives the mouse to no finger already down.
+
+static int body_turning_driving_off(void *) {
+    cog_test_touch_down(1, (cog_vec2){5, 5});
+    cog_test_step();
+    cog_set_touch_drives_mouse(false);
+    cog_test_touch_move(1, (cog_vec2){9, 9});
+    cog_test_step();
+    cog_set_touch_drives_mouse(true);
+    cog_test_touch_move(1, (cog_vec2){7, 7});
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(turns_driving_off) {
+    RUN_OFFSCREEN(read_touches, body_turning_driving_off);
+    CHECK_EQ_UINT(3, updates_read);
+    CHECK_EQ_STR("down pressed", touch_readings[0].left);
+    CHECK_EQ_STR("released", touch_readings[1].left);
+    check_vec2((cog_vec2){5, 5}, touch_readings[1].position);
+    CHECK_EQ_STR("", touch_readings[2].left);
+    check_vec2((cog_vec2){5, 5}, touch_readings[2].position);
+    CHECK_EQ_STR("a 7,7", touch_readings[2].touches);
+}
+
+TEST(turning_touch_driving_the_mouse_off_while_a_finger_drives_it_releases_the_left_button_and_leaves_the_mouse) {
+    struct test_child child;
+    SPAWN(turns_driving_off, &child);
+    check_child(&child);
+}
+
+// A focus loss while two fingers are down lists both released and the left button released; their moves and ups
+// after it do nothing.
+
+static int body_losing_focus_while_touching(void *) {
+    cog_test_touch_down(1, (cog_vec2){5, 5});
+    cog_test_touch_down(2, (cog_vec2){8, 8});
+    cog_test_step();
+    cog_test_window_focus(false);
+    cog_test_step();
+    cog_test_touch_move(1, (cog_vec2){6, 6});
+    cog_test_touch_up(2);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(loses_focus_while_touching) {
+    RUN_OFFSCREEN(read_touches, body_losing_focus_while_touching);
+    CHECK_EQ_UINT(3, updates_read);
+    CHECK_EQ_STR("a 5,5 pressed | b 8,8 pressed", touch_readings[0].touches);
+    CHECK_EQ_STR("down pressed", touch_readings[0].left);
+    CHECK_EQ_STR("a 5,5 released | b 8,8 released", touch_readings[1].touches);
+    CHECK_EQ_STR("released", touch_readings[1].left);
+    CHECK_EQ_STR("", touch_readings[2].touches);
+    CHECK_EQ_STR("", touch_readings[2].left);
+    check_vec2((cog_vec2){5, 5}, touch_readings[2].position);
+}
+
+TEST(a_focus_loss_while_two_fingers_are_down_lists_both_released_and_reads_the_left_button_released) {
+    struct test_child child;
+    SPAWN(loses_focus_while_touching, &child);
     check_child(&child);
 }
 

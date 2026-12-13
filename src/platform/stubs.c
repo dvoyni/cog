@@ -14,8 +14,6 @@ void cog_on_app_low_memory(cog_event_fn, void *) {}
 // Input
 const char *cog_key_get_label(cog_key) { return ""; }
 void cog_set_text_input_enabled(bool) {}
-const cog_touch *cog_get_touches(uint32_t *) { return NULL; }
-void cog_set_touch_drives_mouse(bool) {}
 bool cog_is_gamepad_connected(uint32_t) { return false; }
 const char *cog_gamepad_get_name(uint32_t) { return ""; }
 bool cog_is_gamepad_button_down(uint32_t, cog_gamepad_button) { return false; }
@@ -29,9 +27,6 @@ void cog_on_gamepad_connect(cog_gamepad_fn, void *) {}
 
 // Tests
 void cog_test_lose_device(void) {}
-void cog_test_touch_down(uint64_t, cog_vec2) {}
-void cog_test_touch_move(uint64_t, cog_vec2) {}
-void cog_test_touch_up(uint64_t) {}
 void cog_test_gamepad_connect(uint32_t) {}
 void cog_test_gamepad_disconnect(uint32_t) {}
 void cog_test_gamepad_button_down(uint32_t, cog_gamepad_button) {}

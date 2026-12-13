@@ -133,8 +133,10 @@ Mouse:
 
 Touch:
 
-- `cog_get_touches` lists every finger that is down, plus fingers lifted since the previous update, once more with released set. A finger's id stays the same while it is down.
-- By default the first finger also drives the mouse, moving it and holding the left button, so mouse-only games work on touch screens. `cog_set_touch_drives_mouse(false)` turns this off.
+- `cog_get_touches` lists every finger that is down, plus fingers lifted since the previous update, once more with released set. Pressed marks a finger that went down since the previous update, so a tap between two updates is listed once with both set.
+- cog gives each finger its own id, the same while it is down and never reused, whatever id the system gave it, so a finger lifted and another put down with the system's same id are two touches.
+- By default the first finger, one that goes down while no other is down, also drives the mouse, moving it and holding the left button until it lifts, so mouse-only games work on touch screens. Fingers that go down beside it leave the mouse alone. `cog_set_touch_drives_mouse(false)` turns this off, letting go of the left button if a finger holds it.
+- A focus loss lifts every finger, as it releases keys.
 
 Gamepads:
 
