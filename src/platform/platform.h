@@ -497,6 +497,15 @@ bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
 #endif
 
+#if defined(_WIN32)
+// Windows' window, from platform/windows/. All are the main thread's.
+
+// For tests: the window's HWND, NULL before it opens and once it closes; and while set, the window class is registered
+// with a wrong structure size, which Windows refuses, so the window cannot be made.
+void *cog_windows_window(void);
+extern bool cog_windows_class_refused;
+#endif
+
 // ---- Packs (architecture.md, Files: Pack files)
 
 // The pack format's reader, for memory packs and pack file systems, and for cogtool's writer to be checked against.

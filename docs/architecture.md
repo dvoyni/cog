@@ -60,6 +60,7 @@ Render:
 - The safe area is the part of the window not covered by notches, rounded corners or system bars. Games keep UI and controls inside it. On desktop it is the whole window.
 - On web, fullscreen and cursor lock take effect at the next click or key press, since browsers allow them only then.
 - On macOS, fullscreen is the system's own, a Space of its own, entered and left with an animation: `cog_is_window_fullscreen` reads true once the animation in ends and false once the animation out ends, and a change asked meanwhile waits for its end. macOS takes no window into fullscreen while another application is active, so there fullscreen is entered once the window becomes key.
+- On Windows, the process is made per-monitor v2 DPI aware before the window exists, the scale is the window's DPI over 96, and a change of DPI applies the size Windows suggests for it as a resize. The window class takes the executable's own icon, resource 1, which the `.rc` that `cogtool bundle windows` writes gives it. While the window shows, its FIFO presents pace the frames; a frame that presents nothing, as while minimised, waits as a windowless one does.
 - Window icon and position come later.
 
 Cursor:
