@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-@class NSCursor, NSWindow;
+@class NSCursor, NSEvent, NSWindow;
 
 // Makes the window, its view and the view's CAMetalLayer, with changes applied, and brings it forward: NULL, or why
 // it could not.
@@ -46,5 +46,11 @@ void cog_macos_cursor_focus(bool focused);
 
 // The cursor the content view's cursor rect shows.
 NSCursor *cog_macos_cursor_shown(void);
+
+// Whether the lock holds the cursor detached from the mouse.
+bool cog_macos_cursor_locked(void);
+
+// The mouse, mouse.m's. Records event where it is the mouse's in the window: a move, a drag, a button or a scroll.
+void cog_macos_read_mouse(NSEvent *event);
 
 #endif // COG_PLATFORM_MACOS_H

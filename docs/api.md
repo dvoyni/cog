@@ -479,7 +479,7 @@ COG_THREADSAFE bool     cog_is_mouse_button_pressed(cog_mouse_button button);
 COG_THREADSAFE bool     cog_is_mouse_button_released(cog_mouse_button button);
 COG_THREADSAFE cog_vec2 cog_get_mouse_position(void);
 COG_THREADSAFE cog_vec2 cog_get_mouse_delta(void);   // movement since the previous update; works while the cursor is locked
-COG_THREADSAFE cog_vec2 cog_get_mouse_wheel(void);   // notches since the previous update; +Y = away from the user
+COG_THREADSAFE cog_vec2 cog_get_mouse_wheel(void);   // notches since the previous update; +Y = away from the user, +X = right
 
 // Touch
 typedef struct cog_touch {
@@ -1400,7 +1400,7 @@ void cog_test_text(const char *utf8);                       // typed text, as an
 void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 void cog_test_mouse_button_down(cog_mouse_button button);
 void cog_test_mouse_button_up(cog_mouse_button button);
-void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user
+void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
 void cog_test_touch_down(uint64_t id, cog_vec2 position);
 void cog_test_touch_move(uint64_t id, cog_vec2 position);
 void cog_test_touch_up(uint64_t id);

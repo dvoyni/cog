@@ -245,6 +245,8 @@ const char *cog_macos_open_window(const cog_window_changes *changes) {
     window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     CogView *view = [[CogView alloc] initWithFrame:frame];
     window.contentView = view;
+    // Moves with no button held come as events, for the mouse's position.
+    window.acceptsMouseMovedEvents = YES;
     if (![view.layer isKindOfClass:[CAMetalLayer class]]) return "the window's view has no CAMetalLayer";
     view.layer.contentsScale = window.backingScaleFactor;
     state = (typeof(state)){};

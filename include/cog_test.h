@@ -38,7 +38,7 @@ COG_API void cog_test_text(const char *utf8);                       // typed tex
 COG_API void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 COG_API void cog_test_mouse_button_down(cog_mouse_button button);
 COG_API void cog_test_mouse_button_up(cog_mouse_button button);
-COG_API void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user
+COG_API void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
 COG_API void cog_test_touch_down(uint64_t id, cog_vec2 position);
 COG_API void cog_test_touch_move(uint64_t id, cog_vec2 position);
 COG_API void cog_test_touch_up(uint64_t id);
