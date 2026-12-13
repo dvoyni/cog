@@ -930,6 +930,23 @@ uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void 
     return done != REFUSED ? res.id : 0;
 }
 
+uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+                               const char *call) {
+    cog_resource_request *work = current;
+    current = nullptr;
+    uint64_t handle = cog_resource_put(res, type, object, state, call);
+    current = work;
+    return handle;
+}
+
+bool cog_resource_managed(uint64_t handle) {
+    cog_mutex_lock(&registry.lock);
+    const holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
+    bool managed = h && h->entry;
+    cog_mutex_unlock(&registry.lock);
+    return managed;
+}
+
 // The holder of handle if it holds object, and object is neither FAILED nor lost. Under the lock.
 static holder *holding(uint64_t handle, const void *object) {
     holder *h = cog_handle_get(&handles, handle, nullptr, nullptr);
