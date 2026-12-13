@@ -13,10 +13,11 @@
 // into its place. A node holds a bit per kind it carries and the index of its record in that kind's table. Adding a
 // kind is a new entry here and its record's size in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,   // a cog_camera
-    COG_SCENE_MESH,     // a cog_mesh
-    COG_SCENE_MATERIAL, // a cog_material
+    COG_SCENE_CAMERA,    // a cog_camera
+    COG_SCENE_MESH,      // a cog_mesh
+    COG_SCENE_MATERIAL,  // a cog_material
     COG_SCENE_ANIMATION, // a cog_scene_animations
+    COG_SCENE_LIGHT,     // a cog_light
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -50,6 +51,9 @@ bool cog_scene_node_usable(cog_node node, const char *call);
 // Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
 cog_bytes cog_scene_node_instance_data(cog_node node);
 
+// Whether node and every node above it are visible. False, silently, for a node that cannot be used.
+bool cog_scene_node_shown(cog_node node);
+
 // Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_node node, uint32_t layers);
@@ -78,6 +82,53 @@ uint64_t cog_scene_group_0_uploads(void);
 // camera's projection over a whole target of width by height pixels: its defaults applied, and orthographic height 0
 // the target's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
+
+// cog:wgsl/scene's CogLight, as WGSL lays it out: a light in world space, with its defaults applied.
+typedef struct cog_scene_light {
+    cog_vec3 position;
+    uint32_t kind;      // its cog_light_type
+    cog_vec3 direction; // unit, down its node's -Z
+    float range;
+    cog_vec3 color;
+    float intensity;
+    float inner_cos, outer_cos; // of its half-angles
+    uint32_t layers, cast_shadows;
+} cog_scene_light;
+
+static_assert(sizeof(cog_scene_light) == 64);
+
+// A scene's lights as its prepare collected them, and each camera's visible ones, kept until its next prepare with its
+// rendering state, from the scene's create to its destroy.
+typedef struct cog_scene_lights {
+    cog_scene_light *lights; // in the light table's order
+    cog_node *nodes;         // each light's node
+    uint32_t count, capacity;
+    // Each camera's visible lights' nodes: cameras[i]'s are the visible_counts[i] from visible + i * count.
+    cog_node *cameras;
+    uint32_t *visible_counts;
+    uint32_t camera_count, camera_capacity;
+    cog_node *visible;
+    uint32_t visible_capacity;
+} cog_scene_lights;
+
+void cog_scene_lights_free(cog_scene_lights *lights);
+
+// Collects the lights of table into lights, from their nodes' world transforms, but for those cog_scene_node_shown
+// hides, with room for camera_count cameras' visible lights, those kept before dropped.
+void cog_scene_lights_collect(cog_scene_lights *lights, const cog_scene_table *table, uint32_t camera_count);
+
+// The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
+// count: every directional light, and each point and spot light whose range reaches the view's frustum.
+uint32_t cog_scene_lights_cull(const cog_scene_lights *lights, cog_mat4 view_projection, uint32_t *indices);
+
+// Keeps the lights camera_node's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after
+// a collect, up to its camera_count.
+void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_node camera_node, cog_mat4 view_projection);
+
+// scene's lights (render.c), NULL if scene cannot be used.
+cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/sprite", "cog:shaders/text" and
 // "cog:meshes/quad", made once, by the first scene call that may need them: a scene's create, a mesh's get, or a

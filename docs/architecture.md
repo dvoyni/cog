@@ -503,7 +503,8 @@ Lights:
 - A light only describes itself: color, intensity as a plain multiplier, range, cone angles, layers, and whether it should cast shadows. Nothing in it names a rendering technique; shadow map sizes and similar settings belong to the render pipeline, and a pipeline without shadows ignores the request.
 - A light affects only nodes whose layers share a bit with its own, so a UI or a first-person weapon can stay unlit by the world. `CogNode` and `CogLight` in `cog:wgsl/scene` carry their layers, and the lit shader skips a light whose layers share no bit with the node's.
 - Each scene also has an ambient light: a flat color. Environment lighting from an image may come later.
-- Scene collects the lights, computes their world positions and directions, culls them per view by range, and gives shaders the visible ones in one array in group 0. Every pipeline reads the same array.
+- Hiding a light's node, or a node above it, switches the light off: it gives no light and no camera lists it, until the node is shown again.
+- Scene collects the lights, computes their world positions and directions, culls them per view by range, and gives shaders the visible ones in one array in group 0. Every pipeline reads the same array. A camera's visible lights are listed in no particular order.
 
 Render pipelines:
 
