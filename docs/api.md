@@ -1348,7 +1348,8 @@ void      cog_node_set_user_data(cog_node node, uint64_t value);  // the game's 
 uint64_t  cog_node_get_user_data(cog_node node);                  // 0 for a stale node
 
 // Picking: nearest first; tests the ray against the world bounds of visible nodes with a mesh whose layers share
-// a bit with layers. Bounds only, not triangles.
+// a bit with layers. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
+// and a mesh not ready yet has no bounds.
 typedef struct cog_scene_hit {
     cog_node node;
     float    distance;   // along the ray

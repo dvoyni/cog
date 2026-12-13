@@ -40,7 +40,7 @@ const sources = [_]Sources{
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/web", .files = &.{"stubs.c"} },
-    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
+    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
 };
 
 /// The include directories of cog's own sources.
@@ -91,7 +91,7 @@ const test_programs = [_]Sources{
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "cursor_tests.c", "device_tests.c", "disk_tests.c", "display_tests.c", "event_tests.c", "files_tests.c", "gamepad_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "pack_tests.c", "window_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },
 };
 

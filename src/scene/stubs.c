@@ -7,5 +7,3 @@
 // scene
 bool cog_node_get_camera_ray(cog_node, cog_vec2, cog_ray *) { return false; }
 bool cog_node_get_camera_target_pixel(cog_node, cog_vec3, cog_vec2 *) { return false; }
-bool cog_scene_raycast(cog_scene, cog_ray, uint32_t, cog_scene_hit *) { return false; }
-uint32_t cog_scene_raycast_all(cog_scene, cog_ray, uint32_t, cog_scene_hit *, uint32_t) { return 0; }
