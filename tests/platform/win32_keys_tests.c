@@ -27,6 +27,8 @@
 
 #include <imm.h>
 
+#include "win32_real_input.h"
+
 // The scancodes a key message carries, as lParam's bits 16 to 23, and its extended flag, bit 24.
 constexpr uint32_t scancode_count = 0x80;
 
@@ -791,20 +793,34 @@ static bool on_github_actions(void) {
 
 static const char foreground_refused[] = "Windows refuses the foreground to this process, so SendInput cannot reach it";
 
-// Spawns the child and skips where it could not take the foreground.
+// The refusal the child printed and the window it found in the foreground, without the last line's end; NULL where
+// the child took the foreground.
+static const char *refusal_in(struct test_child *child, int *length) {
+    const char *refusal = strstr(child->output, foreground_refused);
+    if (!refusal) return nullptr;
+    *length = (int)strlen(refusal);
+    if (*length && refusal[*length - 1] == '\n') --*length;
+    return refusal;
+}
+
+// Spawns the child and skips where it could not take the foreground, saying which window has it.
 #define SPAWN_IN_FOREGROUND(name, child)                                                                               \
     do {                                                                                                               \
         SPAWN(name, child);                                                                                            \
-        if ((child)->exit_code == 0 && strstr((child)->output, foreground_refused)) SKIP("%s", foreground_refused);    \
+        int refusal_length_;                                                                                           \
+        const char *refusal_ = refusal_in(child, &refusal_length_);                                                    \
+        if ((child)->exit_code == 0 && refusal_) SKIP("%.*s", refusal_length_, refusal_);                              \
     } while (0)
 
 // Brings the test's window to the foreground, stepping until its update reads the focus, at most enough steps to guard
-// against a hang where activation never comes, not to measure time. False, printing why, where Windows refuses.
+// against a hang where activation never comes, not to measure time. False, printing why and which window has the
+// foreground, where Windows refuses.
 static bool take_foreground(void) {
     SetForegroundWindow(cog_window());
     for (int i = 0; i < 100 && !cog_has_window_focus(); i++) cog_test_step();
     if (GetForegroundWindow() == cog_window() && cog_has_window_focus()) return true;
     printf("%s\n", foreground_refused);
+    print_window("  the foreground window", GetForegroundWindow());
     return false;
 }
 
@@ -831,8 +847,10 @@ static bool is_toggle(cog_key key) {
 }
 
 // Each key's US-position scancode sent down, then up: down at the next step, then released. Pause, which the keyboard
-// sends as E1 1D 45, has no scancode KEYEVENTF_SCANCODE can send; Print Screen's press Windows keeps, so it is sent
-// down and up in one step. The toggles are sent twice, leaving them as they were.
+// sends as E1 1D 45, has no scancode KEYEVENTF_SCANCODE can send. Print Screen is left to the window's messages above:
+// sent into the session, it opens Windows' screen capture, a shell surface over every window that takes the foreground
+// and keeps it, from a moment later until something dismisses it, so no test after it would reach its window. The
+// toggles are sent twice, leaving them as they were.
 
 static key_description input_down[COG_KEY_COUNT], input_up[COG_KEY_COUNT];
 static bool input_key[COG_KEY_COUNT];
@@ -846,16 +864,12 @@ static int body_inputting_each_key(void *) {
     }
     for (uint32_t packed_scancode = 0; packed_scancode < 2 * scancode_count; packed_scancode++) {
         cog_key key = cog_windows_key_of_scancode(packed_scancode % scancode_count, is_extended(packed_scancode));
-        if (key == COG_KEY_UNKNOWN || key == COG_KEY_PAUSE || input_key[key]) continue;
-        if (key == COG_KEY_PRINT_SCREEN && packed_scancode != scancode_print_screen) continue;
+        if (key == COG_KEY_UNKNOWN || key == COG_KEY_PAUSE || key == COG_KEY_PRINT_SCREEN || input_key[key]) continue;
         input_key[key] = true;
-        if (key != COG_KEY_PRINT_SCREEN) {
-            input_scancode(packed_scancode, false);
-            cog_test_step();
-            describe(input_down[key], sizeof input_down[key], key);
-        }
+        input_scancode(packed_scancode, false);
+        cog_test_step();
+        describe(input_down[key], sizeof input_down[key], key);
         if (key == COG_KEY_LEFT_SUPER || key == COG_KEY_RIGHT_SUPER) input_unassigned_key();
-        if (key == COG_KEY_PRINT_SCREEN) input_scancode(packed_scancode, false);
         input_scancode(packed_scancode, true);
         cog_test_step();
         describe(input_up[key], sizeof input_up[key], key);
@@ -873,11 +887,10 @@ TEST_CHILD(win32_keys_inputs_each_key) {
     if (refused) return;
     for (int key = COG_KEY_A; key < COG_KEY_COUNT; key++) {
         if (!input_key[key]) continue;
-        bool alone = key == COG_KEY_PRINT_SCREEN;
-        if (!alone && strcmp("down pressed", input_down[key]) != 0)
+        if (strcmp("down pressed", input_down[key]) != 0)
             printf("%s down: %s\n", cog_key_get_label(key), input_down[key]);
-        if (!alone) CHECK_EQ_STR("down pressed", input_down[key]);
-        CHECK_EQ_STR(alone ? "pressed released" : "released", input_up[key]);
+        CHECK_EQ_STR("down pressed", input_down[key]);
+        CHECK_EQ_STR("released", input_up[key]);
     }
     CHECK(input_key[COG_KEY_RIGHT_CTRL] && input_key[COG_KEY_RIGHT_ALT] && input_key[COG_KEY_UP]);
     CHECK(input_key[COG_KEY_INSERT] && input_key[COG_KEY_PAGE_DOWN] && input_key[COG_KEY_KP_ENTER]);
@@ -930,11 +943,17 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     menu_after_alt = thread.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE);
     describe(alt_then_letter[0], sizeof alt_then_letter[0], COG_KEY_LEFT_ALT);
     describe(alt_then_letter[1], sizeof alt_then_letter[1], COG_KEY_A);
-    input_scancode(scancode_left_alt, false);
-    input_scancode(scancode_f4, false);
-    input_scancode(scancode_f4, true);
-    input_scancode(scancode_left_alt, true);
-    for (int i = 0; i < 100 && !closes; i++) cog_test_step();
+    if (strcmp("released", alt_then_letter[0]) != 0)
+        print_window("the Alt tap never reached the window; the foreground window", GetForegroundWindow());
+    // Alt+F4 closes whichever window has the foreground, or on the desktop opens the shell's shut-down dialog, so it is
+    // sent only while the test's window has it.
+    if (GetForegroundWindow() == cog_window()) {
+        input_scancode(scancode_left_alt, false);
+        input_scancode(scancode_f4, false);
+        input_scancode(scancode_f4, true);
+        input_scancode(scancode_left_alt, true);
+        for (int i = 0; i < 100 && !closes; i++) cog_test_step();
+    }
 
     HINSTANCE instance = GetModuleHandleW(nullptr);
     RegisterClassExW(&(WNDCLASSEXW){.cbSize = sizeof(WNDCLASSEXW), .lpfnWndProc = DefWindowProcW,
@@ -1004,11 +1023,11 @@ static void restore_layout(void) {
     layout_switch.switched = nullptr;
 }
 
-// German: AltGr is the right Alt alone, Print Screen reads a press, and both Shifts held and released both read
-// released.
+// German: AltGr is the right Alt alone, and both Shifts held and released both read released. Print Screen is left to
+// the window's messages, as in the test of each key.
 
 static bool german;
-static key_description altgr_input[2][2], print_screen_input, shifts_input[2][2];
+static key_description altgr_input[2][2], shifts_input[2][2];
 
 static int body_inputting_under_german(void *) {
     cog_test_step();
@@ -1027,11 +1046,6 @@ static int body_inputting_under_german(void *) {
     cog_test_step();
     describe(altgr_input[1][0], sizeof altgr_input[1][0], COG_KEY_RIGHT_ALT);
     describe(altgr_input[1][1], sizeof altgr_input[1][1], COG_KEY_LEFT_CTRL);
-
-    input_scancode(scancode_print_screen, false);
-    input_scancode(scancode_print_screen, true);
-    cog_test_step();
-    describe(print_screen_input, sizeof print_screen_input, COG_KEY_PRINT_SCREEN);
 
     input_scancode(scancode_left_shift, false);
     input_scancode(scancode_right_shift, false);
@@ -1055,14 +1069,13 @@ TEST_CHILD(win32_keys_inputs_under_german) {
     CHECK_EQ_STR("", altgr_input[0][1]);
     CHECK_EQ_STR("released", altgr_input[1][0]);
     CHECK_EQ_STR("", altgr_input[1][1]);
-    CHECK_EQ_STR("pressed released", print_screen_input);
     CHECK_EQ_STR("down pressed", shifts_input[0][0]);
     CHECK_EQ_STR("down pressed", shifts_input[0][1]);
     CHECK_EQ_STR("released", shifts_input[1][0]);
     CHECK_EQ_STR("released", shifts_input[1][1]);
 }
 
-TEST(under_german_altgr_reads_the_right_alt_alone_print_screen_a_press_and_both_shifts_held_then_released_both_released) {
+TEST(under_german_altgr_reads_the_right_alt_alone_and_both_shifts_held_then_released_both_released) {
     SKIP_UNLESS_ON_CI("sends key events into the desktop session and loads a keyboard layout");
     struct test_child child;
     SPAWN_IN_FOREGROUND(win32_keys_inputs_under_german, &child);

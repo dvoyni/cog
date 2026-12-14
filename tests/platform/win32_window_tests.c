@@ -22,6 +22,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "win32_real_input.h"
+
 // The resizes heard, each as "resize WxH ", written on the update's thread, read by the body once its step has
 // waited for the update.
 static char resizes_heard[256];
@@ -599,9 +601,109 @@ TEST(windowless_the_display_getters_give_the_primary_monitors_size_in_pixels_and
     check_child(&child);
 }
 
+// A free place for the real-input tests' window, fed rectangles: the screen's windows above it as covers, and the
+// points it needs uncovered as offsets from its frame's top left.
+
+static struct {
+    const RECT *covers;
+    size_t cover_count;
+    const POINT *offsets;
+    size_t offset_count;
+    POINT tried[32];
+    size_t tried_count;
+} placement_search;
+
+static bool is_free_of_covers(POINT top_left, void *) {
+    if (placement_search.tried_count < sizeof placement_search.tried / sizeof *placement_search.tried)
+        placement_search.tried[placement_search.tried_count++] = top_left;
+    for (size_t i = 0; i < placement_search.offset_count; i++) {
+        POINT at = {top_left.x + placement_search.offsets[i].x, top_left.y + placement_search.offsets[i].y};
+        for (size_t j = 0; j < placement_search.cover_count; j++)
+            if (PtInRect(&placement_search.covers[j], at)) return false;
+    }
+    return true;
+}
+
+static bool place_among(const RECT *covers, size_t cover_count, RECT work, SIZE frame_size, POINT start,
+                        POINT *found) {
+    static const POINT offsets[] = {{48, 61}, {108, 151}, {208, 151}};
+    placement_search.covers = covers;
+    placement_search.cover_count = cover_count;
+    placement_search.offsets = offsets;
+    placement_search.offset_count = sizeof offsets / sizeof *offsets;
+    placement_search.tried_count = 0;
+    return find_free_place(work, frame_size, start, is_free_of_covers, nullptr, found);
+}
+
+static const RECT runner_work_area = {0, 0, 1024, 728};
+static const SIZE test_frame_size = {336, 279};
+static const POINT centred_frame = {344, 224};
+
+#define CHECK_POINT(expected_x, expected_y, point)                                                                     \
+    do {                                                                                                               \
+        POINT checked_ = (point);                                                                                      \
+        CHECK_EQ_INT(expected_x, checked_.x);                                                                          \
+        CHECK_EQ_INT(expected_y, checked_.y);                                                                          \
+    } while (0)
+
+TEST(with_nothing_over_its_points_the_real_input_window_stays_where_it_opened) {
+    POINT found = {};
+    CHECK(place_among(nullptr, 0, runner_work_area, test_frame_size, centred_frame, &found));
+    CHECK_POINT(344, 224, found);
+    CHECK_EQ_UINT(1, placement_search.tried_count);
+}
+
+TEST(a_cover_over_the_work_areas_centre_moves_the_real_input_window_to_the_work_areas_top_left) {
+    // Start's menu, as Windows 11 centres it above the taskbar.
+    const RECT start_menu = {262, 180, 762, 728};
+    POINT found = {};
+    CHECK(place_among(&start_menu, 1, runner_work_area, test_frame_size, centred_frame, &found));
+    CHECK_POINT(0, 0, found);
+    CHECK_EQ_UINT(2, placement_search.tried_count);
+}
+
+TEST(a_cover_over_the_work_areas_left_moves_the_real_input_window_along_the_top_row_until_its_points_are_free) {
+    const RECT left_board = {0, 0, 400, 728};
+    POINT found = {};
+    CHECK(place_among(&left_board, 1, runner_work_area, test_frame_size, centred_frame, &found));
+    // The top row's places are 172 apart: 0, 172, 344 and then 516, whose points at x 564 and more are free.
+    CHECK_POINT(516, 0, found);
+    CHECK_POINT(172, 0, placement_search.tried[2]);
+    CHECK_POINT(344, 0, placement_search.tried[3]);
+}
+
+TEST(the_real_input_windows_places_spread_over_the_work_area_and_skip_the_one_it_opened_at) {
+    const RECT everything = runner_work_area;
+    POINT found = {};
+    CHECK(!place_among(&everything, 1, runner_work_area, (SIZE){344, 278}, (POINT){170, 225}, &found));
+    // The start, then 5 by 5 places 170 apart across and 112 or 113 down, less the start's own.
+    CHECK_EQ_UINT(1 + 25 - 1, placement_search.tried_count);
+    CHECK_POINT(170, 225, placement_search.tried[0]);
+    CHECK_POINT(0, 0, placement_search.tried[1]);
+    CHECK_POINT(680, 0, placement_search.tried[5]);
+    CHECK_POINT(0, 112, placement_search.tried[6]);
+    CHECK_POINT(0, 225, placement_search.tried[11]);
+    CHECK_POINT(340, 225, placement_search.tried[12]);
+    CHECK_POINT(510, 450, placement_search.tried[23]);
+    CHECK_POINT(680, 450, placement_search.tried[24]);
+}
+
+TEST(a_real_input_window_larger_than_the_work_area_has_only_the_work_areas_top_left_to_move_to) {
+    const RECT under_the_start = {300, 300, 600, 500};
+    POINT found = {};
+    CHECK(place_among(&under_the_start, 1, (RECT){0, 0, 300, 200}, test_frame_size, (POINT){300, 300}, &found));
+    CHECK_POINT(0, 0, found);
+    CHECK_EQ_UINT(2, placement_search.tried_count);
+    CHECK(!place_among(&(RECT){0, 0, 1000, 1000}, 1, (RECT){0, 0, 300, 200}, test_frame_size, (POINT){300, 300},
+                       &found));
+    CHECK_EQ_UINT(2, placement_search.tried_count);
+}
+
 // The real cursor, on CI's disposable runner alone: moved over the client area with SendInput, the cursor Windows
 // shows there is each shape's system cursor, and none while hidden; and with the foreground, a lock clips it to the
-// centre until focus moves to another window, which lets the clip go.
+// centre until focus moves to another window, which lets the clip go. The cursor's body first raises the window above
+// every other and moves it where no shell surface covers the points the pointer moves to (win32_real_input.h): shown
+// without activation, it can open behind the window in front, which then takes the moves and sets the cursor there.
 
 static bool on_github_actions(void) {
     const char *actions = getenv("GITHUB_ACTIONS");
@@ -628,24 +730,12 @@ static HCURSOR step_until_showing(HCURSOR cursor) {
     return cursor_showing();
 }
 
-// Puts the window above every other without activating it. Shown without activation, it can open behind the window in
-// front, which then takes the pointer's moves over it and sets the cursor there.
-static void raise_above_other_windows(void) {
-    SetWindowPos(cog_window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
-
-// Moves the pointer to the client area's point x, y with SendInput, as a mouse would: false, saying why, where another
+// Moves the pointer to the client area's point with SendInput, as a mouse would: false, saying why, where another
 // window lies over the point or SendInput refuses the move, so the test fails rather than waits for it forever.
-static bool move_pointer_to(int32_t x, int32_t y) {
-    POINT at = {x, y};
+static bool move_pointer_to(POINT client_point) {
+    if (!is_client_point_uncovered(cog_window(), client_point)) return false;
+    POINT at = client_point;
     ClientToScreen(cog_window(), &at);
-    HWND window_at_point = WindowFromPoint(at);
-    if (window_at_point != cog_window()) {
-        char class_name[256] = "";
-        GetClassNameA(window_at_point, class_name, sizeof class_name);
-        printf("a window of class \"%s\" lies over the client area's point %d, %d\n", class_name, (int)x, (int)y);
-        return false;
-    }
     int32_t left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
     int32_t w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     INPUT input = {.type = INPUT_MOUSE,
@@ -659,19 +749,24 @@ static bool move_pointer_to(int32_t x, int32_t y) {
 
 static HCURSOR showing_by_shape[COG_CURSOR_WAIT + 1], showing_hidden;
 
+// The client points the pointer moves to: one for each shape, each another so Windows asks WM_SETCURSOR again, then the
+// hidden cursor's.
+constexpr int real_cursor_point_count = COG_CURSOR_WAIT + 2;
+
 static int body_showing_the_real_cursor(void *) {
-    raise_above_other_windows();
+    POINT points[real_cursor_point_count];
+    for (int i = 0; i < real_cursor_point_count; i++) points[i] = (POINT){100 + i * 10, 120};
+    place_where_uncovered(cog_window(), points, real_cursor_point_count);
     cog_test_step();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
-        // A move to another point each time, so Windows asks WM_SETCURSOR again.
-        if (!move_pointer_to(100 + (int32_t)shape * 10, 120)) return 2;
+        if (!move_pointer_to(points[shape])) return 2;
         showing_by_shape[shape] = step_until_showing(LoadCursorW(nullptr, system_cursors[shape]));
     }
     cog_set_cursor_visible(false);
     cog_test_step();
-    if (!move_pointer_to(200, 120)) return 2;
+    if (!move_pointer_to(points[COG_CURSOR_WAIT + 1])) return 2;
     showing_hidden = step_until_showing(nullptr);
     cog_set_cursor_visible(true);
     cog_test_step();
