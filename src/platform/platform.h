@@ -111,7 +111,7 @@ double cog_loop_frame_delta(void);
 // What a system tells of itself, read once. What it does not tell stays "" or 0.
 typedef struct cog_system_info {
     char os_name[32];
-    char os_version[32];
+    char os_version[65]; // as long as Linux's uname release
     char device_vendor[64];
     char device_name[64];
     char cpu_name[128];
@@ -540,6 +540,11 @@ uint32_t cog_linux_gamepad_connect(const cog_linux_evdev_device *device, int nod
 void cog_linux_gamepad_event(uint32_t slot, uint16_t type, uint16_t code, int32_t value);
 // Frees slot's pad, closing its node.
 void cog_linux_gamepad_disconnect(uint32_t slot);
+
+// Keep-awake on Linux, platform/linux/device.c's, for tests: where the session's screensaver was asked to stay off,
+// waits for a ping's answer from it, so that its answer to Inhibit has been received, for the inhibition's release
+// to read. The main thread's.
+void cog_linux_screensaver_sync(void);
 #endif
 
 #if TARGET_OS_OSX

@@ -99,6 +99,7 @@ struct xdg_wm_base *cog_wayland_wm_base;
 struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
 struct wp_viewporter *cog_wayland_viewporter;
 struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+struct zwp_idle_inhibit_manager_v1 *cog_wayland_idle_inhibit_manager;
 
 static void answer_ping(void *, struct xdg_wm_base *wm_base, uint32_t serial) {
     xdg_wm_base_pong(wm_base, serial);
@@ -202,6 +203,9 @@ static void note_global(void *, struct wl_registry *, uint32_t name, const char 
                !cog_wayland_fractional_scale_manager) {
         cog_wayland_fractional_scale_manager =
             wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name) == 0 &&
+               !cog_wayland_idle_inhibit_manager) {
+        cog_wayland_idle_inhibit_manager = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
     } else if (strcmp(interface, wl_output_interface.name) == 0 && version >= 2) {
         bind_output(name, version);
     }
@@ -251,6 +255,7 @@ void cog_wayland_disconnect(void) {
     cog_wayland_decoration_manager = nullptr;
     cog_wayland_viewporter = nullptr;
     cog_wayland_fractional_scale_manager = nullptr;
+    cog_wayland_idle_inhibit_manager = nullptr;
     output_count = 0;
 }
 

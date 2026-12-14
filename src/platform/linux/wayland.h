@@ -113,6 +113,7 @@ extern cog_wayland_functions cog_wayland;
 #define zxdg_toplevel_decoration_v1_interface cog_zxdg_toplevel_decoration_v1_interface
 
 #include <fractional-scale-v1-client-protocol.h>
+#include <idle-inhibit-unstable-v1-client-protocol.h>
 #include <viewporter-client-protocol.h>
 #include <wayland-client-protocol.h>
 #include <xdg-decoration-unstable-v1-client-protocol.h>
@@ -206,6 +207,7 @@ extern struct xdg_wm_base *cog_wayland_wm_base;
 extern struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
 extern struct wp_viewporter *cog_wayland_viewporter;
 extern struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+extern struct zwp_idle_inhibit_manager_v1 *cog_wayland_idle_inhibit_manager;
 
 // The outputs the compositor announced, each bound as it is, with the integer scale it tells. Whether the window's
 // surface is on an output, as its enter and leave events tell: output is one cog bound, or the call does nothing.
@@ -247,6 +249,12 @@ struct xdg_toplevel *cog_wayland_toplevel(void);
 
 // For tests: the window's libdecor frame, NULL where it has none, as where the compositor decorates it.
 struct libdecor_frame *cog_wayland_libdecor_frame(void);
+
+// Keep-awake, as device.c follows it: while awake, an idle inhibitor on the window's surface, made as the window opens
+// where it is not open yet, where the compositor offers idle-inhibit; destroyed once let go. For tests, the inhibitor,
+// NULL while there is none.
+void cog_wayland_keep_awake(bool awake);
+struct zwp_idle_inhibitor_v1 *cog_wayland_idle_inhibitor(void);
 
 // xdg-decoration's requests the window makes, which a test may put in place of the protocol's own, with a decoration
 // manager of its own in cog_wayland_decoration_manager.

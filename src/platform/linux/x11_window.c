@@ -18,7 +18,8 @@
 // _NET_WM_STATE_FULLSCREEN, asked of the window manager, which applies it: the window reads as fullscreen while
 // _NET_WM_STATE holds it, and a size asked meanwhile is given once it no longer does. Bare X has no window manager, so
 // there fullscreen is never entered. The cursor is x11_cursor.c's and the display x11_display.c's, which a move of the
-// window or RandR's events report anew.
+// window or RandR's events report anew. While keep-awake holds, the server's screensaver is reset as the events are
+// read, every cog_x11_screensaver_reset_interval in the loop's time.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -31,6 +32,7 @@
 #include "cog.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +56,10 @@ static struct {
 
 // The window's state as last reported.
 static cog_window_state state;
+
+// Keep-awake as device.c last set it, and the loop's time from which the screensaver is next reset.
+static bool kept_awake;
+static double next_screensaver_reset;
 
 // What the game asked that the window manager may not show yet.
 static struct {
@@ -342,6 +348,11 @@ static void handle(XEvent *event) {
 }
 
 void cog_x11_read_events(void) {
+    // Sent with the events' read, which flushes the connection.
+    if (kept_awake && cog_hooks.clock() >= next_screensaver_reset) {
+        cog_xlib.XResetScreenSaver(connection);
+        next_screensaver_reset = cog_hooks.clock() + cog_x11_screensaver_reset_interval;
+    }
     XEvent event;
     while (cog_xlib.XPending(connection)) {
         cog_xlib.XNextEvent(connection, &event);
@@ -364,6 +375,11 @@ void cog_x11_close_window_now(void) {
     cog_x11_cursor_focus_lost();
     cog_xlib.XUnmapWindow(connection, window);
     cog_xlib.XSync(connection, False);
+}
+
+void cog_x11_keep_awake(bool awake) {
+    kept_awake = awake;
+    next_screensaver_reset = -INFINITY;
 }
 
 Display *cog_x11_connection(void) {
