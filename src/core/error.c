@@ -6,6 +6,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // The longest message kept, terminator included; a longer one is cut to fit.
@@ -92,6 +93,26 @@ void cog_fail_later(const char *fmt, ...) {
     va_start(args, fmt);
     fail(nullptr, fmt, args);
     va_end(args);
+}
+
+#if defined(__wasm__)
+// cog.js's: stops the frames and shows the page's failure message.
+[[clang::import_module("cog"), clang::import_name("stop_engine")]] void cog_web_stop_engine(void);
+#endif
+
+void cog_fail_engine(const char *fmt, ...) {
+    char message[message_size];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(message, sizeof message, fmt, args);
+    va_end(args);
+    cog_log(COG_LOG_ERROR, "%s", message);
+#if defined(__wasm__)
+    cog_web_stop_engine();
+    __builtin_trap();
+#else
+    exit(1);
+#endif
 }
 
 void cog_forget_logged_errors(void) {

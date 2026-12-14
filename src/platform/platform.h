@@ -432,9 +432,8 @@ typedef struct cog_window_state {
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
 // open with the changes asked so far, the size and resizability always set, to the defaults where the game set none;
-// open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this logs the reason at
-// COG_LOG_ERROR and exits the process with code 1. Once the window is open, calls apply with the changes asked since,
-// if any.
+// open makes the window and gives NULL, or why it could not; then the engine cannot go on, so this fails it with the
+// reason (cog_fail_engine). Once the window is open, calls apply with the changes asked since, if any.
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *), void (*apply)(const cog_window_changes *));
 bool cog_window_is_open(void);  // the main thread's
 void cog_window_snapshot(void); // the main thread's, while no update runs: takes the state updates read

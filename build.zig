@@ -1392,11 +1392,59 @@ fn readRoot(b: *std.Build, path: []const u8) []const u8 {
 }
 
 /// The web target (architecture.md, Build): cog.js installed beside libcog.a,
-/// and `zig build check-web`.
+/// `zig build check-web` and `zig build test-web`.
 fn webBuild(b: *std.Build, o: Options) void {
     if (OsDir.web.builds(o.target.result))
         b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
-    addWebChecks(b);
+    const checker = b.addExecutable(.{
+        .name = "check-web",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
+    addWebChecks(b, checker);
+    addWebTests(b, o.optimize, checker);
+}
+
+/// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
+/// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
+/// `tests/web/` and the minimal example, built as a game links game.wasm and
+/// checked to import nothing from WASI, goes into a folder of its own with
+/// cog.js and the test page, installed as `zig-out/web-tests/<name>/`; then
+/// `tests/web/smoke.js` runs them in Playwright's Chromium. Needs node, and
+/// Playwright where smoke.js says it finds it.
+fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
+    const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
+    const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
+    const cog_js = cogJs(b, "src");
+    const folders = b.addWriteFiles();
+
+    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8 };
+    var games: std.ArrayList(Game) = .empty;
+    for (cFiles(b, "tests/web")) |file|
+        games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
+    games.append(b.allocator, .{ .name = "minimal", .root = "examples/minimal", .files = cFiles(b, "examples/minimal") }) catch @panic("OOM");
+
+    for (games.items) |game| {
+        const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
+        compile.wasi_exec_model = .reactor;
+        const imports = b.addRunArtifact(checker);
+        imports.addArg("imports");
+        imports.addFileArg(compile.getEmittedBin());
+        step.dependOn(&imports.step);
+        _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
+        _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
+        _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
+    }
+    const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });
+    step.dependOn(&install.step);
+
+    const smoke = b.addSystemCommand(&.{"node"});
+    smoke.addFileArg(b.path("tests/web/smoke.js"));
+    smoke.addDirectoryArg(folders.getDirectory());
+    smoke.has_side_effects = true;
+    step.dependOn(&smoke.step);
 }
 
 /// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
@@ -1451,13 +1499,8 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
 /// links game.wasm imports nothing from WASI, libcog.a leaves out the vendored
 /// code the browser stands in for, and cog.js joins a test tree's scripts in
 /// order. Needs llvm-nm or an nm that reads wasm.
-fn addWebChecks(b: *std.Build) void {
+fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     const step = b.step("check-web", "Check the web's libcog.a for WASI imports and left-out code, and cog.js's join");
-    const checker = b.addExecutable(.{
-        .name = "check-web",
-        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
-    });
-    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
     const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
 
     // The table of every function in cog.h and cog_test.h. With no stubs to
@@ -1555,20 +1598,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         const files = cFiles(b, path);
         if (files.len == 0) continue;
 
-        const mod = b.createModule(.{
-            .target = o.target,
-            .optimize = o.optimize,
-            .link_libc = true,
-            // A web game's debug build must import nothing from WASI, as
-            // cogLibrary's (architecture.md, Build).
-            .sanitize_c = if (web and o.optimize == .debug) .trap else null,
-            .stack_protector = if (web) false else null,
-        });
-        // The public headers alone, as a game has them, so a private one fails to build.
-        mod.addIncludePath(b.path("include"));
-        mod.addCSourceFiles(.{ .root = b.path(path), .files = files, .flags = &example_flags });
-        mod.addObjectFile(libcog);
-        linkWgpuNeeds(mod, t);
+        const mod = exampleModule(b, o, libcog, path, files);
 
         // What a game ships (architecture.md, Libraries): a shared library on
         // Android, a reactor module beside cog.js on the web, else an executable.
@@ -1588,6 +1618,27 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
+}
+
+/// The module of a game built as the examples are, of `files` under `root`
+/// for `o`'s target, with the public headers alone, so a private one fails to
+/// build, and held to no warnings, linking `libcog` as a game links it.
+fn exampleModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, root: []const u8, files: []const []const u8) *std.Build.Module {
+    const web = OsDir.web.builds(o.target.result);
+    const mod = b.createModule(.{
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        // A web game's debug build must import nothing from WASI, as
+        // cogLibrary's (architecture.md, Build).
+        .sanitize_c = if (web and o.optimize == .debug) .trap else null,
+        .stack_protector = if (web) false else null,
+    });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFiles(.{ .root = b.path(root), .files = files, .flags = &example_flags });
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    return mod;
 }
 
 /// The folder an example ships as, which a bundle's `--files` would take with

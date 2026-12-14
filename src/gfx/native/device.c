@@ -13,7 +13,6 @@
 
 #include <inttypes.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 const char *cog_gfx_device_failure, *cog_gfx_surface_failure;
@@ -79,8 +78,7 @@ static int length(WGPUStringView text) {
 }
 
 [[noreturn]] static void cannot_go_on(const char *what, const char *why) {
-    cog_log(COG_LOG_ERROR, "cog_run: %s: %s", what, why);
-    exit(1);
+    cog_fail_engine("cog_run: %s: %s", what, why);
 }
 
 static const char *error_name(WGPUErrorType type) {

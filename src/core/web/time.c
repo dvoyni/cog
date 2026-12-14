@@ -1,9 +1,12 @@
-// The web's clock comes from the browser through cog.js; until cog.js brings it, time stands at 0. wasi-libc's
-// clock must never reach the web build, where it would import WASI.
+// The web's clock: performance.now() through cog.js, counted from when cog.js loaded (api.md, Time, random).
+// wasi-libc's clock must never reach the web build, where it would import WASI.
 
 #include "core/core.h"
 #include "cog.h"
 
+// cog.js's: the seconds since it loaded, from performance.now(), which never decreases.
+[[clang::import_module("cog"), clang::import_name("time")]] double cog_web_time(void);
+
 double cog_get_time(void) {
-    return 0;
+    return cog_web_time();
 }

@@ -10,7 +10,6 @@
 #include "cog.h"
 
 #include <inttypes.h>
-#include <stdlib.h>
 #include <string.h>
 
 constexpr cog_size open_size = {1280, 720};
@@ -184,10 +183,7 @@ void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
     if (!changes.size.w) changes.size = open_size;
     if (!changes.resizable_set) changes.resizable_set = changes.resizable = true;
     const char *reason = cog_window_failure ? cog_window_failure : open(&changes);
-    if (reason) {
-        cog_log(COG_LOG_ERROR, "cog_run: the window cannot be made: %s", reason);
-        exit(1);
-    }
+    if (reason) cog_fail_engine("cog_run: the window cannot be made: %s", reason);
     window.open = true;
 }
 

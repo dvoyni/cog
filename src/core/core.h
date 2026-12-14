@@ -23,6 +23,11 @@ static_assert(__STDC_VERSION__ >= 202311L, "cog's sources are C23");
 [[gnu::format(printf, 2, 3)]] void cog_fail_at_call(const char *call, const char *fmt, ...);
 [[gnu::format(printf, 1, 2)]] void cog_fail_later(const char *fmt, ...);
 
+// The engine failing, when it cannot start or go on, as without a GPU device or a window: logs fmt's text at
+// COG_LOG_ERROR, then exits the process with code 1. On the web, where a page cannot exit, cog.js stops the frames and
+// shows the page's failure message in the canvas's place, and a trap ends what was running.
+[[noreturn, gnu::format(printf, 1, 2)]] void cog_fail_engine(const char *fmt, ...);
+
 // What both do with their formatted message, at now, in seconds on core's clock, which tests give.
 void cog_report_error(const char *message, bool at_call, double now);
 
