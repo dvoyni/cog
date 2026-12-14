@@ -108,7 +108,7 @@ const test_programs = [_]Sources{
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" }, .web_stubbed = true },
     // The release game's settle waits for its font and glyphs, which need gfx's web device, until #1615 and the tickets
     // after it.
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "levels.c", "sounds.c" }, .web_stubbed = true },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" }, .web_stubbed = true },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own

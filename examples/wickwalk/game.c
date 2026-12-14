@@ -1,10 +1,12 @@
 // Wickwalk's rules: the yard, the lamplighter, the lanterns, the wisps and the spark, moved by fixed steps of 1/RATE
-// seconds; its levels, loaded one after another under a loading screen while the music plays; the help on its walls
-// and the text over its floor; and the scene that shows them, its stones lit in 3D under its sprites, drawn by the
-// default render.
+// seconds by what the controls ask; its levels, each loaded ahead of its yard and shown under a loading screen while
+// one still loads, as the music plays; the lifecycle, the pause menu, the close prompt, the save and the reload after a
+// device loss; the help on its walls and the text over its floor; and the scene that shows them, its stones lit in 3D
+// under its sprites, drawn by the default render.
 
 #include "game.h"
 
+#include <cog_test.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -97,6 +99,14 @@ static void load_font(void *, cog_resource res, const char *, cog_bytes file, bo
     cog_gfx_font_create(cog_resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
 }
 
+// Shows the controls of the input last used on the bottom wall.
+static void show_controls_line(void) {
+    const char *line = controls_help();
+    if (!strcmp(line, game.controls_line)) return;
+    snprintf(game.controls_line, sizeof game.controls_line, "%s", line);
+    cog_node_set_text(game.controls, game.font, line, &help_style);
+}
+
 // A line of help under the stage at at, in color: laid out once the font has loaded.
 static cog_node help_line(const char *text, cog_vec2 at, cog_color color) {
     cog_node node = cog_node_create(game.scene, game.stage);
@@ -144,12 +154,16 @@ static void show_score(void) {
     cog_node_set_text(game.score_text, game.hud_font, line, &score_style);
 }
 
-// Until the lamplighter first walks in a yard, the message names the keys that walk, by position, as the keyboard's
-// layout labels them: W, A, S and D on QWERTY, Z, Q, S and D on AZERTY.
+// Until the lamplighter first walks in a yard, the message says how, by the input last used: the keys that walk, by
+// position, as the keyboard's layout labels them, W, A, S and D on QWERTY, Z, Q, S and D on AZERTY; the stick; or the
+// touch controls' stick.
 static void prompt_walk(void) {
     char prompt[sizeof game.message_line];
-    snprintf(prompt, sizeof prompt, "Press %s %s %s %s to walk", cog_key_get_label(COG_KEY_W),
-             cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
+    if (game.input == INPUT_GAMEPAD) snprintf(prompt, sizeof prompt, "Tilt the stick to walk");
+    else if (game.input == INPUT_TOUCH) snprintf(prompt, sizeof prompt, "Drag the stick to walk");
+    else
+        snprintf(prompt, sizeof prompt, "Press %s %s %s %s to walk", cog_key_get_label(COG_KEY_W),
+                 cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
     show_message(prompt);
 }
 
@@ -257,6 +271,7 @@ static void lay_out_yard(uint32_t n) {
     game.cleared = 0;
     game.lit_count = 0;
     game.walked = false;
+    game.yard_score = game.score;
     game.player.at = (cog_vec2){0, 0};
     if (game.spark_left) end_spark();
     for (int i = 0; i < LANTERNS; i++) {
@@ -285,10 +300,33 @@ static void lay_out_yard(uint32_t n) {
 static void hear_progress(void *, bool loading, float progress) {
     game.resources_loading = loading;
     game.resources_progress = progress;
+    game.reload_progress_events += game.recovering;
+}
+
+// Unloads the level loaded ahead, if one is.
+static void drop_preload(void) {
+    if (game.preloaded_index < 0) return;
+    cog_resources_unload(&level_ids[game.preloaded_index], 1);
+    game.preloaded_index = -1;
+}
+
+// Loads the level after the one played ahead, so it is ready by the time the yard is cleared.
+static void preload_next(void) {
+    int next = (game.level_index + 1) % LEVEL_COUNT;
+    if (next == game.level_index || next == game.preloaded_index) return;
+    drop_preload();
+    game.preloaded_index = next;
+    cog_resources_load(&level_ids[next], 1);
 }
 
 void level_load(int index) {
     game.loading_index = index;
+    // One loaded ahead is held already: its hold becomes the load's.
+    if (index == game.preloaded_index) {
+        game.preloaded_index = -1;
+        return;
+    }
+    drop_preload();
     cog_resources_load(&level_ids[index], 1);
 }
 
@@ -303,6 +341,7 @@ static void begin_level(void) {
     game.failed_in_a_row = 0;
     cog_node_set_text(game.level_name, game.hud_font, game.level.name, &level_name_style);
     lay_out_yard(game.yard + 1);
+    preload_next();
 }
 
 // The level loaded, failed: released, and shown for FAILED_TIME, before the next level loads, unless every level has
@@ -317,6 +356,13 @@ static void fail_level(void) {
     else game.loading_index = -1;
 }
 
+// The loading screen: how far everything loading has come, as the progress event last said.
+static void show_loading(void) {
+    char loading[sizeof game.message_line];
+    snprintf(loading, sizeof loading, "Loading %d%%", (int)(100 * game.resources_progress));
+    show_message(loading);
+}
+
 // Moves the level's loading on an update: whether a yard is played, false while a level loads or its failure shows.
 static bool wait_for_level(void) {
     if (game.failure_notice_left) {
@@ -325,12 +371,9 @@ static bool wait_for_level(void) {
     }
     if (game.loading_index < 0) return game.level_index >= 0;
     switch (cog_get_resource_state(level_ids[game.loading_index])) {
-    case COG_RESOURCE_PENDING: {
-        char loading[sizeof game.message_line];
-        snprintf(loading, sizeof loading, "Loading %d%%", (int)(100 * game.resources_progress));
-        show_message(loading);
+    case COG_RESOURCE_PENDING:
+        show_loading();
         return false;
-    }
     case COG_RESOURCE_READY:
         begin_level();
         return true;
@@ -358,19 +401,14 @@ static void drift(thing *w) {
 
 // ---- the lamplighter
 
-// Walks the lamplighter a step the way the keys held say, by position: WASD or the arrows. Its walk plays while it
-// walks, and it faces the way it last walked across.
-static void walk(void) {
-    cog_vec2 way = {
-        (float)(cog_is_key_down(COG_KEY_D) || cog_is_key_down(COG_KEY_RIGHT)) -
-            (float)(cog_is_key_down(COG_KEY_A) || cog_is_key_down(COG_KEY_LEFT)),
-        (float)(cog_is_key_down(COG_KEY_W) || cog_is_key_down(COG_KEY_UP)) -
-            (float)(cog_is_key_down(COG_KEY_S) || cog_is_key_down(COG_KEY_DOWN)),
-    };
+// Walks the lamplighter a step the way the controls say, a unit vector. Its walk plays while it walks, it faces the
+// way it last walked across, and a spark not aimed flies the way it last walked.
+static void walk(cog_vec2 way) {
     bool walking = way.x != 0 || way.y != 0;
     game.walked |= walking;
     if (walking) {
-        game.player.at = cog_vec2_add(game.player.at, cog_vec2_scale(cog_vec2_normalize(way), WALK_SPEED / RATE));
+        game.facing = way;
+        game.player.at = cog_vec2_add(game.player.at, cog_vec2_scale(way, WALK_SPEED / RATE));
         cog_vec2 most = cog_vec2_sub(INSIDE, PLAYER_HALF);
         game.player.at.x = cog_clamp(game.player.at.x, -most.x, most.x);
         game.player.at.y = cog_clamp(game.player.at.y, -most.y, most.y);
@@ -395,6 +433,7 @@ static void touch_wisps(void) {
     for (int i = 0; i < game.wisp_count; i++) {
         if (!overlap(game.player.at, PLAYER_BOX, game.wisps[i].at, WISP_BOX)) continue;
         play(game.sounds.hit, game.player.at);
+        controls_feel_hit();
         if (--game.lives == 0) {
             cog_node_set_sprite_color(game.player.node, WHITE);
             lay_out_yard(game.yard);
@@ -453,14 +492,130 @@ static void draw_hitboxes(void) {
     if (game.spark_left) draw_hitbox(stage, game.spark.at, SPARK_BOX, (cog_color){255, 255, 255, 255});
 }
 
+// ---- the lifecycle
+
+// Saves the progress: the level, the yard and the score as the yard began. Nothing is saved before the first level,
+// or where there is no user data folder.
+static void save_progress(void) {
+    if (game.level_index < 0 || !game.saves.id) return;
+    char text[96];
+    int length = snprintf(text, sizeof text, "wickwalk 1\nlevel %d\nyard %u\nscore %u\n", game.level_index,
+                          (unsigned)game.yard, (unsigned)game.yard_score);
+    // The data is copied at the call. Closed at once, the write still completes, and suspending and quitting wait for
+    // it.
+    cog_file_close(cog_file_write(SAVE_PATH, (cog_bytes){text, (size_t)length}));
+}
+
+// Starts the game from the save once its read is done, or from the first level where there is none: false until then.
+static bool read_save(void) {
+    if (!game.save_read.id) return true;
+    cog_file_state state = cog_file_poll(game.save_read);
+    if (state == COG_FILE_PENDING) return false;
+    int level = 0;
+    unsigned yard = 1, score = 0;
+    if (state == COG_FILE_READY) {
+        cog_bytes data = cog_file_get_data(game.save_read);
+        char text[96] = "";
+        memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
+        if (sscanf(text, "wickwalk 1 level %d yard %u score %u", &level, &yard, &score) != 3 || level < 0 ||
+            level >= LEVEL_COUNT || yard < 1) {
+            cog_log(COG_LOG_WARN, "%s is no save of Wickwalk's, so the game starts anew", SAVE_PATH);
+            level = 0, yard = 1, score = 0;
+        }
+    }
+    cog_file_close(game.save_read);
+    game.save_read = (cog_file){};
+    game.yard = yard - 1;   // the level laid out lays the next yard out
+    game.score = score;
+    level_load(level);
+    return true;
+}
+
+// Pauses, or plays on. The effects pause while the yard holds still; the music plays on.
+static void set_paused(bool paused) {
+    game.paused = paused;
+    cog_bus_set_paused(game.effects, game.paused || game.closing);
+}
+
+// Closing asks whether to save before quitting. A second close quits without saving, as Back pressed twice does on
+// phones.
+static void on_close(void *) {
+    if (game.closing) {
+        cog_quit();
+        return;
+    }
+    game.closing = true;
+    cog_bus_set_paused(game.effects, true);
+}
+
+static void answer_close(const controls *c) {
+    if (c->save) save_progress();
+    if (c->save || c->quit) {
+        cog_quit();
+    } else if (c->back) {
+        game.closing = false;
+        set_paused(game.paused);
+    }
+}
+
+static void on_focus(void *, bool focused) {
+    if (!focused) set_paused(true);
+}
+
+static void on_suspend(void *) {
+    save_progress();
+}
+
+static void on_resume(void *) {
+    set_paused(true);
+}
+
+// Memory is low: the level loaded ahead goes, with what only it holds; it loads again once its yard comes.
+static void on_low_memory(void *) {
+    drop_preload();
+}
+
+static void on_gamepad(void *, uint32_t, bool connected) {
+    if (!connected) set_paused(true);
+}
+
+// The device was lost and made again: every id holding GPU objects is loading again, the atlas's sprites among them,
+// and the loading screen covers it.
+static void on_gfx_lost(void *) {
+    game.recovering = true;
+}
+
+// ---- each update
+
 static void update(void *) {
     fit_view();
+    controls c = controls_read();
     if (cog_is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
     bool alt = cog_is_key_down(COG_KEY_LEFT_ALT) || cog_is_key_down(COG_KEY_RIGHT_ALT);
     if (cog_is_key_pressed(COG_KEY_F11) || (alt && cog_is_key_pressed(COG_KEY_ENTER)))
         cog_set_window_fullscreen(!cog_is_window_fullscreen());
+    if (c.lose_device) cog_test_lose_device();
     start_music();
     show_score();
+    show_controls_line();
+    if (!read_save()) return;
+    // The close prompt, the pause menu and the loading screen of a reload hold the yard still, in that order.
+    if (game.closing) {
+        show_message(controls_close_message());
+        answer_close(&c);
+        return;
+    }
+    if (c.pause) set_paused(!game.paused);
+    if (game.paused) {
+        show_message(controls_pause_message());
+        return;
+    }
+    // The reload's loading screen shows until the update whose progress event says it is done, that one included.
+    if (game.recovering) {
+        show_loading();
+        game.recovering = game.resources_loading;
+        return;
+    }
     // While a level loads, or its failure shows, the yard holds still.
     if (!wait_for_level()) return;
 
@@ -468,12 +623,12 @@ static void update(void *) {
         level_load((game.level_index + 1) % LEVEL_COUNT);
         return;
     }
-    walk();
+    walk(c.way);
     if (!game.walked) prompt_walk();
     else show_message("");
     cog_node_set_position(game.lantern_light, (cog_vec3){game.player.at.x, game.player.at.y, LANTERN_HEIGHT});
-    if (cog_is_mouse_button_pressed(COG_MOUSE_LEFT) && !game.spark_left)
-        throw_spark(to_yard(cog_get_mouse_position()));
+    if (c.act && !game.spark_left)
+        throw_spark(c.aimed ? to_yard(c.target) : cog_vec2_add(game.player.at, game.facing));
     fly_spark();
     for (int i = 0; i < game.wisp_count; i++) drift(&game.wisps[i]);
     touch_wisps();
@@ -485,6 +640,7 @@ void game_start(void) {
     cog_set_window_title("Wickwalk");
     cog_set_window_size((cog_size){1280, 720});
     cog_set_window_min_size((cog_size){YARD_WIDTH, YARD_HEIGHT});
+    cog_set_window_orientation(COG_ORIENTATION_LANDSCAPE);
     cog_set_update_rate(RATE, 0);
 
     // One atlas, sampled nearest for pixel art, which the game's loaders draw every sprite into by id.
@@ -503,6 +659,11 @@ void game_start(void) {
     game.hud_font = cog_gfx_font_get(HUD_FONT);
     levels_register();
     cog_on_resource_progress(hear_progress, nullptr);
+
+    // Saves go to the game's own folder in the user's data folder, mounted at "saves" and asked before anything else.
+    // Where there is none, the game plays without saves.
+    game.saves = cog_fs_rw_create_disk(APP_NAME, "");
+    if (game.saves.id) cog_fs_mount_read_write(game.saves, "saves", 100);
 
     game.effects = cog_bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
@@ -567,8 +728,19 @@ void game_start(void) {
     game.level_name = hud_text(level_name_at);
     game.score_text = hud_text(score_at);
     game.message = hud_text(message_at);
+    controls_create();
 
-    game.level_index = -1;
-    level_load(0);
+    cog_on_window_close(on_close, nullptr);
+    cog_on_window_focus(on_focus, nullptr);
+    cog_on_app_suspend(on_suspend, nullptr);
+    cog_on_app_resume(on_resume, nullptr);
+    cog_on_app_low_memory(on_low_memory, nullptr);
+    cog_on_gamepad_connect(on_gamepad, nullptr);
+    cog_on_gfx_lost(on_gfx_lost, nullptr);
+
+    // The first level loads once the save has been read: the saved one, or the first without a save.
+    game.level_index = game.loading_index = game.preloaded_index = -1;
+    game.facing = (cog_vec2){1, 0};
+    game.save_read = cog_file_read(SAVE_PATH);
     cog_on_update(update, nullptr);
 }
