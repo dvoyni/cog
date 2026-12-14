@@ -28,8 +28,6 @@ static const unsigned char sine_mp3[] = {
 #embed "fixtures/sine.mp3"
 };
 
-constexpr double sine_hz = 440, pi = 3.14159265358979323846;
-
 // ---- What the tests share.
 
 // The test waveform, stereo, longer than a streamed voice's ring at the mix's rate, so its reads wrap around it.
@@ -47,31 +45,6 @@ static uint32_t first_unlike(uint32_t at, uint32_t from, uint32_t frames, uint32
     for (uint32_t i = 0; i < count; i++)
         if (fabsf(rendered[at + i] - waveform[(from * 2 + i) % (frames * 2)]) > 1e-6f) return i;
     return count;
-}
-
-// The frequency of the sine rendered in side's channel from frame `from` to frame `to`, from its rising zero
-// crossings, each placed between its two frames.
-static double frequency_of(uint32_t side, uint32_t from, uint32_t to) {
-    double first = -1, last = -1;
-    uint32_t crossings = 0;
-    for (uint32_t i = from; i + 1 < to; i++) {
-        float a = rendered[i * 2 + side], b = rendered[(i + 1) * 2 + side];
-        if (a >= 0 || b < 0) continue;
-        double at = i + a / (a - b);
-        if (first < 0) first = at;
-        last = at;
-        crossings++;
-    }
-    return crossings > 1 ? (crossings - 1) * (double)rate / (last - first) : 0;
-}
-
-// The sound handle holds, as audio's private header has it, its reference given back: it stays while the test holds
-// the sound's handle.
-static const cog_audio_sound *sound_of(cog_sound sound) {
-    cog_resource_state state;
-    cog_audio_sound *s = cog_audio_sound_take(sound.id, nullptr, &state);
-    if (s) cog_audio_sound_drop(s);
-    return s;
 }
 
 // A game file system mounted at the root in the default's place, serving files from memory.
@@ -135,14 +108,6 @@ TEST(a_streamed_stereo_wav_renders_the_same_samples_as_decoded_then_silence) {
 }
 
 // ---- Sines: each format at its frequency on both channels, decoded and streamed alike, its duration its length.
-
-constexpr uint32_t mono_wav_rate = 44100;
-static float mono_sine[mono_wav_rate];
-
-static cog_bytes mono_sine_wav(void) {
-    for (uint32_t i = 0; i < mono_wav_rate; i++) mono_sine[i] = 0.5f * (float)sin(2 * pi * sine_hz * i / mono_wav_rate);
-    return wav_at(mono_sine, mono_wav_rate, 1, mono_wav_rate);
-}
 
 static float first_render[most_frames * 2];
 
@@ -412,7 +377,11 @@ static void check_loading(void) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("effects/broken.mp3"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_sound_get_state(bad));
     CHECK(!sound_of(wav)->streamed);
+#if defined(__wasm__)
+    CHECK(sound_of(wav)->buffer);
+#else
     CHECK(sound_of(wav)->frames);
+#endif
     CHECK(sound_of(ogg)->streamed);
     CHECK(!sound_of(ogg)->frames);
     CHECK_EQ_FLOAT(25000.0 / rate, cog_sound_get_duration(wav), 1e-6);

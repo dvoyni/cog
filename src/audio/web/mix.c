@@ -4,10 +4,10 @@
 // Threads on web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
 // in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
-// bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its frames into a gain node, then
-// a channel splitter with a gain node per side and a merger, into its bus's, and a voice of a streamed sound an
-// AudioWorkletNode fed from here into the same: no panner nodes, since cog computes each voice's side gains itself, as
-// natively (cog_audio_voice_side_gains), and sets only their results.
+// bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its sound's AudioBuffer
+// (web/sound.c) into a gain node, then a channel splitter with a gain node per side and a merger, into its bus's,
+// and a voice of a streamed sound an AudioWorkletNode fed from here into the same: no panner nodes, since cog
+// computes each voice's side gains itself, as natively (cog_audio_voice_side_gains), and sets only their results.
 //
 // WebAudio renders, so nothing renders here: the calls' bookkeeping is native's (voice.c, bus.c), and after it is
 // applied each frame, what it changed is handed to cog.js's nodes: each new fade as a linear ramp of a gain, a pitch as
@@ -64,13 +64,11 @@ cog_web_audio_bus_make(uint32_t parent, float volume);
 [[clang::import_module("cog"), clang::import_name("audio_bus_move")]] void
 cog_web_audio_bus_move(uint32_t bus, uint32_t parent);
 
-// A voice of frame_count frames of channels at sample_rate from frames, interleaved, playing into bus's node from its
-// first frame at volume and rate, with left_gain and right_gain its side gains, looping where loop holds, held from the
-// start where held does. Its sound is mixed to mono before its side gains where mixed_to_mono holds, as a spatial
-// voice's.
+// A voice of a sound's AudioBuffer, by its number (web/sound.c), playing into bus's node from its first frame at volume
+// and rate, with left_gain and right_gain its side gains, looping where loop holds, held from the start where held
+// does. Its sound is mixed to mono before its side gains where mixed_to_mono holds, as a spatial voice's.
 [[clang::import_module("cog"), clang::import_name("audio_voice_make")]] uint32_t
-cog_web_audio_voice_make(uint32_t bus, const float *frames, uint32_t frame_count, uint32_t channels,
-                         uint32_t sample_rate, float volume, float rate, float left_gain, float right_gain,
+cog_web_audio_voice_make(uint32_t bus, uint32_t buffer, float volume, float rate, float left_gain, float right_gain,
                          bool mixed_to_mono, bool loop, bool held);
 
 // Sets the voice's side gains from now on.
@@ -182,10 +180,9 @@ static bool start(cog_audio_voice *voice) {
                                                 mixed->side_gains[0], mixed->side_gains[1], voice->spatial,
                                                 mixed->held);
     } else {
-        mixed->node = cog_web_audio_voice_make(node_of(voice->bus), sound->frames, (uint32_t)sound->frame_count,
-                                               sound->channels, sound->sample_rate, voice->fade.gain, voice->pitch,
-                                               mixed->side_gains[0], mixed->side_gains[1], voice->spatial,
-                                               voice->loop, mixed->held);
+        mixed->node = cog_web_audio_voice_make(node_of(voice->bus), sound->buffer, voice->fade.gain, voice->pitch,
+                                               mixed->side_gains[0], mixed->side_gains[1], voice->spatial, voice->loop,
+                                               mixed->held);
     }
     voice->playing = mixed;
     return true;

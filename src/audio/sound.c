@@ -1,6 +1,6 @@
 // Sounds created from any thread into their handles, decoded, or their format read when streamed, in a background job
-// item, their states, durations, gets and destroys (api.md, audio and Resources; architecture.md, Audio, Resources and
-// Errors; audio.h).
+// item, decoded by the browser first on the web, their states, durations, gets and destroys (api.md, audio and
+// Resources; architecture.md, Audio, Resources and Errors; audio.h).
 //
 // A sound starts with two references, its handle's and its read's; each voice of it the mix holds takes another.
 // Taking one by its handle and the handle's destroy giving up its own go under one lock, so a sound looked up is never
@@ -16,6 +16,9 @@ static cog_mutex lock;
 
 void cog_audio_sound_drop(cog_audio_sound *sound) {
     if (__atomic_sub_fetch(&sound->refs, 1, __ATOMIC_ACQ_REL)) return;
+#if defined(__wasm__)
+    cog_audio_web_free_buffer(sound);
+#endif
     cog_free(sound->file);
     cog_free(sound->frames);
     cog_free(sound);
@@ -43,8 +46,9 @@ cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_res
     return nullptr;
 }
 
-// Reads sound's file: its format, and all of its frames unless it is streamed. False, with why, if it does not.
-static bool read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
+// Reads sound's file with cog's decoders: its format, and all of its frames unless it is streamed. False, with why,
+// if it does not.
+static bool decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
     cog_audio_format format;
     cog_audio_reader *reader = cog_audio_reader_open(sound->file, sound->file_size, &format, why);
     if (!reader) return false;
@@ -62,13 +66,30 @@ static bool read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
     return read;
 }
 
-// A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference. A
-// streamed sound keeps its file for its voices.
+// Reads sound's file: READY once read, FAILED, with why, if it does not read, and on the web PENDING while the browser
+// decodes a decoded sound, which cog's decoders decode only if the browser leaves it to them.
+static cog_resource_state read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
+#if defined(__wasm__)
+    if (!sound->streamed) {
+        if (!cog_audio_web_decode_by_browser(sound)) return COG_RESOURCE_PENDING;
+        if (sound->buffer) return COG_RESOURCE_READY;
+        if (!decode(sound, why)) return COG_RESOURCE_FAILED;
+        cog_audio_web_frames_to_buffer(sound);
+        return COG_RESOURCE_READY;
+    }
+#endif
+    return decode(sound, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
+}
+
+// A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference,
+// called again the next frame while the browser decodes it. A streamed sound keeps its file for its voices.
 static bool read_item(void *payload, uint32_t) {
     cog_audio_sound *sound = payload;
     if (!__atomic_load_n(&sound->released, __ATOMIC_ACQUIRE)) {
         char why[cog_audio_why_size];
-        if (read_sound(sound, why)) {
+        cog_resource_state state = read_sound(sound, why);
+        if (state == COG_RESOURCE_PENDING) return false;
+        if (state == COG_RESOURCE_READY) {
             // Before it reads READY, so a mix rendered after that starts its voices.
             __atomic_store_n(&sound->state, COG_RESOURCE_READY, __ATOMIC_RELEASE);
             cog_resource_ready(sound->handle, sound);

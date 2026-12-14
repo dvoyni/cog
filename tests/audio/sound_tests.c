@@ -191,7 +191,8 @@ TEST(a_sound_created_from_a_job_reads_pending_then_ready_and_bytes_of_no_format_
     CHECK_EQ_STR(expected, after_version(&child));
 }
 
-// A failed sound: playing it returns 0 with the reason in the last error.
+// A failed sound: its failure is logged once with its id, setting no last error, and playing it returns 0 with the
+// reason in the last error.
 
 static char play_error[160];
 
@@ -199,6 +200,7 @@ static void check_playing_a_failed_sound(void) {
     cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     wait_for_errors(1);
+    CHECK_EQ_STR("", cog_get_last_error());
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
     snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
     char expected[160];
@@ -211,11 +213,19 @@ TEST_CHILD(plays_a_failed_sound) {
     run_without_device(nullptr, check_playing_a_failed_sound);
 }
 
-TEST(playing_a_failed_sound_returns_0_and_sets_the_last_error) {
+TEST(a_failed_sound_is_logged_once_with_its_id_and_playing_it_returns_0_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x"));
+    const char *output = after_version(&child);
+    uint64_t handle = 0;
+    CHECK(sscanf(output, "ERROR: sound 0x%" SCNx64, &handle) == 1);
+    char expected[200];
+    snprintf(expected, sizeof expected,
+             "ERROR: sound 0x%016" PRIx64 ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x%016" PRIx64
+             " failed\n",
+             handle, handle);
+    CHECK_EQ_STR(expected, output);
 }
 
 // A sound whose id failed, since its loader's bytes are of no format: playing it returns 0 with the id in the last error.
