@@ -1,6 +1,7 @@
 // libwayland-client and libdecor loaded at run time into cog_wayland and cog_libdecor (architecture.md, Platform code;
 // wayland.h): dlopen'd once, as the first window opens, so a windowless run never loads them; the connection to the
-// compositor with the interfaces it announces and its outputs' scales; and the choice between Wayland and X11.
+// compositor with the interfaces it announces, its seat's capabilities and its outputs' scales; and the choice between
+// Wayland and X11.
 
 #include "platform/linux/wayland.h"
 #include "cog.h"
@@ -99,12 +100,32 @@ struct xdg_wm_base *cog_wayland_wm_base;
 struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
 struct wp_viewporter *cog_wayland_viewporter;
 struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+struct wl_seat *cog_wayland_seat;
+struct zwp_text_input_manager_v3 *cog_wayland_text_input_manager;
 
 static void answer_ping(void *, struct xdg_wm_base *wm_base, uint32_t serial) {
     xdg_wm_base_pong(wm_base, serial);
 }
 
 static const struct xdg_wm_base_listener wm_base_listener = {.ping = answer_ping};
+
+// ---- The seat
+
+static uint32_t seat_capabilities;
+
+static void hear_seat_capabilities(void *, struct wl_seat *, uint32_t capabilities) {
+    seat_capabilities = capabilities;
+    // Before the window opens, cog_wayland_open_keyboard reads them.
+    if (cog_wayland_surface()) cog_wayland_follow_keyboard_capability(capabilities & WL_SEAT_CAPABILITY_KEYBOARD);
+}
+
+static void hear_seat_name(void *, struct wl_seat *, const char *) {}
+
+static const struct wl_seat_listener seat_listener = {.capabilities = hear_seat_capabilities, .name = hear_seat_name};
+
+uint32_t cog_wayland_seat_capabilities(void) {
+    return seat_capabilities;
+}
 
 // ---- The outputs
 
@@ -202,6 +223,12 @@ static void note_global(void *, struct wl_registry *, uint32_t name, const char 
                !cog_wayland_fractional_scale_manager) {
         cog_wayland_fractional_scale_manager =
             wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(interface, wl_seat_interface.name) == 0 && !cog_wayland_seat) {
+        // Version 10 would have the keyboard send its own repeats, which cog makes itself.
+        cog_wayland_seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 9 ? version : 9);
+        wl_seat_add_listener(cog_wayland_seat, &seat_listener, nullptr);
+    } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 && !cog_wayland_text_input_manager) {
+        cog_wayland_text_input_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
     } else if (strcmp(interface, wl_output_interface.name) == 0 && version >= 2) {
         bind_output(name, version);
     }
@@ -251,6 +278,9 @@ void cog_wayland_disconnect(void) {
     cog_wayland_decoration_manager = nullptr;
     cog_wayland_viewporter = nullptr;
     cog_wayland_fractional_scale_manager = nullptr;
+    cog_wayland_seat = nullptr;
+    cog_wayland_text_input_manager = nullptr;
+    seat_capabilities = 0;
     output_count = 0;
 }
 

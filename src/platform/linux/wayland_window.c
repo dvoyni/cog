@@ -7,7 +7,8 @@
 // pings are answered as events are read (wayland.c). The window reports its state at each configure, so the shared
 // code records the resize and focus events: a configure's size, where it gives one; fullscreen while it holds
 // `fullscreen`; focus while it holds `activated`; minimised while it holds `suspended`, which xdg-shell 6 adds. Its
-// close is the close event, and the window stays open. The toplevel's calls all sit here.
+// close is the close event, and the window stays open. The toplevel's calls all sit here; the seat's keyboard is
+// wayland_keys.c's, taken as the window opens, its repeats and IBus's answers read after each frame's events.
 //
 // Decorations: the compositor's, asked through xdg-decoration where it offers it; otherwise a libdecor frame, which
 // takes the toplevel's role, so every xdg-shell call goes through it, its configure acknowledged at once and
@@ -429,6 +430,7 @@ static void make_toplevel(void) {
 const char *cog_wayland_open_window(const cog_window_changes *changes) {
     surface = wl_compositor_create_surface(cog_wayland_compositor);
     wl_surface_add_listener(surface, &surface_listener, nullptr);
+    cog_wayland_open_keyboard();
     if (cog_wayland_fractional_scale_manager && cog_wayland_viewporter) {
         viewport = wp_viewporter_get_viewport(cog_wayland_viewporter, surface);
         fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(cog_wayland_fractional_scale_manager,
@@ -448,6 +450,7 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
         if (dispatch(true) < 0) return "the Wayland compositor closed the connection before configuring the window";
     opened = true;
     report();
+    cog_wayland_apply_text_input(changes);
     // Fullscreen once open, as a libdecor frame takes it only once mapped.
     if (changes->fullscreen_set && changes->fullscreen) {
         window.fullscreen_asked = true;
@@ -458,6 +461,7 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
 }
 
 void cog_wayland_apply_window_changes(const cog_window_changes *changes) {
+    cog_wayland_apply_text_input(changes);
     if (changes->title) set_title(changes->title);
     if (!changes->size.w && !changes->min_size.w && !changes->resizable_set && !changes->fullscreen_set) return;
     if (changes->resizable_set) window.resizable = changes->resizable;
@@ -496,6 +500,8 @@ void cog_wayland_read_events(void) {
     reading_events = false;
     if (report_held) report();
     report_held = false;
+    cog_wayland_repeat_keys();
+    cog_wayland_read_ime();
 }
 
 void cog_wayland_close_window_now(void) {
