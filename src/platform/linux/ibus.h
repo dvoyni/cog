@@ -46,6 +46,11 @@ void cog_ibus_set_focus(bool focused);
 // through Compose.
 bool cog_ibus_hold_key(struct xkb_state *state, xkb_keycode_t keycode, bool down);
 
+// Whether IBus counts as gone while text input is on, as after a lookup that found nothing or a key it left
+// unanswered: the caller types through what comes after IBus meanwhile, such as Wayland's text-input-v3. False while
+// IBus is looked up, while it answers, and while text input is off.
+bool cog_ibus_is_gone(void);
+
 // Each frame, after its window's events: reads what IBus sent without waiting, goes on looking it up, and gives what
 // is settled, in typing order, as text and keys: a key IBus passed over types its text, CommitText commits its text,
 // and ForwardKeyEvent reports the key it names with the text its keysym types. A key unanswered for the timeout lets

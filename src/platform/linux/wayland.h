@@ -1,8 +1,8 @@
 // What Linux's Wayland files in platform/linux/ offer each other and cog's tests: libwayland-client's and libdecor's
 // functions, loaded at run time from libwayland-client.so.0 and libdecor-0.so.0 into tables compiled against the
 // vendored headers, so a game links no Wayland library (architecture.md, Platform code); the protocols' code, compiled
-// into cog by wayland_protocols.c; the choice between Wayland and X11; the window's connection, its outputs and its
-// toplevel. All of it is the main thread's.
+// into cog by wayland_protocols.c; the choice between Wayland and X11; the window's connection, its outputs, its seat
+// and its toplevel; and the seat's keyboard and text input. All of it is the main thread's.
 
 #ifndef COG_PLATFORM_LINUX_WAYLAND_H
 #define COG_PLATFORM_LINUX_WAYLAND_H
@@ -117,6 +117,7 @@ extern cog_wayland_functions cog_wayland;
 #include <idle-inhibit-unstable-v1-client-protocol.h>
 #include <pointer-constraints-unstable-v1-client-protocol.h>
 #include <relative-pointer-unstable-v1-client-protocol.h>
+#include <text-input-unstable-v3-client-protocol.h>
 #include <viewporter-client-protocol.h>
 #include <wayland-client-protocol.h>
 #include <wayland-cursor.h>
@@ -248,9 +249,12 @@ extern struct wl_shm *cog_wayland_shm;
 extern struct wp_cursor_shape_manager_v1 *cog_wayland_cursor_shape_manager;
 extern struct zwp_relative_pointer_manager_v1 *cog_wayland_relative_pointer_manager;
 extern struct zwp_pointer_constraints_v1 *cog_wayland_pointer_constraints;
+// text-input-v3's manager.
+extern struct zwp_text_input_manager_v3 *cog_wayland_text_input_manager;
 
 // What the seat has, as its capabilities event told it last: WL_SEAT_CAPABILITY_ bits, 0 without a seat. As they
-// change once the window is open, its pointer follows (cog_wayland_follow_pointer_capability).
+// change once the window is open, its keyboard and its pointer follow (cog_wayland_follow_keyboard_capability and
+// cog_wayland_follow_pointer_capability).
 uint32_t cog_wayland_seat_capabilities(void);
 
 // The outputs the compositor announced, each bound as it is, with the integer scale it tells. Whether the window's
@@ -404,5 +408,56 @@ typedef struct cog_wayland_cursor_calls {
     void (*destroy_locked_pointer)(struct zwp_locked_pointer_v1 *locked_pointer);
 } cog_wayland_cursor_calls;
 extern cog_wayland_cursor_calls cog_wayland_cursor_requests;
+
+// ---- The keyboard and text input, wayland_keys.c's, for wayland_window.c
+
+// As the window opens: makes the seat's text-input-v3 where the compositor offers it, and takes the seat's keyboard
+// where it has one.
+void cog_wayland_open_keyboard(void);
+
+// Takes the seat's keyboard as it gains one, and lets it go, releasing what is down, as it loses it.
+void cog_wayland_follow_keyboard_capability(bool has_keyboard);
+
+// Turns text input on or off as changes ask: IBus looked up again as it turns on, text-input-v3 enabled where IBus
+// counts as gone.
+void cog_wayland_apply_text_input(const cog_window_changes *changes);
+
+// Each frame, after its events: gives a held key's repeats due by cog_hooks.clock, each a down of the key and its text
+// typed again.
+void cog_wayland_repeat_keys(void);
+
+// Each frame, after the repeats: reads what IBus sent, and enables text-input-v3 where IBus is found gone meanwhile.
+void cog_wayland_read_ime(void);
+
+// The seat's text-input-v3, made as the window opens, NULL where the compositor offers none. A test may set one of its
+// own, with cog_wayland_text_input_requests put in place, since no compositor can be asked whether a client enabled it.
+extern struct zwp_text_input_v3 *cog_wayland_text_input;
+
+// The text input's requests cog makes, which a test may put in place of the protocol's own.
+typedef struct cog_wayland_text_input_calls {
+    void (*enable)(struct zwp_text_input_v3 *text_input);
+    void (*disable)(struct zwp_text_input_v3 *text_input);
+    void (*commit)(struct zwp_text_input_v3 *text_input);
+} cog_wayland_text_input_calls;
+extern cog_wayland_text_input_calls cog_wayland_text_input_requests;
+
+// The keyboard's events, as its listener hands them on for the window's surface, for tests, since no client can make
+// another's keys on Wayland: a keymap in fd, size bytes long with its NUL, of format, which only XKB's text is, fd
+// closed once read; the keyboard entering the window and leaving it; a key of evdev code going down or up, as
+// WL_KEYBOARD_KEY_STATE_ says; the modifiers and group in force; and the repeat's rate a second and delay in
+// milliseconds.
+void cog_wayland_hear_keymap(uint32_t format, int32_t fd, uint32_t size);
+void cog_wayland_hear_keyboard_enter(void);
+void cog_wayland_hear_keyboard_leave(void);
+void cog_wayland_hear_key(uint32_t code, uint32_t state);
+void cog_wayland_hear_modifiers(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+void cog_wayland_hear_repeat_info(int32_t rate, int32_t delay);
+
+// text-input-v3's events, as its listener hands them on, for tests: entering the window and leaving it, the text its
+// input method commits, NULL for none, and the done that applies it.
+void cog_wayland_hear_text_input_enter(void);
+void cog_wayland_hear_text_input_leave(void);
+void cog_wayland_hear_commit_string(const char *text);
+void cog_wayland_hear_text_input_done(void);
 
 #endif // COG_PLATFORM_LINUX_WAYLAND_H

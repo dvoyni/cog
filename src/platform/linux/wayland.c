@@ -119,6 +119,7 @@ struct wl_shm *cog_wayland_shm;
 struct wp_cursor_shape_manager_v1 *cog_wayland_cursor_shape_manager;
 struct zwp_relative_pointer_manager_v1 *cog_wayland_relative_pointer_manager;
 struct zwp_pointer_constraints_v1 *cog_wayland_pointer_constraints;
+struct zwp_text_input_manager_v3 *cog_wayland_text_input_manager;
 
 static void answer_ping(void *, struct xdg_wm_base *wm_base, uint32_t serial) {
     xdg_wm_base_pong(wm_base, serial);
@@ -132,8 +133,10 @@ static uint32_t seat_capabilities;
 
 static void hear_seat_capabilities(void *, struct wl_seat *, uint32_t capabilities) {
     seat_capabilities = capabilities;
-    // Before the window opens, cog_wayland_open_pointer reads them.
-    if (cog_wayland_surface()) cog_wayland_follow_pointer_capability(capabilities & WL_SEAT_CAPABILITY_POINTER);
+    // Before the window opens, cog_wayland_open_keyboard and cog_wayland_open_pointer read them.
+    if (!cog_wayland_surface()) return;
+    cog_wayland_follow_keyboard_capability(capabilities & WL_SEAT_CAPABILITY_KEYBOARD);
+    cog_wayland_follow_pointer_capability(capabilities & WL_SEAT_CAPABILITY_POINTER);
 }
 
 static void hear_seat_name(void *, struct wl_seat *, const char *) {}
@@ -244,8 +247,11 @@ static void note_global(void *, struct wl_registry *, uint32_t name, const char 
                !cog_wayland_idle_inhibit_manager) {
         cog_wayland_idle_inhibit_manager = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0 && !cog_wayland_seat) {
+        // Version 10 would have the keyboard send its own repeats, which cog makes itself.
         cog_wayland_seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 9 ? version : 9);
         wl_seat_add_listener(cog_wayland_seat, &seat_listener, nullptr);
+    } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 && !cog_wayland_text_input_manager) {
+        cog_wayland_text_input_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
     } else if (strcmp(interface, wl_shm_interface.name) == 0 && !cog_wayland_shm) {
         cog_wayland_shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0 &&
@@ -313,6 +319,7 @@ void cog_wayland_disconnect(void) {
     cog_wayland_cursor_shape_manager = nullptr;
     cog_wayland_relative_pointer_manager = nullptr;
     cog_wayland_pointer_constraints = nullptr;
+    cog_wayland_text_input_manager = nullptr;
     seat_capabilities = 0;
     output_count = 0;
 }

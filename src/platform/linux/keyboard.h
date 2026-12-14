@@ -37,6 +37,8 @@ cog_key cog_linux_key_of_xkb_keycode(uint32_t keycode);
     X(xkb_compose_table_unref)                                                                                         \
     X(xkb_context_new)                                                                                                 \
     X(xkb_keymap_key_get_syms_by_level)                                                                                \
+    X(xkb_keymap_key_repeats)                                                                                          \
+    X(xkb_keymap_new_from_string)                                                                                      \
     X(xkb_keymap_unref)                                                                                                \
     X(xkb_keysym_to_upper)                                                                                             \
     X(xkb_keysym_to_utf8)                                                                                              \
@@ -44,6 +46,7 @@ cog_key cog_linux_key_of_xkb_keycode(uint32_t keycode);
     X(xkb_state_key_get_layout)                                                                                        \
     X(xkb_state_key_get_one_sym)                                                                                       \
     X(xkb_state_key_get_utf8)                                                                                          \
+    X(xkb_state_new)                                                                                                   \
     X(xkb_state_serialize_mods)                                                                                        \
     X(xkb_state_unref)                                                                                                 \
     X(xkb_state_update_mask)

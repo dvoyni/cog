@@ -458,6 +458,10 @@ bool cog_ibus_hold_key(struct xkb_state *state, xkb_keycode_t keycode, bool down
     return true;
 }
 
+bool cog_ibus_is_gone(void) {
+    return ibus.gone;
+}
+
 void cog_ibus_read(void) {
     if (ibus.connection && !receive_messages()) lose_connection();
     give_settled();
