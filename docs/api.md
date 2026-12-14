@@ -1109,7 +1109,7 @@ COG_THREADSAFE void                   cog_gfx_readback_close(cog_gfx_readback re
 
 ## audio
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. See architecture.md.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. See architecture.md.
 
 ```c
 typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data

@@ -15,6 +15,11 @@
 // at the frame where the first ended, as natively, which one OfflineAudioContext suspended and resumed could not give,
 // since it suspends only on 128-frame boundaries.
 //
+// The page's AudioContext starts suspended where the browser's autoplay rule holds, until the first input giving user
+// activation, inside which next_input.js's hook resumes it; until then its time stands still, so voices started before
+// it begin at that input, from their start, with their fades intact. While the app is suspended, as in a hidden tab,
+// the context is suspended too, so nothing plays while frames are stopped, and it resumes with the app.
+//
 // Times are counted in the mix's frames: the AudioContext's time at its rate, or the frames rendered offline. A fade
 // changed at frame t begins from the gain of frame t - 1, the last rendered, and its frame t + i has the gain native's
 // fade gives its frame i: from + (to - from)·(i + 1)/frames.
@@ -27,7 +32,14 @@ const audio = {
   framesRendered: 0, // offline: the frames rendered so far
   nodes: new Map(),
   nextNode: 1,
+  appSuspended: false, // from audio_suspend to audio_resume: the context stays suspended
+  waitingForInput: false, // the context waits for the first input giving user activation to start
 };
+
+// Starts the page's AudioContext, unless the app is suspended, whose resume starts it.
+function resumeContext() {
+  if (!audio.appSuspended) audio.context?.resume().catch(() => {});
+}
 
 // The mix's frame now: the next to be played or rendered.
 function currentFrame() {
@@ -182,6 +194,15 @@ cogImports.audio_open = () => {
   if (typeof AudioContext === "undefined") return 0;
   audio.context = new AudioContext({ sampleRate: 48000 });
   audio.rate = audio.context.sampleRate;
+  // Where the autoplay rule holds, it opens suspended, until the first input.
+  if (audio.context.state !== "running") {
+    audio.waitingForInput = true;
+    atNextInput("audio", () => {
+      audio.waitingForInput = false;
+      resumeContext();
+    });
+  }
+  if (audio.appSuspended) audio.context.suspend();
   return audio.rate;
 };
 
@@ -192,12 +213,27 @@ cogImports.audio_open_offline = () => {
 };
 
 cogImports.audio_close = () => {
+  cancelAtNextInput("audio");
+  audio.waitingForInput = false;
+  audio.appSuspended = false;
   if (!audio.offline) audio.context?.close();
   audio.context = null;
   audio.offline = false;
   audio.originFrame = 0;
   audio.framesRendered = 0;
   audio.nodes.clear();
+};
+
+// The app's suspend and resume: the page's AudioContext is suspended with it, and resumed with it unless it still
+// waits for the first input.
+cogImports.audio_suspend = () => {
+  audio.appSuspended = true;
+  audio.context?.suspend();
+};
+
+cogImports.audio_resume = () => {
+  audio.appSuspended = false;
+  if (!audio.waitingForInput) resumeContext();
 };
 
 cogImports.audio_time = () => (audio.context || audio.offline ? currentFrame() / audio.rate : 0);

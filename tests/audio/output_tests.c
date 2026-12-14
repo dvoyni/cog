@@ -302,7 +302,6 @@ TEST_CHILD(suspends) {
 }
 
 TEST(while_suspended_the_mix_is_silent_and_at_the_resume_each_voice_goes_on_from_its_sample_the_games_pauses_kept) {
-    SKIP_ON_WEB(web_suspends_later);
     struct test_child child;
     SPAWN(suspends, &child);
     check_child(&child);
