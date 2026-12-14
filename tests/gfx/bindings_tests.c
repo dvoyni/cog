@@ -26,8 +26,6 @@ TEST(binding_calls_outside_the_render_callback_do_nothing_and_set_the_last_error
     CHECK_EQ_STR("cog_gfx_set_group: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -175,6 +173,7 @@ TEST_CHILD(shares_a_group) {
 }
 
 TEST(a_group_set_once_serves_draws_with_two_pipelines_and_a_draw_in_the_next_pass_without_it_logs_the_missing_binding) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(shares_a_group, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -182,6 +181,8 @@ TEST(a_group_set_once_serves_draws_with_two_pipelines_and_a_draw_in_the_next_pas
                  after_version(&child));
 }
 
+// Reads the uniform blocks wgpu-native's device holds, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- a thousand draws, each with its own data
 
 constexpr int32_t many_width = 40, many_height = 25, many = many_width * many_height;
@@ -241,11 +242,15 @@ TEST_CHILD(draws_many) {
 }
 
 TEST(a_thousand_draws_in_a_frame_each_with_its_own_data_show_their_own_values_past_the_first_uniform_block) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_many, &child);
     check_child(&child);
 }
+#endif
 
+// Reads the bind groups wgpu-native's device holds, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- bind groups cached by layout and objects, and dropped with them
 
 // A texture sampled, tinted, over a rectangle: all of it in group 0.
@@ -368,10 +373,12 @@ TEST_CHILD(caches_groups) {
 }
 
 TEST(draws_differing_in_data_share_a_bind_group_another_texture_makes_one_and_destroying_or_replacing_it_drops_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(caches_groups, &child);
     check_child(&child);
 }
+#endif
 
 // ---- draws and binds refused for what WebGPU would refuse; later draws still show
 
@@ -484,6 +491,7 @@ TEST_CHILD(refuses_bindings) {
 }
 
 TEST(draws_with_a_binding_webgpu_would_refuse_and_binds_setting_two_or_too_much_data_do_nothing_and_log_why) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_bindings, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -623,6 +631,7 @@ TEST_CHILD(binds_texture_types) {
 }
 
 TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_so_and_each_mismatch_logs_why) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(binds_texture_types, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -638,4 +647,3 @@ TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_s
         after_version(&child));
 }
 
-#endif

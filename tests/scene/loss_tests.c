@@ -17,8 +17,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -56,6 +54,7 @@ TEST_CHILD(loss_keeps_what_scene_holds) {
 }
 
 TEST(a_material_its_bindings_and_a_nodes_instance_data_are_as_they_were_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(loss_keeps_what_scene_holds, &child);
     check_child(&child);
@@ -362,15 +361,15 @@ TEST_CHILD(loss_draws_again_after_two) {
 }
 
 TEST(a_scene_of_every_kind_of_node_draws_the_same_pixels_and_draws_once_everything_reads_ready_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(loss_draws_again, &child);
     check_child(&child);
 }
 
 TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_node_drawing_as_before) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(loss_draws_again_after_two, &child);
     check_child(&child);
 }
-
-#endif

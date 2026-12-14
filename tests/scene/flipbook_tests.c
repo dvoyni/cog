@@ -202,8 +202,6 @@ TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // A cog_test_run of the offscreen target stepping a quarter of a second, exact in a float and a double, at a time.
@@ -264,6 +262,7 @@ TEST_CHILD(flipbook_times) {
 }
 
 TEST(a_flipbook_shows_each_frame_for_exactly_its_duration_wraps_when_looping_holds_the_last_frame_and_follows_its_speed) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(flipbook_times, &child);
     check_child(&child);
@@ -314,6 +313,7 @@ TEST_CHILD(flipbook_sizes) {
 }
 
 TEST(frames_at_their_own_sizes_and_pivots_each_draw_at_their_own_and_a_node_whose_largest_frame_reaches_the_view_is_drawn) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(flipbook_sizes, &child);
     check_child(&child);
@@ -352,6 +352,7 @@ TEST_CHILD(flipbook_batches) {
 }
 
 TEST(a_flipbook_node_and_still_sprites_of_its_atlas_are_one_draw_and_its_colour_tints_every_frame) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(flipbook_batches, &child);
     check_child(&child);
@@ -386,6 +387,7 @@ TEST_CHILD(flipbook_cuts) {
 }
 
 TEST(playing_another_flipbook_with_a_fade_cuts_at_once_and_stopping_shows_the_nodes_own_sprite) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(flipbook_cuts, &child);
     check_child(&child);
@@ -455,11 +457,10 @@ TEST_CHILD(flipbook_waits) {
 }
 
 TEST(a_flipbook_of_frames_decoding_plays_at_its_timings_once_ready_and_a_failed_frame_or_mixed_atlases_fail_it_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(flipbook_waits, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(child.output, "\"gen/mixed.flipbook\": animation: frames 0 and 1 are of different atlases"));
     CHECK(strstr(child.output, "\"gen/broken.flipbook\": animation: frame 1 failed"));
 }
-
-#endif

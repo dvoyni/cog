@@ -310,8 +310,9 @@ cog_gfx_targets cog_gfx_pass_targets(void);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
 // Errors and Testing). On the web, cog.js's webgpu.h gives the device some frames after the window or a test's offscreen
-// run asks for it, as each acquire delivers its answers, and the canvas's surface, the offscreen target and their frames
-// are still to come. All of it is the main thread's.
+// run asks for it, as each acquire delivers its answers; the window's surface is the canvas's, in the browser's
+// preferred format drawn through its sRGB variant, each frame's target at the canvas's size then, and the offscreen
+// target is still to come. All of it is the main thread's.
 
 // What the system's window gives gfx to draw into: its native surface, and its size now.
 typedef struct cog_gfx_window {

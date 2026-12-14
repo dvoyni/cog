@@ -36,10 +36,6 @@ TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged
     CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: valid only inside the render callback\n", after_version(&child));
 }
 
-#if TARGET_OS_OSX
-
-#include <pthread.h>
-
 // The screen format.
 
 // Read by the update before the setter's, and by the first that reads the window created.
@@ -64,6 +60,7 @@ TEST_CHILD(reads_the_screen_format) {
 }
 
 TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_after_it_opened) {
+    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(reads_the_screen_format, &child);
@@ -100,8 +97,11 @@ static bool run_drawn(void) {
 constexpr uint64_t renders_wanted = 10;
 static bool renders_on_the_main_thread = true, targets_given = true, errors_left;
 
+// Set on the main thread alone, where the child's body runs.
+static thread_local bool on_the_main_thread;
+
 static void render_clearing(void *, cog_gfx_texture target) {
-    renders_on_the_main_thread &= pthread_main_np() == 1;
+    renders_on_the_main_thread &= on_the_main_thread;
     targets_given &= target.id != 0;
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
@@ -115,6 +115,7 @@ static void update_until_rendered(void *payload) {
 }
 
 TEST_CHILD(clears_the_target) {
+    on_the_main_thread = true;
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing, nullptr);
     if (!run_drawn()) return;
@@ -125,6 +126,7 @@ TEST_CHILD(clears_the_target) {
 }
 
 TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_errors) {
+    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(clears_the_target, &child);
     check_child(&child);
@@ -167,6 +169,7 @@ TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
 }
 
 TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachment_does_nothing_silently) {
+    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(begins_a_stale_pass_and_an_empty_one, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -200,6 +203,7 @@ TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
 }
 
 TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_callback) {
+    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -207,6 +211,8 @@ TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_cal
     CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: a pass is begun already: end it first\n", after_version(&child));
 }
 
+// Forces the native device's making to fail, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // A device or surface that cannot be made.
 
 static void run_opening_the_window(void) {
@@ -220,6 +226,7 @@ TEST_CHILD(fails_to_make_the_device) {
 }
 
 TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
+    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(fails_to_make_the_device, &child);
@@ -233,11 +240,12 @@ TEST_CHILD(fails_to_make_the_surface) {
 }
 
 TEST(a_surface_that_cannot_be_made_logs_why_and_exits_with_1) {
+    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(fails_to_make_the_surface, &child);
     CHECK_EQ_INT(1, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_run: the window's surface cannot be made: forced by a test\n", after_version(&child));
 }
-
 #endif
+

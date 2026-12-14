@@ -24,8 +24,6 @@ TEST(dispatches_outside_the_render_callback_do_nothing_and_set_the_last_error_na
     CHECK_EQ_STR("cog_gfx_dispatch_indirect: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -169,6 +167,7 @@ TEST_CHILD(dispatches_into_storage) {
 }
 
 TEST(dispatches_write_a_storage_buffer_a_later_pass_reads_in_its_vertex_stage_and_a_texture_it_samples_in_order) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(dispatches_into_storage, &child);
     check_child(&child);
@@ -233,6 +232,7 @@ TEST_CHILD(dispatches_indirect) {
 }
 
 TEST(an_indirect_dispatch_runs_the_workgroups_its_buffer_holds_at_an_offset) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(dispatches_indirect, &child);
     check_child(&child);
@@ -328,6 +328,7 @@ TEST_CHILD(refuses_dispatches) {
 }
 
 TEST(dispatches_without_a_compute_pipeline_inside_a_pass_too_large_or_past_their_arguments_do_nothing_and_log_why) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_dispatches, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -337,4 +338,3 @@ TEST(dispatches_without_a_compute_pipeline_inside_a_pass_too_large_or_past_their
     CHECK_EQ_STR(expected, after_version(&child));
 }
 
-#endif

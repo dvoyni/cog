@@ -414,8 +414,6 @@ TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goe
     cog_gfx_font_destroy(font);
 }
 
-#if TARGET_OS_OSX
-
 // ---- through cog_test.h
 
 // Steps until every sprite of sprites reads READY, with no limit: the glyphs rasterize in the background and upload.
@@ -459,6 +457,7 @@ TEST_CHILD(preloads_a_text) {
 }
 
 TEST(after_preloading_a_text_and_a_few_steps_every_glyph_sprite_of_it_reads_ready) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(preloads_a_text, &child);
     check_child(&child);
@@ -498,9 +497,8 @@ TEST_CHILD(reads_pixel_and_bitmap_atlases) {
 }
 
 TEST(a_pixel_fonts_atlas_filters_nearest_and_a_bitmap_fonts_linear_both_rasterizing_at_16_pixels_per_em_by_default) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(reads_pixel_and_bitmap_atlases, &child);
     check_child(&child);
 }
-
-#endif

@@ -18,8 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 static const unsigned char sine_ogg[] = {
 #embed "fixtures/sine.ogg"
 };
@@ -129,6 +127,7 @@ TEST_CHILD(streams_a_wav) {
 }
 
 TEST(a_streamed_stereo_wav_renders_the_same_samples_as_decoded_then_silence) {
+    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_a_wav, &child);
     check_child(&child);
@@ -177,6 +176,7 @@ TEST_CHILD(plays_sines) {
 }
 
 TEST(a_sine_in_wav_ogg_vorbis_or_mp3_at_44_1_khz_renders_at_its_frequency_on_both_channels_streamed_as_decoded) {
+    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(plays_sines, &child);
     check_child(&child);
@@ -197,6 +197,7 @@ TEST_CHILD(streams_a_loop) {
 }
 
 TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
+    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_a_loop, &child);
     check_child(&child);
@@ -223,6 +224,7 @@ TEST_CHILD(streams_voices_apart) {
 }
 
 TEST(a_streamed_sound_reads_ready_before_it_is_decoded_and_two_voices_started_apart_play_each_its_own_place) {
+    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_voices_apart, &child);
     check_child(&child);
@@ -282,6 +284,7 @@ TEST_CHILD(destroys_while_streaming) {
 }
 
 TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_stale) {
+    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(destroys_while_streaming, &child);
     check_child(&child);
@@ -334,5 +337,3 @@ TEST(the_built_in_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_a
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
-
-#endif

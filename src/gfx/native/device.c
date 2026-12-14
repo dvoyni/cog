@@ -1100,13 +1100,16 @@ static void abandon_copies(void) {
 }
 
 // Makes the device, ended, again, from its adapter or, if that refuses, from a new one, configures the surface for it
-// at the next acquire, or makes the offscreen target on it, then loses what the old device held and lets it go. If no
-// device can be made, the engine cannot go on.
+// at the next acquire, or makes the offscreen target on it, then loses what the old device held and lets it go. The
+// surface is unconfigured first, ending its swapchain while the device that made it is still held: left to the new
+// device's configure, after the old device is let go, that end crashes NVIDIA's Vulkan driver.
+// If no device can be made, the engine cannot go on.
 static void replace_device(void) {
     WGPUDevice old = gpu.device;
     WGPUQueue old_queue = gpu.queue;
     __atomic_store_n(&gpu.lost, false, __ATOMIC_RELEASE);
     abandon_copies();
+    if (gpu.surface) wgpuSurfaceUnconfigure(gpu.surface);
     answer device = request_device(gpu.adapter);
     if (!device.given) {
         wgpuAdapterRelease(gpu.adapter);

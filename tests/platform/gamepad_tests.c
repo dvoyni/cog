@@ -104,10 +104,6 @@ TEST(a_gamepad_injection_outside_cog_test_run_fails) {
     cog_test_gamepad_connect(0);
 }
 
-#if TARGET_OS_OSX
-
-#include <pthread.h>
-
 // A fake surface, so these tests make no GPU device.
 static cog_gfx_texture acquire_fake(void) {
     return (cog_gfx_texture){1};
@@ -335,10 +331,12 @@ static rumbled rumbles[most_rumbles];
 static uint32_t rumble_count;
 static uint32_t devices[COG_GAMEPAD_COUNT] = {10, 11, 12, 13};
 
+// Set on the main thread alone, where the child's body runs.
+static thread_local bool on_the_main_thread;
+
 static void fake_rumble(void *device, float low, float high, float seconds) {
     if (rumble_count < most_rumbles)
-        rumbles[rumble_count] =
-            (rumbled){*(uint32_t *)device, low, high, seconds, pthread_main_np() == 1};
+        rumbles[rumble_count] = (rumbled){*(uint32_t *)device, low, high, seconds, on_the_main_thread};
     rumble_count++;
 }
 
@@ -363,6 +361,7 @@ static int body_rumbling(void *) {
 }
 
 TEST_CHILD(rumbles) {
+    on_the_main_thread = true;
     RUN_OFFSCREEN(rumble_in_update, body_rumbling);
     CHECK_EQ_UINT(2, rumble_count);
     CHECK_EQ_UINT(10, rumbles[0].device);
@@ -381,5 +380,3 @@ TEST(a_rumble_reaches_the_pads_backend_on_the_main_thread_clamped_and_a_slot_wit
     SPAWN(rumbles, &child);
     check_child(&child);
 }
-
-#endif

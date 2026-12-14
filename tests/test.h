@@ -155,6 +155,12 @@ int test_web_run_script(const char *script);
 // Playwright names keys, such as "KeyA" or "Enter".
 void test_web_trusted_click(double x, double y);
 void test_web_trusted_key_press(const char *key);
+
+// Resizes the page's viewport, the runner's, to w by h CSS pixels, as a user
+// resizing the browser's window would, and returns once it has; a child's
+// page, which fills the viewport, follows it. The viewport stays so for the
+// tests after, so a test gives it back its size.
+void test_web_resize_viewport(int w, int h);
 #endif
 
 // What the macros call.

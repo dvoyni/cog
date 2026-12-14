@@ -1,6 +1,6 @@
-// Platform info and the device calls: the arguments refused, and on macOS the info matching the system's own tools,
-// the GPU fields before and after the device, strings that stay put across threads, URLs reaching the main thread's
-// opener, and keep-awake's IOKit assertion; on Windows the info matching the system's own calls, URLs reaching the
+// Platform info and the device calls: the arguments refused, the GPU fields before and after the device, strings that
+// stay put across threads, and URLs reaching the main thread's opener; on macOS the info matching the system's own
+// tools, and keep-awake's IOKit assertion; on Windows the info matching the system's own calls, URLs reaching the
 // main thread's ShellExecuteW with COM initialised, and keep-awake as the main thread's execution state; on Linux the
 // info matching uname, /proc and the locale's variables, the GPU fields after the device, URLs reaching a stand-in
 // xdg-open, keep-awake inhibiting a stand-in screensaver over D-Bus, quietly where there is none, and Wayland's idle
@@ -101,6 +101,8 @@ static void first_line(const char *command, char *line, size_t size) {
     snprintf(line, size, "%.*s", (int)strcspn(child.output, "\n"), child.output);
 }
 
+#endif
+
 // The GPU fields read after the device is made. Copied, since the strings are the engine's only until cog_test_run
 // returns.
 static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[128];
@@ -115,61 +117,24 @@ static int body_reading_the_gpu(void *) {
     return 0;
 }
 
-#endif
-
-#if TARGET_OS_OSX
-
-#include <pthread.h>
-
-// The system's answers, read in this process: no engine runs, so no GPU device exists.
-
-TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) {
-    cog_platform_info info = cog_get_platform_info();
-    char line[256];
-    CHECK_EQ_INT(COG_PLATFORM_MACOS, info.platform);
-    CHECK_EQ_STR("macOS", info.os_name);
-    first_line("sw_vers -productVersion", line, sizeof line);
-    CHECK_EQ_STR(line, info.os_version);
-    CHECK_EQ_STR("Apple", info.device_vendor);
-    first_line("sysctl -n hw.model", line, sizeof line);
-    CHECK_EQ_STR(line, info.device_name);
-    first_line("sysctl -n machdep.cpu.brand_string", line, sizeof line);
-    CHECK_EQ_STR(line, info.cpu_name);
-    first_line("sysctl -n hw.logicalcpu", line, sizeof line);
-    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.cpu_cores);
-    first_line("sysctl -n hw.memsize", line, sizeof line);
-    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.ram_total);
-    CHECK(info.ram_available > 0);
-    CHECK(info.ram_available < info.ram_total);
-    CHECK_EQ_STR("", info.gpu_vendor);
-    CHECK_EQ_STR("", info.gpu_name);
-    // The first of the user's languages, as `defaults` prints the list: "(", then `    "en-US",` or `    en,`.
-    char languages[256] = "";
-    first_line("defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[\" ,]//gp'", languages, sizeof languages);
-    if (*languages)
-        CHECK_EQ_STR(languages, info.locale);
-    else
-        CHECK(*info.locale); // the system's own language where the user named none
-}
-
-// The GPU fields: "" before the device, the adapter's after, offscreen and windowed. The GPU's name is the one
-// system_profiler gives, as "Apple M2 Pro", where it names a chipset; a virtual Mac's names none, and there it is the
-// one the adapter reports.
+// The GPU fields: "" before the device, the adapter's after, offscreen and windowed. On macOS the vendor is Apple's,
+// and the GPU's name the one system_profiler gives, as "Apple M2 Pro", where it names a chipset; a virtual Mac's names
+// none.
 
 static void check_the_gpu_around(const cog_test_desc *desc) {
     cog_platform_info before = cog_get_platform_info();
     CHECK_EQ_STR("", before.gpu_vendor);
     CHECK_EQ_STR("", before.gpu_name);
     CHECK_EQ_INT(0, cog_test_run(desc, body_reading_the_gpu, nullptr));
+    CHECK(*name_after);
+    CHECK_EQ_STR(adapter_name, name_after);
+    CHECK_EQ_STR(adapter_vendor, vendor_after);
+#if TARGET_OS_OSX
     CHECK_EQ_STR("Apple", vendor_after);
     char chipset[128];
     first_line("system_profiler SPDisplaysDataType | sed -n 's/^ *Chipset Model: //p'", chipset, sizeof chipset);
-    if (*chipset) {
-        CHECK_EQ_STR(chipset, name_after);
-    } else {
-        CHECK(*name_after);
-        CHECK_EQ_STR(adapter_name, name_after);
-    }
+    if (*chipset) CHECK_EQ_STR(chipset, name_after);
+#endif
 }
 
 TEST_CHILD(reads_the_gpu_offscreen) {
@@ -177,6 +142,7 @@ TEST_CHILD(reads_the_gpu_offscreen) {
 }
 
 TEST(offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(reads_the_gpu_offscreen, &child);
     check_child(&child);
@@ -246,6 +212,7 @@ TEST_CHILD(calls_from_many_threads) {
 }
 
 TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_several_threads) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(calls_from_many_threads, &child);
     check_child(&child);
@@ -256,16 +223,19 @@ TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_
 static char opened[128];
 static uint32_t opens;
 static bool opened_on_the_main_thread;
-static uint32_t opened_from_thread;
+
+// Set on the main thread alone, where the child's body runs.
+static thread_local bool on_the_main_thread;
+static uint32_t url_opened_from_thread;
 
 static void record_url(const char *url) {
     opens++;
     snprintf(opened, sizeof opened, "%s", url);
-    opened_on_the_main_thread = pthread_main_np() == 1;
+    opened_on_the_main_thread = on_the_main_thread;
 }
 
-static bool open_from_a_worker(void *, uint32_t) {
-    opened_from_thread = cog_job_get_thread_index();
+static bool open_url_from_a_worker(void *, uint32_t) {
+    url_opened_from_thread = cog_job_get_thread_index();
     cog_open_url("https://example.com/a?b=c#d");
     return true;
 }
@@ -273,7 +243,7 @@ static bool open_from_a_worker(void *, uint32_t) {
 static int body_opening_urls(void *) {
     cog_open_url(nullptr);
     cog_open_url("");
-    cog_job job = cog_job_run(open_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    cog_job job = cog_job_run(open_url_from_a_worker, nullptr, 1, COG_JOB_HIGH);
     // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
     if (cog_job_get_worker_count() > 0)
         while (!cog_job_is_done(job)) {}
@@ -285,12 +255,13 @@ static int body_opening_urls(void *) {
 }
 
 TEST_CHILD(opens_urls) {
+    on_the_main_thread = true;
     cog_url_opener = record_url;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_opening_urls, nullptr));
     CHECK_EQ_UINT(1, opens);
     CHECK_EQ_STR("https://example.com/a?b=c#d", opened);
     CHECK(opened_on_the_main_thread);
-    if (cog_job_get_worker_count() > 0) CHECK(opened_from_thread > 0);
+    if (cog_job_get_worker_count() > 0) CHECK(url_opened_from_thread > 0);
 }
 
 TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_and_null_or_empty_does_nothing) {
@@ -298,6 +269,42 @@ TEST(cog_open_url_from_a_worker_reaches_the_main_threads_opener_and_null_or_empt
     SPAWN(opens_urls, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\nERROR: cog_open_url: url is empty\n", after_version(&child));
+}
+
+#if TARGET_OS_OSX
+
+// The system's answers on macOS and keep-awake's IOKit assertion: macOS's own calls, which Windows' and Linux's
+// tests below check with theirs.
+
+// The system's answers, read in this process: no engine runs, so no GPU device exists.
+
+TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) {
+    cog_platform_info info = cog_get_platform_info();
+    char line[256];
+    CHECK_EQ_INT(COG_PLATFORM_MACOS, info.platform);
+    CHECK_EQ_STR("macOS", info.os_name);
+    first_line("sw_vers -productVersion", line, sizeof line);
+    CHECK_EQ_STR(line, info.os_version);
+    CHECK_EQ_STR("Apple", info.device_vendor);
+    first_line("sysctl -n hw.model", line, sizeof line);
+    CHECK_EQ_STR(line, info.device_name);
+    first_line("sysctl -n machdep.cpu.brand_string", line, sizeof line);
+    CHECK_EQ_STR(line, info.cpu_name);
+    first_line("sysctl -n hw.logicalcpu", line, sizeof line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.cpu_cores);
+    first_line("sysctl -n hw.memsize", line, sizeof line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.ram_total);
+    CHECK(info.ram_available > 0);
+    CHECK(info.ram_available < info.ram_total);
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+    // The first of the user's languages, as `defaults` prints the list: "(", then `    "en-US",` or `    en,`.
+    char languages[256] = "";
+    first_line("defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[\" ,]//gp'", languages, sizeof languages);
+    if (*languages)
+        CHECK_EQ_STR(languages, info.locale);
+    else
+        CHECK(*info.locale); // the system's own language where the user named none
 }
 
 // Keep-awake: IOKit's assertion, held from the start, let go and taken again at the step after each call, and gone
@@ -627,31 +634,11 @@ TEST(on_linux_lang_de_de_utf8_gives_the_locale_de_de_lang_c_gives_none_and_lc_me
     check_child(&child);
 }
 
-// The GPU fields: "" before the device, the adapter's after, offscreen and in an X11 window.
-
-static void check_the_gpu_around_on_linux(const cog_test_desc *desc) {
-    cog_platform_info before = cog_get_platform_info();
-    CHECK_EQ_STR("", before.gpu_vendor);
-    CHECK_EQ_STR("", before.gpu_name);
-    CHECK_EQ_INT(0, cog_test_run(desc, body_reading_the_gpu, nullptr));
-    CHECK(*name_after);
-    CHECK_EQ_STR(adapter_name, name_after);
-    CHECK_EQ_STR(adapter_vendor, vendor_after);
-}
-
-TEST_CHILD(device_reads_the_gpu_offscreen_on_linux) {
-    check_the_gpu_around_on_linux(&(cog_test_desc){.offscreen = true, .size = {64, 64}});
-}
-
-TEST(on_linux_offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
-    struct test_child child;
-    SPAWN(device_reads_the_gpu_offscreen_on_linux, &child);
-    check_child(&child);
-}
+// The GPU fields in an X11 window, as in any window above.
 
 TEST_CHILD(device_reads_the_gpu_in_an_x11_window) {
     unsetenv("WAYLAND_DISPLAY");
-    check_the_gpu_around_on_linux(&(cog_test_desc){.size = {64, 64}});
+    check_the_gpu_around(&(cog_test_desc){.size = {64, 64}});
 }
 
 TEST(in_an_x11_window_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {

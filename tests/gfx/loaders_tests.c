@@ -20,8 +20,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 static const unsigned char lato[] = {
 #embed "../../vendor/test_fonts/Lato-Subset.ttf"
 };
@@ -136,7 +134,7 @@ static void run_offscreen(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 
-// The target's bytes, in BGRA order, as the screen format on macOS stores them.
+// The target's bytes, in BGRA order, as the screen format on desktop systems stores them.
 #define MAGENTA {255, 0, 255, 255}
 #define GREEN {0, 255, 0, 255}
 // Black and white, and red, green, blue and white, average to 0.5 in each channel, which the target encodes to 188.
@@ -194,6 +192,7 @@ TEST_CHILD(loads_each_kind) {
 }
 
 TEST(a_png_jpeg_wgsl_ttf_and_bin_got_at_once_draw_nothing_until_ready_then_load_as_texture_shader_font_and_buffer) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(loads_each_kind, &child);
     check_child(&child);
@@ -232,6 +231,7 @@ static int count_of(const char *output, const char *text) {
 }
 
 TEST(a_corrupt_png_a_wgsl_file_that_does_not_compile_and_a_ttf_no_font_fail_their_ids_logged_once_with_them) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(fails_files, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -298,6 +298,7 @@ TEST_CHILD(overrides_the_built_ins) {
 }
 
 TEST(a_games_loader_for_png_before_the_run_takes_every_png_and_one_for_pixel_ttfs_only_those) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(overrides_the_built_ins, &child);
     check_child(&child);
@@ -336,9 +337,8 @@ TEST_CHILD(unloads_and_gets_again) {
 }
 
 TEST(an_id_unloaded_to_0_draws_nothing_and_a_get_loads_it_again_into_the_same_handle) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(unloads_and_gets_again, &child);
     check_child(&child);
 }
-
-#endif

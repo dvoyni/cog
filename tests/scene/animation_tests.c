@@ -166,8 +166,6 @@ TEST(animation_node_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // A cog_test_run of the offscreen target stepping a quarter of a second, exact in a float and a double, at a time.
@@ -258,6 +256,7 @@ TEST_CHILD(reads_the_data) {
 }
 
 TEST(a_shader_reads_each_nodes_animation_data_at_its_data_offset_and_sees_none_for_a_node_playing_nothing) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_data, &child);
     check_child(&child);
@@ -301,6 +300,7 @@ TEST_CHILD(times) {
 }
 
 TEST(an_animation_time_advances_by_the_frame_time_times_the_time_scale_wraps_when_looping_and_stands_at_scale_0) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(times, &child);
     check_child(&child);
@@ -339,6 +339,7 @@ TEST_CHILD(changes_speed) {
 }
 
 TEST(after_a_speed_change_the_animation_time_continues_from_where_it_was_at_the_new_rate) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(changes_speed, &child);
     check_child(&child);
@@ -381,6 +382,7 @@ TEST_CHILD(fades) {
 }
 
 TEST(a_fade_gives_shaders_both_animations_mixed_halfway_through_0_cuts_and_a_stop_leaves_none_at_time_0) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fades, &child);
     check_child(&child);
@@ -437,9 +439,8 @@ TEST_CHILD(creates_elsewhere) {
 }
 
 TEST(an_animation_made_in_a_background_job_shows_once_uploaded_and_a_managed_one_goes_with_its_id_keeping_its_handle) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(creates_elsewhere, &child);
     check_child(&child);
 }
-
-#endif

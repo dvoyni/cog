@@ -1,6 +1,6 @@
 // Probe pixels (architecture.md, Testing): a test's render callback reads its target with probe_read once it has
 // drawn, and the test's body checks the bytes read at chosen points with PROBE, which steps until the read is ready.
-// Bytes are the target's, in its format's order: B, G, R, A for the screen format on macOS.
+// Bytes are the target's, in its format's order: B, G, R, A for the screen format on desktop systems.
 
 #pragma once
 
@@ -67,12 +67,10 @@ static inline bool probe_step_until_read(const char *file, int line) {
     cog_gfx_readback_state state = COG_GFX_READBACK_PENDING;
     while (!probe.readback.id || (state = cog_gfx_readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING) {
         if (!cog_test_step()) return probe_fail(file, line, "the engine quit before the target was read");
-#if TARGET_OS_OSX
         if (cog_gfx_window_occluded) {
             printf("%s\n", never_drawn);
             return false;
         }
-#endif
     }
     if (state == COG_GFX_READBACK_FAILED)
         return probe_fail(file, line, "the target's readback failed");

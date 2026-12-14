@@ -58,8 +58,6 @@ TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_
     CHECK_EQ_UINT(sprite.id, cog_scene_shader_variant(sprite, &textured).id);
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -164,6 +162,7 @@ TEST_CHILD(unlit_draws_meshes) {
 }
 
 TEST(meshes_with_a_position_only_a_color_uv_and_a_texture_and_the_built_in_meshes_draw_through_unlit) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(unlit_draws_meshes, &child);
     check_child(&child);
@@ -223,6 +222,7 @@ TEST_CHILD(unlit_draws_formats) {
 }
 
 TEST(positions_in_float32x2_x3_x4_float16x4_and_snorm16x4_draw_the_same_pixels) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(unlit_draws_formats, &child);
     check_child(&child);
@@ -273,6 +273,7 @@ TEST_CHILD(unlit_multiplies) {
 }
 
 TEST(the_materials_color_multiplies_the_texture_and_the_vertex_color) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(unlit_multiplies, &child);
     check_child(&child);
@@ -320,9 +321,8 @@ TEST_CHILD(unlit_leaves_out) {
 }
 
 TEST(attributes_unlit_does_not_read_and_a_texture_a_mesh_without_uv_leaves_out_draw_as_if_absent_logging_nothing) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(unlit_leaves_out, &child);
     check_child(&child);
 }
-
-#endif

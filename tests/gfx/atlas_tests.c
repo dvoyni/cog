@@ -399,8 +399,6 @@ TEST(every_call_ignores_handle_0_silently) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/native/native.h"
 #include "probe.h"
 
@@ -471,6 +469,7 @@ TEST_CHILD(inserts_from_a_job) {
 }
 
 TEST(two_sprites_inserted_from_a_job_are_placed_at_once_uploaded_after_and_the_atlas_texture_keeps_its_handle) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_from_a_job, &child);
     check_child(&child);
@@ -490,6 +489,10 @@ static void fill_colours(void) {
         }
 }
 
+constexpr uint32_t grown_page = 64; // RGBA8 rows of 256 bytes, as a copy into a buffer aligns them
+
+// Reads the pages straight from wgpu-native's device, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
@@ -499,8 +502,6 @@ static WGPUTexture gpu_of(cog_gfx_texture texture) {
 static void mapped(WGPUMapAsyncStatus status, WGPUStringView, void *ok, void *) {
     *(bool *)ok = status == WGPUMapAsyncStatus_Success;
 }
-
-constexpr uint32_t grown_page = 64; // RGBA8 rows of 256 bytes, as a copy into a buffer aligns them
 
 // Reads layer of the 64-pixel RGBA8 pages of texture into pixels, as the writes landed so far left it.
 static bool read_page(cog_gfx_texture texture, uint32_t layer, unsigned char pixels[grown_page * grown_page * 4]) {
@@ -609,10 +610,12 @@ TEST_CHILD(grows_by_pages) {
 }
 
 TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_handle_keeping_the_first_pages_pixels) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(grows_by_pages, &child);
     check_child(&child);
 }
+#endif
 
 // ---- sprites drawn from their layer and UV, before and after a page is added, through one texture binding
 
@@ -779,7 +782,10 @@ static void check_drawing_pages(void) {
     if (!cells_drawn(12, 0, __FILE__, __LINE__)) return;
     CHECK_EQ_UINT(renders + 1, drawn.renders);
     CHECK_EQ_UINT(drawn.pages.id, cog_gfx_atlas_get_texture(atlas).id);
+    // wgpu-native's texture, read natively alone until #1637.
+#if !WEB_LACKS(1637)
     CHECK_EQ_UINT(2, layers_made(drawn.pages));
+#endif
     finish_drawn(atlas);
 }
 
@@ -788,6 +794,7 @@ TEST_CHILD(draws_sprites_from_their_pages) {
 }
 
 TEST(each_sprite_draws_from_its_layer_and_uv_before_and_after_a_page_is_added_and_new_ones_in_the_next_render) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_from_their_pages, &child);
     check_child(&child);
@@ -815,6 +822,7 @@ TEST_CHILD(draws_sprites_filtered) {
 }
 
 TEST(sprites_of_solid_colours_packed_side_by_side_and_drawn_magnified_with_linear_filtering_show_only_their_own) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_filtered, &child);
     check_child(&child);
@@ -840,6 +848,7 @@ TEST_CHILD(draws_sprites_at_the_smallest_mip) {
 }
 
 TEST(with_four_mips_each_sprite_sampled_at_the_smallest_level_shows_only_its_own_colour) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_at_the_smallest_mip, &child);
     check_child(&child);
@@ -908,6 +917,7 @@ TEST_CHILD(draws_wrapped_sprites) {
 }
 
 TEST(a_wrapped_sprite_sampled_with_linear_filtering_across_its_edge_into_its_padding_blends_its_own_opposite_edges) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_wrapped_sprites, &child);
     check_child(&child);
@@ -955,6 +965,7 @@ TEST_CHILD(generates_mips_per_frame) {
 }
 
 TEST(two_inserts_into_one_page_and_none_into_another_in_one_frame_make_the_first_pages_mips_once_and_not_the_other) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(generates_mips_per_frame, &child);
     check_child(&child);
@@ -1008,6 +1019,7 @@ TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
 }
 
 TEST(a_loaders_sprite_is_its_ids_and_goes_when_it_is_unloaded_while_an_unmanaged_one_survives) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_managed_and_unmanaged_sprites, &child);
     check_child(&child);
@@ -1080,9 +1092,9 @@ TEST_CHILD(inserts_into_an_atlas_still_loading) {
 }
 
 TEST(a_sprite_inserted_into_an_atlas_whose_id_still_loads_is_placed_once_the_atlas_exists_with_no_error) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_into_an_atlas_still_loading, &child);
     check_child(&child);
 }
 
-#endif

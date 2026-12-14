@@ -64,8 +64,6 @@ TEST(an_embedded_id_holds_its_type_from_its_first_get_and_a_get_of_another_type_
     CHECK_EQ_UINT(0, cog_gfx_sampler_get("cog:textures/white").id);
 }
 
-#if TARGET_OS_OSX
-
 // A full-target quad sampling picture with chosen: fs at its UVs, fs_level at mip level 0.25 there.
 static const char sample_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
                                   "@group(0) @binding(1) var chosen: sampler;\n"
@@ -267,6 +265,7 @@ TEST_CHILD(filters) {
 }
 
 TEST(a_2x1_texture_magnified_reads_each_texel_pure_with_nearest_and_blended_by_distance_with_linear) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(filters, &child);
     check_child(&child);
@@ -288,6 +287,7 @@ TEST_CHILD(addresses) {
 }
 
 TEST(uvs_from_minus_1_to_2_repeat_clamp_and_mirror_each_with_their_own_colours_in_the_three_bands) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(addresses, &child);
     check_child(&child);
@@ -308,6 +308,7 @@ TEST_CHILD(mipmaps) {
 }
 
 TEST(between_two_mips_of_different_colours_mip_filter_nearest_gives_one_and_linear_a_blend) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(mipmaps, &child);
     check_child(&child);
@@ -339,6 +340,7 @@ TEST_CHILD(compares) {
 }
 
 TEST(a_less_comparison_sampler_on_a_depth16_texture_gives_1_where_the_reference_is_less_than_its_depth_and_0_elsewhere) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(compares, &child);
     check_child(&child);
@@ -397,6 +399,7 @@ TEST_CHILD(embeds) {
 }
 
 TEST(the_embedded_textures_and_samplers_are_ready_after_the_first_step_and_sample_as_api_md_gives_them) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(embeds, &child);
     check_child(&child);
@@ -434,9 +437,8 @@ TEST_CHILD(loses_and_reloads) {
 }
 
 TEST(an_embedded_texture_and_sampler_marked_lost_are_made_again_in_their_handles_by_a_reload) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loses_and_reloads, &child);
     check_child(&child);
 }
-
-#endif

@@ -58,8 +58,6 @@ TEST(a_shader_reads_pending_until_compiled_and_failed_once_destroyed) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/native/native.h"
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -158,11 +156,14 @@ TEST_CHILD(creates_a_shader_from_a_job) {
 }
 
 TEST(a_shader_created_from_a_job_reads_pending_then_ready_after_steps_its_bindings_found_by_name) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(creates_a_shader_from_a_job, &child);
     check_child(&child);
 }
 
+// Reads wgpu-native's layouts and makes its pipelines in an error scope, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- bind group layouts
 
 static const WGPUShaderStage every_stage = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment | WGPUShaderStage_Compute;
@@ -269,6 +270,7 @@ TEST_CHILD(checks_layouts) {
 }
 
 TEST(a_shader_with_bindings_in_groups_0_and_1_gets_two_bind_group_layouts_holding_its_declarations_entries) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(checks_layouts, &child);
     check_child(&child);
@@ -366,11 +368,15 @@ TEST_CHILD(compiles_every_kind) {
 }
 
 TEST(a_shader_declaring_every_kind_creates_its_layouts_visible_by_kind_and_its_pipelines_with_no_device_error) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(compiles_every_kind, &child);
     check_child(&child);
 }
+#endif
 
+// Counts wgpu-native's shared layouts, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- layouts shared between shaders
 
 static void sharing_layouts(void) {
@@ -424,11 +430,15 @@ TEST_CHILD(shares_layouts) {
 }
 
 TEST(shaders_declaring_a_group_identically_share_its_layout_and_one_differing_in_one_binding_gets_its_own) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(shares_layouts, &child);
     check_child(&child);
 }
+#endif
 
+// Asks wgpu-native's adapter and device for a feature, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- float32-filterable
 
 static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStringView, void *to, void *) {
@@ -457,11 +467,13 @@ TEST_CHILD(checks_float32_filterable) {
 }
 
 TEST(the_device_has_float32_filterable_where_the_adapter_offers_it) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(checks_float32_filterable, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strncmp(after_version(&child), "the adapter ", 12) == 0);
 }
+#endif
 
 // ---- cog: includes
 
@@ -488,6 +500,7 @@ TEST_CHILD(includes_cog_sources) {
 }
 
 TEST(a_shader_including_a_registered_cog_source_compiles_and_one_including_an_unknown_one_fails_logged) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(includes_cog_sources, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -513,6 +526,7 @@ TEST_CHILD(compiles_rejected_wgsl) {
 }
 
 TEST(wgsl_the_device_rejects_reads_failed_with_the_devices_message_logged_on_one_line_at_its_line_and_column) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(compiles_rejected_wgsl, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -564,6 +578,7 @@ TEST_CHILD(includes_files) {
 }
 
 TEST(a_shader_including_a_file_reads_pending_until_it_is_read_then_ready_and_a_loaders_id_only_then) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(includes_files, &child);
     check_child(&child);
@@ -615,6 +630,7 @@ TEST_CHILD(makes_variants) {
 }
 
 TEST(one_source_with_two_sets_of_defines_gives_two_shaders_a_flag_picking_a_branch_and_a_value_overriding_a_const) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(makes_variants, &child);
     check_child(&child);
@@ -641,6 +657,7 @@ TEST_CHILD(types_values) {
 }
 
 TEST(a_value_is_wgsl_text_so_n_16u_fails_a_shader_using_n_as_an_i32_and_n_16_compiles) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(types_values, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -684,6 +701,7 @@ TEST_CHILD(fails_in_an_include) {
 }
 
 TEST(a_compile_error_on_line_7_of_an_include_is_logged_at_that_file_and_line_failing_the_shader_and_a_loaders_id) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(fails_in_an_include, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -719,6 +737,7 @@ TEST_CHILD(fails_to_preprocess) {
 }
 
 TEST(a_missing_include_and_a_preprocessing_error_fail_the_shader_each_logged_once_at_its_file_and_line) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(fails_to_preprocess, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -742,7 +761,10 @@ static void destroying_while_reading(void) {
     CHECK_EQ_INT(1, served.releases);
     for (int i = 0; i < 3; i++) cog_test_step();
     CHECK_EQ_INT(1, served.read_count);
+    // wgpu-native's shared layouts, counted natively alone until #1637.
+#if !WEB_LACKS(1637)
     CHECK_EQ_UINT(0, cog_gfx_shared_layout_count());
+#endif
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
 }
 
@@ -753,6 +775,7 @@ TEST_CHILD(destroys_while_reading) {
 }
 
 TEST(destroying_a_shader_whose_includes_load_closes_its_reads_compiles_nothing_and_logs_only_its_stale_use) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(destroys_while_reading, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -761,5 +784,3 @@ TEST(destroying_a_shader_whose_includes_load_closes_its_reads_compiles_nothing_a
     CHECK(strstr(output, "is stale"));
     CHECK_EQ_INT(1, lines_with(output, "ERROR"));
 }
-
-#endif

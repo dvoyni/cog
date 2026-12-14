@@ -1,11 +1,20 @@
 // Wickwalk's own tests (architecture.md, Testing): the release game driven offscreen through cog_test.h with no audio
 // device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
 // once a process: a held D walks the lamplighter exactly its speed times the steps' time; its cloak is drawn where it
-// stands; a wisp's touch is the first sound in the mix; the walk shows the frame its table names at each time; the
-// camera shows the whole yard after each resize; a click throws a spark that lights the lantern under the cursor; the
-// help's two lines are drawn in the walls, crisp at every zoom, and nowhere on the yard's floor; and a close quits.
-// The game's data reaches it through a file system the tests provide, holding its font embedded, so they read no
-// folder of anyone's.
+// stands; a wisp's touch is the first sound in the mix but the music's; the walk shows the frame its table names at
+// each time; the camera shows the whole yard after each resize; a click throws a spark that lights the lantern under
+// the cursor; the help's two lines are drawn in the walls, crisp at every zoom, and nowhere on the yard's floor; the
+// next level loads while the music plays on, and unloads the one before with what only it held; a level missing from
+// the pack fails, and the game says so and goes on; the score appears whole; a cube's face toward the moon is the
+// brighter; two fingers walk and throw at once on the touch controls, which sit in the safe area as it changes; a
+// gamepad walks and throws, and leaving pauses; losing focus pauses; a save made as the app suspends reads back and a
+// new run starts from it; a close asks whether to save, and confirming saves and quits; the debug key and the touch
+// gesture lose the device, and the game comes back under its loading screen drawing as before; and a low memory
+// warning unloads the level loaded ahead. The game's data reaches it through a file system the tests provide, holding
+// its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's.
+
+// setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
+#define _DEFAULT_SOURCE
 
 #include "scene/scene.h"
 #include "cog.h"
@@ -16,7 +25,19 @@
 #include "test.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef near
+#undef far
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 // The frame its table names at time seconds into the walk: the first whose end lies past time, else the last, each end
 // the sum of the durations up to it, as a flipbook sums them.
@@ -45,21 +66,63 @@ static int body(void *) {
     return 0;
 }
 
-// The game's font, which data.pack holds where the game ships.
+// The game's files, which data.pack holds where the game ships.
 static const unsigned char font_ttf[] = {
 #embed "../../examples/wickwalk/data/fonts/Micro5-Regular.ttf"
 };
+static const unsigned char level_1[] = {
+#embed "../../examples/wickwalk/data/levels/1.level"
+};
+static const unsigned char level_2[] = {
+#embed "../../examples/wickwalk/data/levels/2.level"
+};
+static const unsigned char level_3[] = {
+#embed "../../examples/wickwalk/data/levels/3.level"
+};
+static const unsigned char yard_map[] = {
+#embed "../../examples/wickwalk/data/levels/yard.map"
+};
+static const unsigned char court_map[] = {
+#embed "../../examples/wickwalk/data/levels/court.map"
+};
+static const unsigned char walk_map[] = {
+#embed "../../examples/wickwalk/data/levels/walk.map"
+};
+static const unsigned char music_ogg[] = {
+#embed "../../examples/wickwalk/data/music/night-rounds.ogg"
+};
 
-// A read-only file system holding the game's data as data.pack would, its font alone: the game's reads find it
-// before the pack, which is not beside the tests.
+static const struct {
+    const char *path;
+    cog_bytes bytes;
+} data_files[] = {
+    {HELP_FONT, COG_BYTES(font_ttf)},          {"levels/1.level", COG_BYTES(level_1)},
+    {"levels/2.level", COG_BYTES(level_2)},    {"levels/3.level", COG_BYTES(level_3)},
+    {"levels/yard.map", COG_BYTES(yard_map)},  {"levels/court.map", COG_BYTES(court_map)},
+    {"levels/walk.map", COG_BYTES(walk_map)},  {MUSIC, COG_BYTES(music_ogg)},
+};
+
+// A path the tests' file system leaves out, as if data.pack lacked it; NULL for none.
+static const char *missing_path;
+
+// The game's file at path, or empty bytes for a path it has none at.
+static cog_bytes data_file(const char *path) {
+    if (missing_path && !strcmp(path, missing_path)) return (cog_bytes){};
+    for (size_t i = 0; i < sizeof data_files / sizeof data_files[0]; i++)
+        if (!strcmp(path, data_files[i].path)) return data_files[i].bytes;
+    return (cog_bytes){};
+}
+
+// A read-only file system holding the game's data as data.pack would, in the pack's place, since it is not beside the
+// tests.
 static void data_read(void *, cog_fs_request request, const char *path) {
-    if (!strcmp(path, HELP_FONT)) cog_fs_complete_read(request, COG_FS_OK, COG_BYTES(font_ttf));
-    else cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+    cog_bytes file = data_file(path);
+    cog_fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
 }
 
 static void data_stat(void *, cog_fs_request request, const char *path) {
-    if (!strcmp(path, HELP_FONT)) cog_fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = sizeof font_ttf});
-    else cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+    cog_bytes file = data_file(path);
+    cog_fs_complete_stat(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, (cog_fs_entry){.size = file.size});
 }
 
 static void data_list(void *, cog_fs_request request, const char *) {
@@ -68,12 +131,108 @@ static void data_list(void *, cog_fs_request request, const char *) {
 
 static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullptr, nullptr};
 
-// Starts the game as its main() does, its data mounted over the pack first, and runs checks offscreen in place of
-// cog_run, with no audio device.
+// ---- the saves' home
+
+// The user data folder the game's saves go to is pointed into a home of the tests' own: APPDATA at it on Windows,
+// XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other child
+// makes its own, removed as it exits.
+#define SAVES_HOME "WICKWALK_TESTS_SAVES_HOME"
+enum { PATH_SIZE = 600 };
+
+static void set_variable(const char *name, const char *value) {
+#if defined(_WIN32)
+    SetEnvironmentVariableA(name, value);
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+// Makes a new, empty home folder for the saves into home: false if it cannot.
+static bool make_home(char home[PATH_SIZE]) {
+#if defined(_WIN32)
+    char temp[MAX_PATH + 1];
+    DWORD length = GetTempPathA(sizeof temp, temp);
+    if (length == 0 || length > MAX_PATH) return false;
+    for (unsigned n = 0; n < 1000; n++) {
+        snprintf(home, PATH_SIZE, "%swickwalk-tests-%lu-%u", temp, (unsigned long)GetCurrentProcessId(), n);
+        if (CreateDirectoryA(home, nullptr)) return true;
+    }
+    return false;
+#else
+    const char *temp = getenv("TMPDIR");
+    snprintf(home, PATH_SIZE, "%s/wickwalk-tests-XXXXXX", temp && *temp ? temp : "/tmp");
+    return mkdtemp(home) != nullptr;
+#endif
+}
+
+// The save's file under home, then the folders above it up to home, deepest first: their count.
+static int save_paths(const char *home, char paths[4][PATH_SIZE]) {
+#if defined(__APPLE__)
+    snprintf(paths[1], PATH_SIZE, "%s/Library/Application Support/" APP_NAME, home);
+    snprintf(paths[2], PATH_SIZE, "%s/Library/Application Support", home);
+    snprintf(paths[3], PATH_SIZE, "%s/Library", home);
+#else
+    snprintf(paths[1], PATH_SIZE, "%s/" APP_NAME, home);
+#endif
+    snprintf(paths[0], PATH_SIZE, "%s/progress.txt", paths[1]);
+#if defined(__APPLE__)
+    return 4;
+#else
+    return 2;
+#endif
+}
+
+// Removes the save from home, and the folders it made, and home, if nothing else is in them.
+static void remove_home(const char *home) {
+    char paths[4][PATH_SIZE];
+    int count = save_paths(home, paths);
+    remove(paths[0]);
+    for (int i = 1; i <= count; i++) {
+        const char *folder = i < count ? paths[i] : home;
+#if defined(_WIN32)
+        RemoveDirectoryA(folder);
+#else
+        rmdir(folder);
+#endif
+    }
+}
+
+static char saves_home[PATH_SIZE];
+
+static void remove_saves_home(void) {
+    remove_home(saves_home);
+}
+
+// Points the user data folder at the home SAVES_HOME names, or at a new one of this child's own.
+static void use_saves_home(void) {
+    const char *shared = getenv(SAVES_HOME);
+    if (shared) {
+        snprintf(saves_home, sizeof saves_home, "%s", shared);
+    } else {
+        if (!make_home(saves_home)) {
+            fprintf(stderr, "no home for the saves could be made\n");
+            exit(1);
+        }
+        atexit(remove_saves_home);
+    }
+#if defined(_WIN32)
+    set_variable("APPDATA", saves_home);
+#elif defined(__APPLE__)
+    set_variable("HOME", saves_home);
+#else
+    set_variable("XDG_DATA_HOME", saves_home);
+#endif
+}
+
+// Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
+// checks offscreen in place of cog_run, with no audio device.
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
+    use_saves_home();
     cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
     game_start();
+    cog_fs_unmount(game.data_pack);
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
@@ -85,25 +244,31 @@ static uint32_t help_glyphs(const char *text, cog_gfx_text_glyph glyphs[MOST_GLY
     return cog_gfx_font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
 }
 
-// Whether every glyph of text is rasterized, false while its font is not ready.
-static bool help_rasterized(const char *text) {
+// Whether every glyph of text, in font at style, is rasterized: false while the font is not ready.
+static bool rasterized(cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
     cog_gfx_text_glyph glyphs[MOST_GLYPHS];
-    uint32_t count = help_glyphs(text, glyphs);
+    uint32_t count = cog_gfx_font_layout_text(font, text, style, glyphs, MOST_GLYPHS);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
-    return count > 0;
+    return count > 0 || !text[0];
 }
 
-// Steps until every sprite, the walk, the help's font and its glyphs, and the effects are ready, then while the
-// variants of the sprite and text shaders a render asked for compile, so the next render draws the yard whole. False
-// if the game quit first.
+// Steps until every sprite, the walk, both fonts and the glyphs of the text shown, the effects and the music are
+// ready, the first level is laid out with its materials and the music plays, then while the variants of the shaders a
+// render asked for compile, so the next render draws the yard whole. False if the game quit first.
 static bool settle(void) {
-    static const char *const ids[] = {WALK_SHEET, "art/wall", "art/floor", "art/life", "art/lantern",
-                                      "art/lantern-lit", "art/wisp", "art/spark", HELP_FONT};
+    static const char *const ids[] = {WALK_SHEET,  "art/wall",  "art/floor", "art/life",   "art/lantern",
+                                      "art/lantern-lit", "art/wisp", "art/spark", "art/stick", "art/knob",
+                                      "art/button", HELP_FONT, MUSIC};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++)
         while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
-    while (!help_rasterized(goal_text) || !help_rasterized(controls_text))
+    while (game.level_index < 0 || game.loading_index >= 0 || game.resources_loading || !game.music_voice.id)
+        if (!cog_test_step()) return false;
+    while (!rasterized(game.font, goal_text, &help_style) || !rasterized(game.font, game.controls_line, &help_style) ||
+           !rasterized(game.hud_font, game.level.name, &score_style) ||
+           !rasterized(game.hud_font, game.score_line, &score_style) ||
+           !rasterized(game.hud_font, game.message_line, &score_style))
         if (!cog_test_step()) return false;
     const cog_sound sounds[] = {game.sounds.hit, game.sounds.light, game.sounds.clear, game.sounds.crackle};
     for (size_t i = 0; i < sizeof sounds / sizeof sounds[0]; i++)
@@ -198,6 +363,8 @@ static void hold(cog_key key, bool want) {
 }
 
 static void touched(void) {
+    // The music's bus paused, so the mix holds the effects alone.
+    cog_bus_set_paused(game.music_bus, true);
     CHECK(settle());
     CHECK_EQ_INT(LIVES, game.lives);
     // The lamplighter walks to the first wisp, the mix silent at every step until it touches it.
@@ -219,7 +386,7 @@ TEST_CHILD(wickwalk_touched) {
     run_game(touched);
 }
 
-TEST(a_wisps_touch_takes_a_life_and_plays_its_effect_into_a_mix_silent_until_then) {
+TEST(a_wisps_touch_takes_a_life_and_plays_its_effect_into_a_mix_silent_but_for_the_music_until_then) {
     struct test_child child;
     SPAWN(wickwalk_touched, &child);
     check_child(&child);
@@ -435,20 +602,716 @@ TEST(both_lines_of_help_are_drawn_in_the_walls_crisp_at_each_zoom_and_never_on_t
     check_child(&child);
 }
 
+// ---- the next level, loaded while the music plays
+
+static void loads_next(void) {
+    CHECK(settle());
+    CHECK_EQ_INT(0, game.level_index);
+    // The progress event's last word read as loading, so that only an event telling the load's end gives false.
+    level_load(1);
+    game.resources_loading = true;
+    // The mix holds the music at every step, until the next level is laid out and the progress event has said loading
+    // is done.
+    while (game.level_index != 1 || game.resources_loading) {
+        CHECK(!silent_step());
+        CHECK(cog_test_step());
+    }
+    CHECK(!silent_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_STR("The Mossy Court", game.level.name);
+}
+
+TEST_CHILD(wickwalk_loads_next) {
+    run_game(loads_next);
+}
+
+TEST(the_next_level_loads_while_the_music_plays_on_and_the_progress_event_ends_with_loading_false) {
+    struct test_child child;
+    SPAWN(wickwalk_loads_next, &child);
+    check_child(&child);
+}
+
+// ---- the level before, unloaded
+
+// Where the tests draw a stone of their own: the first cell of the maps' last row, which no map fills.
+static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_ROWS - 1) / 2.0f * MAP_CELL};
+
+// Hides the wisps, so that none drifts over a pixel a test compares from step to step.
+static void hide_wisps(void) {
+    for (int i = 0; i < MOST_WISPS; i++) cog_node_set_visible(game.wisps[i].node, false);
+}
+
+// The target's bytes at the yard's place at, read at the next render.
+static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
+    if (!probe_step_until_read(__FILE__, __LINE__)) return false;
+    probe_point p = at_pixel(at, (cog_color){});
+    memcpy(bytes, (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + ((size_t)p.y * width + p.x) * 4, 4);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    return true;
+}
+
+static void unloads(void) {
+    CHECK(settle());
+    hide_wisps();
+    // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
+    cog_material granite = game.level.materials[STONE_CUBE];
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    // A cube of granite on an empty cell draws over the floor there.
+    uint8_t floor[4], drawn[4];
+    if (!read_at(empty_cell, floor)) return;
+    cog_node cube = cog_node_create(game.scene, game.stage);
+    cog_node_set_layers(cube, LAYER_STONES);
+    cog_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
+    cog_node_set_material(cube, granite);
+    cog_node_set_transform(cube, (cog_vec3){empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
+                           (cog_vec3){STONE_SIZE, STONE_SIZE, STONE_SIZE});
+    if (!read_at(empty_cell, drawn)) return;
+    CHECK(memcmp(floor, drawn, 4) != 0);
+
+    level_load(1);
+    game.resources_loading = true;
+    while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
+    // Level 1 and granite read as ids not loaded do; moss stays, held by level 2.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    // Granite's handle draws nothing now, and logs nothing: the floor shows again where the cube is.
+    hide_wisps();
+    uint8_t after[4];
+    if (!read_at(empty_cell, after)) return;
+    CHECK_EQ_UINT(floor[0] | floor[1] << 8 | floor[2] << 16, after[0] | after[1] << 8 | after[2] << 16);
+}
+
+TEST_CHILD(wickwalk_unloads) {
+    run_game(unloads);
+}
+
+TEST(an_unloaded_level_and_what_only_it_held_read_failed_and_their_handles_draw_nothing_with_no_error) {
+    struct test_child child;
+    SPAWN(wickwalk_unloads, &child);
+    check_child(&child);
+}
+
+// ---- a level missing from the pack
+
+static void misses(void) {
+    CHECK(settle());
+    level_load(1);
+    // It fails, the game says so, and goes on to the level after it.
+    bool told = false;
+    while (game.level_index != 2) {
+        CHECK(cog_test_step());
+        told |= !strcmp(game.message_line, "levels/2.level failed to load");
+    }
+    CHECK(told);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_STR("The Verdigris Walk", game.level.name);
+    // The level after it, round again, is the first, loaded ahead.
+    CHECK_EQ_INT(0, game.preloaded_index);
+}
+
+TEST_CHILD(wickwalk_misses) {
+    missing_path = "levels/2.level";
+    run_game(misses);
+}
+
+TEST(a_level_missing_from_the_pack_fails_and_the_game_shows_it_and_goes_on_to_the_next) {
+    struct test_child child;
+    SPAWN(wickwalk_misses, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // The one error logged: the level's file not found.
+    CHECK_EQ_STR("ERROR: \"levels/2.level\": file not found\n", after_version(&child));
+}
+
+// ---- the score, whole
+
+// The rows of the target the score lies in, at a zoom of 2, read at every step: from 2 above the art pixel its block
+// hangs from to 2 below the HUD_SIZE art pixels under it.
+enum { SCORE_ROWS = HUD_SIZE * 2 + 4 };
+
+static void score_whole(void) {
+    // Every step from the first, the rows the score lies in kept, until its glyphs are all rasterized and a few
+    // steps after.
+    size_t row_bytes = (size_t)width * 4, frame_bytes = row_bytes * SCORE_ROWS;
+    int32_t first_row = height / 2 - (int32_t)score_at.y * 2 - 2;
+    uint8_t *frames = nullptr;
+    size_t count = 0;
+    for (int after = 0; after < 10;) {
+        if (!probe_step_until_read(__FILE__, __LINE__)) return;
+        frames = realloc(frames, (count + 1) * frame_bytes);
+        memcpy(frames + count * frame_bytes,
+               (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr + (size_t)first_row * row_bytes,
+               frame_bytes);
+        count++;
+        cog_gfx_readback_close(probe.readback);
+        probe = (typeof(probe)){};
+        if (game.score_line[0] && rasterized(game.hud_font, game.score_line, &score_style) &&
+            !cog_scene_shader_variants_pending())
+            after++;
+    }
+    // In the last, a pixel of the text's colour in its first glyph and one in its last.
+    cog_gfx_text_glyph glyphs[MOST_GLYPHS];
+    uint32_t glyph_count = cog_gfx_font_layout_text(game.hud_font, game.score_line, &score_style, glyphs, MOST_GLYPHS);
+    const cog_vec2 at = score_at;
+    uint8_t text[4];
+    bytes_of(hud_color, text);
+    const uint8_t *last = frames + (count - 1) * frame_bytes;
+    int32_t probes[2][2];
+    for (int end = 0; end < 2 && glyph_count >= 2; end++) {
+        cog_rect r = glyphs[end ? glyph_count - 1 : 0].rect;
+        int32_t left = width / 2 + (int32_t)lroundf((at.x + r.x) * 2), right = left + (int32_t)lroundf(r.w * 2),
+                top = height / 2 - (int32_t)lroundf((at.y + r.y + r.h) * 2) - first_row,
+                bottom = top + (int32_t)lroundf(r.h * 2);
+        bool found = false;
+        for (int32_t y = top; !found && y < bottom; y++)
+            for (int32_t x = left; !found && x < right; x++)
+                if (y >= 0 && y < SCORE_ROWS && probe_near(last + (size_t)y * row_bytes + (size_t)x * 4, text, 2)) {
+                    probes[end][0] = x, probes[end][1] = y;
+                    found = true;
+                }
+        if (!found) glyph_count = 0;
+    }
+    // At every step, both are the text's colour or neither is.
+    bool shown = false;
+    for (size_t i = 0; i < count && glyph_count >= 2; i++) {
+        const uint8_t *frame = frames + i * frame_bytes;
+        bool first_drawn = probe_near(frame + (size_t)probes[0][1] * row_bytes + (size_t)probes[0][0] * 4, text, 2);
+        bool last_drawn = probe_near(frame + (size_t)probes[1][1] * row_bytes + (size_t)probes[1][0] * 4, text, 2);
+        if (first_drawn != last_drawn) {
+            probe_fail(__FILE__, __LINE__,
+                       "at step %zu of %zu, \"%s\" is half drawn: its first glyph is %s and its last %s",
+                       i, count, game.score_line, first_drawn ? "drawn" : "not", last_drawn ? "drawn" : "not");
+            break;
+        }
+        shown |= first_drawn;
+    }
+    CHECK(glyph_count >= 2);
+    CHECK(shown);
+    free(frames);
+}
+
+TEST_CHILD(wickwalk_score_whole) {
+    run_game(score_whole);
+}
+
+TEST(the_score_appears_whole_its_first_and_last_glyphs_drawn_at_the_same_step) {
+    struct test_child child;
+    SPAWN(wickwalk_score_whole, &child);
+    check_child(&child);
+}
+
+// ---- a lit cube
+
+// The brightness of the target's bytes at pixel: their colour's channels summed.
+static int brightness_at(cog_vec2 pixel) {
+    const uint8_t *b = (const uint8_t *)cog_gfx_readback_get_data(probe.readback).ptr +
+                       ((size_t)lroundf(pixel.y) * width + (size_t)lroundf(pixel.x)) * 4;
+    return b[0] + b[1] + b[2];
+}
+
+static void lit_cube(void) {
+    CHECK(settle());
+    hide_wisps();
+    // Of the level's cubes, the one farthest from the lamplighter, so the moon and the night alone light it.
+    int farthest = -1;
+    float distance = 0;
+    for (int i = 0; i < game.level.stone_count; i++) {
+        const stone *s = &game.level.stones[i];
+        float d = cog_vec2_length(cog_vec2_sub(s->at, game.player.at));
+        if (s->shape == STONE_CUBE && d > distance) farthest = i, distance = d;
+    }
+    CHECK(farthest >= 0);
+    // Its faces the perspective camera sees, by where their middles appear: the one the moon lights most, and the
+    // one it lights least.
+    cog_mat4 cube = cog_node_get_world_transform(game.stones[farthest]);
+    cog_mat4 moon = cog_node_get_world_transform(game.moon);
+    cog_vec3 toward_moon = cog_vec3_normalize(cog_vec3_sub(cog_mat4_transform_point(moon, (cog_vec3){}),
+                                                           cog_mat4_transform_point(moon, (cog_vec3){0, 0, -1})));
+    cog_vec3 eye = cog_mat4_transform_point(cog_node_get_world_transform(game.stone_camera), (cog_vec3){});
+    static const cog_vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    cog_vec2 lit = {}, far = {};
+    float most = -2, least = 2;
+    for (int i = 0; i < 6; i++) {
+        cog_vec3 middle = cog_mat4_transform_point(cube, cog_vec3_scale(normals[i], 0.5f));
+        cog_vec3 normal = cog_vec3_normalize(cog_vec3_sub(middle, cog_mat4_transform_point(cube, (cog_vec3){})));
+        if (cog_vec3_dot(normal, cog_vec3_sub(eye, middle)) <= 0) continue;
+        cog_vec2 pixel;
+        CHECK(cog_node_get_camera_target_pixel(game.stone_camera, middle, &pixel));
+        float light = cog_vec3_dot(normal, toward_moon);
+        if (light > most) most = light, lit = pixel;
+        if (light < least) least = light, far = pixel;
+    }
+    CHECK(most > 0.5f);
+    CHECK(least <= 0);
+    if (!probe_step_until_read(__FILE__, __LINE__)) return;
+    int toward = brightness_at(lit), away = brightness_at(far);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    // The face toward the moon is the brighter, and the far face is no black: the night's ambient light lights it.
+    CHECK(toward > away);
+    CHECK(away > 3 * 8);
+}
+
+TEST_CHILD(wickwalk_lit_cube) {
+    run_game(lit_cube);
+}
+
+TEST(a_cubes_face_toward_the_moon_is_brighter_than_its_far_face_which_the_ambient_light_keeps_from_black) {
+    struct test_child child;
+    SPAWN(wickwalk_lit_cube, &child);
+    check_child(&child);
+}
+
 // ---- closing
 
 static void closes(void) {
-    CHECK(cog_test_step());
+    CHECK(settle());
+    // Closing asks whether to save, holding the yard still, and Esc plays on.
     cog_test_window_close();
+    CHECK(cog_test_step());
+    CHECK(game.closing);
+    CHECK_EQ_STR("Save before quitting?\nY: save  N: don't  Esc: play on", game.message_line);
+    cog_vec2 from = game.player.at;
+    cog_test_key_down(COG_KEY_D);
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    cog_test_key_up(COG_KEY_D);
+    cog_test_key_down(COG_KEY_ESCAPE);
+    CHECK(cog_test_step());
+    cog_test_key_up(COG_KEY_ESCAPE);
+    CHECK(!game.closing);
+    CHECK(!game.paused);
+    // Closed again, Y saves and quits: the step quitting returns false once the save is written.
+    cog_test_window_close();
+    CHECK(cog_test_step());
+    CHECK(game.closing);
+    cog_test_key_down(COG_KEY_Y);
     CHECK(!cog_test_step());
+    char paths[4][PATH_SIZE];
+    save_paths(saves_home, paths);
+    FILE *save = fopen(paths[0], "rb");
+    CHECK(save != nullptr);
+    char text[64] = "";
+    size_t read = fread(text, 1, sizeof text - 1, save);
+    fclose(save);
+    CHECK_EQ_STR("wickwalk 1\nlevel 0\nyard 1\nscore 0\n", text);
+    CHECK(read > 0);
 }
 
 TEST_CHILD(wickwalk_closes) {
     run_game(closes);
 }
 
-TEST(closing_the_window_quits_the_game) {
+TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
     struct test_child child;
     SPAWN(wickwalk_closes, &child);
+    check_child(&child);
+}
+
+// ---- two fingers on the touch controls
+
+static void two_fingers(void) {
+    CHECK(settle());
+    const touch_controls *on_screen = &game.touch;
+    cog_vec2 from = game.player.at;
+    // In one step, one finger takes the stick and drags it right while another presses the button.
+    cog_test_touch_down(1, on_screen->stick_at);
+    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x + on_screen->radius, on_screen->stick_at.y});
+    cog_test_touch_down(2, on_screen->button_at);
+    CHECK(cog_test_step());
+    CHECK(game.touch.shown);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(from.y, game.player.at.y, 0);
+    // The spark flies the way the lamplighter walks.
+    CHECK(game.spark_left > 0);
+    CHECK(game.spark.velocity.x > 0);
+    CHECK_EQ_FLOAT(0, game.spark.velocity.y, 0);
+    // Held, the stick walks on, and the button throws no second spark; dragged up, the stick walks up.
+    for (int steps = 2; steps <= 10; steps++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+    }
+    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x, on_screen->stick_at.y - on_screen->radius});
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(from.y + WALK_SPEED / RATE, game.player.at.y, 0);
+    // Lifted, it stops.
+    cog_test_touch_up(1);
+    cog_test_touch_up(2);
+    CHECK(cog_test_step());
+    cog_vec2 stopped = game.player.at;
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stopped.x, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(stopped.y, game.player.at.y, 0);
+}
+
+TEST_CHILD(wickwalk_two_fingers) {
+    run_game(two_fingers);
+}
+
+TEST(two_fingers_on_the_touch_controls_walk_the_lamplighter_and_throw_a_spark_at_once) {
+    struct test_child child;
+    SPAWN(wickwalk_two_fingers, &child);
+    check_child(&child);
+}
+
+// ---- the touch controls in the safe area
+
+// Whether the disc of radius about at lies inside area.
+static bool inside(cog_vec2 at, float radius, cog_rect area) {
+    return at.x - radius >= area.x && at.x + radius <= area.x + area.w && at.y - radius >= area.y &&
+           at.y + radius <= area.y + area.h;
+}
+
+static void safe_area(void) {
+    CHECK(settle());
+    // A tap away from the controls shows them.
+    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(cog_test_step());
+    cog_test_touch_up(1);
+    CHECK(cog_test_step());
+    CHECK(game.touch.shown);
+    static const cog_rect areas[] = {{40, 0, 560, 360}, {0, 0, 640, 300}, {100, 30, 400, 280}};
+    for (size_t i = 0; i < sizeof areas / sizeof areas[0]; i++) {
+        cog_rect area = areas[i];
+        cog_test_window_safe_area(area);
+        CHECK(cog_test_step());
+        const touch_controls *on_screen = &game.touch;
+        CHECK(inside(on_screen->stick_at, on_screen->radius, area));
+        CHECK(inside(on_screen->button_at, on_screen->radius, area));
+        // The button is drawn where it is: its middle in its colour.
+        const cog_color c = button_color;
+        int32_t x = (int32_t)lroundf(on_screen->button_at.x), y = (int32_t)lroundf(on_screen->button_at.y);
+        PROBE((probe_point){x, y, {c.b, c.g, c.r, c.a}});
+    }
+    // A resize makes the whole window safe again, and the controls go back to its corners.
+    cog_test_window_resize((cog_size){1280, 720});
+    CHECK(cog_test_step());
+    CHECK(inside(game.touch.stick_at, game.touch.radius, (cog_rect){0, 0, 1280, 720}));
+    CHECK_EQ_FLOAT(1280 - game.touch.button_at.x, game.touch.stick_at.x, 0);
+}
+
+TEST_CHILD(wickwalk_safe_area) {
+    run_game(safe_area);
+}
+
+TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
+    struct test_child child;
+    SPAWN(wickwalk_safe_area, &child);
+    check_child(&child);
+}
+
+// ---- a gamepad
+
+static void gamepad(void) {
+    CHECK(settle());
+    cog_test_gamepad_connect(0);
+    CHECK(cog_test_step());
+    // The left stick walks.
+    cog_vec2 from = game.player.at;
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
+    for (int steps = 1; steps <= 20; steps++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+    }
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
+    // Within the dead zone, it stands; the D-pad walks too.
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0.1f);
+    CHECK(cog_test_step());
+    cog_vec2 stood = game.player.at;
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stood.y, game.player.at.y, 0);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stood.y - WALK_SPEED / RATE, game.player.at.y, 0);
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
+    // South throws a spark the way the lamplighter last walked, down.
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    CHECK(game.spark_left > 0);
+    CHECK(game.spark.velocity.y < 0);
+    // The help names its buttons: Xbox's, for a pad whose name says nothing of its maker.
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("Stick/D-pad: walk  A: throw spark  Menu: pause", game.controls_line);
+    // Start pauses, and plays on.
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nMenu: play on", game.message_line);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    CHECK(!game.paused);
+    // The pad leaving pauses the game.
+    cog_test_gamepad_disconnect(0);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+}
+
+TEST_CHILD(wickwalk_gamepad) {
+    run_game(gamepad);
+}
+
+TEST(a_gamepad_walks_and_throws_names_its_buttons_and_pauses_the_game_as_it_leaves) {
+    struct test_child child;
+    SPAWN(wickwalk_gamepad, &child);
+    check_child(&child);
+}
+
+// ---- losing focus
+
+static void unfocused(void) {
+    CHECK(settle());
+    cog_test_window_focus(false);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    // Paused, the yard holds still, and focus coming back leaves it paused.
+    cog_test_window_focus(true);
+    cog_vec2 from = game.player.at;
+    cog_test_key_down(COG_KEY_D);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    // Esc plays on.
+    cog_test_key_down(COG_KEY_ESCAPE);
+    CHECK(cog_test_step());
+    cog_test_key_up(COG_KEY_ESCAPE);
+    CHECK(!game.paused);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
+}
+
+TEST_CHILD(wickwalk_unfocused) {
+    run_game(unfocused);
+}
+
+TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
+    struct test_child child;
+    SPAWN(wickwalk_unfocused, &child);
+    check_child(&child);
+}
+
+// ---- a save as the app suspends
+
+static void saves(void) {
+    CHECK(settle());
+    // A spark lights a lantern, scoring 10, and the next level begins with it.
+    probe_point aim = at_pixel(game.lanterns[0].at, (cog_color){});
+    cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(cog_test_step());
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    while (game.spark_left) CHECK(cog_test_step());
+    CHECK_EQ_UINT(10, game.score);
+    level_load(1);
+    game.resources_loading = true;
+    while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
+    CHECK_EQ_UINT(2, game.yard);
+    // Suspended, it saves; resumed, it shows the pause menu.
+    cog_test_app_suspend();
+    CHECK(cog_test_step());
+    cog_test_app_resume();
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    cog_file save = cog_file_read(SAVE_PATH);
+    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
+    cog_bytes data = cog_file_get_data(save);
+    char text[64] = "";
+    memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
+    cog_file_close(save);
+    CHECK_EQ_STR("wickwalk 1\nlevel 1\nyard 2\nscore 10\n", text);
+}
+
+TEST_CHILD(wickwalk_saves) {
+    run_game(saves);
+}
+
+static void starts_from_save(void) {
+    CHECK(settle());
+    CHECK_EQ_INT(1, game.level_index);
+    CHECK_EQ_STR("The Mossy Court", game.level.name);
+    CHECK_EQ_UINT(2, game.yard);
+    CHECK_EQ_UINT(10, game.score);
+}
+
+TEST_CHILD(wickwalk_starts_from_save) {
+    run_game(starts_from_save);
+}
+
+static char shared_home[PATH_SIZE];
+
+static void remove_shared_home(void) {
+    set_variable(SAVES_HOME, nullptr);
+    remove_home(shared_home);
+}
+
+TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
+    CHECK(make_home(shared_home));
+    set_variable(SAVES_HOME, shared_home);
+    test_at_end(remove_shared_home);
+    struct test_child child;
+    SPAWN(wickwalk_saves, &child);
+    check_child(&child);
+    SPAWN(wickwalk_starts_from_save, &child);
+    check_child(&child);
+}
+
+// ---- losing the device
+
+static uint8_t before[width * height * 4], after[width * height * 4];
+
+// Reads the target at the next render into frame.
+static bool read_frame(uint8_t *frame) {
+    if (!probe_step_until_read(__FILE__, __LINE__)) return false;
+    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    bool whole = data.size == sizeof before;
+    if (whole) memcpy(frame, data.ptr, sizeof before);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    return whole || probe_fail(__FILE__, __LINE__, "read %zu bytes, not a frame's %zu", data.size, sizeof before);
+}
+
+static const uint8_t *pixel_in(const uint8_t *frame, int32_t x, int32_t y) {
+    return frame + ((size_t)y * width + (size_t)x) * 4;
+}
+
+// What the loss is checked by: a pixel of the lamplighter's cloak, a sprite's; one of the score's text; and the middle
+// of a sphere stone, a lit mesh.
+typedef struct loss_probes {
+    probe_point cloak, text, stone;
+} loss_probes;
+
+// Finds the probes in before: false, failing the test, if one is not there.
+static bool find_probes(loss_probes *p) {
+    p->cloak = at_pixel(game.player.at, cloak_color);
+    if (memcmp(pixel_in(before, p->cloak.x, p->cloak.y), p->cloak.bytes, 4))
+        return probe_fail(__FILE__, __LINE__, "the cloak is not drawn at (%d, %d)", (int)p->cloak.x, (int)p->cloak.y);
+    // The score hangs from its top right; its first pixel of the text's colour, row by row from there.
+    uint8_t text[4] = {hud_color.b, hud_color.g, hud_color.r, hud_color.a};
+    int32_t right = width / 2 + (int32_t)score_at.x * 2, top = height / 2 - (int32_t)score_at.y * 2;
+    bool found = false;
+    for (int32_t y = top; !found && y < top + HUD_SIZE * 2; y++)
+        for (int32_t x = right - 1; !found && x > right - 200; x--)
+            if (!memcmp(pixel_in(before, x, y), text, 4)) {
+                p->text = (probe_point){x, y, {text[0], text[1], text[2], text[3]}};
+                found = true;
+            }
+    if (!found) return probe_fail(__FILE__, __LINE__, "the score's text is not drawn");
+    found = false;
+    for (int i = 0; !found && i < game.level.stone_count; i++)
+        if (game.level.stones[i].shape == STONE_SPHERE) {
+            p->stone = at_pixel(game.level.stones[i].at, (cog_color){});
+            memcpy(p->stone.bytes, pixel_in(before, p->stone.x, p->stone.y), 4);
+            found = true;
+        }
+    return found || probe_fail(__FILE__, __LINE__, "the level has no sphere stone");
+}
+
+// Steps until the device lost is made again and the reload it started is done: the progress event heard during it,
+// and the loading screen shown until the progress event says it is done; then settles. False if the game quit, or the
+// loading screen never showed.
+static bool recover(void) {
+    uint32_t heard = game.reload_progress_events;
+    bool shown = false;
+    do {
+        if (!cog_test_step()) return false;
+        shown |= !strncmp(game.message_line, "Loading", strlen("Loading"));
+    } while (game.reload_progress_events == heard || game.recovering);
+    if (!shown) return probe_fail(__FILE__, __LINE__, "the reload never showed on the loading screen");
+    return settle();
+}
+
+// Checks the probes against what after holds.
+static bool same_as_before(const loss_probes *p, const char *how) {
+    const probe_point *points[] = {&p->cloak, &p->text, &p->stone};
+    static const char *const names[] = {"the cloak", "the score's text", "the sphere stone"};
+    bool same = true;
+    for (size_t i = 0; i < 3; i++) {
+        const uint8_t *read = pixel_in(after, points[i]->x, points[i]->y);
+        if (!memcmp(read, points[i]->bytes, 4)) continue;
+        same = probe_fail(__FILE__, __LINE__, "after %s, %s at (%d, %d) is (%u, %u, %u, %u), not (%u, %u, %u, %u)", how,
+                          names[i], (int)points[i]->x, (int)points[i]->y, read[0], read[1], read[2], read[3],
+                          points[i]->bytes[0], points[i]->bytes[1], points[i]->bytes[2], points[i]->bytes[3]);
+    }
+    return same;
+}
+
+static void loses_device(void) {
+    CHECK(settle());
+    // A tap away from the controls shows them first, so the gesture changes nothing drawn.
+    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(cog_test_step());
+    cog_test_touch_up(1);
+    CHECK(settle());
+    hide_wisps();
+    loss_probes probes;
+    if (!read_frame(before) || !find_probes(&probes)) return;
+
+    // The debug key.
+    cog_test_key_down(LOSS_KEY);
+    CHECK(cog_test_step());
+    cog_test_key_up(LOSS_KEY);
+    CHECK(recover());
+    if (!read_frame(after) || !same_as_before(&probes, "the debug key")) return;
+
+    // Three fingers down at once.
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++)
+        cog_test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
+    CHECK(cog_test_step());
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) cog_test_touch_up(10 + finger);
+    CHECK(recover());
+    if (!read_frame(after)) return;
+    same_as_before(&probes, "three fingers");
+}
+
+TEST_CHILD(wickwalk_loses_device) {
+    run_game(loses_device);
+}
+
+TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen_as_before) {
+    struct test_child child;
+    SPAWN(wickwalk_loses_device, &child);
+    check_child(&child);
+}
+
+// ---- low memory
+
+static void low_memory(void) {
+    CHECK(settle());
+    // The next level is loaded ahead, with jade, its material alone.
+    CHECK_EQ_INT(1, game.preloaded_index);
+    while (cog_get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
+           cog_get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
+        CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    cog_test_app_low_memory();
+    CHECK(cog_test_step());
+    // They go; the level played and its materials stay.
+    CHECK_EQ_INT(-1, game.preloaded_index);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    // The next level loads again as its yard comes.
+    level_load(1);
+    while (game.level_index != 1) CHECK(cog_test_step());
+    CHECK_EQ_STR("The Mossy Court", game.level.name);
+}
+
+TEST_CHILD(wickwalk_low_memory) {
+    run_game(low_memory);
+}
+
+TEST(a_low_memory_warning_unloads_the_level_loaded_ahead_and_what_only_it_holds) {
+    struct test_child child;
+    SPAWN(wickwalk_low_memory, &child);
     check_child(&child);
 }

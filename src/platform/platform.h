@@ -648,6 +648,33 @@ bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
 #endif
 
+#if defined(__wasm__)
+// The web's window, the page's canvas, from platform/web/window.c: cog_run's step 1, and a windowed test's. Opens the
+// canvas once asked, applies the changes asked since, and reports its state as measured now.
+void cog_web_window_begin_frame(void);
+
+// The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the loop's start, the
+// page's keys and the layout map's labels; and text input, on or off as the window applies its change: on focuses the
+// hidden input element whose text is typed, off drops its composition and gives focus back to the canvas.
+void cog_web_watch_keyboard(void);
+[[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(bool on);
+
+// The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
+// pointer and wheel events to the snapshot from then on.
+void cog_web_watch_pointer(void);
+
+// Gamepads on the web, from platform/web/gamepads.c: the Gamepad API's pads, handed to the Input section's backend
+// interface. Start watches the page's gamepadconnected and gamepaddisconnected events and connects the pads the page
+// shows already: cog_run's, as it starts, and a test's own, since a test reads no real pad unless it starts them.
+// Stop disconnects the pads and stops watching. All are the main thread's.
+void cog_web_gamepads_start(void);
+void cog_web_gamepads_stop(void);
+
+// Each frame's, at step 1, doing nothing unless started: connects and disconnects the pads as the events heard since
+// tell, connects those left out while a slot is free, and reads every connected pad from navigator.getGamepads().
+void cog_web_read_gamepads(void);
+#endif
+
 #if defined(_WIN32)
 // Windows' device calls, from platform/windows/device.c: what a test may put in place of the system's own.
 

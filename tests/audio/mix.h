@@ -1,6 +1,6 @@
-// What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and on macOS, where
-// cog_test_run runs, the engine run offscreen without an audio device and on a fake surface, making no GPU device,
-// sounds created and decoded, and the mix rendered and compared.
+// What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and the engine run offscreen
+// without an audio device and on a fake surface, making no GPU device, sounds created and decoded, the mix rendered
+// and compared, and the skips of what the web's mix has not got.
 
 #pragma once
 
@@ -61,8 +61,16 @@ static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t c
     return wav_at(samples, frames, channels, rate);
 }
 
-#if TARGET_OS_OSX
+// Skips a test on the web, saying why: what its mix does not do yet, or has not got.
+#if defined(__wasm__)
+#define SKIP_ON_WEB(why) SKIP("%s", why)
+#else
+#define SKIP_ON_WEB(why) ((void)0)
+#endif
 
+static const char web_has_no_outputs[] = "the web plays on WebAudio's context, with no outputs of cog's to follow";
+static const char web_streams_later[] = "the web plays streamed sounds through an AudioWorklet with #1636";
+static const char web_suspends_later[] = "the web's mix holds while suspended with #1629";
 static inline cog_gfx_texture acquire_none(void) {
     return (cog_gfx_texture){};
 }
@@ -143,5 +151,3 @@ static inline uint32_t first_sound(uint32_t at, uint32_t count) {
         if (rendered[at + i] != 0) return i;
     return count;
 }
-
-#endif

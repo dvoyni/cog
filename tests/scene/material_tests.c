@@ -109,8 +109,6 @@ TEST(a_binding_on_a_stale_material_is_logged_and_on_0_ignored_silently) {
     CHECK(strstr(cog_get_last_error(), " is stale"));
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -202,6 +200,7 @@ TEST_CHILD(binds_before_ready) {
 }
 
 TEST(bindings_set_by_name_before_the_shader_is_ready_draw_once_it_is_and_setting_a_name_again_replaces_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(binds_before_ready, &child);
     check_child(&child);
@@ -237,6 +236,7 @@ TEST_CHILD(binds_undeclared) {
 }
 
 TEST(a_name_the_shader_does_not_declare_in_group_1_is_logged_once_when_the_shader_is_ready_and_the_others_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(binds_undeclared, &child);
     check_child(&child);
@@ -279,6 +279,7 @@ TEST_CHILD(makes_in_a_job) {
 }
 
 TEST(a_material_made_in_a_background_job_item_draws_once_its_shader_is_ready_and_one_whose_shader_failed_draws_nothing) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(makes_in_a_job, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -316,6 +317,7 @@ TEST_CHILD(binds_a_loading_texture) {
 }
 
 TEST(a_material_binding_a_texture_whose_id_still_loads_draws_nothing_and_logs_nothing_then_draws_once_it_is_ready) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(binds_a_loading_texture, &child);
     check_child(&child);
@@ -371,6 +373,7 @@ TEST_CHILD(material_manages) {
 }
 
 TEST(a_managed_material_is_in_its_ids_handle_goes_when_it_unloads_and_takes_the_bindings_set_while_it_loads) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(material_manages, &child);
     check_child(&child);
@@ -405,9 +408,8 @@ TEST_CHILD(draws_by_default) {
 }
 
 TEST(a_node_with_a_mesh_and_no_material_draws_through_the_default_material_and_material_0_returns_it_there) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_by_default, &child);
     check_child(&child);
 }
-
-#endif

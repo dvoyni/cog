@@ -703,11 +703,6 @@ TEST(a_real_input_window_larger_than_the_work_area_has_only_the_work_areas_top_l
 // every other and moves it where no shell surface covers the points the pointer moves to (win32_real_input.h): shown
 // without activation, it can open behind the window in front, which then takes the moves and sets the cursor there.
 
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 #define SKIP_OFF_CI()                                                                                                  \
     do {                                                                                                               \
         if (!on_github_actions())                                                                                      \

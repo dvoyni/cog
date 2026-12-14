@@ -23,8 +23,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 // ---- what the tests share
 
 #define BODY(checks)                                                                                                   \
@@ -63,6 +61,8 @@ static void lose(void) {
     CHECK(cog_test_step());
 }
 
+// wgpu-native's textures, read natively alone until #1637.
+#if !WEB_LACKS(1637)
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
@@ -73,6 +73,7 @@ static uint32_t layers_made(cog_gfx_texture texture) {
     WGPUTexture gpu = gpu_of(texture);
     return gpu ? wgpuTextureGetDepthOrArrayLayers(gpu) : 0;
 }
+#endif
 
 // Sprites drawn over cells of a 32 by 16 target, 8 pixels a side, four to a row: a quad each, sampling its page at a
 // mip level, through one pipeline and sampler.
@@ -232,6 +233,8 @@ static int heard_times(const char *text) {
     return times;
 }
 
+// Reads the pages wgpu-native's textures hold, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- atlases kept: their handles, their textures' handles and pages, and every sprite's info
 
 // A loader's atlas of three 16×16 sprites, a page each, in its sub-ids: its calls, whether the last reloaded, and
@@ -320,10 +323,12 @@ TEST_CHILD(keeps_atlases) {
 }
 
 TEST(a_managed_and_an_unmanaged_atlas_keep_their_handles_texture_handles_pages_and_sprites_infos_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(keeps_atlases, &child);
     check_child(&child);
 }
+#endif
 
 // ---- managed sprites drawn as before: a sheet's frames from pixels, and a PNG, at their edges and smallest mip
 
@@ -403,6 +408,7 @@ TEST_CHILD(draws_managed_sprites_again) {
 }
 
 TEST(a_sheets_frames_and_a_png_sprite_draw_as_before_at_their_edges_and_smallest_mip_once_their_ids_are_ready_again) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(draws_managed_sprites_again, &child);
     check_child(&child);
@@ -459,6 +465,7 @@ TEST_CHILD(fails_resized_sprites) {
 }
 
 TEST(a_reloads_insert_of_pixels_or_an_image_of_another_size_fails_its_sprite_logged_once) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(fails_resized_sprites, &child);
     check_child(&child);
@@ -519,11 +526,14 @@ TEST_CHILD(refills_an_unmanaged_sprite) {
 }
 
 TEST(an_unmanaged_sprite_draws_transparent_black_after_a_loss_until_the_game_updates_it_then_draws_as_before) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(refills_an_unmanaged_sprite, &child);
     check_child(&child);
 }
 
+// Reads the pages straight from wgpu-native's device, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- a font's glyphs, a fallback's included, rasterized again by themselves
 
 static const unsigned char jetbrains_mono[] = {
@@ -619,9 +629,10 @@ TEST_CHILD(rasterizes_glyphs_again) {
 }
 
 TEST(a_fonts_glyphs_a_fallbacks_included_are_rasterized_again_into_their_places_after_a_loss_with_no_game_code) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(rasterizes_glyphs_again, &child);
     check_child(&child);
 }
-
 #endif
+

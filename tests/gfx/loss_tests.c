@@ -25,8 +25,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 static const char quad_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
                                 "@group(0) @binding(1) var nearest: sampler;\n"
                                 "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }\n"
@@ -262,6 +260,7 @@ TEST_CHILD(reloads_a_loaders_resources) {
 }
 
 TEST(a_loaders_texture_sampler_buffer_shader_and_pipeline_keep_their_handles_and_draw_again_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(reloads_a_loaders_resources, &child);
     check_child(&child);
@@ -325,6 +324,7 @@ TEST_CHILD(makes_unmanaged_ones_again) {
 }
 
 TEST(unmanaged_resources_draw_nothing_after_a_loss_until_the_lost_event_creates_them_again_into_their_handles) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(makes_unmanaged_ones_again, &child);
     const char *output = after_version(&child);
@@ -336,6 +336,8 @@ TEST(unmanaged_resources_draw_nothing_after_a_loss_until_the_lost_event_creates_
     CHECK_EQ_STR("", end + strlen(" holds a texture already\n"));
 }
 
+// Holds wgpu-native's readbacks and counts their staging buffers, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- a readback pending at the loss
 
 static struct {
@@ -374,10 +376,12 @@ TEST_CHILD(fails_a_pending_readback) {
 }
 
 TEST(a_readback_pending_at_the_loss_reads_failed_and_logs_nothing) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(fails_a_pending_readback, &child);
     check_child(&child);
 }
+#endif
 
 // ---- the lost event: once, before the update, with no frame rendered for the loss
 
@@ -402,6 +406,7 @@ TEST_CHILD(calls_the_lost_event_once) {
 }
 
 TEST(the_lost_event_is_called_once_before_the_next_update_and_no_frame_renders_for_the_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(calls_the_lost_event_once, &child);
     check_child(&child);
@@ -433,6 +438,7 @@ TEST_CHILD(loses_from_a_job) {
 }
 
 TEST(a_loss_asked_for_from_a_job_on_a_worker_loses_the_device_at_the_next_step) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(loses_from_a_job, &child);
     check_child(&child);
@@ -469,6 +475,7 @@ TEST_CHILD(keeps_cpu_data) {
 }
 
 TEST(an_id_holding_only_cpu_data_is_not_requested_again_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(keeps_cpu_data, &child);
     check_child(&child);
@@ -551,11 +558,14 @@ TEST_CHILD(updates_a_reloading_texture) {
 }
 
 TEST(a_managed_textures_update_is_lost_with_the_device_and_one_made_in_the_lost_event_lands_after_its_reload) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(updates_a_reloading_texture, &child);
     check_child(&child);
 }
 
+// Forces the native device's making to fail, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- no device made again
 
 static void failing_to_make_the_device_again(void) {
@@ -574,11 +584,13 @@ TEST_CHILD(fails_to_make_the_device_again) {
 }
 
 TEST(a_lost_device_that_cannot_be_made_again_logs_why_and_exits_with_1) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(fails_to_make_the_device_again, &child);
     CHECK_EQ_INT(1, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_run: the lost GPU device cannot be made again: forced by a test\n", after_version(&child));
 }
+#endif
 
 // ---- the window's surface configured again on the new device
 
@@ -610,6 +622,7 @@ TEST_CHILD(presents_the_window_again) {
 }
 
 TEST(a_windows_surface_is_configured_again_on_the_new_device_and_presents_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(presents_the_window_again, &child);
@@ -655,8 +668,11 @@ static void drawing_bindings_again(void) {
     make_unmanaged();
     CHECK(settle(quad.pipeline));
     PROBE(TINTED);
+    // wgpu-native's uniform blocks and bind groups, counted natively alone until #1637.
+#if !WEB_LACKS(1637)
     CHECK(cog_gfx_uniform_block_count() > 0);
     CHECK(cog_gfx_bind_group_count() > 0);
+#endif
     // Uniform blocks or bind groups of the old device drawn with would log the device's errors, which fail the child.
     cog_test_lose_device();
     CHECK(cog_test_step());
@@ -671,6 +687,7 @@ TEST_CHILD(draws_bindings_again) {
 }
 
 TEST(bindings_set_before_the_pipeline_a_data_binding_among_them_draw_again_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(draws_bindings_again, &child);
     check_child(&child);
@@ -713,6 +730,7 @@ TEST_CHILD(passes_into_a_lost_target) {
 }
 
 TEST(a_pass_into_a_lost_render_target_draws_nothing_silently_until_the_lost_event_makes_it_again) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(passes_into_a_lost_target, &child);
     check_child(&child);
@@ -803,6 +821,7 @@ TEST_CHILD(draws_strips_again) {
 }
 
 TEST(an_indexed_strip_and_an_indirect_draw_a_dispatch_wrote_the_arguments_of_draw_again_after_a_loss) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(draws_strips_again, &child);
     check_child(&child);
@@ -843,6 +862,7 @@ TEST_CHILD(decodes_across_a_loss) {
 }
 
 TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(decodes_across_a_loss, &child);
     check_child(&child);
@@ -919,6 +939,7 @@ TEST_CHILD(updates_a_reloading_buffer) {
 }
 
 TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_event_lands_after_its_reload) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(updates_a_reloading_buffer, &child);
     check_child(&child);
@@ -949,6 +970,7 @@ TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
 }
 
 TEST(an_atlas_layer_written_in_the_step_the_device_is_lost_has_no_mips_generated_on_the_released_texture) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(writes_an_atlas_as_the_device_is_lost, &child);
     check_child(&child);
@@ -1006,9 +1028,8 @@ TEST_CHILD(makes_a_screen_sized_target_again) {
 }
 
 TEST(a_screen_sized_target_lost_follows_the_screen_no_more_and_made_again_in_the_lost_event_is_the_screens_size_now) {
+    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(makes_a_screen_sized_target_again, &child);
     check_child(&child);
 }
-
-#endif

@@ -82,8 +82,6 @@ TEST(sound_node_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "../audio/mix.h"
 
 constexpr float pi = 3.14159265358979323846f;
@@ -192,6 +190,7 @@ TEST_CHILD(follows) {
 }
 
 TEST(an_emitter_node_and_the_listener_node_move_the_sound_heard_each_time_their_scene_renders) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(follows, &child);
     check_child(&child);
@@ -240,6 +239,7 @@ TEST_CHILD(removes) {
 }
 
 TEST(after_the_emitter_or_the_listener_is_removed_the_voice_or_the_listener_keeps_its_last_place) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(removes, &child);
     check_child(&child);
@@ -270,9 +270,8 @@ TEST_CHILD(ends) {
 }
 
 TEST(an_emitter_whose_voice_has_ended_is_dropped_and_logs_nothing) {
+    SKIP_IF_WEB_LACKS(1637);
     struct test_child child;
     SPAWN(ends, &child);
     check_child(&child);
 }
-
-#endif

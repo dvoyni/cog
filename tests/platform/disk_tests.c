@@ -1,8 +1,8 @@
 // The disk file systems on Windows, Linux and macOS: the default mount at the root, the read-only disk over the
 // fixtures beside the test executable, the read-write disk in the user data folder under a temporary home, names in
 // UTF-8 and long paths, names' case, errors, Windows' own refusals and single-thread mode, through cog.h, and a
-// bundle's folder through platform's private header. Android and the web skip them until their tickets bring their
-// folders.
+// bundle's folder through platform's private header. Android skips them until its ticket brings its folders. The web's
+// disks are no folders, and web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
 
 // threads.h's nanosleep, setenv and mkdtemp, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -33,13 +33,17 @@
 #endif
 #endif
 
-// Skips the test where cog has no disk file systems yet.
-#if defined(__wasm__)
-#define NEEDS_DISKS() SKIP("#1627 brings the web's disks")
-#elif defined(__ANDROID__)
+// Skips the test where cog has no disk file systems yet, or, for NEEDS_FOLDERS, where they are no folders: the web's,
+// which web_disk_tests.c tests.
+#if defined(__ANDROID__)
 #define NEEDS_DISKS() SKIP("#1661 brings Android's folders")
 #else
 #define NEEDS_DISKS() (void)0
+#endif
+#if defined(__wasm__)
+#define NEEDS_FOLDERS() SKIP("the web's disks are no folders: web_disk_tests.c tests them")
+#else
+#define NEEDS_FOLDERS() NEEDS_DISKS()
 #endif
 
 #if HAS_DISKS
@@ -382,7 +386,7 @@ TEST_CHILD(default_mount_reads_beside_the_executable) {
 #endif // HAS_DISKS
 
 TEST(with_no_mount_made_a_fixture_beside_the_executable_reads_through_the_default_mount_until_it_is_unmounted) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     make_fixtures();
     char name[path_size];
@@ -398,7 +402,7 @@ TEST(with_no_mount_made_a_fixture_beside_the_executable_reads_through_the_defaul
 // ---- the read-only disk
 
 TEST(a_disk_at_the_root_reads_stats_and_lists_the_fixtures_beside_the_executable_and_a_subfolder_root_reads_under_it) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     make_fixtures();
@@ -492,7 +496,7 @@ static void wait_to_hear(int count) {
 #endif
 
 TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_logged_with_the_path_and_the_reason) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     make_fixtures();
@@ -523,7 +527,7 @@ TEST(a_missing_file_polls_not_found_unlogged_and_reading_a_folder_polls_failed_l
 }
 
 TEST(in_single_thread_mode_a_read_polls_pending_until_a_frames_background_work_runs_it) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
     if (cog_job_get_worker_count() != 0) SKIP("workers run the reads: single-thread mode or one core only");
 #if HAS_DISKS
     begin();
@@ -539,7 +543,7 @@ TEST(in_single_thread_mode_a_read_polls_pending_until_a_frames_background_work_r
 }
 
 TEST(on_apple_and_windows_as_on_linux_a_name_that_differs_in_case_from_the_one_on_disk_answers_not_found) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     make_fixtures();
@@ -562,7 +566,7 @@ TEST(on_apple_and_windows_as_on_linux_a_name_that_differs_in_case_from_the_one_o
 // ---- the read-write disk
 
 TEST(a_read_write_disk_makes_its_folders_on_the_first_write_then_reads_lists_stats_and_removes_the_file) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     use_home();
@@ -612,7 +616,7 @@ TEST(a_read_write_disk_makes_its_folders_on_the_first_write_then_reads_lists_sta
 }
 
 TEST(a_null_app_name_writes_under_cog_engine) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     use_home();
@@ -648,7 +652,6 @@ TEST(on_linux_the_user_data_folder_follows_xdg_data_home_when_it_is_set) {
 
 TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_and_set_the_last_error) {
     NEEDS_DISKS();
-#if HAS_DISKS
     EXPECT_ERROR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_fs_create_disk("../up").id);
     CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", cog_get_last_error());
@@ -656,7 +659,6 @@ TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_an
     CHECK_EQ_UINT(0, cog_fs_create_disk("/abs").id);
     EXPECT_ERROR("cog_fs_create_disk: the root is NULL");
     CHECK_EQ_UINT(0, cog_fs_create_disk(nullptr).id);
-#endif
 }
 
 TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_slash_fails_the_read_write_create) {
@@ -664,6 +666,7 @@ TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_s
 #if HAS_DISKS
     begin();
     use_home();
+#endif
     EXPECT_ERROR("cog_fs_rw_create_disk: \"a/../b\": the root may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game", "a/../b").id);
     EXPECT_ERROR("cog_fs_rw_create_disk: \"/saves\": the root may not start with \"/\"");
@@ -677,7 +680,6 @@ TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_s
     CHECK_EQ_STR("cog_fs_rw_create_disk: \"studio/game\": the app name may not contain \"/\"", cog_get_last_error());
     EXPECT_ERROR("cog_fs_rw_create_disk: \"\": the app name is empty");
     CHECK_EQ_UINT(0, cog_fs_rw_create_disk("", "").id);
-#endif
 }
 
 #if HAS_DISKS
@@ -689,7 +691,7 @@ static const char cafe[] = "caf\xc3\xa9.txt";
 #endif
 
 TEST(names_in_utf8_round_trip_through_write_list_and_read_and_are_the_same_names_on_disk) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     use_home();
@@ -728,7 +730,7 @@ TEST(names_in_utf8_round_trip_through_write_list_and_read_and_are_the_same_names
 }
 
 TEST(a_path_longer_than_260_characters_writes_stats_reads_back_and_removes) {
-    NEEDS_DISKS();
+    NEEDS_FOLDERS();
 #if HAS_DISKS
     begin();
     use_home();

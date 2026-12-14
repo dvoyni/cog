@@ -1,19 +1,44 @@
 // Wickwalk, cog's release game: one small game exercising the whole release at once. A lamplighter walks a walled yard
-// at night, lighting its five lanterns with sparks while shadow wisps drift about it. Light them all and the next yard
-// has one wisp more; a wisp's touch costs a life, and losing the last lays the yard out again.
+// at night, lighting its five lanterns with sparks while shadow wisps drift about it. Light them all and the next
+// level loads; a wisp's touch costs a life, and losing the last lays the yard out again.
 //
-// - WASD or the arrows walk, by key position, so they work on every keyboard layout.
+// - WASD or the arrows walk, by key position, so they work on every keyboard layout. Until the lamplighter first walks
+//   in a yard, a prompt names those keys as the layout labels them.
 // - A left click throws a spark at the cursor. It crackles as it flies, and the crackle follows it from side to side.
-//   It lights the first dark lantern it reaches, with a chime; the last one rings an arpeggio.
+//   It lights the first dark lantern it reaches, with a chime, and scores 10; the last one rings an arpeggio.
 // - A wisp's touch thuds, tints the lamplighter red for a second, during which wisps pass through it, and puts out one
 //   of the flames on the wall at the top left.
-// - H draws every hitbox. F11, or Alt+Enter, toggles fullscreen. Closing the window, or Cmd-Q, ends it.
+// - A gamepad of the standard layout walks with its left stick or D-pad, throws with south the way the lamplighter
+//   faces, and pauses with start; a pad leaving pauses the game. On a touch screen, a stick in the safe area's lower
+//   left walks while a button in its lower right throws, each read by its finger, so both work at once; they move with
+//   the safe area and the window's size. A hit rumbles the pads and vibrates the phone. The help and the prompts name
+//   the controls of the input last used, a pad's buttons as its maker labels them, by its name.
+// - Esc or P pauses, and so does losing focus or coming back from the background. Closing the window asks whether to
+//   save first: Y saves and quits, N quits, Esc plays on, and closing again quits.
+// - Progress, the level, the yard and the score as it began, is saved as the app goes to the background and on a quit
+//   that saves, into the game's own folder in the user's data folder, and the next run starts from it. It plays in
+//   landscape on phones. A low memory warning unloads the level loaded ahead.
+// - F9, or three fingers down at once, loses the GPU device, a debug control the checklist uses: the game carries on,
+//   its resources and the atlas's sprites coming back by their ids under the loading screen.
+// - H draws every hitbox. F11, or Alt+Enter, toggles fullscreen.
+// - Three levels, played in turn and round again with more wisps each round, each a level file and a map read from
+//   data.pack by a loader the game registers, its stones' materials loading with it. The next is loaded ahead while a
+//   yard is played, under a loading screen following the progress event if it is not ready by then, and the one before
+//   is unloaded once it is ready; a level that fails to load is named on screen, and the game goes on to the one after
+//   it.
+// - Music: a streamed Ogg Vorbis loop on a bus of its own, from data.pack, started once it reads ready, which plays on
+//   through every load.
 // - Two lines of help, drawn in its walls' art pixels so they stay crisp at every zoom and never hide the yard: what to
-//   do along the top wall, right of the lives, and the controls along the bottom one.
+//   do along the top wall, right of the lives, and the controls along the bottom one. The level's name and the score
+//   at the floor's top corners, and the prompt and the loading screen in its middle, in the same font as a distance
+//   field, outlined.
+// - Standing stones, the built-in cube and sphere in lit materials, drawn in perspective between the floor and the
+//   sprites, lit by the moon, by the lamplighter's lantern as it passes, and by the night's ambient light.
 //
 // Every sprite is drawn in code by loaders the game registers, into one atlas, gotten by id while it still loads; the
-// effects are synthesised in code. The help's font is its one file: Micro 5, a pixel font under the SIL Open Font
-// License, in data/fonts/ with its licence and where it came from, packed into data.pack, which the game mounts.
+// effects are synthesised in code. Its files are in data/, packed into data.pack, which the game mounts: Micro 5, a
+// pixel font under the SIL Open Font License, with its licence and where it came from; the levels and their maps; and
+// the music, Night Rounds, made for it by music.py beside this file.
 
 #include "game.h"
 

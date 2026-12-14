@@ -25,8 +25,6 @@ TEST(a_pass_begun_or_ended_outside_the_render_callback_does_nothing_and_sets_the
     CHECK_EQ_STR("cog_gfx_pass_end: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A triangle covering the whole target from the vertex index alone, and fragments of one colour each.
 #define FULL_WGSL                                                                                                      \
     "@vertex fn full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"                                   \
@@ -174,6 +172,7 @@ TEST_CHILD(draws_four_targets) {
 }
 
 TEST(a_pipeline_with_four_colour_outputs_writes_each_into_its_own_target_in_one_pass) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_four_targets, &child);
     check_child(&child);
@@ -256,6 +255,7 @@ TEST_CHILD(draws_into_layers) {
 }
 
 TEST(drawing_into_mip_1_array_layer_2_cube_face_3_and_3d_slice_1_changes_only_those_as_later_samples_show) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_into_layers, &child);
     check_child(&child);
@@ -343,6 +343,7 @@ TEST_CHILD(tests_depth) {
 }
 
 TEST(depth_cleared_to_half_passes_a_less_draw_at_0_4_and_stops_one_at_0_6_and_keep_carries_colour_and_depth_on) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(tests_depth, &child);
     check_child(&child);
@@ -417,6 +418,7 @@ TEST_CHILD(resolves) {
 }
 
 TEST(a_four_sample_triangle_resolved_into_a_plain_texture_gives_blended_pixels_along_its_edge) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(resolves, &child);
     check_child(&child);
@@ -463,6 +465,7 @@ TEST_CHILD(fills_depth_only) {
 }
 
 TEST(a_depth_only_pipeline_fills_a_depth_target_that_a_later_pass_tests_against) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fills_depth_only, &child);
     check_child(&child);
@@ -511,6 +514,7 @@ TEST_CHILD(fills_depth_among_colour) {
 }
 
 TEST(a_depth_only_pipeline_with_a_colour_target_writes_depth_and_no_colour_in_a_pass_drawing_colour) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fills_depth_among_colour, &child);
     check_child(&child);
@@ -562,6 +566,7 @@ TEST_CHILD(limits_rectangles) {
 }
 
 TEST(the_viewport_and_scissor_limit_a_draw_to_their_rectangles_and_the_next_pass_draws_to_the_whole_target) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(limits_rectangles, &child);
     check_child(&child);
@@ -619,6 +624,7 @@ TEST_CHILD(samples_what_renders) {
 }
 
 TEST(a_draw_binding_a_texture_its_pass_renders_into_does_nothing_and_logs_it_and_a_later_pass_samples_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(samples_what_renders, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -743,6 +749,7 @@ TEST_CHILD(refuses_passes) {
 }
 
 TEST(each_refused_pass_does_nothing_and_logs_why_while_the_frames_other_passes_still_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_passes, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -754,5 +761,3 @@ TEST(each_refused_pass_does_nothing_and_logs_why_while_the_frames_other_passes_s
     }
     CHECK_EQ_STR(expected, after_version(&child));
 }
-
-#endif

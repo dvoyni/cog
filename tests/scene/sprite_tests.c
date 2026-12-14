@@ -389,8 +389,6 @@ TEST(a_sprite_nodes_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -421,6 +419,7 @@ TEST_CHILD(draws_quadrants) {
 }
 
 TEST(a_sprite_of_four_quadrants_reads_each_at_its_centre_at_its_pixel_size_twice_as_large_at_32_and_mirrored_by_scale) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_quadrants, &child);
     check_child(&child);
@@ -454,6 +453,7 @@ TEST_CHILD(sprite_blends) {
 }
 
 TEST(a_half_transparent_sprite_blends_over_the_clear_colour_in_linear_space_within_one_step_of_rounding) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(sprite_blends, &child);
     check_child(&child);
@@ -505,6 +505,7 @@ TEST_CHILD(cuts_instance_data) {
 }
 
 TEST(instance_data_past_a_materials_instance_size_is_dropped_and_the_rest_reaches_the_shader) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(cuts_instance_data, &child);
     check_child(&child);
@@ -554,6 +555,7 @@ TEST_CHILD(pivots) {
 }
 
 TEST(a_pivot_places_the_sprite_around_its_node_and_a_sprite_is_culled_by_where_it_draws_not_its_nodes_centre) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(pivots, &child);
     check_child(&child);
@@ -593,6 +595,7 @@ TEST_CHILD(colors) {
 }
 
 TEST(a_colour_multiplies_a_white_sprite_one_never_given_a_colour_draws_white_and_a_change_of_sprite_keeps_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(colors, &child);
     check_child(&child);
@@ -642,6 +645,7 @@ TEST_CHILD(customizes) {
 }
 
 TEST(a_custom_sprite_materials_own_fields_and_the_material_are_kept_when_the_sprite_changes_as_its_shader_shows) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(customizes, &child);
     check_child(&child);
@@ -684,6 +688,7 @@ TEST_CHILD(filters) {
 }
 
 TEST(a_linear_atlas_blends_a_scaled_up_checkers_edges_where_a_nearest_one_keeps_them_hard) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(filters, &child);
     check_child(&child);
@@ -754,6 +759,7 @@ TEST_CHILD(sprite_draws_a_thousand) {
 }
 
 TEST(a_thousand_sprites_of_one_atlas_on_several_pages_sizes_and_colours_are_one_draw_each_showing_its_own_sprite) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(sprite_draws_a_thousand, &child);
     check_child(&child);
@@ -789,9 +795,8 @@ TEST_CHILD(waits) {
 }
 
 TEST(a_sprite_still_decoding_draws_nothing_then_draws_at_its_pixel_size_in_the_first_frame_after_it_reads_ready) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(waits, &child);
     check_child(&child);
 }
-
-#endif

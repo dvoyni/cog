@@ -1,0 +1,7 @@
+# Wickwalk's first level. A setting a line: its name, a space and its value (levels.c).
+name The Lantern Yard
+map levels/yard.map
+wisps 3
+speed 24
+cube materials/granite
+sphere materials/moss
