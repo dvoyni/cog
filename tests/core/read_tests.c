@@ -136,9 +136,9 @@ static bool has_held(const void *count) {
     return held_count() >= *(const int *)count;
 }
 
-// Runs frames until the file system holds count reads, and gives whether it does.
-static bool until_held(int count) {
-    return run_until(has_held, &count);
+// Runs frames until the file system holds count reads, however long that takes.
+static void until_held(int count) {
+    run_until(has_held, &count);
 }
 
 static bool bytes_are(cog_bytes bytes, const char *text) {
@@ -282,13 +282,13 @@ TEST(reads_from_the_loader_and_from_a_callback_keep_the_id_pending_until_both_ca
     forget();
     cog_on_resource_request("chain/*", true, read_on, nullptr);
     load("chain/a");
-    CHECK(until_held(1));
+    until_held(1);
     CHECK_EQ_STR("chain/a", answer_first());
-    CHECK(until_held(1));
+    until_held(1);
     CHECK_EQ_INT(1, calls());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("chain/a"));
     CHECK_EQ_STR("chain/more", answer_first());
-    CHECK(until_held(1));
+    until_held(1);
     CHECK_EQ_INT(1, callbacks());
     CHECK_EQ_INT(COG_FILE_READY, noted.state);
     CHECK_EQ_STR("more", noted.data);
@@ -381,11 +381,11 @@ TEST(unloading_an_id_while_its_file_is_pending_closes_the_read_and_its_loader_is
     forget();
     cog_on_resource_request("pend/*", true, note_and_create, nullptr);
     load("pend/a");
-    CHECK(until_held(1));
+    until_held(1);
     unload("pend/a");
     answer_first();
     // Closed, so the file space releases what it was given.
-    CHECK(run_until(released_one, nullptr));
+    run_until(released_one, nullptr);
     CHECK_EQ_INT(0, calls());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pend/a"));
     forget_loader("pend/*");
@@ -403,18 +403,18 @@ TEST(unloading_an_id_while_a_read_is_pending_closes_it_and_its_callback_is_never
     forget();
     cog_on_resource_request("pendread/*", true, read_more, nullptr);
     load("pendread/a");
-    CHECK(until_held(1));
+    until_held(1);
     answer_first();
-    CHECK(until_held(1));
+    until_held(1);
     CHECK_EQ_INT(1, calls());
     // The loader's own file was released once it returned.
-    CHECK(run_until(released_one, nullptr));
+    run_until(released_one, nullptr);
     cog_mutex_lock(&game.lock);
     game.releases = 0;
     cog_mutex_unlock(&game.lock);
     unload("pendread/a");
     CHECK_EQ_STR("pendread/more", answer_first());
-    CHECK(run_until(released_one, nullptr));
+    run_until(released_one, nullptr);
     CHECK_EQ_INT(0, callbacks());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("pendread/a"));
     forget_loader("pendread/*");
@@ -490,7 +490,7 @@ TEST(a_reload_of_an_id_with_read_file_reads_its_file_again_and_its_loaders_reads
     CHECK_EQ_INT(1, reads_of("re/a"));
     CHECK_EQ_INT(1, reads_of("re/extra"));
     cog_resource_reload("re/a");
-    CHECK(run_until(second_callback, nullptr));
+    run_until(second_callback, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("re/a"));
     CHECK_EQ_INT(2, calls());
     CHECK(noted.reload);

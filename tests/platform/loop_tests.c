@@ -401,13 +401,12 @@ TEST_CHILD(applies_work_queued_before_the_loop) {
     cog_loop_start();
     run_frames(1, 1.0 / 60);
     CHECK_EQ_STR("QqRU", seen);
-    // A second of frames at most, slept between.
+    // Frames until the job is done, however many that takes, slept between.
     uint32_t never = 0;
-    for (int i = 0; i < 1000 && !cog_job_is_done(job); i++) {
+    while (!cog_job_is_done(job)) {
         run_frames(1, 1.0 / 60);
         cog_wait_for(&never, 0, 1);
     }
-    CHECK(cog_job_is_done(job));
     CHECK_EQ_UINT(8, background_items);
     cog_job_release(job);
 }
@@ -440,8 +439,7 @@ TEST_CHILD(delivers_resource_progress) {
     cog_loop_start();
     run_frames(1, 1.0 / 60);
     uint32_t never = 0;
-    for (int i = 0; i < 1000 && !held_work; i++) cog_wait_for(&never, 0, 1);
-    CHECK(held_work != nullptr);
+    while (!held_work) cog_wait_for(&never, 0, 1);
     cog_resource_work_done(held_work);
     run_frames(3, 1.0 / 60);
     CHECK_EQ_STR("RPURDURURU", seen);

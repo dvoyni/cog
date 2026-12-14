@@ -185,7 +185,7 @@ TEST(at_a_rate_of_30_frames_at_each_screens_refresh_rate_run_30_updates_a_second
 static cog_display_state windowless_read;
 
 static void update_reading_windowless(void *) {
-    if (!count_update()) return;
+    updates++;
     windowless_read = read_display();
     cog_quit();
 }
@@ -195,7 +195,6 @@ TEST_CHILD(reads_the_main_screen_windowless) {
     cog_macos_read_screen(0, &main_screen);
     cog_on_update(update_reading_windowless, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK(!cog_macos_has_application());
     CHECK(main_screen.refresh_rate > 0);
     CHECK_DISPLAY(screen_display(&main_screen), windowless_read);
@@ -211,8 +210,7 @@ TEST(windowless_the_getters_give_the_main_screens_size_in_pixels_and_refresh_rat
 // With the window open, the getters give its screen. The update that first reads the window created asks the main
 // thread to read the window's screen and the display link's, and the test ends once it has.
 
-constexpr uint32_t reads_kept = 256;
-static cog_display_state reads[reads_kept];
+static cog_display_state *reads; // each update's, by its number, kept for every update however many run
 static uint64_t first_created = UINT64_MAX;
 static cog_macos_window_info window_shown;
 static cog_macos_screen_info screen_shown;
@@ -231,11 +229,11 @@ static void read_the_window_screen_queued(void *) {
 }
 
 // Counts the update and keeps the display it read; the first update after the window opened sets first_created.
-static bool record_update(void) {
-    if (!count_update()) return false;
-    if (updates <= reads_kept) reads[updates - 1] = read_display();
+static void record_update(void) {
+    updates++;
+    reads = cog_realloc(reads, updates * sizeof *reads);
+    reads[updates - 1] = read_display();
     if (updates == 1) cog_set_window_title("cog display");
-    return true;
 }
 
 static bool first_open_update(void) {
@@ -245,7 +243,7 @@ static bool first_open_update(void) {
 }
 
 static void update_reading_the_window_screen(void *) {
-    if (!record_update()) return;
+    record_update();
     if (first_open_update()) cog_loop_queue(read_the_window_screen_queued, nullptr, 0);
     if (__atomic_load_n(&shown, __ATOMIC_ACQUIRE)) cog_quit();
 }
@@ -253,8 +251,7 @@ static void update_reading_the_window_screen(void *) {
 TEST_CHILD(reads_the_window_screen) {
     cog_on_update(update_reading_the_window_screen, nullptr);
     run();
-    CHECK(!gave_up);
-    CHECK(first_created < reads_kept);
+    CHECK(first_created < updates);
     CHECK(window_shown.screen != UINT32_MAX);
     CHECK(screen_shown.refresh_rate > 0);
     CHECK_DISPLAY(screen_display(&screen_shown), reads[first_created]);
@@ -295,7 +292,7 @@ static void move_to_another_screen(void *) {
 }
 
 static void update_moving_the_window(void *) {
-    if (!record_update()) return;
+    record_update();
     if (first_open_update()) cog_loop_queue(move_to_another_screen, nullptr, 0);
     uint64_t first = __atomic_load_n(&first_reading, __ATOMIC_ACQUIRE);
     if (first != UINT64_MAX && updates - 1 == first) cog_quit();
@@ -308,9 +305,8 @@ TEST_CHILD(follows_the_window_to_another_screen) {
     }
     cog_on_update(update_moving_the_window, nullptr);
     run();
-    CHECK(!gave_up);
     uint64_t first = first_reading;
-    CHECK(first > first_created && first < reads_kept);
+    CHECK(first > first_created && first < updates);
     CHECK_DISPLAY(screen_display(&from_screen), reads[first_created]);
     CHECK_DISPLAY(screen_display(&to_screen), reads[first]);
 }

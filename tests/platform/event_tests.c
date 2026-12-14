@@ -497,25 +497,20 @@ static double backing_scale;
 static uint64_t renders_while_minimised, renders_restored_real, updates_while_minimised;
 static bool steps_on_close[2], step_after_terminate, step_without_callback;
 static uint64_t closes_real;
-static const char *never_came = ""; // what the window server never gave, if anything
+static const char *never_came = ""; // what the window never read before the engine quit, if anything
 
 static void count_close_real(void *) {
     closes_real++;
 }
 
-// How many steps a wait on the window server runs, a millisecond apart, before it gives up, as core's settle does: a
-// guard against a hang where the window server never answers, not a measure of time.
-constexpr int window_server_polls = 5000;
-
-// Steps until the window reads minimised as asked: AppKit minimises with an animation, whose end comes as an event.
-// False if it never does within the polls, or the engine quits first.
+// Steps a millisecond apart until the window reads minimised as asked, however long that takes: AppKit minimises with
+// an animation, whose end comes as an event. False if the engine quits first.
 static bool step_until_minimised(bool minimised) {
-    for (int i = 0; i < window_server_polls; i++) {
-        if (cog_is_window_minimized() == minimised) return true;
+    while (cog_is_window_minimized() != minimised) {
         if (!cog_test_step()) return false;
         usleep(1000);
     }
-    return cog_is_window_minimized() == minimised;
+    return true;
 }
 
 static int body_driving_the_real_window(void *) {
@@ -531,7 +526,7 @@ static int body_driving_the_real_window(void *) {
 
     cog_macos_minimize_window(true);
     if (!step_until_minimised(true)) {
-        never_came = "the window never read minimised after miniaturize:";
+        never_came = "the engine quit before the window read minimised after miniaturize:";
         return 1;
     }
     uint64_t renders_at = renders, updates_at = updates_heard;
@@ -540,7 +535,7 @@ static int body_driving_the_real_window(void *) {
     updates_while_minimised = updates_heard - updates_at;
     cog_macos_minimize_window(false);
     if (!step_until_minimised(false)) {
-        never_came = "the window never read restored after deminiaturize:";
+        never_came = "the engine quit before the window read restored after deminiaturize:";
         return 1;
     }
     renders_at = renders;

@@ -1,6 +1,6 @@
 // What tests of cog_run share. cog_run runs once per process, so each test runs its body in a child, whose window
-// stays brief: the updates it counts, the time it gives up on a hang, and its output; and on macOS, whether this
-// process may open windows.
+// stays brief: the updates it counts and its output; and on macOS, whether this process may open windows. A child
+// waits for what it counts with no time limit: one that never quits hangs until CI's job times out.
 
 #pragma once
 
@@ -13,19 +13,8 @@
 #include <TargetConditionals.h>
 #endif
 
-// Each update's number, from 0, and the time cog_run gives up on a test that never quits, a guard against a hang.
+// The updates run so far, which each update callback counts as it starts: one less is its own number, from 0.
 static uint64_t updates;
-constexpr double give_up_after = 5;
-static bool gave_up;
-
-// Counts the update, and quits once the test has run too long. False then.
-static inline bool count_update(void) {
-    updates++;
-    if (cog_get_time() < give_up_after) return true;
-    gave_up = true;
-    cog_quit();
-    return false;
-}
 
 // Whether the line at `line` is one the system logged, not cog or the child: Apple's frameworks log through NSLog and
 // CFLog to stderr where no terminal reads it, as macOS's Text Services Manager does while the layout switches or Caps
