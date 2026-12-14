@@ -35,10 +35,6 @@ TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged
     CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: valid only inside the render callback\n", after_version(&child));
 }
 
-#if TARGET_OS_OSX
-
-#include <pthread.h>
-
 // The screen format.
 
 // Read by the update before the setter's, and by the first that reads the window created.
@@ -92,8 +88,11 @@ static bool run_drawn(void) {
 constexpr uint64_t renders_wanted = 10;
 static bool renders_on_the_main_thread = true, targets_given = true, errors_left;
 
+// Set on the main thread alone, where the child's body runs.
+static thread_local bool on_the_main_thread;
+
 static void render_clearing(void *, cog_gfx_texture target) {
-    renders_on_the_main_thread &= pthread_main_np() == 1;
+    renders_on_the_main_thread &= on_the_main_thread;
     targets_given &= target.id != 0;
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
@@ -107,6 +106,7 @@ static void update_until_rendered(void *payload) {
 }
 
 TEST_CHILD(clears_the_target) {
+    on_the_main_thread = true;
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing, nullptr);
     if (!run_drawn()) return;
@@ -235,4 +235,3 @@ TEST(a_surface_that_cannot_be_made_logs_why_and_exits_with_1) {
     CHECK_EQ_STR("ERROR: cog_run: the window's surface cannot be made: forced by a test\n", after_version(&child));
 }
 
-#endif

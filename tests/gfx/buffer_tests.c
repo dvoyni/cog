@@ -52,8 +52,6 @@ TEST(a_zero_filled_buffer_is_created_with_no_data_and_buffer_calls_ignore_handle
     cog_gfx_buffer_destroy((cog_gfx_buffer){});
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/native/native.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
@@ -432,4 +430,3 @@ TEST(updates_to_a_buffer_still_loading_or_reloading_are_held_and_applied_after_i
     check_child(&child);
 }
 
-#endif

@@ -293,8 +293,6 @@ TEST(every_font_call_ignores_handle_0_silently) {
     cog_gfx_font_destroy(none);
 }
 
-#if TARGET_OS_OSX
-
 // ---- a glyph asked for from the update, rasterized in the background and uploaded
 
 static struct {
@@ -369,4 +367,3 @@ TEST(a_glyph_asked_for_in_the_update_is_rasterized_in_the_background_uploaded_an
     check_child(&child);
 }
 
-#endif

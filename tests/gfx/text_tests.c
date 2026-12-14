@@ -384,8 +384,6 @@ TEST(hello_measured_from_a_background_job_is_its_five_advances_by_the_line_heigh
     CHECK_EQ_FLOAT(cog_gfx_font_get_metrics(font).line_height * 32, measured.size.y, 1e-4);
 }
 
-#if TARGET_OS_OSX
-
 // ---- through cog_test.h
 
 // A text laid out in full: its block and its glyphs.
@@ -451,5 +449,3 @@ TEST(a_job_lays_text_out_as_the_update_does_right_after_the_fonts_create) {
     SPAWN(lays_out_from_a_job_and_the_update, &child);
     check_child(&child);
 }
-
-#endif

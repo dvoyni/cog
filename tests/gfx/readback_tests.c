@@ -44,8 +44,6 @@ TEST(a_buffer_read_of_handle_0_returns_0_silently) {
     CHECK_EQ_UINT(0, cog_gfx_read_buffer((cog_gfx_buffer){}, 0, 4).id);
 }
 
-#if TARGET_OS_OSX
-
 // Advances *logs past a line starting with start and ending in " is stale", false if the next line is not one.
 static bool past_stale(const char **logs, const char *start) {
     if (strncmp(*logs, start, strlen(start)) != 0) return false;
@@ -751,5 +749,3 @@ TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_
     CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_poll: readback 0x"));
     CHECK_EQ_STR("", logs);
 }
-
-#endif

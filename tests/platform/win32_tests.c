@@ -424,12 +424,6 @@ TEST_CHILD(win32_activates_windows) {
     CHECK_EQ_STR("focus ", heard_activating_cog_again);
 }
 
-// Whether this runs on GitHub Actions, whose disposable runner the test may take the foreground on.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 TEST(activating_a_window_of_the_tests_own_gives_a_focus_loss_and_activating_cogs_again_a_gain) {
     if (!on_github_actions()) SKIP("taking the foreground from the user's windows is left to CI's runner");
     struct test_child child;
