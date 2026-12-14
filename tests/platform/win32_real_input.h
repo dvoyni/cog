@@ -2,15 +2,17 @@
 // disposable runner: the foreground taken, a window described by everything that says what it is and where, the
 // pointer's points checked to be the test window's own, and the test window placed where no other window covers them.
 //
-// Windows refuses a background process the foreground while another process's window has it, as the hosted agent's
-// console can on windows-11-arm, and then leaves its window under that one however it is raised. It gives them to the
-// process that sent the last input (SetForegroundWindow's conditions), so the tests send a mouse move of nothing first.
+// Windows refuses a background process the foreground while another process's window has it, as the runner's own
+// windows can on windows-11-arm, such as the hosted agent's console or a terminal; nor does it keep the test's window
+// raised to HWND_TOPMOST above that one. It gives the foreground to the process that sent the last input
+// (SetForegroundWindow's conditions), so the tests send a mouse move of nothing first, and take the foreground for the
+// window, which raises it above every application's window.
 //
 // The shell's own surfaces, such as Start, Search and the screen capture Print Screen opens, sit in a band above
-// every application's topmost windows, so a test window raised to HWND_TOPMOST still lies under them. The test window
-// opens at the work area's centre, where Start and Search open too; a test moves it, within the work area, to a place
-// where none of its points is covered, and leaves the shell's windows alone. Where no place is free, the check of the
-// first point fails the test, printing what covers it.
+// every application's windows, so the foreground window still lies under them. The test window opens at the work
+// area's centre, where Start and Search open too; a test moves it, within the work area, to a place where none of its
+// points is covered, and leaves the shell's windows alone. Where no place is free, the check of the first point fails
+// the test, printing what covers it.
 
 #pragma once
 
@@ -19,16 +21,11 @@
 
 #include <windows.h>
 
-// Makes this process the last input's sender, with SendInput's mouse move of nothing, which leaves the pointer where it
-// is, so that Windows lets it take the foreground and raise its windows over the foreground window.
-static inline void send_last_input(void) {
+// Asks Windows to give window the foreground, having made this process the last input's sender with SendInput's mouse
+// move of nothing, which leaves the pointer where it is. Whether it did, the caller reads.
+static inline void ask_foreground(HWND window) {
     INPUT input = {.type = INPUT_MOUSE, .mi = {.dwFlags = MOUSEEVENTF_MOVE}};
     SendInput(1, &input, sizeof input);
-}
-
-// Asks Windows to give window the foreground, as the last input's sender; whether it did, the caller reads.
-static inline void ask_foreground(HWND window) {
-    send_last_input();
     SetForegroundWindow(window);
 }
 
@@ -164,12 +161,12 @@ static inline bool are_client_points_uncovered_at(POINT top_left, void *payload)
     return true;
 }
 
-// Raises window above every application's window without activating it, then moves it within its monitor's work area
-// to the first place where every one of the count client points lies uncovered, keeping it where it is when nothing
-// covers them there. Where no place is free, the window goes back where it was, and is_client_point_uncovered's
-// failure says so.
+// Asks the foreground for window, raising it above every application's window, and raises it to HWND_TOPMOST where
+// Windows keeps it there, then moves it within its monitor's work area to the first place where every one of the count
+// client points lies uncovered, keeping it where it is when nothing covers them there. Where no place is free, the
+// window goes back where it was, and is_client_point_uncovered's failure says so.
 static inline void place_where_uncovered(HWND window, const POINT *client_points, size_t count) {
-    send_last_input();
+    ask_foreground(window);
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     RECT frame;
     GetWindowRect(window, &frame);
