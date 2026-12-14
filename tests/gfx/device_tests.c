@@ -69,10 +69,16 @@ TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_af
 
 // The render callback's target, cleared.
 
+// Whether quit_if_occluded ended the run. Kept from that frame on, since a later frame's acquire, before the run ends,
+// may find the window shown again.
+static bool ended_occluded;
+
 // On the main thread, at step 2: ends the run where wgpu reported the window occluded at the last acquire, since an
 // occluded window is not drawn.
 static void quit_if_occluded(void *) {
-    if (cog_gfx_window_occluded) cog_quit();
+    if (!cog_gfx_window_occluded) return;
+    ended_occluded = true;
+    cog_quit();
 }
 
 // Opens the window from the first update, and has each frame end the run once the window is occluded.
@@ -88,7 +94,7 @@ static uint64_t renders;
 // SPAWN_DRAWN tells.
 static bool run_drawn(void) {
     cog_run();
-    if (!cog_gfx_window_occluded) return true;
+    if (!ended_occluded) return true;
     printf("%s\n", never_drawn);
     return false;
 }
