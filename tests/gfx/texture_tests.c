@@ -303,8 +303,6 @@ TEST(an_update_with_no_data_is_refused_and_one_to_handle_0_ignored) {
     cog_gfx_texture_update((cog_gfx_texture){}, nullptr, COG_BYTES(bytes));
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -689,5 +687,3 @@ TEST(updates_to_a_texture_still_loading_or_reloading_are_held_and_applied_after_
     SPAWN(updates_a_loading_texture, &child);
     check_child(&child);
 }
-
-#endif

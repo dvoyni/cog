@@ -23,8 +23,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 // ---- what the tests share
 
 #define BODY(checks)                                                                                                   \
@@ -624,4 +622,3 @@ TEST(a_fonts_glyphs_a_fallbacks_included_are_rasterized_again_into_their_places_
     check_child(&child);
 }
 
-#endif

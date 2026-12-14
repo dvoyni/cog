@@ -414,8 +414,6 @@ TEST(preloading_malformed_utf8_asks_for_the_replacement_characters_glyph_and_goe
     cog_gfx_font_destroy(font);
 }
 
-#if TARGET_OS_OSX
-
 // ---- through cog_test.h
 
 // Steps until every sprite of sprites reads READY, with no limit: the glyphs rasterize in the background and upload.
@@ -502,5 +500,3 @@ TEST(a_pixel_fonts_atlas_filters_nearest_and_a_bitmap_fonts_linear_both_rasteriz
     SPAWN(reads_pixel_and_bitmap_atlases, &child);
     check_child(&child);
 }
-
-#endif

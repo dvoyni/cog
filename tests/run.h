@@ -1,6 +1,6 @@
 // What tests of cog_run share. cog_run runs once per process, so each test runs its body in a child, whose window
-// stays brief: the updates it counts and its output; and on macOS, whether this process may open windows. A child
-// waits for what it counts with no time limit: one that never quits hangs until CI's job times out.
+// stays brief: the updates it counts and its output; and whether this process may open windows. A child waits for
+// what it counts with no time limit: one that never quits hangs until CI's job times out.
 
 #pragma once
 
@@ -100,6 +100,25 @@ static inline const char *why_no_window_is_shown(void) {
     return nullptr;
 }
 
+#else
+
+// Why a window opened now could not be shown, NULL when it can: on Linux, no display server named, neither Wayland's
+// nor X11's; Windows' tests run in a desktop session, which shows every window. The other systems' tests open none.
+static inline const char *why_no_window_is_shown(void) {
+#if defined(_WIN32)
+    return nullptr;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    const char *wayland = getenv("WAYLAND_DISPLAY"), *x11 = getenv("DISPLAY");
+    if ((!wayland || !*wayland) && (!x11 || !*x11))
+        return "neither WAYLAND_DISPLAY nor DISPLAY is set, so no window opens";
+    return nullptr;
+#else
+    return "this system's tests open no window, only offscreen targets";
+#endif
+}
+
+#endif
+
 // Skips a test that opens a window where none can be shown: no window server, a locked screen or a sleeping display. A
 // windowed cog_test_run waits until its window is shown, so it would wait for them to come back.
 #define SKIP_WITHOUT_WINDOW_SERVER()                                                                                   \
@@ -108,10 +127,10 @@ static inline const char *why_no_window_is_shown(void) {
         if (no_window_) SKIP("%s", no_window_);                                                                        \
     } while (0)
 
-// Where macOS gave a child's window no frame to draw, since it is occluded, the child prints this instead of failing,
-// and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. A windowed
-// test's window floats above other applications' windows, so only another floating window covers it, such as another
-// test's, which opens at the same place where test programs run side by side.
+// Where the system gave a child's window no frame to draw, since it is occluded, the child prints this instead of
+// failing, and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. On
+// macOS a windowed test's window floats above other applications' windows, so only another floating window covers it,
+// such as another test's, which opens at the same place where test programs run side by side.
 static const char never_drawn[] = "the window is occluded, so it was never drawn";
 
 #define SPAWN_DRAWN(name, child)                                                                                       \
@@ -122,5 +141,3 @@ static const char never_drawn[] = "the window is occluded, so it was never drawn
         if ((child)->exit_code == 0 && strstr((child)->output, never_drawn) && !on_github_actions())                   \
             SKIP("%s", never_drawn);                                                                                   \
     } while (0)
-
-#endif
