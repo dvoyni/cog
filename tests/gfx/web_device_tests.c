@@ -1,11 +1,14 @@
 // gfx's device on the web, through cog.js's webgpu.h in Chromium: the device arriving some steps after the window
-// opens while updates run, the formats as its features say, its uncaptured errors logged; the canvas's surface, its
-// configuration, and the target and screen-sized targets following the canvas's size; and webgpu.h itself, its
-// handles freed by their releases, limits, adapter info, error scopes and the device's loss, each answer delivered
-// from wgpuInstanceProcessEvents (architecture.md, Build, Graphics and Errors). cog_test_run runs once per page, so
-// each test runs its body in a child.
+// opens while updates run, and before an offscreen body starts, the formats as its features say, its uncaptured errors
+// logged; the canvas's surface, its configuration, and the target and screen-sized targets following the canvas's
+// size; and webgpu.h itself, its handles freed by their releases, limits, adapter info, error scopes and the device's
+// loss, each answer delivered from wgpuInstanceProcessEvents, and buffers' mapped ranges copied into wasm memory and
+// freed as they are unmapped (architecture.md, Build, Graphics and Errors). cog_test_run runs once per page, so each
+// test runs its body in a child.
 
+#include "core/core.h"
 #include "gfx/gfx.h"
+#include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "run.h"
@@ -18,6 +21,7 @@
 #include "webgpu.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Keeps the browser's last adapter and device in the page as lastAdapter and lastDevice, for checks to read, and makes
@@ -174,6 +178,28 @@ TEST(on_the_web_an_uncaptured_error_on_the_device_is_logged_at_error) {
     CHECK_EQ_INT(0, child.exit_code);
 }
 
+// An offscreen body starts with the device made, as natively.
+
+static void check_the_device_made(void) {
+    CHECK(cog_gfx_has_device());
+    CHECK(cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+}
+
+static int body_reading_the_device_at_once(void *) {
+    check_the_device_made();
+    return 0;
+}
+
+TEST_CHILD(web_device_offscreen) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_the_device_at_once, nullptr));
+}
+
+TEST(on_the_web_an_offscreen_body_starts_with_the_device_made) {
+    struct test_child child;
+    SPAWN(web_device_offscreen, &child);
+    check_child(&child);
+}
+
 // ---- The canvas's surface
 
 // The screen format the page's preferred canvas format gives: its sRGB variant.
@@ -278,9 +304,6 @@ TEST(on_the_web_the_render_callbacks_target_is_the_canvass_size_and_follows_it) 
 }
 
 // A screen-sized render target keeps its handle as the canvas is resized, and takes its size times its screen_scale.
-// Until the web makes GPU objects, its make fails, and the test skips.
-
-static const char no_gpu_objects[] = "GPU objects are not made on the web yet";
 
 static void step_until_settled(cog_gfx_texture texture) {
     while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
@@ -291,8 +314,7 @@ static void follow_the_canvas_with_a_target(void) {
         cog_new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .screen_scale = 0.5f, .render_target = true});
     step_until_settled(half);
-    // The failure is logged, for the parent to skip on.
-    if (cog_gfx_texture_get_state(half) == COG_RESOURCE_FAILED) return;
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
     step_until_rendered();
     cog_size canvas = {test_web_run_script("return document.querySelector('canvas').width;"),
                        test_web_run_script("return document.querySelector('canvas').height;")};
@@ -322,12 +344,23 @@ TEST_CHILD(web_canvas_screen_sized_target) {
 TEST(on_the_web_a_screen_sized_target_keeps_its_handle_and_takes_the_canvass_size_times_its_scale) {
     struct test_child child;
     SPAWN(web_canvas_screen_sized_target, &child);
-    if (strstr(child.output, no_gpu_objects))
-        SKIP("%s: a screen-sized target waits for #1617's textures", no_gpu_objects);
     check_child(&child);
 }
 
-// ---- webgpu.h itself, offscreen, where gfx makes no device of its own
+// ---- webgpu.h itself, offscreen with frames of the test's own, where gfx makes no device of its own
+
+static cog_gfx_texture acquire_nothing(void) {
+    return (cog_gfx_texture){};
+}
+
+static void present_nothing(void) {}
+
+// Runs body offscreen with frames that render nothing, so gfx asks for no device.
+static void run_without_gfx(cog_test_fn body) {
+    cog_hooks.acquire = acquire_nothing;
+    cog_hooks.present = present_nothing;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body, nullptr));
+}
 
 // What a callback was given, once it was called.
 typedef struct answer {
@@ -510,20 +543,149 @@ static int body_holding_and_releasing(void *) {
     return 0;
 }
 
-// Frames of the test's own, so gfx asks for no device of its own, whose handles the checks would count.
-static cog_gfx_texture acquire_none(void) {
-    return (cog_gfx_texture){};
-}
-
 TEST_CHILD(web_webgpu_handles) {
     keep_the_last_adapter_and_device();
-    cog_hooks.acquire = acquire_none;
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_holding_and_releasing, nullptr));
+    run_without_gfx(body_holding_and_releasing);
 }
 
 TEST(on_the_web_webgpu_h_gives_its_answers_from_process_events_and_each_release_frees_its_handle) {
     struct test_child child;
     SPAWN(web_webgpu_handles, &child);
+    check_child(&child);
+}
+
+// Buffers: bytes written into a map-read buffer come back in wasm memory once it is mapped, as a copy that unmapping
+// frees, which a counting allocator sees; a buffer mapped at creation takes what is written into its range; and an
+// unmap before the map has answered aborts it.
+
+// The copy unmapping is to free, and whether the allocator has seen it freed.
+static const void *watched_copy;
+static bool watched_copy_freed;
+
+static void *watching_alloc(void *, size_t size) {
+    return malloc(size);
+}
+
+static void *watching_realloc(void *, void *ptr, size_t size) {
+    return realloc(ptr, size);
+}
+
+static void watching_free(void *, void *ptr) {
+    if (ptr && ptr == __atomic_load_n(&watched_copy, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&watched_copy_freed, true, __ATOMIC_RELEASE);
+    free(ptr);
+}
+
+static void buffer_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, void *) {
+    answer_with(to, status, nullptr, 0, message);
+}
+
+// Maps buffer for mode, size bytes from offset, its answer told to mapped.
+static void map(WGPUBuffer buffer, WGPUMapMode mode, size_t offset, size_t size, answer *mapped) {
+    wgpuBufferMapAsync(buffer, mode, offset, size,
+                       (WGPUBufferMapCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
+                                                   .callback = buffer_mapped,
+                                                   .userdata1 = mapped});
+}
+
+static void map_and_read(void) {
+    WGPUInstance instance = wgpuCreateInstance(nullptr);
+    answer adapter = {}, device = {}, lost = {};
+    wgpuInstanceRequestAdapter(instance, nullptr,
+                               (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
+                                                                .callback = adapter_answered,
+                                                                .userdata1 = &adapter});
+    wait_for(instance, &adapter);
+    request_device(adapter.handle, nullptr, nullptr, 0, &device, &lost);
+    wait_for(instance, &device);
+    CHECK(device.handle);
+    WGPUQueue queue = wgpuDeviceGetQueue(device.handle);
+    uint32_t held = cog_gfx_web_handle_count();
+
+    // Written, then mapped: the range's copy holds what was written, and unmapping frees it.
+    static const uint8_t written[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    WGPUBuffer readable = wgpuDeviceCreateBuffer(
+        device.handle, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, .size = 16});
+    CHECK(readable);
+    CHECK_EQ_UINT(held + 1, cog_gfx_web_handle_count());
+    CHECK_EQ_UINT(16, wgpuBufferGetSize(readable));
+    wgpuQueueWriteBuffer(queue, readable, 0, written, sizeof written);
+    answer mapped = {};
+    map(readable, WGPUMapMode_Read, 0, WGPU_WHOLE_MAP_SIZE, &mapped);
+    CHECK_EQ_UINT(WGPUBufferMapState_Pending, wgpuBufferGetMapState(readable));
+    wait_for(instance, &mapped);
+    CHECK_EQ_UINT(WGPUMapAsyncStatus_Success, mapped.status);
+    CHECK_EQ_UINT(WGPUBufferMapState_Mapped, wgpuBufferGetMapState(readable));
+    const uint8_t *whole = wgpuBufferGetConstMappedRange(readable, 0, WGPU_WHOLE_MAP_SIZE);
+    CHECK(whole);
+    CHECK(memcmp(whole, written, sizeof written) == 0);
+    __atomic_store_n(&watched_copy, whole, __ATOMIC_RELEASE);
+    wgpuBufferUnmap(readable);
+    CHECK(__atomic_load_n(&watched_copy_freed, __ATOMIC_ACQUIRE));
+    CHECK_EQ_UINT(WGPUBufferMapState_Unmapped, wgpuBufferGetMapState(readable));
+
+    // A part of it, mapped again.
+    map(readable, WGPUMapMode_Read, 8, 8, (mapped = (answer){}, &mapped));
+    wait_for(instance, &mapped);
+    CHECK_EQ_UINT(WGPUMapAsyncStatus_Success, mapped.status);
+    const uint8_t *part = wgpuBufferGetConstMappedRange(readable, 8, 8);
+    CHECK(part);
+    CHECK(memcmp(part, written + 8, 8) == 0);
+    // A range the map does not hold is refused.
+    CHECK(!wgpuBufferGetConstMappedRange(readable, 0, 8));
+    wgpuBufferUnmap(readable);
+
+    // Unmapped before it answers, a map is aborted.
+    map(readable, WGPUMapMode_Read, 0, 16, (mapped = (answer){}, &mapped));
+    wgpuBufferUnmap(readable);
+    wait_for(instance, &mapped);
+    CHECK_EQ_UINT(WGPUMapAsyncStatus_Aborted, mapped.status);
+    CHECK(mapped.message[0]);
+
+    // Mapped at creation, the range written in wasm memory is written back as it is unmapped.
+    WGPUBuffer created = wgpuDeviceCreateBuffer(
+        device.handle, &(WGPUBufferDescriptor){
+                           .usage = WGPUBufferUsage_MapRead, .size = 16, .mappedAtCreation = true});
+    uint8_t *range = wgpuBufferGetMappedRange(created, 0, 16);
+    CHECK(range);
+    for (int i = 0; i < 16; i++) range[i] = (uint8_t)(100 + i);
+    wgpuBufferUnmap(created);
+    map(created, WGPUMapMode_Read, 0, 16, (mapped = (answer){}, &mapped));
+    wait_for(instance, &mapped);
+    const uint8_t *back = wgpuBufferGetConstMappedRange(created, 0, 16);
+    CHECK(back);
+    for (int i = 0; i < 16; i++) CHECK_EQ_UINT(100 + i, back[i]);
+
+    // Released while mapped, its copy goes with its last reference; destroyed, a buffer is unmapped.
+    wgpuBufferRelease(created);
+    map(readable, WGPUMapMode_Read, 0, 16, (mapped = (answer){}, &mapped));
+    wait_for(instance, &mapped);
+    CHECK(wgpuBufferGetConstMappedRange(readable, 0, 16));
+    wgpuBufferDestroy(readable);
+    CHECK_EQ_UINT(WGPUBufferMapState_Unmapped, wgpuBufferGetMapState(readable));
+    wgpuBufferRelease(readable);
+    CHECK_EQ_UINT(held, cog_gfx_web_handle_count());
+
+    wgpuQueueRelease(queue);
+    wgpuDeviceRelease(device.handle);
+    wgpuAdapterRelease(adapter.handle);
+    wgpuInstanceRelease(instance);
+    CHECK_EQ_UINT(0, cog_gfx_web_handle_count());
+}
+
+static int body_mapping_and_reading(void *) {
+    map_and_read();
+    return 0;
+}
+
+TEST_CHILD(web_webgpu_mapped_reads) {
+    cog_set_allocator(&(cog_allocator){watching_alloc, watching_realloc, watching_free, nullptr});
+    run_without_gfx(body_mapping_and_reading);
+}
+
+TEST(on_the_web_a_buffers_mapped_range_is_copied_into_wasm_memory_and_unmapping_frees_the_copy) {
+    struct test_child child;
+    SPAWN(web_webgpu_mapped_reads, &child);
     check_child(&child);
 }
 

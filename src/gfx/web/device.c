@@ -1,13 +1,15 @@
 // gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window
 // opens, or as a test's offscreen run starts, and given some frames later, each answer delivered from
 // wgpuInstanceProcessEvents as a frame's target is acquired; until the device comes, frames render nothing and uploads
-// wait for it. No adapter or device ends the engine. The window's surface is the canvas's WebGPU context, configured in
-// the browser's preferred format with its sRGB variant as a view format, opaque, once the device comes; each frame's
-// target is the sRGB view of the canvas's texture, of the canvas's size then, which the textures following the screen
-// take. The offscreen target, and every pass, draw, dispatch and readback, are still to come; shaders and pipelines are
-// made through gfx/gpu.h's shared code once the device has come, and buffers, textures and samplers are not made
-// (api.md, Handles and formats, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and
-// Errors; gfx.h). All of it is the main thread's, but the formats and the adapter's info, which any thread reads.
+// wait for it. No adapter or device ends the engine. The error scopes buffers, textures and samplers are made and
+// written in (gpu_objects.c) are answered then too, in a later frame. The window's surface is the canvas's WebGPU
+// context, configured in the browser's preferred format with its sRGB variant as a view format, opaque, once the device
+// comes; each frame's target is the sRGB view of the canvas's texture, of the canvas's size then, which the textures
+// following the screen take. The offscreen target, and every pass, draw, dispatch and readback, are still to come;
+// shaders and pipelines are made through gfx/gpu.h's shared code once the device has come, and textures neither grow
+// nor have their mips generated, which need command encoders (api.md, Handles and formats, Buffers, Textures,
+// Samplers, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h). All of
+// it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
 #include "core/core.h"
 #include "gfx/gpu.h"
@@ -32,6 +34,7 @@ static struct {
     // between frames, and whose size is the canvas's as last acquired.
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
+    cog_size (*pixels)(void); // an offscreen test's size now, which the textures following the screen take
 } gpu;
 
 // From acquiring a target to presenting it: while the render callback runs.
@@ -127,26 +130,12 @@ static void make_screen(void) {
 
 // ---- Making the device
 
-// The feature a compressed format needs, or 0 for an uncompressed one.
-static WGPUFeatureName feature_of(cog_gfx_format format) {
-    switch (format) {
-    case COG_GFX_FORMAT_BC1:
-    case COG_GFX_FORMAT_BC3:
-    case COG_GFX_FORMAT_BC5:
-    case COG_GFX_FORMAT_BC7: return WGPUFeatureName_TextureCompressionBC;
-    case COG_GFX_FORMAT_ETC2_RGB8:
-    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUFeatureName_TextureCompressionETC2;
-    case COG_GFX_FORMAT_ASTC_4X4: return WGPUFeatureName_TextureCompressionASTC;
-    default: return 0;
-    }
-}
-
 // Keeps the formats the device makes textures in: every uncompressed one, and the compressed ones whose features it
 // has.
 static void keep_supported_formats(WGPUDevice device) {
     uint64_t formats = 0;
     for (cog_gfx_format format = COG_GFX_FORMAT_R8; format <= COG_GFX_FORMAT_ASTC_4X4; format++) {
-        WGPUFeatureName feature = feature_of(format);
+        WGPUFeatureName feature = cog_gfx_format_feature(format);
         if (!feature || wgpuDeviceHasFeature(device, feature)) formats |= (uint64_t)1 << format;
     }
     __atomic_store_n(&supported_formats, formats, __ATOMIC_RELEASE);
@@ -218,6 +207,7 @@ static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStr
     request_device(adapter);
 }
 
+// The instance, with which the device is asked for, and the canvas's surface made.
 static void make_instance(void) {
     gpu.instance = wgpuCreateInstance(nullptr);
     if (!gpu.instance) cannot_go_on("no GPU instance", string_view("the browser has no WebGPU"));
@@ -238,10 +228,15 @@ void cog_gfx_open_window(const cog_gfx_window *) {
 }
 
 // The device alone, with no surface: the offscreen target comes with the web's passes and readbacks, so a test's
-// offscreen frames render nothing until then, but its shaders and pipelines are made.
-void cog_gfx_open_offscreen(cog_size (*)(void)) {
+// offscreen frames render nothing until then, but its buffers, textures, samplers, shaders and pipelines are made.
+void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
+    gpu.pixels = pixels;
     make_instance();
     request_adapter();
+}
+
+WGPUQueue cog_gfx_queue(void) {
+    return gpu.queue;
 }
 
 // ---- Frames
@@ -279,10 +274,12 @@ void cog_gfx_present_window(void) {
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
 }
 
-// Delivers the answers that came since the last frame, the device's among them; there is no offscreen target to give
-// yet.
+// Delivers the answers that came since the last frame, the device's among them, then makes the textures following the
+// screen again at the test's size, if it changed; with no offscreen target yet, there is no target to give.
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
-    if (gpu.instance) wgpuInstanceProcessEvents(gpu.instance);
+    if (!gpu.instance) return (cog_gfx_texture){};
+    wgpuInstanceProcessEvents(gpu.instance);
+    if (gpu.device) cog_gfx_follow_screen(gpu.pixels());
     return (cog_gfx_texture){};
 }
 
@@ -370,39 +367,6 @@ WGPUDevice cog_gfx_device(void) {
     return gpu.device;
 }
 
-WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
-    switch (format) {
-    case COG_GFX_FORMAT_R8: return WGPUTextureFormat_R8Unorm;
-    case COG_GFX_FORMAT_RG8: return WGPUTextureFormat_RG8Unorm;
-    case COG_GFX_FORMAT_RGBA8: return WGPUTextureFormat_RGBA8Unorm;
-    case COG_GFX_FORMAT_RGBA8_SRGB: return WGPUTextureFormat_RGBA8UnormSrgb;
-    case COG_GFX_FORMAT_BGRA8: return WGPUTextureFormat_BGRA8Unorm;
-    case COG_GFX_FORMAT_BGRA8_SRGB: return WGPUTextureFormat_BGRA8UnormSrgb;
-    case COG_GFX_FORMAT_RGB10A2: return WGPUTextureFormat_RGB10A2Unorm;
-    case COG_GFX_FORMAT_R16F: return WGPUTextureFormat_R16Float;
-    case COG_GFX_FORMAT_RG16F: return WGPUTextureFormat_RG16Float;
-    case COG_GFX_FORMAT_RGBA16F: return WGPUTextureFormat_RGBA16Float;
-    case COG_GFX_FORMAT_R32F: return WGPUTextureFormat_R32Float;
-    case COG_GFX_FORMAT_RG32F: return WGPUTextureFormat_RG32Float;
-    case COG_GFX_FORMAT_RGBA32F: return WGPUTextureFormat_RGBA32Float;
-    case COG_GFX_FORMAT_R32U: return WGPUTextureFormat_R32Uint;
-    case COG_GFX_FORMAT_DEPTH16: return WGPUTextureFormat_Depth16Unorm;
-    case COG_GFX_FORMAT_DEPTH32F: return WGPUTextureFormat_Depth32Float;
-    case COG_GFX_FORMAT_DEPTH24_STENCIL8: return WGPUTextureFormat_Depth24PlusStencil8;
-    case COG_GFX_FORMAT_BC1: return WGPUTextureFormat_BC1RGBAUnorm;
-    case COG_GFX_FORMAT_BC3: return WGPUTextureFormat_BC3RGBAUnorm;
-    case COG_GFX_FORMAT_BC5: return WGPUTextureFormat_BC5RGUnorm;
-    case COG_GFX_FORMAT_BC7: return WGPUTextureFormat_BC7RGBAUnorm;
-    case COG_GFX_FORMAT_ETC2_RGB8: return WGPUTextureFormat_ETC2RGB8Unorm;
-    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUTextureFormat_ETC2RGBA8Unorm;
-    case COG_GFX_FORMAT_ASTC_4X4: return WGPUTextureFormat_ASTC4x4Unorm;
-    default: return WGPUTextureFormat_Undefined;
-    }
-}
-
-// No bind group is made on the web yet: they come with the web's draws.
-void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout) {}
-
 bool cog_gfx_rendering(void) {
     return rendering;
 }
@@ -415,30 +379,70 @@ cog_size cog_gfx_target_size(void) {
     return rendering ? cog_gfx_mip_size(&gpu.screen->texture, 0) : (cog_size){};
 }
 
-// Buffers, textures and samplers come with cog.js's own ticket for them.
-bool cog_gfx_make(cog_gfx_object *, char *why) {
-    snprintf(why, cog_gfx_why_size, "GPU objects are not made on the web yet");
+// ---- Error scopes, and what needs command encoders
+
+// What the two scopes cog_gfx_catch_errors pushed caught, answered in a later frame: the object made or written into,
+// held, NULL where nothing was made, and its GPU object at the call; and the first error's message.
+typedef struct caught {
+    cog_gfx_object *object;
+    void *gpu;
+    void (*refused)(cog_gfx_object *object, const char *why);
+    uint32_t answers;
+    bool failed;
+    char why[cog_gfx_why_size];
+} caught;
+
+// Once both scopes have answered, an error is told to refused unless the object has been released, or no longer holds
+// the GPU object it held, unmade or made again since.
+static void scope_answered(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message, void *to,
+                           void *) {
+    caught *c = to;
+    if (!c->failed && status == WGPUPopErrorScopeStatus_Success && type != WGPUErrorType_NoError) {
+        c->failed = true;
+        snprintf(c->why, sizeof c->why, "%s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
+    }
+    if (++c->answers < 2) return;
+    if (c->object) {
+        if (c->failed && c->object->gpu == c->gpu && !__atomic_load_n(&c->object->released, __ATOMIC_ACQUIRE))
+            c->refused(c->object, c->why);
+        cog_gfx_object_drop(c->object);
+    }
+    cog_free(c);
+}
+
+void cog_gfx_catch_errors(void) {
+    wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_Validation);
+    wgpuDevicePushErrorScope(gpu.device, WGPUErrorFilter_OutOfMemory);
+}
+
+bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *object),
+                           void (*refused)(cog_gfx_object *object, const char *why), char *) {
+    if (fill && object->gpu) fill(object);
+    caught *c = cog_alloc(sizeof *c);
+    *c = (caught){.object = object->gpu ? object : nullptr, .gpu = object->gpu, .refused = refused};
+    if (c->object) cog_gfx_object_hold(object);
+    for (int i = 0; i < 2; i++)
+        wgpuDevicePopErrorScope(gpu.device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
+                                                                            .callback = scope_answered,
+                                                                            .userdata1 = c});
+    return true;
+}
+
+// No bind group is made on the web yet: they come with the web's draws.
+void cog_gfx_bind_groups_forget(const cog_gfx_object *) {}
+void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout) {}
+
+// Mips are generated by render passes, which come with the web's command encoders.
+bool cog_gfx_generate_mips(cog_gfx_object *, uint32_t, uint32_t, char *why) {
+    snprintf(why, cog_gfx_why_size, "mips are not generated on the web yet");
     return false;
 }
 
-void cog_gfx_unmake(cog_gfx_object *) {}
-
-// Never called, no object being made.
-bool cog_gfx_write_texture(const cog_gfx_write *, char *) {
-    return false;
-}
-
-// Never called, no object being made.
-bool cog_gfx_write_buffer(const cog_gfx_write *, char *) {
-    return false;
-}
-
-// Never called, no object being made.
-bool cog_gfx_generate_mips(cog_gfx_object *, uint32_t, uint32_t, char *) {
-    return false;
-}
-
-// Never called, no object being made.
-bool cog_gfx_grow_texture(cog_gfx_object *, char *) {
+// A texture grows by copies, which come with the web's command encoders; one that need not grow is left as it is.
+bool cog_gfx_grow_texture(cog_gfx_object *texture, char *why) {
+    if (texture->texture.type != COG_GFX_TEXTURE_2D_ARRAY ||
+        cog_gfx_mip_layers(&texture->texture, 0) <= wgpuTextureGetDepthOrArrayLayers(texture->gpu))
+        return true;
+    snprintf(why, cog_gfx_why_size, "textures are not grown on the web yet");
     return false;
 }

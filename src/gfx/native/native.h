@@ -7,19 +7,8 @@
 #include "gfx/gpu.h"
 #include "wgpu.h"
 
-// What the device makes a texture of shape as, which needs no adapter: its dimension, 3D or else 2D, a cube's six
-// faces as layers in WebGPU's order, +X, -X, +Y, -Y, +Z, -Z; its layers or depth, mips and samples; and its usages,
-// every texture's sampled, copied from and written into but a multisampled one's, which is never copied, and a render
-// target's and a storage texture's besides. Its view is the whole of it, of the type's dimension.
-WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
-WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
-
-// For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
-extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
-
-// Catches the device's errors from here to cog_gfx_caught, which is false, with the first one's message in why, if
-// one came.
-void cog_gfx_catch_errors(void);
+// Ends the catch cog_gfx_catch_errors began: false, with the first error's message in why, if one came, which
+// wgpu-native answers at once.
 bool cog_gfx_caught(char why[cog_gfx_why_size]);
 
 // Whether a drawing call may run: inside the render callback. Otherwise it fails call.
@@ -75,9 +64,6 @@ typedef struct cog_gfx_group_entry {
 // one made and cached; NULL with the device's reason in why if it refused it. It stays valid while cached.
 WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group_entry *entries, uint32_t count,
                                  char why[cog_gfx_why_size]);
-
-// Drops the cached bind groups holding object, as its GPU object is released or replaced.
-void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
 
 // A device loss's: releases mips.c's shader, layout and pipelines, made on the lost device, so the next generation makes
 // them on the new one.

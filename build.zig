@@ -37,7 +37,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_pipeline.c", "gpu_shader.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_shader.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "uniforms.c" } },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
     .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "stubs.c", "voice.c" } },

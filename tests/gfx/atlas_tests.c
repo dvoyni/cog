@@ -469,7 +469,6 @@ TEST_CHILD(inserts_from_a_job) {
 }
 
 TEST(two_sprites_inserted_from_a_job_are_placed_at_once_uploaded_after_and_the_atlas_texture_keeps_its_handle) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_from_a_job, &child);
     check_child(&child);
@@ -610,7 +609,7 @@ TEST_CHILD(grows_by_pages) {
 }
 
 TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_handle_keeping_the_first_pages_pixels) {
-    SKIP_IF_WEB_LACKS(1617);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(grows_by_pages, &child);
     check_child(&child);
@@ -1019,7 +1018,6 @@ TEST_CHILD(inserts_managed_and_unmanaged_sprites) {
 }
 
 TEST(a_loaders_sprite_is_its_ids_and_goes_when_it_is_unloaded_while_an_unmanaged_one_survives) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_managed_and_unmanaged_sprites, &child);
     check_child(&child);
@@ -1092,7 +1090,6 @@ TEST_CHILD(inserts_into_an_atlas_still_loading) {
 }
 
 TEST(a_sprite_inserted_into_an_atlas_whose_id_still_loads_is_placed_once_the_atlas_exists_with_no_error) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(inserts_into_an_atlas_still_loading, &child);
     check_child(&child);

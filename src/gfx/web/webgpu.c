@@ -142,6 +142,85 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
     return (WGPUFuture){cog_js_device_pop_error_scope(device, &callback_info)};
 }
 
+// ---- Buffers
+
+COG_JS("wgpuDeviceCreateBuffer")
+WGPUBuffer cog_js_device_create_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor);
+COG_JS("wgpuBufferDestroy") void cog_js_buffer_destroy(WGPUBuffer buffer);
+COG_JS("wgpuBufferGetSize") uint64_t cog_js_buffer_get_size(WGPUBuffer buffer);
+COG_JS("wgpuBufferGetMapState") WGPUBufferMapState cog_js_buffer_get_map_state(WGPUBuffer buffer);
+COG_JS("wgpuBufferMapAsync")
+uint32_t cog_js_buffer_map_async(WGPUBuffer buffer, WGPUMapMode mode, size_t offset, size_t size,
+                                 const WGPUBufferMapCallbackInfo *callback_info);
+COG_JS("wgpuBufferUnmap") void cog_js_buffer_unmap(WGPUBuffer buffer);
+COG_JS("wgpu_references") uint32_t cog_js_references(const void *handle);
+COG_JS("wgpu_buffer_mapped_size") size_t cog_js_buffer_mapped_size(WGPUBuffer buffer, size_t offset, size_t size);
+COG_JS("wgpu_buffer_copy_mapped") void cog_js_buffer_copy_mapped(WGPUBuffer buffer, void *copy, bool writable);
+COG_JS("wgpu_buffer_take_copy") void *cog_js_buffer_take_copy(WGPUBuffer buffer);
+
+WGPUBuffer wgpuDeviceCreateBuffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor) {
+    return cog_js_device_create_buffer(device, descriptor);
+}
+
+void wgpuBufferAddRef(WGPUBuffer buffer) {
+    cog_js_add_ref(buffer);
+}
+
+// The copies of a buffer's mapped ranges, written back first where writable, freed.
+static void free_mapped_copies(WGPUBuffer buffer) {
+    void *copy;
+    while ((copy = cog_js_buffer_take_copy(buffer))) cog_free(copy);
+}
+
+// Its last release frees the copies of its mapped ranges, which nothing can unmap after it.
+void wgpuBufferRelease(WGPUBuffer buffer) {
+    if (cog_js_references(buffer) == 1) free_mapped_copies(buffer);
+    cog_js_release(buffer);
+}
+
+// Destroying a buffer unmaps it.
+void wgpuBufferDestroy(WGPUBuffer buffer) {
+    free_mapped_copies(buffer);
+    cog_js_buffer_destroy(buffer);
+}
+
+uint64_t wgpuBufferGetSize(WGPUBuffer buffer) {
+    return cog_js_buffer_get_size(buffer);
+}
+
+WGPUBufferMapState wgpuBufferGetMapState(WGPUBuffer buffer) {
+    return cog_js_buffer_get_map_state(buffer);
+}
+
+WGPUFuture wgpuBufferMapAsync(WGPUBuffer buffer, WGPUMapMode mode, size_t offset, size_t size,
+                              WGPUBufferMapCallbackInfo callback_info) {
+    return (WGPUFuture){cog_js_buffer_map_async(buffer, mode, offset, size, &callback_info)};
+}
+
+// A mapped range lives outside wasm memory, so it is given as a copy in memory of cog's own, until the buffer is
+// unmapped, which writes a writable one back and frees it; NULL where the browser refuses the range.
+static void *copy_mapped_range(WGPUBuffer buffer, size_t offset, size_t size, bool writable) {
+    // One more than the range's bytes, so an empty range has a copy too.
+    size_t bytes_and_one = cog_js_buffer_mapped_size(buffer, offset, size);
+    if (!bytes_and_one) return nullptr;
+    void *copy = cog_alloc(bytes_and_one);
+    cog_js_buffer_copy_mapped(buffer, copy, writable);
+    return copy;
+}
+
+void *wgpuBufferGetMappedRange(WGPUBuffer buffer, size_t offset, size_t size) {
+    return copy_mapped_range(buffer, offset, size, true);
+}
+
+const void *wgpuBufferGetConstMappedRange(WGPUBuffer buffer, size_t offset, size_t size) {
+    return copy_mapped_range(buffer, offset, size, false);
+}
+
+void wgpuBufferUnmap(WGPUBuffer buffer) {
+    free_mapped_copies(buffer);
+    cog_js_buffer_unmap(buffer);
+}
+
 // ---- Shader modules
 
 COG_JS("wgpuDeviceCreateShaderModule")
@@ -266,10 +345,18 @@ WGPUStatus wgpuSurfacePresent(WGPUSurface) {
 
 // ---- Textures
 
+COG_JS("wgpuDeviceCreateTexture")
+WGPUTexture cog_js_device_create_texture(WGPUDevice device, const WGPUTextureDescriptor *descriptor);
 COG_JS("wgpuTextureCreateView")
 WGPUTextureView cog_js_texture_create_view(WGPUTexture texture, const WGPUTextureViewDescriptor *descriptor);
+COG_JS("wgpuTextureDestroy") void cog_js_texture_destroy(WGPUTexture texture);
 COG_JS("wgpuTextureGetWidth") uint32_t cog_js_texture_get_width(WGPUTexture texture);
 COG_JS("wgpuTextureGetHeight") uint32_t cog_js_texture_get_height(WGPUTexture texture);
+COG_JS("wgpuTextureGetDepthOrArrayLayers") uint32_t cog_js_texture_get_depth_or_array_layers(WGPUTexture texture);
+
+WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, const WGPUTextureDescriptor *descriptor) {
+    return cog_js_device_create_texture(device, descriptor);
+}
 
 WGPUTextureView wgpuTextureCreateView(WGPUTexture texture, WGPU_NULLABLE WGPUTextureViewDescriptor const *descriptor) {
     return cog_js_texture_create_view(texture, descriptor);
@@ -283,12 +370,65 @@ uint32_t wgpuTextureGetHeight(WGPUTexture texture) {
     return cog_js_texture_get_height(texture);
 }
 
+void wgpuTextureAddRef(WGPUTexture texture) {
+    cog_js_add_ref(texture);
+}
+
 void wgpuTextureRelease(WGPUTexture texture) {
     cog_js_release(texture);
 }
 
+void wgpuTextureDestroy(WGPUTexture texture) {
+    cog_js_texture_destroy(texture);
+}
+
+uint32_t wgpuTextureGetDepthOrArrayLayers(WGPUTexture texture) {
+    return cog_js_texture_get_depth_or_array_layers(texture);
+}
+
+void wgpuTextureViewAddRef(WGPUTextureView view) {
+    cog_js_add_ref(view);
+}
+
 void wgpuTextureViewRelease(WGPUTextureView textureView) {
     cog_js_release(textureView);
+}
+
+// ---- Samplers
+
+COG_JS("wgpuDeviceCreateSampler")
+WGPUSampler cog_js_device_create_sampler(WGPUDevice device, const WGPUSamplerDescriptor *descriptor);
+
+WGPUSampler wgpuDeviceCreateSampler(WGPUDevice device, const WGPUSamplerDescriptor *descriptor) {
+    return cog_js_device_create_sampler(device, descriptor);
+}
+
+void wgpuSamplerAddRef(WGPUSampler sampler) {
+    cog_js_add_ref(sampler);
+}
+
+void wgpuSamplerRelease(WGPUSampler sampler) {
+    cog_js_release(sampler);
+}
+
+// ---- The queue
+
+COG_JS("wgpuQueueWriteBuffer")
+void cog_js_queue_write_buffer(WGPUQueue queue, WGPUBuffer buffer, uint64_t buffer_offset, const void *data,
+                               size_t size);
+COG_JS("wgpuQueueWriteTexture")
+void cog_js_queue_write_texture(WGPUQueue queue, const WGPUTexelCopyTextureInfo *destination, const void *data,
+                                size_t data_size, const WGPUTexelCopyBufferLayout *data_layout,
+                                const WGPUExtent3D *write_size);
+
+void wgpuQueueWriteBuffer(WGPUQueue queue, WGPUBuffer buffer, uint64_t buffer_offset, const void *data, size_t size) {
+    cog_js_queue_write_buffer(queue, buffer, buffer_offset, data, size);
+}
+
+void wgpuQueueWriteTexture(WGPUQueue queue, const WGPUTexelCopyTextureInfo *destination, const void *data,
+                           size_t data_size, const WGPUTexelCopyBufferLayout *data_layout,
+                           const WGPUExtent3D *write_size) {
+    cog_js_queue_write_texture(queue, destination, data, data_size, data_layout, write_size);
 }
 
 // ---- Results, delivered from wgpuInstanceProcessEvents
@@ -345,6 +485,14 @@ void cog_web_wgpu_error_scope_popped(WGPUPopErrorScopeCallback callback, WGPUPop
                                      WGPUErrorType type, size_t message_length, void *payload1, void *payload2) {
     WGPUStringView message = copy_message(message_length);
     callback(status, type, message, payload1, payload2);
+    free_message(message);
+}
+
+[[clang::export_name("cog_web_wgpu_buffer_mapped")]]
+void cog_web_wgpu_buffer_mapped(WGPUBufferMapCallback callback, WGPUMapAsyncStatus status, size_t message_length,
+                                void *payload1, void *payload2) {
+    WGPUStringView message = copy_message(message_length);
+    callback(status, message, payload1, payload2);
     free_message(message);
 }
 

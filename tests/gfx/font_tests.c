@@ -365,7 +365,6 @@ TEST_CHILD(asks_for_a_glyph_from_the_update) {
 }
 
 TEST(a_glyph_asked_for_in_the_update_is_rasterized_in_the_background_uploaded_and_asked_again_is_the_same) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(asks_for_a_glyph_from_the_update, &child);
     check_child(&child);

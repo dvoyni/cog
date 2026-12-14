@@ -179,7 +179,6 @@ TEST_CHILD(destroys_a_target) {
 }
 
 TEST(a_screen_sized_target_destroyed_before_a_resize_is_not_made_again_and_its_handle_stays_stale) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(destroys_a_target, &child);
     CHECK_EQ_INT(0, child.exit_code);

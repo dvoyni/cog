@@ -17,7 +17,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#if !defined(__wasm__)
+#if defined(__wasm__)
+#include "gfx/gpu.h"
+#else
 #include "gfx/native/native.h"
 #endif
 
@@ -396,11 +398,6 @@ TEST(every_type_and_uncompressed_format_is_created_with_data_and_updated_at_a_mi
     check_child(&child);
 }
 
-// ---- Formats the device supports, and compressed formats as its features say: wgpu-native's, read natively alone
-// until #1637.
-
-#if !WEB_LACKS(1637)
-
 // ---- Formats the device supports
 
 static void check_supported_formats(void) {
@@ -425,7 +422,6 @@ TEST_CHILD(reads_the_formats_supported) {
 }
 
 TEST(once_the_device_exists_every_uncompressed_format_is_supported_and_compressed_ones_as_its_features_say) {
-    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(reads_the_formats_supported, &child);
     check_child(&child);
@@ -501,30 +497,23 @@ TEST_CHILD(makes_astc_textures) {
 }
 
 TEST(bc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_bc_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
 TEST(etc2_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_etc2_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
 TEST(astc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_astc_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
-#endif
-
-// Makes the native device without compression, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // A device made without compression.
 
 static void check_lacking(void) {
@@ -549,7 +538,6 @@ TEST_CHILD(makes_a_texture_the_device_lacks) {
 }
 
 TEST(a_compressed_texture_the_device_lacks_reads_failed_with_the_reason_logged_with_its_id_and_no_last_error) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_a_texture_the_device_lacks, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -561,7 +549,6 @@ TEST(a_compressed_texture_the_device_lacks_reads_failed_with_the_reason_logged_w
              "ERROR: texture 0x%016llx: the device lacks texture-compression-bc, which BC1 needs\n", handle);
     CHECK(strstr(child.output, expected));
 }
-#endif
 
 // ---- Read back: mip 0's data, then an update
 

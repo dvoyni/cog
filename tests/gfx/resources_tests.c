@@ -193,7 +193,6 @@ TEST_CHILD(creates_from_a_job) {
 }
 
 TEST(a_job_on_a_worker_creates_a_texture_a_buffer_and_a_sampler_at_once_all_ready_after_one_step) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_from_a_job, &child);
     check_child(&child);
@@ -230,7 +229,6 @@ TEST_CHILD(creates_from_eight_jobs) {
 }
 
 TEST(creates_from_eight_jobs_at_once_return_distinct_handles_all_ready_after_one_step) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_from_eight_jobs, &child);
     check_child(&child);
@@ -311,7 +309,6 @@ TEST_CHILD(loads_a_texture_and_a_sampler) {
 }
 
 TEST(a_loader_creates_into_its_ids_handle_and_a_sub_ids_which_the_gets_give_and_the_id_is_ready_only_once_uploaded) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(loads_a_texture_and_a_sampler, &child);
     check_child(&child);
@@ -325,6 +322,8 @@ static void check_refused_by_the_device(void) {
                                                                                .size = {1 << 20, 1}});
     CHECK(texture.id != 0);
     CHECK(cog_test_step());
+    // On the web the device answers a frame or more later, the texture reading READY until then.
+    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_READY) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(texture));
     cog_size size = cog_gfx_texture_get_size(texture);
     CHECK_EQ_INT(0, size.w);
@@ -340,7 +339,6 @@ TEST_CHILD(creates_a_texture_too_large) {
 }
 
 TEST(a_texture_the_device_refuses_reads_failed_and_is_logged) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_a_texture_too_large, &child);
     CHECK_EQ_INT(0, child.exit_code);

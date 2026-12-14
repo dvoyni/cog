@@ -258,7 +258,6 @@ TEST_CHILD(picks) {
 }
 
 TEST(rays_hit_the_visible_meshed_nodes_of_their_layers_at_their_current_bounds_nearest_first_and_misses_log_nothing) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(picks, &child);
     check_child(&child);
