@@ -17,8 +17,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 // The sound the tests play: 1000 frames of 48 kHz stereo, each sample its own value.
 
 constexpr uint32_t sound_frames = 1000;
@@ -320,5 +318,3 @@ TEST(losing_the_windows_focus_leaves_the_mix_playing) {
     SPAWN(loses_focus, &child);
     check_child(&child);
 }
-
-#endif

@@ -1,6 +1,6 @@
-// What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and on macOS, where
-// cog_test_run runs, the engine run offscreen without an audio device and on a fake surface, making no GPU device,
-// sounds created and decoded, and the mix rendered and compared.
+// What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and the engine run offscreen
+// without an audio device and on a fake surface, making no GPU device, sounds created and decoded, and the mix rendered
+// and compared.
 
 #pragma once
 
@@ -60,8 +60,6 @@ static inline cog_bytes wav_at(const float *samples, uint32_t frames, uint32_t c
 static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t channels) {
     return wav_at(samples, frames, channels, rate);
 }
-
-#if TARGET_OS_OSX
 
 static inline cog_gfx_texture acquire_none(void) {
     return (cog_gfx_texture){};
@@ -143,5 +141,3 @@ static inline uint32_t first_sound(uint32_t at, uint32_t count) {
         if (rendered[at + i] != 0) return i;
     return count;
 }
-
-#endif

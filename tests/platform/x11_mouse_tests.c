@@ -139,12 +139,6 @@ static struct {
     typeof(XTestFakeButtonEvent) *XTestFakeButtonEvent;
 } test_xtest;
 
-// Whether this runs on GitHub Actions, whose disposable runner the test may move the pointer on.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 // Why XTest's pointer cannot be moved here, NULL when it can; otherwise the test's connection is open, and stays open
 // until the program ends, since an X server resets as its last client leaves.
 static const char *why_no_x11_pointer(void) {

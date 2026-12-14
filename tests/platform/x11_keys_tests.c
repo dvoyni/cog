@@ -70,12 +70,6 @@ static struct {
     typeof(XkbSetAutoRepeatRate) *XkbSetAutoRepeatRate;
 } test_x11;
 
-// Whether this runs on GitHub Actions, whose disposable runner the test may post keys on.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 // Whether setxkbmap can be run.
 static bool has_setxkbmap(void) {
     return system("command -v setxkbmap >/dev/null 2>&1") == 0;
