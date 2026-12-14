@@ -36,6 +36,7 @@ static struct {
     // between frames, and whose size is the canvas's as last acquired.
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
+    cog_size (*pixels)(void); // an offscreen test's size now, which the textures following the screen take
 } gpu;
 
 // From acquiring a target to presenting it: while the render callback runs.
@@ -238,7 +239,8 @@ void cog_gfx_open_window(const cog_gfx_window *) {
 }
 
 // The offscreen target comes with the command encoders that draw into it; until then the device alone is made.
-void cog_gfx_open_offscreen(cog_size (*)(void)) {
+void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
+    gpu.pixels = pixels;
     make_instance();
     request_adapter();
 }
@@ -286,10 +288,12 @@ void cog_gfx_present_window(void) {
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
 }
 
-// Delivers the answers that came since the last frame, the device's among them; with no offscreen target yet, there
-// is no target to give.
+// Delivers the answers that came since the last frame, the device's among them, then makes the textures following the
+// screen again at the test's size, if it changed; with no offscreen target yet, there is no target to give.
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
-    if (gpu.instance) wgpuInstanceProcessEvents(gpu.instance);
+    if (!gpu.instance) return (cog_gfx_texture){};
+    wgpuInstanceProcessEvents(gpu.instance);
+    if (gpu.device) cog_gfx_follow_screen(gpu.pixels());
     return (cog_gfx_texture){};
 }
 

@@ -446,7 +446,6 @@ TEST_CHILD(bounds) {
 }
 
 TEST(get_bounds_gives_the_box_around_the_positions_in_float_half_float_and_normalized_formats) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(bounds, &child);
     check_child(&child);

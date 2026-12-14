@@ -535,7 +535,6 @@ TEST_CHILD(frees_sprites_space) {
 }
 
 TEST(a_destroyed_sprites_place_takes_one_of_its_size_and_a_page_emptied_takes_a_page_sized_one) {
-    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(frees_sprites_space, &child);
     check_child(&child);
