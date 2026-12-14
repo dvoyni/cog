@@ -27,10 +27,10 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{"disk.c"}, .except = &.{.android} },
     .{ .dir = "platform/posix", .files = &.{"disk.c"}, .except = &.{.android} },
     .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
-    .{ .dir = "platform/linux", .files = &.{ "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/native", .files = &.{ "run.c", "stubs.c" }, .except = &.{ .macos, .windows, .linux } },
-    .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows } },
+    .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows, .linux } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },

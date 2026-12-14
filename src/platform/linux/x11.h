@@ -35,6 +35,7 @@
     X(XNextEvent)                                                                                                      \
     X(XOpenDisplay)                                                                                                    \
     X(XPending)                                                                                                        \
+    X(XResetScreenSaver)                                                                                               \
     X(XResizeWindow)                                                                                                   \
     X(XSelectInput)                                                                                                    \
     X(XSendEvent)                                                                                                      \
@@ -185,6 +186,12 @@ void cog_x11_read_display_event(XEvent *event);
 // cog_run's as it starts, windowless: reports the primary monitor through a connection of its own, closed after.
 // Nothing without DISPLAY, libX11.so.6 or a display that opens: the display getters then read 0.
 void cog_x11_report_first_display(void);
+
+// Keep-awake, x11_window.c's, as device.c follows it: while awake, the window's events read reset the server's
+// screensaver, at once and then every cog_x11_screensaver_reset_interval seconds in the loop's time, as SDL resets
+// it, so that it neither shows nor blanks the display.
+constexpr double cog_x11_screensaver_reset_interval = 30;
+void cog_x11_keep_awake(bool awake);
 
 // For tests: sends the server what the window's connection buffered and waits for its answer, so the events of every
 // request another connection completed before have been read, for the next step to take.
