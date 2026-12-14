@@ -1,7 +1,7 @@
 // The window: the changes the setters record and the snapshot the getters read; under cog_run, windowless without a
-// setter; on macOS, the window the first setter opens, frames from the display link, its close and quit, a window that
-// cannot be made, and the title, size, minimum size and resizability applied to it (api.md, Window; architecture.md,
-// Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
+// setter, the window the first setter opens, frames rendered with it, and a window that cannot be made; on macOS, its
+// close and quit and the title, size, minimum size and resizability applied to the NSWindow (api.md, Window;
+// architecture.md, Main loop and Window), each in a child, on a fake surface, so no GPU device is made.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -11,6 +11,10 @@
 
 #include <math.h>
 #include <string.h>
+
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "platform/linux/x11.h"
+#endif
 
 // A fake surface in gfx's place: a target while the window is open, presented by doing nothing.
 
@@ -241,8 +245,6 @@ TEST(setters_given_bad_arguments_open_no_window) {
     CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
 }
 
-#if TARGET_OS_OSX
-
 // When a change first shows in the snapshot, however the loop batches updates into jobs. The update queues watch, then
 // calls the setters: watch runs at step 2 of every frame from then on until applied() reads true on the main thread,
 // which happens first in the frame whose step 1 applied the change, since no earlier step 1 came after the setters.
@@ -250,14 +252,18 @@ TEST(setters_given_bad_arguments_open_no_window) {
 // on reads it: so once the running job ends, the next update to run is the first to read the change.
 static bool (*applied)(void);
 static uint64_t first_reading = UINT64_MAX; // an atomic: the first update to read the change
-static uint32_t windows_when_applied;
+#if TARGET_OS_OSX
+static uint32_t windows_when_applied; // the NSWindows open then
+#endif
 
 static void watch(void *) {
     if (!applied()) {
         cog_loop_queue(watch, nullptr, 0);
         return;
     }
+#if TARGET_OS_OSX
     windows_when_applied = cog_macos_window_count();
+#endif
     cog_loop_wait_for_update();
     __atomic_store_n(&first_reading, updates, __ATOMIC_RELEASE);
 }
@@ -271,14 +277,18 @@ static uint64_t first_reading_known(void) {
     return __atomic_load_n(&first_reading, __ATOMIC_ACQUIRE);
 }
 
-// The update that calls the first setter, the first that read the window created, and the windows open at the frame
-// that opened it and when the test ends, counted on the main thread.
+// The update that calls the first setter, the first that read the window created, and on macOS the NSWindows open at
+// the frame that opened it and when the test ends, counted on the main thread.
 constexpr uint64_t setter_update = 3;
 static uint64_t first_created = UINT64_MAX;
+#if TARGET_OS_OSX
 static uint32_t windows_at_end;
+#endif
 
 static void count_windows_at_end(void *) {
+#if TARGET_OS_OSX
     windows_at_end = cog_macos_window_count();
+#endif
     cog_quit();
 }
 
@@ -306,14 +316,16 @@ static void update_setting_the_title(void *) {
 TEST_CHILD(opens_the_window_from_the_update) {
     cog_on_update(update_setting_the_title, nullptr);
     run();
-    CHECK(cog_macos_has_application());
-    CHECK_EQ_UINT(1, windows_when_applied);
     CHECK(first_created > setter_update);
     CHECK_EQ_UINT(first_reading_known(), first_created);
+#if TARGET_OS_OSX
+    CHECK(cog_macos_has_application());
+    CHECK_EQ_UINT(1, windows_when_applied);
     CHECK_EQ_UINT(1, windows_at_end);
+#endif
 }
 
-TEST(a_title_set_from_the_update_opens_one_window_at_a_frame_after_it_read_created_from_the_first_update_after_that) {
+TEST(a_title_set_from_the_update_opens_the_window_at_a_frame_after_it_read_created_from_the_first_update_after_that_on_macos_one_nswindow) {
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(opens_the_window_from_the_update, &child);
@@ -347,12 +359,14 @@ static void update_setting_from_several_threads(void *) {
 TEST_CHILD(opens_one_window_for_setters_on_several_threads) {
     cog_on_update(update_setting_from_several_threads, nullptr);
     run();
-    CHECK_EQ_UINT(1, windows_when_applied);
     CHECK_EQ_UINT(first_reading_known(), first_created);
+#if TARGET_OS_OSX
+    CHECK_EQ_UINT(1, windows_when_applied);
     CHECK_EQ_UINT(1, windows_at_end);
+#endif
 }
 
-TEST(setters_called_from_several_threads_before_one_frame_open_a_single_window) {
+TEST(setters_called_from_several_threads_before_one_frame_open_the_window_read_created_from_the_first_update_after_on_macos_one_nswindow) {
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(opens_one_window_for_setters_on_several_threads, &child);
@@ -360,11 +374,17 @@ TEST(setters_called_from_several_threads_before_one_frame_open_a_single_window) 
 }
 
 // Renders with the window open, on the fake surface's target, reading the display's refresh rate on the main thread.
+// On X11 it reads 0 where the display's mode gives none, as Xvfb's (api.md, Window), and x11_tests.c checks it is the
+// rate xrandr computes.
 static uint64_t renders;
 static double refresh_rate;
+static bool window_on_x11;
 
 static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
     refresh_rate = cog_get_display_refresh_rate();
+#if defined(__linux__) && !defined(__ANDROID__)
+    window_on_x11 = cog_x11_window() != 0;
+#endif
     __atomic_fetch_add(&renders, 1, __ATOMIC_RELEASE);
 }
 
@@ -378,7 +398,7 @@ TEST_CHILD(renders_reading_the_refresh_rate) {
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_reading_the_refresh_rate, nullptr);
     run();
-    CHECK(refresh_rate > 0);
+    CHECK(refresh_rate > 0 || (window_on_x11 && refresh_rate == 0));
 }
 
 TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate) {
@@ -387,6 +407,25 @@ TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate) {
     SPAWN(renders_reading_the_refresh_rate, &child);
     check_child(&child);
 }
+
+TEST_CHILD(fails_to_make_the_window) {
+    cog_window_failure = "forced by a test";
+    cog_set_window_title("cog");
+    run();
+}
+
+TEST(a_window_that_cannot_be_made_logs_why_and_exits_with_1) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(fails_to_make_the_window, &child);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(strstr(child.output, "ERROR: cog_run: the window cannot be made: forced by a test\n"));
+}
+
+// A close request and ⌘Q, through AppKit, and the window's properties as the NSWindow shows them: macOS's own
+// translation, which Windows' tests check in win32_tests.c and win32_window_tests.c and X11's in x11_tests.c.
+
+#if TARGET_OS_OSX
 
 // Asks the main thread, once the window is open, to end the run as the user would.
 static void close_window(void *) {
@@ -435,20 +474,6 @@ TEST(terminate_ends_cog_run) {
     struct test_child child;
     SPAWN(ends_on_terminate, &child);
     check_child(&child);
-}
-
-TEST_CHILD(fails_to_make_the_window) {
-    cog_window_failure = "forced by a test";
-    cog_set_window_title("cog");
-    run();
-}
-
-TEST(a_window_that_cannot_be_made_logs_why_and_exits_with_1) {
-    SKIP_WITHOUT_WINDOW_SERVER();
-    struct test_child child;
-    SPAWN(fails_to_make_the_window, &child);
-    CHECK_EQ_INT(1, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: cog_run: the window cannot be made: forced by a test\n"));
 }
 
 // The window's properties, applied at the frame after the update that set them, shown on the NSWindow in points at the

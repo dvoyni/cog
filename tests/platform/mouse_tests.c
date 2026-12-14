@@ -38,6 +38,10 @@ TEST(a_measured_move_reads_its_position_and_its_own_delta_and_a_delta_alone_leav
     CHECK_EQ_INT(0, child.exit_code);
 }
 
+// AppKit's events posted to the application's own queue: macOS's own translation, which Windows' tests check with
+// SendInput in win32_mouse_tests.c and X11's with XTest in x11_mouse_tests.c; input_tests.c injects the mouse through
+// cog_test.h on every system.
+
 #if TARGET_OS_OSX
 
 #include <stdlib.h>
