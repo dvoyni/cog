@@ -552,6 +552,12 @@ static void copy_text(char *text, size_t size) {
     snprintf(text, size, "%s", cog_get_text_input());
 }
 
+// The text the last step's update read, appended to text.
+static void append_text(char *text, size_t size) {
+    size_t length = strlen(text);
+    snprintf(text + length, size - length, "%s", cog_get_text_input());
+}
+
 // Typed while on, then at the update after, and typed while off, with the keys still read.
 
 static char typed_on[32], typed_after[32], typed_off[32];
@@ -632,8 +638,7 @@ static char typed_held[64];
 static uint32_t repeated_steps;
 
 static bool gather_held_until_repeated_twice(void) {
-    size_t length = strlen(typed_held);
-    snprintf(typed_held + length, sizeof typed_held - length, "%s", cog_get_text_input());
+    append_text(typed_held, sizeof typed_held);
     repeated_steps += cog_is_key_repeated(COG_KEY_A);
     return repeated_steps >= 2 || strlen(typed_held) >= sizeof typed_held - 8;
 }
@@ -748,6 +753,17 @@ static void settle_ibus(void) {
     } while (cog_ibus_awaiting());
 }
 
+// From the last step on, steps, IBus's answers received first, until nothing is awaited of it, the text each update
+// read gathered into text: IBus may answer a key during the very step that read it, which types its text there.
+static void gather_text_until_ibus_settles(char *text, size_t size) {
+    append_text(text, size);
+    while (cog_ibus_awaiting()) {
+        cog_ibus_sync();
+        cog_test_step();
+        append_text(text, size);
+    }
+}
+
 static char keys_handed_by_x11[256], typed_through_ibus[32], keys_after_off[256];
 static bool h_pressed_while_held, j_pressed_while_off;
 
@@ -761,8 +777,7 @@ static int body_handing_keys_to_ibus(void *) {
     post_key(KEY_LEFTSHIFT, false);
     cog_test_step();
     h_pressed_while_held = cog_is_key_pressed(COG_KEY_H);
-    settle_ibus();
-    copy_text(typed_through_ibus, sizeof typed_through_ibus);
+    gather_text_until_ibus_settles(typed_through_ibus, sizeof typed_through_ibus);
     standin_read(standin.keys, keys_handed_by_x11, sizeof keys_handed_by_x11);
     turn_text_input(false);
     tap_key(KEY_J);
