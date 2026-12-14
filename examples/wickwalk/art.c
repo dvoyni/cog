@@ -1,4 +1,4 @@
-// Wickwalk's sprites, all drawn in code into one atlas by the loaders the game registers, so it reads no files. Each
+// Wickwalk's sprites, all drawn in code into one atlas by the loaders the game registers, from no file. Each
 // sprite is an id under "art/": the game gets it by id while it still loads and never waits, and after a device loss
 // the loaders run again into the same ids, refilling the atlas with no code of the game's.
 

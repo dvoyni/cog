@@ -28,6 +28,17 @@ extern const float walk_durations[WALK_FRAMES];
 // pixels; and the night outside the yard, which the camera clears to.
 extern const cog_color cloak_color, wall_outline_color, night_color;
 
+// The help the walls show, each line a text node under the stage, so it is drawn in art pixels at the zoom: what to do
+// along the top wall, right of the lives, and the controls along the bottom one. Its font is the game's one file, a
+// pixel font read from data.pack, whose em is FONT_PIXELS design pixels: drawn at that size in art pixels, each of
+// its pixels is one art pixel, crisp at every zoom.
+#define HELP_FONT "fonts/Micro5-Regular.ttf"
+enum { FONT_PIXELS = 11 };
+extern const char goal_text[], controls_text[];
+extern const cog_color goal_color, controls_color;
+extern const cog_gfx_text_style help_style;   // each line's block hangs from its node at the middle of its top edge
+extern const cog_vec2 goal_at, controls_at;   // where the lines' nodes are, in art pixels
+
 // Something in the yard: its node, its place in art pixels and its velocity in art pixels a second.
 typedef struct thing {
     cog_node node;
@@ -58,6 +69,9 @@ typedef struct game_state {
 
     cog_node life_icons[LIVES];
     bool hitboxes;            // H draws every hitbox
+
+    cog_gfx_font font;        // HELP_FONT
+    cog_node goal, controls;  // the help's two lines
 
     cog_bus effects;
     struct {

@@ -2,8 +2,10 @@
 // device, its update at its own rate, one step of 1/60 s each. Each runs in a child of its own, since cog_test_run runs
 // once a process: a held D walks the lamplighter exactly its speed times the steps' time; its cloak is drawn where it
 // stands; a wisp's touch is the first sound in the mix; the walk shows the frame its table names at each time; the
-// camera shows the whole yard after each resize; a click throws a spark that lights the lantern under the cursor; and a
-// close quits.
+// camera shows the whole yard after each resize; a click throws a spark that lights the lantern under the cursor; the
+// help's two lines are drawn in the walls, crisp at every zoom, and nowhere on the yard's floor; and a close quits.
+// The game's data reaches it through a file system the tests provide, holding its font embedded, so they read no
+// folder of anyone's.
 
 #include "scene/scene.h"
 #include "cog.h"
@@ -14,6 +16,7 @@
 #include "test.h"
 
 #include <math.h>
+#include <string.h>
 
 #if TARGET_OS_OSX
 
@@ -44,23 +47,66 @@ static int body(void *) {
     return 0;
 }
 
-// Starts the game as its main() does, and runs checks offscreen in place of cog_run, with no audio device.
+// The game's font, which data.pack holds where the game ships.
+static const unsigned char font_ttf[] = {
+#embed "../../examples/wickwalk/data/fonts/Micro5-Regular.ttf"
+};
+
+// A read-only file system holding the game's data as data.pack would, its font alone: the game's reads find it
+// before the pack, which is not beside the tests.
+static void data_read(void *, cog_fs_request request, const char *path) {
+    if (!strcmp(path, HELP_FONT)) cog_fs_complete_read(request, COG_FS_OK, COG_BYTES(font_ttf));
+    else cog_fs_complete_read(request, COG_FS_NOT_FOUND, (cog_bytes){});
+}
+
+static void data_stat(void *, cog_fs_request request, const char *path) {
+    if (!strcmp(path, HELP_FONT)) cog_fs_complete_stat(request, COG_FS_OK, (cog_fs_entry){.size = sizeof font_ttf});
+    else cog_fs_complete_stat(request, COG_FS_NOT_FOUND, (cog_fs_entry){});
+}
+
+static void data_list(void *, cog_fs_request request, const char *) {
+    cog_fs_complete_list(request, COG_FS_NOT_FOUND, nullptr, 0);
+}
+
+static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullptr, nullptr};
+
+// Starts the game as its main() does, its data mounted over the pack first, and runs checks offscreen in place of
+// cog_run, with no audio device.
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
+    cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
     game_start();
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
 }
 
-// Steps until every sprite, the walk and the effects are ready, then while the variants of the sprite shader a render
-// asked for compile, so the next render draws the yard whole. False if the game quit first.
+// The glyphs of a line of help, laid out as its node lays it out, from the node's place: their count.
+enum { MOST_GLYPHS = 96 };
+static uint32_t help_glyphs(const char *text, cog_gfx_text_glyph glyphs[MOST_GLYPHS]) {
+    return cog_gfx_font_layout_text(game.font, text, &help_style, glyphs, MOST_GLYPHS);
+}
+
+// Whether every glyph of text is rasterized, false while its font is not ready.
+static bool help_rasterized(const char *text) {
+    cog_gfx_text_glyph glyphs[MOST_GLYPHS];
+    uint32_t count = help_glyphs(text, glyphs);
+    for (uint32_t i = 0; i < count; i++)
+        if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) != COG_RESOURCE_READY) return false;
+    return count > 0;
+}
+
+// Steps until every sprite, the walk, the help's font and its glyphs, and the effects are ready, then while the
+// variants of the sprite and text shaders a render asked for compile, so the next render draws the yard whole. False
+// if the game quit first.
 static bool settle(void) {
-    static const char *const ids[] = {WALK_SHEET, "art/wall", "art/floor", "art/life",
-                                      "art/lantern", "art/lantern-lit", "art/wisp", "art/spark"};
+    static const char *const ids[] = {WALK_SHEET, "art/wall", "art/floor", "art/life", "art/lantern",
+                                      "art/lantern-lit", "art/wisp", "art/spark", HELP_FONT};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++)
         while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
+    while (!help_rasterized(goal_text) || !help_rasterized(controls_text))
+        if (!cog_test_step()) return false;
     const cog_sound sounds[] = {game.sounds.hit, game.sounds.light, game.sounds.clear, game.sounds.crackle};
     for (size_t i = 0; i < sizeof sounds / sizeof sounds[0]; i++)
         while (cog_sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
@@ -295,6 +341,99 @@ TEST_CHILD(wickwalk_throws) {
 TEST(a_click_throws_a_spark_at_the_cursor_which_lights_the_lantern_there) {
     struct test_child child;
     SPAWN(wickwalk_throws, &child);
+    check_child(&child);
+}
+
+// ---- the help on the walls
+
+// A colour as the target's bytes hold it: B, G, R, A.
+static void bytes_of(cog_color color, uint8_t bytes[4]) {
+    bytes[0] = color.b, bytes[1] = color.g, bytes[2] = color.r, bytes[3] = color.a;
+}
+
+// Whether the target's pixel at x, y, in data read of a {w, h} target, is color.
+static bool pixel_is(cog_bytes data, cog_size size, int32_t x, int32_t y, cog_color color) {
+    uint8_t want[4];
+    bytes_of(color, want);
+    return probe_near((const uint8_t *)data.ptr + ((size_t)y * (size_t)size.w + (size_t)x) * 4, want, 1);
+}
+
+// Checks a line of help in a target read at zoom, its art pixels as the target's: the line lies on the wall between
+// the art pixels from bottom to top and from left to right, which leave out the wall's outline and inner edge; each of
+// its glyphs has pixels of its colour; and each art pixel under them is the colour whole or not at all, so the text
+// is crisp.
+static bool check_line(cog_bytes data, cog_size size, int zoom, const char *text, cog_vec2 at, cog_color color,
+                       int bottom, int top, int left, int right) {
+    cog_gfx_text_glyph glyphs[MOST_GLYPHS];
+    uint32_t count = help_glyphs(text, glyphs);
+    if (!count) return probe_fail(__FILE__, __LINE__, "\"%s\" lays out no glyph", text);
+    for (uint32_t i = 0; i < count; i++) {
+        if (!glyphs[i].sprite.id) continue;
+        // Its art pixels, whole but for the floats' rounding, from the left and from the bottom.
+        cog_rect r = glyphs[i].rect;
+        int x = (int)lroundf(at.x + r.x), y = (int)lroundf(at.y + r.y), w = (int)lroundf(r.w), h = (int)lroundf(r.h);
+        if (x < left || x + w > right || y < bottom || y + h > top)
+            return probe_fail(__FILE__, __LINE__, "glyph %u of \"%s\" at {%d, %d, %d, %d} is off its wall", i, text, x,
+                              y, w, h);
+        bool inked = false;
+        for (int ay = y; ay < y + h; ay++)
+            for (int ax = x; ax < x + w; ax++) {
+                // The art pixel's top left in the target, +Y down.
+                int32_t x0 = size.w / 2 + ax * zoom, y0 = size.h / 2 - (ay + 1) * zoom;
+                bool ink = pixel_is(data, size, x0, y0, color);
+                inked |= ink;
+                for (int32_t dy = 0; dy < zoom; dy++)
+                    for (int32_t dx = 0; dx < zoom; dx++)
+                        if (pixel_is(data, size, x0 + dx, y0 + dy, color) != ink)
+                            return probe_fail(__FILE__, __LINE__, "the art pixel {%d, %d} of \"%s\" is not whole at "
+                                              "zoom %d", ax, ay, text, zoom);
+            }
+        if (!inked)
+            return probe_fail(__FILE__, __LINE__, "glyph %u of \"%s\" has no pixel of its colour at zoom %d", i, text,
+                              zoom);
+    }
+    return true;
+}
+
+static void helps(void) {
+    CHECK(settle());
+    constexpr int inside_x = YARD_WIDTH / 2 - WALL, inside_y = YARD_HEIGHT / 2 - WALL;
+    // The lives' flames end before this art pixel; the goal keeps one clear of them.
+    constexpr int lives_end = -inside_x + 8 * LIVES - 1;
+    static const cog_size sizes[] = {{width, height}, {1280, 720}, {YARD_WIDTH, YARD_HEIGHT}, {1000, 600}};
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        cog_size size = sizes[i];
+        if (i > 0) cog_test_window_resize(size);
+        int zoom = size.w / YARD_WIDTH < size.h / YARD_HEIGHT ? size.w / YARD_WIDTH : size.h / YARD_HEIGHT;
+        if (!probe_step_until_read(__FILE__, __LINE__)) return;
+        CHECK_EQ_INT(zoom, game.zoom);
+        cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+        CHECK_EQ_UINT((size_t)size.w * (size_t)size.h * 4, data.size);
+        // The goal on the top wall's middle rows right of the lives, the controls on the bottom wall's.
+        bool drawn = check_line(data, size, zoom, goal_text, goal_at, goal_color, inside_y + 1, YARD_HEIGHT / 2 - 1,
+                                lives_end + 1, inside_x) &&
+                     check_line(data, size, zoom, controls_text, controls_at, controls_color, -YARD_HEIGHT / 2 + 1,
+                                -inside_y - 1, -inside_x, inside_x);
+        // And no pixel of either on the yard's floor, where the wisps and lanterns are.
+        int32_t floor_left = size.w / 2 - inside_x * zoom, floor_top = size.h / 2 - inside_y * zoom;
+        for (int32_t y = floor_top; drawn && y < floor_top + 2 * inside_y * zoom; y++)
+            for (int32_t x = floor_left; drawn && x < floor_left + 2 * inside_x * zoom; x++)
+                if (pixel_is(data, size, x, y, goal_color) || pixel_is(data, size, x, y, controls_color))
+                    drawn = probe_fail(__FILE__, __LINE__, "the help's colour at (%d, %d) on the floor at zoom %d",
+                                       (int)x, (int)y, zoom);
+        cog_gfx_readback_close(probe.readback);
+        probe = (typeof(probe)){};
+        if (!drawn) return;
+    }
+}
+
+TEST_CHILD(wickwalk_helps) {
+    run_game(helps);
+}
+
+TEST(both_lines_of_help_are_drawn_in_the_walls_crisp_at_each_zoom_and_never_on_the_yards_floor) {
+    struct test_child child;
+    SPAWN(wickwalk_helps, &child);
     check_child(&child);
 }
 

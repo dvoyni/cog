@@ -1,5 +1,5 @@
 // Wickwalk's rules: the yard, the lamplighter, the lanterns, the wisps and the spark, moved by fixed steps of 1/RATE
-// seconds, and the scene that shows them, drawn by the default render.
+// seconds, the help on its walls, and the scene that shows them, drawn by the default render.
 
 #include "game.h"
 
@@ -50,6 +50,34 @@ static float pan_at(cog_vec2 at) {
 
 static void play(cog_sound sound, cog_vec2 at) {
     cog_sound_play(sound, &(cog_voice_desc){.bus = game.effects, .pan = pan_at(at)});
+}
+
+// ---- the help
+
+const char goal_text[] = "Light all 5 lanterns with sparks. Wisps cost lives; each yard adds one.";
+const char controls_text[] = "WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen";
+const cog_color goal_color = {255, 222, 150, 255}, controls_color = {206, 198, 228, 255};
+const cog_gfx_text_style help_style = {.size = FONT_PIXELS, .pivot = {0, 0.5f}};
+
+// Micro 5's baseline is 8 pixels below its line's top, its ascent on whole pixels, and its glyphs reach 5 above it
+// and 1 below. A baseline 2 above a wall's bottom edge puts them on the wall's 6 middle rows, between its outline and
+// its inner edge: each line's top 10 above that edge. The goal's centre is midway between the lives' right end and the
+// yard's right inner corner; the controls' is the yard's.
+const cog_vec2 goal_at = {4 * LIVES, YARD_HEIGHT / 2 - WALL + 10}, controls_at = {0, -YARD_HEIGHT / 2 + 10};
+
+// The help's font: its file, read from data.pack, made a pixel font, which the built-in loader of "*.ttf" would make
+// a distance field. Its id is more literal than that pattern, so this loader takes it.
+static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
+    cog_gfx_font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
+}
+
+// A line of help under the stage at at, in color: laid out once the font has loaded.
+static cog_node help_line(const char *text, cog_vec2 at, cog_color color) {
+    cog_node node = cog_node_create(game.scene, game.stage);
+    cog_node_set_text(node, game.font, text, &help_style);
+    cog_node_set_text_color(node, color);
+    cog_node_set_position(node, (cog_vec3){at.x, at.y, 0});
+    return node;
 }
 
 // ---- the spark
@@ -279,6 +307,12 @@ void game_start(void) {
     lantern_lit = cog_gfx_sprite_get("art/lantern-lit");
     game.walk = cog_animation_get(WALK_SHEET);
 
+    // The game's data, its font, packed at build time into data.pack, which ships beside it; mounted over the disk,
+    // it loads on its first read, from the disk beneath it.
+    cog_fs_mount_read_only(cog_fs_create_pack("data.pack"), "", 10);
+    cog_on_resource_request(HELP_FONT, true, load_font, nullptr);
+    game.font = cog_gfx_font_get(HELP_FONT);
+
     game.effects = cog_bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
     game.sounds.light = sound_light();
@@ -293,9 +327,12 @@ void game_start(void) {
     cog_node_set_sound_listener(game.camera, true);
     game.stage = cog_node_create(game.scene, (cog_node){});
 
-    // Nodes at one depth draw in the order they were made: the yard, then what is in it, the spark last.
+    // Nodes at one depth draw in the order they were made: the yard and the help on its walls, then what is in
+    // it, the spark last.
     sprite_node(cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT});
     sprite_node(cog_gfx_sprite_get("art/floor"), (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y});
+    game.goal = help_line(goal_text, goal_at, goal_color);
+    game.controls = help_line(controls_text, controls_at, controls_color);
     for (int i = 0; i < LIVES; i++) {
         game.life_icons[i] = sprite_node(cog_gfx_sprite_get("art/life"), (cog_vec2){0, 0});
         cog_node_set_position(game.life_icons[i], (cog_vec3){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2, 0});
