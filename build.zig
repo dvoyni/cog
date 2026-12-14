@@ -113,7 +113,7 @@ const test_programs = [_]Sources{
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "macos_tests.c", "scratch.c" } };
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "macos_tests.c", "scratch.c", "web_tests.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -1367,7 +1367,7 @@ fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: b
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "macos.c", system }, .flags = &cogtool_flags });
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
     if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
     // CommandLineToArgvW, which gives the arguments in UTF-16.
     if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
@@ -1510,7 +1510,9 @@ fn webBuild(b: *std.Build, o: Options) void {
 /// cog.js and the test page, installed as `zig-out/web-tests/<name>/`, and
 /// each test program in `tests/web/programs/`, built as `zig build test`
 /// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
-/// page; then `tests/web/smoke.js` runs the games in Playwright's Chromium,
+/// page, and the minimal example and the `window` game bundled by the host's
+/// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
+/// `tests/web/smoke.js` runs the games and the bundles in Playwright's Chromium,
 /// and the programs through `tests/web/runner.js`. Needs node, and
 /// Playwright where smoke.js says it finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
@@ -1527,6 +1529,11 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
     games.append(b.allocator, .{ .name = "minimal", .root = "examples/minimal", .files = cFiles(b, "examples/minimal") }) catch @panic("OOM");
 
+    // The web cog zip's folder, which the bundles take as --cog.
+    const cog_zip = b.addWriteFiles();
+    _ = cog_zip.addCopyFile(cog_js, "cog.js");
+    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result));
+    const cogtool = cogtoolExe(b, b.graph.host, .fast);
     for (games.items) |game| {
         const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
         compile.wasi_exec_model = .reactor;
@@ -1537,6 +1544,21 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
         _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
+        // The minimal example and the game asking for a window, bundled
+        // with cogtool's fixture folder as their files.
+        if (std.mem.eql(u8, game.name, "minimal") or std.mem.eql(u8, game.name, "window")) {
+            const folder = b.fmt("bundle-{s}", .{game.name});
+            const bundle = b.addRunArtifact(cogtool);
+            bundle.addArgs(&.{ "bundle", "web", "--out" });
+            const out = bundle.addOutputDirectoryArg(folder);
+            bundle.addArg("--cog");
+            bundle.addDirectoryArg(cog_zip.getDirectory());
+            bundle.addArgs(&.{ "--name", b.fmt("cog's {s} & co", .{game.name}), "--files" });
+            // A copy, whose path changes with what it holds (exampleFolder).
+            bundle.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path("tests/cogtool/fixture"), "", .{}));
+            bundle.addFileArg(compile.getEmittedBin());
+            _ = folders.addCopyDirectory(out, folder, .{});
+        }
     }
     for (cFiles(b, "tests/web/programs")) |file| {
         const name = file[0 .. file.len - 2];

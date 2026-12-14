@@ -163,6 +163,16 @@ void linux_check(bundle *b);
 // Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
 void linux_write(bundle *b);
 
+// ---- the web, in web.c
+
+// Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
+// cog zip's cog.js.
+void web_check(bundle *b);
+
+// Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
+// Web).
+void web_write(bundle *b);
+
 // ---- what macOS and iOS share, in apple.c
 
 // An Info.plist being written: a dict of keys and their values, nested dicts and arrays among them.
