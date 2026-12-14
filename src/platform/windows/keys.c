@@ -8,7 +8,10 @@
 // character's, and is dropped; its WM_CHAR types it. SDL's corrections are kept, as the Go engine's host kept them:
 // the left Ctrl Windows sends with AltGr's right Alt is dropped, Print Screen's release, which Windows sends alone, is
 // pressed first, and a Shift whose release Windows lost while both were held goes up once the thread's keyboard state
-// has it up. A down whose previous state was down is the system's repeat, never a press.
+// has it up. A down of a key read down already is the system's repeat, never a press: the message's previous state is
+// its virtual key's, which the left and right Shift, Ctrl and Alt share, so a right Shift going down while the left is
+// held is marked as down before. Downs the window has not read yet Windows combines into one message, counting them:
+// the first a press, unless the key is down already, and the rest its repeats.
 //
 // A key's label is what the layout types on it with no modifier, ToUnicodeEx's with the flag that leaves the keyboard
 // state as it is (Windows 10 1607 and later), so a dead key never leaks into the next typed character; a dead key's
@@ -110,10 +113,10 @@ void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_
     if (!down) {
         if (named_key == COG_KEY_PRINT_SCREEN && !keyboard.held[named_key]) record_key(named_key, true);
         record_key(named_key, false);
-    } else if (key->lparam & (KF_REPEAT << 16)) {
-        cog_input_key_repeat(named_key);
     } else {
-        record_key(named_key, true);
+        bool already_down = keyboard.held[named_key];
+        if (!already_down) record_key(named_key, true);
+        if (already_down || (key->lparam & 0xFFFF) > 1) cog_input_key_repeat(named_key); // the count of downs combined
     }
 }
 
