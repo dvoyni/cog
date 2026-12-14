@@ -1,5 +1,6 @@
-// The mix on the web: WebAudio's, on one AudioContext, which cog.js opens once the first voice is played, driven from
-// the main thread, which applies audio's queued calls each frame from the loop's work queue (architecture.md, Audio and
+// The mix on the web: WebAudio's, on one AudioContext, which cog.js opens once the first voice is played, starts at the
+// first input under the browser's autoplay rule, and suspends with the app, as in a hidden tab, driven from the main
+// thread, which applies audio's queued calls each frame from the loop's work queue (architecture.md, Audio and
 // Threads on web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
 // in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
@@ -21,6 +22,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <string.h>
 
 // cog.js's nodes, by the number each make gives, from 1.
 
@@ -38,6 +40,11 @@
 
 // Closes the AudioContext, or the offline mix, its nodes gone.
 [[clang::import_module("cog"), clang::import_name("audio_close")]] void cog_web_audio_close(void);
+
+// Suspends the AudioContext with the app, or resumes it with the app, unless it still waits for the first input giving
+// user activation, which the browser's autoplay rule asks before it starts.
+[[clang::import_module("cog"), clang::import_name("audio_suspend")]] void cog_web_audio_suspend(void);
+[[clang::import_module("cog"), clang::import_name("audio_resume")]] void cog_web_audio_resume(void);
 
 // The mix's time, in seconds: the AudioContext's, or the frames rendered offline.
 [[clang::import_module("cog"), clang::import_name("audio_time")]] double cog_web_audio_time(void);
@@ -109,6 +116,7 @@ static struct {
     uint32_t generation; // of the start whose frames are queued
     double rate;         // the context's, once open
     bool open;
+    bool suspended; // with the app: offline, the mix renders silence, nothing moved on
     cog_audio_voice *queued; // the last queued first
     cog_audio_voice *voices; // started, or waiting for their sound
     mixed_bus *buses;           // made
@@ -329,6 +337,7 @@ void cog_audio_stop(void) {
     cog_audio_buses_stop();
     if (mix.open) cog_web_audio_close();
     mix.open = false;
+    mix.suspended = false;
 }
 
 double cog_audio_web_time(void) {
@@ -341,17 +350,30 @@ static bool ended_by_now(cog_audio_voice *voice) {
     return voice->ended || (mixed && cog_web_audio_voice_ended(mixed->node));
 }
 
-// Renders the offline mix's next frames, its calls applied first, and ends the voices that ended in them. Nothing
-// without no_audio, which cog_test_audio_render refuses before.
+// Renders the offline mix's next frames, its calls applied first, and ends the voices that ended in them; silence while
+// suspended, with nothing moved on. Nothing without no_audio, which cog_test_audio_render refuses before.
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     if (!mix.offline) return 0;
+    if (mix.suspended) {
+        memset(samples, 0, (size_t)frames * 2 * sizeof *samples);
+        return frames;
+    }
     apply_calls();
     if (frames) cog_web_audio_render(samples, frames);
     end_where(ended_by_now);
     return frames;
 }
 
-// The first input, and a hidden tab's pause, come with #1629; the web tells of no output changing.
-void cog_audio_suspend(void) {}
-void cog_audio_resume(void) {}
+// The app's suspend and resume, which cog.js hands to the AudioContext; offline, the renders hold. The web tells of no
+// output changing.
+void cog_audio_suspend(void) {
+    mix.suspended = true;
+    if (!mix.offline) cog_web_audio_suspend();
+}
+
+void cog_audio_resume(void) {
+    mix.suspended = false;
+    if (!mix.offline) cog_web_audio_resume();
+}
+
 void cog_audio_output_changed(void) {}

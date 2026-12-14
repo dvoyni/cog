@@ -126,14 +126,20 @@ function makeImports(memoryBytes) {
 }
 
 // The top page's: runs the child named name in an iframe over the page, where its canvas sits where the top page's
-// does, so trusted input reaches it at the same points, and resolves with its end: exitCode, aborted and output.
+// does, so trusted input reaches it at the same points, and resolves with its end: exitCode, aborted and output. The
+// top page's user activation, which an earlier child's trusted input gave it, must not let the child's audio start, so
+// that it waits for the child's own first input, as on a page of its own: the iframe navigates itself to the child's
+// page, from a document of its own, since a navigation the top page started while active would hand the activation
+// on, and its permissions policy allows no autoplay, which keeps Chromium from looking for activation above it.
 const childEnds = new Map();
 let childCount = 0;
 window.harnessSpawn = (name) => {
   const id = ++childCount;
   report({ child: name });
   const frame = document.createElement("iframe");
-  frame.src = `harness.html?child=${encodeURIComponent(name)}&id=${id}`;
+  const url = `harness.html?child=${encodeURIComponent(name)}&id=${id}`;
+  frame.allow = "autoplay 'none'";
+  frame.srcdoc = `<script>location.replace(${JSON.stringify(url)});</script>`;
   frame.style.cssText = "position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: white";
   return new Promise((resolve) => {
     childEnds.set(id, (end) => {
