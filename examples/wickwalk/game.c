@@ -1,9 +1,13 @@
 // Wickwalk's rules: the yard, the lamplighter, the lanterns, the wisps and the spark, moved by fixed steps of 1/RATE
-// seconds, the help on its walls, and the scene that shows them, drawn by the default render.
+// seconds; its levels, loaded one after another under a loading screen while the music plays; the help on its walls
+// and the text over its floor; and the scene that shows them, its stones lit in 3D under its sprites, drawn by the
+// default render.
 
 #include "game.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 game_state game;
 
@@ -21,7 +25,18 @@ enum {
     SPARK_LIFE = RATE * 3 / 2,   // updates before a spark fizzles
     HURT_TIME = RATE,            // updates a hit tints the player and lets wisps pass through
     CLEARED_TIME = RATE * 3 / 2, // updates from the last lantern lit to the next yard
+    FAILED_TIME = RATE * 2,      // updates a level's failure shows before the next level loads
+    LANTERN_SCORE = 10,
 };
+
+// The stones' light: the moon, from the upper left and in front, a cold white over the whole yard; the lamplighter's
+// lantern, a warm point light LANTERN_HEIGHT art pixels above it reaching LANTERN_REACH, its intensity in art pixels
+// squared, since a point light falls off with the distance squared; and a dim blue night as the ambient light. The
+// perspective camera sees the yard from straight above through STONE_FOV.
+static const cog_vec3 MOON_COLOR = {0.72f, 0.80f, 1.0f}, LANTERN_COLOR = {1.0f, 0.74f, 0.42f},
+                      NIGHT_AMBIENT = {0.05f, 0.06f, 0.10f};
+constexpr float MOON_INTENSITY = 1.8f, LANTERN_INTENSITY = 2400, LANTERN_HEIGHT = 18, LANTERN_REACH = 96;
+constexpr float STONE_FOV = 1.0471976f;   // 60 degrees
 
 static const cog_color WHITE = {255, 255, 255, 255}, HURT_TINT = {255, 90, 90, 255};
 
@@ -52,6 +67,14 @@ static void play(cog_sound sound, cog_vec2 at) {
     cog_sound_play(sound, &(cog_voice_desc){.bus = game.effects, .pan = pan_at(at)});
 }
 
+// Starts the music looping on its bus once it reads ready: a play before then is skipped, and tried again at the next
+// update.
+static void start_music(void) {
+    if (game.music_voice.id || cog_sound_get_state(game.music) != COG_RESOURCE_READY) return;
+    game.music_voice =
+        cog_sound_play(game.music, &(cog_voice_desc){.bus = game.music_bus, .volume = 0.5f, .loop = true});
+}
+
 // ---- the help
 
 const char goal_text[] = "Light all 5 lanterns with sparks. Wisps cost lives; each yard adds one.";
@@ -66,9 +89,12 @@ const cog_gfx_text_style help_style = {.size = FONT_PIXELS, .pivot = {0, 0.5f}};
 const cog_vec2 goal_at = {4 * LIVES, YARD_HEIGHT / 2 - WALL + 10}, controls_at = {0, -YARD_HEIGHT / 2 + 10};
 
 // The help's font: its file, read from data.pack, made a pixel font, which the built-in loader of "*.ttf" would make
-// a distance field. Its id is more literal than that pattern, so this loader takes it.
+// a distance field. Its id is more literal than that pattern, so this loader takes it. The same file is also made a
+// distance field, into HUD_FONT's sub-id, rasterized at 4 pixels a design pixel so its squares keep their corners, and
+// with room for an outline of a design pixel.
 static void load_font(void *, cog_resource res, const char *, cog_bytes file, bool) {
     cog_gfx_font_create(res, file, &(cog_gfx_font_desc){.rendering = COG_GFX_FONT_PIXEL, .raster_size = FONT_PIXELS});
+    cog_gfx_font_create(cog_resource_id(HUD_FONT), file, &(cog_gfx_font_desc){.raster_size = 4 * FONT_PIXELS});
 }
 
 // A line of help under the stage at at, in color: laid out once the font has loaded.
@@ -78,6 +104,53 @@ static cog_node help_line(const char *text, cog_vec2 at, cog_color color) {
     cog_node_set_text_color(node, color);
     cog_node_set_position(node, (cog_vec3){at.x, at.y, 0});
     return node;
+}
+
+// ---- the text over the floor
+
+const cog_color hud_color = {255, 255, 255, 255}, hud_outline_color = {16, 12, 28, 255};
+
+// The level's name hangs from the floor's top left, the score from its top right, and the message from the middle of
+// its upper half.
+static const cog_gfx_text_style level_name_style = {.size = HUD_SIZE, .pivot = {-0.5f, 0.5f}},
+                                message_style = {.size = HUD_SIZE};
+const cog_gfx_text_style score_style = {.size = HUD_SIZE, .pivot = {0.5f, 0.5f}};
+static const cog_vec2 level_name_at = {-YARD_WIDTH / 2 + WALL + 4, YARD_HEIGHT / 2 - WALL - 2}, message_at = {0, 36};
+const cog_vec2 score_at = {YARD_WIDTH / 2 - WALL - 4, YARD_HEIGHT / 2 - WALL - 2};
+
+// A node of text in the HUD's font under the stage at at, outlined; the text is set later.
+static cog_node hud_text(cog_vec2 at) {
+    cog_node node = cog_node_create(game.scene, game.stage);
+    cog_node_set_text(node, game.hud_font, "", &message_style);
+    cog_node_set_text_color(node, hud_color);
+    cog_node_set_text_outline(node, hud_outline_color, 1.0f / FONT_PIXELS);
+    cog_node_set_position(node, (cog_vec3){at.x, at.y, 0});
+    return node;
+}
+
+// Shows text in the message, or hides it for "".
+static void show_message(const char *text) {
+    if (!strcmp(text, game.message_line)) return;
+    snprintf(game.message_line, sizeof game.message_line, "%s", text);
+    cog_node_set_visible(game.message, text[0]);
+    if (text[0]) cog_node_set_text(game.message, game.hud_font, text, &message_style);
+}
+
+static void show_score(void) {
+    char line[sizeof game.score_line];
+    snprintf(line, sizeof line, "Score %u", (unsigned)game.score);
+    if (!strcmp(line, game.score_line)) return;
+    memcpy(game.score_line, line, sizeof line);
+    cog_node_set_text(game.score_text, game.hud_font, line, &score_style);
+}
+
+// Until the lamplighter first walks in a yard, the message names the keys that walk, by position, as the keyboard's
+// layout labels them: W, A, S and D on QWERTY, Z, Q, S and D on AZERTY.
+static void prompt_walk(void) {
+    char prompt[sizeof game.message_line];
+    snprintf(prompt, sizeof prompt, "Press %s %s %s %s to walk", cog_key_get_label(COG_KEY_W),
+             cog_key_get_label(COG_KEY_A), cog_key_get_label(COG_KEY_S), cog_key_get_label(COG_KEY_D));
+    show_message(prompt);
 }
 
 // ---- the spark
@@ -121,6 +194,7 @@ static void fly_spark(void) {
         if (!game.lit[i]) {
             game.lit[i] = true;
             game.lit_count++;
+            game.score += LANTERN_SCORE;
             cog_node_set_sprite(game.lanterns[i].node, lantern_lit, (cog_vec2){0, 0});
             play(game.sounds.light, game.lanterns[i].at);
             if (game.lit_count == LANTERNS) {
@@ -135,22 +209,46 @@ static void fly_spark(void) {
 
 // ---- the yard
 
-// A place inside the walls at least margin from them, and at least apart from the centre and from each of the count
-// places in others, where the rng finds one; the last it tried otherwise.
-static cog_vec2 free_place(cog_rng *rng, int margin, float apart, const thing *others, int count) {
+// A place inside the walls at least margin from them and at least apart from the centre, where the rng finds one; the
+// last it tried otherwise.
+static cog_vec2 free_place(cog_rng *rng, int margin, float apart) {
     cog_vec2 at = {};
     for (int tries = 0; tries < 100; tries++) {
         at = (cog_vec2){(float)cog_rng_range(rng, -(int)INSIDE.x + margin, (int)INSIDE.x - margin),
                         (float)cog_rng_range(rng, -(int)INSIDE.y + margin, (int)INSIDE.y - margin)};
-        bool clear = cog_vec2_length(at) >= apart;
-        for (int i = 0; clear && i < count; i++) clear = cog_vec2_length(cog_vec2_sub(at, others[i].at)) >= 32;
-        if (clear) return at;
+        if (cog_vec2_length(at) >= apart) return at;
     }
     return at;
 }
 
-// Lays yard n out, the same on every run: the lanterns dark at their places, its wisps drifting from theirs, and the
-// lamplighter in the middle with every life.
+// A cube standing on a corner, turned toward the camera above it, then about the view, so that of the three faces in
+// sight the moon lights the one toward the left most and the one toward the upper right less, and the third, toward
+// the lower right, takes only the night's light and the lantern's.
+static cog_quat cube_on_corner(void) {
+    cog_quat tip = cog_quat_from_axis_angle((cog_vec3){1, -1, 0}, acosf(1 / sqrtf(3)));
+    return cog_quat_mul(cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, cog_deg_to_rad(-45)), tip);
+}
+
+// Sets the level's stones on their nodes, each of its shape's built-in mesh and its level's material, hiding the
+// nodes it has no stone for.
+static void set_stones(void) {
+    static const char *const meshes[STONE_SHAPES] = {"cog:meshes/cube", "cog:meshes/sphere"};
+    for (int i = 0; i < MOST_STONES; i++) {
+        cog_node node = game.stones[i];
+        cog_node_set_visible(node, i < game.level.stone_count);
+        if (i >= game.level.stone_count) continue;
+        const stone *s = &game.level.stones[i];
+        cog_node_set_mesh(node, cog_mesh_get(meshes[s->shape]));
+        cog_node_set_material(node, game.level.materials[s->shape]);
+        cog_node_set_transform(node, (cog_vec3){s->at.x, s->at.y, 0},
+                               s->shape == STONE_CUBE ? cube_on_corner() : cog_quat_identity(),
+                               (cog_vec3){STONE_SIZE, STONE_SIZE, STONE_SIZE});
+    }
+}
+
+// Lays yard n out from the level, the same on every run: the lanterns dark at its map's places, its wisps drifting
+// from theirs, more and faster each round of the levels, and the lamplighter in the middle with every life, the
+// message prompting it to walk.
 static void lay_out_yard(uint32_t n) {
     cog_rng rng = cog_rng_seed(1605 + n);
     game.yard = n;
@@ -158,23 +256,89 @@ static void lay_out_yard(uint32_t n) {
     game.hurt = 0;
     game.cleared = 0;
     game.lit_count = 0;
+    game.walked = false;
     game.player.at = (cog_vec2){0, 0};
     if (game.spark_left) end_spark();
     for (int i = 0; i < LANTERNS; i++) {
-        game.lanterns[i].at = free_place(&rng, 12, 48, game.lanterns, i);
+        game.lanterns[i].at = game.level.lanterns[i];
         game.lit[i] = false;
         cog_node_set_sprite(game.lanterns[i].node, lantern_dark, (cog_vec2){0, 0});
+        cog_node_set_visible(game.lanterns[i].node, true);
         place(&game.lanterns[i]);
     }
-    game.wisp_count = 2 + (int)n < MOST_WISPS ? 2 + (int)n : MOST_WISPS;
+    int round = (int)(n - 1) / LEVEL_COUNT;
+    game.wisp_count = game.level.wisps + round < MOST_WISPS ? game.level.wisps + round : MOST_WISPS;
     for (int i = 0; i < MOST_WISPS; i++) {
         thing *w = &game.wisps[i];
         cog_node_set_visible(w->node, i < game.wisp_count);
-        w->at = free_place(&rng, 8, 100, nullptr, 0);
-        float angle = 6.2831853f * cog_rng_float(&rng), speed = 24 + 4 * (float)n;
+        w->at = free_place(&rng, 8, 100);
+        float angle = 6.2831853f * cog_rng_float(&rng), speed = game.level.wisp_speed + 4 * (float)round;
         w->velocity = (cog_vec2){speed * cosf(angle), speed * sinf(angle)};
         place(w);
     }
+    set_stones();
+}
+
+// ---- the levels
+
+// The progress event: everything loading, the level's map and materials with it.
+static void hear_progress(void *, bool loading, float progress) {
+    game.resources_loading = loading;
+    game.resources_progress = progress;
+}
+
+void level_load(int index) {
+    game.loading_index = index;
+    cog_resources_load(&level_ids[index], 1);
+}
+
+// The level loaded, ready: its data copied out, the level before it unloaded, its name shown and its first yard laid
+// out. Unloading after loading keeps what both levels hold.
+static void begin_level(void) {
+    cog_bytes data = cog_data_get(level_ids[game.loading_index]);
+    memcpy(&game.level, data.ptr, sizeof game.level);
+    if (game.level_index >= 0) cog_resources_unload(&level_ids[game.level_index], 1);
+    game.level_index = game.loading_index;
+    game.loading_index = -1;
+    game.failed_in_a_row = 0;
+    cog_node_set_text(game.level_name, game.hud_font, game.level.name, &level_name_style);
+    lay_out_yard(game.yard + 1);
+}
+
+// The level loaded, failed: released, and shown for FAILED_TIME, before the next level loads, unless every level has
+// failed since one was ready.
+static void fail_level(void) {
+    const char *id = level_ids[game.loading_index];
+    cog_resources_unload(&id, 1);
+    char failed[sizeof game.message_line];
+    snprintf(failed, sizeof failed, "%s failed to load", id);
+    show_message(failed);
+    if (++game.failed_in_a_row < LEVEL_COUNT) game.failure_notice_left = FAILED_TIME;
+    else game.loading_index = -1;
+}
+
+// Moves the level's loading on an update: whether a yard is played, false while a level loads or its failure shows.
+static bool wait_for_level(void) {
+    if (game.failure_notice_left) {
+        if (--game.failure_notice_left == 0) level_load((game.loading_index + 1) % LEVEL_COUNT);
+        return false;
+    }
+    if (game.loading_index < 0) return game.level_index >= 0;
+    switch (cog_get_resource_state(level_ids[game.loading_index])) {
+    case COG_RESOURCE_PENDING: {
+        char loading[sizeof game.message_line];
+        snprintf(loading, sizeof loading, "Loading %d%%", (int)(100 * game.resources_progress));
+        show_message(loading);
+        return false;
+    }
+    case COG_RESOURCE_READY:
+        begin_level();
+        return true;
+    case COG_RESOURCE_FAILED:
+        fail_level();
+        return false;
+    }
+    return false;
 }
 
 // Moves a wisp on a step, turning it back off the walls.
@@ -204,6 +368,7 @@ static void walk(void) {
             (float)(cog_is_key_down(COG_KEY_S) || cog_is_key_down(COG_KEY_DOWN)),
     };
     bool walking = way.x != 0 || way.y != 0;
+    game.walked |= walking;
     if (walking) {
         game.player.at = cog_vec2_add(game.player.at, cog_vec2_scale(cog_vec2_normalize(way), WALK_SPEED / RATE));
         cog_vec2 most = cog_vec2_sub(INSIDE, PLAYER_HALF);
@@ -250,14 +415,26 @@ static cog_vec2 to_yard(cog_vec2 pixel) {
                       ((float)window.h / 2 - pixel.y) / (float)game.zoom};
 }
 
-// The largest whole zoom at which the yard fits the window, so the camera shows all of it with square pixels.
-static void fit_zoom(void) {
+// Fits the view to the window: the largest whole zoom at which the yard fits, so the cameras show all of it with
+// square pixels; the perspective camera as far above the yard as makes one unit at its floor one pixel, as the
+// orthographic cameras show it; and the lantern's light scaled with the stage.
+static void fit_view(void) {
     cog_size window = cog_get_window_size();
+    if (window.w == game.fitted_size.w && window.h == game.fitted_size.h) return;
+    game.fitted_size = window;
     int fits = (int)fminf((float)window.w / YARD_WIDTH, (float)window.h / YARD_HEIGHT);
     if (fits < 1) fits = 1;
-    if (fits == game.zoom) return;
     game.zoom = fits;
-    cog_node_set_scale(game.stage, (cog_vec3){(float)fits, (float)fits, 1});
+    float zoom = (float)fits;
+    cog_node_set_scale(game.stage, (cog_vec3){zoom, zoom, zoom});
+    float distance = (float)window.h / 2 / tanf(STONE_FOV / 2);
+    cog_node_set_position(game.stone_camera, (cog_vec3){0, 0, distance});
+    cog_node_set_camera(game.stone_camera, &(cog_camera){
+        .projection = COG_CAMERA_PERSPECTIVE, .fov_y = STONE_FOV, .near_plane = distance / 2, .far_plane = 2 * distance,
+        .layers = LAYER_STONES, .order = 1, .keep_color = true});
+    cog_node_set_light(game.lantern_light, &(cog_light){
+        .type = COG_LIGHT_POINT, .color = LANTERN_COLOR, .intensity = LANTERN_INTENSITY * zoom * zoom,
+        .range = LANTERN_REACH * zoom, .layers = LAYER_STONES});
 }
 
 // A hitbox in the yard, half its size either side of at, drawn through the stage's transform.
@@ -277,14 +454,24 @@ static void draw_hitboxes(void) {
 }
 
 static void update(void *) {
-    fit_zoom();
+    fit_view();
     if (cog_is_key_pressed(COG_KEY_H)) game.hitboxes = !game.hitboxes;
     bool alt = cog_is_key_down(COG_KEY_LEFT_ALT) || cog_is_key_down(COG_KEY_RIGHT_ALT);
     if (cog_is_key_pressed(COG_KEY_F11) || (alt && cog_is_key_pressed(COG_KEY_ENTER)))
         cog_set_window_fullscreen(!cog_is_window_fullscreen());
+    start_music();
+    show_score();
+    // While a level loads, or its failure shows, the yard holds still.
+    if (!wait_for_level()) return;
 
-    if (game.cleared && --game.cleared == 0) lay_out_yard(game.yard + 1);
+    if (game.cleared && --game.cleared == 0) {
+        level_load((game.level_index + 1) % LEVEL_COUNT);
+        return;
+    }
     walk();
+    if (!game.walked) prompt_walk();
+    else show_message("");
+    cog_node_set_position(game.lantern_light, (cog_vec3){game.player.at.x, game.player.at.y, LANTERN_HEIGHT});
     if (cog_is_mouse_button_pressed(COG_MOUSE_LEFT) && !game.spark_left)
         throw_spark(to_yard(cog_get_mouse_position()));
     fly_spark();
@@ -307,43 +494,81 @@ void game_start(void) {
     lantern_lit = cog_gfx_sprite_get("art/lantern-lit");
     game.walk = cog_animation_get(WALK_SHEET);
 
-    // The game's data, its font, packed at build time into data.pack, which ships beside it; mounted over the disk,
-    // it loads on its first read, from the disk beneath it.
-    cog_fs_mount_read_only(cog_fs_create_pack("data.pack"), "", 10);
+    // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it;
+    // mounted over the disk, it loads on its first read, from the disk beneath it.
+    game.data_pack = cog_fs_create_pack("data.pack");
+    cog_fs_mount_read_only(game.data_pack, "", 10);
     cog_on_resource_request(HELP_FONT, true, load_font, nullptr);
     game.font = cog_gfx_font_get(HELP_FONT);
+    game.hud_font = cog_gfx_font_get(HUD_FONT);
+    levels_register();
+    cog_on_resource_progress(hear_progress, nullptr);
 
     game.effects = cog_bus_create((cog_bus){});
     game.sounds.hit = sound_hit();
     game.sounds.light = sound_light();
     game.sounds.clear = sound_clear();
     game.sounds.crackle = sound_crackle();
+    game.music_bus = cog_bus_create((cog_bus){});
+    game.music = music_get();
 
     // One unit is one screen pixel, the origin at the window's centre, +Y up; the stage scales art pixels by the zoom.
-    // The camera is the listener the spark's crackle is heard from.
+    // Three cameras draw in turn: the floor, the stones in perspective over it, and the sprites and text over both.
+    // The last is the listener the spark's crackle is heard from, and the one the hitboxes are drawn by.
     game.scene = cog_scene_create();
+    cog_scene_set_ambient_light(game.scene, NIGHT_AMBIENT);
+    cog_scene_set_debug_layers(game.scene, LAYER_SPRITES);
+    game.floor_camera = cog_node_create(game.scene, (cog_node){});
+    cog_node_set_camera(game.floor_camera, &(cog_camera){
+        .projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_FLOOR, .clear_color = night_color});
+    game.stone_camera = cog_node_create(game.scene, (cog_node){});
     game.camera = cog_node_create(game.scene, (cog_node){});
-    cog_node_set_camera(game.camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = night_color});
+    cog_node_set_camera(game.camera, &(cog_camera){
+        .projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_SPRITES, .order = 2, .keep_color = true});
     cog_node_set_sound_listener(game.camera, true);
     game.stage = cog_node_create(game.scene, (cog_node){});
 
+    // The moon shines down its node's -Z axis, turned toward the lower right and away from the camera.
+    game.moon = cog_node_create(game.scene, (cog_node){});
+    cog_node_set_rotation(game.moon, cog_quat_from_axis_angle((cog_vec3){-1, -1, 0}, acosf(1 / sqrtf(3))));
+    cog_node_set_light(game.moon, &(cog_light){
+        .type = COG_LIGHT_DIRECTIONAL, .color = MOON_COLOR, .intensity = MOON_INTENSITY, .layers = LAYER_STONES});
+    game.lantern_light = cog_node_create(game.scene, game.stage);
+    for (int i = 0; i < MOST_STONES; i++) {
+        game.stones[i] = cog_node_create(game.scene, game.stage);
+        cog_node_set_layers(game.stones[i], LAYER_STONES);
+        cog_node_set_visible(game.stones[i], false);
+    }
+
     // Nodes at one depth draw in the order they were made: the yard and the help on its walls, then what is in
-    // it, the spark last.
+    // it, the spark, and the text over the floor last.
+    cog_node floor = sprite_node(cog_gfx_sprite_get("art/floor"), (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y});
+    cog_node_set_layers(floor, LAYER_FLOOR);
     sprite_node(cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT});
-    sprite_node(cog_gfx_sprite_get("art/floor"), (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y});
     game.goal = help_line(goal_text, goal_at, goal_color);
     game.controls = help_line(controls_text, controls_at, controls_color);
     for (int i = 0; i < LIVES; i++) {
         game.life_icons[i] = sprite_node(cog_gfx_sprite_get("art/life"), (cog_vec2){0, 0});
         cog_node_set_position(game.life_icons[i], (cog_vec3){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2, 0});
     }
-    for (int i = 0; i < LANTERNS; i++) game.lanterns[i].node = sprite_node(lantern_dark, (cog_vec2){0, 0});
+    // The lanterns and the wisps wait, hidden, for the first level.
+    for (int i = 0; i < LANTERNS; i++) {
+        game.lanterns[i].node = sprite_node(lantern_dark, (cog_vec2){0, 0});
+        cog_node_set_visible(game.lanterns[i].node, false);
+    }
     game.player.node = sprite_node(cog_gfx_sprite_get(WALK_SHEET "#walk/0"), (cog_vec2){0, 0});
     cog_gfx_sprite wisp = cog_gfx_sprite_get("art/wisp");
-    for (int i = 0; i < MOST_WISPS; i++) game.wisps[i].node = sprite_node(wisp, (cog_vec2){0, 0});
+    for (int i = 0; i < MOST_WISPS; i++) {
+        game.wisps[i].node = sprite_node(wisp, (cog_vec2){0, 0});
+        cog_node_set_visible(game.wisps[i].node, false);
+    }
     game.spark.node = sprite_node(cog_gfx_sprite_get("art/spark"), (cog_vec2){0, 0});
     cog_node_set_visible(game.spark.node, false);
+    game.level_name = hud_text(level_name_at);
+    game.score_text = hud_text(score_at);
+    game.message = hud_text(message_at);
 
-    lay_out_yard(1);
+    game.level_index = -1;
+    level_load(0);
     cog_on_update(update, nullptr);
 }
