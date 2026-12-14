@@ -441,8 +441,9 @@ static int by_batch_order(const void *a_, const void *b_) {
 }
 
 // Sorts and batches the count entries into l's order and draws. Draws are where an entry's mesh, material or blending
-// differs from the one before it.
+// differs from the one before it. With none, l's arrays may not be made yet, and qsort takes no null base.
 static void batch_entries(layout *l, entry *entries, uint32_t count) {
+    if (!count) return;
     qsort(entries, count, sizeof *entries, by_entry_order);
     uint32_t opaque = 0;
     for (uint32_t i = 0; i < count; i++) {
