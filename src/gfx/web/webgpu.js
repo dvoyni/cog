@@ -368,3 +368,205 @@ cogImports.wgpuDevicePopErrorScope = (device, callbackInfo) => {
     (error) => answer("error", enumValue("WGPUErrorType", "no-error"), String(error.message ?? error)));
   return future;
 };
+
+// ---- Buffers
+
+// The message of a promise's rejection.
+const rejection = (error) => String(error?.message ?? error);
+
+// The browser's object of a create through descriptor, or 0 where it throws, as for a descriptor the browser's types
+// refuse: what it would refuse in a validation error, it makes as an invalid object, which the error scope around it
+// catches.
+function handleOfCreated(create, kept) {
+  try {
+    return addHandle(create(), kept);
+  } catch (error) {
+    console.error(`cog.js: ${rejection(error)}`);
+    return 0;
+  }
+}
+
+// A label's text, or undefined for none.
+const labelOf = (descriptor, struct) => readStringView(readField(descriptor, struct, "label"));
+
+// A buffer, with the instance its map's results are queued on, and the ranges copied out of its mapping: each the
+// mapped ArrayBuffer and the copy's pointer in wasm memory, written back as it is unmapped where it was writable.
+cogImports.wgpuDeviceCreateBuffer = (device, descriptor) => {
+  const { instance, object } = entryOf(device);
+  const read = (field) => readField(descriptor, "WGPUBufferDescriptor", field);
+  return handleOfCreated(() => object.createBuffer({
+    label: labelOf(descriptor, "WGPUBufferDescriptor"),
+    usage: Number(read("usage")),
+    size: Number(read("size")),
+    mappedAtCreation: Boolean(read("mappedAtCreation")),
+  }), { instance, ranges: [] });
+};
+
+cogImports.wgpuBufferDestroy = (buffer) => objectOf(buffer).destroy();
+cogImports.wgpuBufferGetSize = (buffer) => BigInt(objectOf(buffer).size);
+cogImports.wgpuBufferGetMapState = (buffer) => enumValue("WGPUBufferMapState", objectOf(buffer).mapState);
+
+// For webgpu.c: a handle's references, so it frees the copies of a buffer's mapped ranges before its last release.
+cogImports.wgpu_references = (handle) => entryOf(handle).references;
+
+// webgpu.h's WGPU_WHOLE_MAP_SIZE on wasm32, SIZE_MAX: the rest of the buffer from the offset. A size_t, as a pointer,
+// comes as a signed i32, so it is read with >>> 0. browserMapSize is the size the browser's map calls take for it,
+// undefined for the rest.
+const wgpuWholeMapSize = 0xffffffff;
+const browserMapSize = (size) => ((size >>> 0) === wgpuWholeMapSize ? undefined : size >>> 0);
+
+// The range being copied out, between wgpu_buffer_mapped_size and wgpu_buffer_copy_mapped.
+let wgpuRangeBeingCopied = null;
+
+// The bytes of the buffer's mapped range at offset, of size, plus one, for webgpu.c to allocate its copy; 0 where the
+// browser refuses the range, as for a buffer not mapped, a range outside its map or one it has given already, which
+// webgpu.h gives as NULL.
+cogImports.wgpu_buffer_mapped_size = (buffer, offset, size) => {
+  try {
+    wgpuRangeBeingCopied = objectOf(buffer).getMappedRange(offset >>> 0, browserMapSize(size));
+  } catch {
+    return 0;
+  }
+  return wgpuRangeBeingCopied.byteLength + 1;
+};
+
+// Copies the range wgpu_buffer_mapped_size took into the copy at pointer, kept with the buffer until unmapped.
+cogImports.wgpu_buffer_copy_mapped = (buffer, pointer, writable) => {
+  const range = new Uint8Array(wgpuRangeBeingCopied);
+  wgpuRangeBeingCopied = null;
+  memoryBytes().set(range, pointer >>> 0);
+  entryOf(buffer).ranges.push({ range, pointer: pointer >>> 0, writable: Boolean(writable) });
+};
+
+// The pointer of one copy of the buffer's mapped ranges, written back first if writable, which webgpu.c frees, or 0
+// once none is left.
+cogImports.wgpu_buffer_take_copy = (buffer) => {
+  const copy = entryOf(buffer).ranges.pop();
+  if (!copy) return 0;
+  // Unmapped or destroyed meanwhile, the range is detached and takes nothing.
+  if (copy.writable && copy.range.byteLength)
+    copy.range.set(memoryBytes().subarray(copy.pointer, copy.pointer + copy.range.byteLength));
+  return copy.pointer;
+};
+
+cogImports.wgpuBufferUnmap = (buffer) => objectOf(buffer).unmap();
+
+// The map's result, queued on the buffer's instance: Aborted where it was unmapped or destroyed before it was mapped,
+// and Error for anything else the browser refused it for.
+cogImports.wgpuBufferMapAsync = (buffer, mode, offset, size, callbackInfo) => {
+  const { instance, object } = entryOf(buffer);
+  const { callback, payload1, payload2 } = readCallbackInfo(callbackInfo, "WGPUBufferMapCallbackInfo");
+  const answer = (status, message) =>
+    queueEvent(instance, message, (length) =>
+      game.exports.cog_web_wgpu_buffer_mapped(callback, enumValue("WGPUMapAsyncStatus", status), length, payload1,
+        payload2));
+  const future = ++wgpuLastFuture;
+  object.mapAsync(Number(mode), offset >>> 0, browserMapSize(size)).then(
+    () => answer("success", ""),
+    (error) => answer(error?.name === "AbortError" ? "aborted" : "error", rejection(error)));
+  return future;
+};
+
+// ---- Textures
+
+// A WGPUExtent3D's or a WGPUOrigin3D's fields, which WebGPU names alike.
+const readExtent = (address) => ({
+  width: readField(address, "WGPUExtent3D", "width"),
+  height: readField(address, "WGPUExtent3D", "height"),
+  depthOrArrayLayers: readField(address, "WGPUExtent3D", "depthOrArrayLayers"),
+});
+const readOrigin = (address) => ({
+  x: readField(address, "WGPUOrigin3D", "x"),
+  y: readField(address, "WGPUOrigin3D", "y"),
+  z: readField(address, "WGPUOrigin3D", "z"),
+});
+
+cogImports.wgpuDeviceCreateTexture = (device, descriptor) => {
+  const read = (field) => readField(descriptor, "WGPUTextureDescriptor", field);
+  const viewFormats = [];
+  for (let i = 0; i < read("viewFormatCount"); i++)
+    viewFormats.push(enumString("WGPUTextureFormat", readScalar(read("viewFormats") + 4 * i, "u32")));
+  return handleOfCreated(() => objectOf(device).createTexture({
+    label: labelOf(descriptor, "WGPUTextureDescriptor"),
+    usage: Number(read("usage")),
+    dimension: enumString("WGPUTextureDimension", read("dimension")),
+    size: readExtent(read("size")),
+    format: enumString("WGPUTextureFormat", read("format")),
+    mipLevelCount: read("mipLevelCount"),
+    sampleCount: read("sampleCount"),
+    viewFormats,
+  }));
+};
+
+// webgpu.h's undefined counts on wasm32, WGPU_MIP_LEVEL_COUNT_UNDEFINED and WGPU_ARRAY_LAYER_COUNT_UNDEFINED, which
+// WebGPU leaves out.
+const wgpuCountUndefined = 0xffffffff;
+
+// A view of the texture: of the whole of it without a descriptor, and with one, of what it gives, each field it leaves
+// undefined taken from the texture as WebGPU takes it.
+cogImports.wgpuTextureCreateView = (texture, descriptor) => {
+  const view = {};
+  if (descriptor) {
+    const read = (field) => readField(descriptor, "WGPUTextureViewDescriptor", field);
+    const optional = (key, value) => {
+      if (value !== undefined && value !== wgpuCountUndefined) view[key] = value;
+    };
+    optional("label", labelOf(descriptor, "WGPUTextureViewDescriptor"));
+    optional("format", enumString("WGPUTextureFormat", read("format")));
+    optional("dimension", enumString("WGPUTextureViewDimension", read("dimension")));
+    optional("aspect", enumString("WGPUTextureAspect", read("aspect")));
+    view.baseMipLevel = read("baseMipLevel");
+    optional("mipLevelCount", read("mipLevelCount"));
+    view.baseArrayLayer = read("baseArrayLayer");
+    optional("arrayLayerCount", read("arrayLayerCount"));
+    const usage = Number(read("usage"));
+    if (usage) view.usage = usage;
+  }
+  return handleOfCreated(() => objectOf(texture).createView(view));
+};
+
+cogImports.wgpuTextureDestroy = (texture) => objectOf(texture).destroy();
+cogImports.wgpuTextureGetDepthOrArrayLayers = (texture) => objectOf(texture).depthOrArrayLayers;
+
+// ---- Samplers
+
+cogImports.wgpuDeviceCreateSampler = (device, descriptor) => {
+  const sampler = {};
+  if (descriptor) {
+    const read = (field) => readField(descriptor, "WGPUSamplerDescriptor", field);
+    const optional = (key, value) => {
+      if (value !== undefined) sampler[key] = value;
+    };
+    optional("label", labelOf(descriptor, "WGPUSamplerDescriptor"));
+    for (const axis of ["U", "V", "W"])
+      optional(`addressMode${axis}`, enumString("WGPUAddressMode", read(`addressMode${axis}`)));
+    optional("magFilter", enumString("WGPUFilterMode", read("magFilter")));
+    optional("minFilter", enumString("WGPUFilterMode", read("minFilter")));
+    optional("mipmapFilter", enumString("WGPUMipmapFilterMode", read("mipmapFilter")));
+    sampler.lodMinClamp = read("lodMinClamp");
+    sampler.lodMaxClamp = read("lodMaxClamp");
+    optional("compare", enumString("WGPUCompareFunction", read("compare")));
+    sampler.maxAnisotropy = read("maxAnisotropy");
+  }
+  return handleOfCreated(() => objectOf(device).createSampler(sampler));
+};
+
+// ---- The queue
+
+// The browser copies the bytes out of wasm memory once, from a view of it.
+cogImports.wgpuQueueWriteBuffer = (queue, buffer, bufferOffset, data, size) =>
+  objectOf(queue).writeBuffer(objectOf(buffer), Number(bufferOffset), memoryBytes(), data >>> 0, size >>> 0);
+
+cogImports.wgpuQueueWriteTexture = (queue, destination, data, dataSize, dataLayout, writeSize) => {
+  const read = (field) => readField(destination, "WGPUTexelCopyTextureInfo", field);
+  const layout = (field) => readField(dataLayout, "WGPUTexelCopyBufferLayout", field);
+  const texelLayout = { offset: Number(layout("offset")) };
+  if (layout("bytesPerRow") !== wgpuCountUndefined) texelLayout.bytesPerRow = layout("bytesPerRow");
+  if (layout("rowsPerImage") !== wgpuCountUndefined) texelLayout.rowsPerImage = layout("rowsPerImage");
+  objectOf(queue).writeTexture({
+    texture: objectOf(read("texture")),
+    mipLevel: read("mipLevel"),
+    origin: readOrigin(read("origin")),
+    aspect: enumString("WGPUTextureAspect", read("aspect")) ?? "all",
+  }, memoryBytes().subarray(data >>> 0, (data >>> 0) + (dataSize >>> 0)), texelLayout, readExtent(writeSize));
+};

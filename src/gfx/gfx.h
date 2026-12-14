@@ -298,9 +298,10 @@ bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targe
 cog_gfx_targets cog_gfx_pass_targets(void);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
-// Errors and Testing). On the web, cog.js's webgpu.h gives the window's device some frames after it is asked for, as
-// cog_gfx_acquire_window delivers its answers, and the canvas's surface, the offscreen target and their frames are still
-// to come. All of it is the main thread's.
+// Errors and Testing). On the web, cog.js's webgpu.h gives the device some frames after it is asked for, as
+// cog_gfx_acquire_window or cog_gfx_acquire_offscreen delivers its answers, and an offscreen cog_test_run waits for it
+// before its body; the canvas's surface, the offscreen target and their frames are still to come. All of it is the
+// main thread's.
 
 // What the system's window gives gfx to draw into: its native surface, and its size now.
 typedef struct cog_gfx_window {

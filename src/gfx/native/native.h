@@ -5,10 +5,8 @@
 #define COG_GFX_NATIVE_H
 
 #include "gfx/gfx.h"
+#include "gfx/gpu.h"
 #include "wgpu.h"
-
-// The device, NULL until cog_gfx_open_window or cog_gfx_open_offscreen has made it.
-WGPUDevice cog_gfx_device(void);
 
 // A compiled shader's GPU objects: its module, a bind group layout for each group from 0 to its last, a skipped one
 // empty, its uniform buffers taking dynamic offsets as cog_gfx_order_bindings tells, and the pipeline layout of them
@@ -53,22 +51,8 @@ struct cog_gfx_pipeline_gpu {
 WGPURenderPipeline cog_gfx_indexed_pipeline(const cog_gfx_pipeline_object *p, cog_gfx_index_format format,
                                             char why[cog_gfx_why_size]);
 
-// The device's texture format of format, Undefined for none.
-WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format);
-
-// What the device makes a texture of shape as, which needs no adapter: its dimension, 3D or else 2D, a cube's six
-// faces as layers in WebGPU's order, +X, -X, +Y, -Y, +Z, -Z; its layers or depth, mips and samples; and its usages,
-// every texture's sampled, copied from and written into but a multisampled one's, which is never copied, and a render
-// target's and a storage texture's besides. Its view is the whole of it, of the type's dimension.
-WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *shape);
-WGPUTextureViewDescriptor cog_gfx_texture_view_descriptor(const cog_gfx_texture_shape *shape);
-
-// For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
-extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
-
-// Catches the device's errors from here to cog_gfx_caught, which is false, with the first one's message in why, if
-// one came.
-void cog_gfx_catch_errors(void);
+// Ends the catch cog_gfx_catch_errors began: false, with the first error's message in why, if one came, which
+// wgpu-native answers at once.
 bool cog_gfx_caught(char why[cog_gfx_why_size]);
 
 // Whether a drawing call may run: inside the render callback. Otherwise it fails call.
@@ -147,9 +131,7 @@ typedef struct cog_gfx_group_entry {
 WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group_entry *entries, uint32_t count,
                                  char why[cog_gfx_why_size]);
 
-// Drops the cached bind groups holding object, as its GPU object is released or replaced, and those of layout, as it
-// goes.
-void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
+// Drops the cached bind groups of layout, as it goes, as cog_gfx_bind_groups_forget drops an object's.
 void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
 
 // A device loss's: releases mips.c's shader, layout and pipelines, made on the lost device, so the next generation makes
