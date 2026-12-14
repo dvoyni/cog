@@ -1,15 +1,19 @@
 // audio's part of cog.js: the WebAudio nodes of the web's mix, which audio's web/mix.c makes and changes from the main
 // thread, by the number each make gives (architecture.md, Audio and Testing). A bus is a gain node into its parent's,
-// the master's into the context's output, and a voice a buffer source of its sound's frames into a gain node into
-// its bus's. Each node's gain fades linearly in amplitude and holds with the rest of its fade while the node is held;
-// a held voice's source stops, and a new one starts where it stopped once the voice goes on, since a buffer source
-// cannot pause.
+// the master's into the context's output, and a voice a buffer source of its sound's frames into a gain node, then a
+// channel splitter with a gain node per side and a merger, into its bus's. The side gains are cog's, computed by
+// web/mix.c as natively, a voice's pan by the pan law and a spatial voice's from the listener, so no panner node plays.
+// A voice's gain node gives the splitter its sound on both sides, a mono sound's on each, or for a voice mixed to mono,
+// a spatial one, the average of its sides, by WebAudio's own downmix, whose one channel the splitter's first output
+// gives both side gains. Each node's gain fades linearly in amplitude and holds with the rest of its fade while the
+// node is held; a held voice's source stops, and a new one starts where it stopped once the voice goes on, since a
+// buffer source cannot pause.
 //
 // The mix plays live on the page's AudioContext, or, for a test with no_audio, is rendered offline: each render makes
 // an OfflineAudioContext exactly as long as the frames asked for, its nodes built anew from what is kept here of each,
-// its gain and fade, and a voice's place, rate, hold and stop. So a change made between two renders lands at the frame
-// where the first ended, as natively, which one OfflineAudioContext suspended and resumed could not give, since it
-// suspends only on 128-frame boundaries.
+// its gain and fade, and a voice's place, rate, side gains, hold and stop. So a change made between two renders lands
+// at the frame where the first ended, as natively, which one OfflineAudioContext suspended and resumed could not give,
+// since it suspends only on 128-frame boundaries.
 //
 // Times are counted in the mix's frames: the AudioContext's time at its rate, or the frames rendered offline. A fade
 // changed at frame t begins from the gain of frame t - 1, the last rendered, and its frame t + i has the gain native's
@@ -59,16 +63,45 @@ function busInput(number) {
   return number ? audio.nodes.get(number).gain : audio.context.destination;
 }
 
+// Makes node's WebAudio nodes in the context, not yet connected to its bus: a bus's gain node, its output, or a
+// voice's gain node, splitter, side gains and merger, its output.
+function buildNode(node) {
+  const context = audio.context;
+  node.gain = context.createGain();
+  node.output = node.gain;
+  if (!node.buffer) return;
+  node.gain.channelCount = node.mixedToMono ? 1 : 2;
+  node.gain.channelCountMode = "explicit";
+  const splitter = context.createChannelSplitter(2);
+  const merger = context.createChannelMerger(2);
+  node.gain.connect(splitter);
+  node.sideGainNodes = node.sideGains.map((value, side) => {
+    const sideGainNode = context.createGain();
+    sideGainNode.gain.value = value;
+    splitter.connect(sideGainNode, node.mixedToMono ? 0 : side);
+    sideGainNode.connect(merger, 0, side);
+    return sideGainNode;
+  });
+  node.output = merger;
+}
+
+// Lets node's WebAudio nodes go, between offline renders or as it is unmade.
+function dropNodes(node) {
+  node.gain?.disconnect();
+  node.output?.disconnect();
+  node.gain = node.output = node.sideGainNodes = null;
+}
+
 // A node of the mix at volume, a bus's or a voice's with fields, into the bus the number into names: its number, or 0
 // with no AudioContext to play on.
 function makeNode(fields, volume, into) {
   if (!audio.context && !audio.offline) return 0;
   const fade = { fadeFrom: volume, fadeTo: volume, fadeStart: 0, fadeEnd: 0, framesLeft: 0 };
-  const node = { gain: null, into, held: false, ...fade, ...fields };
+  const node = { gain: null, output: null, sideGainNodes: null, into, held: false, ...fade, ...fields };
   if (audio.context) {
-    node.gain = audio.context.createGain();
+    buildNode(node);
     node.gain.gain.value = volume;
-    node.gain.connect(busInput(into));
+    node.output.connect(busInput(into));
   }
   const number = audio.nextNode++;
   audio.nodes.set(number, node);
@@ -120,9 +153,9 @@ async function renderOffline(samples, frames) {
   const context = new OfflineAudioContext(2, frames, audio.rate);
   audio.context = context;
   audio.originFrame = start;
-  for (const node of audio.nodes.values()) node.gain = context.createGain();
+  for (const node of audio.nodes.values()) buildNode(node);
   for (const node of audio.nodes.values()) {
-    node.gain.connect(busInput(node.into));
+    node.output.connect(busInput(node.into));
     scheduleGain(node, start);
     if (!node.buffer || node.held) continue;
     node.place = placeAt(node, start);
@@ -132,7 +165,7 @@ async function renderOffline(samples, frames) {
   audio.context = null;
   const buffer = await context.startRendering();
   for (const node of audio.nodes.values()) {
-    node.gain = null;
+    dropNodes(node);
     node.source = null;
   }
   audio.framesRendered = start + frames;
@@ -182,12 +215,25 @@ cogImports.audio_bus_move = (bus, parent) => {
   const node = audio.nodes.get(bus);
   if (!node) return;
   node.into = parent;
-  if (!node.gain) return;
-  node.gain.disconnect();
-  node.gain.connect(busInput(parent));
+  if (!node.output) return;
+  node.output.disconnect();
+  node.output.connect(busInput(parent));
 };
 
-cogImports.audio_voice_make = (bus, frames, frameCount, channels, sampleRate, volume, rate, loop, held) => {
+cogImports.audio_voice_make = (
+  bus,
+  frames,
+  frameCount,
+  channels,
+  sampleRate,
+  volume,
+  rate,
+  leftGain,
+  rightGain,
+  mixedToMono,
+  loop,
+  held,
+) => {
   if (!audio.context && !audio.offline) return 0;
   // The frames, interleaved in the game's memory, into the buffer's channels.
   const samples = new Float32Array(game.exports.memory.buffer, frames, frameCount * channels);
@@ -199,6 +245,8 @@ cogImports.audio_voice_make = (bus, frames, frameCount, channels, sampleRate, vo
   const fields = {
     buffer,
     rate,
+    sideGains: [leftGain, rightGain],
+    mixedToMono: !!mixedToMono,
     loop: !!loop,
     source: null,
     place: 0,
@@ -221,6 +269,14 @@ cogImports.audio_voice_set_rate = (number, rate) => {
   voice.placeTime = frame;
   voice.rate = rate;
   voice.source?.playbackRate.setValueAtTime(rate, contextTime(frame));
+};
+
+cogImports.audio_voice_set_side_gains = (number, leftGain, rightGain) => {
+  const voice = audio.nodes.get(number);
+  if (!voice) return;
+  voice.sideGains = [leftGain, rightGain];
+  const time = contextTime(currentFrame());
+  voice.sideGainNodes?.forEach((gainNode, side) => gainNode.gain.setValueAtTime(voice.sideGains[side], time));
 };
 
 cogImports.audio_voice_stop = (number) => {
@@ -280,6 +336,6 @@ cogImports.audio_node_unmake = (number) => {
   const node = audio.nodes.get(number);
   if (!node) return;
   if (node.source) stopSource(node);
-  node.gain?.disconnect();
+  dropNodes(node);
   audio.nodes.delete(number);
 };
