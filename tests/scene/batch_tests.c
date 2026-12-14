@@ -61,8 +61,6 @@ TEST(the_inspection_hook_holds_nothing_while_off) {
     CHECK_EQ_UINT(0, count);
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/resources.h"
 #include "offscreen.h"
 
@@ -566,5 +564,3 @@ TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of
     SPAWN(draws_sprites_in_order, &child);
     check_child(&child);
 }
-
-#endif

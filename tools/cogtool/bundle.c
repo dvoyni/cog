@@ -5,7 +5,7 @@
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
 // disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
-// its own layout and formats: macOS in macos.c.
+// its own layout and formats: macOS in macos.c, Windows and Linux in folder.c, the web in web.c.
 
 #include "cogtool.h"
 
@@ -56,23 +56,25 @@ static const char *const android_categories[] = {
 typedef enum flag {
     flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
     // Some platforms' own.
-    flag_sign, flag_notarize,
+    flag_sign, flag_notarize, flag_resources,
 } flag;
 
-static const char *const flags[] = {"--out",   "--cog",   "--name",  "--id",     "--version",
-                                    "--category", "--icon", "--files", "--sign", "--notarize"};
+static const char *const flags[] = {"--out",   "--cog",   "--name",  "--id",     "--version",  "--category",
+                                    "--icon",  "--files", "--sign",  "--notarize", "--resources"};
 constexpr size_t flag_count = sizeof flags / sizeof *flags;
 
 static const platform platforms[] = {
-    {"windows", nullptr, nullptr, 1, false, 0, nullptr, nullptr, nullptr},
-    {"linux", linux_categories, "Game", 1, false, 0, nullptr, nullptr, nullptr},
+    {"windows", nullptr, nullptr, 1, false, 1u << flag_resources, nullptr, windows_check, windows_write},
+    {"linux", linux_categories, "Game", 1, false, 0, nullptr, linux_check, linux_write},
     // Its icon sits in Contents/Resources, beside the files.
     {"macos", macos_categories, "games", 1, true, 1u << flag_sign | 1u << flag_notarize,
      (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
     {"ios", nullptr, nullptr, 1, true, 0, nullptr, nullptr, nullptr},
     // A library for each ABI: arm64-v8a and x86_64.
     {"android", android_categories, "game", 2, true, 0, nullptr, nullptr, nullptr},
-    {"web", nullptr, nullptr, 1, false, 0, nullptr, nullptr, nullptr},
+    // The page, the game and the favicon sit beside the files, at the page's URL.
+    {"web", nullptr, nullptr, 1, false, 0,
+     (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr}, web_check, web_write},
 };
 constexpr size_t platform_count = sizeof platforms / sizeof *platforms;
 
@@ -167,7 +169,7 @@ bundle bundle_read(int argc, char **args) {
             fail("bundle %s needs %s", p->name, flags[f]);
     b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
     b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
-    b.sign = values[flag_sign], b.notarize = values[flag_notarize];
+    b.sign = values[flag_sign], b.notarize = values[flag_notarize], b.resources = values[flag_resources];
     check_name(b.name);
     if (b.id) {
         const char *problem = id_problem(b.id);
@@ -176,8 +178,9 @@ bundle bundle_read(int argc, char **args) {
     if (b.version && !b.version[0]) fail("--version: empty");
     b.category = check_category(p, values[flag_category]);
 
-    // The binaries, the cog zip's folder, the files and the icons.
-    if (b.binary_count == 0) fail("bundle %s needs the game's binary", p->name);
+    // The binaries, none where Windows' resources are written before the exe is linked, the cog zip's folder, the
+    // files and the icons.
+    if (b.binary_count == 0 && !b.resources) fail("bundle %s needs the game's binary", p->name);
     if (b.binary_count > p->most_binaries)
         fail("bundle %s takes %s, given %zu", p->name, p->most_binaries == 1 ? "one binary" : "a binary for each ABI",
              b.binary_count);
@@ -237,6 +240,18 @@ found_file file_at(const char *source, const char *path) {
     if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", source, system_error());
     fclose(in);
     return (found_file){join("", path), source, size};
+}
+
+void copy_executable_and_library(const bundle *b, const char *folder, const char *library_name) {
+    found_file code[2] = {file_at(b->binaries[0], base_name(b->binaries[0]))};
+    size_t code_count = 1;
+    if (b->library) code[code_count++] = file_at(b->library, library_name);
+    copy_files(code, code_count, folder);
+    for (size_t i = 0; i < code_count; i++) {
+        char *path = join(folder, code[i].path);
+        if (!system_make_executable(path)) fail("%s: cannot make it executable: %s", path, system_error());
+        free(path);
+    }
 }
 
 void copy_files(const found_file *files, size_t count, const char *root) {

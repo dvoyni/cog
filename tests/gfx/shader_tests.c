@@ -58,8 +58,6 @@ TEST(a_shader_reads_pending_until_compiled_and_failed_once_destroyed) {
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(shader));
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/native/native.h"
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -761,5 +759,3 @@ TEST(destroying_a_shader_whose_includes_load_closes_its_reads_compiles_nothing_a
     CHECK(strstr(output, "is stale"));
     CHECK_EQ_INT(1, lines_with(output, "ERROR"));
 }
-
-#endif

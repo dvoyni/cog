@@ -215,15 +215,7 @@ void macos_write(bundle *b) {
 
     // The executable, and the library beside it.
     const char *executable = base_name(b->binaries[0]);
-    found_file code[2] = {file_at(b->binaries[0], executable)};
-    size_t code_count = 1;
-    if (b->library) code[code_count++] = file_at(b->library, libcog);
-    copy_files(code, code_count, macos);
-    for (size_t i = 0; i < code_count; i++) {
-        char *path = join(macos, code[i].path);
-        if (!system_make_executable(path)) fail("%s: cannot make it executable: %s", path, system_error());
-        free(path);
-    }
+    copy_executable_and_library(b, macos, libcog);
 
     copy_files(b->shipped, b->shipped_count, resources);
     char *icns = join(resources, "AppIcon.icns");

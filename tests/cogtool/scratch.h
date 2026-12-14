@@ -49,6 +49,18 @@ bool write_file(const char *path, const void *bytes, size_t size);
 bool exists(const char *path);
 void make_folder(const char *path);
 
+// Whether the file at path holds exactly the size bytes, printing its path where it does not.
+bool holds(const char *path, const void *bytes, size_t size);
+
+// Whether the files at a and b hold the same bytes.
+bool same_file(const char *a, const char *b);
+
+// The big-endian 32-bit number at at, as PNGs and .icns files hold them.
+uint32_t read_be32(const uint8_t *at);
+
+// Whether the size bytes at png are a PNG of size by size pixels.
+bool png_of_size(const uint8_t *png, size_t size, uint32_t pixels);
+
 // ---- Mach-O
 
 // The CPU types and file types of Mach-O headers.
@@ -57,6 +69,24 @@ enum : uint32_t { macho_arm64 = 0x0100000c, macho_x86_64 = 0x01000007, macho_exe
 // Writes a 64-bit Mach-O's header at path, for cpu and of file_type, with no load commands but one loading the
 // library at library's path, where given.
 bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, const char *library);
+
+// ---- PE and ELF
+
+// The machines of PE headers and ELF headers.
+enum : uint16_t { pe_amd64 = 0x8664, pe_i386 = 0x14c, elf_x86_64 = 62, elf_arm = 40 };
+
+// Writes a PE's headers at path, PE32+ for machine, an executable or, where dll, a DLL, importing the DLL named
+// import where given.
+bool write_pe(const char *path, uint16_t machine, bool dll, const char *import);
+
+// The types of ELF files.
+enum : uint16_t { elf_exec = 2, elf_dyn = 3 };
+
+// Writes a little-endian ELF's headers at path, 64-bit unless the class is 1, for machine and of type, naming an
+// interpreter where interpreter, with a dynamic section needing the library named needed and with the runpath, where
+// either is given.
+bool write_elf(const char *path, int elf_class, uint16_t machine, uint16_t type, bool interpreter, const char *needed,
+               const char *runpath);
 
 // ---- a scratch folder per test, removed at its end
 

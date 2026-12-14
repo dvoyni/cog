@@ -1,5 +1,5 @@
-// The cursor: the changes its setters record, which ask for no window, a focus loss asking the lock off, and the lock
-// held read from the snapshot; on macOS, the shape the window shows from the step after the update set it, the shape
+// The cursor: the changes its setters record, which ask for no window, also under cog_run, a focus loss asking the lock
+// off, and the lock held read from the snapshot; on macOS, the shape the window shows from the step after the update set it, the shape
 // set before the window opened, and, on CI's disposable runner alone, hiding and the lock, which move the real cursor
 // (api.md, Window; architecture.md, Window: Cursor). Each test that opens a window runs in a child, on a fake surface,
 // so no GPU device is made.
@@ -140,8 +140,6 @@ TEST(cog_is_cursor_locked_reads_the_lock_the_system_reported_held_as_of_the_last
     check_quiet_child(&child);
 }
 
-#if TARGET_OS_OSX
-
 // A fake surface, so engine tests make no GPU device.
 
 static cog_gfx_texture acquire_once_open(void) {
@@ -155,14 +153,8 @@ static void use_fake_surface(void) {
     cog_hooks.present = present_nothing;
 }
 
-// Runs body in a window of the default size on the fake surface, checking it returned 0.
-#define RUN_WINDOWED(body)                                                                                             \
-    do {                                                                                                               \
-        use_fake_surface();                                                                                            \
-        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, (body), nullptr));                                          \
-    } while (0)
-
-// Under cog_run, the cursor's setters called from an update leave the game windowless.
+// Under cog_run, the cursor's setters called from an update leave the game windowless; on macOS, with no
+// NSApplication made.
 
 static bool created_while_windowless;
 
@@ -182,14 +174,28 @@ TEST_CHILD(runs_windowless_after_the_cursor_setters) {
     use_fake_surface();
     cog_run();
     CHECK(!created_while_windowless);
+#if TARGET_OS_OSX
     CHECK(!cog_macos_has_application());
+#endif
 }
 
-TEST(cursor_setters_called_from_an_update_open_no_window_and_make_no_application) {
+TEST(cursor_setters_called_from_an_update_open_no_window_and_on_macos_make_no_application) {
     struct test_child child;
     SPAWN(runs_windowless_after_the_cursor_setters, &child);
     check_child(&child);
 }
+
+// The shape the window shows, hiding and the lock, as AppKit's NSCursor and the real cursor read them: macOS's own
+// translation, which Windows' tests check in win32_window_tests.c and X11's in x11_tests.c.
+
+#if TARGET_OS_OSX
+
+// Runs body in a window of the default size on the fake surface, checking it returned 0.
+#define RUN_WINDOWED(body)                                                                                             \
+    do {                                                                                                               \
+        use_fake_surface();                                                                                            \
+        CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, (body), nullptr));                                          \
+    } while (0)
 
 // The shape: the arrow by default, and each shape the update sets shown from the step after it.
 

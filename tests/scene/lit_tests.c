@@ -40,9 +40,10 @@ TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_n
     CHECK_EQ_UINT(variant.id, cog_scene_shader_variant(lit, &more).id);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
+
+// pi, which C's math.h does not define.
+constexpr double pi = 3.14159265358979323846;
 
 // ---- the model on the CPU, in doubles
 
@@ -100,10 +101,10 @@ static d3 brdf(surface s, d3 view, d3 to_light) {
     d3 f0 = add(scaled((d3){0.04, 0.04, 0.04}, 1 - s.metallic), scaled(s.base_color, s.metallic));
     d3 fresnel = add(f0, scaled(sub((d3){1, 1, 1}, f0), pow(1 - v_dot_h, 5)));
     double f = n_dot_h * n_dot_h * (a2 - 1) + 1;
-    double distribution = a2 / fmax(M_PI * f * f, 1e-9);
+    double distribution = a2 / fmax(pi * f * f, 1e-9);
     double visibility = 1 / (n_dot_l + sqrt(a2 + (1 - a2) * n_dot_l * n_dot_l)) /
                         (n_dot_v + sqrt(a2 + (1 - a2) * n_dot_v * n_dot_v));
-    d3 diffuse = scaled(mul(sub((d3){1, 1, 1}, fresnel), s.base_color), (1 - s.metallic) / M_PI);
+    d3 diffuse = scaled(mul(sub((d3){1, 1, 1}, fresnel), s.base_color), (1 - s.metallic) / pi);
     return scaled(add(diffuse, scaled(fresnel, distribution * visibility)), n_dot_l);
 }
 
@@ -592,5 +593,3 @@ TEST(a_custom_shader_including_cog_wgsl_lighting_gives_the_same_pixels_as_lit) {
     SPAWN(lights_custom, &child);
     check_child(&child);
 }
-
-#endif

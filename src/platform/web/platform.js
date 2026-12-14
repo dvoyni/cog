@@ -74,8 +74,9 @@ async function instantiate(wasmUrl, pageImports) {
 
 // Runs a frame unless the frames have stopped, then asks for the next. A trap, or any other exception, stops them and
 // is logged, unless the engine failing stopped them, having logged why.
-function runFrame() {
+function runFrame(timestamp) {
   if (gameStopped) return;
+  noteAnimationFrame(timestamp);
   try {
     if (game.exports.cog_web_frame()) {
       requestAnimationFrame(runFrame);
@@ -87,14 +88,17 @@ function runFrame() {
   gameStopped = true;
 }
 
-cogImports.has_webgpu = () => navigator.gpu !== undefined;
-
 cogImports.start_frames = () => {
   framesStarted = true;
 };
 
 // The next animation frame, which suspends the game until it comes. A browser without JSPI cannot suspend it.
-const waitForNextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+const waitForNextFrame = () =>
+  new Promise((resolve) =>
+    requestAnimationFrame((timestamp) => {
+      noteAnimationFrame(timestamp);
+      resolve();
+    }));
 cogImports.wait_for_frame = WebAssembly.Suspending
   ? new WebAssembly.Suspending(waitForNextFrame)
   : () => {

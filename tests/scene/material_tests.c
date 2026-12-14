@@ -109,8 +109,6 @@ TEST(a_binding_on_a_stale_material_is_logged_and_on_0_ignored_silently) {
     CHECK(strstr(cog_get_last_error(), " is stale"));
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -409,5 +407,3 @@ TEST(a_node_with_a_mesh_and_no_material_draws_through_the_default_material_and_m
     SPAWN(draws_by_default, &child);
     check_child(&child);
 }
-
-#endif

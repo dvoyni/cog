@@ -42,10 +42,6 @@ TEST(a_childs_output_after_its_version_drops_the_lines_the_system_logged_and_kee
     CHECK_EQ_INT(0, strncmp("cog 0.1.0\n", child.output, strlen("cog 0.1.0\n")));
 }
 
-#if TARGET_OS_OSX
-
-#include <pthread.h>
-
 // What the callbacks counted: the updates finished, and the renders, which are always given a target.
 static uint64_t finished_updates, renders;
 
@@ -66,31 +62,44 @@ static void count_both(void) {
     cog_on_render(count_render, nullptr);
 }
 
-// An offscreen run: its body, the window it never made, and its exit code.
+// An offscreen run: its body, the window it never made, and its exit code. On macOS, no NSApplication and no NSWindow.
 
-static bool on_the_main_thread, window_created, has_application;
+// Set on the main thread alone, where the child's body runs.
+static thread_local bool on_the_main_thread;
+
+static bool body_on_the_main_thread, window_created, window_open_in_offscreen_body;
+#if TARGET_OS_OSX
+static bool has_application;
 static uint32_t windows;
+#endif
 
 static void update_reading_the_window(void *) {
     window_created |= cog_is_window_created();
 }
 
 static int body_stepping_offscreen(void *payload) {
-    on_the_main_thread = pthread_main_np() == 1;
+    body_on_the_main_thread = on_the_main_thread;
     for (int i = 0; i < 3; i++) cog_test_step();
+    window_open_in_offscreen_body = cog_window_is_open();
+#if TARGET_OS_OSX
     has_application = cog_macos_has_application();
     windows = cog_macos_window_count();
+#endif
     return *(int *)payload;
 }
 
 TEST_CHILD(runs_offscreen) {
+    on_the_main_thread = true;
     cog_on_update(update_reading_the_window, nullptr);
     int code = 7;
     CHECK_EQ_INT(7, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_offscreen, &code));
-    CHECK(on_the_main_thread);
+    CHECK(body_on_the_main_thread);
     CHECK(!window_created);
+    CHECK(!window_open_in_offscreen_body);
+#if TARGET_OS_OSX
     CHECK(!has_application);
     CHECK_EQ_UINT(0, windows);
+#endif
 }
 
 TEST(an_offscreen_run_calls_the_body_on_the_main_thread_makes_no_window_and_returns_its_exit_code) {
@@ -294,17 +303,26 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
     CHECK_EQ_STR(expected, child.output);
 }
 
-// A windowed run: the window open before the body, at the desc's size, and steps rendering to its surface.
+// A windowed run: the window open before the body, at the desc's size in pixels as the system reported it, and steps
+// rendering to its surface. On macOS, one NSWindow, its content that size in pixels.
 
 static bool window_open_in_body;
+static cog_size window_reported_in_body;
+#if TARGET_OS_OSX
+static bool one_nswindow_in_body;
 static double window_pixels_w, window_pixels_h;
+#endif
 
 static int body_windowed(void *) {
-    window_open_in_body = cog_macos_window_count() == 1 && cog_macos_has_application();
+    window_open_in_body = cog_window_is_open();
+    window_reported_in_body = cog_window_reported()->size;
+#if TARGET_OS_OSX
+    one_nswindow_in_body = cog_macos_window_count() == 1 && cog_macos_has_application();
     cog_macos_window_info info;
     cog_macos_read_window(&info);
     window_pixels_w = info.width * info.scale;
     window_pixels_h = info.height * info.scale;
+#endif
     for (int i = 0; i < 3; i++) {
         cog_test_step();
         if (cog_gfx_window_occluded) {
@@ -321,8 +339,13 @@ TEST_CHILD(runs_windowed) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_windowed, nullptr));
     if (cog_gfx_window_occluded) return;
     CHECK(window_open_in_body);
+    CHECK_EQ_FLOAT(320, window_reported_in_body.w, 0);
+    CHECK_EQ_FLOAT(240, window_reported_in_body.h, 0);
+#if TARGET_OS_OSX
+    CHECK(one_nswindow_in_body);
     CHECK_EQ_FLOAT(320, window_pixels_w, 0);
     CHECK_EQ_FLOAT(240, window_pixels_h, 0);
+#endif
     CHECK(window_created);
     CHECK_EQ_UINT(3, renders);
     CHECK(!errors_left);
@@ -333,6 +356,8 @@ TEST(a_windowed_run_opens_the_window_at_its_size_before_the_body_and_its_steps_r
     SPAWN_DRAWN(runs_windowed, &child);
     check_child(&child);
 }
+
+#if TARGET_OS_OSX
 
 // A windowed run's window floats above other applications' normal windows and joins every Space, so the window server
 // shows it while the user works in another application. On a fake surface, so no GPU device is made.

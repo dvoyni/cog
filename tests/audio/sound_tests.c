@@ -61,8 +61,6 @@ TEST(rendering_the_mix_outside_cog_test_run_fails) {
     CHECK_EQ_UINT(0, cog_test_audio_render(samples, 2));
 }
 
-#if TARGET_OS_OSX || defined(__wasm__)
-
 static cog_sound decoded(void) {
     return decoded_from(make_wav());
 }
@@ -399,5 +397,3 @@ TEST(rendering_the_mix_without_no_audio_fails) {
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_test_audio_render: valid only with cog_test_desc's no_audio\n", after_version(&child));
 }
-
-#endif

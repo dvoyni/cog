@@ -46,6 +46,8 @@ extern char **environ;
                                                                                                          double y);
 [[clang::import_module("test"), clang::import_name("trusted_key_press")]] void
 test_web_trusted_key_press_import(const char *key, size_t length);
+[[clang::import_module("test"), clang::import_name("resize_viewport")]] void
+test_web_resize_viewport_import(int w, int h);
 
 // cog's entry, which cog.js calls, beside cog_run in its object file: a program calling neither cog_run nor cog_test_run
 // takes it, and the entry points with it, by this reference.
@@ -62,6 +64,10 @@ void test_web_trusted_click(double x, double y) {
 
 void test_web_trusted_key_press(const char *key) {
     test_web_trusted_key_press_import(key, strlen(key));
+}
+
+void test_web_resize_viewport(int w, int h) {
+    test_web_resize_viewport_import(w, h);
 }
 #endif
 

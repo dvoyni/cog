@@ -1,7 +1,7 @@
 // The runner of a test program on the web (architecture.md, Testing): `zig build test` for wasm32 builds each module's
-// test program into a folder with cog.js and harness.html, and runs this on it. It serves the folder from localhost,
-// loads harness.html in Playwright's Chromium, muted, prints what the program writes to the console, and exits with the
-// program's exit code, or 1 if it trapped, hung or could not start.
+// test program into a folder with cog.js, harness.html and the files its tests read, and runs this on it. It serves the
+// folder from localhost, loads harness.html in Playwright's Chromium, muted, prints what the program writes to the
+// console, and exits with the program's exit code, or 1 if it trapped, hung or could not start.
 //
 //   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]
 //
@@ -22,17 +22,27 @@ const path = require("node:path");
 
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
 
-// Serves the files of folder, which holds no folders, at /<file>.
+// Serves the files under folder at their paths, a HEAD request with the file's Content-Length and no body. Anything
+// else, a folder or a path leading out of folder included, is not found.
 function serve(folder) {
+  const root = path.resolve(folder);
   const server = http.createServer((request, response) => {
-    const file = path.basename(new URL(request.url, "http://localhost").pathname);
-    const filePath = path.join(folder, file);
-    if (!file || !fs.existsSync(filePath)) {
+    let filePath;
+    try {
+      filePath = path.resolve(root, `.${decodeURIComponent(new URL(request.url, "http://localhost").pathname)}`);
+    } catch {
+      filePath = root;
+    }
+    if (!filePath.startsWith(root + path.sep) || !fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { "Content-Type": contentTypes[path.extname(file)] ?? "application/octet-stream" });
-    response.end(fs.readFileSync(filePath));
+    const bytes = fs.readFileSync(filePath);
+    response.writeHead(200, {
+      "Content-Type": contentTypes[path.extname(filePath)] ?? "application/octet-stream",
+      "Content-Length": bytes.length,
+    });
+    response.end(request.method === "HEAD" ? undefined : bytes);
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
@@ -110,6 +120,7 @@ async function runProgram(options) {
       if (input.click) await page.mouse.click(...input.click);
       if (input.keyPress) await page.keyboard.press(input.keyPress);
     });
+    await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();
     const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
     page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));

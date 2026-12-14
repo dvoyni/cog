@@ -786,12 +786,6 @@ TEST(with_text_input_on_keys_the_ime_takes_and_control_keys_still_read_as_keys_a
 
 // SendInput, into the desktop session: only on CI's runner, with the test's window in the foreground.
 
-// Whether this runs on GitHub Actions, whose disposable runner the test may send keys and take the foreground on.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 #define SKIP_UNLESS_ON_CI(what)                                                                                        \
     do {                                                                                                               \
         if (!on_github_actions()) SKIP("%s, which only CI's disposable runner may", (what));                         \

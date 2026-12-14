@@ -389,8 +389,6 @@ TEST(a_sprite_nodes_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -793,5 +791,3 @@ TEST(a_sprite_still_decoding_draws_nothing_then_draws_at_its_pixel_size_in_the_f
     SPAWN(waits, &child);
     check_child(&child);
 }
-
-#endif

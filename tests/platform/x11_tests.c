@@ -741,11 +741,6 @@ TEST(the_x11_windows_wm_normal_hints_hold_the_minimum_and_while_it_isnt_resizabl
 
 // The window manager's own state, its fullscreen, and the pointer moved and grabbed by XTest reach the display the
 // user works on wherever DISPLAY is theirs, so those tests run on GitHub Actions' disposable runner alone.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 #define SKIP_OFF_CI(what)                                                                                              \
     do {                                                                                                               \
         if (!on_github_actions())                                                                                      \

@@ -18,8 +18,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX || defined(__wasm__)
-
 static const unsigned char sine_ogg[] = {
 #embed "fixtures/sine.ogg"
 };
@@ -308,5 +306,3 @@ TEST(the_built_in_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_a
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
-
-#endif
