@@ -39,7 +39,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/android", .files = &.{"stubs.c"} },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "font.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "pipeline.c", "shader.c", "uniforms.c" } },
-    .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c" } },
+    .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
     .{ .dir = "audio", .files = &.{ "spatial.c", "stubs.c" } },
     .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "stream.c", "voice.c" }, .except = &.{.web} },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
@@ -102,7 +102,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
-    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // The web's audio is still stubs, until #1628 and the tickets after it.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" }, .web_stubbed = true },
@@ -547,6 +547,8 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
         if (!s.buildsFor(t)) continue;
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
     }
+    // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
+    if (OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
     const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
@@ -1521,12 +1523,29 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
 
 /// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
 /// modules' order and by name within one, with no bundler (architecture.md,
-/// Repository). They are read while configuring, which Zig repeats when a
-/// script is added, removed or changed, so a new script needs no change here.
+/// Repository), after the layout of the webgpu.h structs and enums they name,
+/// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
+/// repeats when a script is added, removed or changed, so a new script needs
+/// no change here.
 fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
-    const io = b.graph.io;
     var js: std.ArrayList(u8) = .empty;
     js.appendSlice(b.allocator, "// cog.js, joined by cog's build from each module's src/<module>/web/*.js.\n") catch @panic("OOM");
+    const scripts = readCogJsScripts(b, root);
+    const layout = makeWebgpuLayout(b, scripts);
+    if (layout.js.len > 0) js.print(b.allocator, "\n// {s}, generated from it\n{s}", .{ webgpu_header, layout.js }) catch @panic("OOM");
+    for (scripts) |script|
+        js.print(b.allocator, "\n// {s}\n{s}{s}", .{ script.path, script.text, if (std.mem.endsWith(u8, script.text, "\n")) "" else "\n" }) catch @panic("OOM");
+    return b.addWriteFiles().add("cog.js", js.items);
+}
+
+/// One of cog.js's scripts: its path from the build root, and its text.
+const CogJsScript = struct { path: []const u8, text: []const u8 };
+
+/// Each module's scripts, `<root>/<module>/web/*.js`, in the modules' order
+/// and by name within one, read while configuring.
+fn readCogJsScripts(b: *std.Build, root: []const u8) []const CogJsScript {
+    const io = b.graph.io;
+    var scripts: std.ArrayList(CogJsScript) = .empty;
     // Zig tracks only paths that exist, so the nearest one that does notices a
     // module's directory or its web/ being made.
     b.dependOnDirectoryContents(b.path(root));
@@ -1556,10 +1575,302 @@ fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
             b.dependOnFileContents(b.path(file));
             const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
                 std.process.fatal("{s}: {t}", .{ file, err });
-            js.print(b.allocator, "\n// {s}\n{s}{s}", .{ file, text, if (std.mem.endsWith(u8, text, "\n")) "" else "\n" }) catch @panic("OOM");
+            scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
         }
     };
-    return b.addWriteFiles().add("cog.js", js.items);
+    return scripts.items;
+}
+
+/// The header cog.js implements part of on the web, used by every target.
+const webgpu_header = "vendor/webgpu/webgpu.h";
+
+/// The layout cog.js reads webgpu.h's structs at and the values it maps its
+/// enums by (architecture.md, Repository), generated from `webgpu_header` while
+/// configuring for the structs and enums `scripts` name, so nothing is typed
+/// by hand: each struct laid_fields out as clang lays it out on wasm32, and the
+/// structs nested in one by value with it.
+const WebgpuLayout = struct {
+    /// `wgpuStructs`, each struct's size and its fields' offsets and types, a
+    /// scalar's named as `u32` or `ptr`, a nested struct's by its name; and
+    /// `wgpuEnums`, each enum's values by their WebGPU strings. Empty when
+    /// the scripts name none.
+    js: []const u8,
+    /// C asserting each of them against the compiler's own, which the web's
+    /// libraries compile, so a layout that differs fails their build.
+    c: []const u8,
+};
+
+fn makeWebgpuLayout(b: *std.Build, scripts: []const CogJsScript) WebgpuLayout {
+    const a = b.allocator;
+    var names_in_scripts: std.StringHashMapUnmanaged(void) = .empty;
+    for (scripts) |script| {
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, script.text, i, "WGPU")) |at| {
+            var end = at + 4;
+            while (end < script.text.len and (std.ascii.isAlphanumeric(script.text[end]) or script.text[end] == '_')) end += 1;
+            if (end > at + 4 and std.ascii.isUpper(script.text[at + 4])) names_in_scripts.put(a, script.text[at..end], {}) catch @panic("OOM");
+            i = end;
+        }
+    }
+    if (names_in_scripts.count() == 0) return .{ .js = "", .c = "" };
+
+    const header = WebgpuHeader.parse(a, readRoot(b, webgpu_header));
+
+    // The structs named, and those nested in them by value, which reading their fields needs.
+    var structs: std.StringHashMapUnmanaged(void) = .empty;
+    var structs_to_read: std.ArrayList([]const u8) = .empty;
+    var names = names_in_scripts.keyIterator();
+    while (names.next()) |name| if (header.structs.contains(name.*)) structs_to_read.append(a, name.*) catch @panic("OOM");
+    while (structs_to_read.pop()) |name| {
+        if ((structs.fetchPut(a, name, {}) catch @panic("OOM")) != null) continue;
+        for (header.structs.get(name).?) |field|
+            if (!field.pointer and header.structs.contains(field.type_name)) structs_to_read.append(a, field.type_name) catch @panic("OOM");
+    }
+
+    var js: std.ArrayList(u8) = .empty;
+    var c: std.ArrayList(u8) = .empty;
+    c.print(a, "// The layout cog.js reads " ++ webgpu_header ++ "'s structs at and the values it maps its enums by,\n" ++
+        "// generated by cog's build, each asserted against the compiler's on wasm32.\n\n" ++
+        "#include \"webgpu.h\"\n\n#include <stddef.h>\n", .{}) catch @panic("OOM");
+    js.appendSlice(a, "const wgpuStructs = {\n") catch @panic("OOM");
+    for (header.structs.keys()) |name| if (structs.contains(name)) {
+        const layout = header.structLayout(a, name);
+        js.print(a, "  {s}: {{ size: {d}, fields: {{", .{ name, layout.size }) catch @panic("OOM");
+        c.print(a, "\nstatic_assert(sizeof({s}) == {d});\n", .{ name, layout.size }) catch @panic("OOM");
+        for (layout.fields, 0..) |field, i| {
+            js.print(a, "{s} {s}: [{d}, \"{s}\"]", .{ if (i == 0) "" else ",", field.name, field.offset, field.type }) catch @panic("OOM");
+            c.print(a, "static_assert(offsetof({s}, {s}) == {d});\n", .{ name, field.name, field.offset }) catch @panic("OOM");
+        }
+        js.appendSlice(a, " } },\n") catch @panic("OOM");
+    };
+    js.appendSlice(a, "};\nconst wgpuEnums = {\n") catch @panic("OOM");
+    for (header.enums.keys(), header.enums.values()) |name, entries| if (names_in_scripts.contains(name)) {
+        js.print(a, "  {s}: {{", .{name}) catch @panic("OOM");
+        c.print(a, "\n", .{}) catch @panic("OOM");
+        // Undefined is the absence of a value, which WebGPU leaves out.
+        var first = true;
+        for (entries) |entry| if (!std.mem.eql(u8, entry.name, "Undefined")) {
+            js.print(a, "{s} \"{s}\": {d}", .{ if (first) "" else ",", makeWebgpuString(a, entry.name), entry.value }) catch @panic("OOM");
+            c.print(a, "static_assert({s}_{s} == {d});\n", .{ name, entry.name, entry.value }) catch @panic("OOM");
+            first = false;
+        };
+        js.appendSlice(a, " },\n") catch @panic("OOM");
+    };
+    js.appendSlice(a, "};\n") catch @panic("OOM");
+    return .{ .js = js.items, .c = c.items };
+}
+
+/// The C checking the layout cog.js reads webgpu.h at, for the web's
+/// libraries to compile (`WebgpuLayout`).
+fn makeWebgpuLayoutCheck(b: *std.Build) std.Build.LazyPath {
+    return b.addWriteFiles().add("webgpu_layout.c", makeWebgpuLayout(b, readCogJsScripts(b, "src")).c);
+}
+
+/// What `makeWebgpuLayout` reads of webgpu.h: its enums and structs in the
+/// header's order, and its other typedefs.
+const WebgpuHeader = struct {
+    /// Each typedef's name: the type it names, or "*" for a handle or a
+    /// function pointer.
+    aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// Each enum's entries, their names without the enum's and its `_`.
+    enums: std.StringArrayHashMapUnmanaged([]const Entry) = .empty,
+    structs: std.StringArrayHashMapUnmanaged([]const Field) = .empty,
+
+    const Entry = struct { name: []const u8, value: u32 };
+    const Field = struct { name: []const u8, type_name: []const u8, pointer: bool };
+
+    /// A struct as laid_fields out on wasm32: its size and alignment, and each
+    /// field's offset and type, as `wgpuStructs` names them.
+    const Layout = struct { size: u32, alignment: u32, fields: []const LaidField };
+    const LaidField = struct { name: []const u8, offset: u32, type: []const u8 };
+
+    fn parse(a: std.mem.Allocator, text: []const u8) WebgpuHeader {
+        var header: WebgpuHeader = .{};
+        var lines = std.mem.splitScalar(u8, stripComments(a, text), '\n');
+        while (lines.next()) |raw| {
+            const line = std.mem.trim(u8, raw, " \t\r");
+            const is_enum = std.mem.startsWith(u8, line, "typedef enum ");
+            if ((is_enum or std.mem.startsWith(u8, line, "typedef struct ")) and std.mem.endsWith(u8, line, "{")) {
+                const name = std.mem.trim(u8, line[if (is_enum) "typedef enum ".len else "typedef struct ".len .. line.len - 1], " ");
+                var entries: std.ArrayList(Entry) = .empty;
+                var fields: std.ArrayList(Field) = .empty;
+                while (lines.next()) |body_raw| {
+                    const body = std.mem.trim(u8, body_raw, " \t\r");
+                    if (std.mem.startsWith(u8, body, "}")) break;
+                    if (body.len == 0) continue;
+                    if (is_enum) {
+                        const equals = std.mem.indexOfScalar(u8, body, '=') orelse std.process.fatal("{s}: no value in {s}", .{ webgpu_header, body });
+                        const entry = std.mem.trim(u8, body[0..equals], " ");
+                        if (!std.mem.startsWith(u8, entry, name) or entry.len <= name.len + 1 or entry[name.len] != '_')
+                            std.process.fatal("{s}: {s} in enum {s}", .{ webgpu_header, entry, name });
+                        if (std.mem.eql(u8, entry[name.len + 1 ..], "Force32")) continue;
+                        const value = std.fmt.parseInt(u32, std.mem.trim(u8, body[equals + 1 ..], " ,"), 0) catch
+                            std.process.fatal("{s}: the value of {s}", .{ webgpu_header, entry });
+                        entries.append(a, .{ .name = entry[name.len + 1 ..], .value = value }) catch @panic("OOM");
+                    } else fields.append(a, parseField(body)) catch @panic("OOM");
+                }
+                if (is_enum)
+                    header.enums.put(a, name, entries.items) catch @panic("OOM")
+                else
+                    header.structs.put(a, name, fields.items) catch @panic("OOM");
+            } else if (std.mem.startsWith(u8, line, "typedef ")) {
+                if (!std.mem.endsWith(u8, line, ";")) std.process.fatal("{s}: a typedef past its line: {s}", .{ webgpu_header, line });
+                if (std.mem.indexOf(u8, line, "(*")) |at| {
+                    const name_end = std.mem.indexOfScalarPos(u8, line, at, ')') orelse std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+                    header.aliases.put(a, line[at + 2 .. name_end], "*") catch @panic("OOM");
+                    continue;
+                }
+                var tokens: std.ArrayList([]const u8) = .empty;
+                var it = std.mem.tokenizeAny(u8, line["typedef ".len .. line.len - 1], " \t");
+                // Attributes are webgpu.h's macros, such as WGPU_OBJECT_ATTRIBUTE.
+                while (it.next()) |token| if (!std.mem.startsWith(u8, token, "WGPU_")) tokens.append(a, token) catch @panic("OOM");
+                if (tokens.items.len < 2) std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+                const target = if (std.mem.indexOfScalar(u8, line, '*') != null) "*" else tokens.items[tokens.items.len - 2];
+                header.aliases.put(a, tokens.items[tokens.items.len - 1], target) catch @panic("OOM");
+            }
+        }
+        return header;
+    }
+
+    /// A field's line, such as `WGPU_NULLABLE WGPULimits const * requiredLimits;`.
+    fn parseField(line: []const u8) Field {
+        if (std.mem.indexOfScalar(u8, line, '[') != null) std.process.fatal("{s}: an array field: {s}", .{ webgpu_header, line });
+        var words: [2][]const u8 = undefined;
+        var count: usize = 0;
+        var it = std.mem.tokenizeAny(u8, line, " \t*;");
+        while (it.next()) |token| {
+            if (std.mem.eql(u8, token, "const") or std.mem.eql(u8, token, "struct") or std.mem.startsWith(u8, token, "WGPU_")) continue;
+            if (count == words.len) std.process.fatal("{s}: a field of more than one type word: {s}", .{ webgpu_header, line });
+            words[count] = token;
+            count += 1;
+        }
+        if (count != 2) std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+        return .{ .type_name = words[0], .name = words[1], .pointer = std.mem.indexOfScalar(u8, line, '*') != null };
+    }
+
+    const WasmType = struct { size: u32, alignment: u32, type: []const u8 };
+
+    /// What clang makes of a field's type on wasm32, where pointers and size_t
+    /// take 4 bytes and enums a uint32_t's.
+    fn wasmType(header: WebgpuHeader, a: std.mem.Allocator, type_name: []const u8, pointer: bool) WasmType {
+        if (pointer) return .{ .size = 4, .alignment = 4, .type = "ptr" };
+        const scalars = [_]struct { []const u8, WasmType }{
+            .{ "char", .{ .size = 1, .alignment = 1, .type = "i8" } },
+            .{ "uint8_t", .{ .size = 1, .alignment = 1, .type = "u8" } },
+            .{ "uint16_t", .{ .size = 2, .alignment = 2, .type = "u16" } },
+            .{ "int32_t", .{ .size = 4, .alignment = 4, .type = "i32" } },
+            .{ "uint32_t", .{ .size = 4, .alignment = 4, .type = "u32" } },
+            .{ "size_t", .{ .size = 4, .alignment = 4, .type = "u32" } },
+            .{ "float", .{ .size = 4, .alignment = 4, .type = "f32" } },
+            .{ "uint64_t", .{ .size = 8, .alignment = 8, .type = "u64" } },
+            .{ "double", .{ .size = 8, .alignment = 8, .type = "f64" } },
+        };
+        for (scalars) |scalar| if (std.mem.eql(u8, scalar[0], type_name)) return scalar[1];
+        if (header.enums.contains(type_name)) return .{ .size = 4, .alignment = 4, .type = "u32" };
+        if (header.aliases.get(type_name)) |target| return header.wasmType(a, target, std.mem.eql(u8, target, "*"));
+        if (header.structs.contains(type_name)) {
+            const layout = header.structLayout(a, type_name);
+            return .{ .size = layout.size, .alignment = layout.alignment, .type = type_name };
+        }
+        std.process.fatal("{s}: no wasm32 layout for {s}", .{ webgpu_header, type_name });
+    }
+
+    fn structLayout(header: WebgpuHeader, a: std.mem.Allocator, name: []const u8) Layout {
+        const fields = header.structs.get(name).?;
+        const laid_fields = a.alloc(LaidField, fields.len) catch @panic("OOM");
+        var offset: u32 = 0;
+        var alignment: u32 = 1;
+        for (fields, laid_fields) |field, *out| {
+            const wasm = header.wasmType(a, field.type_name, field.pointer);
+            offset = std.mem.alignForward(u32, offset, wasm.alignment);
+            out.* = .{ .name = field.name, .offset = offset, .type = wasm.type };
+            offset += wasm.size;
+            alignment = @max(alignment, wasm.alignment);
+        }
+        return .{ .size = std.mem.alignForward(u32, offset, alignment), .alignment = alignment, .fields = laid_fields };
+    }
+};
+
+/// C's text without its comments, each line kept where it ends.
+fn stripComments(a: std.mem.Allocator, text: []const u8) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < text.len) {
+        if (std.mem.startsWith(u8, text[i..], "/*")) {
+            const end = std.mem.indexOfPos(u8, text, i + 2, "*/") orelse text.len;
+            for (text[i..end]) |char| if (char == '\n') out.append(a, '\n') catch @panic("OOM");
+            i = end + 2;
+        } else if (std.mem.startsWith(u8, text[i..], "//")) {
+            i = std.mem.indexOfScalarPos(u8, text, i, '\n') orelse text.len;
+        } else {
+            out.append(a, text[i]) catch @panic("OOM");
+            i += 1;
+        }
+    }
+    return out.items;
+}
+
+/// The WebGPU string of an enum entry's name, such as "rgba8unorm-srgb" for
+/// RGBA8UnormSrgb: its words in lower case, joined by `-`. A word starts at an
+/// `_`, which is dropped; at a capital after a lower-case letter; at a capital
+/// that a lower-case letter follows, after a capital (`2DArray`), or after a
+/// digit, unless it starts a texture format's component type (`Src1Alpha`,
+/// but `Depth24Plus` and `RGBA8Unorm`); at a capital after a size such as
+/// `4x4`; and at a digit after a lower-case letter that starts a dimension
+/// such as `3D` (`Sliced3D`). A compressed texture format's family, BC1 to
+/// BC7 and BC6H, ETC2, EAC or ASTC, is a word of its own at the start.
+fn makeWebgpuString(a: std.mem.Allocator, entry: []const u8) []const u8 {
+    const component_types = [_][]const u8{ "Unorm", "Snorm", "Uint", "Sint", "Float", "Ufloat", "Plus" };
+    var out: std.ArrayList(u8) = .empty;
+    var start: usize = 0;
+    for ([_][]const u8{ "ETC2", "EAC", "ASTC" }) |family| {
+        if (std.mem.startsWith(u8, entry, family) and entry.len > family.len) start = family.len;
+    }
+    if (start == 0 and std.mem.startsWith(u8, entry, "BC") and entry.len > 2 and std.ascii.isDigit(entry[2])) {
+        start = 2;
+        while (start < entry.len and std.ascii.isDigit(entry[start])) start += 1;
+        if (start < entry.len and entry[start] == 'H') start += 1;
+        if (start == entry.len) start = 0;
+    }
+    for (entry[0..start]) |char| out.append(a, std.ascii.toLower(char)) catch @panic("OOM");
+    var word_start = start;
+    for (entry[start..], start..) |char, i| {
+        if (char == '_') {
+            word_start = i + 1;
+            out.append(a, '-') catch @panic("OOM");
+            continue;
+        }
+        const previous: u8 = if (i > start) entry[i - 1] else 0;
+        const following: u8 = if (i + 1 < entry.len) entry[i + 1] else 0;
+        const splits = if (previous == 0 or previous == '_') i == start and start > 0 else if (std.ascii.isUpper(char)) split: {
+            if (std.ascii.isLower(previous)) break :split true;
+            if (std.ascii.isUpper(previous)) break :split std.ascii.isLower(following);
+            // After a digit: a size such as 4x4 ends here, or a word such as Alpha starts that is no component type.
+            if (endsWithSize(entry[word_start..i])) break :split true;
+            var end = i + 1;
+            while (end < entry.len and std.ascii.isLower(entry[end])) end += 1;
+            if (end == i + 1) break :split false;
+            for (component_types) |component| if (std.mem.eql(u8, entry[i..end], component)) break :split false;
+            break :split true;
+        } else if (std.ascii.isDigit(char) and std.ascii.isLower(previous)) split: {
+            var end = i;
+            while (end < entry.len and std.ascii.isDigit(entry[end])) end += 1;
+            break :split end < entry.len and entry[end] == 'D' and (end + 1 == entry.len or std.ascii.isUpper(entry[end + 1]));
+        } else false;
+        if (splits) {
+            out.append(a, '-') catch @panic("OOM");
+            word_start = i;
+        }
+        out.append(a, std.ascii.toLower(char)) catch @panic("OOM");
+    }
+    return out.items;
+}
+
+/// Whether word ends with a size, digits, `x` and digits.
+fn endsWithSize(word: []const u8) bool {
+    var i = word.len;
+    while (i > 0 and std.ascii.isDigit(word[i - 1])) i -= 1;
+    return i < word.len and i >= 2 and word[i - 1] == 'x' and std.ascii.isDigit(word[i - 2]);
 }
 
 fn lessThan(_: void, a: []const u8, b: []const u8) bool {
