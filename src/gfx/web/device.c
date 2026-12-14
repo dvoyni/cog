@@ -7,6 +7,9 @@
 #include "gfx/gfx.h"
 #include "cog.h"
 
+// The web reports no occlusion: no canvas renders until #1616.
+bool cog_gfx_window_occluded;
+
 cog_gfx_format cog_gfx_get_screen_format(void) {
     return COG_GFX_FORMAT_NONE;
 }

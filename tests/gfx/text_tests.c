@@ -445,6 +445,7 @@ TEST_CHILD(lays_out_from_a_job_and_the_update) {
 }
 
 TEST(a_job_lays_text_out_as_the_update_does_right_after_the_fonts_create) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(lays_out_from_a_job_and_the_update, &child);
     check_child(&child);

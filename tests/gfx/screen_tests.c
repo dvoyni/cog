@@ -145,6 +145,7 @@ TEST_CHILD(resizes_targets) {
 }
 
 TEST(screen_sized_targets_read_the_screens_size_times_their_scale_and_after_a_resize_keep_their_handles_at_the_new) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(resizes_targets, &child);
     check_child(&child);
@@ -178,6 +179,7 @@ TEST_CHILD(destroys_a_target) {
 }
 
 TEST(a_screen_sized_target_destroyed_before_a_resize_is_not_made_again_and_its_handle_stays_stale) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(destroys_a_target, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -253,6 +255,7 @@ TEST_CHILD(samples_a_target_across_a_resize) {
 }
 
 TEST(a_draw_sampling_a_screen_sized_target_by_the_same_handle_before_and_after_a_resize_samples_the_new_texture) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(samples_a_target_across_a_resize, &child);
     check_child(&child);

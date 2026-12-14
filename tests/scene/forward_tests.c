@@ -100,6 +100,8 @@ static void make_world_then_ui(void) {
 // The UI over the world: its depth cleared, its node behind the world's shows over it.
 #define UI_OVER_WORLD {AT(0, 0), GREEN}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
+// Sets the native offscreen target's hooks, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- with no render callback, every scene with the forward pipeline, in the order they were created
 
 // The step's target, read once the render callback has drawn into it, whatever callback that is: the loop's hooks in
@@ -156,10 +158,12 @@ TEST_CHILD(renders_by_default) {
 }
 
 TEST(with_no_render_callback_scenes_made_before_the_loop_draw_in_creation_order_from_the_first_frame_until_one_is_set) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(renders_by_default, &child);
     check_child(&child);
 }
+#endif
 
 // ---- one color pass per camera, in order, with no group 2; a scene with no camera draws none
 
@@ -200,6 +204,7 @@ TEST_CHILD(passes_per_camera) {
 }
 
 TEST(the_forward_pipeline_draws_one_color_pass_per_camera_in_order_with_no_group_2_and_none_for_a_scene_without_one) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(passes_per_camera, &child);
     check_child(&child);
@@ -272,6 +277,7 @@ TEST_CHILD(forward_draws_own_pipeline) {
 }
 
 TEST(a_games_own_pipeline_of_prepare_get_cameras_get_camera_and_draw_with_its_own_depth_gives_the_forward_pipelines_pixels) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(forward_draws_own_pipeline, &child);
     check_child(&child);
@@ -306,6 +312,7 @@ TEST_CHILD(mixes_pipelines) {
 }
 
 TEST(in_one_frame_a_scene_drawn_by_a_games_own_pipeline_and_another_by_the_forward_one_both_appear_each_prepared_once) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(mixes_pipelines, &child);
     check_child(&child);
@@ -332,6 +339,7 @@ TEST_CHILD(renders_stale) {
 }
 
 TEST(a_stale_scene_rendered_forward_in_the_render_callback_is_logged_once_and_scene_0_is_ignored_silently) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(renders_stale, &child);
     CHECK_EQ_INT(0, child.exit_code);

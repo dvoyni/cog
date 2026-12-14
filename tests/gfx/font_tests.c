@@ -348,7 +348,10 @@ static void check_a_glyph_from_the_update(void) {
     const cog_gfx_object *page = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     CHECK(page != nullptr);
     CHECK_EQ_INT(COG_GFX_FORMAT_R8, page->texture.format);
+    // wgpu-native's texture, read natively alone until #1637.
+#if !WEB_LACKS(1637)
     CHECK_EQ_UINT(1, wgpuTextureGetMipLevelCount(page->gpu));
+#endif
     cog_on_update(nullptr, nullptr);
 }
 
@@ -362,6 +365,7 @@ TEST_CHILD(asks_for_a_glyph_from_the_update) {
 }
 
 TEST(a_glyph_asked_for_in_the_update_is_rasterized_in_the_background_uploaded_and_asked_again_is_the_same) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(asks_for_a_glyph_from_the_update, &child);
     check_child(&child);

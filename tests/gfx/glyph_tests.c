@@ -457,6 +457,7 @@ TEST_CHILD(preloads_a_text) {
 }
 
 TEST(after_preloading_a_text_and_a_few_steps_every_glyph_sprite_of_it_reads_ready) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(preloads_a_text, &child);
     check_child(&child);
@@ -496,6 +497,7 @@ TEST_CHILD(reads_pixel_and_bitmap_atlases) {
 }
 
 TEST(a_pixel_fonts_atlas_filters_nearest_and_a_bitmap_fonts_linear_both_rasterizing_at_16_pixels_per_em_by_default) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(reads_pixel_and_bitmap_atlases, &child);
     check_child(&child);

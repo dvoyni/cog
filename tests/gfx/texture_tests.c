@@ -390,10 +390,16 @@ TEST_CHILD(makes_every_type_and_format) {
 }
 
 TEST(every_type_and_uncompressed_format_is_created_with_data_and_updated_at_a_mip_a_layer_a_face_and_a_slice) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(makes_every_type_and_format, &child);
     check_child(&child);
 }
+
+// ---- Formats the device supports, and compressed formats as its features say: wgpu-native's, read natively alone
+// until #1637.
+
+#if !WEB_LACKS(1637)
 
 // ---- Formats the device supports
 
@@ -419,6 +425,7 @@ TEST_CHILD(reads_the_formats_supported) {
 }
 
 TEST(once_the_device_exists_every_uncompressed_format_is_supported_and_compressed_ones_as_its_features_say) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(reads_the_formats_supported, &child);
     check_child(&child);
@@ -494,23 +501,30 @@ TEST_CHILD(makes_astc_textures) {
 }
 
 TEST(bc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_bc_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
 TEST(etc2_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_etc2_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
 TEST(astc_textures_are_created_with_data_and_updated_in_whole_blocks_where_the_device_has_them) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_astc_textures, &child);
     CHECK_CHILD_OR_SKIP(&child);
 }
 
+#endif
+
+// Makes the native device without compression, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // A device made without compression.
 
 static void check_lacking(void) {
@@ -535,6 +549,7 @@ TEST_CHILD(makes_a_texture_the_device_lacks) {
 }
 
 TEST(a_compressed_texture_the_device_lacks_reads_failed_with_the_reason_logged_with_its_id_and_no_last_error) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(makes_a_texture_the_device_lacks, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -546,6 +561,7 @@ TEST(a_compressed_texture_the_device_lacks_reads_failed_with_the_reason_logged_w
              "ERROR: texture 0x%016llx: the device lacks texture-compression-bc, which BC1 needs\n", handle);
     CHECK(strstr(child.output, expected));
 }
+#endif
 
 // ---- Read back: mip 0's data, then an update
 
@@ -588,6 +604,7 @@ TEST_CHILD(reads_a_texture_back) {
 }
 
 TEST(mip_0_of_an_rgba8_texture_reads_back_what_its_data_held_and_then_its_update) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_a_texture_back, &child);
     check_child(&child);
@@ -618,6 +635,7 @@ TEST_CHILD(reads_the_target_as_a_texture) {
 }
 
 TEST(the_render_callbacks_target_is_a_texture_reading_ready_with_the_screens_size) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_target_as_a_texture, &child);
     check_child(&child);
@@ -683,6 +701,7 @@ TEST_CHILD(updates_a_loading_texture) {
 }
 
 TEST(updates_to_a_texture_still_loading_or_reloading_are_held_and_applied_after_its_loaders_data_in_order) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_a_loading_texture, &child);
     check_child(&child);

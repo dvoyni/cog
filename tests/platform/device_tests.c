@@ -142,6 +142,7 @@ TEST_CHILD(reads_the_gpu_offscreen) {
 }
 
 TEST(offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(reads_the_gpu_offscreen, &child);
     check_child(&child);
@@ -211,6 +212,7 @@ TEST_CHILD(calls_from_many_threads) {
 }
 
 TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_several_threads) {
+    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(calls_from_many_threads, &child);
     check_child(&child);

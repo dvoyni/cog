@@ -87,6 +87,7 @@ TEST_CHILD(reads_the_offscreen_target) {
 }
 
 TEST(the_offscreen_target_cleared_to_red_black_and_white_reads_back_exactly_in_bgra_order) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_offscreen_target, &child);
     check_child(&child);
@@ -111,6 +112,7 @@ TEST_CHILD(reads_the_window) {
 }
 
 TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_bgra_order) {
+    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(reads_the_window, &child);
@@ -167,6 +169,7 @@ TEST_CHILD(polls_a_readback) {
 }
 
 TEST(a_readback_reads_pending_with_no_data_when_started_ready_once_its_step_returns_kept_until_closed_failed_after) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(polls_a_readback, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -215,6 +218,7 @@ TEST_CHILD(reads_an_rgba8_texture) {
 }
 
 TEST(an_rgba8_texture_reads_back_the_bytes_it_was_created_with) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_an_rgba8_texture, &child);
     check_child(&child);
@@ -261,6 +265,7 @@ TEST_CHILD(reads_in_a_pass_and_a_stale_texture) {
 }
 
 TEST(a_read_inside_a_pass_or_of_a_stale_texture_returns_0_and_is_logged_and_of_handle_0_returns_0_silently) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_in_a_pass_and_a_stale_texture, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -290,6 +295,7 @@ TEST_CHILD(probes_a_wrong_pixel) {
 }
 
 TEST(the_probe_helper_fails_naming_the_point_and_both_colours) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(probes_a_wrong_pixel, &child);
     CHECK_EQ_INT(1, child.exit_code);
@@ -439,6 +445,7 @@ static void check_regions(void) {
 OFFSCREEN_CHILD(reads_regions, render_reads, 6, 5, check_regions)
 
 TEST(regions_of_a_mip_an_array_layer_a_cube_face_a_3d_slice_and_the_screen_read_back_their_bytes_rows_packed) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_regions, &child);
     check_child(&child);
@@ -489,6 +496,7 @@ static void check_formats(void) {
 OFFSCREEN_CHILD(reads_formats, render_reads, 0, 0, check_formats)
 
 TEST(every_uncompressed_colour_format_reads_back_as_stored_and_a_depth32f_attachment_cleared_to_a_quarter_reads_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_formats, &child);
     check_child(&child);
@@ -530,6 +538,7 @@ static void check_between_passes(void) {
 OFFSCREEN_CHILD(reads_between_passes, render_two_passes, 3, 2, check_between_passes)
 
 TEST(a_read_between_two_passes_shows_the_first_passs_pixels_and_not_the_seconds) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_between_passes, &child);
     check_child(&child);
@@ -583,6 +592,7 @@ static void check_buffer(void) {
 OFFSCREEN_CHILD(reads_a_buffer, render_reads, 0, 0, check_buffer)
 
 TEST(a_buffers_range_reads_back_its_bytes_the_same_polled_and_read_from_a_job) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_a_buffer, &child);
     check_child(&child);
@@ -653,6 +663,7 @@ OFFSCREEN_CHILD(refuses_textures, render_reads, 0, 0, check_texture_refusals)
     } while (0)
 
 TEST(a_read_of_a_compressed_depth16_depth24_stencil8_or_multisampled_texture_or_outside_its_level_returns_0_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_textures, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -706,6 +717,7 @@ static void check_buffer_refusals(void) {
 OFFSCREEN_CHILD(refuses_buffer_ranges, render_refusing_buffers, 0, 0, check_buffer_refusals)
 
 TEST(a_buffer_read_in_a_pass_past_the_end_or_off_multiples_of_4_returns_0_logged_and_of_handle_0_returns_0_silently) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_buffer_ranges, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -714,6 +726,8 @@ TEST(a_buffer_read_in_a_pass_past_the_end_or_off_multiples_of_4_returns_0_logged
     CHECK_EQ_STR(log, after_version(&child));
 }
 
+// Counts wgpu-native's staging buffers, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // A pending read closed: its staging buffer is held until its copy completes, then freed, and its handle is stale.
 
 static uint32_t staged_before, staged_while_pending, staged_after_close;
@@ -742,6 +756,7 @@ static void check_abandoned(void) {
 OFFSCREEN_CHILD(abandons_a_read, render_abandoning, 0, 0, check_abandoned)
 
 TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_its_handle_polls_failed_and_stale) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(abandons_a_read, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -749,3 +764,4 @@ TEST(a_pending_read_closed_frees_its_staging_buffer_once_its_copy_completes_and_
     CHECK(past_stale(&logs, "ERROR: cog_gfx_readback_poll: readback 0x"));
     CHECK_EQ_STR("", logs);
 }
+#endif

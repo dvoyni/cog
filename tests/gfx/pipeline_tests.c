@@ -231,6 +231,7 @@ TEST_CHILD(draws_attributes) {
 }
 
 TEST(attributes_of_several_formats_across_two_slots_one_per_instance_reach_the_shader_as_their_wgsl_types) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_attributes, &child);
     check_child(&child);
@@ -288,6 +289,7 @@ TEST_CHILD(draws_primitives) {
 }
 
 TEST(each_primitive_draws_its_shape) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_primitives, &child);
     check_child(&child);
@@ -321,6 +323,7 @@ TEST_CHILD(culls) {
 }
 
 TEST(no_culling_draws_both_windings_back_drops_the_clockwise_triangle_and_front_the_counter_clockwise_one) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(culls, &child);
     check_child(&child);
@@ -384,6 +387,7 @@ TEST_CHILD(blends) {
 }
 
 TEST(each_blend_preset_over_a_known_background_gives_the_colour_and_alpha_its_formula_says) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(blends, &child);
     check_child(&child);
@@ -444,6 +448,7 @@ TEST_CHILD(readies_pipelines) {
 }
 
 TEST(depth_depth_only_four_target_four_sample_and_compute_pipelines_read_ready_once_their_shader_does) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(readies_pipelines, &child);
     check_child(&child);
@@ -521,6 +526,7 @@ TEST_CHILD(refuses_mismatched_pipelines) {
 }
 
 TEST(a_pipeline_not_matching_the_passs_targets_is_refused_and_logged_and_the_frames_other_draws_still_show) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_mismatched_pipelines, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -573,6 +579,7 @@ TEST_CHILD(gets_pipelines) {
 }
 
 TEST(a_pipeline_get_gives_the_handle_its_loader_creates_into_and_0_for_an_id_holding_another_type) {
+    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(gets_pipelines, &child);
     CHECK_EQ_INT(0, child.exit_code);

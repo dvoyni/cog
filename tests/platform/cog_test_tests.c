@@ -177,6 +177,7 @@ TEST_CHILD(writes_counts_per_step) {
 }
 
 TEST(two_runs_of_one_test_give_the_same_updates_and_renders_step_by_step) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child first, second;
     SPAWN(writes_counts_per_step, &first);
     SPAWN(writes_counts_per_step, &second);
@@ -220,6 +221,7 @@ TEST_CHILD(renders_offscreen) {
 }
 
 TEST(offscreen_each_step_renders_once_into_a_target_in_the_screen_format_bgra8_srgb) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(renders_offscreen, &child);
     check_child(&child);
@@ -252,6 +254,7 @@ TEST_CHILD(quits_from_the_update) {
 }
 
 TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_nothing) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(quits_from_the_update, &child);
     check_child(&child);
@@ -286,6 +289,7 @@ TEST_CHILD(runs_twice_and_steps_from_the_render) {
 }
 
 TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_callback_fails) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(runs_twice_and_steps_from_the_render, &child);
     CHECK_EQ_INT(0, child.exit_code);
