@@ -33,9 +33,10 @@ static void keeping_what_scene_holds(void) {
     cog_node_set_material_instance_data(node, 0, COG_BYTES(tint));
     CHECK(settle_shader(sprite));
 
+    // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
+    // has come on the web.
     cog_test_lose_device();
-    CHECK(cog_test_step());
-    // The embedded shader is lost with the device, and requested again.
+    while (cog_gfx_shader_get_state(sprite) == COG_RESOURCE_READY) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_shader_get_state(sprite));
     CHECK(settle_shader(sprite));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(sprite));
@@ -54,7 +55,6 @@ TEST_CHILD(loss_keeps_what_scene_holds) {
 }
 
 TEST(a_material_its_bindings_and_a_nodes_instance_data_are_as_they_were_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(loss_keeps_what_scene_holds, &child);
     check_child(&child);
@@ -361,14 +361,14 @@ TEST_CHILD(loss_draws_again_after_two) {
 }
 
 TEST(a_scene_of_every_kind_of_node_draws_the_same_pixels_and_draws_once_everything_reads_ready_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1621);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loss_draws_again, &child);
     check_child(&child);
 }
 
 TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_node_drawing_as_before) {
-    SKIP_IF_WEB_LACKS(1621);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loss_draws_again_after_two, &child);
     check_child(&child);

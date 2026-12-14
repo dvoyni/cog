@@ -22,6 +22,7 @@ static int length(WGPUStringView text) {
 typedef struct copy {
     cog_gfx_readback_object *readback;
     const char *call; // the call that started it, for its failure
+    WGPUDevice device; // the device it was made on, whose loss fails it silently
     WGPUBuffer buffer;
     size_t bytes;            // the staging buffer's
     size_t padded_row_bytes; // its rows'
@@ -55,7 +56,7 @@ static void mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *to, 
             memcpy(packed + y * c->row_bytes, rows + c->first + y * c->padded_row_bytes, c->row_bytes);
         data = (cog_bytes){packed, size};
         wgpuBufferUnmap(c->buffer);
-    } else if (!cog_gfx_device_lost()) {
+    } else if (c->device == cog_gfx_device() && !cog_gfx_device_lost()) {
         cog_fail_later("%s: the copy could not be read: %.*s", c->call, length(message), message.data);
     }
     wgpuBufferRelease(c->buffer);
@@ -91,10 +92,9 @@ static copy *start_copy(const copy *planned, cog_gfx_readback *readback) {
     copy *c = cog_alloc(sizeof *c);
     *c = *planned;
     c->next = copies;
-    c->buffer = wgpuDeviceCreateBuffer(cog_gfx_device(), &(WGPUBufferDescriptor){
-                                                       .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
-                                                       .size = c->bytes,
-                                                   });
+    c->device = cog_gfx_device();
+    c->buffer = wgpuDeviceCreateBuffer(
+        c->device, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, .size = c->bytes});
     staging_buffers++;
     copies = c;
     c->readback = cog_gfx_readback_start(readback);

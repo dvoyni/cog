@@ -325,7 +325,6 @@ TEST_CHILD(keeps_atlases) {
 }
 
 TEST(a_managed_and_an_unmanaged_atlas_keep_their_handles_texture_handles_pages_and_sprites_infos_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(keeps_atlases, &child);
     check_child(&child);
@@ -410,7 +409,7 @@ TEST_CHILD(draws_managed_sprites_again) {
 }
 
 TEST(a_sheets_frames_and_a_png_sprite_draw_as_before_at_their_edges_and_smallest_mip_once_their_ids_are_ready_again) {
-    SKIP_IF_WEB_LACKS(1621);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_managed_sprites_again, &child);
     check_child(&child);
@@ -467,7 +466,7 @@ TEST_CHILD(fails_resized_sprites) {
 }
 
 TEST(a_reloads_insert_of_pixels_or_an_image_of_another_size_fails_its_sprite_logged_once) {
-    SKIP_IF_WEB_LACKS(1621);
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(fails_resized_sprites, &child);
     check_child(&child);
@@ -528,7 +527,7 @@ TEST_CHILD(refills_an_unmanaged_sprite) {
 }
 
 TEST(an_unmanaged_sprite_draws_transparent_black_after_a_loss_until_the_game_updates_it_then_draws_as_before) {
-    SKIP_IF_WEB_LACKS(1621);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refills_an_unmanaged_sprite, &child);
     check_child(&child);
@@ -631,7 +630,6 @@ TEST_CHILD(rasterizes_glyphs_again) {
 }
 
 TEST(a_fonts_glyphs_a_fallbacks_included_are_rasterized_again_into_their_places_after_a_loss_with_no_game_code) {
-    SKIP_IF_WEB_LACKS(1621);
     struct test_child child;
     SPAWN(rasterizes_glyphs_again, &child);
     check_child(&child);

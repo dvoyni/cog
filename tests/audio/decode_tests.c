@@ -1,9 +1,9 @@
 // The web's decoded sounds, decoded by the browser's decodeAudioData at the mix's rate, and by cog's own decoders where
-// the browser refuses a file: a sine in WAV, Ogg Vorbis and MP3 pending, then ready with its duration, and playing in
-// the mix; a WAV of known samples played as cog's decoders give it with the browser's decoder refusing; a small Ogg
-// Vorbis id loaded by its built-in loader; and a sound destroyed while it decodes (api.md, audio; architecture.md,
-// Audio and External libraries). Every engine test runs without an audio device, in a child each, a page of its own,
-// and on a fake surface, making no GPU device.
+// the browser refuses a file: a sine in WAV, Ogg Vorbis and MP3 pending, then ready with the file's own duration, and
+// playing in the mix; a WAV of known samples played as cog's decoders give it with the browser's decoder refusing; a
+// small Ogg Vorbis id loaded by its built-in loader; and a sound destroyed while it decodes (api.md, audio;
+// architecture.md, Audio and External libraries). Every engine test runs without an audio device, in a child each, a
+// page of its own, and on a fake surface, making no GPU device.
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -25,8 +25,28 @@ static const unsigned char sine_mp3[] = {
 #embed "fixtures/sine.mp3"
 };
 
-// A step's length, which a sound's duration may be off by.
-constexpr double frame_time = 1.0 / 60;
+// Counts the browser's decodes, in browserDecodeCount, and keeps the rate of the last one's AudioBuffer, in
+// lastDecodeRate.
+static void count_the_browsers_decodes(void) {
+    test_web_run_script("window.browserDecodeCount = 0;"
+                        "window.lastDecodeRate = 0;"
+                        "const decode = BaseAudioContext.prototype.decodeAudioData;"
+                        "BaseAudioContext.prototype.decodeAudioData = function (file) {"
+                        "  return decode.call(this, file).then((buffer) => {"
+                        "    browserDecodeCount++;"
+                        "    lastDecodeRate = buffer.sampleRate;"
+                        "    return buffer;"
+                        "  });"
+                        "};");
+}
+
+static int browser_decode_count(void) {
+    return test_web_run_script("return browserDecodeCount;");
+}
+
+static int last_decode_rate(void) {
+    return test_web_run_script("return lastDecodeRate;");
+}
 
 // Renders a second of a voice of sound, which plays the sine at its frequency on both channels, from 0.1 s to 0.9 s,
 // past any encoder's delay.
@@ -40,21 +60,24 @@ static void check_playing_the_sine(cog_sound sound) {
 }
 
 // ---- A second of a 44.1 kHz sine in WAV, Ogg Vorbis and MP3: each reads PENDING, then READY, decoded by the browser
-// at the mix's rate, its duration within a frame of its length, as natively, and plays in the mix. The MP3 is 46080
-// frames long, padded by LAME, as stream_tests.c says.
+// at the mix's rate, its duration the file's own, its frames over its rate, as natively, and plays in the mix. The MP3
+// is 46080 frames long, padded by LAME, as stream_tests.c says, which the browser's 48 kHz decode cannot be: 50155.1.
 
 static void check_decoding(cog_bytes data, double duration) {
+    const int decode_count_before = browser_decode_count();
     cog_sound sound = cog_sound_create(cog_new_resource_id(), data, false);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     CHECK_EQ_FLOAT(0, cog_sound_get_duration(sound), 0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
-    CHECK_EQ_UINT(rate, sound_of(sound)->sample_rate);
-    CHECK_EQ_FLOAT(duration, cog_sound_get_duration(sound), frame_time);
+    CHECK_EQ_INT(decode_count_before + 1, browser_decode_count());
+    CHECK_EQ_INT(rate, last_decode_rate());
+    CHECK_EQ_FLOAT(duration, cog_sound_get_duration(sound), 1e-6);
     check_playing_the_sine(sound);
     cog_sound_destroy(sound);
 }
 
 static void check_decoding_each_format(void) {
+    count_the_browsers_decodes();
     check_decoding(mono_sine_wav(), 1);
     check_decoding((cog_bytes){sine_ogg, sizeof sine_ogg}, 1);
     check_decoding((cog_bytes){sine_mp3, sizeof sine_mp3}, 46080.0 / mono_wav_rate);
@@ -108,13 +131,16 @@ TEST(with_the_browsers_decoder_refusing_a_48_khz_wav_reads_ready_through_cogs_de
 // gave reads READY after steps and plays.
 
 static void check_loading(void) {
+    count_the_browsers_decodes();
     cog_sound sound = cog_sound_get("music/small.ogg");
     CHECK(sound.id);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_sound_get_state(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle(sound));
     CHECK_EQ_INT(COG_RESOURCE_READY, settle_id("music/small.ogg"));
     CHECK(!sound_of(sound)->streamed);
-    CHECK_EQ_UINT(rate, sound_of(sound)->sample_rate);
+    CHECK_EQ_INT(1, browser_decode_count());
+    CHECK_EQ_INT(rate, last_decode_rate());
+    CHECK_EQ_FLOAT(1, cog_sound_get_duration(sound), 1e-6);
     check_playing_the_sine(sound);
 }
 
