@@ -237,8 +237,8 @@ TEST(a_down_and_up_of_each_scancode_between_two_steps_reads_its_key_pressed_and_
     check_child(&child);
 }
 
-// Down at the next step, repeats marked by the previous state never pressed again, and up; a message with no scancode,
-// as some injected input has, read by its virtual key's.
+// Down at the next step, repeats never pressed again, and up; a message with no scancode, as some injected input has,
+// read by its virtual key's.
 
 static key_description held_read[4], extended_read[2], without_scancode[2];
 
@@ -286,6 +286,41 @@ TEST_CHILD(win32_keys_holds_and_repeats) {
 TEST(a_key_down_reads_down_at_the_next_step_its_repeats_never_press_it_again_and_a_message_without_scancode_reads_its_virtual_keys) {
     struct test_child child;
     SPAWN(win32_keys_holds_and_repeats, &child);
+    check_child(&child);
+}
+
+// Downs Windows combined into one message, counting them, as it does with those the window has not read yet: the
+// first a press and the rest its repeats, and all of them repeats of a key already down.
+
+static key_description combined_read[2];
+
+// Sends the window the key of packed_scancode going down count times in one message, never down before.
+static void send_combined_downs(uint32_t packed_scancode, uint16_t count) {
+    SendMessageW(cog_window(), WM_KEYDOWN, virtual_key_of(packed_scancode),
+                 (make_key_lparam(packed_scancode, false, false, false) & ~(LPARAM)0xFFFF) | count);
+}
+
+static int body_reading_combined_downs(void *) {
+    cog_test_step();
+    send_combined_downs(scancode_a, 3);
+    cog_test_step();
+    describe(combined_read[0], sizeof combined_read[0], COG_KEY_A);
+    send_combined_downs(scancode_a, 2);
+    cog_test_step();
+    describe(combined_read[1], sizeof combined_read[1], COG_KEY_A);
+    send_up(scancode_a);
+    return 0;
+}
+
+TEST_CHILD(win32_keys_reads_combined_downs) {
+    CHECK_EQ_INT(0, run_windowed(body_reading_combined_downs));
+    CHECK_EQ_STR("down pressed repeated", combined_read[0]);
+    CHECK_EQ_STR("down repeated", combined_read[1]);
+}
+
+TEST(downs_combined_into_one_message_read_a_press_and_its_repeats_and_of_a_key_down_only_repeats) {
+    struct test_child child;
+    SPAWN(win32_keys_reads_combined_downs, &child);
     check_child(&child);
 }
 
@@ -380,8 +415,9 @@ TEST(print_screens_release_sent_alone_reads_pressed_and_released) {
     check_child(&child);
 }
 
-// Both Shifts held, then the left one up with no message, as Windows loses it: released once the thread's keyboard
-// state says it is up, the right one still down until its own release.
+// Both Shifts held, the right one's down marked as down before, as Windows marks it, since both are VK_SHIFT: both
+// pressed. Then the left one up with no message, as Windows loses it: released once the thread's keyboard state says
+// it is up, the right one still down until its own release.
 
 static key_description shifts_read[3][2];
 
@@ -389,7 +425,7 @@ static int body_losing_a_shift(void *) {
     cog_test_step();
     set_keys_down((const BYTE[]){VK_SHIFT, VK_LSHIFT, VK_RSHIFT}, 3);
     send_down(scancode_left_shift, false);
-    send_down(scancode_right_shift, false);
+    send_down(scancode_right_shift, true); // marked as down before: VK_SHIFT, both Shifts' virtual key, was
     cog_test_step();
     describe(shifts_read[0][0], sizeof shifts_read[0][0], COG_KEY_LEFT_SHIFT);
     describe(shifts_read[0][1], sizeof shifts_read[0][1], COG_KEY_RIGHT_SHIFT);
