@@ -3,8 +3,8 @@
 // no window; and the real DirectInput, which finds no pad on CI's runner (architecture.md, Input and Testing;
 // platform.h). Each test runs its body in a child, since the input state and cog_test_run are the process's.
 //
-// No pad is connected to CI's runners: a PlayStation or Switch Pro pad is checked by hand through the Windows
-// checklist.
+// No pad is connected to CI's runners, and the test of the real DirectInput skips on a machine with one: a PlayStation
+// or Switch Pro pad is checked by hand through the Windows checklist.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -21,6 +21,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbt.h>
+
+#include "win32_gamepads.h"
 
 // ---- the stand-in DirectInput
 
@@ -98,19 +100,9 @@ static void fake_close(void *device) {
     fake->acquired = false;
 }
 
-// A stand-in XInput without pads, so DirectInput's devices alone take slots.
-static bool get_no_xinput_state(uint32_t, cog_xinput_gamepad *) {
-    return false;
-}
-
-static bool get_no_xinput_capabilities(uint32_t, uint8_t *, uint16_t *) {
-    return false;
-}
-
-static void set_no_xinput_state(uint32_t, uint16_t, uint16_t) {}
-
+// The stand-in DirectInput, with XInput's stand-in finding no pad, so DirectInput's devices alone take slots.
 static void use_fake_dinput(void) {
-    cog_windows_xinput = (cog_xinput_calls){get_no_xinput_state, get_no_xinput_capabilities, set_no_xinput_state};
+    use_xinput_without_pads();
     cog_windows_dinput =
         (cog_dinput_calls){fake_enumerate, fake_list_raw_inputs, fake_open, fake_read, fake_acquire, fake_close};
 }
@@ -480,19 +472,22 @@ TEST(cog_gamepad_rumble_on_a_directinput_pads_slot_does_nothing) {
     check_child(&child);
 }
 
-// The real DirectInput, with XInput's stand-in finding no pad: no more pads take slots than it finds game controllers,
-// none where it finds none, as on CI, and nothing is logged.
+// The real DirectInput, with XInput's stand-in finding no pad: no pad takes a slot where it finds no game controller,
+// as on CI, and nothing is logged. A machine with a game controller attached skips it.
 
-static uint32_t real_device_count, real_connected_slot_count;
+static bool real_device_found;
+static uint32_t real_connected_slot_count;
 
-static void count_real_device(const cog_dinput_device *, void *) {
-    real_device_count++;
+static void note_real_device(const cog_dinput_device *device, void *) {
+    if (real_device_found) return;
+    printf("%s: DirectInput finds \"%s\"\n", game_controller_attached, device->name);
+    real_device_found = true;
 }
 
 static int body_reading_real_dinput(void *) {
     cog_windows_gamepads_start();
     cog_test_step();
-    cog_windows_dinput.enumerate(count_real_device, nullptr);
+    cog_windows_dinput.enumerate(note_real_device, nullptr);
     for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
         if (cog_is_gamepad_connected(slot)) real_connected_slot_count++;
     cog_windows_gamepads_stop();
@@ -500,17 +495,17 @@ static int body_reading_real_dinput(void *) {
 }
 
 TEST_CHILD(dinput_reads_the_real_one) {
-    cog_windows_xinput = (cog_xinput_calls){get_no_xinput_state, get_no_xinput_capabilities, set_no_xinput_state};
+    use_xinput_without_pads();
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     cog_on_update(update_nothing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_reading_real_dinput, nullptr));
-    CHECK(real_connected_slot_count <= real_device_count);
+    if (!real_device_found) CHECK_EQ_UINT(0, real_connected_slot_count);
 }
 
-TEST(the_real_directinput_connects_no_more_pads_than_it_finds_none_without_a_pad_and_logs_nothing) {
+TEST(the_real_directinput_connects_no_pad_where_it_finds_no_game_controller_and_logs_nothing) {
     struct test_child child;
-    SPAWN(dinput_reads_the_real_one, &child);
+    SPAWN_WITHOUT_GAME_CONTROLLERS(dinput_reads_the_real_one, &child);
     check_child(&child);
 }
 
