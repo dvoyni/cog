@@ -7,13 +7,22 @@
 
 #include <string.h>
 
+// The answers not freed yet, the main thread's.
+static uint32_t unread_answer_count;
+
+uint32_t cog_gfx_unread_answer_count(void) {
+    return unread_answer_count;
+}
+
 cog_gfx_answer *cog_gfx_answer_create(void) {
+    unread_answer_count++;
     cog_gfx_answer *answer = cog_alloc_zero(sizeof *answer);
     answer->error = WGPUErrorType_NoError;
     return answer;
 }
 
 static void free_answer(cog_gfx_answer *answer) {
+    unread_answer_count--;
     cog_free(answer->message);
     cog_free(answer->compilation_message);
     cog_free(answer);

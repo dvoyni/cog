@@ -17,11 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#if defined(__wasm__)
 #include "gfx/gpu.h"
-#else
-#include "gfx/native/native.h"
-#endif
 
 static uint8_t bytes[8 * 8 * 16 * 6];
 
@@ -392,7 +388,6 @@ TEST_CHILD(makes_every_type_and_format) {
 }
 
 TEST(every_type_and_uncompressed_format_is_created_with_data_and_updated_at_a_mip_a_layer_a_face_and_a_slice) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(makes_every_type_and_format, &child);
     check_child(&child);
@@ -591,7 +586,6 @@ TEST_CHILD(reads_a_texture_back) {
 }
 
 TEST(mip_0_of_an_rgba8_texture_reads_back_what_its_data_held_and_then_its_update) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_a_texture_back, &child);
     check_child(&child);
@@ -622,7 +616,6 @@ TEST_CHILD(reads_the_target_as_a_texture) {
 }
 
 TEST(the_render_callbacks_target_is_a_texture_reading_ready_with_the_screens_size) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_target_as_a_texture, &child);
     check_child(&child);
@@ -688,7 +681,6 @@ TEST_CHILD(updates_a_loading_texture) {
 }
 
 TEST(updates_to_a_texture_still_loading_or_reloading_are_held_and_applied_after_its_loaders_data_in_order) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_a_loading_texture, &child);
     check_child(&child);

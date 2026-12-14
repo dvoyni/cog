@@ -12,7 +12,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
@@ -157,6 +157,16 @@ static void lost(void *) {
     if (on_lost) on_lost();
 }
 
+// Loses the device, and steps until its lost event has come, however many steps the new device takes: natively the
+// step after the loss's, on the web some later. False if the engine quits first.
+static bool lose_and_wait(void) {
+    uint32_t before = losses;
+    cog_test_lose_device();
+    while (losses == before)
+        if (!cog_test_step()) return false;
+    return true;
+}
+
 // ---- a loader's resources requested again into their handles
 
 // The loader's calls, and the work its reload holds open until the body lets it go, so the reload is seen in flight.
@@ -260,7 +270,6 @@ TEST_CHILD(reloads_a_loaders_resources) {
 }
 
 TEST(a_loaders_texture_sampler_buffer_shader_and_pipeline_keep_their_handles_and_draw_again_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reloads_a_loaders_resources, &child);
     check_child(&child);
@@ -294,7 +303,7 @@ static void making_unmanaged_ones_again(void) {
     PROBE(QUAD_DRAWN);
 
     // Not made again: drawn with, they draw nothing, silently, and stay lost.
-    cog_test_lose_device();
+    CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_pipeline_get_state(quad.pipeline));
@@ -304,8 +313,7 @@ static void making_unmanaged_ones_again(void) {
     // Made again by the lost event, into the same handles, they draw again.
     cog_gfx_pipeline before = quad.pipeline;
     on_lost = make_unmanaged;
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK(settle(quad.pipeline));
     CHECK_EQ_UINT(2, losses);
     CHECK_EQ_UINT(before.id, quad.pipeline.id);
@@ -324,7 +332,6 @@ TEST_CHILD(makes_unmanaged_ones_again) {
 }
 
 TEST(unmanaged_resources_draw_nothing_after_a_loss_until_the_lost_event_creates_them_again_into_their_handles) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(makes_unmanaged_ones_again, &child);
     const char *output = after_version(&child);
@@ -336,8 +343,6 @@ TEST(unmanaged_resources_draw_nothing_after_a_loss_until_the_lost_event_creates_
     CHECK_EQ_STR("", end + strlen(" holds a texture already\n"));
 }
 
-// Holds wgpu-native's readbacks and counts their staging buffers, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- a readback pending at the loss
 
 static struct {
@@ -376,12 +381,10 @@ TEST_CHILD(fails_a_pending_readback) {
 }
 
 TEST(a_readback_pending_at_the_loss_reads_failed_and_logs_nothing) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fails_a_pending_readback, &child);
     check_child(&child);
 }
-#endif
 
 // ---- the lost event: once, before the update, with no frame rendered for the loss
 
@@ -390,11 +393,14 @@ static void calling_the_lost_event_once(void) {
     CHECK(settle(quad.pipeline));
     on_lost = make_unmanaged;
     memset(calls, 0, sizeof calls);
-    cog_test_lose_device();
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
-    // The loss's step updates and renders nothing; the next delivers the event before its update, then renders.
+    CHECK(lose_and_wait());
+    // The loss's steps update and render nothing until the new device has come, natively the loss's own alone, so
+    // "ULUR" there; the next delivers the event before its update, then renders.
+    size_t length = strlen(calls);
+    CHECK(length >= 4 && strspn(calls, "U") == length - 3 && strcmp(calls + length - 3, "LUR") == 0);
+#if !defined(__wasm__)
     CHECK_EQ_STR("ULUR", calls);
+#endif
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
 }
@@ -406,7 +412,6 @@ TEST_CHILD(calls_the_lost_event_once) {
 }
 
 TEST(the_lost_event_is_called_once_before_the_next_update_and_no_frame_renders_for_the_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(calls_the_lost_event_once, &child);
     check_child(&child);
@@ -438,7 +443,6 @@ TEST_CHILD(loses_from_a_job) {
 }
 
 TEST(a_loss_asked_for_from_a_job_on_a_worker_loses_the_device_at_the_next_step) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loses_from_a_job, &child);
     check_child(&child);
@@ -534,8 +538,7 @@ static void updating_a_reloading_texture(void) {
     CHECK(picture_reads(white));
 
     // Its update is lost with the device: it comes back as its loader makes it.
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK(settle_id("loss/picture"));
     CHECK(picture_reads(texels));
 
@@ -559,7 +562,6 @@ TEST_CHILD(updates_a_reloading_texture) {
 }
 
 TEST(a_managed_textures_update_is_lost_with_the_device_and_one_made_in_the_lost_event_lands_after_its_reload) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_a_reloading_texture, &child);
     check_child(&child);
@@ -608,8 +610,7 @@ static void render_window(void *, cog_gfx_texture target) {
 static void presenting_the_window_again(void) {
     window_clear = (cog_vec4){1, 0, 0, 1};
     PROBE(WINDOW_CLEARED(0, 0, 255));
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     window_clear = (cog_vec4){0, 1, 0, 1};
     PROBE(WINDOW_CLEARED(0, 255, 0));
     CHECK_EQ_UINT(1, losses);
@@ -622,7 +623,6 @@ TEST_CHILD(presents_the_window_again) {
 }
 
 TEST(a_windows_surface_is_configured_again_on_the_new_device_and_presents_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(presents_the_window_again, &child);
@@ -668,14 +668,10 @@ static void drawing_bindings_again(void) {
     make_unmanaged();
     CHECK(settle(quad.pipeline));
     PROBE(TINTED);
-    // wgpu-native's uniform blocks and bind groups, counted natively alone until #1637.
-#if !WEB_LACKS(1637)
     CHECK(cog_gfx_uniform_block_count() > 0);
     CHECK(cog_gfx_bind_group_count() > 0);
-#endif
     // Uniform blocks or bind groups of the old device drawn with would log the device's errors, which fail the child.
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK(settle(quad.pipeline));
     PROBE(TINTED);
 }
@@ -687,7 +683,6 @@ TEST_CHILD(draws_bindings_again) {
 }
 
 TEST(bindings_set_before_the_pipeline_a_data_binding_among_them_draw_again_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_bindings_again, &child);
     check_child(&child);
@@ -712,12 +707,11 @@ static void passing_into_a_lost_target(void) {
     picture.texture.id = cog_new_resource_id().id;
     make_target();
     CHECK(picture_reads(green));
-    cog_test_lose_device();
+    CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
     on_lost = make_target;
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     while (cog_gfx_texture_get_state(picture.texture) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(picture_reads(green));
     CHECK_EQ_UINT(2, losses);
@@ -730,7 +724,6 @@ TEST_CHILD(passes_into_a_lost_target) {
 }
 
 TEST(a_pass_into_a_lost_render_target_draws_nothing_silently_until_the_lost_event_makes_it_again) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(passes_into_a_lost_target, &child);
     check_child(&child);
@@ -807,8 +800,7 @@ static void drawing_strips_again(void) {
     cog_resources_load(&id, 1);
     CHECK(settle_id(id));
     PROBE(HALVES);
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK(settle_id(id));
     PROBE(HALVES);
     CHECK_EQ_UINT(1, losses);
@@ -821,7 +813,6 @@ TEST_CHILD(draws_strips_again) {
 }
 
 TEST(an_indexed_strip_and_an_indirect_draw_a_dispatch_wrote_the_arguments_of_draw_again_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_strips_again, &child);
     check_child(&child);
@@ -844,9 +835,7 @@ static void decoding_across_a_loss(void) {
     // Decoding while the device is lost, it lands on the new one.
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     picture.texture = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(rgba_png), true);
-    cog_test_lose_device();
-    CHECK(cog_test_step());
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(picture.texture));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
@@ -862,7 +851,6 @@ TEST_CHILD(decodes_across_a_loss) {
 }
 
 TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_across_a_loss, &child);
     check_child(&child);
@@ -914,8 +902,7 @@ static void updating_a_reloading_buffer(void) {
     CHECK(numbers_read(updated_once));
 
     // Its update is lost with the device: it comes back as its loader makes it.
-    cog_test_lose_device();
-    CHECK(cog_test_step());
+    CHECK(lose_and_wait());
     CHECK(settle_id("loss/numbers"));
     CHECK(numbers_read(loaded));
 
@@ -939,7 +926,6 @@ TEST_CHILD(updates_a_reloading_buffer) {
 }
 
 TEST(a_managed_buffers_update_is_lost_with_the_device_and_one_made_in_the_lost_event_lands_after_its_reload) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_a_reloading_buffer, &child);
     check_child(&child);
@@ -957,7 +943,7 @@ static void writing_an_atlas_as_the_device_is_lost(void) {
     uint32_t generated = cog_gfx_layer_mips_generated[0];
     // Written at step 2 of the step whose acquire takes the loss, before any end of frame generates its mips.
     cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
-    cog_test_lose_device();
+    CHECK(lose_and_wait());
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(1, losses);
     CHECK_EQ_UINT(generated, cog_gfx_layer_mips_generated[0]);
@@ -970,7 +956,6 @@ TEST_CHILD(writes_an_atlas_as_the_device_is_lost) {
 }
 
 TEST(an_atlas_layer_written_in_the_step_the_device_is_lost_has_no_mips_generated_on_the_released_texture) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(writes_an_atlas_as_the_device_is_lost, &child);
     check_child(&child);

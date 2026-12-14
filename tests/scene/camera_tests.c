@@ -476,7 +476,6 @@ TEST_CHILD(projects) {
 }
 
 TEST(fov_y_near_far_and_an_orthographic_height_change_the_image_as_set_and_a_square_stays_square_in_a_2_to_1_viewport) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(projects, &child);
     check_child(&child);
@@ -510,7 +509,6 @@ TEST_CHILD(follows_the_node) {
 }
 
 TEST(moving_and_turning_the_cameras_node_moves_the_image_and_a_node_along_plus_y_shows_in_the_upper_half) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(follows_the_node, &child);
     check_child(&child);
@@ -541,7 +539,6 @@ TEST_CHILD(splits) {
 }
 
 TEST(two_cameras_with_viewports_on_each_half_draw_split_screen_and_all_zero_covers_the_whole_target) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(splits, &child);
     check_child(&child);
@@ -597,7 +594,6 @@ TEST_CHILD(draws_into_a_texture) {
 }
 
 TEST(a_camera_with_its_own_target_draws_into_it_not_the_pipelines_and_a_later_cameras_material_binding_it_shows_it) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_into_a_texture, &child);
     check_child(&child);
@@ -650,7 +646,6 @@ TEST_CHILD(camera_layers) {
 }
 
 TEST(a_ui_camera_of_layers_2_with_a_later_order_and_keep_color_draws_over_the_world_and_keep_depth_tests_its_depth) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(camera_layers, &child);
     check_child(&child);
@@ -689,7 +684,6 @@ TEST_CHILD(clears_a_viewport) {
 }
 
 TEST(a_camera_whose_viewport_leaves_part_of_the_target_out_clears_only_its_viewport_colour_and_depth_as_it_keeps_them) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(clears_a_viewport, &child);
     check_child(&child);
@@ -721,7 +715,6 @@ TEST_CHILD(keeps_depth_alone) {
 }
 
 TEST(the_first_camera_drawing_into_a_target_in_a_frame_clears_all_its_depth_even_with_keep_depth_or_a_viewport) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(keeps_depth_alone, &child);
     check_child(&child);
@@ -774,7 +767,6 @@ TEST_CHILD(anchors) {
 }
 
 TEST(after_a_render_a_quad_at_a_world_position_draws_at_its_target_pixel_and_an_own_target_gives_its_own_size) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(anchors, &child);
     check_child(&child);

@@ -1,13 +1,13 @@
-// The frame's uniform memory on wgpu-native's device (architecture.md, Graphics, Bindings): blocks of uniform buffers,
-// each kept with a copy on the CPU that data bindings are written into, each at a multiple of WebGPU's offset
-// alignment, and that is written to its buffer as the frame is submitted, before the frame's commands run. A block
-// a frame wrote is not written again until the GPU has finished that frame, as sokol_gfx's per-frame uniform blocks,
-// so a draw reads the bytes it was given. The memory grows by a block whenever a frame needs more than the blocks free.
-// All of it is the main thread's.
+// The frame's uniform memory through webgpu.h on every system (architecture.md, Graphics, Bindings): blocks of uniform
+// buffers, each kept with a copy on the CPU that data bindings are written into, each at a multiple of WebGPU's offset
+// alignment, and that is written to its buffer as the frame is submitted, before the frame's commands run. A block a
+// frame wrote is not written again until the GPU has finished that frame, as sokol_gfx's per-frame uniform blocks, so a
+// draw reads the bytes it was given. The memory grows by a block whenever a frame needs more than the blocks free. All
+// of it is the main thread's.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
 #include <string.h>
 

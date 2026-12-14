@@ -103,8 +103,8 @@ static void first_line(const char *command, char *line, size_t size) {
 
 #endif
 
-// The GPU fields read after the device is made, which on the web an offscreen run makes only with its target and its
-// frames, once #1619 has landed. Copied, since the strings are the engine's only until cog_test_run returns.
+// The GPU fields read after the device is made, which on the web an offscreen run waits for before its body. Copied,
+// since the strings are the engine's only until cog_test_run returns.
 static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[128];
 
 static int body_reading_the_gpu(void *) {
@@ -119,14 +119,19 @@ static int body_reading_the_gpu(void *) {
 
 // The GPU fields: "" before the device, the adapter's after, offscreen and windowed. On macOS the vendor is Apple's,
 // and the GPU's name the one system_profiler gives, as "Apple M2 Pro", where it names a chipset; a virtual Mac's names
-// none.
+// none. The browser names the GPU's vendor but not the GPU itself, unless the user unmasks it, so on the web the name
+// may be "".
 
 static void check_the_gpu_around(const cog_test_desc *desc) {
     cog_platform_info before = cog_get_platform_info();
     CHECK_EQ_STR("", before.gpu_vendor);
     CHECK_EQ_STR("", before.gpu_name);
     CHECK_EQ_INT(0, cog_test_run(desc, body_reading_the_gpu, nullptr));
+#if defined(__wasm__)
+    CHECK(*vendor_after);
+#else
     CHECK(*name_after);
+#endif
     CHECK_EQ_STR(adapter_name, name_after);
     CHECK_EQ_STR(adapter_vendor, vendor_after);
 #if TARGET_OS_OSX
@@ -142,7 +147,6 @@ TEST_CHILD(reads_the_gpu_offscreen) {
 }
 
 TEST(offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_gpu_offscreen, &child);
     check_child(&child);
@@ -207,12 +211,15 @@ static int body_calling_from_many_threads(void *) {
 TEST_CHILD(calls_from_many_threads) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body_calling_from_many_threads,
                                  nullptr));
+#if defined(__wasm__)
+    CHECK(*first_copy[5]); // the GPU's vendor, the device being made, which the browser names though not the GPU
+#else
     CHECK(*first_copy[6]); // the GPU's name, the device being made
+#endif
     CHECK_EQ_UINT(0, mismatches);
 }
 
 TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_several_threads) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(calls_from_many_threads, &child);
     check_child(&child);

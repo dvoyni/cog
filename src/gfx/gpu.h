@@ -15,15 +15,19 @@
 WGPUDevice cog_gfx_device(void);
 WGPUQueue cog_gfx_queue(void);
 
-// Catches the device's errors from here to cog_gfx_object_caught, which ends the catch for what was made or written
-// into object since, first filling object with fill, if given, where its GPU object was made. Natively the device
-// answers at once: object is filled only once the device took it, since one it refused cannot be, and it is false,
-// with the first error's message in why, if an error came. On the web the answer comes in a later frame, from
-// wgpuInstanceProcessEvents: object is filled inside the catch, so filling one the device refused raises no error of
-// its own, and it is true; if an error came, refused is called then with object and the error's message, unless object
-// no longer holds the GPU object it held at the call, as once released, unmade or made again. Object is held until the
-// answer.
+// Catches the device's errors from here to cog_gfx_caught or cog_gfx_object_caught, which ends the catch. Natively the
+// device answers at once: cog_gfx_caught is false, with the first error's message in why, if an error came. On the
+// web the answer comes in a later frame, from wgpuInstanceProcessEvents: cog_gfx_caught is true, and an error that
+// came is logged then.
 void cog_gfx_catch_errors(void);
+bool cog_gfx_caught(char why[cog_gfx_why_size]);
+
+// Ends the catch as cog_gfx_caught does, for what was made or written into object since, first filling object with
+// fill, if given, where its GPU object was made. Natively object is filled only once the device took it, since one it
+// refused cannot be, and it is false, with the first error's message in why, if an error came. On the web object is
+// filled inside the catch, so filling one the device refused raises no error of its own, and it is true; if an error
+// came, refused is called then with object and the error's message, unless object no longer holds the GPU object it
+// held at the call, as once released, unmade or made again. Object is held until the answer.
 bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *object),
                            void (*refused)(cog_gfx_object *object, const char *why), char why[cog_gfx_why_size]);
 
@@ -33,10 +37,9 @@ bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *
 bool cog_gfx_copy_bitmap(const cog_gfx_write *write, char why[cog_gfx_why_size]);
 #endif
 
-// Drops the cached bind groups holding object, as its GPU object is released or replaced, and those made with layout,
-// as it goes: natively groups.c's; on the web there are none yet.
-void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
-void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
+// Whether the device is lost, or being destroyed to be made again: a frame then submits nothing, and a readback's copy
+// that fails is not logged. On the web, never yet.
+bool cog_gfx_device_lost(void);
 
 // ---- Limits
 
@@ -87,6 +90,10 @@ static inline bool cog_gfx_answered(const cog_gfx_answer *answer) {
 
 // Frees answer, or has it freed as its last part comes. NULL does nothing.
 void cog_gfx_answer_release(cog_gfx_answer *answer);
+
+// For tests: the answers not freed yet, each from its creation until its owner has read and released it, or until its
+// last part has come once released early: on the web, a shader's or a pipeline's until it is ready or failed.
+uint32_t cog_gfx_unread_answer_count(void);
 
 // The name of an error type, as messages give it: "validation", "out of memory", "internal" or "unknown".
 const char *cog_gfx_error_name(WGPUErrorType type);
@@ -175,5 +182,103 @@ WGPUTextureView cog_gfx_make_view(const cog_gfx_object *texture);
 
 // For tests: how many GPU buffers the device has made, and how many of them it has released, atomically.
 extern uint32_t cog_gfx_gpu_buffers_made, cog_gfx_gpu_buffers_released;
+
+// ---- Frames and passes (gpu_frame.c)
+
+// Starts a frame drawing into target, whose texture, screen's, is acquired, the textures following the screen made at
+// its size first: the render callback runs until cog_gfx_frame_end, which ends a pass it left begun, submits the
+// frame's commands, if submit, after the uniform memory its data bindings wrote and the mips of the layers written,
+// and maps its readbacks' copies unless a test holds them: true if it mapped any.
+cog_gfx_texture cog_gfx_frame_begin(const cog_gfx_object *screen, cog_gfx_texture target);
+bool cog_gfx_frame_end(bool submit);
+
+// Whether a drawing call may run: inside the render callback. Otherwise it fails call.
+bool cog_gfx_may_draw(const char *call);
+
+// Whether a pass is begun in the render callback, encoded or not; and its encoder, NULL outside one, and while the one
+// begun draws nothing, refused or waiting for a texture.
+bool cog_gfx_in_pass(void);
+WGPURenderPassEncoder cog_gfx_pass_begun(void);
+
+// The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
+// callback.
+WGPUCommandEncoder cog_gfx_frame_encoder(void);
+
+// The size of the pass encoded's attachments; {0, 0} outside one.
+cog_size cog_gfx_pass_size(void);
+
+// Whether the pass encoded renders into texture, as an attachment or a resolve.
+bool cog_gfx_pass_renders_into(const cog_gfx_object *texture);
+
+// Forgets what draws were given, gpu_draw.c's: called as each pass ends, and the frame with it.
+void cog_gfx_draw_reset(void);
+
+// ---- The frame's uniform memory (gpu_uniforms.c)
+
+// Data bindings are written into blocks of this size, each at a multiple of the alignment; cog_gfx_uniforms_submit
+// writes the blocks a frame wrote to the GPU, submits the frame's commands, and keeps them unwritten until the GPU has
+// finished it.
+constexpr uint32_t cog_gfx_uniform_block_size = cog_gfx_max_uniform_size;
+
+typedef struct cog_gfx_uniform {
+    WGPUBuffer buffer; // the block's
+    uint32_t offset;
+} cog_gfx_uniform;
+
+// Copies data, at most the max uniform size, into the frame's uniform memory: where it lies until the GPU reads it.
+cog_gfx_uniform cog_gfx_uniform_write(cog_bytes data);
+void cog_gfx_uniforms_submit(WGPUQueue queue, WGPUCommandBuffer commands);
+
+// A device loss's: releases every block, made on the lost device, counting every frame submitted as finished, so the
+// memory grows again on the new one.
+void cog_gfx_uniforms_lose(void);
+
+// For tests: the blocks the uniform memory has grown to.
+uint32_t cog_gfx_uniform_block_count(void);
+
+// ---- Bind groups, cached (gpu_groups.c)
+
+// An entry of one: the WebGPU entry, its offset 0 where it takes a dynamic offset, and the buffer, texture or sampler
+// it holds, NULL for a uniform block.
+typedef struct cog_gfx_group_entry {
+    WGPUBindGroupEntry entry;
+    const cog_gfx_object *object;
+} cog_gfx_group_entry;
+
+// The bind group of layout with count entries, sorted by binding: the one cached for the same layout and entries, or
+// one made and cached; NULL with the device's reason in why if it refused it, as natively it answers at once. It stays
+// valid while cached.
+WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group_entry *entries, uint32_t count,
+                                 char why[cog_gfx_why_size]);
+
+// Drops the cached bind groups holding object, as its GPU object is released or replaced, and those made with layout,
+// as it goes.
+void cog_gfx_bind_groups_forget(const cog_gfx_object *object);
+void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout layout);
+
+// A device loss's: drops every cached bind group, made on the lost device.
+void cog_gfx_bind_groups_forget_all(void);
+
+// For tests: the bind groups cached.
+uint32_t cog_gfx_bind_group_count(void);
+
+// ---- Mips (gpu_mips.c)
+
+// A device loss's: releases the mips' shader, layout and pipelines, made on the lost device, so the next generation
+// makes them on the new one.
+void cog_gfx_mips_lose(void);
+
+// ---- Readbacks' copies (gpu_readback.c)
+
+// Maps the copies the frame's commands made, now submitted: true if there were any. Each lands its readback once its
+// staging buffer is mapped.
+bool cog_gfx_readbacks_map(void);
+
+// A device loss's: lands the readbacks whose copies a test held back, unmapped, FAILED.
+void cog_gfx_readbacks_abandon(void);
+
+// For tests: the staging buffers readbacks' copies hold now, each from its read until its copy is mapped and lands, or
+// fails, whether its readback was closed or not.
+uint32_t cog_gfx_staging_buffer_count(void);
 
 #endif // COG_GFX_GPU_H

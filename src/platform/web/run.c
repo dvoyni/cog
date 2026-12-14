@@ -73,9 +73,11 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
         if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+        // The frame whose acquire delivers it, rendering nothing, is presented at once.
         while (cog_hooks.acquire == cog_gfx_acquire_offscreen && !cog_gfx_has_device()) {
             cog_web_wait_for_frame();
             cog_gfx_acquire_offscreen();
+            cog_gfx_present_offscreen();
         }
     } else {
         // The canvas, open before the body; without WebGPU the engine cannot go on. Its keys are heard and the layout

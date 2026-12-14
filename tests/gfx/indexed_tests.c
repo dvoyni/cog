@@ -163,7 +163,6 @@ TEST_CHILD(draws_indexed) {
 }
 
 TEST(quads_drawn_indexed_with_16_and_32_bit_indices_as_lists_and_as_strips_each_show_whole_in_their_quadrant) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_indexed, &child);
     check_child(&child);
@@ -238,7 +237,6 @@ TEST_CHILD(draws_instances) {
 }
 
 TEST(sixteen_instances_of_a_quad_placed_by_a_per_instance_attribute_each_show_in_their_colour_by_instance_index) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_instances, &child);
     check_child(&child);
@@ -326,7 +324,6 @@ TEST_CHILD(draws_indirect) {
 }
 
 TEST(indirect_draws_indexed_and_not_take_their_counts_at_an_offset_and_arguments_a_dispatch_wrote_that_frame) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_indirect, &child);
     check_child(&child);
@@ -444,7 +441,6 @@ TEST_CHILD(refuses_indexed_draws) {
 }
 
 TEST(draws_outside_a_pass_of_a_compute_pipeline_past_their_buffers_or_without_their_usages_do_nothing_and_log_why) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_indexed_draws, &child);
     CHECK_EQ_INT(0, child.exit_code);

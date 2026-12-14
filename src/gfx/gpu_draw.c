@@ -1,10 +1,10 @@
-// Drawing on wgpu-native's device (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and drawing): the
-// pipeline, vertex and index buffers and bindings set in the render callback; the viewport and scissor of the pass
-// begun; draws into it, indexed, instanced and indirect; and compute dispatches outside passes, each in a compute pass
-// of its own on the frame's commands, in order with the render passes. Each draw or dispatch checks what it reads
-// before it encodes anything, since one WebGPU validation error loses the frame: the bindings its pipeline's shader
-// declares against those set, never a texture the pass renders into, whose bind groups it sets, cached, and the ranges
-// its buffers hold. All of it is the main thread's.
+// Drawing through webgpu.h on every system (api.md, Drawing; architecture.md, Graphics, Bindings, and Passes and
+// drawing): the pipeline, vertex and index buffers and bindings set in the render callback; the viewport and scissor of
+// the pass begun; draws into it, indexed, instanced and indirect; and compute dispatches outside passes, each in a
+// compute pass of its own on the frame's commands, in order with the render passes. Each draw or dispatch checks what
+// it reads before it encodes anything, since one WebGPU validation error loses the frame: the bindings its pipeline's
+// shader declares against those set, never a texture the pass renders into, whose bind groups it sets, cached, and the
+// ranges its buffers hold. All of it is the main thread's.
 //
 // What is set is kept until replaced or the pass ends, across pipeline changes: a ready pipeline's object, which stays
 // until the frame ends; a hold on each ready buffer, texture and sampler, whose GPU object a destroy releases only at
@@ -15,7 +15,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "cog.h"
 
 #include <inttypes.h>
