@@ -10,7 +10,8 @@
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
 // RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events,
 // keys and XKB's, go to x11_keys.c, and text input's changes too; IBus's input context follows the focus, and what IBus
-// sent is read after each frame's events; a focus loss drops a Compose sequence in progress.
+// sent is read after each frame's events; a focus loss drops a Compose sequence in progress. The mouse's events,
+// XInput 2's, go to x11_mouse.c.
 //
 // The minimum size and resizability are WM_NORMAL_HINTS: a window that isn't resizable has the size last given it as
 // both its minimum and its maximum, but while fullscreen is asked, so that the window manager can size it to the
@@ -261,6 +262,7 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     cog_xlib.XFlush(connection);
     cog_x11_open_keyboard();
     cog_x11_apply_text_input(changes);
+    cog_x11_open_mouse();
     state = (cog_window_state){.size = asked.size, .scale = read_scale()};
     report();
     cog_x11_apply_cursor(changes);
@@ -336,6 +338,7 @@ static void handle(XEvent *event) {
         break;
     default:
         cog_x11_read_keyboard_event(event);
+        cog_x11_read_mouse_event(event);
         cog_x11_read_display_event(event);
         break;
     }
