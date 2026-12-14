@@ -23,6 +23,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "win32_real_input.h"
+
 // What the callbacks heard, in order, each as a word or two and a space: written on the update's thread, read by the
 // body once its step has waited for the update.
 static char heard[1024];
@@ -372,10 +374,14 @@ TEST(wm_activate_gives_a_focus_gain_and_wa_inactive_a_loss) {
 static const char *foreground_refused; // why the test could not take the foreground, if it could not
 static char heard_activating_cog[64], heard_activating_own[64], heard_activating_cog_again[64];
 
-// Steps until the update reads focus as wanted, or gives up after enough steps: a guard against a hang where
-// activation never reaches the window, not a measure of time.
-static void step_until_focus(bool focused) {
-    for (int i = 0; i < 100 && read_in_update.focused != focused; i++) cog_test_step();
+// Steps with no limit until the update reads focus as wanted, which the activation brings in its own time, for as long
+// as activated_window keeps the foreground. Where another window takes it first, prints which.
+static void step_until_focus(bool focused, HWND activated_window) {
+    while (read_in_update.focused != focused && GetForegroundWindow() == activated_window && cog_test_step()) {}
+    if (read_in_update.focused == focused) return;
+    print_window(focused ? "the focus never came; the foreground window"
+                         : "the focus never left; the foreground window",
+                 GetForegroundWindow());
 }
 
 static int body_activating_windows(void *) {
@@ -392,15 +398,15 @@ static int body_activating_windows(void *) {
         DestroyWindow(own);
         return 0;
     }
-    step_until_focus(true);
+    step_until_focus(true, cog_window());
     snprintf(heard_activating_cog, sizeof heard_activating_cog, "%s", heard);
     heard[0] = '\0';
     SetForegroundWindow(own);
-    step_until_focus(false);
+    step_until_focus(false, own);
     snprintf(heard_activating_own, sizeof heard_activating_own, "%s", heard);
     heard[0] = '\0';
     SetForegroundWindow(cog_window());
-    step_until_focus(true);
+    step_until_focus(true, cog_window());
     snprintf(heard_activating_cog_again, sizeof heard_activating_cog_again, "%s", heard);
     DestroyWindow(own);
     return 0;

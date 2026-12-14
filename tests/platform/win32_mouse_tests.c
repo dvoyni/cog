@@ -22,6 +22,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "win32_real_input.h"
+
 static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
     CHECK_EQ_FLOAT(expected.x, actual.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.y, actual.y, 1e-4f);
@@ -404,8 +406,9 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down) {
 // The real mouse, on CI's disposable runner alone: SendInput's moves, buttons and wheel reach the window as a mouse's
 // would, and with the foreground, the lock's relative motion reads in the delta and focus moving to another window
 // releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until what
-// it waits for arrives, with no limit. Each body first raises the window above every other, without activating it:
-// shown without activation, it can open behind the window in front, which then takes the pointer's moves and clicks.
+// it waits for arrives, with no limit. Each body first raises the window above every other, without activating it,
+// since shown without activation it can open behind the window in front, which then takes the pointer's moves and
+// clicks; and moves it where no shell surface covers the points it uses (win32_real_input.h).
 
 static bool on_github_actions(void) {
     const char *actions = getenv("GITHUB_ACTIONS");
@@ -421,10 +424,6 @@ static bool on_github_actions(void) {
 
 static const char foreground_refused[] = "Windows refuses the foreground to this process, so its windows cannot be "
                                          "activated";
-
-static void raise_above_other_windows(void) {
-    SetWindowPos(cog_window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-}
 
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
@@ -454,15 +453,14 @@ static bool move_pointer_to_screen(int32_t x, int32_t y) {
 // Moves the pointer to the client area's point x, y: false, saying why, where another window lies over the point or
 // SendInput refuses the move, so the test fails rather than waits for the move forever.
 static bool move_pointer_to(int32_t x, int32_t y) {
+    if (!is_client_point_uncovered(cog_window(), (POINT){x, y})) return false;
     POINT at = {x, y};
     ClientToScreen(cog_window(), &at);
-    HWND window_at_point = WindowFromPoint(at);
-    if (window_at_point == cog_window()) return move_pointer_to_screen(at.x, at.y);
-    char class_name[256] = "";
-    GetClassNameA(window_at_point, class_name, sizeof class_name);
-    printf("a window of class \"%s\" lies over the client area's point %d, %d\n", class_name, (int)x, (int)y);
-    return false;
+    return move_pointer_to_screen(at.x, at.y);
 }
+
+// The client point most bodies move the pointer to, the one place the window needs uncovered for them.
+static const POINT pointer_point[] = {{40, 30}};
 
 // A screen point outside the window's frame: left of it, or right of it where it touches the desktop's left edge.
 static POINT point_outside_window(void) {
@@ -514,7 +512,7 @@ static bool step_until_button(cog_mouse_button button, bool down) {
 static cog_vec2 real_first, real_second, real_delta;
 
 static int body_moving_the_real_pointer(void *) {
-    raise_above_other_windows();
+    place_where_uncovered(cog_window(), (const POINT[]){{40, 30}, {100, 70}}, 2);
     cog_test_step();
     if (!move_pointer_to(40, 30)) return 2;
     real_first = step_until_position((cog_vec2){40, 30});
@@ -548,7 +546,7 @@ static bool real_refused, real_locked;
 static cog_vec2 real_before_lock, real_locked_delta, real_locked_position;
 
 static int body_moving_the_real_mouse_locked(void *) {
-    raise_above_other_windows();
+    place_where_uncovered(cog_window(), pointer_point, 1);
     if (!take_foreground()) {
         real_refused = true;
         return 0;
@@ -609,13 +607,15 @@ static bool real_pressed[COG_MOUSE_BUTTON_COUNT], real_released[COG_MOUSE_BUTTON
     real_pressed_outside[COG_MOUSE_BUTTON_COUNT], real_released_outside[COG_MOUSE_BUTTON_COUNT];
 
 static int body_clicking_the_real_buttons(void *) {
-    raise_above_other_windows();
+    POINT points[COG_MOUSE_BUTTON_COUNT];
+    for (int button = 0; button < COG_MOUSE_BUTTON_COUNT; button++) points[button] = (POINT){40 + button * 10, 30};
+    place_where_uncovered(cog_window(), points, COG_MOUSE_BUTTON_COUNT);
     cog_test_step();
     POINT outside = point_outside_window();
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         DWORD down_flags = real_buttons[button].down, up_flags = real_buttons[button].up;
         DWORD mouse_data = real_buttons[button].data;
-        if (!move_pointer_to(40 + (int32_t)button * 10, 30)) return 2;
+        if (!move_pointer_to(points[button].x, points[button].y)) return 2;
         step_until_position((cog_vec2){40 + (float)button * 10, 30});
         if (!send_input(down_flags, 0, 0, mouse_data)) return 2;
         real_pressed[button] = step_until_button(button, true);
@@ -650,7 +650,7 @@ TEST(each_of_the_five_sendinput_buttons_reads_down_after_its_press_and_released_
 static cog_vec2 real_wheel_away, real_wheel_toward, real_wheel_right;
 
 static int body_scrolling_the_real_wheel(void *) {
-    raise_above_other_windows();
+    place_where_uncovered(cog_window(), pointer_point, 1);
     if (!take_foreground()) {
         real_refused = true;
         return 0;
@@ -694,7 +694,7 @@ static int body_moving_focus_with_a_button_down(void *) {
     HWND own = CreateWindowExW(0, L"cog mouse test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
-    raise_above_other_windows();
+    place_where_uncovered(cog_window(), pointer_point, 1);
     if (!take_foreground()) {
         real_refused = true;
         DestroyWindow(own);
