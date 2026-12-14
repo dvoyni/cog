@@ -1,7 +1,7 @@
 // cogtool bundle macos (architecture.md, Shipping: macOS), through its command line: its refusals and the .app's
 // layout on every host; off a Mac, the app unsigned with a warning; on a Mac, Apple's own tools reading what it wrote,
 // and the bundled game run from Contents/MacOS. The build passes, after cogtool's arguments, the game linked
-// statically and dynamically, then libcog.dylib, on macOS alone.
+// statically and dynamically, then the dynamic library, which on macOS is libcog.dylib.
 
 // getenv and stat, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -66,25 +66,6 @@ static const char *in_app(const inputs *in, const char *name) {
     return path;
 }
 
-// Whether the file at path holds exactly the size bytes.
-static bool holds(const char *path, const void *bytes, size_t size) {
-    size_t got;
-    uint8_t *read = read_file(path, &got);
-    bool same = read && got == size && memcmp(read, bytes, size) == 0;
-    if (!same) printf("    %s does not hold what it should\n", path);
-    free(read);
-    return same;
-}
-
-// Whether the files at a and b hold the same bytes.
-static bool same_file(const char *a, const char *b) {
-    size_t size;
-    uint8_t *bytes = read_file(a, &size);
-    bool same = bytes && holds(b, bytes, size);
-    free(bytes);
-    return same;
-}
-
 // Runs cogtool bundle macos for in, with the given flags and the binary, into *child.
 #define BUNDLE(child, in, ...)                                                                                       \
     COGTOOL(child, "bundle", "macos", "--out", (in).out, "--cog", (in).cog, "--name", GAME_NAME, "--id",             \
@@ -133,10 +114,6 @@ static const plist_key plist_keys[] = {
 };
 constexpr size_t plist_key_count = sizeof plist_keys / sizeof *plist_keys;
 
-static uint32_t be32(const uint8_t *at) {
-    return (uint32_t)at[0] << 24 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 8 | (uint32_t)at[3];
-}
-
 // The icon's images, in order: their types and sizes, an iconset's ten.
 static const struct {
     char type[5];
@@ -150,17 +127,17 @@ static void check_icns(const char *path) {
     uint8_t *icns = read_file(path, &size);
     CHECK(icns && size >= 8);
     CHECK(memcmp(icns, "icns", 4) == 0);
-    CHECK_EQ_UINT(size, be32(icns + 4));
+    CHECK_EQ_UINT(size, read_be32(icns + 4));
     size_t at = 8;
     for (size_t i = 0; i < sizeof icns_images / sizeof *icns_images; i++) {
         CHECK(at + 8 + 24 <= size);
         CHECK(memcmp(icns + at, icns_images[i].type, 4) == 0);
-        uint32_t length = be32(icns + at + 4);
+        uint32_t length = read_be32(icns + at + 4);
         CHECK(length >= 8 + 24 && at + length <= size);
         const uint8_t *png = icns + at + 8;
         CHECK(memcmp(png, "\x89PNG\r\n\x1a\n", 8) == 0 && memcmp(png + 12, "IHDR", 4) == 0);
-        CHECK_EQ_UINT(icns_images[i].size, be32(png + 16));
-        CHECK_EQ_UINT(icns_images[i].size, be32(png + 20));
+        CHECK_EQ_UINT(icns_images[i].size, read_be32(png + 16));
+        CHECK_EQ_UINT(icns_images[i].size, read_be32(png + 20));
         at += length;
     }
     CHECK_EQ_UINT(size, at);
@@ -366,8 +343,8 @@ SCRATCH_TEST(iconutil_turns_the_icns_into_an_iconsets_ten_pngs_each_of_its_size)
         uint8_t *png = read_file(path, &size);
         if (!png) printf("    no %s\n", pngs[i].name);
         CHECK(png && size >= 24 && memcmp(png + 12, "IHDR", 4) == 0);
-        CHECK_EQ_UINT(pngs[i].size, be32(png + 16));
-        CHECK_EQ_UINT(pngs[i].size, be32(png + 20));
+        CHECK_EQ_UINT(pngs[i].size, read_be32(png + 16));
+        CHECK_EQ_UINT(pngs[i].size, read_be32(png + 20));
         free(png);
     }
 }

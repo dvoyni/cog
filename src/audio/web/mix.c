@@ -3,16 +3,18 @@
 // Threads on web; audio.h). Without a device, as a test with no_audio asks, cog.js renders it offline instead, one
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
 // in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
-// bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its frames into a gain node into
-// its bus's, and a voice of a streamed sound an AudioWorkletNode into one, fed from here.
+// bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its frames into a gain node, then
+// a channel splitter with a gain node per side and a merger, into its bus's, and a voice of a streamed sound an
+// AudioWorkletNode fed from here into the same: no panner nodes, since cog computes each voice's side gains itself, as
+// natively (cog_audio_voice_side_gains), and sets only their results.
 //
 // WebAudio renders, so nothing renders here: the calls' bookkeeping is native's (voice.c, bus.c), and after it is
 // applied each frame, what it changed is handed to cog.js's nodes: each new fade as a linear ramp of a gain, a pitch as
-// a playback rate, and a pause, a voice's own or a bus's above it, as a hold, which keeps a gain where it is with the
-// rest of its fade, and a voice's place, since a buffer source cannot pause: it stops, and a new one starts where it
-// stopped. A stopping voice's source stops as its fade to silence ends. A voice whose source has ended, played to its
-// end or stopped, ends at the next frame, or offline as the render that played its last frame returns, its handle going
-// stale.
+// a playback rate, side gains as they change, a spatial voice's with the listener applied, and a pause, a voice's own
+// or a bus's above it, as a hold, which keeps a gain where it is with the rest of its fade, and a voice's place, since
+// a buffer source cannot pause: it stops, and a new one starts where it stopped. A stopping voice's source stops as its
+// fade to silence ends. A voice whose source has ended, played to its end or stopped, ends at the next frame, or
+// offline as the render that played its last frame returns, its handle going stale.
 //
 // A streamed voice's stream decodes on the main thread as its frames are needed (stream.c), and cog resamples them to
 // the context's rate at the voice's pitch, as natively, and hands them to its node: live, each frame, keeping about
@@ -55,10 +57,17 @@ cog_web_audio_bus_make(uint32_t parent, float volume);
 cog_web_audio_bus_move(uint32_t bus, uint32_t parent);
 
 // A voice of frame_count frames of channels at sample_rate from frames, interleaved, playing into bus's node from its
-// first frame at volume and rate, looping where loop holds, held from the start where held does.
+// first frame at volume and rate, with left_gain and right_gain its side gains, looping where loop holds, held from the
+// start where held does. Its sound is mixed to mono before its side gains where mixed_to_mono holds, as a spatial
+// voice's.
 [[clang::import_module("cog"), clang::import_name("audio_voice_make")]] uint32_t
 cog_web_audio_voice_make(uint32_t bus, const float *frames, uint32_t frame_count, uint32_t channels,
-                         uint32_t sample_rate, float volume, float rate, bool loop, bool held);
+                         uint32_t sample_rate, float volume, float rate, float left_gain, float right_gain,
+                         bool mixed_to_mono, bool loop, bool held);
+
+// Sets the voice's side gains from now on.
+[[clang::import_module("cog"), clang::import_name("audio_voice_set_side_gains")]] void
+cog_web_audio_voice_set_side_gains(uint32_t voice, float left_gain, float right_gain);
 
 // Sets the voice's playback rate from now on.
 [[clang::import_module("cog"), clang::import_name("audio_voice_set_rate")]] void
@@ -78,10 +87,12 @@ cog_web_audio_node_fade(uint32_t node, float volume, double frames);
 [[clang::import_module("cog"), clang::import_name("audio_node_hold")]] void
 cog_web_audio_node_hold(uint32_t node, bool held);
 
-// A voice of a streamed sound of channels, playing into bus's node at volume and pitch as it is fed, held from the
-// start where held holds. cog_web_audio_voice_set_rate sets its pitch.
+// A voice of a streamed sound of channels, playing into bus's node at volume and pitch as it is fed, with left_gain and
+// right_gain its side gains, mixed to mono before them where mixed_to_mono holds, held from the start where held holds.
+// cog_web_audio_voice_set_rate sets its pitch, and cog_web_audio_voice_set_side_gains its side gains.
 [[clang::import_module("cog"), clang::import_name("audio_stream_make")]] uint32_t
-cog_web_audio_stream_make(uint32_t bus, uint32_t channels, float volume, float pitch, bool held);
+cog_web_audio_stream_make(uint32_t bus, uint32_t channels, float volume, float pitch, float left_gain, float right_gain,
+                          bool mixed_to_mono, bool held);
 
 // Feeds the streamed voice frames from samples, interleaved at the context's rate, resampled at pitch: the last of
 // its sound where last holds, after which, live, it ends once its worklet has played them.
@@ -109,9 +120,10 @@ typedef struct mixed_voice {
     uint32_t node;
     uint32_t fades_begun; // of the voice's fade, handed to its node
     float pitch;
-    bool held;     // by its own pause or a bus's above it
-    bool stopping; // its stop handed to its node
-    bool fed_all;  // a streamed voice's last frame handed to its node
+    float side_gains[2]; // left then right, handed to its node
+    bool held;           // by its own pause or a bus's above it
+    bool stopping;       // its stop handed to its node
+    bool fed_all;        // a streamed voice's last frame handed to its node
 } mixed_voice;
 
 static struct {
@@ -154,13 +166,16 @@ static bool start(cog_audio_voice *voice) {
     if (!sound->frame_count) return false;
     mixed_voice *mixed = cog_alloc(sizeof *mixed);
     *mixed = (mixed_voice){.pitch = voice->pitch, .held = held(voice)};
+    cog_audio_voice_side_gains(voice, mixed->side_gains);
     if (sound->streamed) {
         voice->stream = cog_audio_stream_create(voice->sound, voice->loop, true);
         mixed->node = cog_web_audio_stream_make(node_of(voice->bus), sound->channels, voice->fade.gain, voice->pitch,
+                                                mixed->side_gains[0], mixed->side_gains[1], voice->spatial,
                                                 mixed->held);
     } else {
         mixed->node = cog_web_audio_voice_make(node_of(voice->bus), sound->frames, (uint32_t)sound->frame_count,
                                                sound->channels, sound->sample_rate, voice->fade.gain, voice->pitch,
+                                               mixed->side_gains[0], mixed->side_gains[1], voice->spatial,
                                                voice->loop, mixed->held);
     }
     voice->playing = mixed;
@@ -250,8 +265,19 @@ static void hand_fade(uint32_t node, const cog_audio_fade *fade, uint32_t *fades
     cog_web_audio_node_fade(node, fade->volume, (double)fade->frames);
 }
 
+// Hands voice's side gains to its node where they changed: by its pan, or a spatial voice's by its position or the
+// listener.
+static void hand_side_gains(const cog_audio_voice *voice, mixed_voice *mixed) {
+    float gains[2];
+    cog_audio_voice_side_gains(voice, gains);
+    if (gains[0] == mixed->side_gains[0] && gains[1] == mixed->side_gains[1]) return;
+    mixed->side_gains[0] = gains[0];
+    mixed->side_gains[1] = gains[1];
+    cog_web_audio_voice_set_side_gains(mixed->node, gains[0], gains[1]);
+}
+
 // Hands what the calls applied changed to cog.js's nodes: the buses' fades and holds, then the voices', with their
-// pitches and stops; and ends the voices whose sources have ended.
+// pitches, side gains and stops; and ends the voices whose sources have ended.
 static void hand_on(void) {
     for (mixed_bus *mixed = mix.buses; mixed; mixed = mixed->next) {
         hand_fade(mixed->node, &mixed->bus->fade, &mixed->fades_begun);
@@ -263,6 +289,7 @@ static void hand_on(void) {
         if (!mixed || voice->ended) continue;
         hand_fade(mixed->node, &voice->fade, &mixed->fades_begun);
         if (voice->pitch != mixed->pitch) cog_web_audio_voice_set_rate(mixed->node, mixed->pitch = voice->pitch);
+        hand_side_gains(voice, mixed);
         bool voice_held = held(voice);
         if (voice_held != mixed->held) cog_web_audio_node_hold(mixed->node, mixed->held = voice_held);
         if (voice->stopping && !mixed->stopping) {

@@ -1,10 +1,10 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
-// apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, bytes of no format, a streamed sound
-// destroyed while it plays, and the built-in loaders choosing to stream by size, failing a large file that does not
-// decode (api.md, audio and Resources; architecture.md, Audio, Resources and Testing). Every engine test runs without
-// an audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU
-// device.
+// apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
+// bytes of no format, a streamed sound destroyed while it plays, and the built-in loaders choosing to stream by size,
+// failing a large file that does not decode (api.md, audio and Resources; architecture.md, Audio, Resources and
+// Testing). Every engine test runs without an audio device, in a child each, since cog_test_run runs once per process,
+// and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
@@ -19,8 +19,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-
-#if TARGET_OS_OSX || defined(__wasm__)
 
 static const unsigned char sine_ogg[] = {
 #embed "fixtures/sine.ogg"
@@ -303,6 +301,44 @@ TEST(a_streamed_voice_stopped_with_a_fade_falls_to_silence_then_ends_its_handle_
     check_child(&child);
 }
 
+// ---- Streamed voices pan and spatialize as decoded ones: a mono voice panned hard left, then hard right, and a stereo
+// voice two metres to the listener's right, mixed to mono, at half its level and on the right alone.
+
+static void check_panning_streams(void) {
+    long_wav();
+    cog_sound mono = created_from(wav_of(waveform, 20000, 1), true);
+    cog_voice voice = cog_sound_play(mono, &(cog_voice_desc){.pan = -1});
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(waveform[i], rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT(0, rendered[i * 2 + 1], 1e-6);
+    }
+    cog_voice_set_pan(voice, 1);
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(0, rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT(waveform[1000 + i], rendered[i * 2 + 1], 1e-6);
+    }
+    cog_voice_stop(voice, 0);
+    cog_sound stereo = created_from(long_wav(), true);
+    CHECK(cog_sound_play(stereo, &(cog_voice_desc){.spatial = true, .position = {2, 0, 0}}).id);
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(0, rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT((waveform[i * 2] + waveform[i * 2 + 1]) / 2 * 0.5, rendered[i * 2 + 1], 1e-6);
+    }
+}
+
+TEST_CHILD(streams_panned) {
+    run_without_device(nullptr, check_panning_streams);
+}
+
+TEST(a_streamed_voice_pans_and_spatializes_as_a_decoded_one) {
+    struct test_child child;
+    SPAWN(streams_panned, &child);
+    check_child(&child);
+}
+
 // ---- Bytes of none of the three formats: the id fails, logged with it.
 
 static void check_no_format(void) {
@@ -442,5 +478,3 @@ TEST(an_ogg_file_over_cog_sound_stream_size_that_does_not_decode_fails_its_id_lo
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"music/noise.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
-
-#endif

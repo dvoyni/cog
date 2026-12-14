@@ -238,6 +238,19 @@ void cog_audio_voices_apply(uint32_t rate) {
     }
 }
 
+void cog_audio_voice_side_gains(const cog_audio_voice *voice, float gains[2]) {
+    if (!voice->spatial) {
+        cog_audio_pan_gains(voice->sound->channels, voice->pan, gains);
+        return;
+    }
+    // A spatial voice pans its mono mix as a mono sound, with its gain from the listener folded into each side's.
+    float gain, direction;
+    cog_audio_spatialize(&listener, voice->position, voice->min_distance, voice->max_distance, &gain, &direction);
+    cog_audio_pan_gains(1, direction, gains);
+    gains[0] *= gain;
+    gains[1] *= gain;
+}
+
 // The frame of its sound voice reads now and the one after it, in at and next, with next NULL after a last frame that
 // does not loop: false while its stream has not decoded them yet.
 static bool frames_at(cog_audio_voice *voice, const float **at, const float **next) {
@@ -290,17 +303,8 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
         return 0;
     }
     const double step = step_at(voice, rate);
-    // A spatial voice pans its mono mix as a mono sound, with its gain from the listener folded into each side's.
-    float pan[2];
-    if (voice->spatial) {
-        float gain, direction;
-        cog_audio_spatialize(&listener, voice->position, voice->min_distance, voice->max_distance, &gain, &direction);
-        cog_audio_pan_gains(1, direction, pan);
-        pan[0] *= gain;
-        pan[1] *= gain;
-    } else {
-        cog_audio_pan_gains(channels, voice->pan, pan);
-    }
+    float side_gains[2];
+    cog_audio_voice_side_gains(voice, side_gains);
     uint32_t written = 0;
     while (written < frames && !voice->ended) {
         const float *at, *next;
@@ -315,7 +319,7 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
         interpolate(at, next, t, channels, sides);
         if (channels == 1) sides[1] = sides[0];
         else if (voice->spatial) sides[0] = sides[1] = (sides[0] + sides[1]) / 2;
-        for (uint32_t side = 0; side < 2; side++) out[written * 2 + side] = sides[side] * gain * pan[side];
+        for (uint32_t side = 0; side < 2; side++) out[written * 2 + side] = sides[side] * gain * side_gains[side];
         written++;
         // A sound that does not loop ends with its last frame.
         if (!move_on(voice, step)) voice->ended = true;

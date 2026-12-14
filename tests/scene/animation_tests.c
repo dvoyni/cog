@@ -166,8 +166,6 @@ TEST(animation_node_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // A cog_test_run of the offscreen target stepping a quarter of a second, exact in a float and a double, at a time.
@@ -441,5 +439,3 @@ TEST(an_animation_made_in_a_background_job_shows_once_uploaded_and_a_managed_one
     SPAWN(creates_elsewhere, &child);
     check_child(&child);
 }
-
-#endif

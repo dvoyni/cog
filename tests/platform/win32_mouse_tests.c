@@ -410,11 +410,6 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down) {
 // since shown without activation it can open behind the window in front, which then takes the pointer's moves and
 // clicks; and moves it where no shell surface covers the points it uses (win32_real_input.h).
 
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 #define SKIP_OFF_CI()                                                                                                  \
     do {                                                                                                               \
         if (!on_github_actions())                                                                                      \

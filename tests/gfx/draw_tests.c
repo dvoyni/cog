@@ -56,8 +56,6 @@ TEST(a_draw_outside_the_render_callback_does_nothing_and_sets_the_last_error_nam
     CHECK_EQ_STR("cog_gfx_draw: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -482,4 +480,3 @@ TEST(draws_outside_a_pass_or_missing_a_binding_do_nothing_and_log_why_and_a_stal
     CHECK_EQ_STR(expected, after_version(&child));
 }
 
-#endif

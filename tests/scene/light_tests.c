@@ -115,8 +115,6 @@ TEST(a_camera_never_prepared_has_no_visible_lights_yet) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // A material of a shader made from wgsl, with instance_size bytes of instance data, settled.
@@ -170,6 +168,9 @@ static void show_light(uint32_t index) {
 // Linear red, green and blue as the target stores them, in BGRA order, within one step of rounding.
 #define LINEAR(r, g, b) {srgb_byte(b), srgb_byte(g), srgb_byte(r), 255}, 1
 
+// pi, which C's math.h does not define.
+constexpr double pi = 3.14159265358979323846;
+
 // The field squares' points, each of x.
 #define FIELD(i) AT(-250 + 100 * (i), 0)
 
@@ -184,10 +185,10 @@ static void reading_fields(void) {
     // Lights 0 and 2 are zero-filled but for their type; light 1 is a spot light on a turned child node.
     cog_node_set_light(cog_node_create(scene, (cog_node){}), &(cog_light){.type = COG_LIGHT_POINT});
     cog_node parent = cog_node_create(scene, (cog_node){});
-    cog_node_set_transform(parent, (cog_vec3){50, 20, 0}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, (float)M_PI_2),
-                           (cog_vec3){2, 2, 2});
+    cog_node_set_transform(parent, (cog_vec3){50, 20, 0},
+                           cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, (float)(pi / 2)), (cog_vec3){2, 2, 2});
     cog_node spot = cog_node_create(scene, parent);
-    cog_node_set_transform(spot, (cog_vec3){0, 0, -10}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, (float)M_PI_4),
+    cog_node_set_transform(spot, (cog_vec3){0, 0, -10}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, (float)(pi / 4)),
                            (cog_vec3){1, 1, 1});
     cog_node_set_light(spot, &(cog_light){
                                  .type = COG_LIGHT_SPOT,
@@ -203,7 +204,7 @@ static void reading_fields(void) {
     // down -Z.
     show_light(0);
     PROBE({FIELD(0), LINEAR(0.5, 0.125, 0.75)}, {FIELD(1), LINEAR(1, 1, 1)}, {FIELD(2), LINEAR(0.25, 0.25, 0)},
-          {FIELD(3), LINEAR(cos(M_PI / 6), cos(M_PI / 4), 0)}, {FIELD(4), LINEAR(0.5, 0.5, 0.5)},
+          {FIELD(3), LINEAR(cos(pi / 6), cos(pi / 4), 0)}, {FIELD(4), LINEAR(0.5, 0.5, 0.5)},
           {FIELD(5), LINEAR(0.5, 0.5, 0)});
     // The spot light: at (50, 20, 0) plus the child's position, scaled by 2 and turned by the parent to (-20, 0, 0);
     // down its -Z turned by the child to (0, sin 45, -cos 45), and that by the parent to (-cos 45, sin 45, 0).
@@ -215,7 +216,7 @@ static void reading_fields(void) {
     // The directional light, a zero-filled cog_light.
     show_light(2);
     PROBE({FIELD(0), LINEAR(0, 0.125, 0.75)}, {FIELD(1), LINEAR(1, 1, 1)}, {FIELD(2), LINEAR(0.25, 0.25, 0)},
-          {FIELD(3), LINEAR(cos(M_PI / 6), cos(M_PI / 4), 0)}, {FIELD(5), LINEAR(0.5, 0.5, 0)});
+          {FIELD(3), LINEAR(cos(pi / 6), cos(pi / 4), 0)}, {FIELD(5), LINEAR(0.5, 0.5, 0)});
 }
 
 BODY(reading_fields)
@@ -284,7 +285,7 @@ static void culling(void) {
     cog_node ahead = cog_node_create(scene, (cog_node){});
     cog_node_set_camera(ahead, &(cog_camera){.clear_color = {0, 0, 0, 255}});
     cog_node behind = cog_node_create(scene, (cog_node){});
-    cog_node_set_rotation(behind, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, (float)M_PI));
+    cog_node_set_rotation(behind, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, (float)pi));
     cog_node_set_camera(behind, &(cog_camera){.layers = 2, .order = 1, .keep_color = true});
     cog_material material = settled_material(summing_wgsl, 0);
     CHECK(material.id);
@@ -309,7 +310,7 @@ static void culling(void) {
     LISTS(ahead, point_ahead, directional, spot);
     LISTS(behind, point_behind, directional);
     // Just out of range: its range ends 0.5 short of the left edge of the view ahead at its depth.
-    double edge = 50 * tan(M_PI / 6) * target_width / target_height;
+    double edge = 50 * tan(pi / 6) * target_width / target_height;
     cog_node_set_position(spot, (cog_vec3){(float)-(edge + 10.5 / cos(atan(edge / 50))), 0, -50});
     PROBE({182, 100, SUM(1 + 4)});
     LISTS(ahead, point_ahead, directional);
@@ -419,5 +420,3 @@ TEST(a_shader_comparing_node_and_light_layers_leaves_a_node_outside_a_lights_lay
     SPAWN(light_layers, &child);
     check_child(&child);
 }
-
-#endif

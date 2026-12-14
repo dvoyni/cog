@@ -128,8 +128,6 @@ TEST(setting_the_position_of_voice_0_does_nothing_silently) {
     cog_voice_set_position((cog_voice){}, (cog_vec3){NAN, 0, 0});
 }
 
-#if TARGET_OS_OSX || defined(__wasm__)
-
 // The sounds the engine tests play, each looping from 0 at 48 kHz: a constant, a sine with a period of 100 frames,
 // and a stereo waveform whose samples are each their own value.
 
@@ -181,7 +179,6 @@ TEST_CHILD(sides) {
 }
 
 TEST(a_voice_on_the_listeners_right_renders_on_the_right_and_turning_the_listener_moves_it_left) {
-    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(sides, &child);
     check_child(&child);
@@ -206,7 +203,6 @@ TEST_CHILD(centred) {
 }
 
 TEST(a_voice_ahead_or_behind_renders_equal_on_both_sides_at_the_mono_laws_centre) {
-    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(centred, &child);
     check_child(&child);
@@ -229,14 +225,14 @@ TEST_CHILD(mono_mix) {
 }
 
 TEST(a_stereo_sound_played_spatial_renders_its_mono_mix_panned) {
-    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(mono_mix, &child);
     check_child(&child);
 }
 
-// Motion: a sine 1 to the right, moved 10 to the left, then the listener moved to 1 behind it; each change reaches
-// the frames rendered next, and the sine goes on sample for sample throughout, its pitch never changed.
+// Motion: a sine 1 to the right, moved 10 to the left, then the listener moved to 1 behind it, then the sine moved
+// 200 ahead of it, beyond the maximum, where it holds 1/100; each change reaches the frames rendered next, and the
+// sine goes on sample for sample throughout, its pitch never changed.
 
 static uint32_t sine_frame;
 
@@ -256,6 +252,8 @@ static void check_motion(void) {
     check_sine(150, 0.1f, 0);
     cog_set_listener((cog_vec3){-10, 0, -1}, cog_quat_identity());
     check_sine(150, 0.70710678f, 0.70710678f);
+    cog_voice_set_position(voice, (cog_vec3){-10, 0, -201});
+    check_sine(150, 0.01f * 0.70710678f, 0.01f * 0.70710678f);
 }
 
 TEST_CHILD(motion) {
@@ -263,10 +261,7 @@ TEST_CHILD(motion) {
 }
 
 TEST(moving_the_voice_or_the_listener_changes_the_frames_rendered_next_and_never_the_pitch) {
-    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(motion, &child);
     check_child(&child);
 }
-
-#endif

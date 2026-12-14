@@ -206,6 +206,11 @@ typedef struct cog_audio_voice {
 // fade's end, and at once one that renders nothing: unstarted, or paused, itself or by a bus above it.
 void cog_audio_voices_apply(uint32_t rate);
 
+// The gain of each side of voice, left then right, as the listener was last applied, by cog_audio_pan_gains: its pan's
+// for its sound's channels, or for a spatial voice the pan from the listener and its position, as a mono sound's, with
+// its falloff folded into each. The voice's sound must be READY.
+void cog_audio_voice_side_gains(const cog_audio_voice *voice, float gains[2]);
+
 // Renders up to frames of voice into out, interleaved stereo at the mix's rate: its sound resampled by linear
 // interpolation at its pitch times its rate over rate, then its gain and pan applied. A spatial voice's sound is mixed
 // to mono, the average of its sides, then given the gain and pan from the listener as applied and its position. Fewer frames once it ends, which

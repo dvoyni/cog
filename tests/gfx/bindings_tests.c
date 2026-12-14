@@ -26,8 +26,6 @@ TEST(binding_calls_outside_the_render_callback_do_nothing_and_set_the_last_error
     CHECK_EQ_STR("cog_gfx_set_group: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -638,4 +636,3 @@ TEST(textures_of_every_type_multisampled_depth_and_storage_draw_where_declared_s
         after_version(&child));
 }
 
-#endif

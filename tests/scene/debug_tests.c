@@ -81,8 +81,6 @@ TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_re
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // ---- what the children share: a scene of an orthographic camera over black, one unit a pixel, and quads or a cube in
@@ -501,5 +499,3 @@ TEST(a_stale_scene_given_to_cog_scene_draw_debug_in_the_render_callback_is_logge
     const char *logged = strstr(output, "ERROR: cog_scene_draw_debug: scene 0x");
     CHECK(logged && strstr(logged, " is stale\n"));
 }
-
-#endif

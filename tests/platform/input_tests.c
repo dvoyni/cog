@@ -67,8 +67,6 @@ TEST(an_input_injection_outside_cog_test_run_fails) {
     cog_test_key_down(COG_KEY_W);
 }
 
-#if TARGET_OS_OSX
-
 // What each update read, and what the high-priority job it waited for read: W's and the left button's flags as words,
 // the mouse and the text.
 
@@ -550,5 +548,3 @@ TEST(a_focus_loss_while_two_fingers_are_down_lists_both_released_and_reads_the_l
     SPAWN(loses_focus_while_touching, &child);
     check_child(&child);
 }
-
-#endif

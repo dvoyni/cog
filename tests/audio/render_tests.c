@@ -13,7 +13,6 @@
 
 #include <string.h>
 
-#if TARGET_OS_OSX || defined(__wasm__)
 
 // The sound the tests play: 1000 frames of 48 kHz stereo, each sample its own value.
 
@@ -88,4 +87,3 @@ TEST(two_renders_of_480_frames_give_what_one_of_960_gives) {
     check_child(&child);
 }
 
-#endif

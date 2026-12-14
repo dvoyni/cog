@@ -67,8 +67,6 @@ TEST(calls_on_a_destroyed_bus_do_nothing_and_are_logged_as_stale_and_playing_on_
     cog_bus_destroy(parent);
 }
 
-#if TARGET_OS_OSX || defined(__wasm__)
-
 // The sounds the engine tests play, from 0 at 48 kHz: a constant, and a stereo waveform whose samples are each their
 // own value.
 
@@ -240,5 +238,3 @@ TEST(destroying_a_bus_stops_its_voices_and_its_child_buses_play_on_under_its_par
     SPAWN(destroys_a_bus, &child);
     check_child(&child);
 }
-
-#endif

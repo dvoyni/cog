@@ -64,8 +64,6 @@ TEST(an_embedded_id_holds_its_type_from_its_first_get_and_a_get_of_another_type_
     CHECK_EQ_UINT(0, cog_gfx_sampler_get("cog:textures/white").id);
 }
 
-#if TARGET_OS_OSX
-
 // A full-target quad sampling picture with chosen: fs at its UVs, fs_level at mip level 0.25 there.
 static const char sample_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
                                   "@group(0) @binding(1) var chosen: sampler;\n"
@@ -438,5 +436,3 @@ TEST(an_embedded_texture_and_sampler_marked_lost_are_made_again_in_their_handles
     SPAWN(loses_and_reloads, &child);
     check_child(&child);
 }
-
-#endif
