@@ -180,11 +180,12 @@ static void run_write(cog_gfx_write *write) {
     else
         ok = cog_gfx_grow_texture(object, why) &&
              (write->mips ? cog_gfx_generate_mips(object, 0, cog_gfx_mip_layers(&object->texture, 0), why)
-                          : !write->data || cog_gfx_write_texture(write, why));
+                          : !(write->data || write->bitmap.bitmap) || cog_gfx_write_texture(write, why));
     if (ok && write->layer_mips) note_written(object, write->layer);
     write->done(write->payload, ok, why);
     cog_gfx_object_drop(object);
     cog_free((void *)write->data);
+    cog_gfx_image_release(&(cog_gfx_image){.browser_image = write->bitmap.bitmap});
     cog_free(write);
 }
 
@@ -468,31 +469,50 @@ uint64_t cog_gfx_put_part(cog_resource res, const cog_resource_type *type, cog_g
     return put_with(cog_resource_put_part, res, type, object, call);
 }
 
-// A decoded image's pixels, which the main thread gives its texture, since only the main thread lets a texture's data
-// go.
+// A decoded image, which the main thread gives its texture, since only the main thread lets a texture's data go.
 typedef struct landed {
     cog_gfx_object *texture;
-    uint8_t *pixels;
-    size_t bytes;
+    cog_gfx_image image;
 } landed;
 
-// Uploads an image texture with its pixels, then generates its mips, each as soon as the device can.
+// An image texture's bitmap has been written: logged where the device refused it.
+static void bitmap_written(void *payload, bool ok, const char *why) {
+    const cog_gfx_object *texture = payload;
+    if (!ok && texture->gpu)
+        cog_fail_later("texture 0x%016" PRIx64 ": its image was not written: %s", texture->handle, why);
+}
+
+// Queues write into texture, holding it, to run as soon as the device can.
+static void run_held_or_wait(cog_gfx_object *texture, cog_gfx_write write) {
+    cog_gfx_write *queued = cog_alloc(sizeof *queued);
+    *queued = write;
+    queued->object = texture;
+    cog_gfx_object_hold(texture);
+    run_or_wait((work){.write = queued});
+}
+
+// Uploads an image texture with its pixels, or its browser image written after it, then generates its mips, if it has
+// more than one, each as soon as the device can.
 static void image_queued(void *data) {
     landed *l = pointer_at(data);
     cog_gfx_object *texture = l->texture;
-    texture->data = l->pixels;
-    texture->size = l->bytes;
+    cog_gfx_image image = l->image;
     cog_free(l);
-    cog_gfx_write *mips = cog_alloc(sizeof *mips);
-    *mips = (cog_gfx_write){.object = texture, .mips = true, .done = mips_made, .payload = texture};
-    cog_gfx_object_hold(texture);
+    texture->data = image.pixels;
+    if (image.pixels) texture->size = (size_t)image.size.w * (size_t)image.size.h * 4;
     run_or_wait((work){.upload = texture});
-    run_or_wait((work){.write = mips});
+    if (image.browser_image)
+        run_held_or_wait(texture, (cog_gfx_write){.size = image.size,
+                                                  .bitmap = {.bitmap = image.browser_image, .size = image.size},
+                                                  .done = bitmap_written,
+                                                  .payload = texture});
+    if (texture->texture.mips > 1)
+        run_held_or_wait(texture, (cog_gfx_write){.mips = true, .done = mips_made, .payload = texture});
 }
 
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
     landed *l = cog_alloc(sizeof *l);
-    *l = (landed){texture, image.pixels, (size_t)image.size.w * (size_t)image.size.h * 4};
+    *l = (landed){texture, image};
     cog_mutex_lock(&holding.lock);
     texture->texture.size = image.size;
     texture->texture.mips = cog_gfx_full_chain((uint32_t)(image.size.w > image.size.h ? image.size.w : image.size.h));

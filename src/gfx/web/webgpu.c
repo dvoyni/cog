@@ -9,8 +9,6 @@
 #include "gfx/web/web.h"
 #include "webgpu.h"
 
-#define COG_JS(name) [[clang::import_module("cog"), clang::import_name(name)]]
-
 // ---- Handles
 
 COG_JS("wgpu_add_ref") void cog_js_add_ref(const void *handle);

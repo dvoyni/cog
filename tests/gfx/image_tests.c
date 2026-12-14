@@ -11,6 +11,7 @@
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
+#include "gfx/served.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -192,10 +193,95 @@ TEST_CHILD(decodes_a_png_and_a_jpeg) {
 }
 
 TEST(a_png_and_a_jpeg_read_pending_drawing_nothing_until_decoded_then_ready_at_their_size_drawing_their_pixels) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_a_png_and_a_jpeg, &child);
     check_child(&child);
+}
+
+// ---- PENDING, then READY at its size, undrawn
+
+// Runs body offscreen in a 16 by 16 target, drawing nothing, failing the child if cog_test_run does.
+static void run_undrawn(cog_test_fn body) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
+}
+
+static void check_settled(void) {
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
+    cog_gfx_texture png = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(dot_png), false);
+    cog_gfx_texture jpeg = cog_gfx_texture_create_image(cog_new_resource_id(), COG_BYTES(dot_jpg), true);
+    CHECK(png.id && jpeg.id);
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(jpeg));
+    CHECK_EQ_INT(0, cog_gfx_texture_get_size(png).w);
+    CHECK_EQ_INT(0, cog_gfx_texture_get_size(jpeg).h);
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    CHECK(step_until_settled(png) && step_until_settled(jpeg));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(png));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(jpeg));
+    cog_size png_size = cog_gfx_texture_get_size(png), jpeg_size = cog_gfx_texture_get_size(jpeg);
+    CHECK(png_size.w == 1 && png_size.h == 1 && jpeg_size.w == 1 && jpeg_size.h == 1);
+    CHECK_EQ_STR("", cog_get_last_error());
+}
+
+BODY(check_settled)
+
+TEST_CHILD(image_settles_undrawn) {
+    run_undrawn(body_check_settled);
+}
+
+TEST(a_png_and_a_jpeg_of_one_mip_read_pending_with_size_0_while_decoding_then_ready_at_their_size) {
+    struct test_child child;
+    SPAWN(image_settles_undrawn, &child);
+    check_child(&child);
+}
+
+// Through the built-in loaders: an image, and files that fail as their names say, a WebP, text, or a truncated PNG.
+static const struct file loaded_files[] = {
+    BINARY("art/dot.png", dot_png),
+    BINARY("art/dot.jpg", dot_jpg),
+    BINARY("art/webp.png", dot_webp),
+    {"art/text.png", "this is no image"},
+    {"art/truncated.png", (const char *)rgba_png, sizeof rgba_png / 2},
+    {},
+};
+
+static void check_loaded(void) {
+    serve(loaded_files, false);
+    static const char *const ids[] = {"art/dot.png", "art/dot.jpg", "art/webp.png", "art/text.png",
+                                      "art/truncated.png"};
+    cog_gfx_texture textures[5];
+    // A handle at once, PENDING.
+    for (int i = 0; i < 5; i++) {
+        textures[i] = cog_gfx_texture_get(ids[i]);
+        CHECK(textures[i].id != 0);
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(textures[i]));
+    }
+    for (int i = 0; i < 5; i++) {
+        CHECK(step_until_settled(textures[i]));
+        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_gfx_texture_get_state(textures[i]));
+        CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_get_resource_state(ids[i]));
+    }
+    CHECK_EQ_INT(1, cog_gfx_texture_get_size(textures[0]).w);
+    CHECK_EQ_INT(1, cog_gfx_texture_get_size(textures[1]).h);
+    // Found later: no call failed.
+    CHECK_EQ_STR("", cog_get_last_error());
+}
+
+BODY(check_loaded)
+
+TEST_CHILD(image_loads_files) {
+    run_undrawn(body_check_loaded);
+}
+
+TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_and_a_cut_png_as_undecoded_logged) {
+    struct test_child child;
+    SPAWN(image_loads_files, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "ERROR: \"art/webp.png\": texture: not a PNG or JPEG\n"));
+    CHECK(strstr(child.output, "ERROR: \"art/text.png\": texture: not a PNG or JPEG\n"));
+    CHECK(strstr(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: "));
 }
 
 // ---- sRGB and linear
@@ -219,7 +305,7 @@ TEST_CHILD(decodes_srgb_and_linear) {
 }
 
 TEST(a_png_of_grey_128_samples_as_about_0_22_in_srgb_and_about_0_5_linear) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_srgb_and_linear, &child);
     check_child(&child);
@@ -257,7 +343,7 @@ TEST_CHILD(decodes_each_kind) {
 }
 
 TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_with_opaque_alpha) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_each_kind, &child);
     check_child(&child);
@@ -286,7 +372,7 @@ TEST_CHILD(decodes_a_chain) {
 }
 
 TEST(an_image_has_a_full_chain_of_mips_filtered_in_linear_space_so_alternating_black_and_white_samples_as_0_5) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_a_chain, &child);
     check_child(&child);
@@ -364,7 +450,7 @@ TEST_CHILD(generates_mips) {
 }
 
 TEST(mips_generated_after_an_update_of_mip_0_carry_it_into_every_level_of_a_2d_texture_and_each_layer_of_an_array) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(generates_mips, &child);
     check_child(&child);
@@ -408,7 +494,7 @@ TEST_CHILD(fails_images) {
 }
 
 TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);
