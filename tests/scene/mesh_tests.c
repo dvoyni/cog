@@ -89,8 +89,6 @@ TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
     }
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -709,5 +707,3 @@ TEST(the_built_in_meshes_have_their_documented_bounds_faces_turned_out_and_posit
     SPAWN(shows_built_ins, &child);
     check_child(&child);
 }
-
-#endif

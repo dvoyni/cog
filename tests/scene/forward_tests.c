@@ -34,8 +34,6 @@ TEST(rendering_scene_0_forward_logs_nothing_and_keeps_the_last_error) {
     CHECK_EQ_STR(before, cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // ---- what the children share: scenes of quads in their instance data's colour, seen by orthographic cameras
@@ -343,5 +341,3 @@ TEST(a_stale_scene_rendered_forward_in_the_render_callback_is_logged_once_and_sc
     // Nothing else: the stale scene's line alone.
     CHECK(logged == output && !strchr(logged, '\n')[1]);
 }
-
-#endif

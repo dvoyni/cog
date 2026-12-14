@@ -82,8 +82,6 @@ TEST(sound_node_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "../audio/mix.h"
 
 constexpr float pi = 3.14159265358979323846f;
@@ -274,5 +272,3 @@ TEST(an_emitter_whose_voice_has_ended_is_dropped_and_logs_nothing) {
     SPAWN(ends, &child);
     check_child(&child);
 }
-
-#endif
