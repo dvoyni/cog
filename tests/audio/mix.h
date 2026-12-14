@@ -1,9 +1,11 @@
 // What audio's tests share: WAV files of 32-bit floats, which the mix gives back exactly; and on macOS and the web,
 // where cog_test_run runs, the engine run offscreen without an audio device and on a fake surface, making no GPU
-// device, sounds created and decoded, the mix rendered and compared, and the skips of what the web's mix has not got.
+// device, sounds created and decoded and looked into, the mix rendered and compared, a sine's frequency read from it,
+// and the skips of what the web's mix has not got.
 
 #pragma once
 
+#include "audio/audio.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -154,6 +156,44 @@ static inline uint32_t first_sound(uint32_t at, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
         if (rendered[at + i] != 0) return i;
     return count;
+}
+
+// The frequency of the fixtures' sine: fixtures/sine.ogg and fixtures/sine.mp3 hold a second of it at 44.1 kHz.
+constexpr double sine_hz = 440;
+
+// A WAV file of a second of the sine, mono at 44.1 kHz, at half volume.
+constexpr uint32_t mono_wav_rate = 44100;
+static float mono_sine[mono_wav_rate];
+
+static inline cog_bytes mono_sine_wav(void) {
+    constexpr double pi = 3.14159265358979323846;
+    for (uint32_t i = 0; i < mono_wav_rate; i++) mono_sine[i] = 0.5f * (float)sin(2 * pi * sine_hz * i / mono_wav_rate);
+    return wav_at(mono_sine, mono_wav_rate, 1, mono_wav_rate);
+}
+
+// The frequency of the sine rendered in side's channel from frame `from` to frame `to`, from its rising zero
+// crossings, each placed between its two frames.
+static inline double frequency_of(uint32_t side, uint32_t from, uint32_t to) {
+    double first = -1, last = -1;
+    uint32_t crossings = 0;
+    for (uint32_t i = from; i + 1 < to; i++) {
+        float a = rendered[i * 2 + side], b = rendered[(i + 1) * 2 + side];
+        if (a >= 0 || b < 0) continue;
+        double at = i + a / (a - b);
+        if (first < 0) first = at;
+        last = at;
+        crossings++;
+    }
+    return crossings > 1 ? (crossings - 1) * (double)rate / (last - first) : 0;
+}
+
+// The sound handle holds, as audio's private header has it, its reference given back: it stays while the test holds
+// the sound's handle.
+static inline const cog_audio_sound *sound_of(cog_sound sound) {
+    cog_resource_state state;
+    cog_audio_sound *s = cog_audio_sound_take(sound.id, nullptr, &state);
+    if (s) cog_audio_sound_drop(s);
+    return s;
 }
 
 #endif

@@ -43,8 +43,10 @@ void cog_audio_reader_close(cog_audio_reader *reader);
 // ---- Sounds (sound.c). A sound is a resource like any other: its create copies the file and reads it in a background
 // job item, then turns it READY, or FAILED with the reason logged. A decoded sound reads READY once all of it is
 // decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it decodes
-// as it plays (stream.c). The rendering thread takes a reference on each sound its voices play, so a sound lives until
-// its handle, its read and every voice of it have let it go.
+// as it plays (stream.c). On the web the browser decodes a decoded sound, while the item is called again each frame,
+// and cog's decoders only a file it refuses; either way its frames go to cog.js (web/sound.c). The rendering thread
+// takes a reference on each sound its voices play, so a sound lives until its handle, its read and every voice of it
+// have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
@@ -55,10 +57,16 @@ typedef struct cog_audio_sound {
     // The file's copy: until it is decoded, or for good when streamed.
     void *file;
     size_t file_size;
-    // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from cog_alloc.
+    // Once READY: its format, and for a decoded sound its interleaved 32-bit float frames, from cog_alloc; on the web
+    // they are cog.js's instead.
     float *frames;
     uint64_t frame_count;
     uint32_t channels, sample_rate;
+#if defined(__wasm__)
+    // A decoded sound's frames as cog.js's AudioBuffer, which its voices play, by the number cog.js gave: the browser's
+    // decode of its file until it settles. 0 for none, as for a sound of no frames.
+    uint32_t buffer;
+#endif
 } cog_audio_sound;
 
 // The sound handle holds, with a reference taken, unless it reads FAILED, when it is NULL: a sound still decoding, and
@@ -258,6 +266,27 @@ void cog_audio_resume(void);
 #if defined(__wasm__)
 // The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
 double cog_audio_web_time(void);
+#endif
+
+#if defined(__wasm__)
+// ---- Decoded sounds on the web (web/sound.c): decoded by the browser's decodeAudioData, off the main thread, into
+// cog.js's AudioBuffer at the mix's rate, from a copy of the file, since the browser cannot decode a view of the game's
+// memory; a file the browser refuses, or one of more than 2 channels, is left to cog's decoders, which mix it down to 2
+// as natively, and cog.js takes the frames they give.
+
+// Starts the browser decoding sound's file, at the first call, or sees how far it has got: false while it decodes.
+// Once it is done, true, with sound holding the AudioBuffer and its format, or no buffer if the browser left the file
+// to cog's decoders.
+bool cog_audio_web_decode_by_browser(cog_audio_sound *sound);
+
+// Hands the frames of sound, a decoded sound READY from cog's decoders, to cog.js as its AudioBuffer, and frees them.
+void cog_audio_web_frames_to_buffer(cog_audio_sound *sound);
+
+// Lets go of sound's AudioBuffer, or the browser's decode of it, as the sound is freed.
+void cog_audio_web_free_buffer(cog_audio_sound *sound);
+
+// How many AudioBuffers, or decodes into them, cog.js holds for sounds: for tests.
+uint32_t cog_audio_web_sound_buffer_count(void);
 #endif
 
 // ---- Outputs (miniaudio.c, with each system's notices in its own directory). The mix plays on the system's default
