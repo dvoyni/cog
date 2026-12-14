@@ -111,22 +111,37 @@ TEST(a_streamed_stereo_wav_renders_the_same_samples_as_decoded_then_silence) {
 
 static float first_render[most_frames * 2];
 
-// Natively one resampler renders a sound decoded and streamed, sample for sample. On the web the browser resamples a
-// decoded sound, and cog a streamed one: they agree to float rounding, but for the last frame of a sound that ends
-// with the render, which the browser interpolates towards the silence after it its own way, so it is left out.
-#if defined(__wasm__)
-constexpr float streamed_to_decoded_tolerance = 1e-6f;
-constexpr uint32_t frames_left_out = 1;
-#else
-constexpr float streamed_to_decoded_tolerance = 0;
-constexpr uint32_t frames_left_out = 0;
-#endif
-
 // The first of count samples where a and b are further apart than most, or count.
 static uint32_t first_apart(const float *a, const float *b, uint32_t count, float most) {
     for (uint32_t i = 0; i < count; i++)
         if (!(fabsf(a[i] - b[i]) <= most)) return i;
     return count;
+}
+
+// Checks that a sine's streamed render is its decoded one. Natively one resampler renders both, so they match whole,
+// sample for sample.
+//
+// On the web the browser's decodeAudioData resamples a decoded sound to the mix's rate with its sinc resampler, close
+// to exact on a 440 Hz sine, and cog resamples a streamed one by linear interpolation, as natively. Between samples h
+// apart, linear interpolation is off a curve by at most h²/8 times its second derivative: off a sine of peak a at f Hz
+// sampled at r Hz, by a·(2πf/r)²/8, about 2e-4 for the mono WAV at 0.35 a side. The renders may differ by that, and
+// by 2e-5 more for the browser's Vorbis and MP3 decoders against stb_vorbis and miniaudio's, about 1e-5 apart on these
+// files. They are compared from 0.1 s to 0.9 s, where they hold the sine alone: the error grows with the square of the
+// frequency, so an encoder's delay and onset before then hold more, and at the sound's ends the sinc's kernel reaches
+// the silence around it. An offset between the two of even a tenth of a frame shows, 2e-3 at the sine's slope.
+static void check_streamed_as_decoded(const float *decoded, const float *streamed) {
+#if defined(__wasm__)
+    constexpr double pi = 3.14159265358979323846, decoder_difference = 2e-5;
+    const uint32_t from = rate / 10 * 2, to = rate * 9 / 10 * 2;
+    float peak = 0;
+    for (uint32_t i = from; i < to; i++) peak = fmaxf(peak, fabsf(decoded[i]));
+    const double radians_a_frame = 2 * pi * sine_hz / mono_wav_rate;
+    const float tolerance = (float)(peak * radians_a_frame * radians_a_frame / 8 + decoder_difference);
+#else
+    const uint32_t from = 0, to = rate * 2;
+    const float tolerance = 0;
+#endif
+    CHECK_EQ_UINT(to - from, first_apart(decoded + from, streamed + from, to - from, tolerance));
 }
 
 // Plays data decoded, then streamed: each renders the sine at its frequency on both channels, from 0.1 s to 0.9 s,
@@ -143,10 +158,7 @@ static void check_sine(cog_bytes data, double duration, bool mono) {
         if (mono)
             for (uint32_t i = 0; i < rate; i++) CHECK_EQ_FLOAT(rendered[i * 2], rendered[i * 2 + 1], 0);
         if (!stream) memcpy(first_render, rendered, rate * 2 * sizeof *rendered);
-        else {
-            const uint32_t compared = (rate - frames_left_out) * 2;
-            CHECK_EQ_UINT(compared, first_apart(first_render, rendered, compared, streamed_to_decoded_tolerance));
-        }
+        else check_streamed_as_decoded(first_render, rendered);
         cog_voice_stop(voice, 0);
         cog_sound_destroy(sound);
     }

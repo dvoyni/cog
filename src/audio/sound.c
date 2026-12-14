@@ -46,14 +46,14 @@ cog_audio_sound *cog_audio_sound_take(uint64_t handle, const char *call, cog_res
     return nullptr;
 }
 
-// Reads sound's file with cog's decoders: its format, and all of its frames unless it is streamed. False, with why,
+// Reads sound's file with cog's decoders: its format, and all of its frames if decode_frames holds. False, with why,
 // if it does not.
-static bool decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
+static bool read_file(cog_audio_sound *sound, bool decode_frames, char why[cog_audio_why_size]) {
     cog_audio_format format;
     cog_audio_reader *reader = cog_audio_reader_open(sound->file, sound->file_size, &format, why);
     if (!reader) return false;
     bool read = true;
-    if (!sound->streamed) {
+    if (decode_frames) {
         float *frames = cog_alloc((format.frame_count ? format.frame_count : 1) * format.channels * sizeof *frames);
         read = cog_audio_reader_read(reader, frames, format.frame_count, &format.frame_count, why);
         if (read) sound->frames = frames;
@@ -67,18 +67,21 @@ static bool decode(cog_audio_sound *sound, char why[cog_audio_why_size]) {
 }
 
 // Reads sound's file: READY once read, FAILED, with why, if it does not read, and on the web PENDING while the browser
-// decodes a decoded sound, which cog's decoders decode only if the browser leaves it to them.
+// decodes a decoded sound, which cog's decoders decode only if the browser leaves it to them. They read its format
+// first, so a file of none of cog's formats fails as natively, and its duration is the file's own, not the length of
+// the browser's decode at the mix's rate.
 static cog_resource_state read_sound(cog_audio_sound *sound, char why[cog_audio_why_size]) {
 #if defined(__wasm__)
     if (!sound->streamed) {
+        if (!sound->sample_rate && !read_file(sound, false, why)) return COG_RESOURCE_FAILED;
         if (!cog_audio_web_decode_by_browser(sound)) return COG_RESOURCE_PENDING;
         if (sound->buffer) return COG_RESOURCE_READY;
-        if (!decode(sound, why)) return COG_RESOURCE_FAILED;
+        if (!read_file(sound, true, why)) return COG_RESOURCE_FAILED;
         cog_audio_web_frames_to_buffer(sound);
         return COG_RESOURCE_READY;
     }
 #endif
-    return decode(sound, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
+    return read_file(sound, !sound->streamed, why) ? COG_RESOURCE_READY : COG_RESOURCE_FAILED;
 }
 
 // A background job's item: reads the sound, unless its handle let it go first, and gives up the read's reference,
