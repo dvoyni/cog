@@ -23,7 +23,6 @@ cog_web_watch_page_focus_and_visibility(void);
 static void start_loop(void) {
     cog_loop_start();
     cog_web_watch_page_focus_and_visibility();
-    cog_web_watch_keyboard();
 }
 
 // The window's frames, gfx's, unless a test put its own in place.
@@ -42,6 +41,7 @@ void cog_run(void) {
     use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     start_loop();
+    cog_web_watch_keyboard();
     cog_web_gamepads_start();
     cog_web_start_frames();
 }
@@ -63,7 +63,9 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_hooks.begin_frame = begin_test_step;
     start_loop();
     if (!desc.offscreen) {
-        // The canvas, open before the body; without WebGPU the engine cannot go on.
+        // The canvas, open before the body; without WebGPU the engine cannot go on. Its keys are heard and the layout
+        // read only here: an offscreen test, as natively, hears no keys and keeps the US labels or those it records.
+        cog_web_watch_keyboard();
         use_window_hooks();
         if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
         cog_set_window_size(desc.size);
