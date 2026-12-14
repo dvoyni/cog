@@ -1,15 +1,21 @@
 // The web's smoke run (architecture.md, Testing): the games beside this script, built for wasm32 by `zig build
 // test-web` into folders of their own with cog.js and index.html, each served from localhost and run in Playwright's
 // Chromium, headless and muted. Time is Playwright's clock, paused before each page loads and run forward by the test,
-// so the frames from requestAnimationFrame, every 16 ms on it, and performance.now() repeat exactly.
+// so performance.now() repeats exactly, and the frames from requestAnimationFrame come every 16 ms on it. Where they
+// fall in its grid of 16 ms depends on the real time between the clock's install and its pause, which it replays into
+// the page, so a check that counts updates runs the clock to a time whose last 16 ms holds no update's slot: the last
+// frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. Then the test
+// programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as `zig
+// build test` runs each module's on the web, to check what the runner makes of their outcomes.
 //
-//   node smoke.js <folder of the games' folders>
+//   node smoke.js <folder of the games' and programs' folders>
 //
 // Playwright comes from where node finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its
 // browsers. Exits 1 if a check fails.
 
 "use strict";
 
+const { spawn } = require("node:child_process");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -33,6 +39,12 @@ function serve(folder) {
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
+
+// The times a check runs the clock to, from the loop's start, as the page loads: each one's last 16 ms holds no slot of
+// its rate, 1/60 s or 1/30 s, so the updates due by its last frame are those due by it. 1016.25 ms at 60 a second
+// takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016.25 ms slots 0 to 120; and 2025 ms at 30 a second slots 0
+// to 60, past 2000 ms and short of 2033.33.
+const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
 // each message's type and text, and every error the page itself threw.
@@ -63,19 +75,30 @@ function checkNoErrors(failures, messages) {
   check(failures, errors.length === 0, `no errors, but: ${errors.map((m) => m.text).join(" | ")}`);
 }
 
+// A test program's run by runner.js, given runner's options and the program's arguments: its exit code and what it
+// printed.
+function runTests(folder, program, { runnerOptions = [], args = [] } = {}) {
+  const runner = spawn(process.execPath, [path.join(__dirname, "runner.js"), `--name=${program}`, ...runnerOptions,
+    path.join(folder, `program-${program}`), ...args]);
+  let output = "";
+  runner.stdout.on("data", (bytes) => (output += bytes));
+  runner.stderr.on("data", (bytes) => (output += bytes));
+  return new Promise((resolve) => runner.on("close", (code) => resolve({ code, output })));
+}
+
 const scenarios = {
   // main once, the version logged, and the default rate's 60 updates a second, cog_get_time never decreasing.
   async "updates at 60 a second"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates");
     check(failures, texts(messages).filter((t) => t === "INFO: main").length === 1, "main logged once");
     check(failures, texts(messages).filter((t) => versionPattern.test(t)).length === 1, "the version logged once");
-    await page.clock.runFor(1000);
+    await page.clock.runFor(past1sAt60);
     const first = updateLines(messages).length;
-    await page.clock.runFor(1000);
+    await page.clock.runFor(past2sAt60 - past1sAt60);
     const updates = updateLines(messages);
-    // Updates fall due at 0, 1/60 s, ... from the loop's start: 60 by the last frame of the first second, 16 ms on.
-    check(failures, first === 60, `60 updates in the first second, not ${first}`);
-    check(failures, updates.length === 120, `120 updates in two seconds, not ${updates.length}`);
+    // Updates fall due at 0, 1/60 s, ... from the loop's start.
+    check(failures, first === 61, `61 updates by ${past1sAt60} ms, not ${first}`);
+    check(failures, updates.length === 121, `121 updates by ${past2sAt60} ms, not ${updates.length}`);
     const times = updates.map((line) => Number(line.split(" ")[3]));
     check(failures, times.every((time, i) => i === 0 || time >= times[i - 1]), "cog_get_time never decreases");
     check(failures, times.at(-1) - times[0] > 1.9, `cog_get_time advances with the clock: ${times[0]} to ${times.at(-1)}`);
@@ -86,9 +109,9 @@ const scenarios = {
   async "updates at 30 a second after cog_set_update_rate(30)"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "rate");
     check(failures, texts(messages).includes("INFO: main 0 argv ended"), "main(int, char **) run with no arguments");
-    await page.clock.runFor(2000);
+    await page.clock.runFor(past2sAt30);
     const updates = updateLines(messages).length;
-    check(failures, updates === 60, `60 updates in two seconds, not ${updates}`);
+    check(failures, updates === 61, `61 updates by ${past2sAt30} ms, not ${updates}`);
     checkNoErrors(failures, messages);
     await context.close();
   },
@@ -129,9 +152,9 @@ const scenarios = {
 
   async "starts with game.wasm served as application/octet-stream"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates", { serving: "octet" });
-    await page.clock.runFor(1000);
+    await page.clock.runFor(past1sAt60);
     check(failures, texts(messages).includes("INFO: main"), "main ran");
-    check(failures, updateLines(messages).length === 60, `60 updates, not ${updateLines(messages).length}`);
+    check(failures, updateLines(messages).length === 61, `61 updates, not ${updateLines(messages).length}`);
     checkNoErrors(failures, messages);
     await context.close();
   },
@@ -147,6 +170,47 @@ const scenarios = {
     await context.close();
   },
 
+  // The runner, on the test programs in programs/.
+
+  async "the runner exits 1 when a test fails, and an error a test did not declare fails it"(browser, origin, failures, folder) {
+    const { code, output } = await runTests(folder, "outcomes");
+    check(failures, code === 1, `exit code 1, not ${code}`);
+    check(failures, output.includes("FAIL fails\n"), "the failed check's test failed");
+    check(failures, output.includes("FAIL logs_an_undeclared_error\nunexpected error: an error no test declared\n"),
+      "the undeclared error's test failed, naming it");
+    check(failures, !output.includes("FAIL logs_a_declared_error"), "the declared error's test passed");
+    check(failures, output.includes("test: 2 passed, 2 failed, 0 skipped\n"), `2 passed and 2 failed: ${output}`);
+  },
+
+  async "the filter runs only the tests whose names contain it"(browser, origin, failures, folder) {
+    const passes = await runTests(folder, "outcomes", { args: ["passes"] });
+    check(failures, passes.code === 0, `exit code 0 for "passes", not ${passes.code}`);
+    check(failures, passes.output.includes("test: 1 passed, 0 failed, 0 skipped\n"), `one test: ${passes.output}`);
+    const declared = await runTests(folder, "outcomes", { args: ["a_declared"] });
+    check(failures, declared.code === 0, `exit code 0 for "a_declared", not ${declared.code}`);
+    check(failures, declared.output.includes("test: 1 passed, 0 failed, 0 skipped\n"), `one test: ${declared.output}`);
+  },
+
+  async "a test that traps fails the program, named"(browser, origin, failures, folder) {
+    const { code, output } = await runTests(folder, "trapping");
+    check(failures, code === 1, `exit code 1, not ${code}`);
+    check(failures, output.includes("trapping, in traps: trapped: RuntimeError: unreachable"), `the trap named: ${output}`);
+  },
+
+  async "a test that stops stepping fails the program within the timeout, named"(browser, origin, failures, folder) {
+    const { code, output } = await runTests(folder, "hanging", { runnerOptions: ["--test-timeout=2"] });
+    check(failures, code === 1, `exit code 1, not ${code}`);
+    check(failures, output.includes("hanging, in stops_stepping: no end after 2 s"), `the hang named: ${output}`);
+  },
+
+  async "a program's launch option reaches Chromium"(browser, origin, failures, folder) {
+    const autoplay = "--chromium-arg=--autoplay-policy=no-user-gesture-required";
+    const allowed = await runTests(folder, "autoplay", { runnerOptions: [autoplay] });
+    check(failures, allowed.code === 0, `audio starts with the autoplay rule relaxed: ${allowed.output}`);
+    const refused = await runTests(folder, "autoplay");
+    check(failures, refused.code === 1, `audio waits for a gesture without: ${refused.output}`);
+  },
+
   // The example quits in its first update.
   async "the minimal example runs and quits"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "minimal");
@@ -160,7 +224,7 @@ const scenarios = {
 async function main() {
   const folder = process.argv[2];
   if (!folder) {
-    console.error("usage: node smoke.js <folder of the games' folders>");
+    console.error("usage: node smoke.js <folder of the games' and programs' folders>");
     process.exit(2);
   }
   const server = await serve(folder);
@@ -171,7 +235,7 @@ async function main() {
     for (const [name, scenario] of Object.entries(scenarios)) {
       const failures = [];
       try {
-        await scenario(browser, origin, failures);
+        await scenario(browser, origin, failures, folder);
       } catch (error) {
         failures.push(String(error.stack ?? error));
       }

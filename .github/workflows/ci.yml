@@ -90,10 +90,11 @@ jobs:
               xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test $mode 2>&1 | tee -a zig-build.log
             done
           done
-      # The web's smoke run (architecture.md, Testing) in Playwright's
-      # Chromium, under Xvfb, in the web's debug and release modes. Playwright
-      # and its Chromium, with the system libraries Chromium needs, go into
-      # the runner's temporary folder, where smoke.js finds them.
+      # The web's smoke run and the test programs (architecture.md, Testing)
+      # in Playwright's Chromium, under Xvfb, where runner.js runs it headed,
+      # in the web's debug and release modes. Playwright and its Chromium,
+      # with the system libraries Chromium needs, go into the runner's
+      # temporary folder, where smoke.js and runner.js find them.
       - name: Web
         if: ${{ !cancelled() }}
         env:
@@ -104,6 +105,7 @@ jobs:
           "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium
           for optimize in Debug ReleaseSmall; do
             xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=$optimize 2>&1 | tee -a zig-build.log
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=$optimize 2>&1 | tee -a zig-build.log
           done
       # The runner's NDK, which build.zig finds through ANDROID_NDK_HOME,
       # builds the Android zips.

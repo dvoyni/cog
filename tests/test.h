@@ -13,7 +13,9 @@
 // The program runs the tests whose names contain its first argument, every
 // test without one or with "", and gives the arguments after it to its tests
 // through test_arg. It ends with the counts of passed, failed and skipped
-// tests. Any failure makes it exit with 1.
+// tests. Any failure makes it exit with 1. On the web it runs in a page of
+// Playwright's Chromium, whose runner, tests/web/runner.js, passes it its
+// arguments, prints its output and exits with its code.
 //
 // While a test runs, the harness is cog's log sink: an error cog logs, at
 // COG_LOG_ERROR or above, fails the test unless the test declared it with
@@ -116,8 +118,10 @@ struct test_child {
 };
 
 // Runs the TEST_CHILD `name` in a new process of this program and waits for it
-// to end, filling `*child`. It fails the test if the child cannot be started,
-// and skips it where there are no processes to start: the web.
+// to end, filling `*child`. It fails the test if the child cannot be started.
+// On the web a new page of the program stands for the process, and a trap,
+// the web's abort(), ends it as aborted; a child that calls cog_run, which
+// returns at once there, skips the test.
 #define SPAWN(name, child)                                                                \
     do {                                                                                  \
         if (!test_spawn(#name, (child), __FILE__, __LINE__)) return;                      \
@@ -134,6 +138,24 @@ struct test_child {
 // The program's arguments after the filter, which its build passes it: the
 // i-th from 0, or NULL past the last.
 const char *test_arg(int i);
+
+#if defined(__wasm__)
+// The test's page on the web, where SPAWN runs a child in a page of its own.
+//
+// Runs `script`, JavaScript, as a function's body in the page, as with `new
+// Function`, and gives what it returns as an int. An event it dispatches, as a
+// test of the web's input does, reaches the page untrusted, so it gives no user
+// activation, which fullscreen, the pointer lock, audio's start and opening a
+// URL need.
+int test_web_run_script(const char *script);
+
+// The runner's trusted input, which Playwright sends as a user's, so it gives
+// the page user activation; each returns once the page has had it: a click at
+// x, y in the page's CSS pixels, and a key pressed and released, named as
+// Playwright names keys, such as "KeyA" or "Enter".
+void test_web_trusted_click(double x, double y);
+void test_web_trusted_key_press(const char *key);
+#endif
 
 // What the macros call.
 

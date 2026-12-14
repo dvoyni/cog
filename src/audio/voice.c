@@ -237,17 +237,6 @@ void cog_audio_voices_apply(uint32_t rate) {
     }
 }
 
-void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]) {
-    constexpr float quarter_pi = 3.14159265358979323846f / 4;
-    if (channels == 1) {
-        gains[0] = sinf((1 - pan) * quarter_pi);
-        gains[1] = sinf((1 + pan) * quarter_pi);
-    } else {
-        gains[0] = pan > 0 ? 1 - pan : 1;
-        gains[1] = pan < 0 ? 1 + pan : 1;
-    }
-}
-
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate) {
     if (voice->ended) return 0;
     if (voice->paused) {
