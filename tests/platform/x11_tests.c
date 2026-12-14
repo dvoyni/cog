@@ -1,6 +1,6 @@
-// Linux's X11 window: windowless without DISPLAY, and the window refused without DISPLAY or libX11.so.6; then, under
-// an X server, the window's size, title and class read through the test's own connection, a clear read back, the
-// close request, a resize, focus, minimising under a window manager, the scale from the root's resources,
+// Linux's X11 window: windowless without DISPLAY, and the window refused without DISPLAY or libX11.so.6; then, under an
+// X server, the window's size, title and class read through the test's own connection, a clear read back, the close
+// request, a resize, minimising under a window manager and focus without one, the scale from the root's resources,
 // WM_NORMAL_HINTS, fullscreen under a window manager, the cursor's shapes and lock, and the display (api.md, Window,
 // Window events and lifecycle; architecture.md, Window, Window events and lifecycle, Platform code and Testing).
 // cog_run and cog_test_run run once per process, so each test runs its body in a child.
@@ -417,19 +417,11 @@ TEST(under_cog_run_the_x11_window_renders_through_its_vulkan_surface_and_wm_dele
     check_child(&child);
 }
 
-// XResizeWindow from the test gives one resize; XSetInputFocus to the window and away, a focus gain, then a loss.
+// XResizeWindow from the test gives one resize.
 
-static bool is_focused(void) {
-    return read_in_update.focused;
-}
+static char heard_resizing[64];
 
-static bool is_unfocused(void) {
-    return !read_in_update.focused;
-}
-
-static char heard_resizing[64], heard_focusing[64];
-
-static int body_resizing_and_focusing(void *) {
+static int body_resizing(void *) {
     open_test_connection();
     cog_test_step();
     cog_xlib.XResizeWindow(test_connection, cog_x11_window(), 400, 300);
@@ -439,36 +431,23 @@ static int body_resizing_and_focusing(void *) {
         cog_test_step();
     }
     snprintf(heard_resizing, sizeof heard_resizing, "%s", heard);
-
-    // Focus heard from here on; away first, where a window manager focused the window as it mapped.
-    cog_on_window_focus(hear_focus, nullptr);
-    Window root = DefaultRootWindow(test_connection);
-    cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
-    if (!step_until(is_unfocused)) return 2;
-    heard[0] = '\0';
-    cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
-    if (!step_until(is_focused)) return 3;
-    cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
-    if (!step_until(is_unfocused)) return 4;
-    snprintf(heard_focusing, sizeof heard_focusing, "%s", heard);
     close_test_connection();
     return 0;
 }
 
-TEST_CHILD(x11_resizes_and_focuses) {
+TEST_CHILD(x11_resizes) {
     unsetenv("WAYLAND_DISPLAY");
     cog_on_update(update_reading, nullptr);
     cog_on_window_resize(hear_resize, nullptr);
     use_fake_surface();
-    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_resizing_and_focusing, nullptr));
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_resizing, nullptr));
     CHECK_EQ_STR("resize 400x300 ", heard_resizing);
-    CHECK_EQ_STR("focus blur ", heard_focusing);
 }
 
-TEST(xresizewindow_on_the_x11_window_gives_one_resize_and_xsetinputfocus_to_it_and_away_a_gain_then_a_loss) {
+TEST(xresizewindow_on_the_x11_window_gives_one_resize) {
     SKIP_WITHOUT_X11_DISPLAY();
     struct test_child child;
-    SPAWN(x11_resizes_and_focuses, &child);
+    SPAWN(x11_resizes, &child);
     check_child(&child);
 }
 
@@ -552,6 +531,53 @@ TEST(under_an_x11_window_manager_xiconifywindow_minimises_stopping_render_but_no
     if (!has_window_manager()) SKIP("no window manager runs, and only one minimises an X11 window");
     struct test_child child;
     SPAWN(x11_minimises_under_a_window_manager, &child);
+    check_child(&child);
+}
+
+// Without a window manager, XSetInputFocus to the window and away gives a focus gain, then a loss. A window manager may
+// hand the focus back to the window as it goes to the root, as openbox does, or not, by when it reads its events, so
+// the events heard under one depend on timing.
+
+static bool is_focused(void) {
+    return read_in_update.focused;
+}
+
+static bool is_unfocused(void) {
+    return !read_in_update.focused;
+}
+
+static char heard_focusing[64];
+
+static int body_focusing(void *) {
+    open_test_connection();
+    cog_test_step();
+    // Away first, so the focus starts at the root.
+    Window root = DefaultRootWindow(test_connection);
+    cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
+    if (!step_until(is_unfocused)) return 1;
+    cog_on_window_focus(hear_focus, nullptr);
+    cog_xlib.XSetInputFocus(test_connection, cog_x11_window(), RevertToNone, CurrentTime);
+    if (!step_until(is_focused)) return 2;
+    cog_xlib.XSetInputFocus(test_connection, root, RevertToNone, CurrentTime);
+    if (!step_until(is_unfocused)) return 3;
+    snprintf(heard_focusing, sizeof heard_focusing, "%s", heard);
+    close_test_connection();
+    return 0;
+}
+
+TEST_CHILD(x11_focuses_without_a_window_manager) {
+    unsetenv("WAYLAND_DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    use_fake_surface();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_focusing, nullptr));
+    CHECK_EQ_STR("focus blur ", heard_focusing);
+}
+
+TEST(without_an_x11_window_manager_xsetinputfocus_to_the_window_and_away_gives_a_gain_then_a_loss) {
+    SKIP_WITHOUT_X11_DISPLAY();
+    if (has_window_manager()) SKIP("a window manager runs, and may hand the focus back to the window when it acts");
+    struct test_child child;
+    SPAWN(x11_focuses_without_a_window_manager, &child);
     check_child(&child);
 }
 

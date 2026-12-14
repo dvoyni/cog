@@ -5,7 +5,8 @@
 # under a D-Bus session of its own, on a socket of its own in a runtime folder
 # of its own shared with the container; the script waits until the socket
 # appears, runs <command> with WAYLAND_DISPLAY and XDG_RUNTIME_DIR naming them,
-# then stops the container.
+# then removes the container, printing its whole log first where the run
+# fails.
 #
 #   tests/build/with_mutter.sh <command>...
 #
@@ -23,14 +24,20 @@ fi
 
 runtime=$(mktemp -d)
 chmod 700 "$runtime"
-container=$(docker run -d --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e XDG_RUNTIME_DIR="$runtime" \
-  -v "$runtime:$runtime" "$image" \
+passwd_file=$(mktemp)
+container=
+# The container is kept until its log is read, and goes with the folders.
+trap 'status=$?; if [ "$status" != 0 ] && [ -n "$container" ]; then echo "mutter'\''s log:" >&2; docker logs "$container" >&2 2>&1 || true; fi
+  if [ -n "$container" ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi; rm -rf "$runtime" "$passwd_file"' EXIT
+# The user has an entry in the container's passwd, which dbus-daemon will not
+# start without.
+docker run --rm --entrypoint cat "$image" /etc/passwd >"$passwd_file"
+echo "cog:x:$(id -u):$(id -g):cog:/tmp:/bin/sh" >>"$passwd_file"
+container=$(docker run -d --user "$(id -u):$(id -g)" -e HOME=/tmp -e XDG_RUNTIME_DIR="$runtime" \
+  -v "$passwd_file:/etc/passwd:ro" -v "$runtime:$runtime" "$image" \
   dbus-run-session -- mutter --headless --wayland --no-x11 --virtual-monitor 1280x1024 --wayland-display=cog-mutter)
-# mutter's own log, where the run fails, before the container goes.
-trap 'status=$?; if [ "$status" != 0 ]; then docker logs "$container" 2>&1 | tail -n 20 >&2 || true; fi
-  docker stop "$container" >/dev/null 2>&1 || true; rm -rf "$runtime"' EXIT
 until [ -S "$runtime/cog-mutter" ]; do
-  if [ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" != true ]; then
+  if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
     echo "mutter ended before it opened its socket" >&2
     exit 1
   fi
