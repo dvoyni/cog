@@ -111,7 +111,7 @@ TEST(a_desc_with_a_negative_volume_or_pitch_or_a_pan_beyond_1_makes_playing_retu
     CHECK_EQ_STR(errors[2], cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
+#if TARGET_OS_OSX || defined(__wasm__)
 
 // The sounds the engine tests play, each from 0 at 48 kHz: a constant, a sine of 480 Hz, a period of 100 frames, and
 // a stereo waveform whose samples are each their own value.
@@ -184,6 +184,7 @@ TEST_CHILD(pans) {
 }
 
 TEST(a_mono_voice_pans_with_equal_power_and_a_stereo_one_balances_in_the_mix) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(pans, &child);
     check_child(&child);
@@ -277,6 +278,7 @@ TEST_CHILD(pitches) {
 }
 
 TEST(a_sine_at_pitch_2_renders_at_twice_its_frequency_and_ends_in_half_the_time) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(pitches, &child);
     check_child(&child);

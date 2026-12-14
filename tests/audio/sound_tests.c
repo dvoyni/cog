@@ -61,7 +61,7 @@ TEST(rendering_the_mix_outside_cog_test_run_fails) {
     CHECK_EQ_UINT(0, cog_test_audio_render(samples, 2));
 }
 
-#if TARGET_OS_OSX
+#if TARGET_OS_OSX || defined(__wasm__)
 
 static cog_sound decoded(void) {
     return decoded_from(make_wav());
@@ -355,7 +355,11 @@ TEST_CHILD(streams_on_the_device) {
 }
 
 TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end_decoded_or_streamed) {
+#if defined(__wasm__)
+    SKIP("the web plays under cog_run on WebAudio, which webaudio_tests.c checks");
+#else
     if (!on_github_actions()) SKIP("opening an audio output runs only on GitHub Actions");
+#endif
 #ifdef COG_SINGLE_THREAD
     SKIP("single-thread mode opens no audio output");
 #endif

@@ -1,9 +1,9 @@
 // The web's voices and buses on WebAudio, as the AudioContext plays them in its own time: a voice ending by itself,
 // a loop stopped, a voice paused, a bus paused and destroyed, a sound destroyed, and a failed sound played (api.md,
 // audio; architecture.md, Audio). Each engine test runs in a child, a page of its own, offscreen; the levels and fades
-// are the web's mix's to check, once it renders (#1630). The context's time runs on whatever the test's steps do, so
-// each check waits for it with no time limit, and a voice's end is checked against the least time it can take, one
-// render quantum early at most, since that is how far the context's time moves at once.
+// are checked in the mix rendered offline, by the tests shared with native. The context's time runs on whatever the
+// test's steps do, so each check waits for it with no time limit, and a voice's end is checked against the least time
+// it can take, one render quantum early at most, since that is how far the context's time moves at once.
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -26,9 +26,7 @@ static float samples[rate];
 static cog_sound decoded_of(double seconds) {
     uint32_t frames = (uint32_t)(seconds * rate);
     for (uint32_t i = 0; i < frames; i++) samples[i] = waveform_at(i);
-    cog_sound sound = cog_sound_create(cog_new_resource_id(), wav_of(samples, frames, 1), false);
-    while (cog_sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
-    return sound;
+    return decoded_from(wav_of(samples, frames, 1));
 }
 
 // Opens the AudioContext with a voice of sound, stopped at once, so that its time runs from then on.
@@ -44,13 +42,6 @@ static void step_until(double time) {
 
 static void step_until_ended(cog_voice voice) {
     while (cog_voice_is_playing(voice)) cog_test_step();
-}
-
-static void (*checks)(void);
-
-static int body_checking(void *) {
-    checks();
-    return 0;
 }
 
 // Runs check as the body of an offscreen run, with the audio of a page whose autoplay rule is relaxed.
@@ -207,8 +198,7 @@ static char play_error[160];
 
 static void check_playing_a_failed_sound(void) {
     cog_sound sound = cog_sound_create(cog_new_resource_id(), (cog_bytes){not_a_wav, sizeof not_a_wav}, false);
-    while (cog_sound_get_state(sound) == COG_RESOURCE_PENDING) cog_test_step();
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_sound_get_state(sound));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle(sound));
     CHECK_EQ_UINT(0, cog_sound_play(sound, nullptr).id);
     snprintf(play_error, sizeof play_error, "%s", cog_get_last_error());
     char expected[160];

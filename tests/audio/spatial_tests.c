@@ -128,7 +128,7 @@ TEST(setting_the_position_of_voice_0_does_nothing_silently) {
     cog_voice_set_position((cog_voice){}, (cog_vec3){NAN, 0, 0});
 }
 
-#if TARGET_OS_OSX
+#if TARGET_OS_OSX || defined(__wasm__)
 
 // The sounds the engine tests play, each looping from 0 at 48 kHz: a constant, a sine with a period of 100 frames,
 // and a stereo waveform whose samples are each their own value.
@@ -181,6 +181,7 @@ TEST_CHILD(sides) {
 }
 
 TEST(a_voice_on_the_listeners_right_renders_on_the_right_and_turning_the_listener_moves_it_left) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(sides, &child);
     check_child(&child);
@@ -205,6 +206,7 @@ TEST_CHILD(centred) {
 }
 
 TEST(a_voice_ahead_or_behind_renders_equal_on_both_sides_at_the_mono_laws_centre) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(centred, &child);
     check_child(&child);
@@ -227,6 +229,7 @@ TEST_CHILD(mono_mix) {
 }
 
 TEST(a_stereo_sound_played_spatial_renders_its_mono_mix_panned) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(mono_mix, &child);
     check_child(&child);
@@ -260,6 +263,7 @@ TEST_CHILD(motion) {
 }
 
 TEST(moving_the_voice_or_the_listener_changes_the_frames_rendered_next_and_never_the_pitch) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(motion, &child);
     check_child(&child);

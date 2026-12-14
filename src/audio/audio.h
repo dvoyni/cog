@@ -216,8 +216,8 @@ void cog_audio_voice_end(cog_audio_voice *voice);
 
 // ---- The mix (miniaudio.c natively, web/mix.c on the web). Calls queue what they change, and the thread that renders
 // the mix applies it before each render: its output's, or a test's with cog_audio_render; on the web, where WebAudio
-// renders, the main thread, each frame. Nothing waits on it. Natively it runs at 48 kHz, which an output at another
-// rate converts.
+// renders, the main thread, each frame, or a test's with cog_audio_render, rendered offline. Nothing waits on it.
+// Natively, and offline on the web, it runs at 48 kHz; natively an output at another rate converts it.
 
 // Starts the mix, from cog_loop_start: to the system's default output, opened once the first voice is played, or with
 // device false, as a test with no_audio asks, without one, rendered only by cog_audio_render. Its frames are

@@ -67,7 +67,7 @@ TEST(calls_on_a_destroyed_bus_do_nothing_and_are_logged_as_stale_and_playing_on_
     cog_bus_destroy(parent);
 }
 
-#if TARGET_OS_OSX
+#if TARGET_OS_OSX || defined(__wasm__)
 
 // The sounds the engine tests play, from 0 at 48 kHz: a constant, and a stereo waveform whose samples are each their
 // own value.
