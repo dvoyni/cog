@@ -18,8 +18,6 @@
 #include <math.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 // The frame its table names at time seconds into the walk: the first whose end lies past time, else the last, each end
 // the sum of the durations up to it, as a flipbook sums them.
 static uint32_t frame_in_table(float time) {
@@ -454,5 +452,3 @@ TEST(closing_the_window_quits_the_game) {
     SPAWN(wickwalk_closes, &child);
     check_child(&child);
 }
-
-#endif
