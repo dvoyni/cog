@@ -70,16 +70,6 @@ static const char *in_bundle(const inputs *in, const char *name) {
     return path;
 }
 
-// Whether the file at path holds exactly the size bytes.
-static bool holds(const char *path, const void *bytes, size_t size) {
-    size_t got;
-    uint8_t *read = read_file(path, &got);
-    bool same = read && got == size && memcmp(read, bytes, size) == 0;
-    if (!same) printf("    %s does not hold what it should\n", path);
-    free(read);
-    return same;
-}
-
 // Runs cogtool bundle web for in, with the given flags and the binary, into *child.
 #define BUNDLE(child, in, ...)                                                                                       \
     COGTOOL(child, "bundle", "web", "--out", (in).out, "--cog", (in).cog, "--name", GAME_NAME, "--files",           \
