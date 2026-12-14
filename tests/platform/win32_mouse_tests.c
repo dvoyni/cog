@@ -55,6 +55,22 @@ static void use_fakes(void) {
     cog_on_update(update_locking, nullptr);
 }
 
+// Turns the mouse's messages Windows posts into WM_NULL before the window procedure is handed them, leaving the ones a
+// test sends, which never pass through the queue.
+static LRESULT CALLBACK drop_posted_mouse_messages(int code, WPARAM wparam, LPARAM lparam) {
+    MSG *message = (MSG *)lparam;
+    if (code == HC_ACTION &&
+        ((message->message >= WM_MOUSEFIRST && message->message <= WM_MOUSELAST) || message->message == WM_INPUT))
+        message->message = WM_NULL;
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+// Shuts the real mouse out of this thread's windows, so a test reads only the messages it sends: the real pointer can
+// lie over the window, as the tests that move it leave it on CI, and Windows posts a move as the window opens under it.
+static void shut_out_the_real_mouse(void) {
+    SetWindowsHookExW(WH_GETMESSAGE, drop_posted_mouse_messages, nullptr, GetCurrentThreadId());
+}
+
 static int run_windowed(cog_test_fn body) {
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
 }
@@ -102,6 +118,7 @@ static int body_moving(void *) {
 
 TEST_CHILD(win32_mouse_moves) {
     use_fakes();
+    shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_moving));
     check_vec2((cog_vec2){40, 30}, first_position);
     check_vec2((cog_vec2){}, first_delta);
@@ -178,6 +195,7 @@ static int body_pressing_each_button(void *) {
 
 TEST_CHILD(win32_mouse_presses_each_button) {
     use_fakes();
+    shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_pressing_each_button));
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         CHECK(after_down[button].down && after_down[button].pressed && !after_down[button].released);
@@ -226,6 +244,7 @@ static int body_scrolling(void *) {
 
 TEST_CHILD(win32_mouse_scrolls) {
     use_fakes();
+    shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_scrolling));
     check_vec2((cog_vec2){0, 3}, wheel_away);
     check_vec2((cog_vec2){0, -0.5f}, wheel_half_toward);
@@ -325,6 +344,7 @@ static int body_moving_locked(void *) {
 
 TEST_CHILD(win32_mouse_moves_locked) {
     use_fakes();
+    shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_moving_locked));
     CHECK_EQ_PTR(nullptr, registered_before);
     CHECK(read_locked);
@@ -368,6 +388,7 @@ static int body_losing_focus_with_buttons_down(void *) {
 
 TEST_CHILD(win32_mouse_releases_on_a_focus_loss) {
     use_fakes();
+    shut_out_the_real_mouse();
     CHECK_EQ_INT(0, run_windowed(body_losing_focus_with_buttons_down));
     CHECK(left_before_loss.down && back_before_loss.down);
     CHECK(!left_after_loss.down && left_after_loss.released);
@@ -382,9 +403,9 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down) {
 
 // The real mouse, on CI's disposable runner alone: SendInput's moves, buttons and wheel reach the window as a mouse's
 // would, and with the foreground, the lock's relative motion reads in the delta and focus moving to another window
-// releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until the
-// totals expected arrive, or gives up after enough steps: a guard against a hang where the input never reaches the
-// window, not a measure of time.
+// releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until what
+// it waits for arrives, with no limit. Each body first raises the window above every other, without activating it:
+// shown without activation, it can open behind the window in front, which then takes the pointer's moves and clicks.
 
 static bool on_github_actions(void) {
     const char *actions = getenv("GITHUB_ACTIONS");
@@ -401,6 +422,10 @@ static bool on_github_actions(void) {
 static const char foreground_refused[] = "Windows refuses the foreground to this process, so its windows cannot be "
                                          "activated";
 
+static void raise_above_other_windows(void) {
+    SetWindowPos(cog_window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
     SetForegroundWindow(cog_window());
@@ -408,29 +433,35 @@ static bool take_foreground(void) {
     return GetForegroundWindow() == cog_window();
 }
 
-static void send_input(DWORD flags, LONG dx, LONG dy, DWORD data) {
+// Sends the mouse's input with SendInput: false, saying why, where it refuses it, so the test fails rather than waits
+// for the input forever.
+static bool send_input(DWORD flags, LONG dx, LONG dy, DWORD data) {
     INPUT input = {.type = INPUT_MOUSE, .mi = {.dx = dx, .dy = dy, .mouseData = data, .dwFlags = flags}};
-    SendInput(1, &input, sizeof input);
+    if (SendInput(1, &input, sizeof input) == 1) return true;
+    printf("SendInput refused the mouse's input 0x%lx with error %lu\n", flags, GetLastError());
+    return false;
 }
 
-// Moves the pointer to the screen's point x, y with an absolute SendInput, as a mouse would.
-static void move_pointer_to_screen(int32_t x, int32_t y) {
+// Moves the pointer to the screen's point x, y with an absolute SendInput, as a mouse would: whether SendInput took it.
+static bool move_pointer_to_screen(int32_t x, int32_t y) {
     int32_t left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
     int32_t w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    send_input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-               (LONG)(((x - left) * 65535 + w / 2) / (w - 1)), (LONG)(((y - top) * 65535 + h / 2) / (h - 1)), 0);
+    return send_input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                      (LONG)(((x - left) * 65535 + w / 2) / (w - 1)), (LONG)(((y - top) * 65535 + h / 2) / (h - 1)),
+                      0);
 }
 
-// The client area's point x, y in screen pixels.
-static POINT convert_to_screen(int32_t x, int32_t y) {
+// Moves the pointer to the client area's point x, y: false, saying why, where another window lies over the point or
+// SendInput refuses the move, so the test fails rather than waits for the move forever.
+static bool move_pointer_to(int32_t x, int32_t y) {
     POINT at = {x, y};
     ClientToScreen(cog_window(), &at);
-    return at;
-}
-
-static void move_pointer_to(int32_t x, int32_t y) {
-    POINT at = convert_to_screen(x, y);
-    move_pointer_to_screen(at.x, at.y);
+    HWND window_at_point = WindowFromPoint(at);
+    if (window_at_point == cog_window()) return move_pointer_to_screen(at.x, at.y);
+    char class_name[256] = "";
+    GetClassNameA(window_at_point, class_name, sizeof class_name);
+    printf("a window of class \"%s\" lies over the client area's point %d, %d\n", class_name, (int)x, (int)y);
+    return false;
 }
 
 // A screen point outside the window's frame: left of it, or right of it where it touches the desktop's left edge.
@@ -446,29 +477,35 @@ static bool is_near(cog_vec2 a, cog_vec2 b) {
     return fabsf(a.x - b.x) < 1e-4f && fabsf(a.y - b.y) < 1e-4f;
 }
 
-// Steps until the position reads expected, giving up after enough steps; what it read last.
+// Steps until the position reads expected; what it read last, the engine quitting first.
 static cog_vec2 step_until_position(cog_vec2 expected) {
-    for (int i = 0; i < 100 && !is_near(cog_get_mouse_position(), expected); i++) cog_test_step();
+    while (!is_near(cog_get_mouse_position(), expected) && cog_test_step()) {}
     return cog_get_mouse_position();
 }
 
-// Steps, adding up the deltas or the wheels read, until they total expected, giving up after enough steps; the total.
+// Whether total has come as far as expected along one axis, so a wait for it ends even where more arrives.
+static bool has_reached_along(float total, float expected) {
+    if (expected > 0) return total >= expected - 1e-4f;
+    if (expected < 0) return total <= expected + 1e-4f;
+    return true;
+}
+
+static bool has_reached(cog_vec2 total, cog_vec2 expected) {
+    return has_reached_along(total.x, expected.x) && has_reached_along(total.y, expected.y);
+}
+
+// Steps, adding up the deltas or the wheels read, until they reach expected; the total.
 static cog_vec2 step_until_total(cog_vec2 (*read)(void), cog_vec2 expected) {
     cog_vec2 total = {};
-    for (int i = 0; i < 100 && !is_near(total, expected); i++) {
-        cog_test_step();
-        total = cog_vec2_add(total, read());
-    }
+    while (!has_reached(total, expected) && cog_test_step()) total = cog_vec2_add(total, read());
     return total;
 }
 
-// Steps until button reads down, or up, giving up after enough steps; whether it was pressed, or released, meanwhile.
+// Steps until button reads down, or up; whether it was pressed, or released, meanwhile.
 static bool step_until_button(cog_mouse_button button, bool down) {
     bool seen = false;
-    for (int i = 0; i < 100 && cog_is_mouse_button_down(button) != down; i++) {
-        cog_test_step();
+    while (cog_is_mouse_button_down(button) != down && cog_test_step())
         seen |= down ? cog_is_mouse_button_pressed(button) : cog_is_mouse_button_released(button);
-    }
     return seen && cog_is_mouse_button_down(button) == down;
 }
 
@@ -477,15 +514,14 @@ static bool step_until_button(cog_mouse_button button, bool down) {
 static cog_vec2 real_first, real_second, real_delta;
 
 static int body_moving_the_real_pointer(void *) {
+    raise_above_other_windows();
     cog_test_step();
-    move_pointer_to(40, 30);
+    if (!move_pointer_to(40, 30)) return 2;
     real_first = step_until_position((cog_vec2){40, 30});
-    move_pointer_to(100, 70);
+    if (!move_pointer_to(100, 70)) return 2;
     cog_vec2 delta = {};
-    for (int i = 0; i < 100 && !is_near(cog_get_mouse_position(), (cog_vec2){100, 70}); i++) {
-        cog_test_step();
+    while (!is_near(cog_get_mouse_position(), (cog_vec2){100, 70}) && cog_test_step())
         delta = cog_vec2_add(delta, cog_get_mouse_delta());
-    }
     real_second = cog_get_mouse_position();
     real_delta = delta;
     return 0;
@@ -512,18 +548,18 @@ static bool real_refused, real_locked;
 static cog_vec2 real_before_lock, real_locked_delta, real_locked_position;
 
 static int body_moving_the_real_mouse_locked(void *) {
+    raise_above_other_windows();
     if (!take_foreground()) {
         real_refused = true;
         return 0;
     }
-    move_pointer_to(40, 30);
+    if (!move_pointer_to(40, 30)) return 2;
     real_before_lock = step_until_position((cog_vec2){40, 30});
     lock_in_update = true;
-    cog_test_step();
-    cog_test_step();
+    // The lock holds once the activation's focus has reached the window, in its own time.
+    while (!cog_is_cursor_locked() && cog_test_step()) {}
     real_locked = cog_is_cursor_locked();
-    send_input(MOUSEEVENTF_MOVE, 15, -7, 0);
-    send_input(MOUSEEVENTF_MOVE, 5, 0, 0);
+    if (!send_input(MOUSEEVENTF_MOVE, 15, -7, 0) || !send_input(MOUSEEVENTF_MOVE, 5, 0, 0)) return 2;
     real_locked_delta = step_until_total(cog_get_mouse_delta, (cog_vec2){20, -7});
     real_locked_position = cog_get_mouse_position();
     return 0;
@@ -547,7 +583,6 @@ TEST_CHILD(win32_mouse_moves_the_real_mouse_locked) {
     do {                                                                                                               \
         struct test_child child;                                                                                       \
         SPAWN(name, &child);                                                                                           \
-        CHECK_EQ_INT(0, child.exit_code);                                                                              \
         if (strstr(child.output, foreground_refused)) SKIP("%s", foreground_refused);                                 \
         check_child(&child);                                                                                           \
     } while (0)
@@ -574,19 +609,21 @@ static bool real_pressed[COG_MOUSE_BUTTON_COUNT], real_released[COG_MOUSE_BUTTON
     real_pressed_outside[COG_MOUSE_BUTTON_COUNT], real_released_outside[COG_MOUSE_BUTTON_COUNT];
 
 static int body_clicking_the_real_buttons(void *) {
+    raise_above_other_windows();
     cog_test_step();
     POINT outside = point_outside_window();
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
-        move_pointer_to(40 + (int32_t)button * 10, 30);
+        DWORD down_flags = real_buttons[button].down, up_flags = real_buttons[button].up;
+        DWORD mouse_data = real_buttons[button].data;
+        if (!move_pointer_to(40 + (int32_t)button * 10, 30)) return 2;
         step_until_position((cog_vec2){40 + (float)button * 10, 30});
-        send_input(real_buttons[button].down, 0, 0, real_buttons[button].data);
+        if (!send_input(down_flags, 0, 0, mouse_data)) return 2;
         real_pressed[button] = step_until_button(button, true);
-        send_input(real_buttons[button].up, 0, 0, real_buttons[button].data);
+        if (!send_input(up_flags, 0, 0, mouse_data)) return 2;
         real_released[button] = step_until_button(button, false);
-        send_input(real_buttons[button].down, 0, 0, real_buttons[button].data);
+        if (!send_input(down_flags, 0, 0, mouse_data)) return 2;
         real_pressed_outside[button] = step_until_button(button, true);
-        move_pointer_to_screen(outside.x, outside.y);
-        send_input(real_buttons[button].up, 0, 0, real_buttons[button].data);
+        if (!move_pointer_to_screen(outside.x, outside.y) || !send_input(up_flags, 0, 0, mouse_data)) return 2;
         real_released_outside[button] = step_until_button(button, false);
     }
     return 0;
@@ -613,18 +650,18 @@ TEST(each_of_the_five_sendinput_buttons_reads_down_after_its_press_and_released_
 static cog_vec2 real_wheel_away, real_wheel_toward, real_wheel_right;
 
 static int body_scrolling_the_real_wheel(void *) {
+    raise_above_other_windows();
     if (!take_foreground()) {
         real_refused = true;
         return 0;
     }
-    move_pointer_to(40, 30);
+    if (!move_pointer_to(40, 30)) return 2;
     step_until_position((cog_vec2){40, 30});
-    send_input(MOUSEEVENTF_WHEEL, 0, 0, 120);
-    send_input(MOUSEEVENTF_WHEEL, 0, 0, 240);
+    if (!send_input(MOUSEEVENTF_WHEEL, 0, 0, 120) || !send_input(MOUSEEVENTF_WHEEL, 0, 0, 240)) return 2;
     real_wheel_away = step_until_total(cog_get_mouse_wheel, (cog_vec2){0, 3});
-    send_input(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)-60);
+    if (!send_input(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)-60)) return 2;
     real_wheel_toward = step_until_total(cog_get_mouse_wheel, (cog_vec2){0, -0.5f});
-    send_input(MOUSEEVENTF_HWHEEL, 0, 0, 120);
+    if (!send_input(MOUSEEVENTF_HWHEEL, 0, 0, 120)) return 2;
     real_wheel_right = step_until_total(cog_get_mouse_wheel, (cog_vec2){1, 0});
     return 0;
 }
@@ -657,14 +694,15 @@ static int body_moving_focus_with_a_button_down(void *) {
     HWND own = CreateWindowExW(0, L"cog mouse test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
+    raise_above_other_windows();
     if (!take_foreground()) {
         real_refused = true;
         DestroyWindow(own);
         return 0;
     }
-    move_pointer_to(40, 30);
+    if (!move_pointer_to(40, 30)) return 2;
     step_until_position((cog_vec2){40, 30});
-    send_input(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0);
+    if (!send_input(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0)) return 2;
     real_held = step_until_button(COG_MOUSE_RIGHT, true);
     SetForegroundWindow(own);
     real_released_by_focus = step_until_button(COG_MOUSE_RIGHT, false);

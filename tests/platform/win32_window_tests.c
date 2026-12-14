@@ -621,40 +621,57 @@ static HCURSOR cursor_showing(void) {
     return info.hCursor;
 }
 
-// Steps until Windows shows cursor, or gives up after enough steps: a guard against a hang where the pointer's move
-// never reaches the window, not a measure of time.
+// Steps until Windows shows cursor, with no limit, since SendInput's move reaches the window in its own time; what it
+// shows then, or last before the engine quit.
 static HCURSOR step_until_showing(HCURSOR cursor) {
-    for (int i = 0; i < 100 && cursor_showing() != cursor; i++) cog_test_step();
+    while (cursor_showing() != cursor && cog_test_step()) {}
     return cursor_showing();
 }
 
-// Moves the pointer to the client area's point x, y with SendInput, as a mouse would.
-static void move_pointer_to(int32_t x, int32_t y) {
+// Puts the window above every other without activating it. Shown without activation, it can open behind the window in
+// front, which then takes the pointer's moves over it and sets the cursor there.
+static void raise_above_other_windows(void) {
+    SetWindowPos(cog_window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// Moves the pointer to the client area's point x, y with SendInput, as a mouse would: false, saying why, where another
+// window lies over the point or SendInput refuses the move, so the test fails rather than waits for it forever.
+static bool move_pointer_to(int32_t x, int32_t y) {
     POINT at = {x, y};
     ClientToScreen(cog_window(), &at);
+    HWND window_at_point = WindowFromPoint(at);
+    if (window_at_point != cog_window()) {
+        char class_name[256] = "";
+        GetClassNameA(window_at_point, class_name, sizeof class_name);
+        printf("a window of class \"%s\" lies over the client area's point %d, %d\n", class_name, (int)x, (int)y);
+        return false;
+    }
     int32_t left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
     int32_t w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     INPUT input = {.type = INPUT_MOUSE,
                    .mi = {.dx = (LONG)(((at.x - left) * 65535 + w / 2) / (w - 1)),
                           .dy = (LONG)(((at.y - top) * 65535 + h / 2) / (h - 1)),
                           .dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}};
-    SendInput(1, &input, sizeof input);
+    if (SendInput(1, &input, sizeof input) == 1) return true;
+    printf("SendInput refused the move with error %lu\n", GetLastError());
+    return false;
 }
 
 static HCURSOR showing_by_shape[COG_CURSOR_WAIT + 1], showing_hidden;
 
 static int body_showing_the_real_cursor(void *) {
+    raise_above_other_windows();
     cog_test_step();
     for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
         // A move to another point each time, so Windows asks WM_SETCURSOR again.
-        move_pointer_to(100 + (int32_t)shape * 10, 120);
+        if (!move_pointer_to(100 + (int32_t)shape * 10, 120)) return 2;
         showing_by_shape[shape] = step_until_showing(LoadCursorW(nullptr, system_cursors[shape]));
     }
     cog_set_cursor_visible(false);
     cog_test_step();
-    move_pointer_to(200, 120);
+    if (!move_pointer_to(200, 120)) return 2;
     showing_hidden = step_until_showing(nullptr);
     cog_set_cursor_visible(true);
     cog_test_step();
@@ -702,8 +719,8 @@ static int body_locking_the_real_cursor(void *) {
     GetClipCursor(&real_clip_held);
     real_clip_expected = centre_clip();
     SetForegroundWindow(own);
-    // A guard against a hang where the activation never reaches the window, not a measure of time.
-    for (int i = 0; i < 100 && read_in_update.cursor_locked; i++) cog_test_step();
+    // The activation reaches the window in its own time, so this steps with no limit.
+    while (read_in_update.cursor_locked && cog_test_step()) {}
     real_read_after = read_in_update.cursor_locked;
     GetClipCursor(&real_clip_after);
     DestroyWindow(own);
@@ -729,7 +746,6 @@ TEST(a_lock_clips_the_real_cursor_to_the_centre_and_focus_moving_to_another_wind
     SKIP_OFF_CI();
     struct test_child child;
     SPAWN(win32_locks_the_real_cursor, &child);
-    CHECK_EQ_INT(0, child.exit_code);
     if (strstr(child.output, "Windows refuses the foreground"))
         SKIP("%s", "Windows refuses the foreground to this process, so its windows cannot be activated");
     check_child(&child);
