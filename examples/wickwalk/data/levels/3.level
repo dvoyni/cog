@@ -1,0 +1,7 @@
+# Wickwalk's third level. A setting a line: its name, a space and its value (levels.c).
+name The Verdigris Walk
+map levels/walk.map
+wisps 5
+speed 32
+cube materials/verdigris
+sphere materials/jade
