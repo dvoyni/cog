@@ -109,8 +109,6 @@ TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_s
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -350,5 +348,3 @@ TEST(a_node_sharing_no_bit_with_the_cameras_layers_0_meaning_1_is_not_drawn) {
     SPAWN(leaves_out_layers, &child);
     check_child(&child);
 }
-
-#endif

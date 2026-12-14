@@ -75,8 +75,6 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // ---- what the children share: a scene of a camera over black, the target read whole, and where the default font's
@@ -522,5 +520,3 @@ TEST(text_written_from_a_job_item_whose_buffer_is_freed_right_after_the_call_sti
     SPAWN(draws_from_a_job, &child);
     check_child(&child);
 }
-
-#endif

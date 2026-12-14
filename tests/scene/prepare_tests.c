@@ -73,8 +73,6 @@ TEST(a_stale_scene_is_logged_by_the_clock_and_ambient_calls_and_handle_0_is_igno
     CHECK_EQ_STR(expected, cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // What the render callback does with the scene: left out, prepared by the forward pipeline, or also prepared first
@@ -304,5 +302,3 @@ TEST(a_node_and_its_children_moved_during_an_update_draw_at_their_new_world_tran
     SPAWN(moves, &child);
     check_child(&child);
 }
-
-#endif

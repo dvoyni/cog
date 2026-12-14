@@ -14,8 +14,6 @@
 
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // Colours as the target reads them, in BGRA order, beside offscreen.h's.
@@ -272,5 +270,3 @@ TEST(a_dissolve_material_including_the_sprite_wgsl_keeps_slices_and_repeats_appl
     SPAWN(dissolves, &child);
     check_child(&child);
 }
-
-#endif

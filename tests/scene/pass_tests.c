@@ -24,8 +24,6 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // group 0 as every shader below declares it, its instances each a linear colour.
@@ -561,5 +559,3 @@ TEST(a_null_pass_or_name_9_bindings_or_a_camera_node_without_a_camera_sets_the_l
                        "cog_scene_draw: pass->binding_count is 9, more than its 8 bindings",
                        "cog_scene_draw: pass->camera_node has no camera", "cog_scene_draw: node 0x");
 }
-
-#endif

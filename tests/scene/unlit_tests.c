@@ -58,8 +58,6 @@ TEST(meshes_with_the_same_set_of_attributes_share_one_variant_and_a_mesh_with_a_
     CHECK_EQ_UINT(sprite.id, cog_scene_shader_variant(sprite, &textured).id);
 }
 
-#if TARGET_OS_OSX
-
 // ---- drawn offscreen, read back at probe pixels
 
 #include "offscreen.h"
@@ -324,5 +322,3 @@ TEST(attributes_unlit_does_not_read_and_a_texture_a_mesh_without_uv_leaves_out_d
     SPAWN(unlit_leaves_out, &child);
     check_child(&child);
 }
-
-#endif

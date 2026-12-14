@@ -202,8 +202,6 @@ TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // A cog_test_run of the offscreen target stepping a quarter of a second, exact in a float and a double, at a time.
@@ -461,5 +459,3 @@ TEST(a_flipbook_of_frames_decoding_plays_at_its_timings_once_ready_and_a_failed_
     CHECK(strstr(child.output, "\"gen/mixed.flipbook\": animation: frames 0 and 1 are of different atlases"));
     CHECK(strstr(child.output, "\"gen/broken.flipbook\": animation: frame 1 failed"));
 }
-
-#endif

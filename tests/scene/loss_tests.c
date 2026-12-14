@@ -17,8 +17,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -372,5 +370,3 @@ TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_node
     SPAWN(loss_draws_again_after_two, &child);
     check_child(&child);
 }
-
-#endif

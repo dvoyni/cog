@@ -74,8 +74,6 @@ TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 // ---- with ready meshes, in an offscreen cog_test_run
 
 static cog_scene scene;
@@ -264,5 +262,3 @@ TEST(rays_hit_the_visible_meshed_nodes_of_their_layers_at_their_current_bounds_n
     SPAWN(picks, &child);
     check_child(&child);
 }
-
-#endif
