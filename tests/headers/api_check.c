@@ -7,8 +7,9 @@
 //   api_check calls <include dir> <output .c> <stubs.c>...
 //       Writes a program that takes the address of every function in cog.h and cog_test.h, calls every function
 //       the stub files still define with zero arguments, and fails unless each returns its zero value.
-//   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>]
-//       Fails unless the symbols, one per line as nm prints them, are exactly cog.h's and cog_test.h's functions.
+//   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>] [--entry <symbol>]...
+//       Fails unless the symbols, one per line as nm prints them, are exactly cog.h's and cog_test.h's functions,
+//       and each --entry symbol, which the system's loader calls, such as Android's ANativeActivity_onCreate.
 //       --macho strips Mach-O's leading underscore and passes the two symbols the linker defines in every dylib, and
 //       those wgpu-native's archive defines, as nm prints them: Zig's Mach-O linker ignores export lists.
 
@@ -420,10 +421,17 @@ static list symbols_of(const char *path, bool macho) {
 
 static int run_exports(int argc, char **argv) {
     if (argc < 4) return 2;
-    bool macho = argc > 5 && strcmp(argv[4], "--macho") == 0;
     functions fs = api_functions(argv[3]);
     list declared = fs.names, exported = {};
-    list linked = symbols_of(argv[2], macho), wgpu = macho ? symbols_of(argv[5], true) : (list){};
+    const char *wgpu_symbols = nullptr;
+    for (int i = 4; i < argc; i += 2) {
+        if (i + 1 == argc) return 2;
+        if (strcmp(argv[i], "--macho") == 0) wgpu_symbols = argv[i + 1];
+        else if (strcmp(argv[i], "--entry") == 0) push(&declared, argv[i + 1]);
+        else return 2;
+    }
+    bool macho = wgpu_symbols != nullptr;
+    list linked = symbols_of(argv[2], macho), wgpu = macho ? symbols_of(wgpu_symbols, true) : (list){};
     if (wgpu.count) qsort(wgpu.items, wgpu.count, sizeof *wgpu.items, compare_names);
     for (size_t i = 0; i < linked.count; i++) {
         char *symbol = linked.items[i];
@@ -437,7 +445,8 @@ static int run_exports(int argc, char **argv) {
             fprintf(stderr, "not exported: %s\n", declared.items[i]), failures++;
     for (size_t i = 0; i < exported.count; i++)
         if (!contains(&declared, exported.items[i]))
-            fprintf(stderr, "exported but not in cog.h or cog_test.h: %s\n", exported.items[i]), failures++;
+            fprintf(stderr, "exported but not in cog.h, cog_test.h or the entry points: %s\n", exported.items[i]),
+                failures++;
     return failures != 0;
 }
 

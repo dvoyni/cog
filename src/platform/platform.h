@@ -940,4 +940,19 @@ bool cog_disk_same_case(char *full, size_t from);
 // when path lies in its Contents/MacOS, else path's folder, as an iOS bundle has it.
 char *cog_disk_files_folder_of(const char *executable);
 
+#if defined(__ANDROID__)
+// ---- Android's log (api.md, Logging; architecture.md, Platform code)
+
+// The most bytes cog writes in one logcat entry, which drops what goes past about 4 KB.
+constexpr size_t cog_android_log_piece_limit = 4000;
+
+// How many of length bytes of UTF-8 text the first logcat entry takes: all of them up to the limit, else the most up
+// to it that end where a character ends. Bytes that are no UTF-8 are cut at the limit.
+size_t cog_android_log_piece_length(const char *text, size_t length);
+
+// Writes length bytes of UTF-8 text to logcat under cog's tag, at level's priority, in the pieces
+// cog_android_log_piece_length cuts: cog_log's default output, platform/android/log.c's.
+void cog_android_log_write(cog_log_level level, const char *text, size_t length);
+#endif
+
 #endif // COG_PLATFORM_H
