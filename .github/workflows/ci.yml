@@ -250,6 +250,7 @@ jobs:
       # The image opens a full-screen, topmost Microsoft account sign-in window as the session starts, and Start and
       # Search open a moment after it goes: each covers the real-input tests' window and keeps the foreground. Each
       # shown window's host is stopped by its own process ID; Windows restarts Start's and Search's with them closed.
+      # Some sessions also show the hosted agent's console, which is minimised.
       - name: Close the sign-in window, Start and Search
         shell: pwsh
         run: |
@@ -262,23 +263,37 @@ jobs:
               static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
               [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
               [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+              [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
               [DllImport("dwmapi.dll")]
               static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
-              // The processes of the top-level windows titled title that are visible and not cloaked, as closed shell
-              // surfaces are. FindWindowEx, unlike EnumWindows, also finds a Store app's windows, such as CoreWindows.
-              public static List<uint> ProcessIdsOfTitle(string title) {
-                  var processIds = new List<uint>();
-                  for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, title); window != IntPtr.Zero;
-                       window = FindWindowEx(IntPtr.Zero, window, null, title)) {
+              // The top-level windows of class className, or titled title, null for any, that are visible and not
+              // cloaked, as closed shell surfaces are. FindWindowEx, unlike EnumWindows, also finds a Store app's
+              // windows, such as CoreWindows.
+              static List<IntPtr> Shown(string className, string title) {
+                  var shown = new List<IntPtr>();
+                  for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, className, title); window != IntPtr.Zero;
+                       window = FindWindowEx(IntPtr.Zero, window, className, title)) {
                       const int dwmwaCloaked = 14;
                       int cloaked;
                       if (DwmGetWindowAttribute(window, dwmwaCloaked, out cloaked, sizeof(int)) != 0) cloaked = 0;
-                      if (!IsWindowVisible(window) || cloaked != 0) continue;
-                      uint processId;
-                      GetWindowThreadProcessId(window, out processId);
-                      processIds.Add(processId);
+                      if (IsWindowVisible(window) && cloaked == 0) shown.Add(window);
                   }
-                  return processIds;
+                  return shown;
+              }
+              public static List<IntPtr> ShownOfClass(string className) { return Shown(className, null); }
+              public static uint ProcessIdOf(IntPtr window) {
+                  uint processId;
+                  GetWindowThreadProcessId(window, out processId);
+                  return processId;
+              }
+              // The processes of the shown top-level windows titled title.
+              public static List<uint> ProcessIdsOfTitle(string title) {
+                  return Shown(null, title).ConvertAll(ProcessIdOf);
+              }
+              public static void Minimize(IntPtr window) {
+                  const int swMinimize = 6;
+                  ShowWindowAsync(window, swMinimize);
               }
           }
           '@
@@ -308,6 +323,16 @@ jobs:
             if ($stoppedStart -or $stoppedSearch) { $quietSince = $watched }
             elseif ($null -ne $quietSince -and $watched - $quietSince -ge 10) { break }
             Start-Sleep -Seconds 2
+          }
+          # The hosted agent's console covers the real-input tests' window, which Windows does not raise over it, and
+          # takes the foreground back as each test's process ends: it is minimised, the agent left running.
+          foreach ($window in [ShownWindows]::ShownOfClass('ConsoleWindowClass')) {
+            $process = Get-Process -Id ([ShownWindows]::ProcessIdOf($window)) -ErrorAction SilentlyContinue
+            if (-not $process -or $process.ProcessName -ne 'hosted-compute-agent') { continue }
+            [ShownWindows]::Minimize($window)
+            for ($waited = 0; -not [ShownWindows]::IsIconic($window) -and $waited -lt 10; $waited++) { Start-Sleep -Seconds 1 }
+            $state = if ([ShownWindows]::IsIconic($window)) { 'minimised' } else { 'still shown' }
+            Write-Host "hosted-compute-agent.exe's console, process $($process.Id): $state"
           }
       - name: Debug
         run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
