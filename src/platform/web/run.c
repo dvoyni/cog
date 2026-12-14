@@ -4,6 +4,7 @@
 // Testing).
 
 #include "core/core.h"
+#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -18,10 +19,12 @@
 // cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
 [[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
 
-// The canvas is the window: without WebGPU it cannot be drawn to. Its size, title and the rest come with the window's
-// own web code.
+// The canvas is the window: without WebGPU it cannot be drawn to. Once open, gfx asks for its device, unless a test put
+// its own frames in place. Its size, title and the rest come with the window's own web code.
 static const char *open_window(const cog_window_changes *) {
-    return cog_web_has_webgpu() ? nullptr : "the browser has no WebGPU";
+    if (!cog_web_has_webgpu()) return "the browser has no WebGPU";
+    if (cog_hooks.acquire == cog_gfx_acquire_window) cog_gfx_open_window(&(cog_gfx_window){});
+    return nullptr;
 }
 
 static void apply_window_changes(const cog_window_changes *) {}
@@ -30,7 +33,14 @@ static void begin_frame(void) {
     cog_window_begin_frame(open_window, apply_window_changes);
 }
 
+// The window's frames, gfx's, unless a test put its own in place.
+static void use_window_hooks(void) {
+    if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_window;
+    if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
+}
+
 void cog_run(void) {
+    use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     cog_loop_start();
     cog_web_start_frames();
@@ -53,6 +63,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     cog_loop_start();
     if (!desc.offscreen) {
         // The canvas, open before the body; without WebGPU the engine cannot go on.
+        use_window_hooks();
         if (!test_begin_frame) test_begin_frame = begin_frame;
         cog_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);

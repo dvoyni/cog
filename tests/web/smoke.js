@@ -47,10 +47,12 @@ function serve(folder) {
 const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
-// each message's type and text, and every error the page itself threw.
-async function load(browser, origin, game, { serving = "wasm", withoutWebGpu = false } = {}) {
+// each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away, and
+// withoutAdapter has its requestAdapter answer null.
+async function load(browser, origin, game, { serving = "wasm", withoutWebGpu = false, withoutAdapter = false } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
+  if (withoutAdapter) await context.addInitScript(() => (GPU.prototype.requestAdapter = async () => null));
   const page = await context.newPage();
   const messages = [];
   page.on("console", (message) => messages.push({ type: message.type(), text: message.text() }));
@@ -165,6 +167,22 @@ const scenarios = {
     const errors = messages.filter((m) => m.type === "error" || m.type === "pageerror").map((m) => m.text);
     check(failures, errors.length === 1 && errors[0].includes("WebGPU"), `one error naming WebGPU, not ${JSON.stringify(errors)}`);
     check(failures, updateLines(messages).length === 0, `no update, not ${updateLines(messages).length}`);
+    const shown = await page.evaluate(() => ({ canvas: document.querySelector("canvas") !== null, text: document.body.innerText }));
+    check(failures, !shown.canvas && shown.text.includes("WebGPU"), `the message in the canvas's place: ${JSON.stringify(shown)}`);
+    await context.close();
+  },
+
+  // The window opens, so gfx asks for an adapter; answered null at a later frame, the engine stops, logging why.
+  async "with requestAdapter answering null the engine logs why, stops and the message shows"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "window", { withoutAdapter: true });
+    await page.clock.runFor(1000);
+    const errors = messages.filter((m) => m.type === "error" || m.type === "pageerror").map((m) => m.text);
+    const why = "ERROR: cog_run: no GPU adapter: the browser offers no WebGPU adapter";
+    check(failures, errors.length === 1 && errors[0] === why, `one error saying why, not ${JSON.stringify(errors)}`);
+    const updates = updateLines(messages).length;
+    await page.clock.runFor(1000);
+    const after = updateLines(messages).length - updates;
+    check(failures, after === 0, `no update after it, but ${after}`);
     const shown = await page.evaluate(() => ({ canvas: document.querySelector("canvas") !== null, text: document.body.innerText }));
     check(failures, !shown.canvas && shown.text.includes("WebGPU"), `the message in the canvas's place: ${JSON.stringify(shown)}`);
     await context.close();
