@@ -106,7 +106,9 @@ const test_programs = [_]Sources{
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // The web's audio is still stubs, until #1628 and the tickets after it.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" }, .web_stubbed = true },
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "sounds.c" } },
+    // The release game's settle waits for its font and glyphs, which need gfx's web device, until #1615 and the tickets
+    // after it.
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "sounds.c" }, .web_stubbed = true },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
@@ -140,8 +142,9 @@ const Sources = struct {
     /// A test program's game: the files under `examples/<dir>/` it is
     /// built with, all but the game's `main.c`, compiled as an example is.
     game: []const []const u8 = &.{},
-    /// Whether a test program's module is still stubs on the web, so that
-    /// `zig build test` builds the program there but runs it not.
+    /// Whether what a test program tests is still stubs on the web, its
+    /// module or one it needs, so that `zig build test` builds the program
+    /// there but runs it not.
     web_stubbed: bool = false,
     /// Options added to Chromium's command line for a test program on the
     /// web, such as `--autoplay-policy=no-user-gesture-required`.
@@ -376,7 +379,7 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 /// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
 /// into `zig-out/kcov/` (architecture.md, Testing). On the web,
 /// `tests/web/runner.js` runs each in Playwright's Chromium, but those whose
-/// module is still stubs there, which it builds alone.
+/// tests need what is still stubs there, which it builds alone.
 fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
     const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
