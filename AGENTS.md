@@ -33,7 +33,7 @@ Where code and the docs disagree, the docs win: change the code, or change the d
 The build needs exactly Zig 0.17.1. On a fresh checkout nothing else is set up: the first build fetches wgpu-native for its target, so it needs the network. `zig build --help` lists every step and option.
 
 - `zig build` builds `libcog.a`, and the dynamic library where the target has one, into `zig-out/lib`. Its options:
-  - `-Dtarget=<triple>`, one target per run: `aarch64-macos`, `aarch64-ios`, `aarch64-ios-simulator`, `x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-windows-gnu`, `aarch64-linux-android`, `x86_64-linux-android` or `wasm32-wasi`; the host when left out. The oldest OS version is filled in when the triple leaves it out.
+  - `-Dtarget=<triple>`, one target per run: `aarch64-macos`, `aarch64-ios`, `aarch64-ios-simulator`, `x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-windows-gnu`, `aarch64-windows-gnu`, `aarch64-linux-android`, `x86_64-linux-android` or `wasm32-wasi`; the host when left out. The oldest OS version is filled in when the triple leaves it out.
   - `-Doptimize=Debug|ReleaseFast|ReleaseSmall`; Debug when left out.
   - `-Dsingle-thread` builds the web's single-thread mode natively; the web always has it.
   - `-Dsdk=<path>` builds the Apple targets against that SDK instead of the one `xcrun` finds, which needs Xcode.
@@ -62,7 +62,7 @@ Then every zip, as CI's Linux and macOS jobs build them, with an NDK passed or s
 
 ```sh
 zig build tools-zip check-tools-zip
-for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
+for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
   release=ReleaseFast
   if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
   for optimize in Debug "$release"; do

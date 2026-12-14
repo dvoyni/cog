@@ -760,7 +760,11 @@ fn wgpuNative(b: *std.Build, t: std.Target) !?std.Build.LazyPath {
 fn wgpuZip(t: std.Target) ?[]const u8 {
     const arch = t.cpu.arch;
     return switch (t.os.tag) {
-        .windows => if (arch == .x86_64 and t.abi == .gnu) "wgpu_windows_x86_64" else null,
+        .windows => if (t.abi != .gnu) null else switch (arch) {
+            .aarch64 => "wgpu_windows_aarch64",
+            .x86_64 => "wgpu_windows_x86_64",
+            else => null,
+        },
         .linux => if (t.abi.isAndroid()) switch (arch) {
             .aarch64 => "wgpu_android_aarch64",
             .x86_64 => "wgpu_android_x86_64",

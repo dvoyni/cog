@@ -12,6 +12,11 @@
             .hash = "N-V-__8AANLCGgP00RT4Gxvvdys4Hho9GnY0Y0OcIf-6DB-p",
             .lazy = true,
         },
+        .wgpu_windows_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-windows-aarch64-gnullvm-release.zip",
+            .hash = "N-V-__8AAGi6uQP0gfIX9plrYDVRB8g-mWnhoWIFMRUP6P0C",
+            .lazy = true,
+        },
         .wgpu_linux_x86_64 = .{
             .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.3/wgpu-linux-x86_64-release.zip",
             .hash = "N-V-__8AAK_TrwNkAFy4R1mruVSeiAYV87P5rS_zCog9bp86",
