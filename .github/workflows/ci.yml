@@ -112,7 +112,7 @@ jobs:
       - name: Zips
         if: ${{ !cancelled() }}
         run: |
-          for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
+          for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
             release=ReleaseFast
             if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
             for optimize in Debug "$release"; do
@@ -239,13 +239,11 @@ jobs:
           path: zig-build.log
           if-no-files-found: ignore
 
-  # The same as Windows, on the x86_64 build under Windows' emulation, until
-  # #1475 brings a GNU wgpu-native for arm64 (architecture.md, Targets).
+  # The same as Windows, on Windows' arm64 build, whose wgpu-native is our
+  # fork's aarch64-pc-windows-gnullvm build (architecture.md, Targets).
   windows-arm64:
     runs-on: windows-11-arm
     timeout-minutes: 30
-    env:
-      TARGET: x86_64-windows-gnu
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
@@ -312,25 +310,23 @@ jobs:
             Start-Sleep -Seconds 2
           }
       - name: Debug
-        run: zig build install test check-headers check-wgpu examples run-minimal -Dtarget="$TARGET" 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
         if: ${{ !cancelled() }}
-        run: zig build install test check-headers check-wgpu -Dtarget="$TARGET" -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+        run: zig build install test check-headers check-wgpu -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
       - name: Single-thread
         if: ${{ !cancelled() }}
-        run: zig build test check-headers check-wgpu -Dtarget="$TARGET" -Dsingle-thread 2>&1 | tee -a zig-build.log
+        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
       - name: ReleaseSmall
         if: ${{ !cancelled() }}
-        run: zig build test -Dtarget="$TARGET" -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
-      # Its tests run the x86_64 cogtool, so check-tools-zip runs the arm64
-      # one from its tools zip; -Dtarget only spares configuring for arm64,
-      # which has no wgpu-native. Git Bash lacks zip and unzip, and the Linux
-      # job checks the zips' listings.
+        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # check-tools-zip runs the arm64 cogtool from its tools zip. Git Bash
+      # lacks zip and unzip, and the Linux job checks the zips' listings.
       - name: Tools zips
         if: ${{ !cancelled() }}
         run: |
           choco install zip unzip --no-progress -y
-          zig build check-tools-zip -Dtarget="$TARGET" 2>&1 | tee -a zig-build.log
+          zig build check-tools-zip 2>&1 | tee -a zig-build.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -408,24 +404,37 @@ jobs:
           done
 
   # MSVC links the published Windows zips' cog.dll through its import library
-  # and runs the program with the DLL beside it, and compiles cog.h as C++.
-  # Git Bash leaves cl's /options unconverted, and lacks unzip.
+  # and runs the program with the DLL beside it, and compiles cog.h as C++:
+  # x86_64's on windows-latest, and arm64's with MSVC's arm64 tools on
+  # windows-11-arm. Git Bash leaves cl's /options unconverted, and lacks unzip.
   windows-msvc:
     needs: linux
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            zip_target: windows-x86_64
+            msvc_arch: x64
+          - runner: windows-11-arm
+            zip_target: windows-aarch64
+            msvc_arch: arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     env:
       MSYS2_ARG_CONV_EXCL: '*'
     steps:
       - uses: actions/checkout@v7
       - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
       - uses: actions/download-artifact@v8
         with:
           name: zips-linux
           path: zips
       - run: choco install unzip --no-progress -y
       - run: |
-          for zip in zips/cog-*-windows-x86_64-*.zip; do
+          for zip in zips/cog-*-${{ matrix.zip_target }}-*.zip; do
             tests/build/zip_links.sh "$zip" cl
           done
           cl /nologo /std:c++14 /W4 /WX /EHsc /Iinclude /Zs tests/headers/cxx.cpp
