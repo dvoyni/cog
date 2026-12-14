@@ -11,7 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if !defined(__wasm__)
+#if defined(__wasm__)
+#include <wasi/api.h>
+#else
 #include <signal.h>
 #endif
 
@@ -23,6 +25,44 @@
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
+#endif
+
+#if defined(__wasm__)
+// On the web, the harness's page: tests/web/harness.js, which a program's test page runs it on (architecture.md,
+// Testing). It stands in for the WASI calls stdio and the arguments make, and gives these, in the "test" module.
+
+// The runner is told each test's name as it starts, which it names when the test hangs.
+[[clang::import_module("test"), clang::import_name("started")]] void test_web_started(const char *name, size_t length);
+
+// Through JSPI: runs the TEST_CHILD named name in a new page of this program, waiting for it to end, and writes its
+// output, cut to output_size - 1 bytes and terminated, to output. Gives its exit code, -1 if it trapped, the web's
+// abort(), or -2 if it called cog_run, which returns at once on the web.
+[[clang::import_module("test"), clang::import_name("spawn")]] int test_web_spawn(const char *name, size_t length,
+                                                                                 char *output, size_t output_size);
+
+[[clang::import_module("test"), clang::import_name("run_script")]] int test_web_run_script_import(const char *script,
+                                                                                                  size_t length);
+[[clang::import_module("test"), clang::import_name("trusted_click")]] void test_web_trusted_click_import(double x,
+                                                                                                         double y);
+[[clang::import_module("test"), clang::import_name("trusted_key_press")]] void
+test_web_trusted_key_press_import(const char *key, size_t length);
+
+// cog's entry, which cog.js calls, beside cog_run in its object file: a program calling neither cog_run nor cog_test_run
+// takes it, and the entry points with it, by this reference.
+int cog_web_start(void);
+[[gnu::used]] static int (*const entry_point_reference)(void) = cog_web_start;
+
+int test_web_run_script(const char *script) {
+    return test_web_run_script_import(script, strlen(script));
+}
+
+void test_web_trusted_click(double x, double y) {
+    test_web_trusted_click_import(x, y);
+}
+
+void test_web_trusted_key_press(const char *key) {
+    test_web_trusted_key_press_import(key, strlen(key));
+}
 #endif
 
 // The registered tests and children, each in the order their constructors ran.
@@ -251,6 +291,9 @@ static enum test_outcome run_with(const struct test *test, char *message, size_t
     current = &run;
     unlock();
     if (harness_sinks) install_sink();
+#if defined(__wasm__)
+    if (!outer) test_web_started(test->name, strlen(test->name));
+#endif
     // Each test's errors are logged at their first failure, however recently the test before failed the same way.
     cog_forget_logged_errors();
     test->fn();
@@ -343,7 +386,7 @@ static bool run_process(const char *const *argv, struct test_child *child, const
     *child = (struct test_child){.exit_code = -1};
 #if defined(__wasm__)
     (void)argv, (void)file, (void)line;
-    test_skip("%s: no child processes on the web", what);
+    test_skip("%s: no programs to run on the web", what);
     return false;
 #else
     size_t length = 0;
@@ -423,6 +466,20 @@ static bool run_process(const char *const *argv, struct test_child *child, const
 }
 
 bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {
+#if defined(__wasm__)
+    // A page of this program's own stands for the child's process.
+    (void)file, (void)line;
+    *child = (struct test_child){.exit_code = -1};
+    int code = test_web_spawn(name, strlen(name), child->output, sizeof child->output);
+    // What a child checks after cog_run would run before its first frame, where the browser runs them after main.
+    if (code == -2) {
+        test_skip("SPAWN(%s): its child calls cog_run, which returns at once on the web; the smoke run checks it", name);
+        return false;
+    }
+    if (code == -1) child->aborted = true;
+    else child->exit_code = code;
+    return true;
+#else
     char what[160];
     snprintf(what, sizeof what, "SPAWN(%s)", name);
     const char *path = program;
@@ -440,6 +497,7 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
 #endif
     const char *argv[] = {path, "--child", name, nullptr};
     return run_process(argv, child, what, file, line);
+#endif
 }
 
 bool test_run_program(const char *const *argv, struct test_child *child, const char *file, int line) {
@@ -487,7 +545,29 @@ static const char *program_name(const char *path) {
     return name;
 }
 
+#if defined(__wasm__)
+// The program's arguments from the page, through WASI's calls, which it stands in for: cog's entry calls main with
+// none.
+static char **web_arguments(int *argc) {
+    __wasi_size_t count, size;
+    if (__wasi_args_sizes_get(&count, &size) != 0) {
+        *argc = 0;
+        return nullptr;
+    }
+    char **argv = calloc(count + 1, sizeof *argv);
+    char *bytes = malloc(size);
+    if (!argv || !bytes) abort();
+    if (__wasi_args_get((uint8_t **)argv, (uint8_t *)bytes) != 0) count = 0;
+    argv[count] = nullptr;
+    *argc = (int)count;
+    return argv;
+}
+#endif
+
 int main(int argc, char **argv) {
+#if defined(__wasm__)
+    argv = web_arguments(&argc);
+#endif
     program = argc > 0 ? argv[0] : "";
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return run_child(argv[2]);
     const char *filter = argc > 1 ? argv[1] : nullptr;

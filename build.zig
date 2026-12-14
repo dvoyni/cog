@@ -20,7 +20,7 @@ const sources = [_]Sources{
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
-    .{ .dir = "core/web", .files = &.{"time.c"} },
+    .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
     .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case.
     // Android's come with its own ticket.
@@ -98,14 +98,17 @@ const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" }
 /// with the harness's `tests/test.c`, which holds its main (architecture.md,
 /// Testing).
 const test_programs = [_]Sources{
-    .{ .dir = "harness", .files = &.{"harness_tests.c"} },
+    .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     .{ .dir = "platform", .files = &.{ "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
-    .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" } },
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "sounds.c" } },
+    // The web's audio is still stubs, until #1628 and the tickets after it.
+    .{ .dir = "audio", .files = &.{ "bus_tests.c", "output_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c" }, .web_stubbed = true },
+    // The release game's settle waits for its font and glyphs, which need gfx's web device, until #1615 and the tickets
+    // after it.
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "game.c", "sounds.c" }, .web_stubbed = true },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
@@ -139,6 +142,13 @@ const Sources = struct {
     /// A test program's game: the files under `examples/<dir>/` it is
     /// built with, all but the game's `main.c`, compiled as an example is.
     game: []const []const u8 = &.{},
+    /// Whether what a test program tests is still stubs on the web, its
+    /// module or one it needs, so that `zig build test` builds the program
+    /// there but runs it not.
+    web_stubbed: bool = false,
+    /// Options added to Chromium's command line for a test program on the
+    /// web, such as `--autoplay-policy=no-user-gesture-required`.
+    chromium_args: []const []const u8 = &.{},
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
     /// that OS's, unless one of `except` takes them or `only` leaves t out.
@@ -367,13 +377,19 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 /// fixture folder and cog's own icon after the filter, and on macOS the game
 /// its bundles are made of, linked statically and against `dynamic`, then
 /// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
-/// into `zig-out/kcov/` (architecture.md, Testing).
+/// into `zig-out/kcov/` (architecture.md, Testing). On the web,
+/// `tests/web/runner.js` runs each in Playwright's Chromium, but those whose
+/// tests need what is still stubs there, which it builds alone.
 fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
     const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (kcov) kcovMerge(b, step) else null;
     for (test_programs) |p| {
+        if (p.web_stubbed and OsDir.web.builds(o.target.result)) {
+            step.dependOn(&testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, false).step);
+            continue;
+        }
         const run = testRun(b, o, libcog, p, false, merge);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
@@ -405,12 +421,39 @@ fn bundledGame(b: *std.Build, o: Options, link: GameLink) *std.Build.Step.Compil
 
 /// The run of the test program `p`, built against the static library, and
 /// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
-/// given.
+/// given. On the web, `tests/web/runner.js` runs it in Playwright's Chromium.
 fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run) *std.Build.Step.Run {
+    const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
+    if (OsDir.web.builds(o.target.result)) return webTestRun(b, exe, p.dir, p.chromium_args);
+    return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+}
+
+/// The test program `p`, named `name`, built against the static library,
+/// with cogtool's own files where `with_cogtool`; on the web, a reactor, as a
+/// game is.
+fn testExe(b: *std.Build, o: Options, libcog: std.Build.LazyPath, name: []const u8, p: Sources, with_cogtool: bool) *std.Build.Step.Compile {
+    const mod = testModule(b, o, libcog, p);
+    // Its tests include cogtool's own header.
+    if (with_cogtool) {
+        mod.addIncludePath(b.path("tools/cogtool"));
+        addCogtool(b, mod, o.target.result, false);
+    }
+    const exe = targetExe(b, o, name, mod);
+    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
+    return exe;
+}
+
+/// The module of the test program `p`, built with the harness's
+/// `tests/test.c` against the static library. A web one, which runs as a
+/// game does, takes a game's debug options (architecture.md, Build).
+fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources) *std.Build.Module {
+    const web = OsDir.web.builds(o.target.result);
     const mod = b.createModule(.{
         .target = o.target,
         .optimize = o.optimize,
         .link_libc = true,
+        .sanitize_c = if (web and o.optimize == .debug) .trap else null,
+        .stack_protector = if (web) false else null,
     });
     // Unit tests may include their module's private header, gfx's native one with wgpu-native's headers, and Linux's
     // X11 one with the vendored X11 headers.
@@ -425,16 +468,36 @@ fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, wi
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
         mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
     }
-    // Its tests include cogtool's own header.
-    if (with_cogtool) {
-        mod.addIncludePath(b.path("tools/cogtool"));
-        addCogtool(b, mod, o.target.result, false);
-    }
     // libcog.a with wgpu-native's members, which a Compile artifact lacks.
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
-    const exe = targetExe(b, o, b.fmt("test-{s}", .{p.dir}), mod);
-    return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+    return mod;
+}
+
+/// The run of a web test program, `exe`, by `tests/web/runner.js` in
+/// Playwright's Chromium (architecture.md, Testing), from a folder with
+/// cog.js and the harness's page. The arguments added after it are the
+/// program's.
+fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, name: []const u8, chromium_args: []const []const u8) *std.Build.Step.Run {
+    const folder = b.addWriteFiles();
+    addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
+    const run = b.addSystemCommand(&.{"node"});
+    run.addFileArg(b.path("tests/web/runner.js"));
+    run.addArg(b.fmt("--name={s}", .{name}));
+    for (chromium_args) |arg| run.addArg(b.fmt("--chromium-arg={s}", .{arg}));
+    run.addDirectoryArg(folder.getDirectory());
+    run.has_side_effects = true;
+    return run;
+}
+
+/// A web test program's folder, written into `files` under `name`: `exe` as
+/// game.wasm, `cog_js`, and the harness's page, `tests/web/harness.html`
+/// and its `harness.js`.
+fn addHarnessFiles(b: *std.Build, files: *std.Build.Step.WriteFile, name: []const u8, exe: *std.Build.Step.Compile, cog_js: std.Build.LazyPath) void {
+    _ = files.addCopyFile(exe.getEmittedBin(), b.pathJoin(&.{ name, "game.wasm" }));
+    _ = files.addCopyFile(cog_js, b.pathJoin(&.{ name, "cog.js" }));
+    _ = files.addCopyFile(b.path("tests/web/harness.html"), b.pathJoin(&.{ name, "harness.html" }));
+    _ = files.addCopyFile(b.path("tests/web/harness.js"), b.pathJoin(&.{ name, "harness.js" }));
 }
 
 /// The kcov run merging the reports of those `kcovRun` adds to it, installed
@@ -1409,8 +1472,11 @@ fn webBuild(b: *std.Build, o: Options) void {
 /// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
 /// `tests/web/` and the minimal example, built as a game links game.wasm and
 /// checked to import nothing from WASI, goes into a folder of its own with
-/// cog.js and the test page, installed as `zig-out/web-tests/<name>/`; then
-/// `tests/web/smoke.js` runs them in Playwright's Chromium. Needs node, and
+/// cog.js and the test page, installed as `zig-out/web-tests/<name>/`, and
+/// each test program in `tests/web/programs/`, built as `zig build test`
+/// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
+/// page; then `tests/web/smoke.js` runs the games in Playwright's Chromium,
+/// and the programs through `tests/web/runner.js`. Needs node, and
 /// Playwright where smoke.js says it finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
@@ -1436,6 +1502,12 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
         _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
+    }
+    for (cFiles(b, "tests/web/programs")) |file| {
+        const name = file[0 .. file.len - 2];
+        const program: Sources = .{ .dir = "web/programs", .files = b.dupeStrings(&.{file}) };
+        const exe = testExe(b, o, libcog, b.fmt("program-{s}", .{name}), program, false);
+        addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
     }
     const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });
     step.dependOn(&install.step);

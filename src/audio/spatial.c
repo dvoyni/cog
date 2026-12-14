@@ -1,5 +1,6 @@
-// Spatial voices' gain and pan, plain C on every platform, so a sound plays alike natively and on the web: inverse
-// clamped falloff, and the pan from the voice's direction in the listener's frame (architecture.md, Audio; audio.h).
+// Spatial voices' gain and pan, and each side's gain at a pan, plain C on every platform, so a sound plays alike
+// natively and on the web: inverse clamped falloff, the pan from the voice's direction in the listener's frame, and
+// equal power or balance (architecture.md, Audio; audio.h).
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -20,4 +21,15 @@ void cog_audio_spatialize(const cog_audio_listener *listener, cog_vec3 position,
     *gain = cog_audio_falloff((float)distance, min_distance, max_distance);
     // Centred at the listener, and for a voice so far that turning it overflowed.
     *pan = distance > 0 && isfinite(distance) ? (float)(x / distance) : 0;
+}
+
+void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]) {
+    constexpr float quarter_pi = 3.14159265358979323846f / 4;
+    if (channels == 1) {
+        gains[0] = sinf((1 - pan) * quarter_pi);
+        gains[1] = sinf((1 + pan) * quarter_pi);
+    } else {
+        gains[0] = pan > 0 ? 1 - pan : 1;
+        gains[1] = pan < 0 ? 1 + pan : 1;
+    }
 }

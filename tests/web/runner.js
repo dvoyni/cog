@@ -1,0 +1,126 @@
+// The runner of a test program on the web (architecture.md, Testing): `zig build test` for wasm32 builds each module's
+// test program into a folder with cog.js and harness.html, and runs this on it. It serves the folder from localhost,
+// loads harness.html in Playwright's Chromium, muted, prints what the program writes to the console, and exits with the
+// program's exit code, or 1 if it trapped, hung or could not start.
+//
+//   node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]
+//
+// The arguments after the folder are the program's after argv[0]: the filter, then those its tests read. A test that
+// runs longer than the timeout, 120 s unless given, fails the program, naming it: it hangs, or stopped stepping. Each
+// --chromium-arg is added to Chromium's command line, for programs whose tests need a launch option of their own,
+// such as the autoplay rule's.
+//
+// Chromium has WebGPU through SwiftShader. On Linux, where Playwright's headless shell finds no WebGPU adapter, it runs
+// headed, so it needs a display: CI runs it under Xvfb. Elsewhere it runs headless. Playwright comes from where node
+// finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers.
+
+"use strict";
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+
+// Serves the files of folder, which holds no folders, at /<file>.
+function serve(folder) {
+  const server = http.createServer((request, response) => {
+    const file = path.basename(new URL(request.url, "http://localhost").pathname);
+    const filePath = path.join(folder, file);
+    if (!file || !fs.existsSync(filePath)) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": contentTypes[path.extname(file)] ?? "application/octet-stream" });
+    response.end(fs.readFileSync(filePath));
+  });
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+}
+
+function parseArguments(args) {
+  const options = { name: "test program", testTimeout: 120, chromiumArgs: [], folder: null, programArgs: [] };
+  for (const [i, arg] of args.entries()) {
+    const [flag, value] = arg.split(/=(.*)/s);
+    if (flag === "--name") options.name = value;
+    else if (flag === "--test-timeout") options.testTimeout = Number(value);
+    else if (flag === "--chromium-arg") options.chromiumArgs.push(value);
+    else {
+      options.folder = arg;
+      options.programArgs = args.slice(i + 1);
+      break;
+    }
+  }
+  if (!options.folder || !(options.testTimeout > 0)) {
+    console.error("usage: node runner.js [--name=<program>] [--test-timeout=<seconds>] [--chromium-arg=<flag>]... <folder> [<argument>...]");
+    process.exit(2);
+  }
+  return options;
+}
+
+// Runs the program, printing its output, and gives its exit code.
+async function runProgram(options) {
+  const headed = process.platform === "linux";
+  if (headed && !process.env.DISPLAY) {
+    console.error(`${options.name}: Chromium runs headed on Linux and needs a display: run under xvfb-run`);
+    return 1;
+  }
+  const { chromium } = require("playwright");
+  const server = await serve(options.folder);
+  const browser = await chromium.launch({
+    headless: !headed,
+    args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", ...options.chromiumArgs],
+  });
+  try {
+    const page = await browser.newPage();
+    let resolveCode;
+    const code = new Promise((resolve) => (resolveCode = resolve));
+    let test = null, child = null, timer = null;
+    const nameRunningTest = () => (test ? `, in ${test}${child ? `, in its child ${child}` : ""}` : "");
+    const fail = (why) => {
+      console.log(`${options.name}${nameRunningTest()}: ${why}`);
+      resolveCode(1);
+    };
+    // Each test, and each child, is given the timeout anew; so is the program's start.
+    const watch = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fail(`no end after ${options.testTimeout} s: it hangs, or stopped stepping`),
+        options.testTimeout * 1000);
+    };
+    page.on("console", (message) => console.log(message.text()));
+    page.on("pageerror", (error) => fail(`the page threw: ${error.stack ?? error}`));
+    page.on("crash", () => fail("the page crashed"));
+    // The reports come through a binding of the DevTools protocol's own, which answers nothing: Playwright's exposed
+    // functions give the page user activation as they return, which would leave none for a test to look for.
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send("Runtime.enable");
+    await devtools.send("Runtime.addBinding", { name: "harnessReport" });
+    devtools.on("Runtime.bindingCalled", ({ name, payload }) => {
+      if (name !== "harnessReport") return;
+      const report = JSON.parse(payload);
+      if (report.started) [test, child] = [report.started, null];
+      if (report.child) child = report.child;
+      if (report.started || report.child) watch();
+      if (!report.ended) return;
+      const end = report.ended;
+      if (end.aborted) fail(`trapped: ${end.error}`);
+      else if (end.framesFollow) fail("main called cog_run: a test program's main returns its exit code");
+      else resolveCode(end.exitCode >= 0 && end.exitCode <= 255 ? end.exitCode : 1);
+    });
+    await page.exposeFunction("harnessInput", async (input) => {
+      if (input.click) await page.mouse.click(...input.click);
+      if (input.keyPress) await page.keyboard.press(input.keyPress);
+    });
+    watch();
+    const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
+    page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));
+    const exitCode = await code;
+    clearTimeout(timer);
+    server.close();
+    return exitCode;
+  } finally {
+    // A page stuck in a loop may keep Chromium from closing; the process ends regardless.
+    await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
+  }
+}
+
+if (require.main === module) runProgram(parseArguments(process.argv.slice(2))).then((code) => process.exit(code));

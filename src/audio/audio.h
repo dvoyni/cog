@@ -149,8 +149,8 @@ void cog_audio_bus_read(cog_audio_bus *bus, const float *in, float *out, uint32_
 // Unmakes every bus's node as the mix stops.
 void cog_audio_buses_stop(void);
 
-// ---- Spatial voices (spatial.c): their gain and pan, from the listener and their position, the same on every
-// platform (architecture.md, Audio). The listener faces -Z with +Y up, as a camera does.
+// ---- Spatial voices (spatial.c): their gain and pan, from the listener and their position, and each side's gain at
+// a pan, the same on every platform (architecture.md, Audio). The listener faces -Z with +Y up, as a camera does.
 
 typedef struct cog_audio_listener {
     cog_vec3 position;
@@ -167,6 +167,11 @@ float cog_audio_falloff(float distance, float min_distance, float max_distance);
 // listener.
 void cog_audio_spatialize(const cog_audio_listener *listener, cog_vec3 position, float min_distance,
                           float max_distance, float *gain, float *pan);
+
+// The gain of each side, left then right, of a sound of channels at pan, from -1 to 1 (architecture.md, Audio): a mono
+// sound pans with equal power, each side sin((1 ± pan)·π/4), so 0.7071 at the centre; a stereo one balances, the far
+// side fading to 0 and the near side staying at 1.
+void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 
 // ---- Voices (voice.c). A voice's handle is made as it is played, and lives until the mix ends it. The rendering
 // thread alone reads and changes a voice once it is queued to the mix: its calls are queued, and applied before each
@@ -194,11 +199,6 @@ typedef struct cog_audio_voice {
     uint64_t frame;
     double between;
 } cog_audio_voice;
-
-// The gain of each side, left then right, of a sound of channels at pan, from -1 to 1 (architecture.md, Audio): a mono
-// sound pans with equal power, each side sin((1 ± pan)·π/4), so 0.7071 at the centre; a stereo one balances, the far
-// side fading to 0 and the near side staying at 1.
-void cog_audio_pan_gains(uint32_t channels, float pan, float gains[2]);
 
 // Applies the voices' queued calls, in the order they were made, the mix running at rate. A stop ends a voice at its
 // fade's end, and at once one that renders nothing: unstarted, or paused, itself or by a bus above it.

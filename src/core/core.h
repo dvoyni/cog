@@ -36,7 +36,8 @@ void cog_report_error(const char *message, bool at_call, double now);
 void cog_forget_logged_errors(void);
 
 // Parking threads on a 32-bit word, for the mutex and idle workers: a futex on Linux and Android, WaitOnAddress on
-// Windows, a table of condition variables keyed by address on Apple. Native only: the web has no threads to park.
+// Windows, a table of condition variables keyed by address on Apple. The web has no threads to park: there a wait
+// returns at once and a wake does nothing.
 //
 // cog_wait parks the calling thread while *address holds expected. It may also return for no reason, so the caller
 // reads the word again. cog_wait_for parks the same way for at most about milliseconds; Windows' timer may stretch

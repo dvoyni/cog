@@ -366,3 +366,143 @@ TEST(a_windowed_runs_window_sits_above_normal_windows_and_joins_every_space) {
 }
 
 #endif
+
+#if defined(__wasm__)
+
+// cog_test_run on the web, each step waiting for the browser's next animation frame through JSPI. Offscreen, nothing
+// renders until gfx's web device; the canvas is the window.
+
+static uint64_t web_updates;
+
+static void count_web_update(void *) {
+    web_updates++;
+}
+
+// Ten steps at the default rate: one update each, finished as each returns, ten in all.
+
+static void step_ten_times(void) {
+    for (uint64_t i = 1; i <= 10; i++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_UINT(i, web_updates);
+    }
+}
+
+static int body_stepping_ten_times(void *) {
+    step_ten_times();
+    return 0;
+}
+
+TEST_CHILD(web_steps_ten_frames) {
+    cog_on_update(count_web_update, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_ten_times, nullptr));
+    CHECK_EQ_UINT(10, web_updates);
+}
+
+TEST(on_the_web_ten_steps_at_the_default_rate_run_exactly_ten_updates) {
+    struct test_child child;
+    SPAWN(web_steps_ten_frames, &child);
+    check_child(&child);
+}
+
+// The body's exit code, returned.
+
+static int body_returning_its_payload(void *payload) {
+    cog_test_step();
+    return *(int *)payload;
+}
+
+TEST_CHILD(web_returns_the_bodys_exit_code) {
+    int code = 7;
+    CHECK_EQ_INT(7, cog_test_run(&(cog_test_desc){.offscreen = true}, body_returning_its_payload, &code));
+}
+
+TEST(on_the_web_cog_test_run_returns_the_bodys_exit_code) {
+    struct test_child child;
+    SPAWN(web_returns_the_bodys_exit_code, &child);
+    check_child(&child);
+}
+
+// Quitting from the third update: the steps after it return false and run nothing.
+
+static void quit_on_the_third_web_update(void *) {
+    if (++web_updates == 3) cog_quit();
+}
+
+static bool web_stepped[5];
+
+static int body_stepping_past_the_quit(void *) {
+    for (int i = 0; i < 5; i++) web_stepped[i] = cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(web_quits_from_the_update) {
+    cog_on_update(quit_on_the_third_web_update, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_the_quit, nullptr));
+    CHECK(web_stepped[0]);
+    CHECK(web_stepped[1]);
+    CHECK(!web_stepped[2]);
+    CHECK(!web_stepped[3]);
+    CHECK(!web_stepped[4]);
+    CHECK_EQ_UINT(3, web_updates);
+}
+
+TEST(on_the_web_once_the_update_calls_cog_quit_cog_test_step_returns_false) {
+    struct test_child child;
+    SPAWN(web_quits_from_the_update, &child);
+    check_child(&child);
+}
+
+// Each step waits for one animation frame: a counter the page bumps on every frame, from the body's start, has seen
+// one frame more than the steps, its first count made at once.
+
+static void count_frames_over_ten_steps(void) {
+    test_web_run_script("window.cogFramesSeen = 0;"
+                        "(function count() { window.cogFramesSeen++; requestAnimationFrame(count); })();");
+    for (int i = 0; i < 10; i++) cog_test_step();
+    CHECK_EQ_INT(11, test_web_run_script("return window.cogFramesSeen;"));
+}
+
+static int body_counting_frames(void *) {
+    count_frames_over_ten_steps();
+    return 0;
+}
+
+TEST_CHILD(web_waits_a_frame_per_step) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_counting_frames, nullptr));
+}
+
+TEST(on_the_web_each_step_waits_for_the_next_animation_frame) {
+    struct test_child child;
+    SPAWN(web_waits_a_frame_per_step, &child);
+    check_child(&child);
+}
+
+// Windowed: the canvas, the window, open before the body, where the browser has WebGPU.
+
+static bool web_window_created_in_body, web_window_created_in_update;
+
+static void update_reading_the_web_window(void *) {
+    web_window_created_in_update |= cog_is_window_created();
+}
+
+static int body_reading_the_web_window(void *) {
+    web_window_created_in_body = cog_window_is_open();
+    for (int i = 0; i < 3; i++) cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(web_runs_windowed) {
+    cog_on_update(update_reading_the_web_window, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_web_window, nullptr));
+    CHECK(web_window_created_in_body);
+    CHECK(web_window_created_in_update);
+}
+
+TEST(on_the_web_a_windowed_run_opens_the_canvas_before_the_body) {
+    if (!test_web_run_script("return navigator.gpu !== undefined")) SKIP("the browser has no WebGPU, which the canvas needs");
+    struct test_child child;
+    SPAWN(web_runs_windowed, &child);
+    check_child(&child);
+}
+
+#endif

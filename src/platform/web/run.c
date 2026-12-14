@@ -1,16 +1,22 @@
 // cog_run on the web, which returns at once: the browser drives the frames from then on, through cog.js's
-// requestAnimationFrame. Beside it, the entry points cog.js calls, so a static link brings them along with cog_run
-// (architecture.md, Main loop and Entry points).
+// requestAnimationFrame. Beside it, the entry points cog.js calls, so a static link brings them along with cog_run, and
+// cog_test_run, whose steps wait for the browser's frames through JSPI (architecture.md, Main loop, Entry points and
+// Testing).
 
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "cog_test.h"
 
 // cog.js's: whether the browser offers WebGPU, which the window's canvas needs.
 [[clang::import_module("cog"), clang::import_name("has_webgpu")]] bool cog_web_has_webgpu(void);
 
-// Whether main called cog_run, so the frames are cog.js's to drive.
-static bool running;
+// cog.js's: once main returns, it runs a frame of the loop on every animation frame, rather than ending the game with
+// main's exit code.
+[[clang::import_module("cog"), clang::import_name("start_frames")]] void cog_web_start_frames(void);
+
+// cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
+[[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
 
 // The canvas is the window: without WebGPU it cannot be drawn to. Its size, title and the rest come with the window's
 // own web code.
@@ -27,7 +33,33 @@ static void begin_frame(void) {
 void cog_run(void) {
     cog_hooks.begin_frame = begin_frame;
     cog_loop_start();
-    running = true;
+    cog_web_start_frames();
+}
+
+// A test's step 1: the browser's next animation frame waited for, then the step 1 of the window, or of the test where
+// it put its own in place.
+static void (*test_begin_frame)(void);
+
+static void begin_test_step(void) {
+    cog_web_wait_for_frame();
+    if (test_begin_frame) test_begin_frame();
+}
+
+int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+    cog_test_desc desc;
+    if (!cog_test_begin(given, body, &desc)) return 1;
+    test_begin_frame = cog_hooks.begin_frame;
+    cog_hooks.begin_frame = begin_test_step;
+    cog_loop_start();
+    if (!desc.offscreen) {
+        // The canvas, open before the body; without WebGPU the engine cannot go on.
+        if (!test_begin_frame) test_begin_frame = begin_frame;
+        cog_set_window_size(desc.size);
+        cog_window_begin_frame(open_window, apply_window_changes);
+    }
+    int code = cog_test_body(body, payload);
+    cog_loop_stop();
+    return code;
 }
 
 // Clang names main after its signature on wasm: __main_void for main(void), which then replaces this one, and
@@ -40,10 +72,10 @@ void cog_run(void) {
     return __main_argc_argv(0, no_arguments);
 }
 
-// cog.js's, once, after libc's _initialize: runs main. True when main called cog_run, so frames are to follow.
-[[clang::export_name("cog_web_start")]] bool cog_web_start(void) {
-    __main_void();
-    return running;
+// cog.js's, once, after libc's _initialize, through JSPI where the browser has it, so cog_test_run's steps can wait
+// for frames: runs main and gives its exit code, which ends the game unless main called cog_run.
+[[clang::export_name("cog_web_start")]] int cog_web_start(void) {
+    return __main_void();
 }
 
 // cog.js's, on every animation frame while it returns true: runs one frame of the loop. Once the game has quit, ends
