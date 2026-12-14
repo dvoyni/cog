@@ -249,6 +249,68 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # The image opens a full-screen, topmost Microsoft account sign-in window as the session starts, and Start and
+      # Search open a moment after it goes: each covers the real-input tests' window and keeps the foreground. Each
+      # shown window's host is stopped by its own process ID; Windows restarts Start's and Search's with them closed.
+      - name: Close the sign-in window, Start and Search
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ShownWindows {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("dwmapi.dll")]
+              static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+              // The processes of the top-level windows titled title that are visible and not cloaked, as closed shell
+              // surfaces are. FindWindowEx, unlike EnumWindows, also finds a Store app's windows, such as CoreWindows.
+              public static List<uint> ProcessIdsOfTitle(string title) {
+                  var processIds = new List<uint>();
+                  for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, title); window != IntPtr.Zero;
+                       window = FindWindowEx(IntPtr.Zero, window, null, title)) {
+                      const int dwmwaCloaked = 14;
+                      int cloaked;
+                      if (DwmGetWindowAttribute(window, dwmwaCloaked, out cloaked, sizeof(int)) != 0) cloaked = 0;
+                      if (!IsWindowVisible(window) || cloaked != 0) continue;
+                      uint processId;
+                      GetWindowThreadProcessId(window, out processId);
+                      processIds.Add(processId);
+                  }
+                  return processIds;
+              }
+          }
+          '@
+          # Whether a shown window titled title had its host, of processName, stopped.
+          function Stop-HostOfShownWindow([string]$title, [string]$processName) {
+            $stopped = $false
+            foreach ($processId in [ShownWindows]::ProcessIdsOfTitle($title) | Sort-Object -Unique) {
+              $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+              if ($process -and $process.ProcessName -eq $processName) {
+                Write-Host "Stopping $processName.exe, process $processId, whose window titled $title is shown"
+                Stop-Process -Id $processId -Force
+                Wait-Process -Id $processId -ErrorAction SilentlyContinue
+                $stopped = $true
+              } elseif ($process) {
+                Write-Host "A shown window titled $title belongs to $($process.ProcessName).exe, process ${processId}: left open"
+              }
+            }
+            return $stopped
+          }
+          Stop-HostOfShownWindow 'Microsoft account' 'WWAHost' | Out-Null
+          # Start and Search show a moment after the sign-in window goes, so they are watched for a minute, and until
+          # ten seconds have passed with neither shown since one was stopped.
+          $quietSince = $null
+          for ($watched = 0; $watched -lt 60; $watched += 2) {
+            $stoppedStart = Stop-HostOfShownWindow 'Start' 'StartMenuExperienceHost'
+            $stoppedSearch = Stop-HostOfShownWindow 'Search' 'SearchHost'
+            if ($stoppedStart -or $stoppedSearch) { $quietSince = $watched }
+            elseif ($null -ne $quietSince -and $watched - $quietSince -ge 10) { break }
+            Start-Sleep -Seconds 2
+          }
       - name: Debug
         run: zig build install test check-headers check-wgpu examples run-minimal -Dtarget="$TARGET" 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
