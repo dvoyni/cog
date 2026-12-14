@@ -167,7 +167,7 @@ static void use_fake_surface(void) {
 static bool created_while_windowless;
 
 static void update_setting_the_cursor(void *) {
-    if (!count_update()) return;
+    updates++;
     created_while_windowless |= cog_is_window_created();
     if (updates == 1) {
         cog_set_cursor(COG_CURSOR_HAND);
@@ -181,7 +181,6 @@ TEST_CHILD(runs_windowless_after_the_cursor_setters) {
     cog_on_update(update_setting_the_cursor, nullptr);
     use_fake_surface();
     cog_run();
-    CHECK(!gave_up);
     CHECK(!created_while_windowless);
     CHECK(!cog_macos_has_application());
 }

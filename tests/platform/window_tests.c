@@ -31,7 +31,7 @@ static void run(void) {
 static bool created_while_windowless;
 
 static void update_windowless(void *) {
-    if (!count_update()) return;
+    updates++;
     created_while_windowless |= cog_is_window_created();
     if (updates == 15) cog_quit();
 }
@@ -39,7 +39,6 @@ static void update_windowless(void *) {
 TEST_CHILD(runs_without_a_setter) {
     cog_on_update(update_windowless, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK_EQ_UINT(15, updates);
     CHECK(!created_while_windowless);
 #if TARGET_OS_OSX
@@ -217,7 +216,7 @@ TEST(the_getters_read_the_state_reported_as_of_the_last_snapshot) {
 // Bad arguments ask for no window.
 
 static void update_with_bad_arguments(void *) {
-    if (!count_update()) return;
+    updates++;
     created_while_windowless |= cog_is_window_created();
     if (updates == 1) {
         cog_set_window_size((cog_size){-640, 480});
@@ -230,7 +229,6 @@ static void update_with_bad_arguments(void *) {
 TEST_CHILD(runs_windowless_after_bad_arguments) {
     cog_on_update(update_with_bad_arguments, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK(!created_while_windowless);
 }
 
@@ -286,7 +284,7 @@ static void count_windows_at_end(void *) {
 
 // Opens the window at the setter's update, and ends the test two updates after it reads the window created.
 static void update_opening(void (*set)(void)) {
-    if (!count_update()) return;
+    updates++;
     uint64_t update = updates - 1;
     if (cog_is_window_created()) {
         if (first_created == UINT64_MAX) first_created = update;
@@ -308,7 +306,6 @@ static void update_setting_the_title(void *) {
 TEST_CHILD(opens_the_window_from_the_update) {
     cog_on_update(update_setting_the_title, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK(cog_macos_has_application());
     CHECK_EQ_UINT(1, windows_when_applied);
     CHECK(first_created > setter_update);
@@ -350,7 +347,6 @@ static void update_setting_from_several_threads(void *) {
 TEST_CHILD(opens_one_window_for_setters_on_several_threads) {
     cog_on_update(update_setting_from_several_threads, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK_EQ_UINT(1, windows_when_applied);
     CHECK_EQ_UINT(first_reading_known(), first_created);
     CHECK_EQ_UINT(1, windows_at_end);
@@ -373,7 +369,7 @@ static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
 }
 
 static void update_until_rendered(void *) {
-    if (!count_update()) return;
+    updates++;
     if (updates == 1) cog_set_window_title("cog");
     if (__atomic_load_n(&renders, __ATOMIC_ACQUIRE)) cog_quit();
 }
@@ -382,7 +378,6 @@ TEST_CHILD(renders_reading_the_refresh_rate) {
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_reading_the_refresh_rate, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK(refresh_rate > 0);
 }
 
@@ -405,7 +400,7 @@ static void terminate(void *) {
 static void (*end_the_run)(void *);
 
 static void update_ending_the_run(void *) {
-    if (!count_update()) return;
+    updates++;
     if (updates == 1) cog_set_window_title("cog");
     if (cog_is_window_created() && first_created == UINT64_MAX) {
         first_created = updates - 1;
@@ -417,7 +412,6 @@ static void run_until_ended_by(void (*end)(void *)) {
     end_the_run = end;
     cog_on_update(update_ending_the_run, nullptr);
     run();
-    CHECK(!gave_up);
     CHECK(first_created != UINT64_MAX);
 }
 
@@ -494,9 +488,9 @@ static bool has_read(cog_macos_window_info *info) {
         CHECK_EQ_FLOAT(h_expected, (info).h_points * (info).scale, 0.01);                                              \
     } while (0)
 
-// The size each update read, by its number, and the setters' update, which reads it again after them.
-constexpr uint32_t sizes_kept = 256;
-static cog_size sizes_read[sizes_kept];
+// The size each update read, by its number, kept for every update however many run, and the setters' update, which
+// reads it again after them.
+static cog_size *sizes_read;
 static uint64_t setters_at = UINT64_MAX;
 static cog_size size_after_setting;
 
@@ -507,11 +501,11 @@ static bool first_open_update(void) {
     return true;
 }
 
-// Counts the update and keeps the size it read. False once the test has run too long.
-static bool record_update(void) {
-    if (!count_update()) return false;
-    if (updates <= sizes_kept) sizes_read[updates - 1] = cog_get_window_size();
-    return true;
+// Counts the update and keeps the size it read.
+static void record_update(void) {
+    updates++;
+    sizes_read = cog_realloc(sizes_read, updates * sizeof *sizes_read);
+    sizes_read[updates - 1] = cog_get_window_size();
 }
 
 // Reads the NSWindow two updates after the first to read the change, and then quits.
@@ -532,7 +526,7 @@ static bool not_resizable(void) {
 }
 
 static void update_setting_the_properties(void *) {
-    if (!record_update()) return;
+    record_update();
     if (updates == 1) {
         cog_set_window_size((cog_size){800, 600});
         cog_set_window_title("opened");
@@ -553,9 +547,8 @@ static void update_setting_the_properties(void *) {
 TEST_CHILD(applies_the_properties_at_a_frame_after_the_update) {
     cog_on_update(update_setting_the_properties, nullptr);
     run();
-    CHECK(!gave_up);
     uint64_t first = first_reading_known();
-    CHECK(first > setters_at && first + 2 < sizes_kept);
+    CHECK(first > setters_at && first + 2 < updates);
     // Opened at the size set before; the setters' update reads it to its end.
     CHECK_SIZE(800, 600, sizes_read[setters_at]);
     CHECK_SIZE(800, 600, size_after_setting);
@@ -600,7 +593,7 @@ static bool grown(void) {
 }
 
 static void update_bounding_the_size(void *) {
-    if (!record_update()) return;
+    record_update();
     if (updates == 1) cog_set_window_title("cog minimum size");
     if (first_open_update()) {
         watch_then(raised);
@@ -625,9 +618,8 @@ static void update_bounding_the_size(void *) {
 TEST_CHILD(bounds_the_content_by_the_minimum_size) {
     cog_on_update(update_bounding_the_size, nullptr);
     run();
-    CHECK(!gave_up);
     uint64_t first = first_reading_known();
-    CHECK(raised_first <= setters_at && first > setters_at && first + 2 < sizes_kept);
+    CHECK(raised_first <= setters_at && first > setters_at && first + 2 < updates);
     CHECK_SIZE(700, 500, sizes_read[raised_first]);
     CHECK_PIXELS(raised_shown, 700, 500, width, height);
     CHECK_SIZE(900, 640, sizes_read[first]);

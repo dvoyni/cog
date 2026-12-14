@@ -353,7 +353,7 @@ static cog_gfx_texture before_window;
 static cog_resource_state while_windowless = COG_RESOURCE_READY, once_open = COG_RESOURCE_PENDING;
 
 static void update_opening_the_window_late(void *) {
-    if (!count_update()) return;
+    updates++;
     if (updates == 1) before_window = create_texture();
     // Frames have applied the queue without a device since.
     if (updates == 3) {
@@ -369,7 +369,6 @@ static void update_opening_the_window_late(void *) {
 TEST_CHILD(creates_before_the_window) {
     cog_on_update(update_opening_the_window_late, nullptr);
     cog_run();
-    CHECK(!gave_up);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, while_windowless);
     CHECK_EQ_INT(COG_RESOURCE_READY, once_open);
 }

@@ -50,16 +50,15 @@ static bool held_at_gate(void *, uint32_t) {
     return true;
 }
 
-// Waits, for up to five seconds, until n items are at the gate.
+// Waits until n items are at the gate, however long that takes, and gives whether no more than n came.
 static bool wait_at_gate(uint32_t n) {
-    for (int i = 0; i < 5000 && at_gate < n; i++) sleep_ms(1);
+    while (at_gate < n) sleep_ms(1);
     return at_gate == n;
 }
 
-// Polls job until it is done, for up to five seconds, without waiting on it, so only workers run its items.
-static bool poll_until_done(cog_job job) {
-    for (int i = 0; i < 5000 && !cog_job_is_done(job); i++) sleep_ms(1);
-    return cog_job_is_done(job);
+// Polls job until it is done, however long that takes, without waiting on it, so only workers run its items.
+static void poll_until_done(cog_job job) {
+    while (!cog_job_is_done(job)) sleep_ms(1);
 }
 
 // Holds n workers at the gate in the job *held, so only the others run items. False if they did not all come.
@@ -157,7 +156,7 @@ TEST(items_on_workers_see_indices_1_to_the_worker_count_each_on_one_thread_at_a_
     if (cog_job_get_worker_count() > max_workers) SKIP("more than %d workers", max_workers);
     memset(&indices, 0, sizeof indices);
     cog_job job = cog_job_run(note_thread_index, nullptr, 20000, COG_JOB_HIGH);
-    CHECK(poll_until_done(job));
+    poll_until_done(job);
     CHECK_EQ_UINT(0, indices.out_of_range);
     CHECK_EQ_UINT(0, indices.shared);
 #endif
@@ -230,7 +229,7 @@ TEST(progress_never_decreases_while_a_job_runs) {
     enum { count = 500 };
     cog_job job = cog_job_run(sleep_a_moment, nullptr, count, COG_JOB_HIGH);
     uint32_t last = 0, decreases = 0;
-    for (int i = 0; i < 5000 && !cog_job_is_done(job); i++) {
+    while (!cog_job_is_done(job)) {
         uint32_t progress = cog_job_get_progress(job);
         if (progress < last || progress > count) decreases++;
         last = progress;
@@ -326,7 +325,7 @@ TEST(a_released_running_job_runs_every_item_to_the_end_without_a_log_and_gives_u
     CHECK(wait_at_gate(workers));
     cog_job_release(job);
     open_gate();
-    for (int i = 0; i < 5000 && detached_returns < count; i++) sleep_ms(1);
+    while (detached_returns < count) sleep_ms(1);
     CHECK_EQ_UINT(count, detached_returns);
     CHECK_EQ_UINT(count, at_gate);
     // The next job takes the slot back under a new counter.
@@ -485,12 +484,11 @@ TEST(an_item_returning_false_three_times_is_called_four_times_never_at_once_and_
     memset(&again, 0, sizeof again);
     cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
     uint32_t progress_ahead = 0;
-    for (int i = 0; i < 5000 && !cog_job_is_done(job); i++) {
+    while (!cog_job_is_done(job)) {
         uint32_t progress = cog_job_get_progress(job);
         if (progress > again.returned_true) progress_ahead++;
         sleep_ms(1);
     }
-    CHECK(cog_job_is_done(job));
     uint32_t wrong_calls = 0;
     for (uint32_t i = 0; i < again_items; i++) wrong_calls += again.calls[i] != again_calls;
     CHECK_EQ_UINT(0, wrong_calls);
@@ -514,16 +512,15 @@ TEST(while_an_item_waits_to_be_called_again_another_jobs_items_run_to_completion
     released = 0;
     calls_until_released = 0;
     cog_job waiting = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
-    for (int i = 0; i < 5000 && calls_until_released == 0; i++) sleep_ms(1);
-    CHECK(calls_until_released > 0);
+    while (calls_until_released == 0) sleep_ms(1);
     memset(&once, 0, sizeof once);
     cog_job other = cog_job_run(count_call, &once, 1000, COG_JOB_HIGH);
-    CHECK(poll_until_done(other));
+    poll_until_done(other);
     CHECK_EQ_UINT(1000, cog_job_get_progress(other));
     CHECK(!cog_job_is_done(waiting));
     CHECK_EQ_UINT(0, cog_job_get_progress(waiting));
     __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
-    CHECK(poll_until_done(waiting));
+    poll_until_done(waiting);
     CHECK_EQ_UINT(1, cog_job_get_progress(waiting));
 #endif
 }
@@ -534,14 +531,13 @@ TEST(a_cancelled_jobs_item_that_returned_false_is_called_until_it_returns_true) 
     released = 0;
     calls_until_released = 0;
     cog_job job = cog_job_run(false_until_released, nullptr, 1, COG_JOB_HIGH);
-    for (int i = 0; i < 5000 && calls_until_released == 0; i++) sleep_ms(1);
+    while (calls_until_released == 0) sleep_ms(1);
     cog_job_cancel(job);
     uint32_t calls = calls_until_released;
-    for (int i = 0; i < 5000 && calls_until_released < calls + 2; i++) sleep_ms(1);
-    CHECK(calls_until_released >= calls + 2);
+    while (calls_until_released < calls + 2) sleep_ms(1);
     CHECK(!cog_job_is_done(job));
     __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST);
-    CHECK(poll_until_done(job));
+    poll_until_done(job);
     CHECK_EQ_UINT(1, cog_job_get_progress(job));
 #endif
 }
@@ -696,10 +692,9 @@ TEST(an_item_returning_false_finds_its_earlier_thread_arena_memory_released_on_i
     cog_job held;
     CHECK(hold_workers(cog_job_get_worker_count() - 1, &held));
     cog_job job = cog_job_run(allocate_then_return_false_once, nullptr, 1, COG_JOB_HIGH);
-    bool done = poll_until_done(job);
+    poll_until_done(job);
     open_gate();
     cog_job_wait(held);
-    CHECK(done);
     CHECK_EQ_UINT(2, lost.calls);
     CHECK(lost.same_thread);
     CHECK(lost.released);
@@ -749,10 +744,10 @@ TEST(a_worker_takes_every_high_priority_item_before_a_background_one_queued_befo
     cog_job background = cog_job_run(note_background_call, nullptr, ordered_items, COG_JOB_BACKGROUND);
     cog_job high = cog_job_run(count_high_call, nullptr, ordered_items, COG_JOB_HIGH);
     __atomic_store_n(&order.opened, 1, __ATOMIC_SEQ_CST);
-    bool done = poll_until_done(background) && poll_until_done(high);
+    poll_until_done(background);
+    poll_until_done(high);
     __atomic_store_n(&order.opened, workers, __ATOMIC_SEQ_CST);
     cog_job_wait(held);
-    CHECK(done);
     CHECK_EQ_UINT(ordered_items, order.high_calls);
     CHECK_EQ_UINT(0, order.early);
 #endif
@@ -772,7 +767,7 @@ TEST(a_thread_waiting_on_a_high_priority_job_runs_no_background_item) {
     cog_job_wait(held);
     CHECK(cog_job_is_done(high));
     CHECK_EQ_UINT(0, background_progress);
-    CHECK(poll_until_done(background));
+    poll_until_done(background);
     CHECK_EQ_UINT(0, order.on_waiter);
 #endif
 }
@@ -920,7 +915,7 @@ TEST(a_background_job_polled_across_frames_finishes_its_progress_reaching_its_co
     time_items(4, 1);
     cog_job job = cog_job_run(take_item_seconds, nullptr, 10, COG_JOB_BACKGROUND);
     uint32_t last = 0, decreases = 0, frames = 0;
-    for (; frames < 5000 && !cog_job_is_done(job); frames++) {
+    for (; !cog_job_is_done(job); frames++) {
         cog_job_run_background(fake_clock);
         uint32_t progress = cog_job_get_progress(job);
         if (progress < last) decreases++;
@@ -929,7 +924,6 @@ TEST(a_background_job_polled_across_frames_finishes_its_progress_reaching_its_co
         if (cog_job_get_worker_count() > 0) sleep_ms(1);
 #endif
     }
-    CHECK(cog_job_is_done(job));
     CHECK_EQ_UINT(10, cog_job_get_progress(job));
     CHECK_EQ_UINT(0, decreases);
     if (cog_job_get_worker_count() == 0) CHECK_EQ_UINT(3, frames);

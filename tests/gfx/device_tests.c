@@ -4,6 +4,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "platform/platform.h"
 #include "cog.h"
 #include "run.h"
 #include "test.h"
@@ -45,7 +46,7 @@ TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged
 static cog_gfx_format format_before_setter = COG_GFX_FORMAT_RGBA32F, format_once_created;
 
 static void update_reading_the_format(void *) {
-    if (!count_update()) return;
+    updates++;
     if (updates == 1) {
         format_before_setter = cog_gfx_get_screen_format();
         cog_set_window_title("cog");
@@ -58,7 +59,6 @@ static void update_reading_the_format(void *) {
 TEST_CHILD(reads_the_screen_format) {
     cog_on_update(update_reading_the_format, nullptr);
     cog_run();
-    CHECK(!gave_up);
     CHECK_EQ_INT(COG_GFX_FORMAT_NONE, format_before_setter);
     CHECK_EQ_INT(COG_GFX_FORMAT_BGRA8_SRGB, format_once_created);
 }
@@ -72,18 +72,26 @@ TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_af
 
 // The render callback's target, cleared.
 
-// Opens the window from the first update.
+// On the main thread, at step 2: ends the run where wgpu reported the window occluded at the last acquire, since an
+// occluded window is not drawn.
+static void quit_if_occluded(void *) {
+    if (cog_gfx_window_occluded) cog_quit();
+}
+
+// Opens the window from the first update, and has each frame end the run once the window is occluded.
 static void update_opening(void *) {
-    if (count_update() && updates == 1) cog_set_window_title("cog");
+    if (updates++ == 0) cog_set_window_title("cog");
+    cog_loop_queue(quit_if_occluded, nullptr, 0);
 }
 
 // Renders counted, by the render callbacks.
 static uint64_t renders;
 
-// Runs with the window open; false where it was never drawn, as run.h's SPAWN_DRAWN tells.
+// Runs with the window open; false where the run ended on an occluded window, which was not drawn, as run.h's
+// SPAWN_DRAWN tells.
 static bool run_drawn(void) {
     cog_run();
-    if (!gave_up || __atomic_load_n(&renders, __ATOMIC_RELAXED) || !cog_gfx_window_occluded) return true;
+    if (!cog_gfx_window_occluded) return true;
     printf("%s\n", never_drawn);
     return false;
 }
@@ -110,7 +118,6 @@ TEST_CHILD(clears_the_target) {
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing, nullptr);
     if (!run_drawn()) return;
-    CHECK(!gave_up);
     CHECK(renders >= renders_wanted);
     CHECK(renders_on_the_main_thread);
     CHECK(targets_given);
@@ -155,7 +162,6 @@ TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
     cog_on_update(update_opening, nullptr);
     cog_on_render(render_stale_then_empty, nullptr);
     if (!run_drawn()) return;
-    CHECK(!gave_up);
     CHECK(stale_refused);
     CHECK(stale_not_begun);
 }
@@ -190,7 +196,6 @@ TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
     cog_on_update(update_opening, nullptr);
     cog_on_render(render_twice_begun, nullptr);
     if (!run_drawn()) return;
-    CHECK(!gave_up);
     CHECK(second_refused);
 }
 

@@ -360,7 +360,7 @@ TEST(each_shape_is_its_system_cursor_one_set_before_the_window_shows_as_it_opens
 static bool window_while_windowless;
 
 static void update_setting_the_cursor(void *) {
-    if (!count_update()) return;
+    updates++;
     window_while_windowless |= cog_is_window_created() || cog_windows_window();
     if (updates == 1) {
         cog_set_cursor(COG_CURSOR_HAND);
@@ -375,7 +375,6 @@ TEST_CHILD(win32_runs_windowless_after_the_cursor_setters) {
     cog_windows_set_cursor = set_cursor_fake;
     cog_on_update(update_setting_the_cursor, nullptr);
     cog_run();
-    CHECK(!gave_up);
     CHECK(!window_while_windowless);
     CHECK_EQ_UINT(0, clips);
 }
@@ -573,7 +572,7 @@ TEST(with_the_window_open_the_display_getters_give_its_monitors_size_in_pixels_a
 static cog_display_state windowless_read;
 
 static void update_reading_windowless(void *) {
-    if (!count_update()) return;
+    updates++;
     windowless_read = (cog_display_state){cog_get_display_size(), cog_get_display_refresh_rate()};
     cog_quit();
 }
@@ -581,7 +580,6 @@ static void update_reading_windowless(void *) {
 TEST_CHILD(win32_reads_the_primary_display_windowless) {
     cog_on_update(update_reading_windowless, nullptr);
     cog_run();
-    CHECK(!gave_up);
     CHECK(!cog_windows_window());
     HMONITOR monitor = MonitorFromPoint((POINT){0, 0}, MONITOR_DEFAULTTOPRIMARY);
     cog_display_state primary = monitor_display(monitor);

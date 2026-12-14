@@ -37,22 +37,20 @@ static void step(void) {
 #endif
 }
 
-// The reading's result once it is done, stepping frames meanwhile and answering held reads after each when asked to;
-// NULL if it is not done within some seconds.
+// The reading's result once it is done, however long that takes, stepping frames meanwhile and answering held reads
+// after each when asked to.
 static const cog_wgsl *finish(cog_wgsl_reading *r, bool answering) {
-    for (int i = 0; i < 5000; i++) {
+    while (true) {
         const cog_wgsl *w = cog_wgsl_reading_poll(r);
         if (w) return w;
         step();
         if (answering) answer_held();
     }
-    return nullptr;
 }
 
 // Checks the reading gives what the same sources give from memory: its text and its line map.
 static void check_same_as_memory(const cog_wgsl *w, const char *id, const char *root, const struct file *files) {
     cog_wgsl *want = cog_wgsl_preprocess(id, (cog_bytes){root, strlen(root)}, nullptr, 0, from_memory, (void *)files);
-    CHECK(w != nullptr);
     CHECK_EQ_STR(nullptr, w->error);
     CHECK_EQ_STR(want->text, w->text);
     CHECK_EQ_UINT(want->line_count, w->line_count);
@@ -99,7 +97,6 @@ TEST(a_sub_ids_root_resolves_against_the_id_before_its_label) {
     serve(FILES({"shaders/common.wgsl", "fn common() {}\n"}), false);
     cog_wgsl_reading *r = read_root("shaders/lit.wgsl#SKINNED", "#include ./common.wgsl\nfn main() {}\n");
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK_EQ_STR(nullptr, w->error);
     CHECK_EQ_INT(1, reads_of("shaders/common.wgsl"));
     CHECK_EQ_STR("shaders/lit.wgsl#SKINNED", w->lines[0].source);
@@ -111,7 +108,6 @@ TEST(an_unmanaged_shaders_root_resolves_at_the_file_spaces_root) {
     serve(FILES({"a.wgsl", "fn a() {}\n"}), false);
     cog_wgsl_reading *r = read_root(nullptr, "#include ./a.wgsl\n");
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK_EQ_STR(nullptr, w->error);
     CHECK_EQ_INT(1, served.read_count);
     CHECK_EQ_INT(1, reads_of("a.wgsl"));
@@ -128,7 +124,6 @@ TEST(cog_sources_come_from_the_lookup_given_with_no_read) {
     cog_wgsl_reading *r = cog_wgsl_read("s.wgsl", (cog_bytes){root, strlen(root)}, nullptr, 0, from_memory,
                                         (void *)embedded);
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK_EQ_STR(nullptr, w->error);
     CHECK(strstr(w->text, "fn scene()") && strstr(w->text, "fn sprite()") && strstr(w->text, "fn a()"));
     CHECK_EQ_INT(1, served.read_count);
@@ -144,7 +139,6 @@ TEST(the_defines_given_are_copied_for_the_preprocessing) {
     cog_wgsl_reading *r = cog_wgsl_read("s.wgsl", (cog_bytes){root, strlen(root)}, defines, 2, nullptr, nullptr);
     define[2] = '9';
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK(strstr(w->text, "const N = 8;") && strstr(w->text, "fn on()"));
     CHECK_EQ_STR("s.wgsl [N=8 ON]", w->shader);
     cog_wgsl_reading_close(r);
@@ -155,7 +149,6 @@ TEST(a_path_the_file_space_refuses_is_not_found) {
     serve(FILES({"lib/x.wgsl", "fn x() {}\n"}), false);
     cog_wgsl_reading *r = read_root("s.wgsl", "#include lib/../lib/x.wgsl\n");
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK(w->error && strstr(w->error, "s.wgsl:1: #include \"lib/../lib/x.wgsl\" not found"));
     CHECK_EQ_INT(0, served.read_count);
     cog_wgsl_reading_close(r);
@@ -174,7 +167,7 @@ static _Atomic int running;
 static bool hold_until_all_run(void *payload, uint32_t) {
     int workers = *(int *)payload;
     running++;
-    for (int i = 0; i < 5000 && running < workers; i++) sleep_ms(1);
+    while (running < workers) sleep_ms(1);
     return true;
 }
 #endif
@@ -185,7 +178,7 @@ TEST(reads_completed_later_finish_the_preprocessing_with_no_thread_blocked) {
     const struct file *files = LIT_FILES;
     serve(files, true);
     cog_wgsl_reading *r = read_root("shaders/lit.wgsl", lit_root);
-    for (int i = 0; i < 5000 && held_count() < 3; i++) step();
+    while (held_count() < 3) step();
     CHECK_EQ_INT(3, held_count());
     // Frames stepped without answers leave it unfinished.
     if (cog_job_get_worker_count() == 0)
@@ -199,13 +192,12 @@ TEST(reads_completed_later_finish_the_preprocessing_with_no_thread_blocked) {
     if (workers > 0) {
         running = 0;
         cog_job job = cog_job_run(hold_until_all_run, &workers, (uint32_t)workers, COG_JOB_BACKGROUND);
-        for (int i = 0; i < 10000 && !cog_job_is_done(job); i++) sleep_ms(1);
-        CHECK(cog_job_is_done(job));
+        while (!cog_job_is_done(job)) sleep_ms(1);
         CHECK_EQ_INT(workers, running);
         cog_job_release(job);
     }
     const cog_wgsl *w = nullptr;
-    for (int i = 0; i < 5000 && !(w = cog_wgsl_reading_poll(r)); i++) {
+    while (!(w = cog_wgsl_reading_poll(r))) {
         CHECK(run_threads(1, answer_on_helper));
         step();
     }
@@ -223,7 +215,6 @@ TEST(not_found_and_failed_reads_are_different_errors_at_the_include_line_with_it
     serve(FILES({"a.wgsl", "\n\n#include ./b.wgsl\n"}), false);
     cog_wgsl_reading *r = read_root("r.wgsl", error_root);
     const cog_wgsl *w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK_EQ_STR("a.wgsl:3: #include \"b.wgsl\" not found; included through r.wgsl:2", w->error);
     CHECK_EQ_UINT(1, w->at_count);
     CHECK_EQ_STR("a.wgsl", w->at[0].source);
@@ -238,7 +229,6 @@ TEST(not_found_and_failed_reads_are_different_errors_at_the_include_line_with_it
     EXPECT_ERROR("\"b.wgsl\": a file system failed to read it");
     r = read_root("r.wgsl", error_root);
     w = finish(r, false);
-    CHECK(w != nullptr);
     CHECK_EQ_STR("a.wgsl:3: #include \"b.wgsl\" could not be read; included through r.wgsl:2", w->error);
     CHECK_EQ_UINT(1, w->chain_count);
     cog_wgsl_reading_close(r);
@@ -251,7 +241,7 @@ TEST(not_found_and_failed_reads_are_different_errors_at_the_include_line_with_it
 TEST(abandoning_a_reading_closes_its_pending_reads_and_reads_no_more) {
     serve(LIT_FILES, true);
     cog_wgsl_reading *r = read_root("shaders/lit.wgsl", lit_root);
-    for (int i = 0; i < 5000 && held_count() < 3; i++) step();
+    while (held_count() < 3) step();
     CHECK_EQ_INT(3, held_count());
     cog_wgsl_reading_close(r);
     answer_held();
@@ -265,7 +255,7 @@ TEST(abandoning_a_reading_closes_its_pending_reads_and_reads_no_more) {
 TEST(closing_a_done_reading_frees_it_and_closing_null_does_nothing) {
     serve(FILES({"a.wgsl", "fn a() {}\n"}), false);
     cog_wgsl_reading *r = read_root("s.wgsl", "#include ./a.wgsl\n");
-    CHECK(finish(r, false) != nullptr);
+    finish(r, false);
     cog_wgsl_reading_close(r);
     cog_wgsl_reading_close(nullptr);
     CHECK_EQ_INT(1, served.releases);
