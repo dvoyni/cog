@@ -31,8 +31,6 @@ function copyIntoGame(bytes) {
   return pointer;
 }
 
-const utf8Encoder = new TextEncoder();
-
 // A list's entries, { name, isDirectory, size }, as cog_web_disk_list reads them: for each, a byte that is 1 for a
 // directory, its size as 8 bytes little-endian, then its name in UTF-8 and a zero byte.
 function encodeEntries(entries) {
