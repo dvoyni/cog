@@ -119,6 +119,18 @@ jobs:
               zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # An example linked by zig cc from each web zip with its README's line,
+      # outside cog's build, runs in Playwright's Chromium under Xvfb, as the
+      # Web step installed it (architecture.md, Testing).
+      - name: Web zips
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ runner.temp }}/web/node_modules
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+        run: |
+          for zip in zig-out/cog-*-web-wasm32-*.zip; do
+            GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
+          done
       # cogtool for every desktop host, each in a tools zip of its own, which
       # the upload below takes beside the target zips (architecture.md, Libraries).
       - name: Tools zips

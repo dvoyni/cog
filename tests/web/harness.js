@@ -152,12 +152,14 @@ window.harnessSpawn = (name) => {
 };
 window.harnessChildEnded = (id, end) => childEnds.get(id)?.(end);
 
-// How the program ended: its exit code; aborted for a trap, the web's abort(), with what it threw; or framesFollow
-// when main called cog_run, which returns at once on the web, the browser running its frames after main.
+// How the program ended: its exit code, 1 where the engine failed, its failure message in the canvas's place, as
+// natively it exits with 1; aborted for a trap, the web's abort(), with what it threw; or framesFollow when main called
+// cog_run, which returns at once on the web, the browser running its frames after main.
 async function runProgram() {
   const { run } = await import("./cog.js");
   try {
     const exitCode = await run({ canvas: document.querySelector("canvas"), wasmUrl: "game.wasm", imports: makeImports });
+    if (exitCode === undefined && !document.querySelector("canvas")) return { exitCode: 1, aborted: false };
     if (exitCode === undefined) return { exitCode: -1, aborted: false, framesFollow: true };
     return { exitCode, aborted: false };
   } catch (error) {

@@ -111,7 +111,6 @@ TEST_CHILD(reads_the_window) {
 }
 
 TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_bgra_order) {
-    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(reads_the_window, &child);

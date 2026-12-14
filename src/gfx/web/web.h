@@ -18,6 +18,10 @@ WGPUTextureFormat cog_gfx_web_preferred_canvas_format(void);
 // queued for wgpuInstanceProcessEvents.
 void cog_gfx_web_wait_for_maps(void);
 
+// As natively wgpuDevicePoll(device, true): waits for every buffer map asked for so far, as cog_gfx_web_wait_for_maps,
+// then delivers the results queued, as a test's offscreen frames do and a test reading a texture itself does.
+void cog_gfx_web_poll(void);
+
 // For tests: the handles cog.js's webgpu.h holds now, each from its creation until the release of its last reference.
 uint32_t cog_gfx_web_handle_count(void);
 

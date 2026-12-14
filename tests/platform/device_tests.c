@@ -108,7 +108,9 @@ static void first_line(const char *command, char *line, size_t size) {
 static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[128];
 
 static int body_reading_the_gpu(void *) {
-    cog_test_step();
+    // Windowed, the web's device comes some steps after the window opens.
+    do cog_test_step();
+    while (!cog_gfx_has_device());
     cog_platform_info info = cog_get_platform_info();
     snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
     snprintf(name_after, sizeof name_after, "%s", info.gpu_name);

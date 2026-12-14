@@ -374,7 +374,6 @@ TEST_CHILD(creates_before_the_window) {
 }
 
 TEST(a_texture_created_before_the_window_reads_pending_until_the_window_opens_and_ready_once_it_has) {
-    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(creates_before_the_window, &child);

@@ -84,7 +84,6 @@ static inline bool has_window_server(void) {
     return session;
 }
 
-
 // Why a window opened now could not be shown, NULL when it can: no window server, a locked screen, or a sleeping main
 // display. A windowed cog_test_run waits until its window is shown, so it would wait for them to come back.
 static inline const char *why_no_window_is_shown(void) {
@@ -103,9 +102,10 @@ static inline const char *why_no_window_is_shown(void) {
 #else
 
 // Why a window opened now could not be shown, NULL when it can: on Linux, no display server named, neither Wayland's
-// nor X11's; Windows' tests run in a desktop session, which shows every window. The other systems' tests open none.
+// nor X11's; Windows' tests run in a desktop session, which shows every window, and the web's in a page, whose canvas
+// is the window. The other systems' tests open none.
 static inline const char *why_no_window_is_shown(void) {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__wasm__)
     return nullptr;
 #elif defined(__linux__) && !defined(__ANDROID__)
     const char *wayland = getenv("WAYLAND_DISPLAY"), *x11 = getenv("DISPLAY");
@@ -142,22 +142,3 @@ static const char never_drawn[] = "the window is occluded, so it was never drawn
             SKIP("%s", never_drawn);                                                                                   \
     } while (0)
 
-// What the web lacks until each of its tickets lands, named by the guards and skips it lifts, so a ticket's builder
-// finds them by its number: the instance, adapter and device with #1615, the canvas's surface with #1616, buffers,
-// textures, samplers and their copies with #1617, passes, draws and readbacks with #1619, device loss with #1621, and
-// with #1637 what no single ticket brings and wgpu-native's own internals.
-// WEB_LACKS(ticket) is 1 on the web while it lacks them, for a guard leaving out of its build what cannot compile there;
-// SKIP_IF_WEB_LACKS(ticket) skips a test there, naming what it lacks and the ticket.
-#if defined(__wasm__)
-#define WEB_LACKS(ticket) 1
-#define WEB_LACKS_1615 "the instance, adapter and device"
-#define WEB_LACKS_1616 "the canvas's surface"
-#define WEB_LACKS_1617 "GPU buffers, textures, samplers and their copies"
-#define WEB_LACKS_1619 "passes, draws and readbacks"
-#define WEB_LACKS_1621 "device loss"
-#define WEB_LACKS_1637 "what more than one ticket brings: the GPU with audio, or decoded images with shaders"
-#define SKIP_IF_WEB_LACKS(ticket) SKIP("the web lacks %s until #%s", WEB_LACKS_##ticket, #ticket)
-#else
-#define WEB_LACKS(ticket) 0
-#define SKIP_IF_WEB_LACKS(ticket) ((void)0)
-#endif

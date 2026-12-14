@@ -323,6 +323,10 @@ static int body_windowed(void *) {
     window_pixels_w = info.width * info.scale;
     window_pixels_h = info.height * info.scale;
 #endif
+    // The web's device comes some steps after the window opens, rendering from the step it comes in: the renders
+    // counted are the three steps' after it.
+    while (!cog_gfx_has_device()) cog_test_step();
+    renders = 0;
     for (int i = 0; i < 3; i++) {
         cog_test_step();
         if (cog_gfx_window_occluded) {

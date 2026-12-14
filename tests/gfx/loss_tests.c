@@ -567,8 +567,6 @@ TEST(a_managed_textures_update_is_lost_with_the_device_and_one_made_in_the_lost_
     check_child(&child);
 }
 
-// Forces the native device's making to fail, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- no device made again
 
 static void failing_to_make_the_device_again(void) {
@@ -577,7 +575,11 @@ static void failing_to_make_the_device_again(void) {
     cog_gfx_device_failure = "forced by a test";
     cog_test_lose_device();
     cog_test_step();
-    CHECK(!"the step after the loss returned");
+#if defined(__wasm__)
+    // The web asks for the device once the new adapter has come, some steps later.
+    while (cog_test_step()) {}
+#endif
+    CHECK(!"the step asking for the device again returned");
 }
 
 BODY(failing_to_make_the_device_again)
@@ -592,7 +594,6 @@ TEST(a_lost_device_that_cannot_be_made_again_logs_why_and_exits_with_1) {
     CHECK_EQ_INT(1, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_run: the lost GPU device cannot be made again: forced by a test\n", after_version(&child));
 }
-#endif
 
 // ---- the window's surface configured again on the new device
 

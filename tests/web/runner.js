@@ -14,7 +14,7 @@
 // WebGPU adapter on Linux and elsewhere destroys a device once the canvas has shown a frame of it. On Linux it runs
 // headed, so it needs a display: CI runs it under Xvfb. Elsewhere it runs headless. Playwright comes from where node
 // finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers. The smoke run launches its
-// browser for games that need a device through launchChromium too.
+// browser for games that need a device through launchChromium too, and zip_game.js serves and launches as this does.
 
 "use strict";
 
@@ -145,6 +145,6 @@ async function runProgram(options) {
   }
 }
 
-module.exports = { launchChromium };
+module.exports = { launchChromium, serve };
 
 if (require.main === module) runProgram(parseArguments(process.argv.slice(2))).then((code) => process.exit(code));

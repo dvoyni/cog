@@ -375,7 +375,9 @@ cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *ma
 uint32_t cog_file_writes_in_flight(void);
 
 // Waits until no write or remove is in flight. Where there are no workers, it runs the background items meanwhile, by
-// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them.
+// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them. On the web, whose
+// browser completes the read-write disk's writes only once the game gives control back, a test's step waits for its
+// frames once those are all that is left, and elsewhere it leaves them to the browser then.
 void cog_file_wait_for_writes(void);
 
 // Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
@@ -674,6 +676,14 @@ void cog_web_gamepads_stop(void);
 // Each frame's, at step 1, doing nothing unless started: connects and disconnects the pads as the events heard since
 // tell, connects those left out while a slot is free, and reads every connected pad from navigator.getGamepads().
 void cog_web_read_gamepads(void);
+
+// From platform/web/run.c, for the writes the browser completes once the game gives control back: in a test's step,
+// waits for the browser's next animation frame through JSPI and returns true; elsewhere, in cog_run's frames or the
+// step a visibility change runs, returns false at once, since nothing can wait there.
+bool cog_web_wait_for_frame_in_test(void);
+
+// From platform/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
+uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
 #if defined(_WIN32)
