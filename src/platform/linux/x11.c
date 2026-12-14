@@ -1,4 +1,4 @@
-// libX11, libXcursor and libXrandr loaded at run time into their tables (architecture.md, Platform code; x11.h):
+// libX11, libXcursor, libXrandr and libXi loaded at run time into their tables (architecture.md, Platform code; x11.h):
 // each dlopen'd once, libX11 as the first window opens, so a windowless run never loads it.
 
 #include "platform/linux/x11.h"
@@ -11,6 +11,7 @@ cog_xlib_functions cog_xlib;
 const char *cog_xlib_library = "libX11.so.6";
 cog_xcursor_functions cog_xcursor;
 cog_xrandr_functions cog_xrandr;
+cog_xi_functions cog_xi;
 
 // A function body loading library into table, each function FUNCTIONS names, once: NULL, or why it could not, the
 // same each time it is called again.
@@ -46,4 +47,8 @@ const char *cog_xcursor_load(void) {
 
 const char *cog_xrandr_load(void) {
     LOAD_LIBRARY("libXrandr.so.2", cog_xrandr, COG_XRANDR_FUNCTIONS)
+}
+
+const char *cog_xi_load(void) {
+    LOAD_LIBRARY("libXi.so.6", cog_xi, COG_XI_FUNCTIONS)
 }
