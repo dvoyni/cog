@@ -652,6 +652,10 @@ uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls tu
 // The web's window, the page's canvas, from platform/web/window.c: cog_run's step 1, and a windowed test's. Opens the
 // canvas once asked, applies the changes asked since, and reports its state as measured now.
 void cog_web_window_begin_frame(void);
+
+// The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
+// pointer and wheel events to the snapshot from then on.
+void cog_web_watch_pointer(void);
 #endif
 
 #if defined(_WIN32)
