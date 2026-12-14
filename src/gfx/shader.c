@@ -131,8 +131,8 @@ static bool prepare(shader *s, const cog_wgsl *w) {
     return false;
 }
 
-// The queued work: once s is preprocessed, reflects and compiles it; until then, and while there is no device, it
-// queues itself again for the next frame.
+// The queued work: once s is preprocessed, reflects and compiles it; until then, while there is no device, and while
+// the device has yet to answer whether it compiled, it queues itself again for the next frame.
 static void compile(void *data) {
     shader *s = *(shader **)data;
     if (!__atomic_load_n(&s->destroyed, __ATOMIC_ACQUIRE) && s->reading) {
@@ -144,7 +144,8 @@ static void compile(void *data) {
         if (prepare(s, w)) {
             cog_gfx_refusal refusal;
             switch (cog_gfx_shader_compile((cog_bytes){w->text, w->size}, s->reflection, &s->gpu, &refusal)) {
-            case COG_GFX_NO_DEVICE: cog_loop_queue(compile, &s, sizeof s); return;
+            case COG_GFX_NO_DEVICE:
+            case COG_GFX_ANSWER_AWAITED: cog_loop_queue(compile, &s, sizeof s); return;
             case COG_GFX_COMPILED:
                 cog_gfx_made_add(&s->made, s->handle, s, release_gpu);
                 cog_resource_ready(s->handle, s);

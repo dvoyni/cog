@@ -98,7 +98,8 @@ static void keep_bindings(pipeline *p, const cog_wgsl_reflection *reflection) {
     p->object.binding_count = reflection->binding_count;
 }
 
-// Makes p's GPU pipeline once its shader is ready: true once it is READY or FAILED, false while it waits.
+// Makes p's GPU pipeline once its shader is ready: true once it is READY or FAILED, false while it waits, for its
+// shader, the device, or the device's answer.
 static bool build(pipeline *p) {
     const cog_gfx_pipeline_desc *desc = &p->object.desc;
     const cog_wgsl_reflection *reflection;
@@ -115,7 +116,8 @@ static bool build(pipeline *p) {
     }
     char why[cog_gfx_why_size];
     switch (cog_gfx_pipeline_compile(desc, shader, &p->object.gpu, why, sizeof why)) {
-    case COG_GFX_NO_DEVICE: return false;
+    case COG_GFX_NO_DEVICE:
+    case COG_GFX_ANSWER_AWAITED: return false;
     case COG_GFX_COMPILE_FAILED: cog_resource_failed(p->handle, p, "%s", why); return true;
     case COG_GFX_COMPILED: break;
     }

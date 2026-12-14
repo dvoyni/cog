@@ -61,7 +61,12 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     test_begin_frame = cog_hooks.begin_frame;
     cog_hooks.begin_frame = begin_test_step;
     cog_loop_start();
-    if (!desc.offscreen) {
+    if (desc.offscreen) {
+        // The offscreen frames, unless a test put its own in place, which ask for the device; no window opens.
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+        if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(nullptr);
+    } else {
         // The canvas, open before the body; without WebGPU the engine cannot go on.
         use_window_hooks();
         if (!test_begin_frame) test_begin_frame = begin_frame;

@@ -1,15 +1,15 @@
-// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window opens
-// and given some frames later, each answer delivered from wgpuInstanceProcessEvents as a frame's target is acquired;
-// until the device comes, frames render nothing and uploads wait for it. No adapter or device ends the engine. The
-// canvas's surface is still to come, so no window renders, and every pass, draw, dispatch and readback is called
-// outside the render callback; shaders and pipelines wait for a device, and buffers, textures and samplers are not
-// made (api.md, Handles and formats, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window
-// and Errors; gfx.h). All of it is the main thread's, but the formats and the adapter's info, which any thread reads.
+// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window opens,
+// or as a test's offscreen run starts, and given some frames later, each answer delivered from wgpuInstanceProcessEvents
+// as a frame's target is acquired; until the device comes, frames render nothing and uploads wait for it. No adapter or
+// device ends the engine. The canvas's surface and the offscreen target are still to come, so no frame renders, and
+// every pass, draw, dispatch and readback is called outside the render callback; shaders and pipelines are made through
+// gfx/gpu.h's shared code once the device has come, and buffers, textures and samplers are not made (api.md, Handles
+// and formats, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h). All
+// of it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
+#include "gfx/gpu.h"
 #include "cog.h"
-#include "webgpu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -42,17 +42,8 @@ static int length(WGPUStringView text) {
     cog_fail_engine("cog_run: %s: %.*s", what, length(why), why.data);
 }
 
-static const char *error_name(WGPUErrorType type) {
-    switch (type) {
-    case WGPUErrorType_Validation: return "validation";
-    case WGPUErrorType_OutOfMemory: return "out of memory";
-    case WGPUErrorType_Internal: return "internal";
-    default: return "unknown";
-    }
-}
-
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", error_name(type), length(message), message.data);
+    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- Making the device
@@ -147,13 +138,24 @@ static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStr
     request_device(adapter);
 }
 
-// The canvas's surface comes with the web's own ticket for it; until then the window's pixels go unread.
-void cog_gfx_open_window(const cog_gfx_window *) {
+// Asks the browser for the instance, then the adapter and the device, each given at a later frame's acquire.
+static void request_gpu(void) {
     gpu.instance = wgpuCreateInstance(nullptr);
     if (!gpu.instance) cannot_go_on("no GPU instance", (WGPUStringView){"the browser has no WebGPU", WGPU_STRLEN});
     wgpuInstanceRequestAdapter(gpu.instance, nullptr,
                                (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
                                                                 .callback = adapter_given});
+}
+
+// The canvas's surface comes with the web's own ticket for it; until then the window's pixels go unread.
+void cog_gfx_open_window(const cog_gfx_window *) {
+    request_gpu();
+}
+
+// The device alone: the offscreen target comes with the web's passes and readbacks, so a test's offscreen frames render
+// nothing until then, but its shaders and pipelines are made.
+void cog_gfx_open_offscreen(cog_size (*)(void)) {
+    request_gpu();
 }
 
 // ---- Frames
@@ -167,6 +169,13 @@ cog_gfx_texture cog_gfx_acquire_window(void) {
 
 // Never called with a target, none being acquired.
 void cog_gfx_present_window(void) {}
+
+// As the window's, with no offscreen target yet.
+cog_gfx_texture cog_gfx_acquire_offscreen(void) {
+    return cog_gfx_acquire_window();
+}
+
+void cog_gfx_present_offscreen(void) {}
 
 cog_gfx_format cog_gfx_get_screen_format(void) {
     return COG_GFX_FORMAT_NONE;
@@ -242,23 +251,46 @@ cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t, uint64_t) 
     return (cog_gfx_readback){};
 }
 
-cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **,
-                                        cog_gfx_refusal *) {
-    return COG_GFX_NO_DEVICE;
-}
-
-void cog_gfx_shader_release(cog_gfx_shader_gpu *) {}
-
-cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *, const cog_gfx_shader_gpu *,
-                                          cog_gfx_pipeline_gpu **, char *, size_t) {
-    return COG_GFX_NO_DEVICE;
-}
-
-void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *) {}
-
 bool cog_gfx_has_device(void) {
     return gpu.device;
 }
+
+WGPUDevice cog_gfx_device(void) {
+    return gpu.device;
+}
+
+WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
+    switch (format) {
+    case COG_GFX_FORMAT_R8: return WGPUTextureFormat_R8Unorm;
+    case COG_GFX_FORMAT_RG8: return WGPUTextureFormat_RG8Unorm;
+    case COG_GFX_FORMAT_RGBA8: return WGPUTextureFormat_RGBA8Unorm;
+    case COG_GFX_FORMAT_RGBA8_SRGB: return WGPUTextureFormat_RGBA8UnormSrgb;
+    case COG_GFX_FORMAT_BGRA8: return WGPUTextureFormat_BGRA8Unorm;
+    case COG_GFX_FORMAT_BGRA8_SRGB: return WGPUTextureFormat_BGRA8UnormSrgb;
+    case COG_GFX_FORMAT_RGB10A2: return WGPUTextureFormat_RGB10A2Unorm;
+    case COG_GFX_FORMAT_R16F: return WGPUTextureFormat_R16Float;
+    case COG_GFX_FORMAT_RG16F: return WGPUTextureFormat_RG16Float;
+    case COG_GFX_FORMAT_RGBA16F: return WGPUTextureFormat_RGBA16Float;
+    case COG_GFX_FORMAT_R32F: return WGPUTextureFormat_R32Float;
+    case COG_GFX_FORMAT_RG32F: return WGPUTextureFormat_RG32Float;
+    case COG_GFX_FORMAT_RGBA32F: return WGPUTextureFormat_RGBA32Float;
+    case COG_GFX_FORMAT_R32U: return WGPUTextureFormat_R32Uint;
+    case COG_GFX_FORMAT_DEPTH16: return WGPUTextureFormat_Depth16Unorm;
+    case COG_GFX_FORMAT_DEPTH32F: return WGPUTextureFormat_Depth32Float;
+    case COG_GFX_FORMAT_DEPTH24_STENCIL8: return WGPUTextureFormat_Depth24PlusStencil8;
+    case COG_GFX_FORMAT_BC1: return WGPUTextureFormat_BC1RGBAUnorm;
+    case COG_GFX_FORMAT_BC3: return WGPUTextureFormat_BC3RGBAUnorm;
+    case COG_GFX_FORMAT_BC5: return WGPUTextureFormat_BC5RGUnorm;
+    case COG_GFX_FORMAT_BC7: return WGPUTextureFormat_BC7RGBAUnorm;
+    case COG_GFX_FORMAT_ETC2_RGB8: return WGPUTextureFormat_ETC2RGB8Unorm;
+    case COG_GFX_FORMAT_ETC2_RGBA8: return WGPUTextureFormat_ETC2RGBA8Unorm;
+    case COG_GFX_FORMAT_ASTC_4X4: return WGPUTextureFormat_ASTC4x4Unorm;
+    default: return WGPUTextureFormat_Undefined;
+    }
+}
+
+// No bind group is made on the web yet: they come with the web's draws.
+void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout) {}
 
 bool cog_gfx_rendering(void) {
     return false;
