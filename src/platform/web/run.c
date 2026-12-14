@@ -31,19 +31,27 @@ static void use_window_hooks(void) {
     if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_window;
 }
 
+// cog_run's step 1: the gamepads read, then the window's.
+static void begin_frame(void) {
+    cog_web_read_gamepads();
+    cog_web_window_begin_frame();
+}
+
 void cog_run(void) {
     use_window_hooks();
-    cog_hooks.begin_frame = cog_web_window_begin_frame;
+    cog_hooks.begin_frame = begin_frame;
     start_loop();
+    cog_web_gamepads_start();
     cog_web_start_frames();
 }
 
-// A test's step 1: the browser's next animation frame waited for, then the step 1 of the window, or of the test where
-// it put its own in place.
+// A test's step 1: the browser's next animation frame waited for, the gamepads read if the test started them, then
+// the step 1 of the window, or of the test where it put its own in place.
 static void (*test_begin_frame)(void);
 
 static void begin_test_step(void) {
     cog_web_wait_for_frame();
+    cog_web_read_gamepads();
     if (test_begin_frame) test_begin_frame();
 }
 
@@ -82,10 +90,11 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
 }
 
 // cog.js's, on every animation frame while it returns true: runs one frame of the loop. Once the game has quit, ends
-// the loop as cog_run ends it natively, and returns false.
+// the loop and stops the gamepads, as cog_run ends it natively, and returns false.
 [[clang::export_name("cog_web_frame")]] bool cog_web_frame(void) {
     if (cog_loop_frame()) return true;
     cog_loop_stop();
+    cog_web_gamepads_stop();
     return false;
 }
 
