@@ -35,6 +35,7 @@ XKBCOMMON_REV=0d62b9dd1598fae61c7432501ee038446a4f9cf8 # xkbcommon-1.13.3
 WAYLAND_VERSION=1.26.0
 WAYLAND_REV=87cc8a8728a923fc57938faa81ba0e74f34ecdc7 # 1.26.0
 WAYLAND_PROTOCOLS_REV=3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8 # 1.50
+LIBDECOR_REV=149c6f0b05663aaa69fdf7f94be2483776d1a311 # 0.2.5
 
 GAMECONTROLLERDB_REV=7593c5fe37f730b9a0dba7f60e1cb2d22ee6e4de
 
@@ -288,6 +289,17 @@ wayland() {
 	EOF
 }
 
+libdecor() {
+	local d
+	d=$(fresh libdecor)
+	gitlab libdecor/libdecor $LIBDECOR_REV "$d/include" src/libdecor.h
+	gitlab libdecor/libdecor $LIBDECOR_REV "$d" LICENSE
+	cat > "$d/VERSION" <<- EOF
+		libdecor's public header, which cog compiles its calls against and loads libdecor-0.so.0 at run time for.
+		https://gitlab.freedesktop.org/libdecor/libdecor 0.2.5, commit $LIBDECOR_REV
+	EOF
+}
+
 gamecontrollerdb() {
 	local d
 	d=$(fresh gamecontrollerdb)
@@ -396,6 +408,7 @@ webgpu
 x11
 xkbcommon
 wayland
+libdecor
 gamecontrollerdb
 jetbrains_mono
 test_fonts

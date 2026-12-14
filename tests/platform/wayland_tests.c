@@ -25,6 +25,7 @@
 #include "platform/linux/x11.h"
 #include "probe.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,7 +191,7 @@ TEST(where_neither_wayland_nor_x11_can_be_used_a_window_setter_logs_both_reasons
 // Under a compositor: what it offers, asked through a connection of the test's own.
 
 static struct {
-    bool asked, answered, xdg_shell, fifo, wayland_if_x11;
+    bool asked, answered, xdg_shell, fifo, xdg_decoration, fractional_scale, wayland_if_x11;
     char why_not[256];
 } compositor;
 
@@ -214,6 +215,9 @@ static void ask_compositor(void) {
     const char *const *globals = cog_wayland_globals(&count);
     compositor.xdg_shell = announced(globals, count, "xdg_wm_base");
     compositor.fifo = announced(globals, count, "wp_fifo_manager_v1");
+    compositor.xdg_decoration = announced(globals, count, "zxdg_decoration_manager_v1");
+    compositor.fractional_scale =
+        announced(globals, count, "wp_fractional_scale_manager_v1") && announced(globals, count, "wp_viewporter");
     compositor.wayland_if_x11 =
         cog_choose_window_system(&(cog_window_system_facts){.globals = globals,
                                                             .global_count = count,
@@ -378,21 +382,33 @@ static void hear_focus(void *, bool focused) {
     hear(focused ? "focus" : "blur");
 }
 
-static void configure(int32_t width, int32_t height, bool activated) {
-    uint32_t states[] = {XDG_TOPLEVEL_STATE_ACTIVATED};
-    cog_wayland_hear_toplevel_configure(width, height, states, activated ? 1 : 0);
+static void configure_with(int32_t width, int32_t height, const uint32_t *states, size_t count) {
+    cog_wayland_hear_toplevel_configure(width, height, states, count);
     cog_wayland_take_configure();
 }
+
+static void configure(int32_t width, int32_t height, bool activated) {
+    uint32_t states[] = {XDG_TOPLEVEL_STATE_ACTIVATED};
+    configure_with(width, height, states, activated ? 1 : 0);
+}
+
+// A size in logical units, in pixels at scale, rounded as the window rounds it.
+static cog_size scale_to_pixels(cog_size logical, float scale) {
+    return (cog_size){(int32_t)floorf(logical.w * scale + 0.5f), (int32_t)floorf(logical.h * scale + 0.5f)};
+}
+
+static cog_size configured_400_by_300;
 
 static int body_configuring_and_closing(void *) {
     cog_test_step();
     note_the_window_system();
     heard[0] = '\0';
     // At the size the compositor gave, which may be its own, as a kiosk's is.
-    cog_size given = cog_window_reported()->size;
+    cog_size given = cog_wayland_logical_size();
     configure(given.w, given.h, false);
     configure(given.w, given.h, true);
     configure(400, 300, true);
+    configured_400_by_300 = scale_to_pixels((cog_size){400, 300}, cog_window_reported()->scale);
     cog_test_step();
     snprintf(heard_after_configures, sizeof heard_after_configures, "%s", heard);
     cog_wayland_hear_toplevel_close();
@@ -410,7 +426,9 @@ TEST_CHILD(wayland_configures_and_closes) {
     // A blur first where the compositor had activated the window.
     const char *after_blur = heard_after_configures;
     if (strncmp(after_blur, "blur ", 5) == 0) after_blur += 5;
-    static const char expected[] = "focus resize 400x300 ";
+    char expected[64];
+    snprintf(expected, sizeof expected, "focus resize %dx%d ", (int)configured_400_by_300.w,
+             (int)configured_400_by_300.h);
     if (strncmp(after_blur, expected, strlen(expected)) != 0) CHECK_EQ_STR(expected, after_blur);
     CHECK(!stepped_after_close);
 }
@@ -419,6 +437,370 @@ TEST(the_wayland_toplevels_activated_configure_gives_a_focus_gain_a_new_size_one
     SKIP_WITHOUT_WAYLAND_COMPOSITOR();
     struct test_child child;
     SPAWN(wayland_configures_and_closes, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// Decorations: a libdecor frame where the compositor offers no xdg-decoration, and the compositor's own, asked through
+// a decoration manager of the test's own, where it does, since no compositor CI runs offers it.
+
+#define CHECK_SIZE(w_expected, h_expected, size)                                                                       \
+    do {                                                                                                               \
+        cog_size checked = (size);                                                                                     \
+        CHECK_EQ_INT((w_expected), checked.w);                                                                         \
+        CHECK_EQ_INT((h_expected), checked.h);                                                                         \
+    } while (0)
+
+// The window's getters as the last update read them.
+static struct {
+    cog_size size;
+    bool fullscreen;
+    float scale;
+} read_in_update;
+
+static void update_reading(void *) {
+    read_in_update.size = cog_get_window_size();
+    read_in_update.fullscreen = cog_is_window_fullscreen();
+    read_in_update.scale = cog_get_window_scale();
+}
+
+// What the window read after its first step.
+static struct {
+    bool framed;
+    struct xdg_toplevel *toplevel;
+    cog_size size;
+} window_read;
+
+static int body_reading_the_window(void *) {
+    cog_test_step();
+    window_read.framed = cog_wayland_libdecor_frame();
+    window_read.toplevel = cog_wayland_toplevel();
+    window_read.size = read_in_update.size;
+    return 0;
+}
+
+TEST_CHILD(wayland_frames_the_window_with_libdecor) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    use_fake_surface();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
+    CHECK(window_read.framed);
+    CHECK(window_read.toplevel);
+    CHECK_SIZE(320, 240, window_read.size);
+}
+
+TEST(under_a_compositor_without_xdg_decoration_the_wayland_window_gets_a_libdecor_frame_sized_without_decorations) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    if (compositor.xdg_decoration) SKIP("the Wayland compositor offers xdg-decoration, so it decorates the window");
+    const char *no_libdecor = cog_libdecor_load();
+    if (no_libdecor) SKIP("%s", no_libdecor);
+    struct test_child child;
+    SPAWN(wayland_frames_the_window_with_libdecor, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// The requests the fake decoration manager and decoration are given, heard in order.
+static int fake_decoration_manager, fake_decoration;
+static struct xdg_toplevel *decorated_toplevel;
+
+static struct zxdg_toplevel_decoration_v1 *get_fake_decoration(struct zxdg_decoration_manager_v1 *manager,
+                                                               struct xdg_toplevel *decorated) {
+    hear(manager == (void *)&fake_decoration_manager ? "get" : "get-from-another-manager");
+    decorated_toplevel = decorated;
+    return (struct zxdg_toplevel_decoration_v1 *)&fake_decoration;
+}
+
+static void set_fake_decoration_mode(struct zxdg_toplevel_decoration_v1 *decoration, uint32_t mode) {
+    if (decoration != (void *)&fake_decoration)
+        hear("set-mode-of-another");
+    else
+        hear(mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE ? "server-side" : "client-side");
+}
+
+static void destroy_fake_decoration(struct zxdg_toplevel_decoration_v1 *decoration) {
+    hear(decoration == (void *)&fake_decoration ? "destroy" : "destroy-another");
+}
+
+TEST_CHILD(wayland_asks_for_server_side_decorations) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    use_fake_surface();
+    cog_wayland_decoration_manager = (struct zxdg_decoration_manager_v1 *)&fake_decoration_manager;
+    cog_wayland_decoration_requests = (cog_wayland_decoration_calls){
+        .get = get_fake_decoration, .set_mode = set_fake_decoration_mode, .destroy = destroy_fake_decoration};
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
+    CHECK(!window_read.framed);
+    CHECK(window_read.toplevel && decorated_toplevel == window_read.toplevel);
+    CHECK_EQ_STR("get server-side destroy ", heard);
+    CHECK_SIZE(320, 240, window_read.size);
+}
+
+TEST(with_xdg_decoration_offered_the_wayland_window_asks_for_server_side_decorations_and_makes_no_libdecor_frame) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_asks_for_server_side_decorations, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// What the compositor's outputs tell, through a connection of the test's own: how many there are, and the first's
+// scale and current mode, in pixels.
+
+static struct {
+    size_t count;
+    int32_t scale;
+    cog_size mode;
+} outputs_read;
+
+static void ignore_output_geometry(void *, struct wl_output *, int32_t, int32_t, int32_t, int32_t, int32_t,
+                                   const char *, const char *, int32_t) {}
+
+static void read_output_mode(void *first, struct wl_output *, uint32_t flags, int32_t width, int32_t height, int32_t) {
+    if (first && (flags & WL_OUTPUT_MODE_CURRENT)) outputs_read.mode = (cog_size){width, height};
+}
+
+static void ignore_output_done(void *, struct wl_output *) {}
+
+static void read_output_scale(void *first, struct wl_output *, int32_t factor) {
+    if (first) outputs_read.scale = factor;
+}
+
+static const struct wl_output_listener output_listener = {
+    .geometry = ignore_output_geometry,
+    .mode = read_output_mode,
+    .done = ignore_output_done,
+    .scale = read_output_scale,
+};
+
+static void bind_each_output(void *, struct wl_registry *registry, uint32_t name, const char *interface,
+                             uint32_t version) {
+    if (strcmp(interface, "wl_output") != 0 || version < 2) return;
+    struct wl_output *output = wl_registry_bind(registry, name, &wl_output_interface, 2);
+    wl_output_add_listener(output, &output_listener, outputs_read.count++ == 0 ? &outputs_read : nullptr);
+}
+
+static void ignore_global_removal(void *, struct wl_registry *, uint32_t) {}
+
+static const struct wl_registry_listener output_registry_listener = {.global = bind_each_output,
+                                                             .global_remove = ignore_global_removal};
+
+// Reads the outputs into outputs_read.
+static void read_outputs(void) {
+    outputs_read = (typeof(outputs_read)){.scale = 1};
+    if (cog_wayland_load()) return;
+    struct wl_display *display = cog_wayland.wl_display_connect(nullptr);
+    if (!display) return;
+    wl_registry_add_listener(wl_display_get_registry(display), &output_registry_listener, nullptr);
+    cog_wayland.wl_display_roundtrip(display);
+    cog_wayland.wl_display_roundtrip(display);
+    cog_wayland.wl_display_disconnect(display);
+}
+
+// Fullscreen, asked of a window shown, cleared each frame, and left.
+
+static void render_clearing(void *, cog_gfx_texture target) {
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 1, 1}}});
+    cog_gfx_pass_end();
+}
+
+static int resizes_heard;
+
+static void count_resize(void *, cog_size) {
+    resizes_heard++;
+}
+
+static struct {
+    cog_size in_fullscreen, after;
+    int resizes_entering;
+    bool still_floating;
+} fullscreen_read;
+
+static int body_going_fullscreen(void *) {
+    cog_test_step();
+    fullscreen_read.still_floating = !read_in_update.fullscreen;
+    resizes_heard = 0;
+    cog_set_window_fullscreen(true);
+    // Waits for the compositor, with no time limit.
+    while (!read_in_update.fullscreen)
+        if (!cog_test_step()) return 1;
+    fullscreen_read.in_fullscreen = read_in_update.size;
+    fullscreen_read.resizes_entering = resizes_heard;
+    cog_set_window_fullscreen(false);
+    while (read_in_update.fullscreen)
+        if (!cog_test_step()) return 1;
+    fullscreen_read.after = read_in_update.size;
+    return 0;
+}
+
+TEST_CHILD(wayland_goes_fullscreen) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    read_outputs();
+    cog_on_render(render_clearing, nullptr);
+    cog_on_window_resize(count_resize, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_going_fullscreen, nullptr));
+    CHECK(fullscreen_read.still_floating);
+    CHECK_SIZE(outputs_read.mode.w, outputs_read.mode.h, fullscreen_read.in_fullscreen);
+    CHECK_EQ_INT(1, fullscreen_read.resizes_entering);
+    CHECK_SIZE(320, 240, fullscreen_read.after);
+}
+
+TEST(wayland_fullscreen_gives_the_outputs_size_with_one_resize_and_leaving_it_restores_the_floating_size) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    read_outputs();
+    if (outputs_read.count != 1)
+        SKIP("the Wayland compositor has %zu outputs, so the one fullscreen fills is unknown", outputs_read.count);
+    struct test_child child;
+    SPAWN(wayland_goes_fullscreen, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// The size asked, in pixels, raised to the minimum asked.
+
+static struct {
+    cog_size set, logical_set, grown_to_minimum, raised_to_minimum;
+    float scale;
+} sizes_read;
+
+static int body_sizing(void *) {
+    cog_test_step();
+    cog_set_window_size((cog_size){400, 300});
+    cog_test_step();
+    sizes_read.set = read_in_update.size;
+    sizes_read.logical_set = cog_wayland_logical_size();
+    sizes_read.scale = read_in_update.scale;
+    cog_set_window_min_size((cog_size){480, 360});
+    cog_test_step();
+    sizes_read.grown_to_minimum = read_in_update.size;
+    cog_set_window_size((cog_size){200, 100});
+    cog_test_step();
+    sizes_read.raised_to_minimum = read_in_update.size;
+    return 0;
+}
+
+TEST_CHILD(wayland_sizes_the_window) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    use_fake_surface();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_sizing, nullptr));
+    CHECK_SIZE(400, 300, sizes_read.set);
+    cog_size expected = scale_to_pixels(sizes_read.logical_set, sizes_read.scale);
+    CHECK_SIZE(expected.w, expected.h, sizes_read.set);
+    CHECK_SIZE(480, 360, sizes_read.grown_to_minimum);
+    CHECK_SIZE(480, 360, sizes_read.raised_to_minimum);
+}
+
+TEST(a_wayland_windows_size_set_reads_back_in_pixels_and_a_minimum_size_raises_it_before_and_after) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_sizes_the_window, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// Configures handed on through wayland.h: a fullscreen one demands its size and the fullscreen state, leaving it gives
+// the floating size back whatever the configure suggests, a floating one's suggestion is taken by a resizable window
+// and not by one that is not.
+
+static uint32_t fullscreen_state[] = {XDG_TOPLEVEL_STATE_FULLSCREEN};
+
+static struct {
+    cog_size floating, fullscreen, fullscreen_expected, left, suggested, kept_fixed;
+    bool fullscreen_read, left_read;
+} read_after_configures;
+
+static int body_taking_configures(void *) {
+    cog_test_step();
+    read_after_configures.floating = cog_wayland_logical_size();
+    cog_size floating = read_after_configures.floating;
+    configure_with(640, 480, fullscreen_state, 1);
+    read_after_configures.fullscreen = cog_window_reported()->size;
+    read_after_configures.fullscreen_expected = scale_to_pixels((cog_size){640, 480}, cog_window_reported()->scale);
+    read_after_configures.fullscreen_read = cog_window_reported()->fullscreen;
+    configure_with(700, 500, nullptr, 0);
+    read_after_configures.left = cog_wayland_logical_size();
+    read_after_configures.left_read = cog_window_reported()->fullscreen;
+    configure_with(floating.w + 10, floating.h + 20, nullptr, 0);
+    read_after_configures.suggested = cog_wayland_logical_size();
+    cog_set_window_resizable(false);
+    cog_test_step();
+    configure_with(floating.w + 50, floating.h + 50, nullptr, 0);
+    read_after_configures.kept_fixed = cog_wayland_logical_size();
+    return 0;
+}
+
+TEST_CHILD(wayland_takes_configures) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    use_fake_surface();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_taking_configures, nullptr));
+    cog_size floating = read_after_configures.floating;
+    CHECK(read_after_configures.fullscreen_read);
+    CHECK_SIZE(read_after_configures.fullscreen_expected.w, read_after_configures.fullscreen_expected.h,
+               read_after_configures.fullscreen);
+    CHECK(!read_after_configures.left_read);
+    CHECK_SIZE(floating.w, floating.h, read_after_configures.left);
+    CHECK_SIZE(floating.w + 10, floating.h + 20, read_after_configures.suggested);
+    CHECK_SIZE(floating.w + 10, floating.h + 20, read_after_configures.kept_fixed);
+}
+
+TEST(a_wayland_fullscreen_configure_demands_its_size_leaving_gives_back_the_floating_size_and_a_fixed_window_keeps_it) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_takes_configures, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+// The scale: the outputs' where the compositor offers no fractional scale, the size in pixels the logical size times
+// it; a change keeps the logical size, giving a resize.
+
+// The window before the scale changed, and after.
+static struct {
+    cog_size size, logical;
+    float scale;
+} unscaled, rescaled;
+
+static int body_rescaling(void *) {
+    cog_test_step();
+    unscaled.size = read_in_update.size;
+    unscaled.logical = cog_wayland_logical_size();
+    unscaled.scale = read_in_update.scale;
+    heard[0] = '\0';
+    cog_wayland_take_scale(unscaled.scale * 2);
+    rescaled.logical = cog_wayland_logical_size();
+    rescaled.size = cog_window_reported()->size;
+    rescaled.scale = cog_window_reported()->scale;
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(wayland_scales_the_window) {
+    unsetenv("DISPLAY");
+    cog_on_update(update_reading, nullptr);
+    ask_compositor();
+    read_outputs();
+    use_fake_surface();
+    cog_on_window_resize(hear_resize, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_rescaling, nullptr));
+    if (!compositor.fractional_scale) CHECK_EQ_FLOAT((float)outputs_read.scale, unscaled.scale, 0);
+    CHECK_SIZE(320, 240, unscaled.size);
+    cog_size expected = scale_to_pixels(unscaled.logical, unscaled.scale);
+    CHECK_SIZE(expected.w, expected.h, unscaled.size);
+    CHECK_SIZE(unscaled.logical.w, unscaled.logical.h, rescaled.logical);
+    CHECK_EQ_FLOAT(unscaled.scale * 2, rescaled.scale, 0);
+    CHECK_SIZE(640, 480, rescaled.size);
+    // The resize the new scale gave, first of any the compositor's events gave after it.
+    static const char resized[] = "resize 640x480 ";
+    if (strncmp(heard, resized, strlen(resized)) != 0) CHECK_EQ_STR(resized, heard);
+}
+
+TEST(a_wayland_windows_scale_is_its_outputs_its_size_in_pixels_the_logical_size_times_it_and_a_change_resizes_it) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_scales_the_window, &child);
     drop_anyway_lines(&child);
     check_child(&child);
 }

@@ -65,18 +65,20 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 2>&1 | tee -a zig-build.log
           xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dtest-filter=x11 -Dsingle-thread 2>&1 | tee -a zig-build.log
       # The Wayland tests, and the X11 ones beside them, in both thread modes
-      # under Xvfb: under weston, which lacks fifo-v1, for the last resort, and
-      # under mutter from GNOME 48, which offers it, from a container, the
-      # runner's own being older. mutter offers no xdg-decoration, so libdecor
-      # decorates the window there.
+      # under Xvfb: under weston, which lacks fifo-v1, for the last resort,
+      # with its output at scale 1 and at scale 2, and under mutter from GNOME
+      # 48, which offers it, from a container, the runner's own being older.
+      # Neither offers xdg-decoration, so libdecor decorates the window, with
+      # its Cairo plugin: GTK's, which Ubuntu recommends, logs criticals under
+      # a compositor without a seat, as headless weston is.
       - name: Wayland
         if: ${{ !cancelled() }}
         run: |
-          sudo apt-get install -y weston libdecor-0-0
-          for compositor in tests/build/with_weston.sh tests/build/with_mutter.sh; do
+          sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
+          for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
             for filter in wayland x11; do
               for mode in -Dsingle-thread=false -Dsingle-thread; do
-                xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' "$compositor" zig build test -Dtest-filter=$filter $mode 2>&1 | tee -a zig-build.log
+                xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test -Dtest-filter=$filter $mode 2>&1 | tee -a zig-build.log
               done
             done
           done
@@ -170,11 +172,11 @@ jobs:
       - name: Wayland
         if: ${{ !cancelled() }}
         run: |
-          sudo apt-get install -y weston libdecor-0-0
-          for compositor in tests/build/with_weston.sh tests/build/with_mutter.sh; do
+          sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
+          for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
             for filter in wayland x11; do
               for mode in -Dsingle-thread=false -Dsingle-thread; do
-                xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' "$compositor" zig build test -Dtest-filter=$filter $mode 2>&1 | tee -a zig-build.log
+                xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test -Dtest-filter=$filter $mode 2>&1 | tee -a zig-build.log
               done
             done
           done

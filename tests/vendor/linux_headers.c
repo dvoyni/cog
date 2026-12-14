@@ -23,6 +23,8 @@
 #include <wayland-cursor.h>
 #include <wayland-version.h>
 
+#include <libdecor.h>
+
 #include "cursor-shape-v1-client-protocol.h"
 #include "fifo-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"

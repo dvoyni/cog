@@ -85,8 +85,8 @@ const wayland_protocols = [_][]const u8{
     "idle-inhibit-unstable-v1-protocol.c",
 };
 
-/// The vendor/ folders of Linux's X11, xkbcommon and Wayland headers, and of the Wayland protocols' code.
-const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/wayland/protocols" };
+/// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
+const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
 
 /// The flags every cog source compiles with. Symbols are hidden unless
 /// `COG_API` marks them, so the dynamic library exports cog's API only.
