@@ -144,17 +144,15 @@ static const char never_drawn[] = "the window is occluded, so it was never drawn
 
 // What the web lacks until each of its tickets lands, named by the guards and skips it lifts, so a ticket's builder
 // finds them by its number: the instance, adapter and device with #1615, the canvas's surface with #1616, buffers,
-// textures, samplers and their copies with #1617, shaders, bind group layouts and pipelines with #1618, passes, draws
-// and readbacks with #1619, images decoded into textures with #1620, device loss with #1621, and with #1637 what no
-// single ticket brings and wgpu-native's own internals. WEB_LACKS(ticket) is 1 on the web while it lacks them, for a
-// guard leaving out of its build what cannot compile there; SKIP_IF_WEB_LACKS(ticket) skips a test there, naming what
-// it lacks and the ticket.
+// textures, samplers and their copies with #1617, passes, draws and readbacks with #1619, images decoded into textures
+// with #1620, device loss with #1621, and with #1637 what no single ticket brings and wgpu-native's own internals.
+// WEB_LACKS(ticket) is 1 on the web while it lacks them, for a guard leaving out of its build what cannot compile there;
+// SKIP_IF_WEB_LACKS(ticket) skips a test there, naming what it lacks and the ticket.
 #if defined(__wasm__)
 #define WEB_LACKS(ticket) 1
 #define WEB_LACKS_1615 "the instance, adapter and device"
 #define WEB_LACKS_1616 "the canvas's surface"
 #define WEB_LACKS_1617 "GPU buffers, textures, samplers and their copies"
-#define WEB_LACKS_1618 "shaders, bind group layouts and pipelines"
 #define WEB_LACKS_1619 "passes, draws and readbacks"
 #define WEB_LACKS_1620 "images decoded into textures"
 #define WEB_LACKS_1621 "device loss"

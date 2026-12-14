@@ -1,13 +1,13 @@
-// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window opens,
-// or as a test's offscreen run starts, and given some frames later, each answer delivered from wgpuInstanceProcessEvents
-// as a frame's target is acquired; until the device comes, frames render nothing and uploads wait for it. No adapter or
-// device ends the engine. The window's surface is the canvas's WebGPU context, configured in the browser's preferred
-// format with its sRGB variant as a view format, opaque, once the device comes; each frame's target is the sRGB view of
-// the canvas's texture, of the canvas's size then, which the textures following the screen take. The offscreen target,
-// and every pass, draw, dispatch and readback, are still to come; shaders and pipelines are made through gfx/gpu.h's
-// shared code once the device has come, and buffers, textures and samplers are not made (api.md, Handles and formats,
-// Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h). All of it is the
-// main thread's, but the formats and the adapter's info, which any thread reads.
+// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window
+// opens, or as a test's offscreen run starts, and given some frames later, each answer delivered from
+// wgpuInstanceProcessEvents as a frame's target is acquired; until the device comes, frames render nothing and uploads
+// wait for it. No adapter or device ends the engine. The window's surface is the canvas's WebGPU context, configured in
+// the browser's preferred format with its sRGB variant as a view format, opaque, once the device comes; each frame's
+// target is the sRGB view of the canvas's texture, of the canvas's size then, which the textures following the screen
+// take. The offscreen target, and every pass, draw, dispatch and readback, are still to come; shaders and pipelines are
+// made through gfx/gpu.h's shared code once the device has come, and buffers, textures and samplers are not made
+// (api.md, Handles and formats, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and
+// Errors; gfx.h). All of it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
 #include "core/core.h"
 #include "gfx/gpu.h"

@@ -42,8 +42,9 @@ static char *copy_text(WGPUStringView text) {
 }
 
 // Keeps the first error the scopes caught. A pop finding no scope to pop is no error of the objects made.
-static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message, void *to, void *) {
-    cog_gfx_answer *answer = to;
+static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message, void *payload,
+                         void *) {
+    cog_gfx_answer *answer = payload;
     if (status == WGPUPopErrorScopeStatus_Success && type != WGPUErrorType_NoError &&
         answer->error == WGPUErrorType_NoError) {
         answer->error = type;
@@ -65,9 +66,9 @@ void cog_gfx_answer_pop_scopes(cog_gfx_answer *answer, WGPUDevice device, uint32
 #if defined(__wasm__)
 
 // Keeps the first error message of the module's compilation info, and where it points.
-static void compilation_given(WGPUCompilationInfoRequestStatus status, const WGPUCompilationInfo *info, void *to,
-                              void *) {
-    cog_gfx_answer *answer = to;
+static void compilation_given(WGPUCompilationInfoRequestStatus status, const WGPUCompilationInfo *info,
+                              void *payload, void *) {
+    cog_gfx_answer *answer = payload;
     for (size_t i = 0; status == WGPUCompilationInfoRequestStatus_Success && i < info->messageCount; i++) {
         const WGPUCompilationMessage *m = &info->messages[i];
         if (m->type != WGPUCompilationMessageType_Error) continue;

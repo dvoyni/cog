@@ -36,8 +36,8 @@ constexpr uint32_t cog_gfx_max_workgroups = 65535;
 // ---- The device's answers (error_scopes.c)
 
 // What the device answered about objects made inside error scopes: natively it answers as each scope is popped, and
-// on the web cog.js delivers its answers from wgpuInstanceProcessEvents, at a later frame's acquire. A shader on the web
-// also awaits its compilation info, whose first error gives the line in its module that the error scope's message
+// on the web cog.js delivers its answers from wgpuInstanceProcessEvents, at a later frame's acquire. A shader on the
+// web also awaits its compilation info, whose first error gives the line in its module that the error scope's message
 // lacks. The owner reads an answer once cog_gfx_answered tells it has come in full, and releases it, before then too:
 // an answer released early frees itself as its last part comes.
 typedef struct cog_gfx_answer {
@@ -45,8 +45,8 @@ typedef struct cog_gfx_answer {
     bool released;       // let go of by its owner before it came in full
     WGPUErrorType error; // the first error the scopes caught, NoError for none
     char *message;       // its message, NULL for none
-    // The first error in a shader's compilation info, on the web: its message, NULL for none, and where in the module it
-    // points, from 1.
+    // The first error in a shader's compilation info, on the web: its message, NULL for none, and where in the module
+    // it points, from 1.
     char *compilation_message;
     uint32_t line, column;
 } cog_gfx_answer;

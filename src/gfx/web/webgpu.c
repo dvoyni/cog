@@ -175,7 +175,8 @@ COG_JS("wgpuDeviceCreatePipelineLayout")
 WGPUPipelineLayout cog_js_device_create_pipeline_layout(WGPUDevice device,
                                                         const WGPUPipelineLayoutDescriptor *descriptor);
 
-WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(WGPUDevice device, const WGPUBindGroupLayoutDescriptor *descriptor) {
+WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(WGPUDevice device,
+                                                    const WGPUBindGroupLayoutDescriptor *descriptor) {
     return cog_js_device_create_bind_group_layout(device, descriptor);
 }
 
@@ -223,6 +224,7 @@ WGPUComputePipeline wgpuDeviceCreateComputePipeline(WGPUDevice device,
 
 void wgpuComputePipelineRelease(WGPUComputePipeline pipeline) {
     cog_js_release(pipeline);
+}
 
 // ---- The canvas's surface
 
