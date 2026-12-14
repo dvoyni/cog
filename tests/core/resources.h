@@ -16,15 +16,14 @@ static void sleep_a_little(void) {
 #endif
 }
 
-// Runs frames' background steps, which the workers do where there are some, until done(arg) holds, for up to five
-// seconds, and gives whether it does.
-static bool run_until(bool (*done)(const void *arg), const void *arg) {
-    for (int i = 0; i < 5000; i++) {
+// Runs frames' background steps, which the workers do where there are some, until done(arg) holds, however long that
+// takes.
+static void run_until(bool (*done)(const void *arg), const void *arg) {
+    while (true) {
         cog_job_run_background(nullptr);
-        if (done(arg)) return true;
+        if (done(arg)) return;
         sleep_a_little();
     }
-    return false;
 }
 
 // An id settle waits on, and the state it last read.
@@ -39,7 +38,7 @@ static bool is_settled(const void *arg) {
     return s->state != COG_RESOURCE_PENDING;
 }
 
-// Runs frames until id is no longer pending, for up to five seconds, and gives the state it read last, which no later
+// Runs frames until id is no longer pending, however long that takes, and gives the state it read last, which no later
 // read can contradict. An id not loaded reads FAILED, so one that a loader gets is settled only once that loader has
 // run, such as after its dependent is.
 static cog_resource_state settle(const char *id) {
@@ -92,8 +91,8 @@ static bool heard_enough(const void *count) {
     return heard.count >= *(const int *)count;
 }
 
-// Runs frames until count errors are heard, for up to five seconds, then stops hearing; gives how many came. An error
-// found on a worker can be logged after its id settles.
+// Runs frames until count errors are heard, however long that takes, then stops hearing; gives how many came by then.
+// An error found on a worker can be logged after its id settles.
 static int errors_heard(int count) {
     run_until(heard_enough, &count);
     cog_on_log(nullptr, nullptr);

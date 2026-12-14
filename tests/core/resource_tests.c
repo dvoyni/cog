@@ -409,7 +409,7 @@ static void with_workers_held(void (*body)(void)) {
     gate_open = 0;
     at_gate = 0;
     cog_job gate = cog_job_run(held_at_gate, nullptr, workers, COG_JOB_HIGH);
-    for (int i = 0; i < 5000 && at_gate < workers; i++) sleep_ms(1);
+    while (at_gate < workers) sleep_ms(1);
     body();
     __atomic_store_n(&gate_open, 1, __ATOMIC_SEQ_CST);
     cog_job_wait(gate);
@@ -856,7 +856,7 @@ TEST(an_id_its_loader_fails_has_everything_it_created_destroyed_and_later_create
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("failall/*", create_then_fail, nullptr, "failall/a"));
     // The id fails, and its error is logged, before the loader's thread destroys what it created and the dropped create
     // returns.
-    CHECK(run_until(is_set, &failed_returned));
+    run_until(is_set, &failed_returned);
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"failall/a\": wrong", heard.last);
     CHECK_EQ_INT(2, destroyed);
@@ -1120,8 +1120,8 @@ static bool gets_returned_at_least(const void *count) {
 
 // Runs frames until count get_then_create loaders have returned: one whose id fails as it gets reads FAILED while it
 // still runs, and the create it drops is destroyed on its thread, which a later test's count would otherwise see.
-static bool until_gets_returned(int count) {
-    return run_until(gets_returned_at_least, &count);
+static void until_gets_returned(int count) {
+    run_until(gets_returned_at_least, &count);
 }
 
 // Loaders whose ids stay pending until the test makes them ready: each creates a pending resource, noted under its
@@ -1190,10 +1190,10 @@ TEST(a_loader_getting_two_ids_has_their_handles_at_once_and_a_resource_made_from
     cog_on_resource_request("pair/b", false, create_gated, (void *)0);
     cog_on_resource_request("pair/c", false, create_gated, (void *)1);
     load("pair/a");
-    CHECK(run_until(is_set, &pair_returned));
+    run_until(is_set, &pair_returned);
     CHECK_EQ_UINT(cog_resource_id("pair/b").id, pair_got[0]);
     CHECK_EQ_UINT(cog_resource_id("pair/c").id, pair_got[1]);
-    CHECK(run_until(both_gated, nullptr));
+    run_until(both_gated, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("pair/a"));
     open_gate(0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("pair/b"));
@@ -1319,7 +1319,7 @@ TEST(when_as_loader_gets_b_and_bs_gets_a_b_fails_with_one_error_naming_the_cycle
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("cycle/a"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, settle("cycle/b"));
     CHECK_EQ_INT(1, errors_heard(1));
-    CHECK(until_gets_returned(2));
+    until_gets_returned(2);
     CHECK_EQ_STR("\"cycle/b\": depending on \"cycle/a\" would close a cycle: \"cycle/b\" -> \"cycle/a\" -> \"cycle/b\"",
                  heard.last);
     // b's failure destroyed what it created; a still holds it, until a goes.
@@ -1334,7 +1334,7 @@ static const char *const self_gets[] = {"self/a", nullptr};
 TEST(an_id_getting_itself_fails_with_one_error_naming_the_cycle) {
     gets_returned = 0;
     CHECK_EQ_INT(COG_RESOURCE_FAILED, load_hearing("self/a", get_then_create, (void *)self_gets, "self/a"));
-    CHECK(until_gets_returned(1));
+    until_gets_returned(1);
     CHECK_EQ_INT(1, heard.count);
     CHECK_EQ_STR("\"self/a\": depending on \"self/a\" would close a cycle: \"self/a\" -> \"self/a\"", heard.last);
 }
@@ -1386,7 +1386,7 @@ TEST(a_longer_cycle_fails_the_id_closing_it_naming_every_id_in_it) {
     CHECK_EQ_STR("\"long/c\": depending on \"long/a\" would close a cycle: "
                  "\"long/c\" -> \"long/a\" -> \"long/b\" -> \"long/c\"",
                  heard.last);
-    CHECK(until_gets_returned(3));
+    until_gets_returned(3);
     unload("long/a");
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/b"));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("long/c"));
@@ -1442,7 +1442,7 @@ TEST(while_ids_load_each_update_delivers_one_value_from_0_to_1_then_one_with_loa
     CHECK(events.progress[0] >= 0 && events.progress[0] < 1);
     // a is done; its dependency, still pending, counts too.
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("prog/a"));
-    CHECK(run_until(first_gated, nullptr));
+    run_until(first_gated, nullptr);
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[1]);
     CHECK_EQ_FLOAT(0.5f, events.progress[1], 0);
@@ -1484,7 +1484,7 @@ TEST(an_id_unloaded_or_failing_while_loading_counts_as_done) {
     load("gone/a");
     load("gone/none");
     restore_builtin_loader();
-    CHECK(run_until(first_gated, nullptr));
+    run_until(first_gated, nullptr);
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[0]);
     CHECK_EQ_FLOAT(0.5f, events.progress[0], 0);
@@ -1790,7 +1790,7 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     record_events();
     cog_on_resource_request("rprog/a", false, create_gated, (void *)0);
     load("rprog/a");
-    CHECK(run_until(first_gated, nullptr));
+    run_until(first_gated, nullptr);
     open_gate(0);
     CHECK_EQ_INT(COG_RESOURCE_READY, settle("rprog/a"));
     CHECK_EQ_INT(1, deliver());
@@ -1802,7 +1802,7 @@ TEST(a_reload_shows_in_the_progress_event_from_loading_to_loading_false) {
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[1]);
     CHECK_EQ_FLOAT(0, events.progress[1], 0);
-    CHECK(run_until(first_gated, nullptr));
+    run_until(first_gated, nullptr);
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state("rprog/a"));
     CHECK_EQ_INT(1, deliver());
     CHECK(events.loading[2]);

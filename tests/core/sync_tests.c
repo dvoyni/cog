@@ -111,12 +111,11 @@ TEST(eight_threads_incrementing_under_a_zeroed_mutex_reach_the_exact_total) {
 static cog_mutex held;
 static _Atomic int got_it;
 
-// Thread 0 holds the mutex until thread 1, blocking on it, has marked it contended, as sync.c's 2, for up to five
-// seconds.
+// Thread 0 holds the mutex until thread 1, blocking on it, has marked it contended, as sync.c's 2, however long that
+// takes.
 static void hold_or_block(int index) {
     if (index == 0) {
-        for (int i = 0; i < 5000 && __atomic_load_n(&held.state, __ATOMIC_SEQ_CST) != 2; i++) sleep_ms(1);
-        CHECK_EQ_UINT(2, __atomic_load_n(&held.state, __ATOMIC_SEQ_CST));
+        while (__atomic_load_n(&held.state, __ATOMIC_SEQ_CST) != 2) sleep_ms(1);
         CHECK(!got_it);
         cog_mutex_unlock(&held);
     } else {

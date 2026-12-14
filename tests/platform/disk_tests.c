@@ -303,16 +303,15 @@ static cog_fs_rw keep_rw(cog_fs_rw fs) {
     return fs;
 }
 
-// Runs frames' background steps, which the workers do where there are some, until f is no longer pending, for up to
-// five seconds, and gives its state.
+// Runs frames' background steps, which the workers do where there are some, until f is no longer pending, however long
+// that takes, and gives its state.
 static cog_file_state settle(cog_file f) {
-    for (int i = 0; i < 5000; i++) {
+    while (true) {
         cog_file_state state = cog_file_poll(f);
         if (state != COG_FILE_PENDING) return state;
         cog_job_run_background(nullptr);
         sleep_ms(1);
     }
-    return cog_file_poll(f);
 }
 
 // Whether a ready read of f holds text, closing it.

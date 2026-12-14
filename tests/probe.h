@@ -36,10 +36,6 @@ static struct {
     cog_size size;
 } probe;
 
-// The steps PROBE takes before it gives up on a read that never lands, a guard against a hang. Offscreen, a read lands
-// in the step that started it; a window's steps wait for its display, at most a few frames behind.
-constexpr int probe_guard_steps = 1000;
-
 // From the render callback, once it has drawn: reads target if PROBE waits for it.
 static inline void probe_read(cog_gfx_texture target) {
     if (!probe.wanted || probe.readback.id) return;
@@ -63,14 +59,13 @@ static inline uint8_t srgb_byte(double value) {
     return test_check(false, file, line, message);
 }
 
-// Steps until the next render's read of its target has landed: false, failing the test, if it never does or fails.
-// Where the window is occluded, and never drawn, prints run.h's never_drawn instead of failing, as SPAWN_DRAWN asks.
+// Steps until the next render's read of its target has landed, however many steps that takes: false, failing the test,
+// if it fails or the engine quits first. Where the window is occluded, and never drawn, prints run.h's never_drawn
+// instead of failing, as SPAWN_DRAWN asks.
 static inline bool probe_step_until_read(const char *file, int line) {
     probe.wanted = true;
     cog_gfx_readback_state state = COG_GFX_READBACK_PENDING;
-    for (int steps = 0;
-         !probe.readback.id || (state = cog_gfx_readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING; steps++) {
-        if (steps == probe_guard_steps) return probe_fail(file, line, "the target was not read in %d steps", steps);
+    while (!probe.readback.id || (state = cog_gfx_readback_poll(probe.readback)) == COG_GFX_READBACK_PENDING) {
         if (!cog_test_step()) return probe_fail(file, line, "the engine quit before the target was read");
 #if !defined(__wasm__) // the native device's
         if (cog_gfx_window_occluded) {

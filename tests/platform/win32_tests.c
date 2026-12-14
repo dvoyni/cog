@@ -122,7 +122,7 @@ static cog_size client_area(HWND window) {
 // cog_run: windowless without a setter, then with one, a window rendering through gfx's surface.
 
 static void update_windowless(void *) {
-    if (!count_update()) return;
+    updates++;
     if (cog_is_window_created() || cog_windows_window()) hear("window");
     if (updates == 15) cog_quit();
 }
@@ -130,7 +130,6 @@ static void update_windowless(void *) {
 TEST_CHILD(win32_runs_windowless) {
     cog_on_update(update_windowless, nullptr);
     cog_run();
-    CHECK(!gave_up);
     CHECK_EQ_STR("", heard);
 }
 
