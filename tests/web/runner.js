@@ -10,9 +10,11 @@
 // --chromium-arg is added to Chromium's command line, for programs whose tests need a launch option of their own,
 // such as the autoplay rule's.
 //
-// Chromium has WebGPU through SwiftShader. On Linux, where Playwright's headless shell finds no WebGPU adapter, it runs
+// Chromium has WebGPU through SwiftShader. It is Playwright's full Chromium, never its headless shell, which finds no
+// WebGPU adapter on Linux and elsewhere destroys a device once the canvas has shown a frame of it. On Linux it runs
 // headed, so it needs a display: CI runs it under Xvfb. Elsewhere it runs headless. Playwright comes from where node
-// finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers.
+// finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers. The smoke run launches its
+// browser for games that need a device through launchChromium too.
 
 "use strict";
 
@@ -68,18 +70,27 @@ function parseArguments(args) {
 }
 
 // Runs the program, printing its output, and gives its exit code.
-async function runProgram(options) {
+// Chromium as the header says, muted, with WebGPU through SwiftShader and chromiumArgs added to its command line; null
+// on Linux without a display, which it says, naming programName, what runs in it.
+function launchChromium(programName, chromiumArgs = []) {
   const headed = process.platform === "linux";
   if (headed && !process.env.DISPLAY) {
-    console.error(`${options.name}: Chromium runs headed on Linux and needs a display: run under xvfb-run`);
-    return 1;
+    console.error(`${programName}: Chromium runs headed on Linux and needs a display: run under xvfb-run`);
+    return null;
   }
   const { chromium } = require("playwright");
-  const server = await serve(options.folder);
-  const browser = await chromium.launch({
+  return chromium.launch({
     headless: !headed,
-    args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", ...options.chromiumArgs],
+    channel: "chromium",
+    args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", ...chromiumArgs],
   });
+}
+
+async function runProgram(options) {
+  const launching = launchChromium(options.name, options.chromiumArgs);
+  if (!launching) return 1;
+  const server = await serve(options.folder);
+  const browser = await launching;
   try {
     const page = await browser.newPage();
     let resolveCode;
@@ -133,5 +144,7 @@ async function runProgram(options) {
     await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
   }
 }
+
+module.exports = { launchChromium };
 
 if (require.main === module) runProgram(parseArguments(process.argv.slice(2))).then((code) => process.exit(code));
