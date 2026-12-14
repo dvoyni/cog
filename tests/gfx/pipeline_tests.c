@@ -1,8 +1,9 @@
 // Pipelines' fixed state (api.md, Pipelines and Drawing; architecture.md, Graphics, Shaders and pipelines, and Passes
 // and drawing): creates refused for their desc, and shader 0 ignored, in this process; then, each in a child stepping
 // an offscreen cog_test_run, attributes of several formats across two slots, one stepped per instance, each primitive,
-// culling, each blend preset, depth, depth-only, four-target, four-sample and compute pipelines turning READY,
-// pipelines not matching the pass's targets refused while the frame's other draws show, and the gets.
+// culling, each blend preset, depth, depth-only, four-target, four-sample and compute pipelines turning READY, a vertex
+// layout the device refuses failing its pipeline, pipelines not matching the pass's targets refused while the frame's
+// other draws show, and the gets.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -448,10 +449,39 @@ TEST_CHILD(readies_pipelines) {
 }
 
 TEST(depth_depth_only_four_target_four_sample_and_compute_pipelines_read_ready_once_their_shader_does) {
-    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(readies_pipelines, &child);
     check_child(&child);
+}
+
+// ---- a vertex layout the device refuses
+
+// white_wgsl's vertex entry point reads @location(0) as a vec2f, and the layout gives it unsigned integers.
+static void refusing_a_layout(void) {
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), white_wgsl, nullptr, 0);
+    cog_gfx_pipeline_desc desc = white_desc(shader);
+    desc.buffers[0].attributes[0].format = COG_GFX_VERTEX_UINT32X2;
+    cog_gfx_pipeline pipeline = cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
+    CHECK(pipeline.id != 0);
+    CHECK(settle(pipeline));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_pipeline_get_state(pipeline));
+    CHECK_EQ_STR("", cog_get_last_error());
+}
+
+BODY(refusing_a_layout)
+
+TEST_CHILD(refuses_a_layout) {
+    run_offscreen(body_refusing_a_layout);
+}
+
+TEST(a_pipeline_whose_vertex_layout_gives_a_location_the_wrong_type_reads_failed_with_the_devices_reason_on_one_line) {
+    struct test_child child;
+    SPAWN(refuses_a_layout, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    CHECK(strncmp(output, "ERROR: pipeline 0x", 18) == 0);
+    CHECK(strstr(output, ": validation error: "));
+    CHECK_EQ_PTR(nullptr, strchr(strchr(output, '\n') + 1, '\n'));
 }
 
 // ---- pipelines not matching the pass's targets refused, the frame's other draws still shown
@@ -579,7 +609,6 @@ TEST_CHILD(gets_pipelines) {
 }
 
 TEST(a_pipeline_get_gives_the_handle_its_loader_creates_into_and_0_for_an_id_holding_another_type) {
-    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(gets_pipelines, &child);
     CHECK_EQ_INT(0, child.exit_code);

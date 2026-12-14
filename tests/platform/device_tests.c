@@ -103,8 +103,8 @@ static void first_line(const char *command, char *line, size_t size) {
 
 #endif
 
-// The GPU fields read after the device is made. Copied, since the strings are the engine's only until cog_test_run
-// returns.
+// The GPU fields read after the device is made, which on the web an offscreen run makes only with its target and its
+// frames, once #1619 has landed. Copied, since the strings are the engine's only until cog_test_run returns.
 static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[128];
 
 static int body_reading_the_gpu(void *) {
@@ -142,7 +142,7 @@ TEST_CHILD(reads_the_gpu_offscreen) {
 }
 
 TEST(offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
-    SKIP_IF_WEB_LACKS(1615);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_gpu_offscreen, &child);
     check_child(&child);
@@ -212,7 +212,7 @@ TEST_CHILD(calls_from_many_threads) {
 }
 
 TEST(the_strings_from_one_call_stay_valid_and_unchanged_across_later_calls_from_several_threads) {
-    SKIP_IF_WEB_LACKS(1615);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(calls_from_many_threads, &child);
     check_child(&child);

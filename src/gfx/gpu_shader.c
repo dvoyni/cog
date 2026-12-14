@@ -1,11 +1,12 @@
-// Shaders on wgpu-native's device (architecture.md, Graphics, Shaders and pipelines): the module compiled and its
-// bind group layouts made explicitly from its reflection, inside an error scope whose message fails the shader, its
-// first uniform buffers taking dynamic offsets. A group declared identically by several shaders gets one layout, which
-// they share, and the bind groups cached for a layout go with it.
+// Shaders on the device, through webgpu.h on every system (architecture.md, Graphics, Shaders and pipelines): the
+// module compiled and its bind group layouts made explicitly from its reflection, inside an error scope whose message
+// fails the shader once the device has answered, its first uniform buffers taking dynamic offsets. A group declared
+// identically by several shaders gets one layout, which they share, and the bind groups cached for a layout go with
+// it. The line the device's error points to comes from wgpu-native's message natively, and on the web from the
+// module's compilation info, whose messages the browser's error lacks.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -225,11 +226,11 @@ static void read_span(cog_gfx_refusal *refusal, const char *text, const char *en
     refusal->column = (uint32_t)strtoul(column, nullptr, 10);
 }
 
-// Makes wgpu-native's message for a module one line in refusal. The message is the error's chain, then its
-// diagnostic as naga renders it: "Shader '' parsing error: <what>" or "Shader validation error: <what>", a span
+// Makes the device's message for a module one line in refusal. wgpu-native's is the error's chain, then its diagnostic
+// as naga renders it: "Shader '' parsing error: <what>" or "Shader validation error: <what>", a span
 // "┌─ wgsl:<line>:<column>", the source line with a label after its carets, notes as "= <note>", then a blank line.
 // The line keeps <what>, the first label and each note, "<what>: <label>; <note>", and the span gives line and
-// column; a message with no such diagnostic keeps all its lines, joined.
+// column; a message with no such diagnostic, as the browser's, keeps all its lines, joined.
 static void refuse(cog_gfx_refusal *refusal, const char *message, size_t size) {
     *refusal = (cog_gfx_refusal){};
     const char *end = message + size, *at = message, *line, *eol, *headline = nullptr;
@@ -265,23 +266,34 @@ static void refuse(cog_gfx_refusal *refusal, const char *message, size_t size) {
     }
 }
 
-// The error scope's answer, which wgpu-native gives before the pop returns.
-typedef struct scope {
-    bool answered, refused;
-    cog_gfx_refusal *refusal;
-} scope;
+// Fills refusal from the device's answer: the first error of the module's compilation info, on the web, where it has
+// one, and else the error scope's message, as refuse reads it.
+static void refuse_answer(cog_gfx_refusal *refusal, const cog_gfx_answer *answer) {
+    const char *message = answer->compilation_message ? answer->compilation_message : answer->message;
+    refuse(refusal, message, strlen(message));
+    if (!answer->compilation_message) return;
+    refusal->line = answer->line;
+    refusal->column = answer->column;
+}
 
-static void scope_popped(WGPUPopErrorScopeStatus, WGPUErrorType type, WGPUStringView message, void *to, void *) {
-    scope *s = to;
-    s->answered = true;
-    if (type == WGPUErrorType_NoError) return;
-    s->refused = true;
-    size_t length = !message.data ? 0 : message.length == WGPU_STRLEN ? strlen(message.data) : message.length;
-    refuse(s->refusal, message.data ? message.data : "", length);
+// The device's answer to compiling *gpu: COMPILED or FAILED once it has come, a failed one released and *gpu NULL then;
+// ANSWER_AWAITED until it has.
+static cog_gfx_compiled answered(cog_gfx_shader_gpu **gpu, cog_gfx_refusal *refusal) {
+    cog_gfx_shader_gpu *made = *gpu;
+    if (!cog_gfx_answered(made->answer)) return COG_GFX_ANSWER_AWAITED;
+    bool refused = made->answer->error != WGPUErrorType_NoError;
+    if (refused) refuse_answer(refusal, made->answer);
+    cog_gfx_answer_release(made->answer);
+    made->answer = nullptr;
+    if (!refused) return COG_GFX_COMPILED;
+    cog_gfx_shader_release(made);
+    *gpu = nullptr;
+    return COG_GFX_COMPILE_FAILED;
 }
 
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
                                         cog_gfx_refusal *refusal) {
+    if (*gpu) return answered(gpu, refusal);
     WGPUDevice device = cog_gfx_device();
     if (!device) return COG_GFX_NO_DEVICE;
     uint32_t groups = reflection->group_count;
@@ -296,24 +308,18 @@ cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflectio
     for (uint32_t g = 0; g < groups; g++) made->groups[g] = make_group(device, ordered, reflection->binding_count, g);
     made->layout = wgpuDeviceCreatePipelineLayout(
         device, &(WGPUPipelineLayoutDescriptor){.bindGroupLayoutCount = groups, .bindGroupLayouts = made->groups});
-    scope answer = {.refusal = refusal};
-    wgpuDevicePopErrorScope(device, (WGPUPopErrorScopeCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
-                                                                     .callback = scope_popped,
-                                                                     .userdata1 = &answer});
-    if (!answer.answered) {
-        *refusal = (cog_gfx_refusal){};
-        snprintf(refusal->why, sizeof refusal->why, "the device did not answer whether it compiled");
-    }
-    if (!answer.answered || answer.refused) {
-        cog_gfx_shader_release(made);
-        return COG_GFX_COMPILE_FAILED;
-    }
+    made->answer = cog_gfx_answer_create();
+#if defined(__wasm__)
+    cog_gfx_answer_request_compilation(made->answer, made->module);
+#endif
+    cog_gfx_answer_pop_scopes(made->answer, device, 1);
     *gpu = made;
-    return COG_GFX_COMPILED;
+    return answered(gpu, refusal);
 }
 
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu) {
     if (!gpu) return;
+    cog_gfx_answer_release(gpu->answer);
     if (gpu->layout) wgpuPipelineLayoutRelease(gpu->layout);
     for (uint32_t g = 0; g < gpu->group_count; g++)
         if (gpu->groups[g]) let_go_group(gpu->groups[g]);

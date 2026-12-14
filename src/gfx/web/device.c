@@ -1,22 +1,20 @@
-// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window opens,
-// or as an offscreen test starts, and given some frames later, each answer delivered from wgpuInstanceProcessEvents as
-// a frame's target is acquired; until the device comes, frames render nothing and uploads wait for it. No adapter or
-// device ends the engine. The error scopes buffers, textures and samplers are made and written in (gpu_objects.c) are
-// answered then too, in a later frame. The window's surface is the canvas's WebGPU context, configured in the
-// browser's preferred format with its sRGB variant as a view format, opaque, once the device comes; each frame's
-// target is the sRGB view of the canvas's texture, of the canvas's size then, which the textures following the screen
-// take. The offscreen target is still to come, and so is every pass, draw, dispatch and readback; shaders and pipelines
-// wait for a device, and textures neither grow nor have their mips generated, which need command encoders (api.md,
-// Handles and formats, Buffers, Textures, Samplers, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md,
-// Graphics, Window and Errors; gfx.h). All of it is the main thread's, but the formats and the adapter's info, which
-// any thread reads.
+// gfx's device on the web, through cog.js's webgpu.h: the instance, adapter and device, requested as the window
+// opens, or as a test's offscreen run starts, and given some frames later, each answer delivered from
+// wgpuInstanceProcessEvents as a frame's target is acquired; until the device comes, frames render nothing and uploads
+// wait for it. No adapter or device ends the engine. The error scopes buffers, textures and samplers are made and
+// written in (gpu_objects.c) are answered then too, in a later frame. The window's surface is the canvas's WebGPU
+// context, configured in the browser's preferred format with its sRGB variant as a view format, opaque, once the device
+// comes; each frame's target is the sRGB view of the canvas's texture, of the canvas's size then, which the textures
+// following the screen take. The offscreen target, and every pass, draw, dispatch and readback, are still to come;
+// shaders and pipelines are made through gfx/gpu.h's shared code once the device has come, and textures neither grow
+// nor have their mips generated, which need command encoders (api.md, Handles and formats, Buffers, Textures,
+// Samplers, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h). All of
+// it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
 #include "gfx/gpu.h"
 #include "gfx/web/web.h"
 #include "cog.h"
-#include "webgpu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -67,17 +65,8 @@ static WGPUStringView string_view(const char *text) {
     return (WGPUStringView){text, WGPU_STRLEN};
 }
 
-static const char *error_name(WGPUErrorType type) {
-    switch (type) {
-    case WGPUErrorType_Validation: return "validation";
-    case WGPUErrorType_OutOfMemory: return "out of memory";
-    case WGPUErrorType_Internal: return "internal";
-    default: return "unknown";
-    }
-}
-
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", error_name(type), length(message), message.data);
+    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- The canvas's surface
@@ -224,7 +213,7 @@ static void make_instance(void) {
     if (!gpu.instance) cannot_go_on("no GPU instance", string_view("the browser has no WebGPU"));
 }
 
-// Asks for the instance's adapter, and with it the device.
+// Asks the browser for the adapter, then the device, each given at a later frame's acquire.
 static void request_adapter(void) {
     wgpuInstanceRequestAdapter(gpu.instance, nullptr,
                                (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
@@ -238,15 +227,12 @@ void cog_gfx_open_window(const cog_gfx_window *) {
     request_adapter();
 }
 
-// The offscreen target comes with the command encoders that draw into it; until then the device alone is made.
+// The device alone, with no surface: the offscreen target comes with the web's passes and readbacks, so a test's
+// offscreen frames render nothing until then, but its buffers, textures, samplers, shaders and pipelines are made.
 void cog_gfx_open_offscreen(cog_size (*pixels)(void)) {
     gpu.pixels = pixels;
     make_instance();
     request_adapter();
-}
-
-WGPUDevice cog_gfx_device(void) {
-    return gpu.device;
 }
 
 WGPUQueue cog_gfx_queue(void) {
@@ -373,21 +359,11 @@ cog_gfx_readback cog_gfx_read_buffer(cog_gfx_buffer buffer, uint64_t, uint64_t) 
     return (cog_gfx_readback){};
 }
 
-cog_gfx_compiled cog_gfx_shader_compile(cog_bytes, const cog_wgsl_reflection *, cog_gfx_shader_gpu **,
-                                        cog_gfx_refusal *) {
-    return COG_GFX_NO_DEVICE;
-}
-
-void cog_gfx_shader_release(cog_gfx_shader_gpu *) {}
-
-cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *, const cog_gfx_shader_gpu *,
-                                          cog_gfx_pipeline_gpu **, char *, size_t) {
-    return COG_GFX_NO_DEVICE;
-}
-
-void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *) {}
-
 bool cog_gfx_has_device(void) {
+    return gpu.device;
+}
+
+WGPUDevice cog_gfx_device(void) {
     return gpu.device;
 }
 
@@ -423,7 +399,7 @@ static void scope_answered(WGPUPopErrorScopeStatus status, WGPUErrorType type, W
     caught *c = to;
     if (!c->failed && status == WGPUPopErrorScopeStatus_Success && type != WGPUErrorType_NoError) {
         c->failed = true;
-        snprintf(c->why, sizeof c->why, "%s error: %.*s", error_name(type), length(message), message.data);
+        snprintf(c->why, sizeof c->why, "%s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
     }
     if (++c->answers < 2) return;
     if (c->object) {
@@ -452,8 +428,9 @@ bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *
     return true;
 }
 
-// No bind group is made on the web yet.
+// No bind group is made on the web yet: they come with the web's draws.
 void cog_gfx_bind_groups_forget(const cog_gfx_object *) {}
+void cog_gfx_bind_groups_forget_layout(WGPUBindGroupLayout) {}
 
 // Mips are generated by render passes, which come with the web's command encoders.
 bool cog_gfx_generate_mips(cog_gfx_object *, uint32_t, uint32_t, char *why) {

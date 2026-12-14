@@ -17,6 +17,7 @@
 #if defined(__wasm__)
 
 #include "gfx/web/web.h"
+#include "platform/platform.h"
 #include "webgpu.h"
 
 #include <stdio.h>

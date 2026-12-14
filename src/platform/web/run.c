@@ -23,7 +23,6 @@ cog_web_watch_page_focus_and_visibility(void);
 static void start_loop(void) {
     cog_loop_start();
     cog_web_watch_page_focus_and_visibility();
-    cog_web_watch_keyboard();
 }
 
 // The window's frames, gfx's, unless a test put its own in place.
@@ -42,6 +41,7 @@ void cog_run(void) {
     use_window_hooks();
     cog_hooks.begin_frame = begin_frame;
     start_loop();
+    cog_web_watch_keyboard();
     cog_web_gamepads_start();
     cog_web_start_frames();
 }
@@ -66,20 +66,21 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (!cog_test_begin(given, body, &desc)) return 1;
     test_begin_frame = cog_hooks.begin_frame;
     cog_hooks.begin_frame = begin_test_step;
+    start_loop();
     if (desc.offscreen) {
-        // gfx's offscreen frames, unless a test put its own in place; no window opens. The device comes some frames
-        // after it is asked for, and the body starts with it, as natively.
+        // The offscreen frames, unless a test put its own in place, which ask for the device; no window opens. The
+        // device comes some frames after it is asked for, and the body starts with it, as natively.
         if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
         if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
-        start_loop();
         if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
         while (cog_hooks.acquire == cog_gfx_acquire_offscreen && !cog_gfx_has_device()) {
             cog_web_wait_for_frame();
             cog_gfx_acquire_offscreen();
         }
     } else {
-        start_loop();
-        // The canvas, open before the body; without WebGPU the engine cannot go on.
+        // The canvas, open before the body; without WebGPU the engine cannot go on. Its keys are heard and the layout
+        // read only here: an offscreen test, as natively, hears no keys and keeps the US labels or those it records.
+        cog_web_watch_keyboard();
         use_window_hooks();
         if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
         cog_set_window_size(desc.size);

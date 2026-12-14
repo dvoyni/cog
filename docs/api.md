@@ -563,7 +563,7 @@ COG_THREADSAFE cog_platform_info cog_get_platform_info(void);
 ### Device
 
 ```c
-COG_THREADSAFE void cog_open_url(const char *url);           // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press
+COG_THREADSAFE void cog_open_url(const char *url);           // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
 COG_THREADSAFE void cog_set_keep_awake(bool awake);          // default true: the screen does not sleep while the game runs
 COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone haptics; strength 0..1; nothing where unsupported
 ```
@@ -1109,7 +1109,7 @@ COG_THREADSAFE void                   cog_gfx_readback_close(cog_gfx_readback re
 
 ## audio
 
-Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. See architecture.md.
+Sounds, voices and buses. Every function is thread-safe and queued; the game never waits on audio. On the web, audio starts at the first click or key press, since browsers allow it only then: voices played before begin at that input, from their start. A hidden tab pauses audio with the app. See architecture.md.
 
 ```c
 typedef struct cog_sound { uint64_t id; } cog_sound;   // a resource: audio data
@@ -1437,7 +1437,7 @@ void cog_node_set_text_outline(cog_node node, cog_color color, float width);   /
 
 ## Tests
 
-Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

@@ -1,8 +1,10 @@
 // Sounds of every format, decoded and streamed, checked in the rendered mix: a WAV of known samples given back the same
 // either way, sines in WAV, Ogg Vorbis and MP3 at their frequency, durations, a streamed loop's seam, streamed voices
-// apart, bytes of no format, a streamed sound destroyed while it plays, and the built-in loaders choosing to stream by
-// size (api.md, audio and Resources; architecture.md, Audio, Resources and Testing). Every engine test runs without an
-// audio device, in a child each, since cog_test_run runs once per process, and on a fake surface, making no GPU device.
+// apart, 300 ms rendered between two steps, a streamed voice's stop with a fade, streamed voices panned and spatial,
+// bytes of no format, a streamed sound destroyed while it plays, and the built-in loaders choosing to stream by size,
+// failing a large file that does not decode (api.md, audio and Resources; architecture.md, Audio, Resources and
+// Testing). Every engine test runs without an audio device, in a child each, since cog_test_run runs once per process,
+// and on a fake surface, making no GPU device.
 //
 // The fixtures are a second of a 440 Hz sine at 44.1 kHz, made by FFmpeg's sine source: fixtures/sine.ogg in stereo
 // with its own Vorbis encoder, fixtures/sine.mp3 in mono with LAME at 64 kb/s, which pads it to 46080 frames.
@@ -127,7 +129,6 @@ TEST_CHILD(streams_a_wav) {
 }
 
 TEST(a_streamed_stereo_wav_renders_the_same_samples_as_decoded_then_silence) {
-    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_a_wav, &child);
     check_child(&child);
@@ -145,6 +146,24 @@ static cog_bytes mono_sine_wav(void) {
 
 static float first_render[most_frames * 2];
 
+// Natively one resampler renders a sound decoded and streamed, sample for sample. On the web the browser resamples a
+// decoded sound, and cog a streamed one: they agree to float rounding, but for the last frame of a sound that ends
+// with the render, which the browser interpolates towards the silence after it its own way, so it is left out.
+#if defined(__wasm__)
+constexpr float streamed_to_decoded_tolerance = 1e-6f;
+constexpr uint32_t frames_left_out = 1;
+#else
+constexpr float streamed_to_decoded_tolerance = 0;
+constexpr uint32_t frames_left_out = 0;
+#endif
+
+// The first of count samples where a and b are further apart than most, or count.
+static uint32_t first_apart(const float *a, const float *b, uint32_t count, float most) {
+    for (uint32_t i = 0; i < count; i++)
+        if (!(fabsf(a[i] - b[i]) <= most)) return i;
+    return count;
+}
+
 // Plays data decoded, then streamed: each renders the sine at its frequency on both channels, from 0.1 s to 0.9 s,
 // past any encoder's delay, both alike, and each reads duration.
 static void check_sine(cog_bytes data, double duration, bool mono) {
@@ -159,7 +178,10 @@ static void check_sine(cog_bytes data, double duration, bool mono) {
         if (mono)
             for (uint32_t i = 0; i < rate; i++) CHECK_EQ_FLOAT(rendered[i * 2], rendered[i * 2 + 1], 0);
         if (!stream) memcpy(first_render, rendered, rate * 2 * sizeof *rendered);
-        else CHECK(memcmp(first_render, rendered, rate * 2 * sizeof *rendered) == 0);
+        else {
+            const uint32_t compared = (rate - frames_left_out) * 2;
+            CHECK_EQ_UINT(compared, first_apart(first_render, rendered, compared, streamed_to_decoded_tolerance));
+        }
         cog_voice_stop(voice, 0);
         cog_sound_destroy(sound);
     }
@@ -176,7 +198,6 @@ TEST_CHILD(plays_sines) {
 }
 
 TEST(a_sine_in_wav_ogg_vorbis_or_mp3_at_44_1_khz_renders_at_its_frequency_on_both_channels_streamed_as_decoded) {
-    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(plays_sines, &child);
     check_child(&child);
@@ -197,7 +218,6 @@ TEST_CHILD(streams_a_loop) {
 }
 
 TEST(a_streamed_sound_played_with_loop_repeats_with_no_gap_at_the_seam) {
-    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_a_loop, &child);
     check_child(&child);
@@ -224,9 +244,98 @@ TEST_CHILD(streams_voices_apart) {
 }
 
 TEST(a_streamed_sound_reads_ready_before_it_is_decoded_and_two_voices_started_apart_play_each_its_own_place) {
-    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(streams_voices_apart, &child);
+    check_child(&child);
+}
+
+// ---- 300 ms rendered between two steps, twice: the streamed voice plays on through each, never silent.
+
+constexpr uint32_t frames_300_ms = rate * 3 / 10;
+
+static void check_rendering_between_steps(void) {
+    cog_sound sound = created_from(long_wav(), true);
+    CHECK(cog_sound_play(sound, nullptr).id);
+    for (uint32_t done = 0; done < 2 * frames_300_ms; done += frames_300_ms) {
+        CHECK(cog_test_step());
+        render(frames_300_ms);
+        CHECK_EQ_UINT(frames_300_ms * 2, first_unlike(0, done, long_frames, frames_300_ms * 2));
+    }
+}
+
+TEST_CHILD(streams_between_steps) {
+    run_without_device(nullptr, check_rendering_between_steps);
+}
+
+TEST(a_streamed_voice_rendered_300_ms_at_a_time_between_steps_plays_on_without_silence) {
+    struct test_child child;
+    SPAWN(streams_between_steps, &child);
+    check_child(&child);
+}
+
+// ---- A streamed voice stopped over 20 ms: it falls linearly to 0 at the fade's last frame, then ends, its handle
+// stale.
+
+static void check_stopping_a_stream(void) {
+    constexpr uint32_t fade_frames = rate / 50;
+    cog_sound sound = created_from(long_wav(), true);
+    cog_voice voice = cog_sound_play(sound, nullptr);
+    render(100);
+    cog_voice_stop(voice, 0.02f);
+    render(fade_frames - 1);
+    for (uint32_t i = 0; i < (fade_frames - 1) * 2; i++)
+        CHECK_EQ_FLOAT(waveform[200 + i] * (1 - (double)(i / 2 + 1) / fade_frames), rendered[i], 1e-6);
+    CHECK(cog_voice_is_playing(voice));
+    render(100);
+    CHECK_EQ_UINT(200, first_sound(0, 200));
+    CHECK(!cog_voice_is_playing(voice));
+}
+
+TEST_CHILD(streams_stopped_with_a_fade) {
+    run_without_device(nullptr, check_stopping_a_stream);
+}
+
+TEST(a_streamed_voice_stopped_with_a_fade_falls_to_silence_then_ends_its_handle_going_stale) {
+    struct test_child child;
+    SPAWN(streams_stopped_with_a_fade, &child);
+    check_child(&child);
+}
+
+// ---- Streamed voices pan and spatialize as decoded ones: a mono voice panned hard left, then hard right, and a stereo
+// voice two metres to the listener's right, mixed to mono, at half its level and on the right alone.
+
+static void check_panning_streams(void) {
+    long_wav();
+    cog_sound mono = created_from(wav_of(waveform, 20000, 1), true);
+    cog_voice voice = cog_sound_play(mono, &(cog_voice_desc){.pan = -1});
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(waveform[i], rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT(0, rendered[i * 2 + 1], 1e-6);
+    }
+    cog_voice_set_pan(voice, 1);
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(0, rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT(waveform[1000 + i], rendered[i * 2 + 1], 1e-6);
+    }
+    cog_voice_stop(voice, 0);
+    cog_sound stereo = created_from(long_wav(), true);
+    CHECK(cog_sound_play(stereo, &(cog_voice_desc){.spatial = true, .position = {2, 0, 0}}).id);
+    render(1000);
+    for (uint32_t i = 0; i < 1000; i++) {
+        CHECK_EQ_FLOAT(0, rendered[i * 2], 1e-6);
+        CHECK_EQ_FLOAT((waveform[i * 2] + waveform[i * 2 + 1]) / 2 * 0.5, rendered[i * 2 + 1], 1e-6);
+    }
+}
+
+TEST_CHILD(streams_panned) {
+    run_without_device(nullptr, check_panning_streams);
+}
+
+TEST(a_streamed_voice_pans_and_spatializes_as_a_decoded_one) {
+    struct test_child child;
+    SPAWN(streams_panned, &child);
     check_child(&child);
 }
 
@@ -284,7 +393,6 @@ TEST_CHILD(destroys_while_streaming) {
 }
 
 TEST(destroying_a_streamed_sound_silences_its_voices_and_makes_their_handles_stale) {
-    SKIP_ON_WEB(web_streams_later);
     struct test_child child;
     SPAWN(destroys_while_streaming, &child);
     check_child(&child);
@@ -306,8 +414,13 @@ static void check_loading(void) {
     CHECK(!sound_of(wav)->streamed);
     CHECK(sound_of(wav)->frames);
     CHECK(sound_of(ogg)->streamed);
+    CHECK(!sound_of(ogg)->frames);
     CHECK_EQ_FLOAT(25000.0 / rate, cog_sound_get_duration(wav), 1e-6);
     CHECK_EQ_FLOAT(1, cog_sound_get_duration(ogg), 1e-6);
+    // Streamed, it plays the fixture's sine.
+    CHECK(cog_sound_play(ogg, nullptr).id);
+    render(rate);
+    CHECK_EQ_FLOAT(sine_hz, frequency_of(0, rate / 10, rate * 9 / 10), 0.01);
     wait_for_errors(1);
 }
 
@@ -336,4 +449,32 @@ TEST(the_built_in_loaders_decode_a_100_kb_wav_stream_an_ogg_over_1_mb_and_fail_a
     SPAWN(loads_sounds, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: \"effects/broken.mp3\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
+}
+
+// ---- An Ogg file over COG_SOUND_STREAM_SIZE that does not decode: the loaders stream it, and its id fails, logged
+// with it.
+
+static void check_loading_noise(void) {
+    cog_sound sound = cog_sound_get("music/noise.ogg");
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, settle_id("music/noise.ogg"));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_sound_get_state(sound));
+    wait_for_errors(1);
+}
+
+TEST_CHILD(streams_noise_through_the_loaders) {
+    hear_errors();
+    serve();
+    // An Ogg page's capture pattern and no page after it: Ogg Vorbis alone is tried, and fails.
+    memset(long_ogg, 'x', sizeof long_ogg);
+    memcpy(long_ogg, "OggS", 4);
+    served[0].path = "music/noise.ogg";
+    served[0].bytes = (cog_bytes){long_ogg, sizeof long_ogg};
+    run_without_device(nullptr, check_loading_noise);
+}
+
+TEST(an_ogg_file_over_cog_sound_stream_size_that_does_not_decode_fails_its_id_logged_with_it) {
+    struct test_child child;
+    SPAWN(streams_noise_through_the_loaders, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: \"music/noise.ogg\": sound: not Ogg Vorbis, MP3 or WAV\n", after_version(&child));
 }
