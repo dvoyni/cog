@@ -312,7 +312,6 @@ TEST_CHILD(decodes_images_into_atlases) {
 }
 
 TEST(an_image_sprite_reads_pending_with_size_0_until_decoded_then_ready_at_its_size_and_draws_its_pixels) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(decodes_images_into_atlases, &child);
     check_child(&child);
@@ -346,7 +345,6 @@ TEST_CHILD(keeps_channels_in_order) {
 }
 
 TEST(a_greyscale_png_puts_its_grey_in_an_r8_atlases_r_and_an_rgb_png_keeps_its_r_and_g_in_an_rg8_atlas) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(keeps_channels_in_order, &child);
     check_child(&child);
@@ -444,7 +442,6 @@ TEST_CHILD(fails_images_into_atlases) {
 }
 
 TEST(a_file_no_image_a_truncated_one_and_one_larger_than_a_page_fail_logged_naming_the_atlas_with_no_last_error) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fails_images_into_atlases, &child);
     check_child(&child);
@@ -549,7 +546,6 @@ TEST_CHILD(updates_sprites) {
 }
 
 TEST(an_update_changes_a_sprites_drawn_pixels_and_one_of_a_sprite_still_decoding_shows_once_it_is_placed) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_sprites, &child);
     check_child(&child);

@@ -1,17 +1,17 @@
-// Mips generated on wgpu-native's device (api.md, Textures; architecture.md, Graphics): each mip below mip 0, of each
-// layer, rendered from the one above by a render pass of its own, a triangle over the whole mip averaging the 2 × 2
-// texels of the mip above under each pixel. The texels are loaded, not sampled, so every float format, 32-bit ones
-// included, takes it with no filterable binding; loaded from an sRGB texture they come linear, and are encoded again
-// as they are written, so the average is in linear space. One shader and layout serve every format, with a pipeline
-// for each format as it is first asked for, all kept with the device. The shader is src/gfx/wgsl/mips.wgsl, embedded.
+// Mips generated through webgpu.h on every system (api.md, Textures; architecture.md, Graphics): each mip below mip 0,
+// of each layer, rendered from the one above by a render pass of its own, a triangle over the whole mip averaging the 2
+// × 2 texels of the mip above under each pixel. The texels are loaded, not sampled, so every float format, 32-bit ones
+// included, takes it with no filterable binding; loaded from an sRGB texture they come linear, and are encoded again as
+// they are written, so the average is in linear space. One shader and layout serve every format, with a pipeline for
+// each format as it is first asked for, all kept with the device. The shader is src/gfx/wgsl/mips.wgsl, embedded.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
 
 static const char mips_wgsl[] = {
-#embed "../wgsl/mips.wgsl"
+#embed "wgsl/mips.wgsl"
     , 0};
 
 // Made with the first generation, the device's until it is lost.

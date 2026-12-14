@@ -199,7 +199,6 @@ TEST_CHILD(draws_hello) {
 }
 
 TEST(hello_at_size_32_draws_white_inside_its_hs_stem_the_clear_colour_outside_and_spans_its_measured_width_centred) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_hello, &child);
     check_child(&child);
@@ -247,7 +246,6 @@ TEST_CHILD(draws_laid_out) {
 }
 
 TEST(a_wrapped_right_aligned_text_pivoted_at_its_top_right_draws_its_glyphs_where_layout_places_them) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_laid_out, &child);
     check_child(&child);
@@ -338,7 +336,6 @@ TEST_CHILD(rebuilds) {
 }
 
 TEST(the_glyph_mesh_is_built_once_per_change_of_text_font_or_style_and_freed_with_its_node_or_for_another_mesh) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(rebuilds, &child);
     check_child(&child);
@@ -382,7 +379,6 @@ TEST_CHILD(appears_whole) {
 }
 
 TEST(a_text_of_a_fresh_font_draws_nothing_until_every_glyph_fallbacks_included_is_rasterized_then_all_of_it) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(appears_whole, &child);
     check_child(&child);
@@ -433,7 +429,6 @@ TEST_CHILD(loads_the_font) {
 }
 
 TEST(a_text_of_a_font_whose_id_still_loads_draws_nothing_and_logs_nothing_until_it_loads_then_draws_with_no_call) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loads_the_font, &child);
     check_child(&child);
@@ -486,7 +481,6 @@ TEST_CHILD(draws_large_sdf) {
 }
 
 TEST(sdf_text_at_four_times_its_raster_size_keeps_sharp_edges) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_large_sdf, &child);
     check_child(&child);
@@ -531,7 +525,6 @@ TEST_CHILD(draws_bitmap) {
 }
 
 TEST(bitmap_text_at_its_raster_size_shows_each_glyphs_coverage) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_bitmap, &child);
     check_child(&child);
@@ -565,7 +558,6 @@ TEST_CHILD(draws_pixel) {
 }
 
 TEST(pixel_text_at_twice_its_raster_size_has_no_pixels_between_text_and_background) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_pixel, &child);
     check_child(&child);
@@ -648,7 +640,6 @@ TEST_CHILD(colours) {
 }
 
 TEST(the_text_colour_multiplies_it_and_an_outline_surrounds_sdf_glyphs_clamped_to_max_outline_and_not_bitmap_ones) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(colours, &child);
     check_child(&child);
@@ -724,7 +715,6 @@ TEST_CHILD(draws_custom) {
 }
 
 TEST(a_custom_text_material_is_kept_through_set_text_and_its_fields_after_cogtext_draw_and_survive_a_change_of_text) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_custom, &child);
     check_child(&child);

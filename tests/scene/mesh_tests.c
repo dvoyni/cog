@@ -198,7 +198,6 @@ TEST_CHILD(draws_mixed_formats) {
 }
 
 TEST(a_mesh_of_mixed_formats_skipping_a_location_draws_each_attributes_values) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_mixed_formats, &child);
     check_child(&child);
@@ -332,7 +331,6 @@ TEST_CHILD(draws_every_location) {
 }
 
 TEST(a_mesh_using_all_16_locations_in_every_kind_of_format_draws_each_attributes_values) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_every_location, &child);
     check_child(&child);
@@ -402,7 +400,6 @@ TEST_CHILD(draws_index_sizes) {
 }
 
 TEST(indices_that_all_fit_are_kept_as_16_bit_and_one_over_65535_makes_them_32_bit_and_both_draw_as_unindexed_does) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_index_sizes, &child);
     check_child(&child);
@@ -513,7 +510,6 @@ TEST_CHILD(updates) {
 }
 
 TEST(an_update_with_new_counts_changes_what_draws_the_bounds_and_the_index_size_and_one_from_a_background_job_draws) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates, &child);
     CHECK(strstr(child.output, "cog_mesh_update: indices[2] is 4, past the 4 vertices"));
@@ -598,7 +594,6 @@ TEST_CHILD(mesh_manages) {
 }
 
 TEST(a_managed_mesh_is_in_its_ids_handle_holds_updates_while_it_loads_and_reloads_and_goes_with_its_id_unloaded) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(mesh_manages, &child);
     check_child(&child);
@@ -708,7 +703,6 @@ TEST_CHILD(shows_built_ins) {
 }
 
 TEST(the_built_in_meshes_have_their_documented_bounds_faces_turned_out_and_position_normal_uv_and_tangent) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(shows_built_ins, &child);
     check_child(&child);

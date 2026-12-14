@@ -298,7 +298,6 @@ TEST_CHILD(overrides_the_built_ins) {
 }
 
 TEST(a_games_loader_for_png_before_the_run_takes_every_png_and_one_for_pixel_ttfs_only_those) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(overrides_the_built_ins, &child);
     check_child(&child);

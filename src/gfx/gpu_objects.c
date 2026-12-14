@@ -298,3 +298,39 @@ bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]
     wgpuQueueWriteBuffer(cog_gfx_queue(), write->object->gpu, write->offset, write->data, write->bytes);
     return cog_gfx_object_caught(write->object, nullptr, refused_write, why);
 }
+
+// A texture grows by a copy of its layers into one of more, its own commands, as natively the device answers at once,
+// and on the web in a later frame, whose refusal is logged then.
+bool cog_gfx_grow_texture(cog_gfx_object *texture, char why[cog_gfx_why_size]) {
+    if (texture->texture.type != COG_GFX_TEXTURE_2D_ARRAY) return true;
+    WGPUTexture old = texture->gpu;
+    uint32_t had = wgpuTextureGetDepthOrArrayLayers(old);
+    if (cog_gfx_mip_layers(&texture->texture, 0) <= had) return true;
+    cog_gfx_catch_errors();
+    cog_gfx_make_texture(texture);
+    WGPUTexture grown = texture->gpu;
+    // Its own commands, submitted at once, so the copy lands before the writes queued after it.
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(cog_gfx_device(), nullptr);
+    uint32_t width = wgpuTextureGetWidth(old), height = wgpuTextureGetHeight(old);
+    for (uint32_t level = 0, levels = wgpuTextureGetMipLevelCount(old); level < levels; level++) {
+        WGPUExtent3D size = {width >> level ? width >> level : 1, height >> level ? height >> level : 1, had};
+        wgpuCommandEncoderCopyTextureToTexture(
+            encoder, &(WGPUTexelCopyTextureInfo){.texture = old, .mipLevel = level, .aspect = WGPUTextureAspect_All},
+            &(WGPUTexelCopyTextureInfo){.texture = grown, .mipLevel = level, .aspect = WGPUTextureAspect_All}, &size);
+    }
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
+    wgpuQueueSubmit(cog_gfx_queue(), 1, &commands);
+    wgpuCommandBufferRelease(commands);
+    wgpuCommandEncoderRelease(encoder);
+    if (!cog_gfx_caught(why)) {
+        if (grown) wgpuTextureRelease(grown);
+        texture->gpu = old;
+        return false;
+    }
+    // Released, the old texture and its view go once the commands using them have finished.
+    cog_gfx_bind_groups_forget(texture);
+    wgpuTextureViewRelease(texture->view);
+    wgpuTextureRelease(old);
+    texture->view = cog_gfx_make_view(texture);
+    return true;
+}

@@ -100,7 +100,6 @@ TEST_CHILD(slices) {
 }
 
 TEST(a_9_slice_sprite_keeps_corners_at_four_times_its_size_shrinks_them_below_its_borders_and_repeats_its_middle_wrapped) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(slices, &child);
     check_child(&child);
@@ -151,7 +150,6 @@ TEST_CHILD(wraps) {
 }
 
 TEST(a_wrapped_sprite_at_three_times_its_size_repeats_three_times_its_seams_reading_its_edges_linear_and_with_mips) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(wraps, &child);
     check_child(&child);
@@ -198,7 +196,6 @@ TEST_CHILD(batches) {
 }
 
 TEST(plain_9_slice_and_wrapped_sprites_of_one_atlas_tinted_differently_are_one_draw) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(batches, &child);
     check_child(&child);
@@ -275,7 +272,6 @@ TEST_CHILD(dissolves) {
 }
 
 TEST(a_dissolve_material_including_the_sprite_wgsl_keeps_slices_and_repeats_applies_its_own_field_and_is_one_draw) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(dissolves, &child);
     check_child(&child);

@@ -10,7 +10,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
@@ -63,6 +63,8 @@ static void lose(void) {
 
 // wgpu-native's textures, read natively alone until #1637.
 #if !WEB_LACKS(1637)
+#include "wgpu.h"
+
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);

@@ -127,7 +127,7 @@ static bool settle(void) {
 
 // ---- a game's own scene shader, created before any scene call, sharing unlit's group 0 layout
 
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
 // A scene shader of the game's: cog:wgsl/scene, and its own instance data, read.
 static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"
@@ -162,7 +162,6 @@ TEST_CHILD(shares_group_0) {
 }
 
 TEST(a_scene_shader_of_the_games_created_before_any_scene_call_compiles_and_shares_unlits_group_0_layout) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(shares_group_0, &child);
     check_child(&child);
@@ -188,7 +187,6 @@ TEST_CHILD(draws_a_quad) {
 }
 
 TEST(a_quad_scaled_to_100_under_a_pixel_camera_reads_white_at_its_centre_and_clear_60_pixels_away_and_moves_with_it) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_quad, &child);
     check_child(&child);
@@ -239,7 +237,6 @@ TEST_CHILD(skips_what_is_not_there) {
 }
 
 TEST(a_node_with_a_material_and_no_mesh_or_a_mesh_whose_id_still_loads_draws_nothing_and_logs_nothing) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(skips_what_is_not_there, &child);
     check_child(&child);
@@ -279,7 +276,6 @@ TEST_CHILD(draws_indexed_meshes) {
 }
 
 TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an_unindexed_square) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_indexed_meshes, &child);
     check_child(&child);
@@ -315,7 +311,6 @@ TEST_CHILD(hides_a_subtree) {
 }
 
 TEST(a_hidden_nodes_whole_subtree_is_not_drawn_while_its_children_read_visible_and_shown_again_they_all_draw) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(hides_a_subtree, &child);
     check_child(&child);
@@ -349,7 +344,6 @@ TEST_CHILD(leaves_out_layers) {
 }
 
 TEST(a_node_sharing_no_bit_with_the_cameras_layers_0_meaning_1_is_not_drawn) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(leaves_out_layers, &child);
     check_child(&child);

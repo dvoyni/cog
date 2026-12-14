@@ -260,7 +260,6 @@ TEST_CHILD(creates_in_the_render_callback) {
 }
 
 TEST(a_texture_created_inside_the_render_callback_reads_ready_before_it_returns) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(creates_in_the_render_callback, &child);
     check_child(&child);

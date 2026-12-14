@@ -7,6 +7,7 @@
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/gfx.h"
+#include "gfx/gpu.h"
 #include "run.h"
 #include "test.h"
 
@@ -36,9 +37,14 @@ static struct {
     cog_size size;
 } probe;
 
-// From the render callback, once it has drawn: reads target if PROBE waits for it.
+// From the render callback, once it has drawn: reads target if PROBE waits for it. On the web, whose device answers
+// about the shaders and pipelines made some frames later, where natively it answers at once, the read waits for a
+// render made once every answer has been read, so it draws what natively the first would.
 static inline void probe_read(cog_gfx_texture target) {
     if (!probe.wanted || probe.readback.id) return;
+#if defined(__wasm__)
+    if (cog_gfx_unread_answer_count()) return;
+#endif
     probe.readback = cog_gfx_read_texture(target, nullptr);
     probe.size = cog_gfx_target_size();
 }

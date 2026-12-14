@@ -344,7 +344,7 @@ cogImports.wgpuDeviceGetQueue = (device) => {
   if (entry.queue) {
     entryOf(entry.queue).references++;
   } else {
-    entry.queue = addHandle(entry.object.queue, { freed: () => (entry.queue = 0) });
+    entry.queue = addHandle(entry.object.queue, { instance: entry.instance, freed: () => (entry.queue = 0) });
   }
   return entry.queue;
 };
@@ -461,11 +461,24 @@ cogImports.wgpuBufferMapAsync = (buffer, mode, offset, size, callbackInfo) => {
       game.exports.cog_web_wgpu_buffer_mapped(callback, enumValue("WGPUMapAsyncStatus", status), length, payload1,
         payload2));
   const future = ++wgpuLastFuture;
-  object.mapAsync(Number(mode), offset >>> 0, browserMapSize(size)).then(
+  const answered = object.mapAsync(Number(mode), offset >>> 0, browserMapSize(size)).then(
     () => answer("success", ""),
     (error) => answer(error?.name === "AbortError" ? "aborted" : "error", rejection(error)));
+  wgpuMapsAwaited.add(answered);
+  answered.then(() => wgpuMapsAwaited.delete(answered));
   return future;
 };
+
+// The maps whose results are not queued yet.
+const wgpuMapsAwaited = new Set();
+
+// For a test's offscreen frames, which wait for their readbacks as natively the device is polled: suspends the game
+// through JSPI until every map asked for so far has its result queued.
+cogImports.wgpu_wait_for_maps = WebAssembly.Suspending
+  ? new WebAssembly.Suspending(() => Promise.all(wgpuMapsAwaited))
+  : () => {
+      throw new Error("cog.js: cog_test_run's readbacks need JSPI, which this browser lacks");
+    };
 
 // ---- Shader modules
 
@@ -840,6 +853,7 @@ cogImports.wgpuTextureGetHeight = (texture) => objectOf(texture).height;
 
 cogImports.wgpuTextureDestroy = (texture) => objectOf(texture).destroy();
 cogImports.wgpuTextureGetDepthOrArrayLayers = (texture) => objectOf(texture).depthOrArrayLayers;
+cogImports.wgpuTextureGetMipLevelCount = (texture) => objectOf(texture).mipLevelCount;
 
 // ---- Samplers
 
@@ -870,16 +884,222 @@ cogImports.wgpuDeviceCreateSampler = (device, descriptor) => {
 cogImports.wgpuQueueWriteBuffer = (queue, buffer, bufferOffset, data, size) =>
   objectOf(queue).writeBuffer(objectOf(buffer), Number(bufferOffset), memoryBytes(), data >>> 0, size >>> 0);
 
-cogImports.wgpuQueueWriteTexture = (queue, destination, data, dataSize, dataLayout, writeSize) => {
-  const read = (field) => readField(destination, "WGPUTexelCopyTextureInfo", field);
-  const layout = (field) => readField(dataLayout, "WGPUTexelCopyBufferLayout", field);
-  const texelLayout = { offset: Number(layout("offset")) };
-  if (layout("bytesPerRow") !== wgpuCountUndefined) texelLayout.bytesPerRow = layout("bytesPerRow");
-  if (layout("rowsPerImage") !== wgpuCountUndefined) texelLayout.rowsPerImage = layout("rowsPerImage");
-  objectOf(queue).writeTexture({
+// The GPUTexelCopyTextureInfo at address, its aspect all where Undefined.
+function readTexelCopyTexture(address) {
+  const read = (field) => readField(address, "WGPUTexelCopyTextureInfo", field);
+  return {
     texture: objectOf(read("texture")),
     mipLevel: read("mipLevel"),
     origin: readOrigin(read("origin")),
     aspect: enumString("WGPUTextureAspect", read("aspect")) ?? "all",
-  }, memoryBytes().subarray(data >>> 0, (data >>> 0) + (dataSize >>> 0)), texelLayout, readExtent(writeSize));
+  };
+}
+
+// The GPUTexelCopyBufferLayout at address, its row and image strides left out where undefined.
+function readTexelLayout(address) {
+  const read = (field) => readField(address, "WGPUTexelCopyBufferLayout", field);
+  const layout = { offset: Number(read("offset")) };
+  if (read("bytesPerRow") !== wgpuCountUndefined) layout.bytesPerRow = read("bytesPerRow");
+  if (read("rowsPerImage") !== wgpuCountUndefined) layout.rowsPerImage = read("rowsPerImage");
+  return layout;
+}
+
+cogImports.wgpuQueueWriteTexture = (queue, destination, data, dataSize, dataLayout, writeSize) =>
+  objectOf(queue).writeTexture(readTexelCopyTexture(destination),
+    memoryBytes().subarray(data >>> 0, (data >>> 0) + (dataSize >>> 0)), readTexelLayout(dataLayout),
+    readExtent(writeSize));
+
+// Command buffers in order. The array is the one allocation a frame's submit makes.
+cogImports.wgpuQueueSubmit = (queue, count, commands) => {
+  const buffers = [];
+  for (let i = 0; i < count >>> 0; i++) buffers.push(objectOf(readScalar((commands >>> 0) + 4 * i, "ptr")));
+  objectOf(queue).submit(buffers);
 };
+
+// Once the GPU has finished what was submitted before, queued on the queue's instance.
+cogImports.wgpuQueueOnSubmittedWorkDone = (queue, callbackInfo) => {
+  const { instance, object } = entryOf(queue);
+  const { callback, payload1, payload2 } = readCallbackInfo(callbackInfo, "WGPUQueueWorkDoneCallbackInfo");
+  const answer = (status, message) =>
+    queueEvent(instance, message, (length) =>
+      game.exports.cog_web_wgpu_queue_work_done(callback, enumValue("WGPUQueueWorkDoneStatus", status), length,
+        payload1, payload2));
+  const future = ++wgpuLastFuture;
+  object.onSubmittedWorkDone().then(() => answer("success", ""), (error) => answer("error", rejection(error)));
+  return future;
+};
+
+// ---- Bind groups
+
+// webgpu.h's WGPU_WHOLE_SIZE: the rest of the buffer from the offset.
+const wgpuWholeSize = 0xffffffffffffffffn;
+
+// A size in bytes read from a struct, undefined for the whole rest.
+const convertBindingSize = (size) => (size === wgpuWholeSize ? undefined : Number(size));
+
+// Each entry binds the one of its buffer, sampler and texture view that it gives.
+cogImports.wgpuDeviceCreateBindGroup = (device, descriptor) => {
+  const struct = "WGPUBindGroupDescriptor";
+  const entries = readField(descriptor, struct, "entries");
+  const size = wgpuStructs.WGPUBindGroupEntry.size;
+  const made = {
+    label: labelOf(descriptor, struct),
+    layout: objectOf(readField(descriptor, struct, "layout")),
+    entries: [],
+  };
+  for (let i = 0; i < readField(descriptor, struct, "entryCount"); i++) {
+    const read = (field) => readField(entries + i * size, "WGPUBindGroupEntry", field);
+    const buffer = read("buffer"), sampler = read("sampler");
+    const resource = buffer
+      ? { buffer: objectOf(buffer), offset: Number(read("offset")), size: convertBindingSize(read("size")) }
+      : objectOf(sampler || read("textureView"));
+    made.entries.push({ binding: read("binding"), resource });
+  }
+  return handleOfCreated(() => objectOf(device).createBindGroup(made));
+};
+
+// ---- Command encoders and their copies
+
+// The GPUObjectDescriptorBase of a descriptor of type struct that may be NULL: its label alone.
+const makeLabelDescriptor = (descriptor, struct) => (descriptor ? { label: labelOf(descriptor, struct) } : {});
+
+cogImports.wgpuDeviceCreateCommandEncoder = (device, descriptor) =>
+  addHandle(objectOf(device).createCommandEncoder(makeLabelDescriptor(descriptor, "WGPUCommandEncoderDescriptor")));
+
+cogImports.wgpuCommandEncoderCopyBufferToBuffer = (encoder, source, sourceOffset, target, targetOffset, size) =>
+  objectOf(encoder).copyBufferToBuffer(objectOf(source), Number(sourceOffset), objectOf(target), Number(targetOffset),
+    Number(size));
+
+cogImports.wgpuCommandEncoderCopyTextureToBuffer = (encoder, source, destination, copySize) => {
+  const buffer = { buffer: objectOf(readField(destination, "WGPUTexelCopyBufferInfo", "buffer")) };
+  Object.assign(buffer, readTexelLayout(readField(destination, "WGPUTexelCopyBufferInfo", "layout")));
+  objectOf(encoder).copyTextureToBuffer(readTexelCopyTexture(source), buffer, readExtent(copySize));
+};
+
+cogImports.wgpuCommandEncoderCopyTextureToTexture = (encoder, source, destination, copySize) =>
+  objectOf(encoder).copyTextureToTexture(readTexelCopyTexture(source), readTexelCopyTexture(destination),
+    readExtent(copySize));
+
+cogImports.wgpuCommandEncoderFinish = (encoder, descriptor) =>
+  addHandle(objectOf(encoder).finish(makeLabelDescriptor(descriptor, "WGPUCommandBufferDescriptor")));
+
+// ---- Passes
+//
+// A frame makes several of these calls for each draw, so they allocate nothing: each takes its handles' objects and
+// passes its numbers on, offsets and sizes as webgpu.c gives them, doubles where webgpu.h has u64s, a size -1 for the
+// rest of the buffer, and dynamic offsets as a view of the game's memory.
+
+// A per-draw size as webgpu.c gives it, undefined for the rest of the buffer.
+const convertDrawSize = (size) => (size < 0 ? undefined : size);
+
+// The game's memory as 32-bit words, viewed again once it grows.
+let wgpuMemoryWords = new Uint32Array(0);
+
+function memoryWords() {
+  const buffer = game.exports.memory.buffer;
+  if (wgpuMemoryWords.buffer !== buffer) wgpuMemoryWords = new Uint32Array(buffer);
+  return wgpuMemoryWords;
+}
+
+// webgpu.h's WGPU_DEPTH_SLICE_UNDEFINED on wasm32.
+const wgpuDepthSliceUndefined = 0xffffffff;
+
+// The GPURenderPassColorAttachment at address, or null for a slot unused, of no view.
+function readColorAttachment(address) {
+  const read = (field) => readField(address, "WGPURenderPassColorAttachment", field);
+  if (!read("view")) return null;
+  const clear = read("clearValue");
+  const attachment = {
+    view: objectOf(read("view")),
+    loadOp: enumString("WGPULoadOp", read("loadOp")),
+    storeOp: enumString("WGPUStoreOp", read("storeOp")),
+    clearValue: {
+      r: readField(clear, "WGPUColor", "r"),
+      g: readField(clear, "WGPUColor", "g"),
+      b: readField(clear, "WGPUColor", "b"),
+      a: readField(clear, "WGPUColor", "a"),
+    },
+  };
+  if (read("depthSlice") !== wgpuDepthSliceUndefined) attachment.depthSlice = read("depthSlice");
+  if (read("resolveTarget")) attachment.resolveTarget = objectOf(read("resolveTarget"));
+  return attachment;
+}
+
+// The GPURenderPassDepthStencilAttachment at address: its stencil's operations left out where Undefined, as for a
+// format with no stencil.
+function readDepthAttachment(address) {
+  const read = (field) => readField(address, "WGPURenderPassDepthStencilAttachment", field);
+  return {
+    view: objectOf(read("view")),
+    depthLoadOp: enumString("WGPULoadOp", read("depthLoadOp")),
+    depthStoreOp: enumString("WGPUStoreOp", read("depthStoreOp")),
+    depthClearValue: read("depthClearValue"),
+    depthReadOnly: Boolean(read("depthReadOnly")),
+    stencilLoadOp: enumString("WGPULoadOp", read("stencilLoadOp")),
+    stencilStoreOp: enumString("WGPUStoreOp", read("stencilStoreOp")),
+    stencilClearValue: read("stencilClearValue"),
+    stencilReadOnly: Boolean(read("stencilReadOnly")),
+  };
+}
+
+cogImports.wgpuCommandEncoderBeginRenderPass = (encoder, descriptor) => {
+  const struct = "WGPURenderPassDescriptor";
+  const colors = readField(descriptor, struct, "colorAttachments");
+  const size = wgpuStructs.WGPURenderPassColorAttachment.size;
+  const made = { label: labelOf(descriptor, struct), colorAttachments: [] };
+  for (let i = 0; i < readField(descriptor, struct, "colorAttachmentCount"); i++)
+    made.colorAttachments.push(readColorAttachment(colors + i * size));
+  const depth = readField(descriptor, struct, "depthStencilAttachment");
+  if (depth) made.depthStencilAttachment = readDepthAttachment(depth);
+  return addHandle(objectOf(encoder).beginRenderPass(made));
+};
+
+cogImports.wgpuCommandEncoderBeginComputePass = (encoder, descriptor) =>
+  addHandle(objectOf(encoder).beginComputePass(makeLabelDescriptor(descriptor, "WGPUComputePassDescriptor")));
+
+// A render or compute pass's bind group at index, with count dynamic offsets at offsets.
+function setBindGroup(pass, index, group, count, offsets) {
+  const encoder = objectOf(pass), bindGroup = group ? objectOf(group) : null;
+  if (count >>> 0) encoder.setBindGroup(index, bindGroup, memoryWords(), (offsets >>> 0) / 4, count >>> 0);
+  else encoder.setBindGroup(index, bindGroup);
+}
+
+cogImports.wgpuRenderPassEncoderSetBindGroup = setBindGroup;
+cogImports.wgpuComputePassEncoderSetBindGroup = setBindGroup;
+cogImports.wgpuRenderPassEncoderSetPipeline = (pass, pipeline) => objectOf(pass).setPipeline(objectOf(pipeline));
+cogImports.wgpuComputePassEncoderSetPipeline = (pass, pipeline) => objectOf(pass).setPipeline(objectOf(pipeline));
+
+cogImports.wgpuRenderPassEncoderSetVertexBuffer = (pass, slot, buffer, offset, size) =>
+  objectOf(pass).setVertexBuffer(slot, buffer ? objectOf(buffer) : null, offset, convertDrawSize(size));
+
+cogImports.wgpuRenderPassEncoderSetIndexBuffer = (pass, buffer, format, offset, size) =>
+  objectOf(pass).setIndexBuffer(objectOf(buffer), enumString("WGPUIndexFormat", format), offset, convertDrawSize(size));
+
+cogImports.wgpuRenderPassEncoderSetViewport = (pass, x, y, width, height, minDepth, maxDepth) =>
+  objectOf(pass).setViewport(x, y, width, height, minDepth, maxDepth);
+
+cogImports.wgpuRenderPassEncoderSetScissorRect = (pass, x, y, width, height) =>
+  objectOf(pass).setScissorRect(x >>> 0, y >>> 0, width >>> 0, height >>> 0);
+
+// Counts come as signed i32s, so >>> 0 makes each the u32 WebGPU takes.
+cogImports.wgpuRenderPassEncoderDraw = (pass, vertexCount, instanceCount, firstVertex, firstInstance) =>
+  objectOf(pass).draw(vertexCount >>> 0, instanceCount >>> 0, firstVertex >>> 0, firstInstance >>> 0);
+
+cogImports.wgpuRenderPassEncoderDrawIndexed = (pass, indexCount, instanceCount, firstIndex, baseVertex,
+  firstInstance) =>
+  objectOf(pass).drawIndexed(indexCount >>> 0, instanceCount >>> 0, firstIndex >>> 0, baseVertex, firstInstance >>> 0);
+
+cogImports.wgpuRenderPassEncoderDrawIndirect = (pass, buffer, offset) =>
+  objectOf(pass).drawIndirect(objectOf(buffer), offset);
+
+cogImports.wgpuRenderPassEncoderDrawIndexedIndirect = (pass, buffer, offset) =>
+  objectOf(pass).drawIndexedIndirect(objectOf(buffer), offset);
+
+cogImports.wgpuComputePassEncoderDispatchWorkgroups = (pass, x, y, z) =>
+  objectOf(pass).dispatchWorkgroups(x >>> 0, y >>> 0, z >>> 0);
+
+cogImports.wgpuComputePassEncoderDispatchWorkgroupsIndirect = (pass, buffer, offset) =>
+  objectOf(pass).dispatchWorkgroupsIndirect(objectOf(buffer), offset);
+
+cogImports.wgpuRenderPassEncoderEnd = (pass) => objectOf(pass).end();
+cogImports.wgpuComputePassEncoderEnd = (pass) => objectOf(pass).end();
