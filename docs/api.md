@@ -154,7 +154,7 @@ COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_
 
 ### Logging
 
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log, the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes, the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
 
 ```c
 typedef enum cog_log_level {
@@ -378,6 +378,8 @@ COG_THREADSAFE void cog_on_render(cog_render_fn fn, void *payload);    // NULL =
 // lag beyond max_lag seconds is dropped, so the game slows down rather than spiralling. rate 0 = 60; max_lag 0 = 0.25.
 COG_THREADSAFE void cog_set_update_rate(float rate, float max_lag);
 ```
+
+On Android the engine calls the game's `main()` on a thread of its own. A game shipping `libcog.so` beside its library exports `main` from it, since `libcog.so` finds it there at run time (architecture.md, Entry points).
 
 
 ### Window

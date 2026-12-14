@@ -106,7 +106,7 @@ TEST(with_no_sink_messages_reach_the_console_and_null_brings_it_back) {
     struct test_child child;
     SPAWN(logs_to_the_console, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("INFO: on the console 1\nWARN: on the console 2\n", child.output);
+    CHECK_EQ_STR(CONSOLE_OUTPUT("INFO: on the console 1\nWARN: on the console 2\n"), child.output);
 }
 
 TEST_CHILD(logs_fatal_to_the_console) {
@@ -118,7 +118,7 @@ TEST(fatal_writes_to_the_console_and_aborts) {
     struct test_child child;
     SPAWN(logs_fatal_to_the_console, &child);
     CHECK(child.aborted);
-    CHECK_EQ_STR("FATAL: the end, logged\n", child.output);
+    CHECK_EQ_STR(CONSOLE_OUTPUT("FATAL: the end, logged\n"), child.output);
 }
 
 static void print(void *, cog_log_level level, const char *message) {
@@ -164,7 +164,7 @@ TEST(a_failed_assert_logs_its_condition_file_and_line_at_fatal_and_aborts) {
     char expected[512];
     snprintf(expected, sizeof expected, "FATAL: assertion failed: 1 + 1 == 3 at %s:%d\n", __FILE__,
              failing_assert_line);
-    CHECK_EQ_STR(expected, child.output);
+    CHECK_EQ_STR(CONSOLE_OUTPUT(expected), child.output);
 }
 
 // Four threads log at once, each its own numbered messages, long enough that a torn one shows.
