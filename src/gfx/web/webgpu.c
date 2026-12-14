@@ -142,6 +142,71 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
     return (WGPUFuture){cog_js_device_pop_error_scope(device, &callback_info)};
 }
 
+// ---- The canvas's surface
+
+COG_JS("wgpu_canvas_surface") WGPUSurface cog_js_canvas_surface(WGPUInstance instance);
+COG_JS("wgpu_preferred_canvas_format") WGPUTextureFormat cog_js_preferred_canvas_format(void);
+COG_JS("wgpuSurfaceConfigure")
+void cog_js_surface_configure(WGPUSurface surface, const WGPUSurfaceConfiguration *config);
+COG_JS("wgpuSurfaceGetCurrentTexture")
+void cog_js_surface_get_current_texture(WGPUSurface surface, WGPUSurfaceTexture *surface_texture);
+
+WGPUSurface cog_gfx_web_canvas_surface(WGPUInstance instance) {
+    return cog_js_canvas_surface(instance);
+}
+
+WGPUTextureFormat cog_gfx_web_preferred_canvas_format(void) {
+    return cog_js_preferred_canvas_format();
+}
+
+void wgpuSurfaceAddRef(WGPUSurface surface) {
+    cog_js_add_ref(surface);
+}
+
+void wgpuSurfaceRelease(WGPUSurface surface) {
+    cog_js_release(surface);
+}
+
+void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *config) {
+    cog_js_surface_configure(surface, config);
+}
+
+void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
+    cog_js_surface_get_current_texture(surface, surfaceTexture);
+}
+
+// The browser shows the canvas's texture itself once the frame's task ends.
+WGPUStatus wgpuSurfacePresent(WGPUSurface) {
+    return WGPUStatus_Success;
+}
+
+// ---- Textures
+
+COG_JS("wgpuTextureCreateView")
+WGPUTextureView cog_js_texture_create_view(WGPUTexture texture, const WGPUTextureViewDescriptor *descriptor);
+COG_JS("wgpuTextureGetWidth") uint32_t cog_js_texture_get_width(WGPUTexture texture);
+COG_JS("wgpuTextureGetHeight") uint32_t cog_js_texture_get_height(WGPUTexture texture);
+
+WGPUTextureView wgpuTextureCreateView(WGPUTexture texture, WGPU_NULLABLE WGPUTextureViewDescriptor const *descriptor) {
+    return cog_js_texture_create_view(texture, descriptor);
+}
+
+uint32_t wgpuTextureGetWidth(WGPUTexture texture) {
+    return cog_js_texture_get_width(texture);
+}
+
+uint32_t wgpuTextureGetHeight(WGPUTexture texture) {
+    return cog_js_texture_get_height(texture);
+}
+
+void wgpuTextureRelease(WGPUTexture texture) {
+    cog_js_release(texture);
+}
+
+void wgpuTextureViewRelease(WGPUTextureView textureView) {
+    cog_js_release(textureView);
+}
+
 // ---- Results, delivered from wgpuInstanceProcessEvents
 
 // cog.js's: copies the message of the result being delivered, its length bytes, to destination.

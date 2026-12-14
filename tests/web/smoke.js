@@ -47,12 +47,21 @@ function serve(folder) {
 const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
-// each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away, and
-// withoutAdapter has its requestAdapter answer null.
-async function load(browser, origin, game, { serving = "wasm", withoutWebGpu = false, withoutAdapter = false } = {}) {
+// each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away,
+// withoutAdapter has its requestAdapter answer null, and withoutCanvasContext has the canvas give no WebGPU context.
+async function load(browser, origin, game,
+  { serving = "wasm", withoutWebGpu = false, withoutAdapter = false, withoutCanvasContext = false } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
   if (withoutAdapter) await context.addInitScript(() => (GPU.prototype.requestAdapter = async () => null));
+  if (withoutCanvasContext) {
+    await context.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type === "webgpu" ? null : getContext.call(this, type, ...rest);
+      };
+    });
+  }
   const page = await context.newPage();
   const messages = [];
   page.on("console", (message) => messages.push({ type: message.type(), text: message.text() }));
@@ -183,6 +192,20 @@ const scenarios = {
     await page.clock.runFor(1000);
     const after = updateLines(messages).length - updates;
     check(failures, after === 0, `no update after it, but ${after}`);
+    const shown = await page.evaluate(() => ({ canvas: document.querySelector("canvas") !== null, text: document.body.innerText }));
+    check(failures, !shown.canvas && shown.text.includes("WebGPU"), `the message in the canvas's place: ${JSON.stringify(shown)}`);
+    await context.close();
+  },
+
+  // The window opens, so gfx makes the canvas's surface; with no WebGPU context from the canvas, the engine stops at
+  // once, logging why.
+  async "with the canvas giving no WebGPU context the engine logs why, stops and the message shows"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "window", { withoutCanvasContext: true });
+    await page.clock.runFor(1000);
+    const errors = messages.filter((m) => m.type === "error" || m.type === "pageerror").map((m) => m.text);
+    const why = "ERROR: cog_run: the window's surface cannot be made: the canvas gives no WebGPU context";
+    check(failures, errors.length === 1 && errors[0] === why, `one error saying why, not ${JSON.stringify(errors)}`);
+    check(failures, updateLines(messages).length === 0, `no update, not ${updateLines(messages).length}`);
     const shown = await page.evaluate(() => ({ canvas: document.querySelector("canvas") !== null, text: document.body.innerText }));
     check(failures, !shown.canvas && shown.text.includes("WebGPU"), `the message in the canvas's place: ${JSON.stringify(shown)}`);
     await context.close();
