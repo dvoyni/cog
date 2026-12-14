@@ -648,6 +648,12 @@ bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
 #endif
 
+#if defined(__wasm__)
+// The web's window, the page's canvas, from platform/web/window.c: cog_run's step 1, and a windowed test's. Opens the
+// canvas once asked, applies the changes asked since, and reports its state as measured now.
+void cog_web_window_begin_frame(void);
+#endif
+
 #if defined(_WIN32)
 // Windows' device calls, from platform/windows/device.c: what a test may put in place of the system's own.
 

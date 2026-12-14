@@ -110,6 +110,7 @@ async function runProgram(options) {
       if (input.click) await page.mouse.click(...input.click);
       if (input.keyPress) await page.keyboard.press(input.keyPress);
     });
+    await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();
     const query = new URLSearchParams({ args: JSON.stringify(options.programArgs) });
     page.goto(`http://127.0.0.1:${server.address().port}/harness.html?${query}`).catch((error) => fail(String(error)));

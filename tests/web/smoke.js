@@ -161,6 +161,35 @@ const scenarios = {
     await context.close();
   },
 
+  // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
+  // hidden; shown again, resume comes first, and the time hidden is not caught up: the 100 ms after it run the 5 to 7
+  // updates of their own slots, by where the frames and the slots fall in the clock's grid, not the 15 more of
+  // max_lag's worth that catching up would add. The page is hidden for the game only, its visibilityState replaced, so
+  // the frames go on and show that no update runs.
+  async "a hidden page suspends inside its visibility change and resumes shown with nothing caught up"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "hidden");
+    await page.clock.runFor(past1sAt60);
+    const setVisibility = (state) => page.evaluate((state) => {
+      Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+    await setVisibility("hidden");
+    const atHiding = texts(messages).slice(-2);
+    check(failures, JSON.stringify(atHiding) === JSON.stringify(["INFO: suspend", "INFO: update 62"]),
+      `suspend and the last update inside the visibility change, not ${JSON.stringify(atHiding)}`);
+    await page.clock.runFor(1000);
+    check(failures, updateLines(messages).length === 62, `no update while hidden, but ${updateLines(messages).length - 62}`);
+    await setVisibility("visible");
+    check(failures, texts(messages).at(-1) === "INFO: update 62", "nothing heard as the page shows");
+    await page.clock.runFor(100);
+    const afterShowing = texts(messages).slice(texts(messages).indexOf("INFO: update 62") + 1);
+    check(failures, afterShowing[0] === "INFO: resume", `resume first once shown, not ${afterShowing[0]}`);
+    const caughtUp = updateLines(messages).length - 62;
+    check(failures, caughtUp >= 5 && caughtUp <= 7, `5 to 7 updates in the 100 ms after showing, not ${caughtUp}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
   async "starts with game.wasm served as application/octet-stream"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates", { serving: "octet" });
     await page.clock.runFor(past1sAt60);

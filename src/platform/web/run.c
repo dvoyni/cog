@@ -9,9 +9,6 @@
 #include "cog.h"
 #include "cog_test.h"
 
-// cog.js's: whether the browser offers WebGPU, which the window's canvas needs.
-[[clang::import_module("cog"), clang::import_name("has_webgpu")]] bool cog_web_has_webgpu(void);
-
 // cog.js's: once main returns, it runs a frame of the loop on every animation frame, rather than ending the game with
 // main's exit code.
 [[clang::import_module("cog"), clang::import_name("start_frames")]] void cog_web_start_frames(void);
@@ -19,18 +16,13 @@
 // cog.js's, through JSPI: suspends the game until the browser's next animation frame. Without JSPI, it traps.
 [[clang::import_module("cog"), clang::import_name("wait_for_frame")]] void cog_web_wait_for_frame(void);
 
-// The canvas is the window: without WebGPU it cannot be drawn to. Once open, gfx asks for its device, unless a test put
-// its own frames in place. Its size, title and the rest come with the window's own web code.
-static const char *open_window(const cog_window_changes *) {
-    if (!cog_web_has_webgpu()) return "the browser has no WebGPU";
-    if (cog_hooks.acquire == cog_gfx_acquire_window) cog_gfx_open_window(&(cog_gfx_window){});
-    return nullptr;
-}
+// cog.js's: from the loop's start until the game stops, tells the game of the page's focus and its visibility.
+[[clang::import_module("cog"), clang::import_name("watch_page_focus_and_visibility")]] void
+cog_web_watch_page_focus_and_visibility(void);
 
-static void apply_window_changes(const cog_window_changes *) {}
-
-static void begin_frame(void) {
-    cog_window_begin_frame(open_window, apply_window_changes);
+static void start_loop(void) {
+    cog_loop_start();
+    cog_web_watch_page_focus_and_visibility();
 }
 
 // The window's frames, gfx's, unless a test put its own in place.
@@ -41,8 +33,8 @@ static void use_window_hooks(void) {
 
 void cog_run(void) {
     use_window_hooks();
-    cog_hooks.begin_frame = begin_frame;
-    cog_loop_start();
+    cog_hooks.begin_frame = cog_web_window_begin_frame;
+    start_loop();
     cog_web_start_frames();
 }
 
@@ -60,13 +52,13 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (!cog_test_begin(given, body, &desc)) return 1;
     test_begin_frame = cog_hooks.begin_frame;
     cog_hooks.begin_frame = begin_test_step;
-    cog_loop_start();
+    start_loop();
     if (!desc.offscreen) {
         // The canvas, open before the body; without WebGPU the engine cannot go on.
         use_window_hooks();
-        if (!test_begin_frame) test_begin_frame = begin_frame;
+        if (!test_begin_frame) test_begin_frame = cog_web_window_begin_frame;
         cog_set_window_size(desc.size);
-        cog_window_begin_frame(open_window, apply_window_changes);
+        cog_web_window_begin_frame();
     }
     int code = cog_test_body(body, payload);
     cog_loop_stop();
@@ -95,4 +87,21 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
     if (cog_loop_frame()) return true;
     cog_loop_stop();
     return false;
+}
+
+// cog.js's, as the page's visibility changes: hidden suspends the app, shown resumes it, the time
+// hidden not caught up. Animation frames stop once the page is hidden, so the frame that runs the last update runs
+// here, inside the visibility change; in a test, a step does, inside the body's script that changed it, waiting for
+// no animation frame and taking no step's time. Returns false once the game has quit, as cog_web_frame does.
+[[clang::export_name("cog_web_visibility_changed")]] bool cog_web_visibility_changed(bool hidden) {
+    if (!hidden) {
+        cog_loop_resume();
+        return true;
+    }
+    cog_loop_suspend();
+    if (cog_hooks.begin_frame != begin_test_step) return cog_web_frame();
+    cog_hooks.begin_frame = test_begin_frame;
+    cog_loop_step();
+    cog_hooks.begin_frame = begin_test_step;
+    return true;
 }
