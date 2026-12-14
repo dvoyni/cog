@@ -72,10 +72,19 @@ TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_af
 // may find the window shown again.
 static bool ended_occluded;
 
+// Whether the test's own callback ended the run, its work done, before any occlusion did.
+static bool test_ended;
+
+// Ends the run from a test's callback, its work done.
+static void end_run(void) {
+    test_ended = true;
+    cog_quit();
+}
+
 // On the main thread, at step 2: ends the run where wgpu reported the window occluded at the last acquire, since an
-// occluded window is not drawn.
+// occluded window is not drawn. A run the test already ended stays drawn, though a later frame finds it occluded.
 static void quit_if_occluded(void *) {
-    if (!cog_gfx_window_occluded) return;
+    if (!cog_gfx_window_occluded || test_ended) return;
     ended_occluded = true;
     cog_quit();
 }
@@ -116,7 +125,7 @@ static void render_clearing(void *, cog_gfx_texture target) {
 
 static void update_until_rendered(void *payload) {
     update_opening(payload);
-    if (__atomic_load_n(&renders, __ATOMIC_RELAXED) >= renders_wanted) cog_quit();
+    if (__atomic_load_n(&renders, __ATOMIC_RELAXED) >= renders_wanted) end_run();
 }
 
 TEST_CHILD(clears_the_target) {
@@ -161,7 +170,7 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
     cog_gfx_pass_end();
     stale_not_begun = strcmp(cog_get_last_error(), expected) == 0;
-    cog_quit();
+    end_run();
 }
 
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
@@ -195,7 +204,7 @@ static void render_twice_begun(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&pass);
     cog_gfx_pass_begin(&pass);
     second_refused = strcmp(cog_get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
-    cog_quit();
+    end_run();
 }
 
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
