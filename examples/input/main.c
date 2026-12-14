@@ -4,9 +4,10 @@
 // - Keys: hold the keys at W, A, S and D on a US keyboard to move the marker. The prompt names them with
 //   cog_key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it. Tap a key quickly: its press and
 //   its release both count, even for a tap shorter than an update. Every key held is listed by its label.
-// - Text: press Enter to turn text input on, type, and press Enter again to turn it off; Backspace deletes, and
-//   repeats while held. Accented letters typed through a macOS input source, or a dead key such as Option-E then E
-//   on the US layout, appear on the line. The default font draws Latin-1 alone. The marker holds still while text
+// - Text: press Enter, or tap the text lines on a touch screen, to turn text input on, type, and press Enter or tap
+//   them again to turn it off; Backspace deletes, and repeats while held. On a phone the tap brings up the on-screen
+//   keyboard. Accented letters typed through a macOS input source, or a dead key such as Option-E then E on the US
+//   layout, appear on the line. The default font draws Latin-1 alone. The marker holds still while text
 //   input is on, as a game's would while a text field has focus.
 // - Mouse: move it over the window, press each of its five buttons, and turn its wheel; a trackpad's scroll gives
 //   fractions of a notch. Click to lock the cursor: it hides and holds still, and the mouse's movement turns the
@@ -36,9 +37,11 @@ static cog_gfx_font font;
 
 // ---- text lines
 
-// Text blocks are placed by their top-left corner, one unit a pixel, 26 pixels a line.
+// Text blocks are placed by their top-left corner, one unit a pixel, 26 pixels a line. The left column's headings
+// start at left_column_x, and its lines are indented from them.
 static const cog_gfx_text_style line_style = {.size = 18, .pivot = {-0.5f, 0.5f}};
 enum { LINE = 26 };
+static const float left_column_x = -620;
 
 // A text node, its top left at x, y.
 static cog_node line_at(float x, float y, cog_color color) {
@@ -121,6 +124,7 @@ static void read_keys(void) {
 // ---- text
 
 static cog_node text_prompt, text_line;
+static float text_top;   // the text lines' top, in world units: the prompt's top edge, the typed line under it
 static char typed[64];
 
 // Appends text, whole characters of it as long as they fit.
@@ -141,8 +145,22 @@ static void delete_typed(void) {
     typed[length] = 0;
 }
 
+// Whether a finger went down on the text lines: the prompt and the typed line, across the left column. Touches are
+// in window pixels from the top left, +Y down; the world's origin is the window's centre, +Y up.
+static bool text_lines_tapped(void) {
+    cog_size window = cog_get_window_size();
+    uint32_t count;
+    const cog_touch *touches = cog_get_touches(&count);
+    for (uint32_t i = 0; i < count; i++) {
+        if (!touches[i].pressed) continue;
+        float x = touches[i].position.x - window.w / 2.0f, y = window.h / 2.0f - touches[i].position.y;
+        if (x >= left_column_x && x <= 0 && y <= text_top && y >= text_top - 2 * LINE) return true;
+    }
+    return false;
+}
+
 static void read_text(void) {
-    if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER)) {
+    if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
         cog_set_text_input_enabled(typing);
         cog_log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
@@ -151,8 +169,8 @@ static void read_text(void) {
         append_typed(cog_get_text_input());
         if (cog_is_key_pressed(COG_KEY_BACKSPACE) || cog_is_key_repeated(COG_KEY_BACKSPACE)) delete_typed();
     }
-    show(text_prompt, typing ? "text input on: type, Backspace deletes, Enter stops"
-                             : "text input off: Enter turns it on");
+    show(text_prompt, typing ? "text input on: type, Backspace deletes, Enter or a tap here stops"
+                             : "text input off: Enter or a tap here turns it on");
     show(text_line, "> %s%s", typed, typing ? "_" : "");
 }
 
@@ -301,14 +319,15 @@ int main(void) {
                                      (cog_size){SQUARE, SQUARE}, &(cog_gfx_sprite_desc){.pivot = {-0.5f, 0}});
 
     // The left column, a heading and the lines under it for each device.
-    const float x = -620, indent = -600, gap = LINE + 12;
+    const float x = left_column_x, indent = x + 20, gap = LINE + 12;
     float y = 340;
     heading(x, y, "Keys");
     keys_prompt = line_at(indent, y -= LINE, white);
     keys_counts = line_at(indent, y -= LINE, white);
     keys_down = line_at(indent, y -= LINE, white);
     heading(x, y -= gap, "Text");
-    text_prompt = line_at(indent, y -= LINE, white);
+    text_top = y -= LINE;
+    text_prompt = line_at(indent, y, white);
     text_line = line_at(indent, y -= LINE, field_color);
     heading(x, y -= gap, "Mouse");
     mouse_position = line_at(indent, y -= LINE, white);
