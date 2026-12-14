@@ -237,11 +237,13 @@ static void step_until_rendered(void) {
     while (canvas_target.renders == renders) cog_test_step();
 }
 
-// Sets the canvas's pixels.
+// Lays the canvas's box out at w by h pixels, which its pixels follow from the next frame.
 static void size_the_canvas(int32_t w, int32_t h) {
-    char script[128];
+    char script[192];
     snprintf(script, sizeof script,
-             "const canvas = document.querySelector('canvas'); canvas.width = %d; canvas.height = %d; return 0;", w, h);
+             "const canvas = document.querySelector('canvas');"
+             "canvas.style.width = `${%d / devicePixelRatio}px`; canvas.style.height = `${%d / devicePixelRatio}px`;",
+             w, h);
     test_web_run_script(script);
 }
 

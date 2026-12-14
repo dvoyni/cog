@@ -173,6 +173,37 @@ const scenarios = {
     await context.close();
   },
 
+  // Hidden, the page's animation frames stop, so the last update runs inside the visibility change; none runs while
+  // hidden; shown again, resume comes first, updates go on, and the time hidden is not caught up: each frame, 16 ms
+  // apart, owes at most one slot of 1/60 s, so no two updates share a frame's cog_get_time, where catching up would run
+  // max_lag's worth, 15, in the first frame. The page is hidden for the game only, its visibilityState replaced, so the
+  // frames go on and show that no update runs.
+  async "a hidden page suspends inside its visibility change and resumes shown with nothing caught up"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "hidden");
+    await page.clock.runFor(past1sAt60);
+    const setVisibility = (state) => page.evaluate((state) => {
+      Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+    await setVisibility("hidden");
+    const atHiding = texts(messages).slice(-2);
+    check(failures, atHiding[0] === "INFO: suspend" && atHiding[1].startsWith("INFO: update 62 "),
+      `suspend and the last update inside the visibility change, not ${JSON.stringify(atHiding)}`);
+    await page.clock.runFor(1000);
+    check(failures, updateLines(messages).length === 62, `no update while hidden, but ${updateLines(messages).length - 62}`);
+    await setVisibility("visible");
+    check(failures, texts(messages).at(-1).startsWith("INFO: update 62 "), "nothing heard as the page shows");
+    await page.clock.runFor(1000);
+    const afterShowing = texts(messages).slice(texts(messages).findIndex((t) => t.startsWith("INFO: update 62 ")) + 1);
+    check(failures, afterShowing[0] === "INFO: resume", `resume first once shown, not ${afterShowing[0]}`);
+    const times = updateLines(messages).slice(62).map((line) => Number(line.split(" ")[3]));
+    check(failures, times.length > 0, "updates go on once shown");
+    check(failures, times.every((time, i) => i === 0 || time > times[i - 1]),
+      `no two updates in one frame once shown, nothing caught up: ${times.slice(0, 16).join(" ")}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
   async "starts with game.wasm served as application/octet-stream"(browser, origin, failures) {
     const { context, page, messages } = await load(browser, origin, "updates", { serving: "octet" });
     await page.clock.runFor(past1sAt60);

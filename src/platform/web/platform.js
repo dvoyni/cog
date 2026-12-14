@@ -87,8 +87,6 @@ function runFrame() {
   gameStopped = true;
 }
 
-cogImports.has_webgpu = () => navigator.gpu !== undefined;
-
 cogImports.start_frames = () => {
   framesStarted = true;
 };
