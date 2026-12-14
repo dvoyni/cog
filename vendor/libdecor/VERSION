@@ -1,0 +1,2 @@
+libdecor's public header, which cog compiles its calls against and loads libdecor-0.so.0 at run time for.
+https://gitlab.freedesktop.org/libdecor/libdecor 0.2.5, commit 149c6f0b05663aaa69fdf7f94be2483776d1a311

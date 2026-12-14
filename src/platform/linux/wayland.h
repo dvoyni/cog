@@ -1,7 +1,8 @@
-// What Linux's Wayland files in platform/linux/ offer each other and cog's tests: libwayland-client's functions,
-// loaded at run time from libwayland-client.so.0 into a table compiled against the vendored headers, so a game links no
-// Wayland library (architecture.md, Platform code); the protocols' code, compiled into cog by wayland_protocols.c; the
-// choice between Wayland and X11; and the window's connection and toplevel. All of it is the main thread's.
+// What Linux's Wayland files in platform/linux/ offer each other and cog's tests: libwayland-client's and libdecor's
+// functions, loaded at run time from libwayland-client.so.0 and libdecor-0.so.0 into tables compiled against the
+// vendored headers, so a game links no Wayland library (architecture.md, Platform code); the protocols' code, compiled
+// into cog by wayland_protocols.c; the choice between Wayland and X11; the window's connection, its outputs and its
+// toplevel. All of it is the main thread's.
 
 #ifndef COG_PLATFORM_LINUX_WAYLAND_H
 #define COG_PLATFORM_LINUX_WAYLAND_H
@@ -111,8 +112,42 @@ extern cog_wayland_functions cog_wayland;
 #define zxdg_decoration_manager_v1_interface cog_zxdg_decoration_manager_v1_interface
 #define zxdg_toplevel_decoration_v1_interface cog_zxdg_toplevel_decoration_v1_interface
 
+#include <fractional-scale-v1-client-protocol.h>
+#include <viewporter-client-protocol.h>
 #include <wayland-client-protocol.h>
+#include <xdg-decoration-unstable-v1-client-protocol.h>
 #include <xdg-shell-client-protocol.h>
+
+#include <libdecor.h>
+
+// libdecor's functions cog calls, each loaded by its name, as libwayland-client's are.
+#define COG_LIBDECOR_FUNCTIONS(X)                                                                                      \
+    X(libdecor_configuration_get_content_size)                                                                         \
+    X(libdecor_configuration_get_window_state)                                                                         \
+    X(libdecor_decorate)                                                                                               \
+    X(libdecor_dispatch)                                                                                               \
+    X(libdecor_frame_commit)                                                                                           \
+    X(libdecor_frame_get_xdg_toplevel)                                                                                 \
+    X(libdecor_frame_map)                                                                                              \
+    X(libdecor_frame_set_app_id)                                                                                       \
+    X(libdecor_frame_set_fullscreen)                                                                                   \
+    X(libdecor_frame_set_max_content_size)                                                                             \
+    X(libdecor_frame_set_min_content_size)                                                                             \
+    X(libdecor_frame_set_title)                                                                                        \
+    X(libdecor_frame_unref)                                                                                            \
+    X(libdecor_frame_unset_fullscreen)                                                                                 \
+    X(libdecor_new)                                                                                                    \
+    X(libdecor_state_free)                                                                                             \
+    X(libdecor_state_new)
+
+#define COG_LIBDECOR_FIELD(name) typeof(name) *name;
+typedef struct cog_libdecor_functions {
+    COG_LIBDECOR_FUNCTIONS(COG_LIBDECOR_FIELD)
+} cog_libdecor_functions;
+#undef COG_LIBDECOR_FIELD
+
+// The table, filled by cog_libdecor_load.
+extern cog_libdecor_functions cog_libdecor;
 
 // The library cog_wayland_load opens: libwayland-client.so.0, unless a test names another.
 extern const char *cog_wayland_library;
@@ -124,8 +159,8 @@ const char *cog_wayland_load(void);
 // The library cog_libdecor_load opens: libdecor-0.so.0, unless a test names another.
 extern const char *cog_libdecor_library;
 
-// Loads libdecor, which decorates a window on the client's side where the compositor offers no xdg-decoration, once:
-// NULL, or why it could not.
+// Loads libdecor into cog_libdecor, once: libdecor decorates a window on the client's side where the compositor offers
+// no xdg-decoration. NULL, or why it could not, the same each time it is called again.
 const char *cog_libdecor_load(void);
 
 // ---- The choice between Wayland and X11 (architecture.md, Platform code), made as the window first opens
@@ -163,9 +198,25 @@ const char *cog_wayland_connect(void);
 const char *const *cog_wayland_globals(size_t *count);
 
 // The compositor's interfaces the window uses, bound by cog_wayland_connect as the compositor announced them: NULL
-// where it did not. Its pings are answered as cog_wayland_read_events takes them.
+// where it did not. xdg_wm_base's pings are answered as cog_wayland_read_events takes them. A test may set the
+// decoration manager to one of its own before the window opens, with cog_wayland_decoration_requests put in place,
+// since no compositor CI runs offers xdg-decoration; connecting keeps a manager already set.
 extern struct wl_compositor *cog_wayland_compositor;
 extern struct xdg_wm_base *cog_wayland_wm_base;
+extern struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
+extern struct wp_viewporter *cog_wayland_viewporter;
+extern struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+
+// The outputs the compositor announced, each bound as it is, with the integer scale it tells. Whether the window's
+// surface is on an output, as its enter and leave events tell: output is one cog bound, or the call does nothing.
+void cog_wayland_note_output_entered(struct wl_output *output, bool entered);
+
+// The largest scale of the outputs the window's surface is on, or of every output where it is on none, such as before
+// it shows: 1 where no output told one.
+int32_t cog_wayland_outputs_scale(void);
+
+// The window's, called as an output's scale changes or an output goes, which may change the window's scale.
+void cog_wayland_outputs_changed(void);
 
 // Closes the connection cog_wayland_connect made, where the window is X11's.
 void cog_wayland_disconnect(void);
@@ -173,11 +224,12 @@ void cog_wayland_disconnect(void);
 // ---- The window, wayland_window.c's, for run.c
 
 // Opens the window on the connection cog_wayland_connect made: an xdg-shell toplevel at changes' size, its app_id the
-// executable's file name, whose first configure is acknowledged before this returns, so before the surface's first
-// present. NULL, or why it could not.
+// executable's file name, decorated by the compositor where it offers xdg-decoration, else in a libdecor frame where
+// libdecor loads, else not at all; its first configure is acknowledged before this returns, so before the surface's
+// first present. NULL, or why it could not.
 const char *cog_wayland_open_window(const cog_window_changes *changes);
 
-// Applies the changes asked since, to the open window: none this system applies so far.
+// Applies the changes asked since, to the open window: its title, size, minimum size, resizability and fullscreen.
 void cog_wayland_apply_window_changes(const cog_window_changes *changes);
 
 // Takes the events the compositor has sent, without waiting, recording and reporting what they tell.
@@ -187,20 +239,42 @@ void cog_wayland_read_events(void);
 // may still use it.
 void cog_wayland_close_window_now(void);
 
-// The connection, NULL while there is none, and the window's surface and toplevel, NULL until the window opens on
-// Wayland. For gfx's surface and tests.
+// The connection, NULL while there is none, and the window's surface and toplevel, its libdecor frame's where it has
+// one, NULL until the window opens on Wayland. For gfx's surface and tests.
 struct wl_display *cog_wayland_connection(void);
 struct wl_surface *cog_wayland_surface(void);
 struct xdg_toplevel *cog_wayland_toplevel(void);
 
-// The toplevel's events, as its listener hands them on, for tests, since no compositor can be asked to send them: a
-// configure's size, 0 by 0 leaving the size to the window, and its states, taken at the configure of the xdg_surface
-// that follows; and the close.
+// For tests: the window's libdecor frame, NULL where it has none, as where the compositor decorates it.
+struct libdecor_frame *cog_wayland_libdecor_frame(void);
+
+// xdg-decoration's requests the window makes, which a test may put in place of the protocol's own, with a decoration
+// manager of its own in cog_wayland_decoration_manager.
+typedef struct cog_wayland_decoration_calls {
+    struct zxdg_toplevel_decoration_v1 *(*get)(struct zxdg_decoration_manager_v1 *manager,
+                                               struct xdg_toplevel *toplevel);
+    void (*set_mode)(struct zxdg_toplevel_decoration_v1 *decoration, uint32_t mode);
+    void (*destroy)(struct zxdg_toplevel_decoration_v1 *decoration);
+} cog_wayland_decoration_calls;
+extern cog_wayland_decoration_calls cog_wayland_decoration_requests;
+
+// For tests: the window's content size, without decorations, in the compositor's logical units; its size in pixels is
+// that times its scale, rounded.
+cog_size cog_wayland_logical_size(void);
+
+// The toplevel's events, as its listener, or its libdecor frame's, hands them on, for tests, since no compositor can be
+// asked to send them: a configure's content size in logical units, 0 by 0 leaving the size to the window, and its
+// states, taken at the configure of the xdg_surface that follows; and the close.
 void cog_wayland_hear_toplevel_configure(int32_t width, int32_t height, const uint32_t *states, size_t state_count);
 void cog_wayland_hear_toplevel_close(void);
 
 // Takes the toplevel's configure, as the xdg_surface's configure does once it is acknowledged: records and reports
 // what changed. For tests, after cog_wayland_hear_toplevel_configure.
 void cog_wayland_take_configure(void);
+
+// Takes scale as the window's, as the compositor's fractional scale, preferred buffer scale or outputs tell it: the
+// window keeps its logical size, so its size in pixels changes with it. For tests, since no compositor can be asked to
+// change it.
+void cog_wayland_take_scale(float scale);
 
 #endif // COG_PLATFORM_LINUX_WAYLAND_H
