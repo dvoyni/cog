@@ -72,8 +72,9 @@ void cog_audio_sound_drop(cog_audio_sound *sound);
 // ---- Streams (stream.c): a streamed sound's frames for one voice of it, decoded ahead into a ring of about half a
 // second by a background job item, off the device's thread, which the voice's render starts whenever less than half
 // of the ring is left. A mix rendered without a device, a test's, decodes on its rendering thread instead, as its
-// voices need the frames, so what it renders never depends on how fast a job ran. A looping voice's stream goes back
-// to the file's start after its last frame, so the ring holds the loop unrolled, with no gap at the seam.
+// voices need the frames, so what it renders never depends on how fast a job ran, and so does the web's, on the main
+// thread, as it feeds each voice's worklet (web/mix.c). A looping voice's stream goes back to the file's start after
+// its last frame, so the ring holds the loop unrolled, with no gap at the seam.
 
 typedef struct cog_audio_stream cog_audio_stream;
 
@@ -215,6 +216,12 @@ void cog_audio_voice_side_gains(const cog_audio_voice *voice, float gains[2]);
 // to mono, the average of its sides, then given the gain and pan from the listener as applied and its position. Fewer frames once it ends, which
 // sets ended; silence while it is paused, which holds its place and its fade.
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate);
+
+// Resamples up to frames of voice's sound into out at the sound's channels, interleaved, at rate, as
+// cog_audio_voice_read does but with no gain or pan, its place moved on, for a mix that applies those itself, such as
+// the web's. Fewer frames while its stream has not decoded them, or once it passes its sound's last frame without a
+// loop, which sets finished: the voice has played to its end.
+uint32_t cog_audio_voice_resample(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate, bool *finished);
 
 // Ends voice: its handle goes stale, and its reference to its sound and the voice go.
 void cog_audio_voice_end(cog_audio_voice *voice);
