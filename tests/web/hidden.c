@@ -1,12 +1,12 @@
-// The web's smoke run: a windowless game at the default rate, which logs each update, the suspend and the resume, as
-// the page is hidden and shown again.
+// The web's smoke run: a windowless game at the default rate, which logs each update with cog_get_time, the suspend
+// and the resume, as the page is hidden and shown again.
 
 #include <cog.h>
 
 static int updates;
 
 static void update(void *) {
-    cog_log(COG_LOG_INFO, "update %d", ++updates);
+    cog_log(COG_LOG_INFO, "update %d %f", ++updates, cog_get_time());
 }
 
 static void suspend(void *) {
