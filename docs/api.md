@@ -154,7 +154,7 @@ COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_
 
 ### Logging
 
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log, `console.log` on web. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log, the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
 
 ```c
 typedef enum cog_log_level {

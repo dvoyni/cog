@@ -16,6 +16,13 @@ static const char *const level_names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERR
 
 static atomic_int min_level = COG_LOG_INFO;
 
+#if defined(__wasm__)
+// cog.js's: writes length bytes of UTF-8 from line to the browser's console, at the method of level's severity. On the
+// web, stderr would import WASI.
+[[clang::import_module("cog"), clang::import_name("console")]] void cog_web_console(cog_log_level level,
+                                                                                    const char *line, size_t length);
+#endif
+
 // The sink and its payload, swapped together under the lock and called outside it.
 static atomic_flag sink_lock = ATOMIC_FLAG_INIT;
 static cog_log_fn sink;
@@ -68,12 +75,13 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
     if (fn) {
         fn(payload, level, message);
     } else {
-#if !defined(__wasm__)
+#if defined(__wasm__)
+        cog_web_console(level, line, (size_t)prefix + length);
+#else
         // One write per line, so lines from several threads never interleave.
         message[length] = '\n';
         fwrite(line, 1, (size_t)prefix + length + 1, stderr);
 #endif
-        // On the web, stderr would import WASI: the console is cog.js's, through an import of its own (#1613).
     }
 
     if (level == COG_LOG_FATAL) abort();
