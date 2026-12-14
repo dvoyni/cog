@@ -5,6 +5,12 @@
 // decoding and the mix (audio.h). Both allocate through cog's allocator
 // (architecture.md, Errors).
 
+#if defined(__wasm__)
+// libc's assert prints through WASI, which game.wasm never imports (architecture.md, Build), so on the web the
+// libraries' own checks are left out, as in a release build.
+#define NDEBUG
+#endif
+
 #include "cog.h"
 
 // stb_vorbis has no switch for internal linkage. Its header part declares the
@@ -20,6 +26,19 @@
 #endif
 #if defined(__wasi__)
 #include <alloca.h> // stb_vorbis includes it only on Linux
+#endif
+
+#if defined(__wasm__)
+// cog decodes from memory, but the decoders' tables name their file calls too, and libc's fopen would import from
+// WASI, which game.wasm never does (architecture.md, Build): on the web it opens nothing, so libc's other file calls,
+// which reach WASI only through what fopen opens, import nothing either. The standard header that declares it was
+// included above, so the macro reaches only the libraries' calls.
+#include <errno.h>
+static FILE *open_no_file(const char *, const char *) {
+    errno = ENOENT;
+    return nullptr;
+}
+#define fopen(path, mode) open_no_file((path), (mode))
 #endif
 
 #define STB_VORBIS_HEADER_ONLY
@@ -168,6 +187,7 @@ void cog_audio_reader_close(cog_audio_reader *reader) {
     cog_free(reader);
 }
 
+// On the web the mix is WebAudio's (web/mix.c), and only the readers above run here.
 #if !defined(__wasm__)
 
 // The mix: miniaudio's engine, run without a device of its own at 48 kHz, each voice a node of its graph that renders
@@ -586,19 +606,5 @@ void cog_audio_stop(void) {
     ma_engine_uninit(&mix.engine);
     mix.open = false;
 }
-
-#else
-
-// On the web, WebAudio mixes (#1628), and a test's mix comes from an OfflineAudioContext (#1630): until then sounds
-// and voices are stubs there, nothing starts a mix, and none renders.
-
-void cog_audio_start(bool) {}
-void cog_audio_stop(void) {}
-uint32_t cog_audio_render(float *, uint32_t) {
-    return 0;
-}
-void cog_audio_suspend(void) {}
-void cog_audio_resume(void) {}
-void cog_audio_output_changed(void) {}
 
 #endif

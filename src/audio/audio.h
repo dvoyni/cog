@@ -98,6 +98,7 @@ typedef struct cog_audio_fade {
     float volume;          // where it ends, and stays
     float gain, from;      // the gain now, and where the fade began
     uint64_t frames, done; // its length in the mix's frames, and how many of them have rendered
+    uint32_t begun;        // how many fades have begun, so a mix whose nodes fade by themselves, the web's, sees each
 } cog_audio_fade;
 
 // Fades from the gain now to volume over seconds at rate; at once for 0.
@@ -213,9 +214,10 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
 // Ends voice: its handle goes stale, and its reference to its sound and the voice go.
 void cog_audio_voice_end(cog_audio_voice *voice);
 
-// ---- The mix (miniaudio.c). Calls queue what they change, and the thread that renders the mix applies it before
-// each render: its output's, or a test's with cog_audio_render. Nothing waits on it. It runs at 48 kHz, which an
-// output at another rate converts.
+// ---- The mix (miniaudio.c natively, web/mix.c on the web). Calls queue what they change, and the thread that renders
+// the mix applies it before each render: its output's, or a test's with cog_audio_render; on the web, where WebAudio
+// renders, the main thread, each frame. Nothing waits on it. Natively it runs at 48 kHz, which an output at another
+// rate converts.
 
 // Starts the mix, from cog_loop_start: to the system's default output, opened once the first voice is played, or with
 // device false, as a test with no_audio asks, without one, rendered only by cog_audio_render. Its frames are
@@ -252,6 +254,11 @@ uint32_t cog_audio_render(float *samples, uint32_t frames);
 // at the resume, on the default output opened anew. Pauses the game set stay as they were.
 void cog_audio_suspend(void);
 void cog_audio_resume(void);
+
+#if defined(__wasm__)
+// The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
+double cog_audio_web_time(void);
+#endif
 
 // ---- Outputs (miniaudio.c, with each system's notices in its own directory). The mix plays on the system's default
 // output while it has one; otherwise a warning is logged, once until an output opens again, and a silent stand-in

@@ -185,6 +185,7 @@ void cog_audio_fade_to(cog_audio_fade *fade, float volume, float seconds, uint32
     fade->volume = volume;
     fade->frames = frames < 0x1p63 ? (uint64_t)frames : UINT64_C(1) << 63;
     fade->done = 0;
+    fade->begun++;
     if (!fade->frames) fade->gain = volume;
 }
 
