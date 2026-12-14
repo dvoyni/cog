@@ -71,3 +71,25 @@ cogImports.watch_page_focus_and_visibility = () => {
   document.addEventListener("visibilitychange", () =>
     tellGame(() => game.exports.cog_web_visibility_changed(document.visibilityState === "hidden")));
 };
+
+// Fullscreen, the canvas's own: entered at the next input giving user activation, which browsers ask for it, and left
+// at once. Whether the canvas is fullscreen follows the browser, so the user's Escape, or a refusal, reads false.
+
+cogImports.canvas_is_fullscreen = () => document.fullscreenElement === page.canvas;
+
+cogImports.ask_fullscreen = (fullscreen) => {
+  const isFullscreen = cogImports.canvas_is_fullscreen();
+  if (!fullscreen) {
+    cancelAtNextInput("fullscreen");
+    if (isFullscreen) document.exitFullscreen().catch(() => {});
+    return;
+  }
+  if (isFullscreen) return;
+  atNextInput("fullscreen", () => {
+    if (!page.canvas.requestFullscreen) {
+      tellRefusal("cog_web_fullscreen_refused", "the browser offers no fullscreen to a canvas");
+      return;
+    }
+    page.canvas.requestFullscreen().catch((error) => tellRefusal("cog_web_fullscreen_refused", error.message));
+  }, true);
+};

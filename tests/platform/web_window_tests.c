@@ -1,10 +1,12 @@
 // The web's window, the page's canvas: its size in pixels its box times the device pixel ratio, following the page's
 // viewport and the ratio, with the window's size sizing the box; the scale the ratio; the title the page's, set at the
 // next frame; the minimum size and resizability ignored; focus the page's, a blur releasing what is held; and a hidden
-// page suspending the app inside its visibility change, shown again resuming it with nothing caught up (api.md,
+// page suspending the app inside its visibility change, shown again resuming it with nothing caught up; fullscreen and
+// the pointer lock taken at the next trusted click, not at a dispatched one or an Escape, followed as the browser
+// leaves them, and logged as it refuses them; the cursor's CSS cursor; and the display's size and refresh rate (api.md,
 // Window, Window events and lifecycle; architecture.md, Window, Window events and lifecycle). cog_test_run runs once
 // per page, so each test runs its body in a child, on a fake surface, so no GPU device is made; the page's events are
-// dispatched by the body's scripts.
+// dispatched by the body's scripts, and trusted input comes from the runner.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -53,6 +55,10 @@ static struct {
     float scale;
     bool focused;
     bool key_down, key_released;
+    bool fullscreen;
+    bool cursor_locked;
+    cog_size display_size;
+    float refresh_rate;
 } read_in_update;
 
 static void update_reading(void *) {
@@ -62,6 +68,10 @@ static void update_reading(void *) {
     read_in_update.focused = cog_has_window_focus();
     read_in_update.key_down = cog_is_key_down(COG_KEY_A);
     read_in_update.key_released = cog_is_key_released(COG_KEY_A);
+    read_in_update.fullscreen = cog_is_window_fullscreen();
+    read_in_update.cursor_locked = cog_is_cursor_locked();
+    read_in_update.display_size = cog_get_display_size();
+    read_in_update.refresh_rate = cog_get_display_refresh_rate();
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -287,6 +297,272 @@ TEST(on_the_web_a_hidden_page_runs_the_last_update_at_once_none_while_hidden_and
     SKIP_WITHOUT_WEBGPU();
     struct test_child child;
     SPAWN(web_window_suspends_while_hidden, &child);
+    check_child(&child);
+}
+
+// Fullscreen: asked, the canvas stays windowed through a dispatched click and a trusted Escape, which give no user
+// activation, and goes fullscreen at the next trusted click, read from the next update; the browser leaving it reads
+// windowed, and so does the game asking it off.
+
+static const char canvas_is_fullscreen[] = "return document.fullscreenElement === document.querySelector('canvas');";
+
+// A click dispatched on the canvas by the page's script, untrusted: a mouse button's down, up and click.
+static const char dispatch_click[] =
+    "const canvas = document.querySelector('canvas');"
+    "for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])"
+    "  canvas.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type,"
+    "    {bubbles: true, clientX: 160, clientY: 120, pointerType: 'mouse'}));";
+
+// Where the runner's trusted clicks land: the canvas's middle, the child's page at the top left of the viewport.
+static void click_the_canvas(void) {
+    test_web_trusted_click(160, 120);
+}
+
+// Steps while the page's script says so, with no time limit.
+static void step_while(const char *script) {
+    while (test_web_run_script(script)) cog_test_step();
+}
+
+// The marker a child writes for its parent to skip on, when the browser refuses what the test needs.
+#define REFUSED_HERE "refused by this browser\n"
+
+static void check_fullscreen_at_the_next_click(void) {
+    test_web_run_script("document.addEventListener('fullscreenerror', () => window.cogRefused = true);");
+    // A click with nothing asked does nothing, and focuses the child's page, so its Escape reaches it.
+    click_the_canvas();
+    cog_test_step();
+    cog_set_window_fullscreen(true);
+    cog_test_step();
+    test_web_trusted_key_press("Escape");
+    test_web_run_script(dispatch_click);
+    cog_test_step();
+    cog_test_step();
+    CHECK(!test_web_run_script(canvas_is_fullscreen));
+    CHECK(!read_in_update.fullscreen);
+    click_the_canvas();
+    step_while("return document.fullscreenElement === null && !window.cogRefused;");
+    if (test_web_run_script("return window.cogRefused === true;")) {
+        printf(REFUSED_HERE);
+        return;
+    }
+    CHECK(test_web_run_script(canvas_is_fullscreen));
+    cog_test_step();
+    CHECK(read_in_update.fullscreen);
+    // Left through the browser.
+    test_web_run_script("document.exitFullscreen();");
+    step_while(canvas_is_fullscreen);
+    cog_test_step();
+    CHECK(!read_in_update.fullscreen);
+    // Asked again, then asked off by the game.
+    cog_set_window_fullscreen(true);
+    cog_test_step();
+    click_the_canvas();
+    step_while("return document.fullscreenElement === null;");
+    cog_test_step();
+    CHECK(read_in_update.fullscreen);
+    cog_set_window_fullscreen(false);
+    cog_test_step();
+    step_while(canvas_is_fullscreen);
+    cog_test_step();
+    CHECK(!read_in_update.fullscreen);
+}
+
+TEST_CHILD(web_window_goes_fullscreen_at_the_next_click) {
+    CHECK_EQ_INT(0, run_windowed(check_fullscreen_at_the_next_click));
+}
+
+TEST(on_the_web_fullscreen_waits_for_a_trusted_click_and_follows_the_browser_leaving_it) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_goes_fullscreen_at_the_next_click, &child);
+    if (strstr(child.output, REFUSED_HERE)) SKIP("this browser refuses fullscreen to the test's page");
+    check_child(&child);
+}
+
+// The lock: asked, the pointer stays free through a dispatched click and a trusted Escape, and is locked at the next
+// trusted click, read from the next update; the browser letting it go reads unlocked.
+
+static const char canvas_holds_the_lock[] = "return document.pointerLockElement === document.querySelector('canvas');";
+
+static void check_locking_at_the_next_click(void) {
+    test_web_run_script("document.addEventListener('pointerlockerror', () => window.cogRefused = true);");
+    click_the_canvas();
+    cog_test_step();
+    cog_set_cursor_locked(true);
+    cog_test_step();
+    test_web_trusted_key_press("Escape");
+    test_web_run_script(dispatch_click);
+    cog_test_step();
+    cog_test_step();
+    CHECK(!test_web_run_script(canvas_holds_the_lock));
+    CHECK(!read_in_update.cursor_locked);
+    click_the_canvas();
+    step_while("return document.pointerLockElement === null && !window.cogRefused;");
+    if (test_web_run_script("return window.cogRefused === true;")) {
+        printf(REFUSED_HERE);
+        return;
+    }
+    CHECK(test_web_run_script(canvas_holds_the_lock));
+    cog_test_step();
+    CHECK(read_in_update.cursor_locked);
+    // Let go by the browser.
+    test_web_run_script("document.exitPointerLock();");
+    step_while(canvas_holds_the_lock);
+    cog_test_step();
+    CHECK(!read_in_update.cursor_locked);
+}
+
+TEST_CHILD(web_window_locks_the_pointer_at_the_next_click) {
+    CHECK_EQ_INT(0, run_windowed(check_locking_at_the_next_click));
+}
+
+TEST(on_the_web_the_lock_waits_for_a_trusted_click_and_follows_the_browser_letting_it_go) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_locks_the_pointer_at_the_next_click, &child);
+    if (strstr(child.output, REFUSED_HERE)) SKIP("this browser refuses the pointer lock to the test's page");
+    check_child(&child);
+}
+
+// Refusals: the browser refusing fullscreen or the lock, stood in for by the canvas's requests replaced with ones that
+// refuse, leaves both off and logs why.
+
+static void check_refusals(void) {
+    test_web_run_script("const refuse = (what) => function () { return Promise.reject(new TypeError(what)); };"
+                        "HTMLCanvasElement.prototype.requestFullscreen = refuse('no fullscreen today');"
+                        "HTMLCanvasElement.prototype.requestPointerLock = refuse('no lock today');");
+    cog_test_step();
+    cog_set_window_fullscreen(true);
+    cog_set_cursor_locked(true);
+    cog_test_step();
+    click_the_canvas();
+    cog_test_step();
+    cog_test_step();
+    CHECK(!read_in_update.fullscreen);
+    CHECK(!read_in_update.cursor_locked);
+}
+
+TEST_CHILD(web_window_logs_refusals) {
+    CHECK_EQ_INT(0, run_windowed(check_refusals));
+}
+
+TEST(on_the_web_fullscreen_or_a_lock_the_browser_refuses_stays_off_and_is_logged_with_why) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_logs_refusals, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "cog_set_window_fullscreen: the browser refused fullscreen: no fullscreen today\n"));
+    CHECK(strstr(child.output, "cog_set_cursor_locked: the browser refused the pointer lock: no lock today\n"));
+}
+
+// The cursor: the arrow's CSS cursor until set, each shape's from the step after it is set, none while hidden, and
+// a shape set while hidden shown once visible again.
+
+static const char *const css_cursors[] = {"default",   "text",      "pointer",     "crosshair",
+                                          "ew-resize", "ns-resize", "not-allowed", "wait"};
+
+static bool canvas_cursor_is(const char *css) {
+    char script[128];
+    snprintf(script, sizeof script, "return document.querySelector('canvas').style.cursor === '%s';", css);
+    return test_web_run_script(script);
+}
+
+static void check_setting_the_cursor(void) {
+    cog_test_step();
+    CHECK(canvas_cursor_is("default"));
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+        cog_set_cursor(shape);
+        CHECK(canvas_cursor_is(css_cursors[shape ? shape - 1 : 0]));
+        cog_test_step();
+        CHECK(canvas_cursor_is(css_cursors[shape]));
+    }
+    cog_set_cursor_visible(false);
+    cog_test_step();
+    CHECK(canvas_cursor_is("none"));
+    cog_set_cursor(COG_CURSOR_HAND);
+    cog_test_step();
+    CHECK(canvas_cursor_is("none"));
+    cog_set_cursor_visible(true);
+    cog_test_step();
+    CHECK(canvas_cursor_is("pointer"));
+}
+
+TEST_CHILD(web_window_sets_the_cursor) {
+    CHECK_EQ_INT(0, run_windowed(check_setting_the_cursor));
+}
+
+TEST(on_the_web_each_cursor_is_its_css_cursor_on_the_canvas_and_hiding_sets_none) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_sets_the_cursor, &child);
+    check_child(&child);
+}
+
+// The cursor's setters open no canvas: frames of the canvas's window, as cog_run's while windowless, leave it
+// untouched, and it opens with them only once a window setter asks for it.
+
+static void check_setting_the_cursor_windowless(void) {
+    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    cog_set_cursor_visible(false);
+    cog_set_cursor_locked(true);
+    for (int i = 0; i < 3; i++) cog_test_step();
+    CHECK(!cog_is_window_created());
+    CHECK(canvas_cursor_is(""));
+    CHECK(test_web_run_script("return document.querySelector('canvas').style.width === '';"));
+    cog_set_window_title("Game");
+    cog_test_step();
+    cog_test_step();
+    CHECK(cog_is_window_created());
+    CHECK(canvas_cursor_is("none"));
+}
+
+TEST_CHILD(web_window_stays_closed_after_the_cursor_setters) {
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    cog_hooks.begin_frame = cog_web_window_begin_frame;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking,
+                                     (void *)check_setting_the_cursor_windowless));
+}
+
+TEST(on_the_web_the_cursors_setters_open_no_canvas_and_apply_as_it_opens) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_stays_closed_after_the_cursor_setters, &child);
+    check_child(&child);
+}
+
+// The display: the screen's size times the device pixel ratio, following the ratio, and the refresh rate the
+// animation frames come at, measured from their timestamps, which a slow frame now and then leaves as it is. The test
+// gives the frames their timestamps, 1/72 s apart but every tenth frame's, 100 ms, so the rate does not rest on the
+// real frames' timing.
+
+static void check_the_display(void) {
+    test_web_run_script("const requestFrame = window.requestAnimationFrame.bind(window);"
+                        "let frames = 0, time = performance.now();"
+                        "window.requestAnimationFrame = (callback) => requestFrame(() => {"
+                        "  time += ++frames % 10 === 0 ? 100 : 1000 / 72;"
+                        "  callback(time);"
+                        "});");
+    for (int i = 0; i < 40; i++) cog_test_step();
+    CHECK_EQ_INT(test_web_run_script("return Math.round(screen.width * devicePixelRatio);"),
+                 read_in_update.display_size.w);
+    CHECK_EQ_INT(test_web_run_script("return Math.round(screen.height * devicePixelRatio);"),
+                 read_in_update.display_size.h);
+    CHECK_EQ_FLOAT(72, read_in_update.refresh_rate, 0.001);
+    test_web_run_script("Object.defineProperty(window, 'devicePixelRatio', {get: () => 2, configurable: true});");
+    cog_test_step();
+    CHECK_EQ_INT(test_web_run_script("return screen.width * 2;"), read_in_update.display_size.w);
+    CHECK_EQ_INT(test_web_run_script("return screen.height * 2;"), read_in_update.display_size.h);
+}
+
+TEST_CHILD(web_window_reads_the_display) {
+    CHECK_EQ_INT(0, run_windowed(check_the_display));
+}
+
+TEST(on_the_web_the_display_is_the_screen_times_the_ratio_at_the_rate_the_animation_frames_come) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_window_reads_the_display, &child);
     check_child(&child);
 }
 
