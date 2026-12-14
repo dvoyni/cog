@@ -8,8 +8,19 @@
 // following the screen take. The offscreen target, and every pass, draw, dispatch and readback, are still to come;
 // shaders and pipelines are made through gfx/gpu.h's shared code once the device has come, and textures neither grow
 // nor have their mips generated, which need command encoders (api.md, Handles and formats, Buffers, Textures,
-// Samplers, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h). All of
-// it is the main thread's, but the formats and the adapter's info, which any thread reads.
+// Samplers, Shaders, Pipelines, Passes, Drawing, Readback; architecture.md, Graphics, Window and Errors; gfx.h).
+//
+// Device loss (architecture.md, Resources, Device loss): the browser tells of a lost device through its lost callback,
+// as it drops a background tab's GPU process or the page's own script destroys it, and cog_test_lose_device destroys
+// it at the next acquire. Either way the device, its queue and its adapter are let go at once, so the browser's report
+// of a device cog destroyed itself is never delivered, and from then until the new device comes there is no device:
+// frames render nothing and uploads wait, as before the first. A browser's adapter gives one device only, so a new
+// adapter is asked for, then a device, each given at a later frame's acquire; with it the canvas is configured again,
+// gfx's shared loss.c loses what the old device held, requests its ids again and records the lost event, and the
+// uploads waiting are made. That frame renders nothing either, so, as natively, none renders between the loss and the
+// lost event's update. No new adapter or device ends the engine.
+//
+// All of it is the main thread's, but the formats and the adapter's info, which any thread reads.
 
 #include "core/core.h"
 #include "gfx/gpu.h"
@@ -35,6 +46,7 @@ static struct {
     cog_gfx_object *screen;
     cog_gfx_texture screen_handle;
     cog_size (*pixels)(void); // an offscreen test's size now, which the textures following the screen take
+    bool lost; // the device was lost, and a new adapter, then a new device, asked for: false once it has come
 } gpu;
 
 // From acquiring a target to presenting it: while the render callback runs.
@@ -164,22 +176,56 @@ const char *cog_gfx_adapter_name(void) {
     return __atomic_load_n(&adapter_known, __ATOMIC_ACQUIRE) ? adapter_name : "";
 }
 
-// The device, from wgpuInstanceProcessEvents, or from inside its request as wgpu-native gives it: its queue and
-// formats kept, then the uploads waiting for it made.
+// The problem the engine stops with when no device comes: first_time's, or after a loss, that the lost device cannot be
+// made again.
+static const char *device_problem(const char *first_time) {
+    return gpu.lost ? "the lost GPU device cannot be made again" : first_time;
+}
+
+// The device, from wgpuInstanceProcessEvents: its queue and formats kept, the canvas configured for it, and after a
+// loss, what the lost device held lost and its ids requested again; then the uploads waiting for it made, on it.
 static void device_given(WGPURequestDeviceStatus, WGPUDevice device, WGPUStringView why, void *, void *) {
-    if (!device) cannot_go_on("no GPU device", why);
+    if (!device) cannot_go_on(device_problem("no GPU device"), why);
     gpu.device = device;
     gpu.queue = wgpuDeviceGetQueue(device);
     keep_supported_formats(device);
     if (gpu.surface) configure_canvas();
+    if (gpu.lost) {
+        gpu.lost = false;
+        cog_gfx_lose_made();
+    }
     cog_gfx_upload_waiting();
+}
+
+static void request_adapter(void);
+
+// Lets the lost device go, its queue and adapter with it, and asks for a new adapter, then a new device: until it
+// comes there is no device. A lost device's own report, if still to come, is never delivered once it is let go.
+static void lose_device(void) {
+    wgpuQueueRelease(gpu.queue);
+    wgpuDeviceRelease(gpu.device);
+    wgpuAdapterRelease(gpu.adapter);
+    gpu.queue = nullptr;
+    gpu.device = nullptr;
+    gpu.adapter = nullptr;
+    gpu.lost = true;
+    request_adapter();
+}
+
+// The browser's report of the device's loss, from wgpuInstanceProcessEvents: lost as the browser drops it, or
+// destroyed by the page's own script, it is made again. One never made, or no longer held, is not the device's.
+static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, WGPUStringView, void *, void *) {
+    if (reason == WGPUDeviceLostReason_FailedCreation || reason == WGPUDeviceLostReason_CallbackCancelled ||
+        *device != gpu.device)
+        return;
+    lose_device();
 }
 
 // Asks the adapter for the device, with each of these features it has: float32-filterable, so 32-bit float textures
 // can be bound to the filterable bindings reflection gives every f32 texture; bgra8unorm-storage, for BGRA8 storage
 // textures; and the texture compressions, unless a test asks for none.
 static void request_device(WGPUAdapter adapter) {
-    if (cog_gfx_device_failure) cannot_go_on("no GPU device", string_view(cog_gfx_device_failure));
+    if (cog_gfx_device_failure) cannot_go_on(device_problem("no GPU device"), string_view(cog_gfx_device_failure));
     static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
     static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
                                                    WGPUFeatureName_TextureCompressionETC2,
@@ -194,6 +240,7 @@ static void request_device(WGPUAdapter adapter) {
         .requiredFeatureCount = count,
         .requiredFeatures = features,
         .uncapturedErrorCallbackInfo = {.callback = uncaptured_error},
+        .deviceLostCallbackInfo = {.mode = WGPUCallbackMode_AllowProcessEvents, .callback = device_lost},
     };
     wgpuAdapterRequestDevice(adapter, &desc,
                              (WGPURequestDeviceCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
@@ -201,7 +248,7 @@ static void request_device(WGPUAdapter adapter) {
 }
 
 static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStringView why, void *, void *) {
-    if (!adapter) cannot_go_on("no GPU adapter", why);
+    if (!adapter) cannot_go_on(device_problem("no GPU adapter"), why);
     gpu.adapter = adapter;
     keep_adapter_info(adapter);
     request_device(adapter);
@@ -241,12 +288,24 @@ WGPUQueue cog_gfx_queue(void) {
 
 // ---- Frames
 
-// Delivers the answers that came since the last frame, the device's among them, then once there is a device, gives the
-// sRGB view of the canvas's texture, at the canvas's size now, which the textures following the screen take first.
+// Destroys the device for a loss cog_test_lose_device asked for, if there is one, then delivers the answers that came
+// since the last frame, the device's and its loss among them. Whether the frame renders: there is a device, and it is
+// no new one replacing a lost device, which, as natively, renders from the next frame, once the lost event has come.
+static bool take_answers(void) {
+    if (gpu.device && cog_gfx_loss_asked()) {
+        wgpuDeviceDestroy(gpu.device);
+        lose_device();
+    }
+    bool replacing = gpu.lost;
+    wgpuInstanceProcessEvents(gpu.instance);
+    return gpu.device && !replacing;
+}
+
+// Takes the answers, then once there is a device, gives the sRGB view of the canvas's texture, at the canvas's size
+// now, which the textures following the screen take first.
 cog_gfx_texture cog_gfx_acquire_window(void) {
     if (!gpu.instance) return (cog_gfx_texture){};
-    wgpuInstanceProcessEvents(gpu.instance);
-    if (!gpu.device) return (cog_gfx_texture){};
+    if (!take_answers()) return (cog_gfx_texture){};
     WGPUSurfaceTexture acquired = {};
     wgpuSurfaceGetCurrentTexture(gpu.surface, &acquired);
     if (acquired.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal) return (cog_gfx_texture){};
@@ -274,11 +333,11 @@ void cog_gfx_present_window(void) {
     set_screen(nullptr, nullptr, cog_gfx_mip_size(&gpu.screen->texture, 0));
 }
 
-// Delivers the answers that came since the last frame, the device's among them, then makes the textures following the
-// screen again at the test's size, if it changed; with no offscreen target yet, there is no target to give.
+// Takes the answers, then makes the textures following the screen again at the test's size, if it changed; with no
+// offscreen target yet, there is no target to give.
 cog_gfx_texture cog_gfx_acquire_offscreen(void) {
     if (!gpu.instance) return (cog_gfx_texture){};
-    wgpuInstanceProcessEvents(gpu.instance);
+    take_answers();
     if (gpu.device) cog_gfx_follow_screen(gpu.pixels());
     return (cog_gfx_texture){};
 }

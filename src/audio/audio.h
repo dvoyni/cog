@@ -44,9 +44,9 @@ void cog_audio_reader_close(cog_audio_reader *reader);
 // job item, then turns it READY, or FAILED with the reason logged. A decoded sound reads READY once all of it is
 // decoded into its frames, a streamed one once its format is read: it keeps its file, which each voice of it decodes
 // as it plays (stream.c). On the web the browser decodes a decoded sound, while the item is called again each frame,
-// and cog's decoders only a file it refuses; either way its frames go to cog.js (web/sound.c). The rendering thread
-// takes a reference on each sound its voices play, so a sound lives until its handle, its read and every voice of it
-// have let it go.
+// and cog's decoders read only its format, and decode only a file the browser refuses; either way its frames go to
+// cog.js (web/sound.c). The rendering thread takes a reference on each sound its voices play, so a sound lives until
+// its handle, its read and every voice of it have let it go.
 
 typedef struct cog_audio_sound {
     uint64_t handle;
@@ -287,8 +287,8 @@ double cog_audio_web_time(void);
 // as natively, and cog.js takes the frames they give.
 
 // Starts the browser decoding sound's file, at the first call, or sees how far it has got: false while it decodes.
-// Once it is done, true, with sound holding the AudioBuffer and its format, or no buffer if the browser left the file
-// to cog's decoders.
+// Once it is done, true, with sound holding the AudioBuffer, or no buffer if the browser left the file to cog's
+// decoders. sound's format stays the file's, which cog's decoders read first.
 bool cog_audio_web_decode_by_browser(cog_audio_sound *sound);
 
 // Hands the frames of sound, a decoded sound READY from cog's decoders, to cog.js as its AudioBuffer, and frees them.

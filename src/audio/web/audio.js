@@ -596,17 +596,13 @@ cogImports.audio_decode = (file, size, sampleRate) => {
   return number;
 };
 
-cogImports.audio_decoded = (number, frameCount, channels) => {
+cogImports.audio_decoded = (number) => {
   const entry = sounds.buffers.get(number);
   if (entry.refused) {
     sounds.buffers.delete(number);
     return -1;
   }
-  if (!entry.buffer) return 0;
-  const memory = new DataView(game.exports.memory.buffer);
-  memory.setUint32(frameCount, entry.buffer.length, true);
-  memory.setUint32(channels, entry.buffer.numberOfChannels, true);
-  return 1;
+  return entry.buffer ? 1 : 0;
 };
 
 cogImports.audio_buffer_make = (frames, frameCount, channels, sampleRate) => {

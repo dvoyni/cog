@@ -382,6 +382,13 @@ static bool heard_it(const char *text) {
     return false;
 }
 
+// Whether the sink heard an error message starting with start.
+static bool heard_starting(const char *start) {
+    for (int i = 0; i < heard_count(); i++)
+        if (!strncmp(heard.messages[i], start, strlen(start))) return true;
+    return false;
+}
+
 static const char not_an_image[] = "this is no image";
 
 static void check_failing(void) {
@@ -415,9 +422,7 @@ static void check_failing(void) {
     CHECK(heard_it(expected));
     snprintf(expected, sizeof expected,
              "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": the PNG does not decode: ", truncated.id, atlas.id);
-    bool truncated_heard = false;
-    for (int i = 0; i < heard_count(); i++) truncated_heard |= !strncmp(heard.messages[i], expected, strlen(expected));
-    CHECK(truncated_heard);
+    CHECK(heard_starting(expected));
     snprintf(expected, sizeof expected,
              "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64
              ": {16385, 1} with its padding is larger than the atlas's page of 64",
@@ -439,10 +444,68 @@ TEST_CHILD(fails_images_into_atlases) {
 }
 
 TEST(a_file_no_image_a_truncated_one_and_one_larger_than_a_page_fail_logged_naming_the_atlas_with_no_last_error) {
-    SKIP_IF_WEB_LACKS(1620);
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(fails_images_into_atlases, &child);
     check_child(&child);
+}
+
+// ---- PENDING with size 0 until decoded, then READY at its size, or FAILED, undrawn
+
+static void check_settled(void) {
+    cog_on_log(hear, nullptr);
+    hold_images(true);
+    cog_gfx_atlas rgba = atlas_of(COG_GFX_FORMAT_RGBA8_SRGB), r8 = atlas_of(COG_GFX_FORMAT_R8);
+    cog_gfx_sprite png = insert_image(rgba, COG_BYTES(rgba_png)), grey = insert_image(r8, COG_BYTES(grey_png));
+    cog_gfx_sprite wrapped = cog_gfx_atlas_insert_image(cog_new_resource_id(), rgba, COG_BYTES(rgb_png),
+                                                        &(cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP});
+    cog_gfx_sprite webp = insert_image(rgba, COG_BYTES(dot_webp));
+    cog_gfx_sprite truncated = insert_image(rgba, (cog_bytes){rgba_png, sizeof rgba_png / 2});
+    cog_gfx_sprite sprites[] = {png, grey, wrapped, webp, truncated};
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < 5; i++) {
+        CHECK(sprites[i].id != 0);
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_sprite_get_state(sprites[i]));
+        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprites[i]);
+        CHECK(info.size.w == 0 && info.size.h == 0 && info.uv.w == 0);
+    }
+    hold_images(false);
+    for (int i = 0; i < 5; i++) CHECK(step_until_settled(sprites[i]));
+    // An R8 atlas takes a greyscale PNG, and a sprite wraps, decoded alike.
+    for (int i = 0; i < 3; i++) {
+        CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(sprites[i]));
+        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprites[i]);
+        CHECK(info.size.w == 4 && info.size.h == 4 && info.uv.w == 4.0f / 64);
+    }
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_sprite_get_state(webp));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_sprite_get_state(truncated));
+    CHECK_EQ_INT(0, cog_gfx_sprite_get_info(webp).size.w);
+    // Found later: no call failed. Each failure is logged once its sprite reads FAILED, from the worker that decoded
+    // it, so the sink waits for both.
+    CHECK_EQ_STR("", cog_get_last_error());
+    while (heard_count() < 2) CHECK(cog_test_step());
+    char expected[256];
+    snprintf(expected, sizeof expected, "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": not a PNG or JPEG",
+             webp.id, rgba.id);
+    CHECK(heard_it(expected));
+    snprintf(expected, sizeof expected,
+             "sprite 0x%016" PRIx64 ": into atlas 0x%016" PRIx64 ": the PNG does not decode: ", truncated.id, rgba.id);
+    CHECK(heard_starting(expected));
+    cog_on_log(nullptr, nullptr);
+    cog_gfx_atlas_destroy(rgba);
+    cog_gfx_atlas_destroy(r8);
+}
+
+BODY(check_settled)
+
+TEST_CHILD(sprite_settles_undrawn) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body_check_settled, nullptr));
+}
+
+TEST(image_sprites_read_pending_with_size_0_until_decoded_then_ready_at_their_size_or_failed_for_a_webp_or_bad_png) {
+    struct test_child child;
+    SPAWN(sprite_settles_undrawn, &child);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 // ---- updates

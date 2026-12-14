@@ -78,9 +78,7 @@ bool cog_gfx_cell_of(cog_gfx_cells cells, cog_size size, cog_gfx_cell *cell) {
     return true;
 }
 
-// The sprite's pixel, across or down, of a sprite size pixels long, that its cell's pixel at, from the sprite's first,
-// takes.
-static int32_t source(int32_t at, int32_t size, bool wrap) {
+int32_t cog_gfx_cell_source(int32_t at, int32_t size, bool wrap) {
     if (wrap) return (at % size + size) % size;
     return at < 0 ? 0 : at < size ? at : size - 1;
 }
@@ -90,14 +88,15 @@ static int32_t source(int32_t at, int32_t size, bool wrap) {
 static void pad(char *to, const char *from, int32_t x, int32_t end, int32_t lead, int32_t width, uint32_t pixel_bytes,
                 bool wrap) {
     for (; x < end; x++)
-        memcpy(to + (size_t)x * pixel_bytes, from + (size_t)source(x - lead, width, wrap) * pixel_bytes, pixel_bytes);
+        memcpy(to + (size_t)x * pixel_bytes, from + (size_t)cog_gfx_cell_source(x - lead, width, wrap) * pixel_bytes,
+               pixel_bytes);
 }
 
 void cog_gfx_fill_cell(void *cell_pixels, cog_gfx_cell cell, const void *pixels, cog_size size, uint32_t pixel_bytes,
                        bool wrap) {
     size_t row = (size_t)size.w * pixel_bytes;
     for (int32_t y = 0; y < cell.size.h; y++) {
-        const char *from = (const char *)pixels + (size_t)source(y - cell.lead, size.h, wrap) * row;
+        const char *from = (const char *)pixels + (size_t)cog_gfx_cell_source(y - cell.lead, size.h, wrap) * row;
         char *to = (char *)cell_pixels + (size_t)y * (size_t)cell.size.w * pixel_bytes;
         pad(to, from, 0, cell.lead, cell.lead, size.w, pixel_bytes, wrap);
         memcpy(to + (size_t)cell.lead * pixel_bytes, from, row);
