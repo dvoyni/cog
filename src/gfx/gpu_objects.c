@@ -136,6 +136,9 @@ WGPUTextureDescriptor cog_gfx_texture_descriptor(const cog_gfx_texture_shape *sh
     if (shape->render_target || (shape->mips > 1 && cog_gfx_mips_generated(shape, nullptr, 0)))
         usage |= WGPUTextureUsage_RenderAttachment;
     if (shape->storage) usage |= WGPUTextureUsage_StorageBinding;
+#if defined(__wasm__)
+    if (shape->images) usage |= WGPUTextureUsage_RenderAttachment;
+#endif
     cog_size size = cog_gfx_mip_size(shape, 0);
     return (WGPUTextureDescriptor){
         .usage = usage,
@@ -278,9 +281,16 @@ void cog_gfx_unmake(cog_gfx_object *object) {
 
 bool cog_gfx_write_texture(const cog_gfx_write *write, char why[cog_gfx_why_size]) {
     cog_gfx_catch_errors();
-    write_region(write->object, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
-                 write->size, 1, write->data, write->bytes);
-    return cog_gfx_object_caught(write->object, nullptr, refused_write, why);
+    bool copied = true;
+#if defined(__wasm__)
+    if (write->bitmap.bitmap)
+        copied = cog_gfx_copy_bitmap(write, why);
+    else
+#endif
+        write_region(write->object, write->mip, (WGPUOrigin3D){(uint32_t)write->x, (uint32_t)write->y, write->layer},
+                     write->size, 1, write->data, write->bytes);
+    // The catch ends either way.
+    return cog_gfx_object_caught(write->object, nullptr, refused_write, why) && copied;
 }
 
 bool cog_gfx_write_buffer(const cog_gfx_write *write, char why[cog_gfx_why_size]) {

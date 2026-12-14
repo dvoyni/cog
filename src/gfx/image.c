@@ -1,7 +1,8 @@
 // Textures from PNG and JPEG files (api.md, Textures; architecture.md, Graphics, Resources and Errors; gfx.h): the
 // file copied and the texture put into its handle at once, PENDING and decoding, then decoded by a background job
 // item under the background budget, through cog_gfx_image_decode, the one step the web replaces with the browser's
-// decoder. The upload with its pixels and a full chain of mips follow on the main thread.
+// decoder, which the item waits for, running again until it has answered. The upload with its pixels, or with the
+// browser's decoded image, and a full chain of mips follow on the main thread.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -11,25 +12,33 @@
 
 bool cog_gfx_image_decodes_held;
 
-// An image texture's file, copied, until decoded.
+// An image texture's file, copied, until decoded, and its decode.
 typedef struct decode {
     cog_gfx_object *texture; // holding its upload's reference
     void *file;
     size_t size;
+    cog_gfx_image image;
 } decode;
 
 static bool decode_item(void *payload, uint32_t) {
     if (__atomic_load_n(&cog_gfx_image_decodes_held, __ATOMIC_ACQUIRE)) return false;
     decode *d = payload;
-    cog_gfx_image image;
     char why[cog_gfx_why_size];
-    if (cog_gfx_image_decode((cog_bytes){d->file, d->size}, &image, why, sizeof why))
-        cog_gfx_image_decoded(d->texture, image);
-    else
-        cog_gfx_image_failed(d->texture, why);
+    switch (cog_gfx_image_decode((cog_bytes){d->file, d->size}, &d->image, why, sizeof why)) {
+    case COG_GFX_IMAGE_DECODING: return false;
+    case COG_GFX_IMAGE_DECODED: cog_gfx_image_decoded(d->texture, d->image); break;
+    case COG_GFX_IMAGE_FAILED: cog_gfx_image_failed(d->texture, why); break;
+    }
     cog_free(d->file);
     cog_free(d);
     return true;
+}
+
+const char *cog_gfx_image_kind(cog_bytes file) {
+    static const uint8_t png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, jpeg[] = {0xff, 0xd8, 0xff};
+    if (file.size >= sizeof png && !memcmp(file.ptr, png, sizeof png)) return "PNG";
+    if (file.size >= sizeof jpeg && !memcmp(file.ptr, jpeg, sizeof jpeg)) return "JPEG";
+    return nullptr;
 }
 
 bool cog_gfx_image_file_ok(cog_bytes file, const char *call) {
@@ -53,6 +62,7 @@ cog_gfx_texture cog_gfx_texture_create_image(cog_resource res, cog_bytes file, b
         .layers = 1,
         .mips = 1,
         .samples = 1,
+        .images = true,
     };
     texture->decoding = true;
     // Copied before the put, as a refused put destroys the texture.

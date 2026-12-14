@@ -27,6 +27,12 @@ void cog_gfx_catch_errors(void);
 bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *object),
                            void (*refused)(cog_gfx_object *object, const char *why), char why[cog_gfx_why_size]);
 
+#if defined(__wasm__)
+// On the web alone: copies write's bitmap into its texture's region, as cog_gfx_bitmap_write says, inside the catch
+// cog_gfx_write_texture makes; false, with why, where the browser refused it at once.
+bool cog_gfx_copy_bitmap(const cog_gfx_write *write, char why[cog_gfx_why_size]);
+#endif
+
 // Drops the cached bind groups holding object, as its GPU object is released or replaced, and those made with layout,
 // as it goes: natively groups.c's; on the web there are none yet.
 void cog_gfx_bind_groups_forget(const cog_gfx_object *object);

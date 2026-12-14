@@ -6,6 +6,9 @@
 #include "gfx/gfx.h"
 #include "webgpu.h"
 
+// Declares a function cog.js gives game.wasm, as the "cog" module's import of name.
+#define COG_JS(name) [[clang::import_module("cog"), clang::import_name(name)]]
+
 // The page's canvas's surface, made from its WebGPU context, which webgpu.h has no source for: NULL where the canvas
 // gives none. The format the browser prefers the canvas in, navigator.gpu.getPreferredCanvasFormat()'s, plain.
 WGPUSurface cog_gfx_web_canvas_surface(WGPUInstance instance);
