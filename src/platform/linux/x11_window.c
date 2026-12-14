@@ -8,8 +8,9 @@
 // ConfigureNotify's size; FocusIn and FocusOut, but those of a grab, those to or from a child, NotifyInferior, and
 // those following the pointer under PointerRoot, NotifyPointer, as SDL ignores them; minimised while _NET_WM_STATE
 // holds _NET_WM_STATE_HIDDEN, which only a window manager sets; and the scale, Xft.dpi over 96 from the root's
-// RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events, keys
-// and XKB's, go to x11_keys.c, and text input's changes too; a focus loss drops a Compose sequence in progress.
+// RESOURCE_MANAGER, else GDK_SCALE, else 1, read again whenever the root's resources change. The keyboard's events,
+// keys and XKB's, go to x11_keys.c, and text input's changes too; IBus's input context follows the focus, and what IBus
+// sent is read after each frame's events; a focus loss drops a Compose sequence in progress.
 //
 // The minimum size and resizability are WM_NORMAL_HINTS: a window that isn't resizable has the size last given it as
 // both its minimum and its maximum, but while fullscreen is asked, so that the window manager can size it to the
@@ -23,6 +24,7 @@
 #define _DEFAULT_SOURCE
 
 #include "core/core.h"
+#include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
@@ -311,6 +313,7 @@ static void handle(XEvent *event) {
         // A child's focus is still the window's, and the pointer's position says nothing of the keyboard's focus.
         if (event->xfocus.detail == NotifyInferior || event->xfocus.detail == NotifyPointer) break;
         state.focused = event->type == FocusIn;
+        cog_ibus_set_focus(state.focused);
         if (!state.focused) cog_linux_drop_composition();
         report();
         if (!state.focused) cog_x11_cursor_focus_lost();
@@ -345,6 +348,7 @@ void cog_x11_read_events(void) {
         handle(&event);
     }
     cog_x11_follow_keyboard_changes();
+    cog_ibus_read();
     cog_x11_hold_cursor();
 }
 

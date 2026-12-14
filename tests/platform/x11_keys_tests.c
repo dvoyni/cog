@@ -22,6 +22,8 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
+#include "ibus_standin.h"
+#include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
 
@@ -484,15 +486,26 @@ static void update_typing(void *) {
 }
 
 // A window as run_window's, whose updates also ask for text input, typing through en_US.UTF-8's Compose table, and
-// with WAYLAND_DISPLAY unset, so that it is X11's.
-static int run_typing_window(cog_test_fn body) {
+// with WAYLAND_DISPLAY unset, so that it is X11's. Where keep_session_bus is false, there is no IBus to find: no
+// session bus, no IBUS_ADDRESS and no address file, so that Compose types from the first key.
+static int run_typing_window_with(cog_test_fn body, bool keep_session_bus) {
     unsetenv("WAYLAND_DISPLAY");
     setenv("LC_ALL", "en_US.UTF-8", 1);
     unsetenv("XCOMPOSEFILE");
+    if (!keep_session_bus) {
+        unsetenv("DBUS_SESSION_BUS_ADDRESS");
+        setenv("XDG_RUNTIME_DIR", "/nonexistent/cog-x11-keys", 1);
+    }
+    unsetenv("IBUS_ADDRESS");
+    setenv("XDG_CONFIG_HOME", "/nonexistent/cog-x11-keys", 1);
     cog_hooks.acquire = acquire_fake;
     cog_hooks.present = present_nothing;
     cog_on_update(update_typing, nullptr);
     return cog_test_run(&(cog_test_desc){.size = {320, 240}}, body, nullptr);
+}
+
+static int run_typing_window(cog_test_fn body) {
+    return run_typing_window_with(body, false);
 }
 
 // Text input asked through the update, then the step that applies it.
@@ -720,6 +733,85 @@ TEST(x11_on_us_intl_dead_acute_then_e_types_e_acute_with_compose_ralt_right_alt_
     test_at_end(load_plain_us_layout);
     struct test_child child;
     SPAWN(x11_text_composes, &child);
+    check_child(&child);
+}
+
+// IBus, served by the stand-in on the session bus dbus-run-session gives: XTest's keys handed to ProcessKeyEvent with
+// their keysyms, evdev codes and modifiers while text input is on, and still read as keys, the passed ones typing
+// their characters; none handed on once it is off; and the input context's focus following the window's.
+
+// Steps, IBus's answers received first, until nothing is awaited of it.
+static void settle_ibus(void) {
+    do {
+        cog_ibus_sync();
+        cog_test_step();
+    } while (cog_ibus_awaiting());
+}
+
+static char keys_handed_by_x11[256], typed_through_ibus[32], keys_after_off[256];
+static bool h_pressed_while_held, j_pressed_while_off;
+
+static int body_handing_keys_to_ibus(void *) {
+    if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    settle_ibus();
+    post_key(KEY_LEFTSHIFT, true);
+    tap_key(KEY_H);
+    post_key(KEY_LEFTSHIFT, false);
+    cog_test_step();
+    h_pressed_while_held = cog_is_key_pressed(COG_KEY_H);
+    settle_ibus();
+    copy_text(typed_through_ibus, sizeof typed_through_ibus);
+    standin_read(standin.keys, keys_handed_by_x11, sizeof keys_handed_by_x11);
+    turn_text_input(false);
+    tap_key(KEY_J);
+    cog_test_step();
+    j_pressed_while_off = cog_is_key_pressed(COG_KEY_J);
+    standin_read(standin.keys, keys_after_off, sizeof keys_after_off);
+    return 0;
+}
+
+TEST_CHILD(x11_ibus_hands_keys) {
+    CHECK_EQ_INT(0, run_typing_window_with(body_handing_keys_to_ibus, true));
+    CHECK_EQ_STR("ffe1 2a 0;48 23 1;48 23 40000001;ffe1 2a 40000001;", keys_handed_by_x11);
+    CHECK(h_pressed_while_held);
+    CHECK_EQ_STR("H", typed_through_ibus);
+    CHECK_EQ_STR(keys_handed_by_x11, keys_after_off);
+    CHECK(j_pressed_while_off);
+}
+
+TEST(x11_xtest_keys_with_text_input_on_reach_ibus_process_key_event_with_keysym_code_and_modifiers_and_none_while_off) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    RUN_UNDER_DBUS(x11_ibus_hands_keys, &child);
+    check_child(&child);
+}
+
+static char focus_seen_by_ibus[64];
+
+static int body_moving_focus_under_ibus(void *) {
+    if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
+    if (!focus_cogs_window()) return 1;
+    turn_text_input(true);
+    settle_ibus();
+    cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
+    if (!step_until(is_unfocused)) return 2;
+    if (!focus_cogs_window()) return 4;
+    cog_ibus_sync();
+    standin_read(standin.focus, focus_seen_by_ibus, sizeof focus_seen_by_ibus);
+    return 0;
+}
+
+TEST_CHILD(x11_ibus_follows_focus) {
+    CHECK_EQ_INT(0, run_typing_window_with(body_moving_focus_under_ibus, true));
+    CHECK_EQ_STR("in out in ", focus_seen_by_ibus);
+}
+
+TEST(x11_ibus_input_context_sees_focus_in_and_out_as_the_window_gains_and_loses_the_focus) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    RUN_UNDER_DBUS(x11_ibus_follows_focus, &child);
     check_child(&child);
 }
 
