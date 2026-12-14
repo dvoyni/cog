@@ -85,11 +85,70 @@ enum { LAYER_SPRITES = 1, LAYER_FLOOR = 2, LAYER_STONES = 4 };
 // The music: a streamed Ogg Vorbis loop from data.pack, on a bus of its own.
 #define MUSIC "music/night-rounds.ogg"
 
+// Progress: saved to SAVE_PATH as the app suspends and when a quit is asked to save, and read as the game starts.
+// The folder it goes to, in the user's data folder, is named after APP_NAME, which must never change, or players lose
+// their saves. It holds the level, the yard and the score as the yard began, so a new run lays that yard out again.
+#define APP_NAME "wickwalk"
+#define SAVE_PATH "saves/progress.txt"
+
 // Something in the yard: its node, its place in art pixels and its velocity in art pixels a second.
 typedef struct thing {
     cog_node node;
     cog_vec2 at, velocity;
 } thing;
+
+// controls.c: what the player asks of an update, from the keys and the mouse, any gamepad and the touch controls.
+//
+// - Keys and mouse: WASD or the arrows walk and a left click throws a spark at the cursor; Esc or P pause, and Esc or
+//   P again play on; at the close prompt, Y or Enter saves and quits, N quits and Esc plays on.
+// - A gamepad, of the standard layout: the left stick or the D-pad walks, south throws a spark the way the lamplighter
+//   faces, and start pauses and plays on; at the close prompt, south saves and quits, west quits and east plays on.
+// - Touch: a stick in the safe area's lower left corner walks while a finger drags it, and a button in its lower right
+//   throws a spark the way the lamplighter faces, each read by its finger's id, so both work at once. Paused, a tap
+//   plays on; at the close prompt, a tap on the left half saves and quits, and one on the right half plays on.
+// - F9, or three fingers down at once, loses the GPU device, as cog_test_lose_device does, to check the game survives.
+typedef enum input_method { INPUT_KEYS, INPUT_GAMEPAD, INPUT_TOUCH } input_method;
+
+typedef struct controls {
+    cog_vec2 way;          // the way to walk, a unit vector, or {0, 0} to stand
+    bool act;              // throw a spark
+    bool aimed;            // with act, from a click: at target, a window pixel; else the way the lamplighter faces
+    cog_vec2 target;
+    bool pause;            // pause, or play on while paused
+    bool save, quit, back; // at the close prompt: save and quit, quit without saving, or play on
+    bool lose_device;
+} controls;
+
+// The touch controls, each a disc of CONTROL_PIXELS art pixels drawn at CONTROL_SCALE times the zoom, so they stay
+// crisp, CONTROL_MARGIN of the same pixels inside the safe area. A finger going down within CONTROL_REACH times a
+// control's radius of its middle takes it. button_color fills the button's middle.
+enum { CONTROL_PIXELS = 16, CONTROL_SCALE = 2, CONTROL_MARGIN = 4, LOSS_FINGERS = 3 };
+constexpr float CONTROL_REACH = 1.5f, STICK_DEAD_ZONE = 0.25f;
+#define LOSS_KEY COG_KEY_F9
+extern const cog_color button_color;
+
+typedef struct touch_controls {
+    bool shown;                 // since the first touch, and from the start on phones
+    cog_rect fitted_area;       // the safe area they were last placed in
+    cog_size fitted_size;
+    int fitted_zoom;
+    cog_vec2 stick_at, button_at;   // their middles, in window pixels
+    float radius;               // in window pixels
+    bool stick_held, button_held;
+    uint64_t stick_finger, button_finger;   // the ids of the fingers holding them
+    cog_node stick, knob, button;
+} touch_controls;
+
+// Creates the touch controls' nodes, hidden until the first touch but on phones.
+void controls_create(void);
+// Reads what the player asks of this update, placing the touch controls in the window's safe area first.
+controls controls_read(void);
+// The line of help naming the controls of the input last used, and the close prompt's and the pause menu's messages.
+const char *controls_help(void);
+const char *controls_pause_message(void);
+const char *controls_close_message(void);
+// A hit felt: the gamepads rumble and the phone vibrates.
+void controls_feel_hit(void);
 
 typedef struct game_state {
     cog_scene scene;
@@ -146,6 +205,23 @@ typedef struct game_state {
     struct {
         cog_sound hit, light, clear, crackle;
     } sounds;
+
+    // The level after the one played, loaded ahead while it is played, which a low memory warning unloads; -1 while
+    // none is.
+    int preloaded_index;
+    cog_fs_rw saves;          // the user data folder's, mounted at "saves"
+    cog_file save_read;       // the save's read as the game starts, 0 once it is done
+    uint32_t yard_score;      // the score as the yard began, which a save keeps
+
+    // What holds the yard still: the pause menu, the close prompt, and the reload after a device loss, which the
+    // loading screen covers until the progress event says loading is done.
+    bool paused, closing, recovering;
+    uint32_t reload_progress_events;   // the progress events heard during reloads after a device loss
+    input_method input;       // the input last used, whose controls the help and the messages name
+    int gamepad;              // the gamepad last used, whose name picks the prompts' button names
+    cog_vec2 facing;          // the way the lamplighter last walked, a unit vector, which a spark not aimed flies
+    touch_controls touch;
+    char controls_line[96];   // what the controls' line of help shows
 } game_state;
 
 extern game_state game;

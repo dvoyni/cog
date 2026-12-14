@@ -6,8 +6,15 @@
 // the cursor; the help's two lines are drawn in the walls, crisp at every zoom, and nowhere on the yard's floor; the
 // next level loads while the music plays on, and unloads the one before with what only it held; a level missing from
 // the pack fails, and the game says so and goes on; the score appears whole; a cube's face toward the moon is the
-// brighter; and a close quits. The game's data reaches it through a file system the tests provide, holding its files
-// embedded, so they read no folder of anyone's.
+// brighter; two fingers walk and throw at once on the touch controls, which sit in the safe area as it changes; a
+// gamepad walks and throws, and leaving pauses; losing focus pauses; a save made as the app suspends reads back and a
+// new run starts from it; a close asks whether to save, and confirming saves and quits; the debug key and the touch
+// gesture lose the device, and the game comes back under its loading screen drawing as before; and a low memory
+// warning unloads the level loaded ahead. The game's data reaches it through a file system the tests provide, holding
+// its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's.
+
+// setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
+#define _DEFAULT_SOURCE
 
 #include "scene/scene.h"
 #include "cog.h"
@@ -21,6 +28,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef near
+#undef far
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 // The frame its table names at time seconds into the walk: the first whose end lies past time, else the last, each end
 // the sum of the durations up to it, as a flipbook sums them.
@@ -114,10 +131,105 @@ static void data_list(void *, cog_fs_request request, const char *) {
 
 static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullptr, nullptr};
 
-// Starts the game as its main() does, its data mounted in its pack's place, and runs checks offscreen in place of
-// cog_run, with no audio device.
+// ---- the saves' home
+
+// The user data folder the game's saves go to is pointed into a home of the tests' own: APPDATA at it on Windows,
+// XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other child
+// makes its own, removed as it exits.
+#define SAVES_HOME "WICKWALK_TESTS_SAVES_HOME"
+enum { PATH_SIZE = 600 };
+
+static void set_variable(const char *name, const char *value) {
+#if defined(_WIN32)
+    SetEnvironmentVariableA(name, value);
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+// Makes a new, empty home folder for the saves into home: false if it cannot.
+static bool make_home(char home[PATH_SIZE]) {
+#if defined(_WIN32)
+    char temp[MAX_PATH + 1];
+    DWORD length = GetTempPathA(sizeof temp, temp);
+    if (length == 0 || length > MAX_PATH) return false;
+    for (unsigned n = 0; n < 1000; n++) {
+        snprintf(home, PATH_SIZE, "%swickwalk-tests-%lu-%u", temp, (unsigned long)GetCurrentProcessId(), n);
+        if (CreateDirectoryA(home, nullptr)) return true;
+    }
+    return false;
+#else
+    const char *temp = getenv("TMPDIR");
+    snprintf(home, PATH_SIZE, "%s/wickwalk-tests-XXXXXX", temp && *temp ? temp : "/tmp");
+    return mkdtemp(home) != nullptr;
+#endif
+}
+
+// The save's file under home, then the folders above it up to home, deepest first: their count.
+static int save_paths(const char *home, char paths[4][PATH_SIZE]) {
+#if defined(__APPLE__)
+    snprintf(paths[1], PATH_SIZE, "%s/Library/Application Support/" APP_NAME, home);
+    snprintf(paths[2], PATH_SIZE, "%s/Library/Application Support", home);
+    snprintf(paths[3], PATH_SIZE, "%s/Library", home);
+#else
+    snprintf(paths[1], PATH_SIZE, "%s/" APP_NAME, home);
+#endif
+    snprintf(paths[0], PATH_SIZE, "%s/progress.txt", paths[1]);
+#if defined(__APPLE__)
+    return 4;
+#else
+    return 2;
+#endif
+}
+
+// Removes the save from home, and the folders it made, and home, if nothing else is in them.
+static void remove_home(const char *home) {
+    char paths[4][PATH_SIZE];
+    int count = save_paths(home, paths);
+    remove(paths[0]);
+    for (int i = 1; i <= count; i++) {
+        const char *folder = i < count ? paths[i] : home;
+#if defined(_WIN32)
+        RemoveDirectoryA(folder);
+#else
+        rmdir(folder);
+#endif
+    }
+}
+
+static char saves_home[PATH_SIZE];
+
+static void remove_saves_home(void) {
+    remove_home(saves_home);
+}
+
+// Points the user data folder at the home SAVES_HOME names, or at a new one of this child's own.
+static void use_saves_home(void) {
+    const char *shared = getenv(SAVES_HOME);
+    if (shared) {
+        snprintf(saves_home, sizeof saves_home, "%s", shared);
+    } else {
+        if (!make_home(saves_home)) {
+            fprintf(stderr, "no home for the saves could be made\n");
+            exit(1);
+        }
+        atexit(remove_saves_home);
+    }
+#if defined(_WIN32)
+    set_variable("APPDATA", saves_home);
+#elif defined(__APPLE__)
+    set_variable("HOME", saves_home);
+#else
+    set_variable("XDG_DATA_HOME", saves_home);
+#endif
+}
+
+// Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
+// checks offscreen in place of cog_run, with no audio device.
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
+    use_saves_home();
     cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
     game_start();
     cog_fs_unmount(game.data_pack);
@@ -145,14 +257,15 @@ static bool rasterized(cog_gfx_font font, const char *text, const cog_gfx_text_s
 // ready, the first level is laid out with its materials and the music plays, then while the variants of the shaders a
 // render asked for compile, so the next render draws the yard whole. False if the game quit first.
 static bool settle(void) {
-    static const char *const ids[] = {WALK_SHEET, "art/wall", "art/floor", "art/life", "art/lantern",
-                                      "art/lantern-lit", "art/wisp", "art/spark", HELP_FONT, MUSIC};
+    static const char *const ids[] = {WALK_SHEET,  "art/wall",  "art/floor", "art/life",   "art/lantern",
+                                      "art/lantern-lit", "art/wisp", "art/spark", "art/stick", "art/knob",
+                                      "art/button", HELP_FONT, MUSIC};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++)
         while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     while (game.level_index < 0 || game.loading_index >= 0 || game.resources_loading || !game.music_voice.id)
         if (!cog_test_step()) return false;
-    while (!rasterized(game.font, goal_text, &help_style) || !rasterized(game.font, controls_text, &help_style) ||
+    while (!rasterized(game.font, goal_text, &help_style) || !rasterized(game.font, game.controls_line, &help_style) ||
            !rasterized(game.hud_font, game.level.name, &score_style) ||
            !rasterized(game.hud_font, game.score_line, &score_style) ||
            !rasterized(game.hud_font, game.message_line, &score_style))
@@ -596,7 +709,8 @@ static void misses(void) {
     CHECK(told);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
     CHECK_EQ_STR("The Verdigris Walk", game.level.name);
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[0]));
+    // The level after it, round again, is the first, loaded ahead.
+    CHECK_EQ_INT(0, game.preloaded_index);
 }
 
 TEST_CHILD(wickwalk_misses) {
@@ -754,17 +868,450 @@ TEST(a_cubes_face_toward_the_moon_is_brighter_than_its_far_face_which_the_ambien
 // ---- closing
 
 static void closes(void) {
-    CHECK(cog_test_step());
+    CHECK(settle());
+    // Closing asks whether to save, holding the yard still, and Esc plays on.
     cog_test_window_close();
+    CHECK(cog_test_step());
+    CHECK(game.closing);
+    CHECK_EQ_STR("Save before quitting?\nY: save  N: don't  Esc: play on", game.message_line);
+    cog_vec2 from = game.player.at;
+    cog_test_key_down(COG_KEY_D);
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    cog_test_key_up(COG_KEY_D);
+    cog_test_key_down(COG_KEY_ESCAPE);
+    CHECK(cog_test_step());
+    cog_test_key_up(COG_KEY_ESCAPE);
+    CHECK(!game.closing);
+    CHECK(!game.paused);
+    // Closed again, Y saves and quits: the step quitting returns false once the save is written.
+    cog_test_window_close();
+    CHECK(cog_test_step());
+    CHECK(game.closing);
+    cog_test_key_down(COG_KEY_Y);
     CHECK(!cog_test_step());
+    char paths[4][PATH_SIZE];
+    save_paths(saves_home, paths);
+    FILE *save = fopen(paths[0], "rb");
+    CHECK(save != nullptr);
+    char text[64] = "";
+    size_t read = fread(text, 1, sizeof text - 1, save);
+    fclose(save);
+    CHECK_EQ_STR("wickwalk 1\nlevel 0\nyard 1\nscore 0\n", text);
+    CHECK(read > 0);
 }
 
 TEST_CHILD(wickwalk_closes) {
     run_game(closes);
 }
 
-TEST(closing_the_window_quits_the_game) {
+TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
     struct test_child child;
     SPAWN(wickwalk_closes, &child);
+    check_child(&child);
+}
+
+// ---- two fingers on the touch controls
+
+static void two_fingers(void) {
+    CHECK(settle());
+    const touch_controls *on_screen = &game.touch;
+    cog_vec2 from = game.player.at;
+    // In one step, one finger takes the stick and drags it right while another presses the button.
+    cog_test_touch_down(1, on_screen->stick_at);
+    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x + on_screen->radius, on_screen->stick_at.y});
+    cog_test_touch_down(2, on_screen->button_at);
+    CHECK(cog_test_step());
+    CHECK(game.touch.shown);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(from.y, game.player.at.y, 0);
+    // The spark flies the way the lamplighter walks.
+    CHECK(game.spark_left > 0);
+    CHECK(game.spark.velocity.x > 0);
+    CHECK_EQ_FLOAT(0, game.spark.velocity.y, 0);
+    // Held, the stick walks on, and the button throws no second spark; dragged up, the stick walks up.
+    for (int steps = 2; steps <= 10; steps++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+    }
+    cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x, on_screen->stick_at.y - on_screen->radius});
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(from.y + WALK_SPEED / RATE, game.player.at.y, 0);
+    // Lifted, it stops.
+    cog_test_touch_up(1);
+    cog_test_touch_up(2);
+    CHECK(cog_test_step());
+    cog_vec2 stopped = game.player.at;
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stopped.x, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(stopped.y, game.player.at.y, 0);
+}
+
+TEST_CHILD(wickwalk_two_fingers) {
+    run_game(two_fingers);
+}
+
+TEST(two_fingers_on_the_touch_controls_walk_the_lamplighter_and_throw_a_spark_at_once) {
+    struct test_child child;
+    SPAWN(wickwalk_two_fingers, &child);
+    check_child(&child);
+}
+
+// ---- the touch controls in the safe area
+
+// Whether the disc of radius about at lies inside area.
+static bool inside(cog_vec2 at, float radius, cog_rect area) {
+    return at.x - radius >= area.x && at.x + radius <= area.x + area.w && at.y - radius >= area.y &&
+           at.y + radius <= area.y + area.h;
+}
+
+static void safe_area(void) {
+    CHECK(settle());
+    // A tap away from the controls shows them.
+    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(cog_test_step());
+    cog_test_touch_up(1);
+    CHECK(cog_test_step());
+    CHECK(game.touch.shown);
+    static const cog_rect areas[] = {{40, 0, 560, 360}, {0, 0, 640, 300}, {100, 30, 400, 280}};
+    for (size_t i = 0; i < sizeof areas / sizeof areas[0]; i++) {
+        cog_rect area = areas[i];
+        cog_test_window_safe_area(area);
+        CHECK(cog_test_step());
+        const touch_controls *on_screen = &game.touch;
+        CHECK(inside(on_screen->stick_at, on_screen->radius, area));
+        CHECK(inside(on_screen->button_at, on_screen->radius, area));
+        // The button is drawn where it is: its middle in its colour.
+        const cog_color c = button_color;
+        int32_t x = (int32_t)lroundf(on_screen->button_at.x), y = (int32_t)lroundf(on_screen->button_at.y);
+        PROBE((probe_point){x, y, {c.b, c.g, c.r, c.a}});
+    }
+    // A resize makes the whole window safe again, and the controls go back to its corners.
+    cog_test_window_resize((cog_size){1280, 720});
+    CHECK(cog_test_step());
+    CHECK(inside(game.touch.stick_at, game.touch.radius, (cog_rect){0, 0, 1280, 720}));
+    CHECK_EQ_FLOAT(1280 - game.touch.button_at.x, game.touch.stick_at.x, 0);
+}
+
+TEST_CHILD(wickwalk_safe_area) {
+    run_game(safe_area);
+}
+
+TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
+    struct test_child child;
+    SPAWN(wickwalk_safe_area, &child);
+    check_child(&child);
+}
+
+// ---- a gamepad
+
+static void gamepad(void) {
+    CHECK(settle());
+    cog_test_gamepad_connect(0);
+    CHECK(cog_test_step());
+    // The left stick walks.
+    cog_vec2 from = game.player.at;
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
+    for (int steps = 1; steps <= 20; steps++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+    }
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
+    // Within the dead zone, it stands; the D-pad walks too.
+    cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0.1f);
+    CHECK(cog_test_step());
+    cog_vec2 stood = game.player.at;
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stood.y, game.player.at.y, 0);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
+    CHECK(cog_test_step());
+    CHECK_EQ_FLOAT(stood.y - WALK_SPEED / RATE, game.player.at.y, 0);
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
+    // South throws a spark the way the lamplighter last walked, down.
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
+    CHECK(game.spark_left > 0);
+    CHECK(game.spark.velocity.y < 0);
+    // The help names its buttons: Xbox's, for a pad whose name says nothing of its maker.
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("Stick/D-pad: walk  A: throw spark  Menu: pause", game.controls_line);
+    // Start pauses, and plays on.
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nMenu: play on", game.message_line);
+    cog_test_gamepad_button_down(0, COG_GAMEPAD_START);
+    CHECK(cog_test_step());
+    cog_test_gamepad_button_up(0, COG_GAMEPAD_START);
+    CHECK(!game.paused);
+    // The pad leaving pauses the game.
+    cog_test_gamepad_disconnect(0);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+}
+
+TEST_CHILD(wickwalk_gamepad) {
+    run_game(gamepad);
+}
+
+TEST(a_gamepad_walks_and_throws_names_its_buttons_and_pauses_the_game_as_it_leaves) {
+    struct test_child child;
+    SPAWN(wickwalk_gamepad, &child);
+    check_child(&child);
+}
+
+// ---- losing focus
+
+static void unfocused(void) {
+    CHECK(settle());
+    cog_test_window_focus(false);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    // Paused, the yard holds still, and focus coming back leaves it paused.
+    cog_test_window_focus(true);
+    cog_vec2 from = game.player.at;
+    cog_test_key_down(COG_KEY_D);
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    // Esc plays on.
+    cog_test_key_down(COG_KEY_ESCAPE);
+    CHECK(cog_test_step());
+    cog_test_key_up(COG_KEY_ESCAPE);
+    CHECK(!game.paused);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
+}
+
+TEST_CHILD(wickwalk_unfocused) {
+    run_game(unfocused);
+}
+
+TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
+    struct test_child child;
+    SPAWN(wickwalk_unfocused, &child);
+    check_child(&child);
+}
+
+// ---- a save as the app suspends
+
+static void saves(void) {
+    CHECK(settle());
+    // A spark lights a lantern, scoring 10, and the next level begins with it.
+    probe_point aim = at_pixel(game.lanterns[0].at, (cog_color){});
+    cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    CHECK(cog_test_step());
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    while (game.spark_left) CHECK(cog_test_step());
+    CHECK_EQ_UINT(10, game.score);
+    level_load(1);
+    game.resources_loading = true;
+    while (game.level_index != 1 || game.resources_loading) CHECK(cog_test_step());
+    CHECK_EQ_UINT(2, game.yard);
+    // Suspended, it saves; resumed, it shows the pause menu.
+    cog_test_app_suspend();
+    CHECK(cog_test_step());
+    cog_test_app_resume();
+    CHECK(cog_test_step());
+    CHECK(game.paused);
+    CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
+    cog_file save = cog_file_read(SAVE_PATH);
+    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
+    cog_bytes data = cog_file_get_data(save);
+    char text[64] = "";
+    memcpy(text, data.ptr, data.size < sizeof text - 1 ? data.size : sizeof text - 1);
+    cog_file_close(save);
+    CHECK_EQ_STR("wickwalk 1\nlevel 1\nyard 2\nscore 10\n", text);
+}
+
+TEST_CHILD(wickwalk_saves) {
+    run_game(saves);
+}
+
+static void starts_from_save(void) {
+    CHECK(settle());
+    CHECK_EQ_INT(1, game.level_index);
+    CHECK_EQ_STR("The Mossy Court", game.level.name);
+    CHECK_EQ_UINT(2, game.yard);
+    CHECK_EQ_UINT(10, game.score);
+}
+
+TEST_CHILD(wickwalk_starts_from_save) {
+    run_game(starts_from_save);
+}
+
+static char shared_home[PATH_SIZE];
+
+static void remove_shared_home(void) {
+    set_variable(SAVES_HOME, nullptr);
+    remove_home(shared_home);
+}
+
+TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
+    CHECK(make_home(shared_home));
+    set_variable(SAVES_HOME, shared_home);
+    test_at_end(remove_shared_home);
+    struct test_child child;
+    SPAWN(wickwalk_saves, &child);
+    check_child(&child);
+    SPAWN(wickwalk_starts_from_save, &child);
+    check_child(&child);
+}
+
+// ---- losing the device
+
+static uint8_t before[width * height * 4], after[width * height * 4];
+
+// Reads the target at the next render into frame.
+static bool read_frame(uint8_t *frame) {
+    if (!probe_step_until_read(__FILE__, __LINE__)) return false;
+    cog_bytes data = cog_gfx_readback_get_data(probe.readback);
+    bool whole = data.size == sizeof before;
+    if (whole) memcpy(frame, data.ptr, sizeof before);
+    cog_gfx_readback_close(probe.readback);
+    probe = (typeof(probe)){};
+    return whole || probe_fail(__FILE__, __LINE__, "read %zu bytes, not a frame's %zu", data.size, sizeof before);
+}
+
+static const uint8_t *pixel_in(const uint8_t *frame, int32_t x, int32_t y) {
+    return frame + ((size_t)y * width + (size_t)x) * 4;
+}
+
+// What the loss is checked by: a pixel of the lamplighter's cloak, a sprite's; one of the score's text; and the middle
+// of a sphere stone, a lit mesh.
+typedef struct loss_probes {
+    probe_point cloak, text, stone;
+} loss_probes;
+
+// Finds the probes in before: false, failing the test, if one is not there.
+static bool find_probes(loss_probes *p) {
+    p->cloak = at_pixel(game.player.at, cloak_color);
+    if (memcmp(pixel_in(before, p->cloak.x, p->cloak.y), p->cloak.bytes, 4))
+        return probe_fail(__FILE__, __LINE__, "the cloak is not drawn at (%d, %d)", (int)p->cloak.x, (int)p->cloak.y);
+    // The score hangs from its top right; its first pixel of the text's colour, row by row from there.
+    uint8_t text[4] = {hud_color.b, hud_color.g, hud_color.r, hud_color.a};
+    int32_t right = width / 2 + (int32_t)score_at.x * 2, top = height / 2 - (int32_t)score_at.y * 2;
+    bool found = false;
+    for (int32_t y = top; !found && y < top + HUD_SIZE * 2; y++)
+        for (int32_t x = right - 1; !found && x > right - 200; x--)
+            if (!memcmp(pixel_in(before, x, y), text, 4)) {
+                p->text = (probe_point){x, y, {text[0], text[1], text[2], text[3]}};
+                found = true;
+            }
+    if (!found) return probe_fail(__FILE__, __LINE__, "the score's text is not drawn");
+    found = false;
+    for (int i = 0; !found && i < game.level.stone_count; i++)
+        if (game.level.stones[i].shape == STONE_SPHERE) {
+            p->stone = at_pixel(game.level.stones[i].at, (cog_color){});
+            memcpy(p->stone.bytes, pixel_in(before, p->stone.x, p->stone.y), 4);
+            found = true;
+        }
+    return found || probe_fail(__FILE__, __LINE__, "the level has no sphere stone");
+}
+
+// Steps until the device lost is made again and the reload it started is done: the progress event heard during it,
+// and the loading screen shown until the progress event says it is done; then settles. False if the game quit, or the
+// loading screen never showed.
+static bool recover(void) {
+    uint32_t heard = game.reload_progress_events;
+    bool shown = false;
+    do {
+        if (!cog_test_step()) return false;
+        shown |= !strncmp(game.message_line, "Loading", strlen("Loading"));
+    } while (game.reload_progress_events == heard || game.recovering);
+    if (!shown) return probe_fail(__FILE__, __LINE__, "the reload never showed on the loading screen");
+    return settle();
+}
+
+// Checks the probes against what after holds.
+static bool same_as_before(const loss_probes *p, const char *how) {
+    const probe_point *points[] = {&p->cloak, &p->text, &p->stone};
+    static const char *const names[] = {"the cloak", "the score's text", "the sphere stone"};
+    bool same = true;
+    for (size_t i = 0; i < 3; i++) {
+        const uint8_t *read = pixel_in(after, points[i]->x, points[i]->y);
+        if (!memcmp(read, points[i]->bytes, 4)) continue;
+        same = probe_fail(__FILE__, __LINE__, "after %s, %s at (%d, %d) is (%u, %u, %u, %u), not (%u, %u, %u, %u)", how,
+                          names[i], (int)points[i]->x, (int)points[i]->y, read[0], read[1], read[2], read[3],
+                          points[i]->bytes[0], points[i]->bytes[1], points[i]->bytes[2], points[i]->bytes[3]);
+    }
+    return same;
+}
+
+static void loses_device(void) {
+    CHECK(settle());
+    // A tap away from the controls shows them first, so the gesture changes nothing drawn.
+    cog_test_touch_down(1, (cog_vec2){width / 2, height / 4});
+    CHECK(cog_test_step());
+    cog_test_touch_up(1);
+    CHECK(settle());
+    hide_wisps();
+    loss_probes probes;
+    if (!read_frame(before) || !find_probes(&probes)) return;
+
+    // The debug key.
+    cog_test_key_down(LOSS_KEY);
+    CHECK(cog_test_step());
+    cog_test_key_up(LOSS_KEY);
+    CHECK(recover());
+    if (!read_frame(after) || !same_as_before(&probes, "the debug key")) return;
+
+    // Three fingers down at once.
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++)
+        cog_test_touch_down(10 + finger, (cog_vec2){width / 2 + 20 * (float)finger, height / 4});
+    CHECK(cog_test_step());
+    for (uint64_t finger = 1; finger <= LOSS_FINGERS; finger++) cog_test_touch_up(10 + finger);
+    CHECK(recover());
+    if (!read_frame(after)) return;
+    same_as_before(&probes, "three fingers");
+}
+
+TEST_CHILD(wickwalk_loses_device) {
+    run_game(loses_device);
+}
+
+TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen_as_before) {
+    struct test_child child;
+    SPAWN(wickwalk_loses_device, &child);
+    check_child(&child);
+}
+
+// ---- low memory
+
+static void low_memory(void) {
+    CHECK(settle());
+    // The next level is loaded ahead, with jade, its material alone.
+    CHECK_EQ_INT(1, game.preloaded_index);
+    while (cog_get_resource_state(level_ids[1]) == COG_RESOURCE_PENDING ||
+           cog_get_resource_state("materials/jade") == COG_RESOURCE_PENDING)
+        CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
+    cog_test_app_low_memory();
+    CHECK(cog_test_step());
+    // They go; the level played and its materials stay.
+    CHECK_EQ_INT(-1, game.preloaded_index);
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(level_ids[1]));
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state("materials/jade"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(level_ids[0]));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
+    // The next level loads again as its yard comes.
+    level_load(1);
+    while (game.level_index != 1) CHECK(cog_test_step());
+    CHECK_EQ_STR("The Mossy Court", game.level.name);
+}
+
+TEST_CHILD(wickwalk_low_memory) {
+    run_game(low_memory);
+}
+
+TEST(a_low_memory_warning_unloads_the_level_loaded_ahead_and_what_only_it_holds) {
+    struct test_child child;
+    SPAWN(wickwalk_low_memory, &child);
     check_child(&child);
 }
