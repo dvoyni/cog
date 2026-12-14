@@ -13,11 +13,13 @@
 // new keyboard or keymap, which setxkbmap sends several of, and after one where it told of a new group. Without those
 // libraries, or XKB, keys show their US labels, which is logged once.
 //
-// While text input is on, each key going down, a held key's repeats included, is typed through keyboard.c's Compose
-// state with the modifiers and group in force, which XKB's state events keep in the server's state as they change, as
-// Qt's xcb code keeps it. Without the server's keymap, no text is typed. Turning text input off drops a sequence in
-// progress, as x11_window.c drops it when the focus goes.
+// While text input is on, each key going down and up goes to IBus (ibus.c), and while IBus counts as gone, each key
+// going down, a held key's repeats included, is typed through keyboard.c's Compose state, both with the modifiers and
+// group in force, which XKB's state events keep in the server's state as they change, as Qt's xcb code keeps it.
+// Without the server's keymap, no text is typed. Turning text input on looks IBus up again; turning it off lets IBus
+// go and drops a sequence in progress, as x11_window.c drops it when the focus goes.
 
+#include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
@@ -167,12 +169,11 @@ static bool is_repeat_release(const XKeyEvent *released) {
 
 static void read_key(const XKeyEvent *event) {
     bool down = event->type == KeyPress;
-    // A key cog names no key for types too.
-    if (down && keyboard.typing && keyboard.state) cog_linux_type_key(keyboard.state, event->keycode);
-    cog_key key = cog_linux_key_of_xkb_keycode(event->keycode);
-    if (key == COG_KEY_UNKNOWN) return;
     if (!down && !keyboard.detectable && is_repeat_release(event)) return;
-    cog_input_key(key, down);
+    // A key cog names no key for types too: through IBus where it answers, else through Compose.
+    if (keyboard.typing && keyboard.state && !cog_ibus_hold_key(keyboard.state, event->keycode, down) && down)
+        cog_linux_type_key(keyboard.state, event->keycode);
+    cog_input_key(cog_linux_key_of_xkb_keycode(event->keycode), down);
 }
 
 void cog_x11_read_keyboard_event(const XEvent *event) {
@@ -209,5 +210,10 @@ void cog_x11_follow_keyboard_changes(void) {
 void cog_x11_apply_text_input(const cog_window_changes *changes) {
     if (!changes->text_input_set || changes->text_input == keyboard.typing) return;
     keyboard.typing = changes->text_input;
-    if (!keyboard.typing) cog_linux_drop_composition();
+    if (keyboard.typing) {
+        cog_ibus_turn_on();
+        return;
+    }
+    cog_ibus_turn_off();
+    cog_linux_drop_composition();
 }

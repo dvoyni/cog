@@ -44,6 +44,7 @@ cog_key cog_linux_key_of_xkb_keycode(uint32_t keycode);
     X(xkb_state_key_get_layout)                                                                                        \
     X(xkb_state_key_get_one_sym)                                                                                       \
     X(xkb_state_key_get_utf8)                                                                                          \
+    X(xkb_state_serialize_mods)                                                                                        \
     X(xkb_state_unref)                                                                                                 \
     X(xkb_state_update_mask)
 

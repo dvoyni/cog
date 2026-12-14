@@ -3,7 +3,7 @@
 //
 //   needed <ELF file>...
 //       Fails where a 64-bit little-endian ELF file, such as libcog.so or a program linked against libcog.a, names an
-//       X11, xcb, xkbcommon, Wayland or libdecor library as DT_NEEDED, printing each such name.
+//       X11, xcb, xkbcommon, Wayland, libdecor or D-Bus library as DT_NEEDED, printing each such name.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -11,7 +11,7 @@
 #include <string.h>
 
 // The names' starts of the libraries cog loads with dlopen, which no binary may need.
-static const char *const loaded[] = {"libX", "libxcb", "libxkbcommon", "libwayland", "libdecor"};
+static const char *const loaded[] = {"libX", "libxcb", "libxkbcommon", "libwayland", "libdecor", "libdbus"};
 
 // ELF64's fields, little-endian, read from bytes.
 static uint64_t read_le(const unsigned char *bytes, int size) {

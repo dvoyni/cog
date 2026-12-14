@@ -46,7 +46,7 @@ jobs:
       # need a window manager, which xprop waits for; the keys' tests post
       # keys through libXtst, and their labels come through xkbcommon-x11;
       # Adwaita is the cursor theme whose cursors they read.
-      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme libvulkan1 libxkbcommon-x11-0 libxtst6 llvm mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon libvulkan1 libxkbcommon-x11-0 libxtst6 llvm mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
       - name: Debug
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-web examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
@@ -148,7 +148,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo chmod 0666 /dev/uinput
       # The X11 tests run as on the Linux job.
-      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
       - name: Debug
         run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor examples run-minimal 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
