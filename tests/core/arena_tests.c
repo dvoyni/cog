@@ -138,7 +138,7 @@ TEST(allocating_from_a_null_arena_is_fatal) {
     struct test_child child;
     SPAWN(allocates_from_a_null_arena, &child);
     CHECK(child.aborted);
-    CHECK_EQ_STR("FATAL: cog_arena_alloc: arena is NULL\n", child.output);
+    CHECK_EQ_STR(CONSOLE_OUTPUT("FATAL: cog_arena_alloc: arena is NULL\n"), child.output);
 }
 
 // ---- the thread arena
