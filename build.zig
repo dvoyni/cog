@@ -854,8 +854,8 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const clash_program = clash.addOutputFileArg("clash");
     step.dependOn(&clash.step);
 
-    // Linux's binaries need no library cog loads at run time, as `readelf -d` would list them: neither the dynamic
-    // library nor a program linked against all of libcog.a (tests/vendor/needed.c).
+    // Linux's binaries need glibc's libraries alone, as `readelf -d` would list them, since cog loads the rest at run
+    // time: both the dynamic library and a program linked against all of libcog.a (tests/vendor/needed.c).
     if (OsDir.linux.builds(t)) {
         const needed = b.addExecutable(.{
             .name = "vendor-needed",

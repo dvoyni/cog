@@ -1,17 +1,20 @@
-// Checks that Linux binaries linked with cog need no library cog loads at run time (architecture.md, Platform code),
-// reading their dynamic section as `readelf -d` lists it, on any host:
+// Checks that Linux binaries linked with cog need glibc's libraries alone, since cog loads X11, xcb, xkbcommon,
+// Wayland, libdecor and D-Bus at run time (architecture.md, Platform code), reading their dynamic section as
+// `readelf -d` lists it, on any host:
 //
 //   needed <ELF file>...
-//       Fails where a 64-bit little-endian ELF file, such as libcog.so or a program linked against libcog.a, names an
-//       X11, xcb, xkbcommon, Wayland, libdecor or D-Bus library as DT_NEEDED, printing each such name.
+//       Fails where a 64-bit little-endian ELF file, such as libcog.so or a program linked against libcog.a, names a
+//       library other than glibc's as DT_NEEDED, printing each such name.
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// The names' starts of the libraries cog loads with dlopen, which no binary may need.
-static const char *const loaded[] = {"libX", "libxcb", "libxkbcommon", "libwayland", "libdecor", "libdbus"};
+// The names' starts of glibc's libraries, the only ones a binary may need: libc, libm, those older glibcs split from
+// libc, and the dynamic loader.
+static const char *const glibc_libraries[] = {"libc.so.", "libm.so.", "libpthread.so.", "libdl.so.", "librt.so.",
+                                              "ld-linux-"};
 
 // ELF64's fields, little-endian, read from bytes.
 static uint64_t read_le(const unsigned char *bytes, int size) {
@@ -41,7 +44,7 @@ static unsigned char *read_file(const char *path, size_t *size) {
     return bytes;
 }
 
-// 0 when the file needs none of the loaded libraries, 1 when it needs one, 2 when it is no ELF64 file this reads.
+// 0 when the file needs glibc's libraries alone, 1 when it needs another, 2 when it is no ELF64 file this reads.
 static int check(const char *path) {
     size_t size;
     unsigned char *elf = read_file(path, &size);
@@ -78,11 +81,12 @@ static int check(const char *path) {
             // DT_NEEDED, its value the name's offset in the strings.
             if (tag != 1 || value >= strings_length) continue;
             const char *name = (const char *)elf + strings + value;
-            for (size_t j = 0; j < sizeof loaded / sizeof *loaded; j++) {
-                if (strncmp(name, loaded[j], strlen(loaded[j]))) continue;
-                fprintf(stderr, "%s: needs %s, which cog loads at run time\n", path, name);
-                result = 1;
-            }
+            bool is_glibc = false;
+            for (size_t j = 0; j < sizeof glibc_libraries / sizeof *glibc_libraries; j++)
+                if (!strncmp(name, glibc_libraries[j], strlen(glibc_libraries[j]))) is_glibc = true;
+            if (is_glibc) continue;
+            fprintf(stderr, "%s: needs %s, which is not glibc's\n", path, name);
+            result = 1;
         }
     }
     if (!dynamic) {
