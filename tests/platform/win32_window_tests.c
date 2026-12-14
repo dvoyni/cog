@@ -793,7 +793,7 @@ static int body_locking_the_real_cursor(void *) {
     HWND own = CreateWindowExW(0, L"cog lock test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     cog_test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";

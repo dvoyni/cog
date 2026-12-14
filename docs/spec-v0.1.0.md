@@ -291,7 +291,7 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
      - packs are read back through `cog_fs_create_memory`;
      - bundles are checked by their files and by the platforms' own tools.
   6. **The zips:**
-     - an example is linked by gcc, by MSVC against the DLL, by Apple clang, and by `zig cc` on Linux with the macOS stubs;
+     - an example is linked by gcc, by MSVC against the DLL, by `zig cc` on Windows against `libcog.a`, by Apple clang, and by `zig cc` on Linux with the macOS stubs;
      - the dex is rebuilt and compared.
 - **Which modules:**
   - core, math and platform's files, time, jobs and sync are unit tests.

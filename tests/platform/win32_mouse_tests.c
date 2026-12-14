@@ -422,7 +422,7 @@ static const char foreground_refused[] = "Windows refuses the foreground to this
 
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     cog_test_step();
     return GetForegroundWindow() == cog_window();
 }

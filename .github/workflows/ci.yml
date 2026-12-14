@@ -406,7 +406,10 @@ jobs:
   # MSVC links the published Windows zips' cog.dll through its import library
   # and runs the program with the DLL beside it, and compiles cog.h as C++:
   # x86_64's on windows-latest, and arm64's with MSVC's arm64 tools on
-  # windows-11-arm. Git Bash leaves cl's /options unconverted, and lacks unzip.
+  # windows-11-arm. zig cc, a MinGW-ABI toolchain, links them with the
+  # README's cc lines, against libcog.a and the DLL, and runs them there too:
+  # the Linux job's check-zip links them but cannot run them.
+  # Git Bash leaves cl's /options unconverted, and lacks unzip.
   windows-msvc:
     needs: linux
     strategy:
@@ -425,6 +428,7 @@ jobs:
       MSYS2_ARG_CONV_EXCL: '*'
     steps:
       - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc_arch }}
@@ -436,6 +440,7 @@ jobs:
       - run: |
           for zip in zips/cog-*-${{ matrix.zip_target }}-*.zip; do
             tests/build/zip_links.sh "$zip" cl
+            tests/build/zip_links.sh "$zip" cc "zig cc"
           done
           cl /nologo /std:c++14 /W4 /WX /EHsc /Iinclude /Zs tests/headers/cxx.cpp
 
