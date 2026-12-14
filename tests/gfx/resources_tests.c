@@ -142,8 +142,6 @@ TEST(every_call_ignores_handle_0_silently) {
     CHECK(size.w == 0 && size.h == 0);
 }
 
-#if TARGET_OS_OSX
-
 // What a job's item created, and whether it ran on a worker.
 typedef struct created {
     cog_gfx_texture texture;
@@ -380,5 +378,3 @@ TEST(a_texture_created_before_the_window_reads_pending_until_the_window_opens_an
     SPAWN(creates_before_the_window, &child);
     check_child(&child);
 }
-
-#endif

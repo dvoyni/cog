@@ -61,8 +61,6 @@ TEST(with_no_window_nor_offscreen_target_a_screen_sized_target_reads_pending_and
     cog_gfx_texture_destroy(target);
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -259,5 +257,3 @@ TEST(a_draw_sampling_a_screen_sized_target_by_the_same_handle_before_and_after_a
     SPAWN(samples_a_target_across_a_resize, &child);
     check_child(&child);
 }
-
-#endif

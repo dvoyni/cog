@@ -25,8 +25,6 @@ TEST(a_pass_begun_or_ended_outside_the_render_callback_does_nothing_and_sets_the
     CHECK_EQ_STR("cog_gfx_pass_end: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A triangle covering the whole target from the vertex index alone, and fragments of one colour each.
 #define FULL_WGSL                                                                                                      \
     "@vertex fn full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"                                   \
@@ -754,5 +752,3 @@ TEST(each_refused_pass_does_nothing_and_logs_why_while_the_frames_other_passes_s
     }
     CHECK_EQ_STR(expected, after_version(&child));
 }
-
-#endif
