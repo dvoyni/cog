@@ -268,6 +268,7 @@ TEST_CHILD(draws_overlays) {
 }
 
 TEST(an_overlay_draws_in_its_colour_from_its_target_pixel_at_16_pixels_per_em_and_twice_as_large_at_scale_2) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_overlays, &child);
     check_child(&child);
@@ -326,6 +327,7 @@ TEST_CHILD(draws_in_the_world) {
 }
 
 TEST(world_text_draws_at_its_positions_target_pixel_and_the_same_size_near_and_far) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_in_the_world, &child);
     check_child(&child);
@@ -369,6 +371,7 @@ TEST_CHILD(draws_hidden_text) {
 }
 
 TEST(world_text_behind_an_opaque_node_is_drawn_faint_there_and_whole_past_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_hidden_text, &child);
     check_child(&child);
@@ -435,6 +438,7 @@ TEST_CHILD(text_keeps_between_updates) {
 }
 
 TEST(debug_text_shows_in_both_renders_of_its_update_is_cleared_by_the_next_and_seconds_keep_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(text_keeps_between_updates, &child);
     check_child(&child);
@@ -476,6 +480,7 @@ TEST_CHILD(places_in_the_target) {
 }
 
 TEST(overlays_are_placed_in_the_targets_pixels_under_a_viewport_and_drawn_only_by_cameras_sharing_a_debug_layer) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(places_in_the_target, &child);
     check_child(&child);
@@ -516,6 +521,7 @@ TEST_CHILD(draws_from_a_job) {
 }
 
 TEST(text_written_from_a_job_item_whose_buffer_is_freed_right_after_the_call_still_draws) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_from_a_job, &child);
     check_child(&child);

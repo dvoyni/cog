@@ -450,6 +450,7 @@ TEST_CHILD(resizes_the_offscreen_target) {
 }
 
 TEST(offscreen_an_injected_resize_calls_the_resize_callback_and_the_target_drawn_into_takes_the_new_size) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(resizes_the_offscreen_target, &child);
     check_child(&child);

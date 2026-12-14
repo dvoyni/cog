@@ -227,6 +227,7 @@ TEST_CHILD(reads_fields) {
 }
 
 TEST(a_shader_reads_each_visible_lights_fields_with_defaults_and_a_spot_on_a_turned_child_where_its_node_places_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_fields, &child);
     check_child(&child);
@@ -340,6 +341,7 @@ TEST_CHILD(light_culls) {
 }
 
 TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directional_light_whatever_shadows_they_ask) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(light_culls, &child);
     check_child(&child);
@@ -385,6 +387,7 @@ TEST_CHILD(hides) {
 }
 
 TEST(a_light_on_a_hidden_node_or_under_one_gives_no_light_and_is_not_listed_until_shown_again) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(hides, &child);
     check_child(&child);
@@ -416,6 +419,7 @@ TEST_CHILD(light_layers) {
 }
 
 TEST(a_shader_comparing_node_and_light_layers_leaves_a_node_outside_a_lights_layers_unlit_by_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(light_layers, &child);
     check_child(&child);

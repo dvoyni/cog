@@ -173,6 +173,7 @@ TEST_CHILD(draws_an_outline) {
 }
 
 TEST(a_pass_named_outline_draws_its_entry_points_depth_only_without_fs_outline_and_skips_those_without_vs_outline) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_an_outline, &child);
     check_child(&child);
@@ -220,6 +221,7 @@ TEST_CHILD(draws_a_shadow) {
 }
 
 TEST(a_depth_only_pass_with_its_own_view_writes_a_depth_target_and_a_later_pass_keeping_it_hides_what_lies_behind) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_shadow, &child);
     check_child(&child);
@@ -315,6 +317,7 @@ TEST_CHILD(makes_pipelines_once) {
 }
 
 TEST(each_material_pass_layout_and_targets_get_one_pipeline_made_once_and_a_shader_ready_later_draws_then) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(makes_pipelines_once, &child);
     check_child(&child);
@@ -370,6 +373,7 @@ TEST_CHILD(pass_blends) {
 }
 
 TEST(each_blend_preset_reaches_the_pixels_over_a_known_background) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(pass_blends, &child);
     check_child(&child);
@@ -414,6 +418,7 @@ TEST_CHILD(draws_with_state) {
 }
 
 TEST(cull_back_drops_a_back_face_compare_always_draws_through_a_nearer_node_and_no_depth_write_shows_a_farther_one) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_with_state, &child);
     check_child(&child);
@@ -443,6 +448,7 @@ TEST_CHILD(hides_behind) {
 }
 
 TEST(through_the_forward_pipeline_a_nearer_opaque_node_hides_a_farther_one_also_after_the_target_is_resized) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(hides_behind, &child);
     check_child(&child);
@@ -491,6 +497,7 @@ TEST_CHILD(tints_by_pass) {
 }
 
 TEST(a_data_binding_in_a_passs_group_2_reaches_every_draw_of_the_pass) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(tints_by_pass, &child);
     check_child(&child);
@@ -552,6 +559,7 @@ TEST_CHILD(refuses) {
 }
 
 TEST(a_null_pass_or_name_9_bindings_or_a_camera_node_without_a_camera_sets_the_last_error_and_a_stale_one_is_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses, &child);
     CHECK_CHILD_LOGGED(&child, "cog_scene_draw: pass is NULL", "cog_scene_draw: pass->name is NULL",

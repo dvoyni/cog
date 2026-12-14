@@ -192,6 +192,7 @@ TEST_CHILD(decodes_a_png_and_a_jpeg) {
 }
 
 TEST(a_png_and_a_jpeg_read_pending_drawing_nothing_until_decoded_then_ready_at_their_size_drawing_their_pixels) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(decodes_a_png_and_a_jpeg, &child);
     check_child(&child);
@@ -218,6 +219,7 @@ TEST_CHILD(decodes_srgb_and_linear) {
 }
 
 TEST(a_png_of_grey_128_samples_as_about_0_22_in_srgb_and_about_0_5_linear) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(decodes_srgb_and_linear, &child);
     check_child(&child);
@@ -255,6 +257,7 @@ TEST_CHILD(decodes_each_kind) {
 }
 
 TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_with_opaque_alpha) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(decodes_each_kind, &child);
     check_child(&child);
@@ -283,6 +286,7 @@ TEST_CHILD(decodes_a_chain) {
 }
 
 TEST(an_image_has_a_full_chain_of_mips_filtered_in_linear_space_so_alternating_black_and_white_samples_as_0_5) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(decodes_a_chain, &child);
     check_child(&child);
@@ -360,6 +364,7 @@ TEST_CHILD(generates_mips) {
 }
 
 TEST(mips_generated_after_an_update_of_mip_0_carry_it_into_every_level_of_a_2d_texture_and_each_layer_of_an_array) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(generates_mips, &child);
     check_child(&child);
@@ -403,6 +408,7 @@ TEST_CHILD(fails_images) {
 }
 
 TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
+    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);
