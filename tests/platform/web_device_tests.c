@@ -54,7 +54,7 @@ static bool page_says(const char *script, const char *text) {
     } while (0)
 
 // The platform info: the web's, the browser's language, cores and device memory, and "" for every string it does not
-// tell, the GPU's included before a device.
+// tell; the GPU's are the adapter's, an offscreen body starting with the device made.
 
 static void check_the_info(void) {
     cog_platform_info info = cog_get_platform_info();
@@ -71,8 +71,8 @@ static void check_the_info(void) {
     CHECK_EQ_STR("", info.device_vendor);
     CHECK_EQ_STR("", info.device_name);
     CHECK_EQ_STR("", info.cpu_name);
-    CHECK_EQ_STR("", info.gpu_vendor);
-    CHECK_EQ_STR("", info.gpu_name);
+    CHECK_EQ_STR(cog_gfx_adapter_vendor(), info.gpu_vendor);
+    CHECK_EQ_STR(cog_gfx_adapter_name(), info.gpu_name);
 }
 
 TEST_CHILD(web_device_reads_the_info) {
