@@ -159,6 +159,10 @@ static bool make_home(char home[PATH_SIZE]) {
         if (CreateDirectoryA(home, nullptr)) return true;
     }
     return false;
+#elif defined(__wasm__)
+    // wasi-libc has no mkdtemp, and on the web this program is built but never run, its tests needing what is still
+    // stubbed there.
+    return false;
 #else
     const char *temp = getenv("TMPDIR");
     snprintf(home, PATH_SIZE, "%s/wickwalk-tests-XXXXXX", temp && *temp ? temp : "/tmp");
