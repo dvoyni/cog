@@ -500,7 +500,8 @@ COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // d
 // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
-// Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open.
+// Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open; on the web, a pad
+// connects only once it has been used on the page, as browsers show it.
 #define COG_GAMEPAD_COUNT 4
 
 typedef enum cog_gamepad_button {

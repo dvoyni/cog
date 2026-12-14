@@ -662,6 +662,17 @@ void cog_web_watch_keyboard(void);
 // The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
 // pointer and wheel events to the snapshot from then on.
 void cog_web_watch_pointer(void);
+
+// Gamepads on the web, from platform/web/gamepads.c: the Gamepad API's pads, handed to the Input section's backend
+// interface. Start watches the page's gamepadconnected and gamepaddisconnected events and connects the pads the page
+// shows already: cog_run's, as it starts, and a test's own, since a test reads no real pad unless it starts them.
+// Stop disconnects the pads and stops watching. All are the main thread's.
+void cog_web_gamepads_start(void);
+void cog_web_gamepads_stop(void);
+
+// Each frame's, at step 1, doing nothing unless started: connects and disconnects the pads as the events heard since
+// tell, connects those left out while a slot is free, and reads every connected pad from navigator.getGamepads().
+void cog_web_read_gamepads(void);
 #endif
 
 #if defined(_WIN32)
