@@ -238,6 +238,45 @@ void cog_audio_voices_apply(uint32_t rate) {
     }
 }
 
+// The frame of its sound voice reads now and the one after it, in at and next, with next NULL after a last frame that
+// does not loop: false while its stream has not decoded them yet.
+static bool frames_at(cog_audio_voice *voice, const float **at, const float **next) {
+    const cog_audio_sound *sound = voice->sound;
+    const uint64_t count = sound->frame_count;
+    // The frame after this one: the first again for a loop, silence past the end otherwise.
+    const bool last = voice->frame + 1 >= count && !voice->loop;
+    if (voice->stream) return cog_audio_stream_frames(voice->stream, last, at, next);
+    *at = sound->frames + voice->frame * sound->channels;
+    *next = last ? nullptr : voice->frame + 1 < count ? *at + sound->channels : sound->frames;
+    return true;
+}
+
+// How far voice's place moves on each frame of a mix at rate, in its sound's frames: its pitch times its sound's rate
+// over rate.
+static double step_at(const cog_audio_voice *voice, uint32_t rate) {
+    return (double)voice->pitch * voice->sound->sample_rate / rate;
+}
+
+// Writes the frame between at and next, t of the way from one to the other, to out, at channels: towards silence
+// where next is NULL.
+static void interpolate(const float *at, const float *next, float t, uint32_t channels, float *out) {
+    for (uint32_t c = 0; c < channels; c++) out[c] = cog_lerp(at[c], next ? next[c] : 0, t);
+}
+
+// Moves voice's place on by step of its sound's frames: false once it has passed its last frame and does not loop.
+static bool move_on(cog_audio_voice *voice, double step) {
+    voice->between += step;
+    if (voice->between < 1) return true;
+    const uint64_t count = voice->sound->frame_count;
+    double whole = floor(voice->between), to = (double)voice->frame + whole;
+    voice->between -= whole;
+    if (voice->stream) cog_audio_stream_advance(voice->stream, (uint64_t)whole);
+    bool on = to < (double)count || voice->loop;
+    if (to >= (double)count) to = voice->loop ? fmod(to, (double)count) : (double)count - 1;
+    voice->frame = (uint64_t)to;
+    return on;
+}
+
 uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate) {
     if (voice->ended) return 0;
     if (voice->paused) {
@@ -246,12 +285,11 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
     }
     const cog_audio_sound *sound = voice->sound;
     const uint32_t channels = sound->channels;
-    const uint64_t count = sound->frame_count;
-    if (!count) {
+    if (!sound->frame_count) {
         voice->ended = true;
         return 0;
     }
-    const double step = (double)voice->pitch * sound->sample_rate / rate;
+    const double step = step_at(voice, rate);
     // A spatial voice pans its mono mix as a mono sound, with its gain from the listener folded into each side's.
     float pan[2];
     if (voice->spatial) {
@@ -265,13 +303,8 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
     }
     uint32_t written = 0;
     while (written < frames && !voice->ended) {
-        // The frame after this one: the first again for a loop, silence past the end otherwise.
-        const bool last = voice->frame + 1 >= count && !voice->loop;
         const float *at, *next;
-        if (!voice->stream) {
-            at = sound->frames + voice->frame * channels;
-            next = last ? nullptr : voice->frame + 1 < count ? at + channels : sound->frames;
-        } else if (!cog_audio_stream_frames(voice->stream, last, &at, &next)) {
+        if (!frames_at(voice, &at, &next)) {
             // Its stream has not decoded them yet: silence, holding its place and its fade until it has.
             memset(out + written * 2, 0, (size_t)(frames - written) * 2 * sizeof *out);
             return frames;
@@ -279,23 +312,28 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
         float t = (float)voice->between, gain = cog_audio_fade_next(&voice->fade), sides[2];
         // A stop ends its voice with its fade.
         voice->ended = voice->stopping && cog_audio_fade_over(&voice->fade);
-        for (uint32_t c = 0; c < channels; c++) sides[c] = cog_lerp(at[c], next ? next[c] : 0, t);
+        interpolate(at, next, t, channels, sides);
         if (channels == 1) sides[1] = sides[0];
         else if (voice->spatial) sides[0] = sides[1] = (sides[0] + sides[1]) / 2;
         for (uint32_t side = 0; side < 2; side++) out[written * 2 + side] = sides[side] * gain * pan[side];
         written++;
         // A sound that does not loop ends with its last frame.
-        voice->between += step;
-        if (voice->between >= 1) {
-            double whole = floor(voice->between), to = (double)voice->frame + whole;
-            voice->between -= whole;
-            if (voice->stream) cog_audio_stream_advance(voice->stream, (uint64_t)whole);
-            if (to >= (double)count) {
-                if (!voice->loop) voice->ended = true;
-                to = voice->loop ? fmod(to, (double)count) : (double)count - 1;
-            }
-            voice->frame = (uint64_t)to;
-        }
+        if (!move_on(voice, step)) voice->ended = true;
+    }
+    return written;
+}
+
+uint32_t cog_audio_voice_resample(cog_audio_voice *voice, float *out, uint32_t frames, uint32_t rate, bool *finished) {
+    const uint32_t channels = voice->sound->channels;
+    const double step = step_at(voice, rate);
+    uint32_t written = 0;
+    *finished = false;
+    while (written < frames && !*finished) {
+        const float *at, *next;
+        if (!frames_at(voice, &at, &next)) break;
+        interpolate(at, next, (float)voice->between, channels, out + written * channels);
+        written++;
+        *finished = !move_on(voice, step);
     }
     return written;
 }

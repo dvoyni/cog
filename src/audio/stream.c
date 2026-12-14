@@ -90,9 +90,10 @@ static void decode(cog_audio_stream *stream, float *at, uint64_t frames) {
     memset(at + read * channels, 0, (size_t)(frames - read) * channels * sizeof *at);
 }
 
-// Decodes ahead until the ring is full or the stream is done: the file opened first, and the ring made, on the first
-// call. Returns to the file's start after its last frame when looping.
-static void fill(cog_audio_stream *stream) {
+// Decodes ahead until the ring is full or the stream is done; on the rendering thread only until it has written until
+// frames, a chunk at a time, so it decodes as the frames are needed rather than the whole ring in one frame. The file
+// is opened, and the ring made, on the first call. Returns to the file's start after its last frame when looping.
+static void fill(cog_audio_stream *stream, uint64_t until) {
     const uint32_t channels = stream->sound->channels;
     const uint64_t count = stream->sound->frame_count;
     if (!stream->ring) {
@@ -103,7 +104,8 @@ static void fill(cog_audio_stream *stream) {
         __atomic_store_n(&stream->ring, cog_alloc(stream->capacity * channels * sizeof(float)), __ATOMIC_RELEASE);
     }
     uint64_t written = __atomic_load_n(&stream->written, __ATOMIC_RELAXED);
-    while (!done(stream, written) && !__atomic_load_n(&stream->abandoned, __ATOMIC_ACQUIRE)) {
+    while (!done(stream, written) && !(stream->on_render && written >= until) &&
+           !__atomic_load_n(&stream->abandoned, __ATOMIC_ACQUIRE)) {
         uint64_t space = stream->capacity - (written - __atomic_load_n(&stream->consumed, __ATOMIC_ACQUIRE));
         uint64_t place = written & (stream->capacity - 1);
         uint64_t frames = stream->capacity - place;
@@ -125,7 +127,7 @@ static void fill(cog_audio_stream *stream) {
 // A background job's item: decodes ahead, unless its voice let the stream go, and gives up its reference.
 static bool fill_item(void *payload, uint32_t) {
     cog_audio_stream *stream = payload;
-    if (!__atomic_load_n(&stream->abandoned, __ATOMIC_ACQUIRE)) fill(stream);
+    if (!__atomic_load_n(&stream->abandoned, __ATOMIC_ACQUIRE)) fill(stream, UINT64_MAX);
     __atomic_store_n(&stream->filling, false, __ATOMIC_RELEASE);
     drop(stream);
     return true;
@@ -146,7 +148,7 @@ bool cog_audio_stream_frames(cog_audio_stream *stream, bool last, const float **
     uint64_t needed = consumed + (last ? 1 : 2);
     uint64_t written = __atomic_load_n(&stream->written, __ATOMIC_ACQUIRE);
     if (stream->on_render && written < needed) {
-        fill(stream);
+        fill(stream, needed);
         written = __atomic_load_n(&stream->written, __ATOMIC_RELAXED);
     } else if (!stream->on_render && written < consumed + stream->capacity / 2 && !done(stream, written)) {
         fill_later(stream);

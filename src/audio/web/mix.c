@@ -4,7 +4,7 @@
 // OfflineAudioContext per cog_audio_render, which applies the calls first, as natively, and ends the voices that ended
 // in its frames (architecture.md, Testing). The master bus is a gain node into the context's output, and every other
 // bus a gain node into its parent's; a voice of a decoded sound is a buffer source of its frames into a gain node into
-// its bus's.
+// its bus's, and a voice of a streamed sound an AudioWorkletNode into one, fed from here.
 //
 // WebAudio renders, so nothing renders here: the calls' bookkeeping is native's (voice.c, bus.c), and after it is
 // applied each frame, what it changed is handed to cog.js's nodes: each new fade as a linear ramp of a gain, a pitch as
@@ -13,13 +13,18 @@
 // stopped. A stopping voice's source stops as its fade to silence ends. A voice whose source has ended, played to its
 // end or stopped, ends at the next frame, or offline as the render that played its last frame returns, its handle going
 // stale.
+//
+// A streamed voice's stream decodes on the main thread as its frames are needed (stream.c), and cog resamples them to
+// the context's rate at the voice's pitch, as natively, and hands them to its node: live, each frame, keeping about
+// half a second queued in its worklet; offline, exactly the frames each render plays, so what a test renders never
+// depends on the browser's pace. A pitch changed live applies at once to the frames queued, which the worklet plays at
+// the new pitch over the one they were resampled at. A held voice is fed nothing, its worklet holding what it was fed,
+// and its node ends once its worklet has played the last frame of a sound that does not loop.
 
 #include "audio/audio.h"
 #include "core/core.h"
 #include "platform/platform.h"
 #include "cog.h"
-
-#include <inttypes.h>
 
 // cog.js's nodes, by the number each make gives, from 1.
 
@@ -73,6 +78,20 @@ cog_web_audio_node_fade(uint32_t node, float volume, double frames);
 [[clang::import_module("cog"), clang::import_name("audio_node_hold")]] void
 cog_web_audio_node_hold(uint32_t node, bool held);
 
+// A voice of a streamed sound of channels, playing into bus's node at volume and pitch as it is fed, held from the
+// start where held holds. cog_web_audio_voice_set_rate sets its pitch.
+[[clang::import_module("cog"), clang::import_name("audio_stream_make")]] uint32_t
+cog_web_audio_stream_make(uint32_t bus, uint32_t channels, float volume, float pitch, bool held);
+
+// Feeds the streamed voice frames from samples, interleaved at the context's rate, resampled at pitch: the last of
+// its sound where last holds, after which, live, it ends once its worklet has played them.
+[[clang::import_module("cog"), clang::import_name("audio_stream_feed")]] void
+cog_web_audio_stream_feed(uint32_t voice, const float *samples, uint32_t frames, float pitch, bool last);
+
+// The frames fed to the streamed voice, live, that its worklet has not played yet.
+[[clang::import_module("cog"), clang::import_name("audio_stream_queued")]] uint32_t
+cog_web_audio_stream_queued(uint32_t voice);
+
 // Disconnects the bus or voice and lets its node go.
 [[clang::import_module("cog"), clang::import_name("audio_node_unmake")]] void cog_web_audio_node_unmake(uint32_t node);
 
@@ -92,6 +111,7 @@ typedef struct mixed_voice {
     float pitch;
     bool held;     // by its own pause or a bus's above it
     bool stopping; // its stop handed to its node
+    bool fed_all;  // a streamed voice's last frame handed to its node
 } mixed_voice;
 
 static struct {
@@ -103,6 +123,8 @@ static struct {
     cog_audio_voice *queued; // the last queued first
     cog_audio_voice *voices; // started, or waiting for their sound
     mixed_bus *buses;           // made
+    float *feed_samples;        // a streamed voice's frames being fed, room for feed_capacity samples
+    size_t feed_capacity;
 } mix;
 
 // Moves the voices queued to the mix's, each finding its bus: one destroyed by then ends it.
@@ -125,21 +147,22 @@ static bool held(const cog_audio_voice *voice) {
     return voice->paused || cog_audio_bus_paused(voice->bus);
 }
 
-// Starts voice's source in its bus's node: false if it cannot play, as a streamed sound's, logged, or a sound of no
-// frames.
+// Starts voice in its bus's node, a decoded sound's source or a streamed sound's worklet, fed from its stream: false
+// for a sound of no frames, which cannot play.
 static bool start(cog_audio_voice *voice) {
     const cog_audio_sound *sound = voice->sound;
-    if (sound->streamed) {
-        cog_fail_later("sound 0x%016" PRIx64 ": its voice does not start: the web plays no streamed sound yet",
-                       voice->sound_handle);
-        return false;
-    }
     if (!sound->frame_count) return false;
     mixed_voice *mixed = cog_alloc(sizeof *mixed);
     *mixed = (mixed_voice){.pitch = voice->pitch, .held = held(voice)};
-    mixed->node = cog_web_audio_voice_make(node_of(voice->bus), sound->frames, (uint32_t)sound->frame_count,
-                                       sound->channels, sound->sample_rate, voice->fade.gain, voice->pitch,
-                                           voice->loop, mixed->held);
+    if (sound->streamed) {
+        voice->stream = cog_audio_stream_create(voice->sound, voice->loop, true);
+        mixed->node = cog_web_audio_stream_make(node_of(voice->bus), sound->channels, voice->fade.gain, voice->pitch,
+                                                mixed->held);
+    } else {
+        mixed->node = cog_web_audio_voice_make(node_of(voice->bus), sound->frames, (uint32_t)sound->frame_count,
+                                               sound->channels, sound->sample_rate, voice->fade.gain, voice->pitch,
+                                               voice->loop, mixed->held);
+    }
     voice->playing = mixed;
     return true;
 }
@@ -261,8 +284,26 @@ static void apply_calls(void) {
     end_where(ended);
 }
 
-// The frame's work, queued anew each frame until the mix stops or starts again: the calls applied. Nothing opens the
-// context before the first voice is played.
+// Whether voice is a streamed one whose node takes more frames: playing, not held, and short of its sound's last.
+static bool wants_frames(const cog_audio_voice *voice) {
+    const mixed_voice *mixed = voice->playing;
+    return voice->stream && mixed && !voice->ended && !mixed->held && !mixed->fed_all;
+}
+
+// Feeds voice's node up to frames more of its stream, resampled to the mix's rate at its pitch.
+static void feed(cog_audio_voice *voice, uint32_t frames) {
+    mixed_voice *mixed = voice->playing;
+    size_t samples = (size_t)frames * voice->sound->channels;
+    if (samples > mix.feed_capacity) {
+        mix.feed_samples = cog_realloc(mix.feed_samples, samples * sizeof *mix.feed_samples);
+        mix.feed_capacity = samples;
+    }
+    uint32_t written = cog_audio_voice_resample(voice, mix.feed_samples, frames, (uint32_t)mix.rate, &mixed->fed_all);
+    cog_web_audio_stream_feed(mixed->node, mix.feed_samples, written, voice->pitch, mixed->fed_all);
+}
+
+// The frame's work, queued anew each frame until the mix stops or starts again: the calls applied, and each streamed
+// voice's queue kept at about half a second. Nothing opens the context before the first voice is played.
 static void apply_frame(void *data) {
     uint32_t generation = *(const uint32_t *)data;
     if (!mix.started || generation != mix.generation) return;
@@ -277,6 +318,13 @@ static void apply_frame(void *data) {
         }
     }
     apply_calls();
+    // Fed once less than 0.4 s is left, so each voice's frames go in a few chunks a second, not one a frame.
+    const uint32_t queue = (uint32_t)mix.rate / 2, low = (uint32_t)mix.rate * 2 / 5;
+    for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next) {
+        if (!wants_frames(voice)) continue;
+        uint32_t queued = cog_web_audio_stream_queued(((const mixed_voice *)voice->playing)->node);
+        if (queued < low) feed(voice, queue - queued);
+    }
 }
 
 // Without a device, as a test with no_audio asks, the mix is rendered offline, only by cog_audio_render, which applies
@@ -306,24 +354,32 @@ void cog_audio_stop(void) {
     cog_audio_buses_stop();
     if (mix.open) cog_web_audio_close();
     mix.open = false;
+    cog_free(mix.feed_samples);
+    mix.feed_samples = nullptr;
+    mix.feed_capacity = 0;
 }
 
 double cog_audio_web_time(void) {
     return mix.open ? cog_web_audio_time() : 0;
 }
 
-// Whether voice has ended, its source's end included: offline, by the frames rendered.
+// Whether voice has ended, its source's end included: offline, by the frames rendered, which play every frame a
+// streamed voice was fed, its last included.
 static bool ended_by_now(cog_audio_voice *voice) {
     const mixed_voice *mixed = voice->playing;
-    return voice->ended || (mixed && cog_web_audio_voice_ended(mixed->node));
+    return voice->ended || (mixed && (mixed->fed_all || cog_web_audio_voice_ended(mixed->node)));
 }
 
-// Renders the offline mix's next frames, its calls applied first, and ends the voices that ended in them. Nothing
-// without no_audio, which cog_test_audio_render refuses before.
+// Renders the offline mix's next frames, its calls applied first and its streamed voices fed those frames, and ends
+// the voices that ended in them. Nothing without no_audio, which cog_test_audio_render refuses before.
 uint32_t cog_audio_render(float *samples, uint32_t frames) {
     if (!mix.offline) return 0;
     apply_calls();
-    if (frames) cog_web_audio_render(samples, frames);
+    if (frames) {
+        for (cog_audio_voice *voice = mix.voices; voice; voice = voice->next)
+            if (wants_frames(voice)) feed(voice, frames);
+        cog_web_audio_render(samples, frames);
+    }
     end_where(ended_by_now);
     return frames;
 }

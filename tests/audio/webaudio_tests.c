@@ -1,9 +1,10 @@
-// The web's voices and buses on WebAudio, as the AudioContext plays them in its own time: a voice ending by itself,
-// a loop stopped, a voice paused, a bus paused and destroyed, a sound destroyed, and a failed sound played (api.md,
-// audio; architecture.md, Audio). Each engine test runs in a child, a page of its own, offscreen; the levels and fades
-// are checked in the mix rendered offline, by the tests shared with native. The context's time runs on whatever the
-// test's steps do, so each check waits for it with no time limit, and a voice's end is checked against the least time
-// it can take, one render quantum early at most, since that is how far the context's time moves at once.
+// The web's voices and buses on WebAudio, as the AudioContext plays them in its own time: a voice ending by itself, a
+// loop stopped, a voice paused, a bus paused and destroyed, a sound destroyed, a failed sound played, and streamed
+// voices, through their worklets, ending by themselves, stopped, paused and pitched (api.md, audio; architecture.md,
+// Audio). Each engine test runs in a child, a page of its own, offscreen; the levels and fades are checked in the mix
+// rendered offline, by the tests shared with native. The context's time runs on whatever the test's steps do, so each
+// check waits for it with no time limit, and a voice's end is checked against the least time it can take, one render
+// quantum early at most, since that is how far the context's time moves at once.
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -22,11 +23,15 @@ constexpr double render_quantum = 128.0 / rate;
 
 static float samples[rate];
 
-// A decoded sound of the test waveform, mono at the mix's rate, seconds long, settled.
-static cog_sound decoded_of(double seconds) {
+// Whether the checks play streamed sounds, each through its worklet, rather than decoded ones: their children's.
+static bool streamed;
+
+// A sound of the test waveform, mono at the mix's rate, seconds long, settled: decoded, or streamed where streamed
+// holds.
+static cog_sound create_waveform_sound(double seconds) {
     uint32_t frames = (uint32_t)(seconds * rate);
     for (uint32_t i = 0; i < frames; i++) samples[i] = waveform_at(i);
-    return decoded_from(wav_of(samples, frames, 1));
+    return created_from(wav_of(samples, frames, 1), streamed);
 }
 
 // Opens the AudioContext with a voice of sound, stopped at once, so that its time runs from then on.
@@ -53,7 +58,7 @@ static void run_checking(void (*check)(void)) {
 // A one-second voice plays for a second at least, then ends, its handle stale: calls on it do nothing and log nothing.
 
 static void check_playing_to_the_end(void) {
-    cog_sound sound = decoded_of(1);
+    cog_sound sound = create_waveform_sound(1);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = cog_sound_play(sound, nullptr);
@@ -79,7 +84,7 @@ TEST(a_one_second_voice_plays_for_a_second_then_ends_its_handle_going_stale) {
 // A looping voice plays on past its sound's end, until its stop's fade has passed.
 
 static void check_looping_until_stopped(void) {
-    cog_sound sound = decoded_of(0.1);
+    cog_sound sound = create_waveform_sound(0.1);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = cog_sound_play(sound, &(cog_voice_desc){.loop = true});
@@ -104,7 +109,7 @@ TEST(a_looping_voice_plays_until_stopped_and_ends_once_the_stops_fade_has_passed
 // A one-second voice paused for half a second ends half a second later, going on from where it was.
 
 static void check_pausing(void) {
-    cog_sound sound = decoded_of(1);
+    cog_sound sound = create_waveform_sound(1);
     open_audio(sound);
     double before = cog_audio_web_time();
     cog_voice voice = cog_sound_play(sound, nullptr);
@@ -132,7 +137,7 @@ TEST(a_voice_paused_for_half_a_second_ends_half_a_second_later) {
 // A paused bus holds the voices on it and on the buses under it, which finish once it is unpaused.
 
 static void check_pausing_a_bus(void) {
-    cog_sound sound = decoded_of(0.1);
+    cog_sound sound = create_waveform_sound(0.1);
     open_audio(sound);
     cog_bus bus = cog_bus_create((cog_bus){}), child = cog_bus_create(bus);
     cog_voice on_bus = cog_sound_play(sound, &(cog_voice_desc){.bus = bus});
@@ -161,7 +166,7 @@ TEST(a_paused_bus_holds_every_voice_under_it_and_unpausing_lets_them_finish) {
 // voices.
 
 static void check_destroying(void) {
-    cog_sound sound = decoded_of(0.1), other = decoded_of(0.1);
+    cog_sound sound = create_waveform_sound(0.1), other = create_waveform_sound(0.1);
     cog_bus bus = cog_bus_create((cog_bus){}), child = cog_bus_create(bus);
     cog_voice on_bus = cog_sound_play(sound, &(cog_voice_desc){.bus = bus, .loop = true});
     cog_voice on_child = cog_sound_play(sound, &(cog_voice_desc){.bus = child, .loop = true});
@@ -215,6 +220,68 @@ TEST(playing_a_failed_sound_on_the_web_returns_0_and_sets_the_last_error) {
     SPAWN(webaudio_plays_a_failed_sound, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(after_version(&child), ": not Ogg Vorbis, MP3 or WAV\nERROR: cog_sound_play: sound 0x"));
+}
+
+// ---- Streamed voices, each an AudioWorkletNode fed half a second ahead: the same checks, its queue refilled as the
+// one-second sounds play.
+
+static void run_streaming(void (*check)(void)) {
+    streamed = true;
+    run_checking(check);
+}
+
+TEST_CHILD(webaudio_streams_to_the_end) {
+    run_streaming(check_playing_to_the_end);
+}
+
+TEST(a_one_second_streamed_voice_plays_for_a_second_then_ends_its_handle_going_stale) {
+    struct test_child child;
+    SPAWN(webaudio_streams_to_the_end, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(webaudio_streams_a_loop_until_stopped) {
+    run_streaming(check_looping_until_stopped);
+}
+
+TEST(a_looping_streamed_voice_plays_until_stopped_and_ends_once_the_stops_fade_has_passed) {
+    struct test_child child;
+    SPAWN(webaudio_streams_a_loop_until_stopped, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(webaudio_pauses_a_stream) {
+    run_streaming(check_pausing);
+}
+
+TEST(a_streamed_voice_paused_for_half_a_second_ends_half_a_second_later) {
+    struct test_child child;
+    SPAWN(webaudio_pauses_a_stream, &child);
+    check_child(&child);
+}
+
+// A one-second streamed voice set to pitch 2 a quarter of a second in plays the rest in half the time, its queue at
+// the new pitch at once: it ends after 0.625 s at least.
+
+static void check_pitching_a_stream(void) {
+    cog_sound sound = create_waveform_sound(1);
+    open_audio(sound);
+    double before = cog_audio_web_time();
+    cog_voice voice = cog_sound_play(sound, nullptr);
+    step_until(before + 0.25);
+    cog_voice_set_pitch(voice, 2);
+    step_until_ended(voice);
+    CHECK(cog_audio_web_time() - before >= 0.625 - render_quantum);
+}
+
+TEST_CHILD(webaudio_pitches_a_stream) {
+    run_streaming(check_pitching_a_stream);
+}
+
+TEST(a_streamed_voice_set_to_pitch_2_plays_the_rest_of_its_sound_in_half_the_time) {
+    struct test_child child;
+    SPAWN(webaudio_pitches_a_stream, &child);
+    check_child(&child);
 }
 
 #endif

@@ -70,7 +70,6 @@ static inline cog_bytes wav_of(const float *samples, uint32_t frames, uint32_t c
 
 static const char web_has_no_outputs[] = "the web plays on WebAudio's context, with no outputs of cog's to follow";
 static const char web_pans_later[] = "the web pans its voices through side gains with #1634";
-static const char web_streams_later[] = "the web plays streamed sounds through an AudioWorklet with #1636";
 static const char web_suspends_later[] = "the web's mix holds while suspended with #1629";
 
 #if TARGET_OS_OSX || defined(__wasm__)

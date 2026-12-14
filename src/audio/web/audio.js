@@ -1,9 +1,9 @@
 // audio's part of cog.js: the WebAudio nodes of the web's mix, which audio's web/mix.c makes and changes from the main
 // thread, by the number each make gives (architecture.md, Audio and Testing). A bus is a gain node into its parent's,
-// the master's into the context's output, and a voice a buffer source of its sound's frames into a gain node into
-// its bus's. Each node's gain fades linearly in amplitude and holds with the rest of its fade while the node is held;
-// a held voice's source stops, and a new one starts where it stopped once the voice goes on, since a buffer source
-// cannot pause.
+// the master's into the context's output, and a voice a buffer source of its sound's frames into a gain node into its
+// bus's, or, for a streamed sound, an AudioWorkletNode fed by mix.c into one (Streamed voices, below). Each node's gain
+// fades linearly in amplitude and holds with the rest of its fade while the node is held; a held voice's source stops,
+// and a new one starts where it stopped once the voice goes on, since a buffer source cannot pause.
 //
 // The mix plays live on the page's AudioContext, or, for a test with no_audio, is rendered offline: each render makes
 // an OfflineAudioContext exactly as long as the frames asked for, its nodes built anew from what is kept here of each,
@@ -83,10 +83,12 @@ function placeAt(voice, frame) {
   return voice.loop ? place % voice.buffer.length : Math.min(place, voice.buffer.length);
 }
 
-// Whether a voice has ended by frame: its stop's fade passed, or its sound played to its end without a loop.
+// Whether a voice has ended by frame: its stop's fade passed, or its sound played to its end without a loop, as a
+// streamed voice's worklet reports live; offline, mix.c tells that from the frames it fed.
 function endedBy(voice, frame) {
   if (voice.held) return false;
   if (voice.stopping && frame > voice.fadeEnd) return true;
+  if (voice.stream) return voice.ended;
   return !voice.loop && placeAt(voice, frame) >= voice.buffer.length;
 }
 
@@ -118,12 +120,15 @@ function stopSource(voice) {
 async function renderOffline(samples, frames) {
   const start = audio.framesRendered;
   const context = new OfflineAudioContext(2, frames, audio.rate);
+  const streaming = [...audio.nodes.values()].some(playsStream);
+  if (streaming) await context.audioWorklet.addModule(streamProcessorUrl());
   audio.context = context;
   audio.originFrame = start;
   for (const node of audio.nodes.values()) node.gain = context.createGain();
   for (const node of audio.nodes.values()) {
     node.gain.connect(busInput(node.into));
     scheduleGain(node, start);
+    if (playsStream(node)) makeWorklet(node);
     if (!node.buffer || node.held) continue;
     node.place = placeAt(node, start);
     node.placeTime = start;
@@ -134,6 +139,7 @@ async function renderOffline(samples, frames) {
   for (const node of audio.nodes.values()) {
     node.gain = null;
     node.source = null;
+    node.worklet = null;
   }
   audio.framesRendered = start + frames;
   const out = new Float32Array(game.exports.memory.buffer, samples, frames * 2);
@@ -165,6 +171,7 @@ cogImports.audio_close = () => {
   audio.originFrame = 0;
   audio.framesRendered = 0;
   audio.nodes.clear();
+  audio.streamProcessor = null;
 };
 
 cogImports.audio_time = () => (audio.context || audio.offline ? currentFrame() / audio.rate : 0);
@@ -216,6 +223,11 @@ cogImports.audio_voice_make = (bus, frames, frameCount, channels, sampleRate, vo
 cogImports.audio_voice_set_rate = (number, rate) => {
   const voice = audio.nodes.get(number);
   if (!voice) return;
+  if (voice.stream) {
+    voice.pitch = rate;
+    voice.worklet?.port.postMessage({ pitch: rate });
+    return;
+  }
   const frame = currentFrame();
   voice.place = placeAt(voice, frame);
   voice.placeTime = frame;
@@ -231,11 +243,11 @@ cogImports.audio_voice_stop = (number) => {
 };
 
 // Offline, a voice's end is worked out from its place, rate and stop, so that it never hangs on when the browser
-// dispatches a source's ended event.
+// dispatches a source's ended event; a streamed voice's stop is worked out so live too, since its worklet plays on.
 cogImports.audio_voice_ended = (number) => {
   const voice = audio.nodes.get(number);
   if (!voice) return true;
-  return audio.offline ? endedBy(voice, currentFrame()) : voice.ended;
+  return audio.offline || voice.stream ? endedBy(voice, currentFrame()) : voice.ended;
 };
 
 cogImports.audio_node_fade = (number, volume, frames) => {
@@ -258,6 +270,7 @@ cogImports.audio_node_hold = (number, held) => {
   const node = audio.nodes.get(number);
   if (!node) return;
   const frame = currentFrame();
+  node.worklet?.port.postMessage({ held: !!held });
   if (held) {
     node.fadeFrom = gainAt(node, frame - 1);
     node.framesLeft = Math.max(0, node.fadeEnd - (frame - 1));
@@ -280,6 +293,200 @@ cogImports.audio_node_unmake = (number) => {
   const node = audio.nodes.get(number);
   if (!node) return;
   if (node.source) stopSource(node);
+  if (node.worklet) stopWorklet(node);
   node.gain?.disconnect();
   audio.nodes.delete(number);
+};
+
+// ---- Streamed voices: a streamed sound's voice is an AudioWorkletNode into its gain node, whose processor plays the
+// frames mix.c feeds it, decoded by cog's own decoders in game.wasm and resampled to the context's rate, so formats and
+// gapless loops match native (architecture.md, Audio). The single-thread build has no shared memory, so the frames
+// reach the processor as messages through the node's port, as chunks, each tagged with the pitch it was resampled at:
+// the processor plays them at the voice's pitch over that one, a step of exactly one frame unless it changed since,
+// so the frames come out as fed. Live, it reports the frames it has played, every 4096 or so, by which mix.c keeps
+// about half a second queued, and that it has played the last; offline, each render's worklet is made with the frames
+// fed for it.
+//
+// The processor's module ships inside cog.js: its source is streamProcessor's, run in the AudioWorkletGlobalScope from
+// a blob, not called here.
+
+function streamProcessor() {
+  class CogStreamProcessor extends AudioWorkletProcessor {
+    constructor(options) {
+      super();
+      const { channels, queuedChunks, pitch, held } = options.processorOptions;
+      this.channels = channels;
+      this.queuedChunks = [];
+      this.pitch = pitch; // the voice's now
+      this.held = held;
+      this.lastChunkQueued = false; // the sound's last frames have come
+      this.stopped = false;
+      this.place = 0; // in the first chunk's frames, fractional between two
+      this.framesPlayed = 0; // of the chunks played through
+      this.framesUnreported = 0; // output since the last report
+      for (const chunk of queuedChunks) this.queueChunk(chunk);
+      this.port.onmessage = ({ data }) => {
+        if (data.samples) this.queueChunk(data);
+        if (data.pitch !== undefined) this.pitch = data.pitch;
+        if (data.held !== undefined) this.held = data.held;
+        if (data.stop) this.stopped = true;
+      };
+    }
+
+    queueChunk(chunk) {
+      chunk.frames = chunk.samples.length / this.channels;
+      this.queuedChunks.push(chunk);
+      this.lastChunkQueued ||= chunk.last;
+    }
+
+    // Lets go of the chunks played through.
+    dropPlayedChunks() {
+      while (this.queuedChunks.length && this.place >= this.queuedChunks[0].frames) {
+        const chunk = this.queuedChunks.shift();
+        this.place -= chunk.frames;
+        this.framesPlayed += chunk.frames;
+      }
+    }
+
+    process(inputs, outputs) {
+      if (this.stopped) return false;
+      if (this.held) return true;
+      const out = outputs[0];
+      const length = out[0].length;
+      const channels = this.channels;
+      this.dropPlayedChunks();
+      let chunk = this.queuedChunks[0];
+      let place = this.place;
+      let step = chunk && this.pitch / chunk.pitch;
+      for (let i = 0; i < length && chunk; i++) {
+        // The frame at the place and the one after it, which may begin the next chunk, interpolated linearly.
+        const samples = chunk.samples;
+        const whole = Math.floor(place);
+        const t = place - whole;
+        const at = whole * channels;
+        const inChunk = whole + 1 < chunk.frames;
+        const after = inChunk ? samples : this.queuedChunks[1]?.samples;
+        const afterAt = inChunk ? at + channels : 0;
+        for (let c = 0; c < channels; c++) {
+          const a = samples[at + c];
+          out[c][i] = t === 0 || !after ? a : a + (after[afterAt + c] - a) * t;
+        }
+        place += step;
+        if (place >= chunk.frames) {
+          this.place = place;
+          this.dropPlayedChunks();
+          chunk = this.queuedChunks[0];
+          place = this.place;
+          step = chunk && this.pitch / chunk.pitch;
+        }
+      }
+      this.place = place;
+      this.framesUnreported += length;
+      const ended = this.lastChunkQueued && !this.queuedChunks.length;
+      if (ended || this.framesUnreported >= 4096) {
+        this.port.postMessage({ framesPlayed: this.framesPlayed + Math.floor(this.place), ended });
+        this.framesUnreported = 0;
+      }
+      return !ended;
+    }
+  }
+  registerProcessor("cog-stream", CogStreamProcessor);
+}
+
+let streamProcessorBlobUrl = null;
+
+// The processor's module, as a URL a context's audioWorklet adds.
+function streamProcessorUrl() {
+  streamProcessorBlobUrl ??= URL.createObjectURL(
+    new Blob([`(${streamProcessor})();\n`], { type: "text/javascript" }),
+  );
+  return streamProcessorBlobUrl;
+}
+
+// Whether node is a streamed voice with frames to play in the render being built.
+function playsStream(node) {
+  return node.stream && !node.held && node.chunksUnsent.length > 0;
+}
+
+// Makes node's worklet in the context, with the frames fed to it so far, into its gain node.
+function makeWorklet(node) {
+  node.worklet = new AudioWorkletNode(audio.context, "cog-stream", {
+    numberOfInputs: 0,
+    outputChannelCount: [node.channels],
+    processorOptions: {
+      channels: node.channels,
+      queuedChunks: node.chunksUnsent,
+      pitch: node.pitch,
+      held: node.held,
+    },
+  });
+  node.chunksUnsent = [];
+  node.worklet.connect(node.gain);
+}
+
+function stopWorklet(node) {
+  node.worklet.port.onmessage = null;
+  node.worklet.port.postMessage({ stop: true });
+  node.worklet.disconnect();
+  node.worklet = null;
+}
+
+// Live: makes the worklet of the streamed voice the number names, once the processor's module is added to the
+// context, unless the voice is gone by then, hearing what it reports.
+function startWorklet(number) {
+  const context = audio.context;
+  audio.streamProcessor ??= context.audioWorklet.addModule(streamProcessorUrl());
+  audio.streamProcessor.then(() => {
+    const node = audio.nodes.get(number);
+    if (audio.context !== context || !node) return;
+    makeWorklet(node);
+    node.worklet.port.onmessage = ({ data }) => {
+      node.framesPlayed = data.framesPlayed;
+      if (data.ended) node.ended = true;
+    };
+  });
+}
+
+let warnedOfNoAudioWorklet = false;
+
+// A page that is no secure context has no AudioWorklet, so its streamed voices end at once.
+cogImports.audio_stream_make = (bus, channels, volume, pitch, held) => {
+  const missing = !audio.offline && audio.context && !audio.context.audioWorklet;
+  if (missing && !warnedOfNoAudioWorklet) {
+    console.warn("cog.js: this page has no AudioWorklet, being no secure context, so streamed sounds do not play");
+    warnedOfNoAudioWorklet = true;
+  }
+  const fields = {
+    stream: true,
+    channels,
+    pitch,
+    held: !!held,
+    worklet: null,
+    chunksUnsent: [], // fed before its worklet was made, handed to it then
+    framesFed: 0,
+    framesPlayed: 0,
+    stopping: false,
+    ended: missing,
+  };
+  const number = makeNode(fields, volume, bus);
+  if (number && !audio.offline && !missing) startWorklet(number);
+  return number;
+};
+
+cogImports.audio_stream_feed = (number, samples, frames, pitch, last) => {
+  const voice = audio.nodes.get(number);
+  if (!voice) return;
+  const chunk = {
+    samples: new Float32Array(game.exports.memory.buffer, samples, frames * voice.channels).slice(),
+    pitch,
+    last: !!last,
+  };
+  voice.framesFed += frames;
+  if (voice.worklet) voice.worklet.port.postMessage(chunk, [chunk.samples.buffer]);
+  else voice.chunksUnsent.push(chunk);
+};
+
+cogImports.audio_stream_queued = (number) => {
+  const voice = audio.nodes.get(number);
+  return voice ? voice.framesFed - voice.framesPlayed : 0;
 };
