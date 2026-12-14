@@ -4,9 +4,10 @@
 // so performance.now() repeats exactly, and the frames from requestAnimationFrame come every 16 ms on it. Where they
 // fall in its grid of 16 ms depends on the real time between the clock's install and its pause, which it replays into
 // the page, so a check that counts updates runs the clock to a time whose last 16 ms holds no update's slot: the last
-// frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. Then the test
-// programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as `zig
-// build test` runs each module's on the web, to check what the runner makes of their outcomes. Last, the bundles
+// frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. A game that needs a GPU
+// device runs in a second Chromium, launched as runner.js launches it for the test programs, where it has one. Then the
+// test programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as
+// `zig build test` runs each module's on the web, to check what the runner makes of their outcomes. Last, the bundles
 // `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
 // fixture folder as their files, each served and run as a static host serves it.
 //
@@ -22,6 +23,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
+const { launchChromium } = require("./runner.js");
 
 const contentTypes = {
   ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png", ".txt": "text/plain",
@@ -55,12 +57,41 @@ const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
 // each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away,
 // withoutAdapter has its requestAdapter answer null, and withoutCanvasContext has the canvas give no WebGPU context.
-// A bundle's page, which sets no gameStarted, has run main once cog's start line, its version, has reached the console.
+// watchDevices counts the page's adapter requests in adapterRequests, keeps the devices the browser gives in devices,
+// logging "device" to the console as each is given, and counts the devices destroyed in destroys, logging "destroy" as
+// each is; withoutSecondAdapter, with it, has every adapter request after the first answer null. A bundle's page, which sets no gameStarted, has run main
+// once cog's start line, its version, has reached the console.
 async function load(browser, origin, game,
-  { serving = "wasm", withoutWebGpu = false, withoutAdapter = false, withoutCanvasContext = false, bundled = false } = {}) {
+  { serving = "wasm", withoutWebGpu = false, withoutAdapter = false, withoutCanvasContext = false, bundled = false,
+    watchDevices = false, withoutSecondAdapter = false } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
   if (withoutAdapter) await context.addInitScript(() => (GPU.prototype.requestAdapter = async () => null));
+  if (watchDevices) {
+    await context.addInitScript((withoutSecondAdapter) => {
+      window.adapterRequests = 0;
+      window.devices = [];
+      window.destroys = 0;
+      const requestAdapter = GPU.prototype.requestAdapter;
+      GPU.prototype.requestAdapter = async function (options) {
+        if (++adapterRequests > 1 && withoutSecondAdapter) return null;
+        return requestAdapter.call(this, options);
+      };
+      const requestDevice = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (descriptor) {
+        const device = await requestDevice.call(this, descriptor);
+        devices.push(device);
+        console.log("device");
+        return device;
+      };
+      const destroy = GPUDevice.prototype.destroy;
+      GPUDevice.prototype.destroy = function () {
+        destroys++;
+        console.log("destroy");
+        return destroy.call(this);
+      };
+    }, withoutSecondAdapter);
+  }
   if (withoutCanvasContext) {
     await context.addInitScript(() => {
       const getContext = HTMLCanvasElement.prototype.getContext;
@@ -254,6 +285,47 @@ const scenarios = {
     await context.close();
   },
 
+  // Device loss under cog_run, in the browser that has a device. The game loses its device as it first renders: the next
+  // frame destroys it and renders nothing, and none renders until a new adapter, then a new device, have come some
+  // frames later while updates run; the lost event comes once, at the start of an update, and the screen renders again.
+  async "cog_test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
+    const { context, page, messages } = await load(gpuBrowser, origin, "lose", { watchDevices: true });
+    while (!texts(messages).includes("INFO: render 2") || !texts(messages).includes("INFO: lost"))
+      await page.clock.runFor(16);
+    const lines = texts(messages);
+    const at = (text, from = 0) => lines.indexOf(text, from);
+    const first = at("INFO: render 1"), destroyed = at("destroy"), given = at("device", destroyed), second = at("INFO: render 2");
+    check(failures, first >= 0 && first < destroyed && destroyed < given && given < second,
+      `render 1, destroy, a new device, then render 2: ${JSON.stringify(lines.slice(first))}`);
+    const isUpdate = (text) => text.startsWith("INFO: update ");
+    check(failures, lines.slice(first + 1, destroyed).every(isUpdate), "the next frame destroys the device, rendering nothing");
+    const meanwhile = lines.slice(destroyed + 1, given);
+    check(failures, meanwhile.length > 0 && meanwhile.every(isUpdate), `updates run until the new device: ${JSON.stringify(meanwhile)}`);
+    const lost = at("INFO: lost");
+    check(failures, lost > given && isUpdate(lines[lost + 1] ?? ""), "the lost event after the new device, at the start of an update");
+    check(failures, lines.filter((text) => text === "INFO: lost").length === 1, "the lost event once");
+    const counts = await page.evaluate(() => [adapterRequests, devices.length, destroys]);
+    check(failures, JSON.stringify(counts) === "[2,2,1]", `two adapters, two devices, one destroyed, not ${counts}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
+  async "with no adapter given after a loss the engine logs why, stops and the message shows"(_, origin, failures, _folder, gpuBrowser) {
+    const { context, page, messages } =
+      await load(gpuBrowser, origin, "lose", { watchDevices: true, withoutSecondAdapter: true });
+    const errors = () => messages.filter((m) => m.type === "error" || m.type === "pageerror").map((m) => m.text);
+    while (!errors().length) await page.clock.runFor(16);
+    const why = "ERROR: cog_run: the lost GPU device cannot be made again: the browser offers no WebGPU adapter";
+    const updates = updateLines(messages).length;
+    await page.clock.runFor(1000);
+    check(failures, JSON.stringify(errors()) === JSON.stringify([why]), `one error saying why, not ${JSON.stringify(errors())}`);
+    const after = updateLines(messages).length - updates;
+    check(failures, after === 0, `no update after it, but ${after}`);
+    const shown = await page.evaluate(() => ({ canvas: document.querySelector("canvas") !== null, text: document.body.innerText }));
+    check(failures, !shown.canvas && shown.text.includes("WebGPU"), `the message in the canvas's place: ${JSON.stringify(shown)}`);
+    await context.close();
+  },
+
   // The runner, on the test programs in programs/.
 
   async "the runner exits 1 when a test fails, and an error a test did not declare fails it"(browser, origin, failures, folder) {
@@ -379,12 +451,15 @@ async function main() {
   const server = await serve(folder);
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ headless: true, args: ["--mute-audio"] });
+  // The games needing a device run where the test programs do, as runner.js launches Chromium.
+  const gpuBrowser = await launchChromium("the smoke run");
+  if (!gpuBrowser) process.exit(1);
   let failed = 0;
   try {
     for (const [name, scenario] of Object.entries(scenarios)) {
       const failures = [];
       try {
-        await scenario(browser, origin, failures, folder);
+        await scenario(browser, origin, failures, folder, gpuBrowser);
       } catch (error) {
         failures.push(String(error.stack ?? error));
       }
@@ -394,6 +469,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    await gpuBrowser.close();
     server.close();
   }
   console.log(failed ? `${failed} failed` : "all passed");
