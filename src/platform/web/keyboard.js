@@ -3,8 +3,9 @@
 // hands what this hears to the shared input code.
 //
 // Keys are heard on the page's window, wherever its focus is, the hidden input included, so Enter and Backspace typed
-// there stay keys. The layout map, navigator.keyboard's, as Chromium has it, is read as the loop starts, again as the
-// page gains focus and at its layoutchange, where the browser fires one; without it, keys keep their US labels.
+// there stay keys. The layout map, navigator.keyboard's, as Chromium has it, is read as cog_run or a windowed test
+// starts, again as the page gains focus and at its layoutchange, where the browser fires one; without it, keys keep
+// their US labels. An offscreen test hears neither.
 //
 // Text input on focuses the hidden input, made at its first use, which brings up the on-screen keyboard on phones. Its
 // text is typed as each input event inserts it, outside a composition; a composition's text only as compositionend
@@ -22,8 +23,8 @@ const keyboard = {
 // The terminated UTF-8 text at pointer in the game's memory.
 const readTerminatedText = (pointer) => readText(pointer, memoryBytes().indexOf(0, pointer) - pointer);
 
-// Once, as cog_run or cog_test_run starts the loop: entries are count of keyboard.c's key_of_code, a code's pointer and
-// its cog_key each.
+// Once, as cog_run or a windowed test starts the loop: entries are count of keyboard.c's key_of_code, a code's pointer
+// and its cog_key each.
 cogImports.watch_keyboard = (entries, count) => {
   const view = new DataView(memoryBytes().buffer);
   for (let i = 0; i < count; i++)

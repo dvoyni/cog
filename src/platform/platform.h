@@ -653,9 +653,10 @@ uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls tu
 // canvas once asked, applies the changes asked since, and reports its state as measured now.
 void cog_web_window_begin_frame(void);
 
-// The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the loop's start, the
-// page's keys and the layout map's labels; and text input, on or off as the window applies its change: on focuses the
-// hidden input element whose text is typed, off drops its composition and gives focus back to the canvas.
+// The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the start of cog_run
+// and of a windowed test, the page's keys and the layout map's labels; and text input, on or off as the window applies
+// its change: on focuses the hidden input element whose text is typed, off drops its composition and gives focus back
+// to the canvas.
 void cog_web_watch_keyboard(void);
 [[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(bool on);
 
