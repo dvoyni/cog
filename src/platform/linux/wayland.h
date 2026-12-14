@@ -112,9 +112,13 @@ extern cog_wayland_functions cog_wayland;
 #define zxdg_decoration_manager_v1_interface cog_zxdg_decoration_manager_v1_interface
 #define zxdg_toplevel_decoration_v1_interface cog_zxdg_toplevel_decoration_v1_interface
 
+#include <cursor-shape-v1-client-protocol.h>
 #include <fractional-scale-v1-client-protocol.h>
+#include <pointer-constraints-unstable-v1-client-protocol.h>
+#include <relative-pointer-unstable-v1-client-protocol.h>
 #include <viewporter-client-protocol.h>
 #include <wayland-client-protocol.h>
+#include <wayland-cursor.h>
 #include <xdg-decoration-unstable-v1-client-protocol.h>
 #include <xdg-shell-client-protocol.h>
 
@@ -163,6 +167,30 @@ extern const char *cog_libdecor_library;
 // no xdg-decoration. NULL, or why it could not, the same each time it is called again.
 const char *cog_libdecor_load(void);
 
+// libwayland-cursor's functions cog calls, each loaded by its name, as libwayland-client's are: the cursor theme's
+// images, where the compositor offers no cursor-shape-v1.
+#define COG_WAYLAND_CURSOR_FUNCTIONS(X)                                                                                \
+    X(wl_cursor_image_get_buffer)                                                                                      \
+    X(wl_cursor_theme_destroy)                                                                                         \
+    X(wl_cursor_theme_get_cursor)                                                                                      \
+    X(wl_cursor_theme_load)
+
+#define COG_WAYLAND_CURSOR_FIELD(name) typeof(name) *name;
+typedef struct cog_wayland_cursor_functions {
+    COG_WAYLAND_CURSOR_FUNCTIONS(COG_WAYLAND_CURSOR_FIELD)
+} cog_wayland_cursor_functions;
+#undef COG_WAYLAND_CURSOR_FIELD
+
+// The table, filled by cog_wayland_cursor_load.
+extern cog_wayland_cursor_functions cog_wayland_cursor;
+
+// The library cog_wayland_cursor_load opens: libwayland-cursor.so.0, unless a test names another.
+extern const char *cog_wayland_cursor_library;
+
+// Loads libwayland-cursor into cog_wayland_cursor, once: NULL, or why it could not, the same each time it is called
+// again.
+const char *cog_wayland_cursor_load(void);
+
 // ---- The choice between Wayland and X11 (architecture.md, Platform code), made as the window first opens
 
 // What the choice is made from.
@@ -206,6 +234,21 @@ extern struct xdg_wm_base *cog_wayland_wm_base;
 extern struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
 extern struct wp_viewporter *cog_wayland_viewporter;
 extern struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+// The first seat, bound at version 9 at most: 8 sends the wheel's value120, 9 its relative direction, and 10 would have
+// the keyboard send repeats of its own.
+extern struct wl_seat *cog_wayland_seat;
+// The pointer's: the shared memory the cursor theme's images are in, cursor-shape-v1's manager, relative-pointer's and
+// pointer-constraints'. A test may set the cursor-shape and pointer-constraints managers to its own, or to NULL, once
+// the window is open, with cog_wayland_cursor_requests put in place, since no compositor can be asked which shape a
+// client set or to lock its pointer.
+extern struct wl_shm *cog_wayland_shm;
+extern struct wp_cursor_shape_manager_v1 *cog_wayland_cursor_shape_manager;
+extern struct zwp_relative_pointer_manager_v1 *cog_wayland_relative_pointer_manager;
+extern struct zwp_pointer_constraints_v1 *cog_wayland_pointer_constraints;
+
+// What the seat has, as its capabilities event told it last: WL_SEAT_CAPABILITY_ bits, 0 without a seat. As they
+// change once the window is open, its pointer follows (cog_wayland_follow_pointer_capability).
+uint32_t cog_wayland_seat_capabilities(void);
 
 // The outputs the compositor announced, each bound as it is, with the integer scale it tells. Whether the window's
 // surface is on an output, as its enter and leave events tell: output is one cog bound, or the call does nothing.
@@ -276,5 +319,81 @@ void cog_wayland_take_configure(void);
 // window keeps its logical size, so its size in pixels changes with it. For tests, since no compositor can be asked to
 // change it.
 void cog_wayland_take_scale(float scale);
+
+// The window's scale: pixels per logical unit, 0 until the window opens.
+float cog_wayland_scale(void);
+
+// ---- The mouse, wayland_mouse.c's, for wayland.c, wayland_window.c and wayland_cursor.c
+
+// As the window opens: takes the seat's pointer where it has one.
+void cog_wayland_open_pointer(void);
+
+// Takes the seat's pointer as it gains one, with its relative pointer where the compositor offers relative-pointer,
+// and lets it go, releasing its buttons, as it loses it.
+void cog_wayland_follow_pointer_capability(bool has_pointer);
+
+// The seat's pointer, NULL while it has none; a test may set one of its own once the window is open, with
+// cog_wayland_cursor_requests put in place, since a compositor without a seat, as headless weston is, gives none.
+extern struct wl_pointer *cog_wayland_pointer;
+
+// Whether the pointer is over the window's surface, and the serial of its last enter into it, which the cursor is set
+// with.
+bool cog_wayland_pointer_inside(void);
+uint32_t cog_wayland_pointer_enter_serial(void);
+
+// As the lock is held or let go: while it is held, the position stays and the delta is relative-pointer's
+// unaccelerated motion; the first motion after it goes places the mouse with no delta.
+void cog_wayland_set_mouse_locked(bool locked);
+
+// The pointer's events, as its listener hands them on for the window's surface, and its relative pointer's, for tests,
+// since no client can move another's pointer on Wayland: positions in the surface's logical units; a button by its
+// evdev code, going down or up as WL_POINTER_BUTTON_STATE_ says; an axis, WL_POINTER_AXIS_VERTICAL_SCROLL or
+// _HORIZONTAL_SCROLL, by its continuous value, its discrete steps, its value120 and its relative direction, each
+// applied at the frame that follows; and the relative motion's unaccelerated counts.
+void cog_wayland_hear_pointer_enter(uint32_t serial, double x, double y);
+void cog_wayland_hear_pointer_leave(void);
+void cog_wayland_hear_pointer_motion(double x, double y);
+void cog_wayland_hear_pointer_button(uint32_t button, uint32_t state);
+void cog_wayland_hear_pointer_axis(uint32_t axis, double value);
+void cog_wayland_hear_pointer_axis_discrete(uint32_t axis, int32_t discrete);
+void cog_wayland_hear_pointer_axis_value120(uint32_t axis, int32_t value120);
+void cog_wayland_hear_pointer_axis_relative_direction(uint32_t axis, uint32_t direction);
+void cog_wayland_hear_pointer_frame(void);
+void cog_wayland_hear_relative_motion(double unaccelerated_x, double unaccelerated_y);
+
+// ---- The cursor, wayland_cursor.c's, for wayland_window.c and wayland_mouse.c
+
+// Applies the cursor's changes asked to the open window.
+void cog_wayland_apply_cursor(const cog_window_changes *changes);
+
+// Each frame, after its events: holds the lock where it is asked, the window has focus as last reported, and the
+// compositor offers pointer-constraints, or lets it go; and sets the cursor anew where it, or the scale its theme's
+// images are made at, changed.
+void cog_wayland_hold_cursor(void);
+
+// Sets the cursor wanted on the pointer over the window's surface: at each enter, with its serial.
+void cog_wayland_show_cursor(void);
+
+// As the pointer goes: forgets what was made for it, the lock let go.
+void cog_wayland_cursor_pointer_lost(void);
+
+// pointer-constraints' events of the lock, as its listener hands them on, for tests: the lock activated, and
+// deactivated, the lock kept for the compositor to activate again, as a persistent one is.
+void cog_wayland_hear_locked(void);
+void cog_wayland_hear_unlocked(void);
+
+// The requests the cursor makes, which a test may put in place of the protocols' own, with a pointer of its own in
+// cog_wayland_pointer and managers of its own.
+typedef struct cog_wayland_cursor_calls {
+    struct wp_cursor_shape_device_v1 *(*get_shape_device)(struct wp_cursor_shape_manager_v1 *manager,
+                                                          struct wl_pointer *pointer);
+    void (*set_shape)(struct wp_cursor_shape_device_v1 *device, uint32_t serial, uint32_t shape);
+    void (*set_cursor)(struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface, int32_t hotspot_x,
+                       int32_t hotspot_y);
+    struct zwp_locked_pointer_v1 *(*lock_pointer)(struct zwp_pointer_constraints_v1 *constraints,
+                                                  struct wl_surface *surface, struct wl_pointer *pointer);
+    void (*destroy_locked_pointer)(struct zwp_locked_pointer_v1 *locked_pointer);
+} cog_wayland_cursor_calls;
+extern cog_wayland_cursor_calls cog_wayland_cursor_requests;
 
 #endif // COG_PLATFORM_LINUX_WAYLAND_H

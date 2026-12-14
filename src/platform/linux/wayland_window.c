@@ -26,6 +26,9 @@
 // fractional-scale and the viewporter; else the surface's preferred buffer scale, where wl_surface 6 tells it; else
 // the largest integer scale of the outputs the surface is on (wayland.c). A change of scale keeps the logical size, so
 // it gives a resize.
+//
+// The pointer is wayland_mouse.c's, taken as the window opens, and the cursor wayland_cursor.c's, given the cursor's
+// changes as the window's are, its lock held or let go after each frame's events.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -448,6 +451,8 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
         if (dispatch(true) < 0) return "the Wayland compositor closed the connection before configuring the window";
     opened = true;
     report();
+    cog_wayland_open_pointer();
+    cog_wayland_apply_cursor(changes);
     // Fullscreen once open, as a libdecor frame takes it only once mapped.
     if (changes->fullscreen_set && changes->fullscreen) {
         window.fullscreen_asked = true;
@@ -458,6 +463,7 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
 }
 
 void cog_wayland_apply_window_changes(const cog_window_changes *changes) {
+    cog_wayland_apply_cursor(changes);
     if (changes->title) set_title(changes->title);
     if (!changes->size.w && !changes->min_size.w && !changes->resizable_set && !changes->fullscreen_set) return;
     if (changes->resizable_set) window.resizable = changes->resizable;
@@ -496,6 +502,7 @@ void cog_wayland_read_events(void) {
     reading_events = false;
     if (report_held) report();
     report_held = false;
+    cog_wayland_hold_cursor();
 }
 
 void cog_wayland_close_window_now(void) {
@@ -527,4 +534,8 @@ struct libdecor_frame *cog_wayland_libdecor_frame(void) {
 
 cog_size cog_wayland_logical_size(void) {
     return window.logical;
+}
+
+float cog_wayland_scale(void) {
+    return window.scale;
 }
