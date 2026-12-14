@@ -26,8 +26,6 @@ TEST(an_injection_outside_cog_test_run_records_nothing_and_fails) {
     CHECK(!cog_events_recorded());
 }
 
-#if TARGET_OS_OSX
-
 // What the callbacks heard, in order, each as a word or two and a space: written on the update's thread, read by the
 // body once its step has waited for the update.
 static char heard[1024];
@@ -489,7 +487,10 @@ TEST(an_injected_size_with_a_side_of_0_or_a_scale_of_0_or_less_changes_nothing_a
 }
 
 // The real window, on the fake surface: resized, minimised, closed and quit through AppKit, giving the same events, and
-// its backing scale read as the window's scale.
+// its backing scale read as the window's scale. AppKit's own translation: Windows' tests drive their window in
+// win32_tests.c and win32_window_tests.c, X11's in x11_tests.c.
+
+#if TARGET_OS_OSX
 
 static window_read real_resized;
 static float real_scale;

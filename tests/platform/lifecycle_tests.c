@@ -117,8 +117,6 @@ static void save_on_suspend(void *) {
     save();
 }
 
-#if TARGET_OS_OSX
-
 // A fake surface, so the tests make no GPU device, and what each render read: the loop's time in frames.
 static char rendered[256];
 
@@ -411,8 +409,6 @@ TEST(cog_run_whose_update_wrote_then_quit_returns_once_the_write_has_completed) 
 
 // macOS's memory-pressure warning under cog_run has no test: on CI's runner, memory_pressure -S -l warn raised the
 // system's level to warn, but a windowless process heard nothing, so the test could only wait forever or race a timeout.
-
-#endif
 
 // Frames, as cog_run and the systems drive them, with a fake clock: a suspend runs its last update and its write
 // within the frame, and a resume after any time runs only the updates due from then on, the time suspended not

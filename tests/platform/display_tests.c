@@ -133,6 +133,10 @@ TEST(a_display_reported_during_an_update_shows_from_the_next_in_the_update_and_i
     check_child(&child);
 }
 
+// The display as AppKit's NSScreen and CVDisplayLink give it: macOS's own, which Windows' tests check against their
+// monitors in win32_window_tests.c and X11's against xrandr in x11_tests.c; loop_tests.c paces frames at other rates
+// on every system.
+
 #if TARGET_OS_OSX
 
 // A screen's size in pixels and refresh rate, as AppKit gives them.
