@@ -128,8 +128,6 @@ TEST(setting_the_position_of_voice_0_does_nothing_silently) {
     cog_voice_set_position((cog_voice){}, (cog_vec3){NAN, 0, 0});
 }
 
-#if TARGET_OS_OSX
-
 // The sounds the engine tests play, each looping from 0 at 48 kHz: a constant, a sine with a period of 100 frames,
 // and a stereo waveform whose samples are each their own value.
 
@@ -264,5 +262,3 @@ TEST(moving_the_voice_or_the_listener_changes_the_frames_rendered_next_and_never
     SPAWN(motion, &child);
     check_child(&child);
 }
-
-#endif

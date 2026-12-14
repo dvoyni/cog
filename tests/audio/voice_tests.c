@@ -111,8 +111,6 @@ TEST(a_desc_with_a_negative_volume_or_pitch_or_a_pan_beyond_1_makes_playing_retu
     CHECK_EQ_STR(errors[2], cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // The sounds the engine tests play, each from 0 at 48 kHz: a constant, a sine of 480 Hz, a period of 100 frames, and
 // a stereo waveform whose samples are each their own value.
 
@@ -395,5 +393,3 @@ TEST(calls_on_a_voice_that_has_ended_do_nothing_and_log_nothing) {
     SPAWN(calls_an_ended_voice, &child);
     check_child(&child);
 }
-
-#endif

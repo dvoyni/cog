@@ -7,6 +7,7 @@
 #include "cog.h"
 #include "test.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(__APPLE__)
@@ -57,11 +58,17 @@ static inline void check_child(struct test_child *child) {
     CHECK_EQ_INT(0, child->exit_code);
 }
 
+// Whether this runs on GitHub Actions, whose runners are disposable: a test that would disturb the user's desktop runs
+// there alone, and a window never drawn there fails rather than skips, since nothing covers it.
+static inline bool on_github_actions(void) {
+    const char *actions = getenv("GITHUB_ACTIONS");
+    return actions && strcmp(actions, "true") == 0;
+}
+
 #if TARGET_OS_OSX
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
-#include <stdlib.h>
 
 // The window server's session, or NULL without one, as a process started over SSH has. CoreGraphics' call, looked up
 // since AppKit has loaded it but the tests do not link it.
@@ -100,13 +107,6 @@ static inline const char *why_no_window_is_shown(void) {
         const char *no_window_ = why_no_window_is_shown();                                                             \
         if (no_window_) SKIP("%s", no_window_);                                                                        \
     } while (0)
-
-// Whether this runs on GitHub Actions, whose macOS runner has nothing to cover a window, so a window never drawn there
-// fails rather than skips.
-static inline bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
 
 // Where macOS gave a child's window no frame to draw, since it is occluded, the child prints this instead of failing,
 // and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. A windowed
