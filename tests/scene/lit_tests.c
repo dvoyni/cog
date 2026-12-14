@@ -270,6 +270,7 @@ TEST_CHILD(lights_directionally) {
 }
 
 TEST(a_lit_plane_under_a_directional_light_matches_the_cpu_model_for_metallic_0_and_1_and_roughness_0_2_and_1) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(lights_directionally, &child);
     check_child(&child);
@@ -315,6 +316,7 @@ TEST_CHILD(lights_by_point_and_spot) {
 }
 
 TEST(a_point_light_falls_off_to_none_at_its_range_and_a_spot_light_is_full_inside_its_inner_cone_none_outside_its_outer) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(lights_by_point_and_spot, &child);
     check_child(&child);
@@ -343,6 +345,7 @@ TEST_CHILD(lights_ambiently) {
 }
 
 TEST(with_no_lights_a_lit_node_shows_the_ambient_light_times_its_base_color_black_by_default_plus_its_emission) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(lights_ambiently, &child);
     check_child(&child);
@@ -396,6 +399,7 @@ TEST_CHILD(adds_up) {
 }
 
 TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_a_nodes_leaves_it_unlit_by_it) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(adds_up, &child);
     check_child(&child);
@@ -500,6 +504,7 @@ TEST_CHILD(textures) {
 }
 
 TEST(base_color_metallic_roughness_and_normal_textures_shade_as_gltf_defines_and_meshes_without_uv_tangents_or_normals_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(textures, &child);
     check_child(&child);
@@ -525,6 +530,7 @@ TEST_CHILD(lights_by_default) {
 }
 
 TEST(a_node_with_a_mesh_and_no_material_draws_white_and_lit_through_the_default_material) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(lights_by_default, &child);
     check_child(&child);
@@ -589,6 +595,7 @@ TEST_CHILD(lights_custom) {
 }
 
 TEST(a_custom_shader_including_cog_wgsl_lighting_gives_the_same_pixels_as_lit) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(lights_custom, &child);
     check_child(&child);

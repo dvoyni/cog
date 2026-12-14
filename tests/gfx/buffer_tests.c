@@ -124,7 +124,10 @@ static void render(void *, cog_gfx_texture target) {
         if (drawn.destroy_first) {
             drawn.destroy_first = false;
             cog_gfx_buffer_destroy(drawn.draws[0].uniform);
+            // wgpu-native's buffers released, counted natively alone until #1637.
+#if !WEB_LACKS(1637)
             drawn.released_in_frame = __atomic_load_n(&cog_gfx_gpu_buffers_released, __ATOMIC_RELAXED);
+#endif
         }
     }
     cog_gfx_pass_end();
@@ -175,6 +178,7 @@ TEST_CHILD(draws_a_zero_filled_uniform) {
 }
 
 TEST(a_zero_filled_uniform_buffer_draws_its_colour_as_black) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_zero_filled_uniform, &child);
     check_child(&child);
@@ -208,6 +212,7 @@ TEST_CHILD(draws_from_one_buffer) {
 }
 
 TEST(a_buffer_of_every_usage_and_a_vertex_and_uniform_one_each_serve_a_draw_as_its_vertex_and_uniform_buffer) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_from_one_buffer, &child);
     check_child(&child);
@@ -239,6 +244,7 @@ TEST_CHILD(updates_from_a_job) {
 }
 
 TEST(an_update_from_a_background_job_shows_in_the_next_render) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_from_a_job, &child);
     check_child(&child);
@@ -265,6 +271,7 @@ TEST_CHILD(updates_between_draws) {
 }
 
 TEST(an_update_between_two_draws_in_the_render_callback_shows_its_contents_in_both) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_between_draws, &child);
     check_child(&child);
@@ -330,6 +337,7 @@ TEST_CHILD(gets_a_buffer) {
 }
 
 TEST(a_get_gives_a_handle_at_once_drawing_nothing_until_loaded_the_same_once_loaded_again_and_0_for_another_type) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(gets_a_buffer, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -338,6 +346,8 @@ TEST(a_get_gives_a_handle_at_once_drawing_nothing_until_loaded_the_same_once_loa
     CHECK_EQ_STR(refused, after_version(&child));
 }
 
+// Counts wgpu-native's buffers made and released, natively alone until #1637.
+#if !WEB_LACKS(1637)
 // ---- destroys
 
 static void destroying(void) {
@@ -371,6 +381,7 @@ TEST_CHILD(destroys_buffers) {
 }
 
 TEST(a_buffer_destroyed_right_after_a_draw_leaves_it_drawn_goes_after_the_frame_and_its_handle_goes_stale) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(destroys_buffers, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -383,6 +394,7 @@ TEST(a_buffer_destroyed_right_after_a_draw_leaves_it_drawn_goes_after_the_frame_
     }
     CHECK(strstr(logs, " is stale\n"));
 }
+#endif
 
 // ---- updates held while loading and reloading
 
@@ -425,6 +437,7 @@ TEST_CHILD(updates_a_loading_buffer) {
 }
 
 TEST(updates_to_a_buffer_still_loading_or_reloading_are_held_and_applied_after_its_loaders_data_in_order) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(updates_a_loading_buffer, &child);
     check_child(&child);

@@ -193,6 +193,7 @@ TEST_CHILD(creates_from_a_job) {
 }
 
 TEST(a_job_on_a_worker_creates_a_texture_a_buffer_and_a_sampler_at_once_all_ready_after_one_step) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_from_a_job, &child);
     check_child(&child);
@@ -229,6 +230,7 @@ TEST_CHILD(creates_from_eight_jobs) {
 }
 
 TEST(creates_from_eight_jobs_at_once_return_distinct_handles_all_ready_after_one_step) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_from_eight_jobs, &child);
     check_child(&child);
@@ -260,6 +262,7 @@ TEST_CHILD(creates_in_the_render_callback) {
 }
 
 TEST(a_texture_created_inside_the_render_callback_reads_ready_before_it_returns) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(creates_in_the_render_callback, &child);
     check_child(&child);
@@ -308,6 +311,7 @@ TEST_CHILD(loads_a_texture_and_a_sampler) {
 }
 
 TEST(a_loader_creates_into_its_ids_handle_and_a_sub_ids_which_the_gets_give_and_the_id_is_ready_only_once_uploaded) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(loads_a_texture_and_a_sampler, &child);
     check_child(&child);
@@ -336,6 +340,7 @@ TEST_CHILD(creates_a_texture_too_large) {
 }
 
 TEST(a_texture_the_device_refuses_reads_failed_and_is_logged) {
+    SKIP_IF_WEB_LACKS(1617);
     struct test_child child;
     SPAWN(creates_a_texture_too_large, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -372,6 +377,7 @@ TEST_CHILD(creates_before_the_window) {
 }
 
 TEST(a_texture_created_before_the_window_reads_pending_until_the_window_opens_and_ready_once_it_has) {
+    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(creates_before_the_window, &child);

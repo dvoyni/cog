@@ -172,6 +172,7 @@ TEST_CHILD(draws_shapes) {
 }
 
 TEST(a_line_a_box_with_its_transform_and_a_sphere_added_in_an_update_draw_in_their_colours_over_the_nodes) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_shapes, &child);
     check_child(&child);
@@ -239,6 +240,7 @@ TEST_CHILD(keeps_between_updates) {
 }
 
 TEST(at_30_updates_on_60_steps_both_renders_of_an_update_show_its_shapes_the_next_clears_them_and_seconds_keep_one) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(keeps_between_updates, &child);
     check_child(&child);
@@ -282,6 +284,7 @@ TEST_CHILD(shows_the_last_update) {
 }
 
 TEST(at_120_updates_on_60_steps_a_render_shows_only_the_last_updates_shapes) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(shows_the_last_update, &child);
     check_child(&child);
@@ -313,6 +316,7 @@ TEST_CHILD(draws_hidden_parts) {
 }
 
 TEST(a_line_passing_behind_an_opaque_cube_is_drawn_fainter_where_hidden_than_where_in_front) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_hidden_parts, &child);
     check_child(&child);
@@ -368,6 +372,7 @@ TEST_CHILD(draws_from_elsewhere) {
 }
 
 TEST(shapes_added_from_high_priority_job_items_and_another_thread_during_the_update_all_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_from_elsewhere, &child);
     check_child(&child);
@@ -405,6 +410,7 @@ TEST_CHILD(keeps_to_layers) {
 }
 
 TEST(a_camera_whose_layers_share_no_bit_with_the_debug_layers_draws_no_shapes_and_by_default_every_camera_does) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(keeps_to_layers, &child);
     check_child(&child);
@@ -469,6 +475,7 @@ TEST_CHILD(debug_draws_own_pipeline) {
 }
 
 TEST(cog_scene_draw_debug_in_a_games_own_color_pass_draws_the_shapes_among_no_inspected_draws_and_none_adds_no_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(debug_draws_own_pipeline, &child);
     check_child(&child);
@@ -492,6 +499,7 @@ TEST_CHILD(draws_stale) {
 }
 
 TEST(a_stale_scene_given_to_cog_scene_draw_debug_in_the_render_callback_is_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_stale, &child);
     CHECK_EQ_INT(0, child.exit_code);

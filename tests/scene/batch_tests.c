@@ -178,6 +178,7 @@ TEST_CHILD(batch_draws_a_thousand) {
 }
 
 TEST(a_thousand_nodes_sharing_a_mesh_and_a_material_are_one_draw_each_at_its_place_with_its_own_instance_data) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(batch_draws_a_thousand, &child);
     check_child(&child);
@@ -255,6 +256,7 @@ TEST_CHILD(batch_culls) {
 }
 
 TEST(nodes_whose_world_bounds_lie_outside_the_frustum_are_culled_one_crossing_its_edge_is_drawn_and_a_move_counts_next_frame) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(batch_culls, &child);
     check_child(&child);
@@ -287,6 +289,7 @@ TEST_CHILD(leaves_out) {
 }
 
 TEST(hidden_nodes_their_children_nodes_outside_the_views_layers_and_nodes_without_a_mesh_are_in_no_draw) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(leaves_out, &child);
     check_child(&child);
@@ -329,6 +332,7 @@ TEST_CHILD(sorts) {
 }
 
 TEST(opaque_draws_come_first_nearest_first_then_the_others_farthest_first_with_their_instances_back_to_front) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(sorts, &child);
     check_child(&child);
@@ -377,6 +381,7 @@ TEST_CHILD(separates) {
 }
 
 TEST(different_meshes_or_materials_make_separate_draws_and_a_node_given_another_material_moves_to_its_draw_next_frame) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(separates, &child);
     check_child(&child);
@@ -444,12 +449,14 @@ static void check_stale_logged(struct test_child *child) {
 }
 
 TEST(a_node_whose_unmanaged_mesh_was_destroyed_draws_nothing_and_the_stale_handle_is_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_destroyed_mesh, &child);
     check_stale_logged(&child);
 }
 
 TEST(a_node_whose_unmanaged_material_was_destroyed_draws_nothing_and_the_stale_handle_is_logged) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_destroyed_material, &child);
     check_stale_logged(&child);
@@ -500,6 +507,7 @@ TEST_CHILD(draws_what_loads) {
 }
 
 TEST(a_node_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id_is_in_no_draw_and_logs_nothing) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_what_loads, &child);
     check_child(&child);
@@ -560,6 +568,7 @@ TEST_CHILD(draws_sprites_in_order) {
 }
 
 TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of_a_material) {
+    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_in_order, &child);
     check_child(&child);
