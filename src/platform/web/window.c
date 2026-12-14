@@ -42,6 +42,7 @@ static void report_canvas(bool focused) {
 static void apply_window_changes(const cog_window_changes *changes) {
     if (changes->size.w) cog_web_size_canvas(changes->size.w, changes->size.h);
     if (changes->title) cog_web_set_page_title(changes->title, strlen(changes->title));
+    if (changes->text_input_set) cog_web_set_text_input(changes->text_input);
 }
 
 // Without WebGPU the canvas cannot be drawn to. Once open, gfx asks for its device, unless a test put its own frames

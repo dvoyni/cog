@@ -23,6 +23,7 @@ cog_web_watch_page_focus_and_visibility(void);
 static void start_loop(void) {
     cog_loop_start();
     cog_web_watch_page_focus_and_visibility();
+    cog_web_watch_keyboard();
 }
 
 // The window's frames, gfx's, unless a test put its own in place.
