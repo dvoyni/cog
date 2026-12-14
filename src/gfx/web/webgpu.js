@@ -83,8 +83,6 @@ function readStringView(address) {
   return readText(data, length);
 }
 
-const utf8Encoder = new TextEncoder();
-
 // The callback, and the payloads webgpu.h calls its userdata, of the callback info of type struct at address; every
 // mode is delivered alike.
 function readCallbackInfo(address, struct) {
@@ -467,6 +465,46 @@ cogImports.wgpuBufferMapAsync = (buffer, mode, offset, size, callbackInfo) => {
   return future;
 };
 
+// ---- The canvas's surface
+
+// The page's canvas's WebGPU context as a surface, which webgpu.h has no source for; none where the canvas gives no
+// context, as when it holds another kind already.
+cogImports.wgpu_canvas_surface = (instance) => {
+  entryOf(instance);
+  const context = page.canvas.getContext("webgpu");
+  return context ? addHandle(context, { freed: () => context.unconfigure() }) : 0;
+};
+
+cogImports.wgpu_preferred_canvas_format = () =>
+  enumValue("WGPUTextureFormat", navigator.gpu.getPreferredCanvasFormat());
+
+// The canvas's size is its own, so the configuration's width and height go unread, and the browser shows each frame's
+// texture at its own pace, so its present mode does too. An alpha mode the browser lacks, Auto among them, is opaque,
+// as webgpu.h makes Auto on wasm.
+cogImports.wgpuSurfaceConfigure = (surface, config) => {
+  const read = (field) => readField(config, "WGPUSurfaceConfiguration", field);
+  const viewFormats = [];
+  for (let i = 0; i < read("viewFormatCount"); i++)
+    viewFormats.push(enumString("WGPUTextureFormat", readScalar(read("viewFormats") + 4 * i, "u32")));
+  const alphaMode = enumString("WGPUCompositeAlphaMode", read("alphaMode"));
+  objectOf(surface).configure({
+    device: objectOf(read("device")),
+    format: enumString("WGPUTextureFormat", read("format")),
+    usage: Number(read("usage")),
+    viewFormats,
+    alphaMode: alphaMode === "premultiplied" ? alphaMode : "opaque",
+  });
+};
+
+// The frame's texture, of the canvas's size now; none, outdated, while the canvas has no area.
+cogImports.wgpuSurfaceGetCurrentTexture = (surface, surfaceTexture) => {
+  const context = objectOf(surface);
+  const hasArea = context.canvas.width > 0 && context.canvas.height > 0;
+  writeField(surfaceTexture, "WGPUSurfaceTexture", "texture", hasArea ? addHandle(context.getCurrentTexture()) : 0);
+  writeField(surfaceTexture, "WGPUSurfaceTexture", "status",
+    enumValue("WGPUSurfaceGetCurrentTextureStatus", hasArea ? "success-optimal" : "outdated"));
+};
+
 // ---- Textures
 
 // A WGPUExtent3D's or a WGPUOrigin3D's fields, which WebGPU names alike.
@@ -498,32 +536,34 @@ cogImports.wgpuDeviceCreateTexture = (device, descriptor) => {
   }));
 };
 
-// webgpu.h's undefined counts on wasm32, WGPU_MIP_LEVEL_COUNT_UNDEFINED and WGPU_ARRAY_LAYER_COUNT_UNDEFINED, which
-// WebGPU leaves out.
+// webgpu.h's WGPU_MIP_LEVEL_COUNT_UNDEFINED and WGPU_ARRAY_LAYER_COUNT_UNDEFINED on wasm32.
 const wgpuCountUndefined = 0xffffffff;
 
-// A view of the texture: of the whole of it without a descriptor, and with one, of what it gives, each field it leaves
-// undefined taken from the texture as WebGPU takes it.
+// A view of the texture: the descriptor's fields left undefined, or no descriptor, take WebGPU's defaults.
 cogImports.wgpuTextureCreateView = (texture, descriptor) => {
-  const view = {};
+  const requested = {};
   if (descriptor) {
     const read = (field) => readField(descriptor, "WGPUTextureViewDescriptor", field);
-    const optional = (key, value) => {
-      if (value !== undefined && value !== wgpuCountUndefined) view[key] = value;
-    };
-    optional("label", labelOf(descriptor, "WGPUTextureViewDescriptor"));
-    optional("format", enumString("WGPUTextureFormat", read("format")));
-    optional("dimension", enumString("WGPUTextureViewDimension", read("dimension")));
-    optional("aspect", enumString("WGPUTextureAspect", read("aspect")));
-    view.baseMipLevel = read("baseMipLevel");
-    optional("mipLevelCount", read("mipLevelCount"));
-    view.baseArrayLayer = read("baseArrayLayer");
-    optional("arrayLayerCount", read("arrayLayerCount"));
+    const label = readStringView(read("label"));
+    const format = enumString("WGPUTextureFormat", read("format"));
+    const dimension = enumString("WGPUTextureViewDimension", read("dimension"));
+    const aspect = enumString("WGPUTextureAspect", read("aspect"));
     const usage = Number(read("usage"));
-    if (usage) view.usage = usage;
+    if (label) requested.label = label;
+    if (format) requested.format = format;
+    if (dimension) requested.dimension = dimension;
+    if (aspect) requested.aspect = aspect;
+    if (usage) requested.usage = usage;
+    requested.baseMipLevel = read("baseMipLevel");
+    requested.baseArrayLayer = read("baseArrayLayer");
+    if (read("mipLevelCount") !== wgpuCountUndefined) requested.mipLevelCount = read("mipLevelCount");
+    if (read("arrayLayerCount") !== wgpuCountUndefined) requested.arrayLayerCount = read("arrayLayerCount");
   }
-  return handleOfCreated(() => objectOf(texture).createView(view));
+  return addHandle(objectOf(texture).createView(requested));
 };
+
+cogImports.wgpuTextureGetWidth = (texture) => objectOf(texture).width;
+cogImports.wgpuTextureGetHeight = (texture) => objectOf(texture).height;
 
 cogImports.wgpuTextureDestroy = (texture) => objectOf(texture).destroy();
 cogImports.wgpuTextureGetDepthOrArrayLayers = (texture) => objectOf(texture).depthOrArrayLayers;

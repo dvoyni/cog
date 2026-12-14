@@ -111,8 +111,6 @@ TEST(a_desc_with_a_negative_volume_or_pitch_or_a_pan_beyond_1_makes_playing_retu
     CHECK_EQ_STR(errors[2], cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // The sounds the engine tests play, each from 0 at 48 kHz: a constant, a sine of 480 Hz, a period of 100 frames, and
 // a stereo waveform whose samples are each their own value.
 
@@ -164,7 +162,7 @@ static uint32_t first_unlike_waveform(uint32_t count, uint32_t from) {
 }
 
 // Pan in the mix: a mono sound at the centre gives each side 0.7071 of it, and at -1 the left alone; a stereo one at
-// 0.5 keeps its right and halves its left.
+// 0.5 keeps its right and halves its left, and at 1 keeps its right and silences its left.
 
 static void check_panning(void) {
     cog_voice mono = cog_sound_play(constant(1), &(cog_voice_desc){.loop = true});
@@ -174,9 +172,12 @@ static void check_panning(void) {
     render(100);
     CHECK_EQ_UINT(100, first_frame_unlike(0, 100, level, 0));
     cog_voice_stop(mono, 0);
-    cog_sound_play(constant(2), &(cog_voice_desc){.pan = 0.5f, .loop = true});
+    cog_voice stereo = cog_sound_play(constant(2), &(cog_voice_desc){.pan = 0.5f, .loop = true});
     render(100);
     CHECK_EQ_UINT(100, first_frame_unlike(0, 100, level / 2, level));
+    cog_voice_set_pan(stereo, 1);
+    render(100);
+    CHECK_EQ_UINT(100, first_frame_unlike(0, 100, 0, level));
 }
 
 TEST_CHILD(pans) {
@@ -395,5 +396,3 @@ TEST(calls_on_a_voice_that_has_ended_do_nothing_and_log_nothing) {
     SPAWN(calls_an_ended_voice, &child);
     check_child(&child);
 }
-
-#endif

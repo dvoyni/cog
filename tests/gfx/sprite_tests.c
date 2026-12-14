@@ -192,8 +192,6 @@ TEST(a_destroyed_sprites_handle_is_stale_and_each_use_of_it_is_logged) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 #include "probe.h"
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -537,5 +535,3 @@ TEST(a_destroyed_sprites_place_takes_one_of_its_size_and_a_page_emptied_takes_a_
     SPAWN(frees_sprites_space, &child);
     check_child(&child);
 }
-
-#endif

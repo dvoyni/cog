@@ -96,8 +96,6 @@ TEST(a_pipeline_of_shader_0_is_0_silently) {
     CHECK_EQ_STR("cog_gfx_pipeline_create: desc is NULL", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -581,5 +579,3 @@ TEST(a_pipeline_get_gives_the_handle_its_loader_creates_into_and_0_for_an_id_hol
     CHECK_EQ_STR("ERROR: cog_gfx_pipeline_get: \"pipes/white.wgsl\" holds a shader, not a pipeline\n",
                  after_version(&child));
 }
-
-#endif

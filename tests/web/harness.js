@@ -2,9 +2,9 @@
 // the WASI calls its stdio and arguments make, and gives it the harness's "test" module (tests/test.c).
 //
 // The runner, tests/web/runner.js, loads harness.html?args=<the arguments after argv[0], as JSON> and binds
-// harnessReport, which this page tells each test's start, each child's, and how the program ended, and harnessInput,
-// which sends trusted input as Playwright's. The program's stdout and stderr go to the console line by line, which the
-// runner prints.
+// harnessReport, which this page tells each test's start, each child's, and how the program ended, harnessInput,
+// which sends trusted input as Playwright's, and harnessResizeViewport, which resizes the page's viewport. The
+// program's stdout and stderr go to the console line by line, which the runner prints.
 //
 // SPAWN runs a child in harness.html?child=<name>&id=<n>, a page of its own in an iframe over this one, as a process
 // of its own natively: it runs the program with "--child <name>", keeps what it writes to stdout, stderr and the
@@ -120,6 +120,7 @@ function makeImports(memoryBytes) {
     trusted_click: new WebAssembly.Suspending((x, y) => window.harnessInput({ click: [x, y] })),
     trusted_key_press: new WebAssembly.Suspending((pointer, length) =>
       window.harnessInput({ keyPress: readText(pointer, length) })),
+    resize_viewport: new WebAssembly.Suspending((width, height) => window.harnessResizeViewport(width, height)),
   };
   return { wasi_snapshot_preview1: wasi, test };
 }

@@ -98,6 +98,7 @@ typedef struct cog_audio_fade {
     float volume;          // where it ends, and stays
     float gain, from;      // the gain now, and where the fade began
     uint64_t frames, done; // its length in the mix's frames, and how many of them have rendered
+    uint32_t begun;        // how many fades have begun, so a mix whose nodes fade by themselves, the web's, sees each
 } cog_audio_fade;
 
 // Fades from the gain now to volume over seconds at rate; at once for 0.
@@ -204,6 +205,11 @@ typedef struct cog_audio_voice {
 // fade's end, and at once one that renders nothing: unstarted, or paused, itself or by a bus above it.
 void cog_audio_voices_apply(uint32_t rate);
 
+// The gain of each side of voice, left then right, as the listener was last applied, by cog_audio_pan_gains: its pan's
+// for its sound's channels, or for a spatial voice the pan from the listener and its position, as a mono sound's, with
+// its falloff folded into each. The voice's sound must be READY.
+void cog_audio_voice_side_gains(const cog_audio_voice *voice, float gains[2]);
+
 // Renders up to frames of voice into out, interleaved stereo at the mix's rate: its sound resampled by linear
 // interpolation at its pitch times its rate over rate, then its gain and pan applied. A spatial voice's sound is mixed
 // to mono, the average of its sides, then given the gain and pan from the listener as applied and its position. Fewer frames once it ends, which
@@ -213,9 +219,10 @@ uint32_t cog_audio_voice_read(cog_audio_voice *voice, float *out, uint32_t frame
 // Ends voice: its handle goes stale, and its reference to its sound and the voice go.
 void cog_audio_voice_end(cog_audio_voice *voice);
 
-// ---- The mix (miniaudio.c). Calls queue what they change, and the thread that renders the mix applies it before
-// each render: its output's, or a test's with cog_audio_render. Nothing waits on it. It runs at 48 kHz, which an
-// output at another rate converts.
+// ---- The mix (miniaudio.c natively, web/mix.c on the web). Calls queue what they change, and the thread that renders
+// the mix applies it before each render: its output's, or a test's with cog_audio_render; on the web, where WebAudio
+// renders, the main thread, each frame, or a test's with cog_audio_render, rendered offline. Nothing waits on it.
+// Natively, and offline on the web, it runs at 48 kHz; natively an output at another rate converts it.
 
 // Starts the mix, from cog_loop_start: to the system's default output, opened once the first voice is played, or with
 // device false, as a test with no_audio asks, without one, rendered only by cog_audio_render. Its frames are
@@ -252,6 +259,11 @@ uint32_t cog_audio_render(float *samples, uint32_t frames);
 // at the resume, on the default output opened anew. Pauses the game set stay as they were.
 void cog_audio_suspend(void);
 void cog_audio_resume(void);
+
+#if defined(__wasm__)
+// The web's AudioContext's time in seconds, which its voices play by: 0 before the first voice is played opens it.
+double cog_audio_web_time(void);
+#endif
 
 // ---- Outputs (miniaudio.c, with each system's notices in its own directory). The mix plays on the system's default
 // output while it has one; otherwise a warning is logged, once until an output opens again, and a silent stand-in

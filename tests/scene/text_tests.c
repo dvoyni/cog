@@ -108,8 +108,6 @@ TEST(text_colour_and_outline_from_a_background_job_leave_the_text_as_it_was_and_
     cog_scene_destroy(world);
 }
 
-#if TARGET_OS_OSX
-
 // ---- what the drawing children share
 
 // The coverage of font's glyph for codepoint at its raster size, padded as its rendering pads it, so drawn at its raster
@@ -721,5 +719,3 @@ TEST(a_custom_text_material_is_kept_through_set_text_and_its_fields_after_cogtex
     SPAWN(draws_custom, &child);
     check_child(&child);
 }
-
-#endif

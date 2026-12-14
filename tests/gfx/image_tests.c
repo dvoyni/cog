@@ -75,8 +75,6 @@ TEST(mips_of_a_compressed_integer_depth_msaa_or_3d_texture_do_nothing_set_the_la
     }
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -154,7 +152,7 @@ static void run_shown(cog_test_fn body) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {16, 16}}, body, nullptr));
 }
 
-// The clear's bytes, in BGRA order, as the screen format on macOS stores them.
+// The clear's bytes, in BGRA order, as the screen format on desktop systems stores them.
 #define MAGENTA {255, 0, 255, 255}
 
 // ---- PENDING, drawing nothing, until decoded
@@ -419,5 +417,3 @@ TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_
     snprintf(expected, sizeof expected, "ERROR: texture 0x%016llx: not a PNG or JPEG\n", handle);
     CHECK(strstr(child.output, expected));
 }
-
-#endif

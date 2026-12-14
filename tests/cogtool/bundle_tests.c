@@ -228,9 +228,10 @@ SCRATCH_TEST(macos_ios_and_android_need_id_and_version_and_every_platform_a_name
 SCRATCH_TEST(bundle_read_takes_every_input_checked) {
     const char *files = in_scratch("files/");
     CHECK(write_file(in_scratch("files/level.txt"), "level", 5));
-    const char *icon = pattern_png("icon.png", 64);
+    const char *icon = pattern_png("icon.png", 64), *game = in_scratch("game");
+    CHECK(write_elf(game, 2, elf_x86_64, elf_exec, false, nullptr, nullptr));
     char *args[] = {"linux",   "--out",   (char *)in_scratch("out"), "--cog",   (char *)cog_zip(), "--name",
-                    "My Game", "--files", (char *)files,             "--icon",  (char *)icon,      (char *)binary()};
+                    "My Game", "--files", (char *)files,             "--icon",  (char *)icon,      (char *)game};
     bundle b = bundle_read(sizeof args / sizeof *args, args);
     CHECK_EQ_STR("My Game", b.name);
     CHECK_EQ_STR("Game", b.category);

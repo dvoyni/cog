@@ -30,8 +30,6 @@ TEST(indexed_and_indirect_calls_outside_the_render_callback_do_nothing_and_set_t
     CHECK_EQ_STR("cog_gfx_draw_indexed_indirect: valid only inside the render callback", cog_get_last_error());
 }
 
-#if TARGET_OS_OSX
-
 // A cog_test_run body running checks, whose CHECKs return from it.
 #define BODY(checks)                                                                                                   \
     static int body_##checks(void *) {                                                                                 \
@@ -451,5 +449,3 @@ TEST(draws_outside_a_pass_of_a_compute_pipeline_past_their_buffers_or_without_th
         snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "ERROR: %s\n", refusals[i]);
     CHECK_EQ_STR(expected, after_version(&child));
 }
-
-#endif

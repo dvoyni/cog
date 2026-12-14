@@ -398,8 +398,6 @@ TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_out
     cog_scene_destroy(scene);
 }
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 static cog_gfx_shader colored_shader;
@@ -773,5 +771,3 @@ TEST(after_a_render_a_quad_at_a_world_position_draws_at_its_target_pixel_and_an_
     SPAWN(anchors, &child);
     check_child(&child);
 }
-
-#endif

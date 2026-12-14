@@ -1,8 +1,8 @@
-// Keys' labels, the US names every system shares and the layout's from the update after they are recorded, and a
-// repeat the system marks, never a press; and on macOS, key codes and modifier flags read as cog_keys, the layout's
-// labels, and real key events posted to the application's queue, with the layout switched through the Text Input
-// Sources (api.md, Input; architecture.md, Input and Testing). cog_test_run runs once per process, so each engine
-// test runs its body in a child.
+// Keys' labels, the US names every system shares, the layout's from the update after they are recorded and the current
+// layout's as a windowed test starts, and a repeat the system marks, never a press; and on macOS, key codes and
+// modifier flags read as cog_keys, and real key events posted to the application's queue, with the layout switched
+// through the Text Input Sources (api.md, Input; architecture.md, Input and Testing). cog_test_run runs once per
+// process, so each engine test runs its body in a child.
 //
 // Posting keys and switching the layout act on the whole machine as the user's own would, so those tests run only on
 // CI's disposable runner, where GITHUB_ACTIONS is "true".
@@ -33,8 +33,6 @@ TEST(before_any_layout_every_key_but_unknown_has_its_us_name) {
     CHECK_EQ_STR("\\", cog_key_get_label(COG_KEY_BACKSLASH));
     CHECK_EQ_STR("Keypad Enter", cog_key_get_label(COG_KEY_KP_ENTER));
 }
-
-#if TARGET_OS_OSX
 
 // What a key read, as words.
 static void describe(char *words, size_t size, cog_key key) {
@@ -149,6 +147,39 @@ TEST(a_repeat_the_system_marks_reads_repeated_and_neither_pressed_nor_down) {
     check_child(&child);
 }
 
+// The current layout's labels, read as a windowed test starts.
+
+static char current[COG_KEY_COUNT][16];
+
+static int body_reading_labels(void *) {
+    cog_test_step();
+    for (int key = 0; key < COG_KEY_COUNT; key++)
+        copy_label(current[key], (cog_key)key);
+    return 0;
+}
+
+TEST_CHILD(reads_the_current_layout) {
+    CHECK_EQ_INT(0, run_windowed(body_reading_labels));
+    for (int key = COG_KEY_A; key <= COG_KEY_9; key++) CHECK(current[key][0]);
+    CHECK_EQ_STR("F1", current[COG_KEY_F1]);
+    CHECK_EQ_STR("Enter", current[COG_KEY_ENTER]);
+    CHECK_EQ_STR("Space", current[COG_KEY_SPACE]);
+    CHECK_EQ_STR("Left Shift", current[COG_KEY_LEFT_SHIFT]);
+    CHECK_EQ_STR("Keypad 1", current[COG_KEY_KP_1]);
+}
+
+TEST(on_the_current_layout_letters_and_digits_have_labels_and_keys_typing_nothing_or_a_space_their_us_names) {
+    SKIP_WITHOUT_WINDOW_SERVER();
+    struct test_child child;
+    SPAWN(reads_the_current_layout, &child);
+    check_child(&child);
+}
+
+// Key codes and modifier flags read as cog_keys, posted key events, and the layout switched through the Text Input
+// Sources: macOS's own translation, which Windows' tests check in win32_keys_tests.c and X11's in x11_keys_tests.c.
+
+#if TARGET_OS_OSX
+
 #include <Carbon/Carbon.h>
 #include <IOKit/hidsystem/IOLLEvent.h>
 
@@ -199,34 +230,6 @@ TEST(a_modifier_reads_down_by_its_own_sides_device_flag_unless_the_shared_flag_d
     CHECK(!cog_macos_modifier_down(COG_KEY_LEFT_SHIFT, 0));
     CHECK(!cog_macos_modifier_down(COG_KEY_CAPS_LOCK, NX_ALPHASHIFTMASK));
     CHECK(!cog_macos_modifier_down(COG_KEY_A, left_shift));
-}
-
-// The current layout's labels, read as a windowed test starts.
-
-static char current[COG_KEY_COUNT][16];
-
-static int body_reading_labels(void *) {
-    cog_test_step();
-    for (int key = 0; key < COG_KEY_COUNT; key++)
-        copy_label(current[key], (cog_key)key);
-    return 0;
-}
-
-TEST_CHILD(reads_the_current_layout) {
-    CHECK_EQ_INT(0, run_windowed(body_reading_labels));
-    for (int key = COG_KEY_A; key <= COG_KEY_9; key++) CHECK(current[key][0]);
-    CHECK_EQ_STR("F1", current[COG_KEY_F1]);
-    CHECK_EQ_STR("Enter", current[COG_KEY_ENTER]);
-    CHECK_EQ_STR("Space", current[COG_KEY_SPACE]);
-    CHECK_EQ_STR("Left Shift", current[COG_KEY_LEFT_SHIFT]);
-    CHECK_EQ_STR("Keypad 1", current[COG_KEY_KP_1]);
-}
-
-TEST(on_the_current_layout_letters_and_digits_have_labels_and_keys_typing_nothing_or_a_space_their_us_names) {
-    SKIP_WITHOUT_WINDOW_SERVER();
-    struct test_child child;
-    SPAWN(reads_the_current_layout, &child);
-    check_child(&child);
 }
 
 // Posted events.

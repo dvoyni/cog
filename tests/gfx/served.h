@@ -108,8 +108,11 @@ static int reads_of(const char *path) {
     return count;
 }
 
-// Mounts a new file system serving files at the root, in place of an earlier test's, whose reads were all answered.
+// Mounts a new file system serving files at the root, in place of an earlier test's, whose reads were all answered,
+// and alone there: the default mount, which reads over HTTP on the web and answers only once the browser has a turn,
+// is unmounted.
 static void serve(const struct file *files, bool later) {
+    cog_fs_unmount(cog_fs_get_default());
     if (served.fs.id) cog_fs_destroy(served.fs);
     memset(&served, 0, sizeof served);
     served.files = files;

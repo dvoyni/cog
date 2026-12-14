@@ -25,8 +25,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 static const char quad_wgsl[] = "@group(0) @binding(0) var picture: texture_2d<f32>;\n"
                                 "@group(0) @binding(1) var nearest: sampler;\n"
                                 "struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }\n"
@@ -1010,5 +1008,3 @@ TEST(a_screen_sized_target_lost_follows_the_screen_no_more_and_made_again_in_the
     SPAWN(makes_a_screen_sized_target_again, &child);
     check_child(&child);
 }
-
-#endif

@@ -102,9 +102,9 @@ typedef struct platform platform;
 typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
-    const char *sign, *notarize; // a platform's own flags, NULL when not given
+    const char *sign, *notarize, *resources; // a platform's own flags, NULL when not given
     const char **binaries;
-    size_t binary_count;
+    size_t binary_count; // 0 only for bundle windows given --resources
     const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
     icons icons;
     found_file *shipped; // the files at the read-only disk root, as shipped_files gives them
@@ -130,6 +130,10 @@ found_file file_at(const char *source, const char *path);
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
 
+// Copies the binary into folder, under its own name, and b->library beside it as library_name, where there is one,
+// making both executable.
+void copy_executable_and_library(const bundle *b, const char *folder, const char *library_name);
+
 // ---- macOS, in macos.c
 
 // Checks what bundle macos alone takes: --notarize only with --sign, and both only on a Mac; the binary an arm64
@@ -139,6 +143,35 @@ void macos_check(bundle *b);
 
 // Writes <name>.app into b->out, replacing one there, and signs it on a Mac (architecture.md, Shipping: macOS).
 void macos_write(bundle *b);
+
+// ---- Windows and Linux, in folder.c
+
+// Checks what bundle windows alone takes: --version's leading numbers each 65535 at most; the binary, where given, a
+// PE executable for x86_64 or arm64, and the cog zip's lib/cog.dll, as b->library, where it imports cog.dll; and no
+// file of the files in the place of either.
+void windows_check(bundle *b);
+
+// Writes icon.ico and resources.rc into --resources' folder where given, and the folder into b->out where there is a
+// binary (architecture.md, Shipping: Windows).
+void windows_write(bundle *b);
+
+// Checks what bundle linux alone takes: the binary an ELF executable for x86_64 or arm64, and the cog zip's
+// lib/libcog.so, as b->library, where it loads libcog.so, with an rpath of $ORIGIN; and no file of the files in the
+// place of what the bundle writes.
+void linux_check(bundle *b);
+
+// Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
+void linux_write(bundle *b);
+
+// ---- the web, in web.c
+
+// Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
+// cog zip's cog.js.
+void web_check(bundle *b);
+
+// Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
+// Web).
+void web_write(bundle *b);
 
 // ---- what macOS and iOS share, in apple.c
 

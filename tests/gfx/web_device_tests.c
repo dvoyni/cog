@@ -1,9 +1,10 @@
 // gfx's device on the web, through cog.js's webgpu.h in Chromium: the device arriving some steps after the window
 // opens while updates run, and before an offscreen body starts, the formats as its features say, its uncaptured errors
-// logged; and webgpu.h itself, its handles freed by their releases, limits, adapter info, error scopes and the
-// device's loss, each answer delivered from wgpuInstanceProcessEvents, and buffers' mapped ranges copied into wasm
-// memory and freed as they are unmapped (architecture.md, Build, Graphics and Errors). cog_test_run runs once per
-// page, so each test runs its body in a child.
+// logged; the canvas's surface, its configuration, and the target and screen-sized targets following the canvas's
+// size; and webgpu.h itself, its handles freed by their releases, limits, adapter info, error scopes and the device's
+// loss, each answer delivered from wgpuInstanceProcessEvents, and buffers' mapped ranges copied into wasm memory and
+// freed as they are unmapped (architecture.md, Build, Graphics and Errors). cog_test_run runs once per page, so each
+// test runs its body in a child.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -195,6 +196,153 @@ TEST_CHILD(web_device_offscreen) {
 TEST(on_the_web_an_offscreen_body_starts_with_the_device_made) {
     struct test_child child;
     SPAWN(web_device_offscreen, &child);
+    check_child(&child);
+}
+
+// ---- The canvas's surface
+
+// The screen format the page's preferred canvas format gives: its sRGB variant.
+static cog_gfx_format screen_format_of_the_page(void) {
+    return test_web_run_script("return navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm';")
+               ? COG_GFX_FORMAT_BGRA8_SRGB
+               : COG_GFX_FORMAT_RGBA8_SRGB;
+}
+
+// The screen format is the sRGB variant of the preferred canvas format from the window's opening, before the device,
+// and the canvas, once configured, reads back that plain format, the sRGB view format, opaque alpha, and use as a
+// render target and a copy source.
+
+static void check_the_canvas_configuration(void) {
+    CHECK_EQ_INT(screen_format_of_the_page(), cog_gfx_get_screen_format());
+    CHECK(!cog_gfx_is_format_supported(COG_GFX_FORMAT_RGBA8));
+    step_until_the_device_comes();
+    CHECK(test_web_run_script("const configuration = document.querySelector('canvas').getContext('webgpu')"
+                              "  .getConfiguration();"
+                              "const format = navigator.gpu.getPreferredCanvasFormat();"
+                              "return configuration.format === format"
+                              "  && configuration.viewFormats.length === 1"
+                              "  && configuration.viewFormats[0] === format + '-srgb';"));
+    CHECK(test_web_run_script("return document.querySelector('canvas').getContext('webgpu')"
+                              "  .getConfiguration().alphaMode === 'opaque';"));
+    CHECK(test_web_run_script("return document.querySelector('canvas').getContext('webgpu').getConfiguration().usage"
+                              "  === (GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC);"));
+}
+
+static int body_checking_the_canvas_configuration(void *) {
+    check_the_canvas_configuration();
+    return 0;
+}
+
+TEST_CHILD(web_canvas_configuration) {
+    CHECK_EQ_INT(COG_GFX_FORMAT_NONE, cog_gfx_get_screen_format());
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_checking_the_canvas_configuration, nullptr));
+}
+
+TEST(on_the_web_the_canvas_is_configured_in_the_preferred_format_viewed_as_srgb_opaque_and_as_a_copy_source) {
+    struct test_child child;
+    SPAWN(web_canvas_configuration, &child);
+    check_child(&child);
+}
+
+// The render callback's target takes the canvas's size every frame, and each frame's texture and view are let go as
+// it is presented.
+
+static struct {
+    uint64_t renders;
+    cog_size size;
+} canvas_target;
+
+static void render_reading_the_target(void *, cog_gfx_texture target) {
+    canvas_target.renders++;
+    canvas_target.size = cog_gfx_texture_get_size(target);
+}
+
+// Steps until the render callback has run once more.
+static void step_until_rendered(void) {
+    uint64_t renders = canvas_target.renders;
+    while (canvas_target.renders == renders) cog_test_step();
+}
+
+// Lays the canvas's box out at w by h pixels, which its pixels follow from the next frame.
+static void size_the_canvas(int32_t w, int32_t h) {
+    char script[192];
+    snprintf(script, sizeof script,
+             "const canvas = document.querySelector('canvas');"
+             "canvas.style.width = `${%d / devicePixelRatio}px`; canvas.style.height = `${%d / devicePixelRatio}px`;",
+             w, h);
+    test_web_run_script(script);
+}
+
+static void follow_the_canvas(void) {
+    step_until_the_device_comes();
+    step_until_rendered();
+    CHECK_EQ_INT(test_web_run_script("return document.querySelector('canvas').width;"), canvas_target.size.w);
+    CHECK_EQ_INT(test_web_run_script("return document.querySelector('canvas').height;"), canvas_target.size.h);
+    uint32_t handles = cog_gfx_web_handle_count();
+    size_the_canvas(200, 100);
+    step_until_rendered();
+    CHECK_EQ_INT(200, canvas_target.size.w);
+    CHECK_EQ_INT(100, canvas_target.size.h);
+    CHECK_EQ_UINT(handles, cog_gfx_web_handle_count());
+}
+
+static int body_following_the_canvas(void *) {
+    follow_the_canvas();
+    return 0;
+}
+
+TEST_CHILD(web_canvas_target_size) {
+    cog_on_render(render_reading_the_target, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas, nullptr));
+}
+
+TEST(on_the_web_the_render_callbacks_target_is_the_canvass_size_and_follows_it) {
+    struct test_child child;
+    SPAWN(web_canvas_target_size, &child);
+    check_child(&child);
+}
+
+// A screen-sized render target keeps its handle as the canvas is resized, and takes its size times its screen_scale.
+
+static void step_until_settled(cog_gfx_texture texture) {
+    while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_PENDING) cog_test_step();
+}
+
+static void follow_the_canvas_with_a_target(void) {
+    cog_gfx_texture half = cog_gfx_texture_create(
+        cog_new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .screen_scale = 0.5f, .render_target = true});
+    step_until_settled(half);
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
+    step_until_rendered();
+    cog_size canvas = {test_web_run_script("return document.querySelector('canvas').width;"),
+                       test_web_run_script("return document.querySelector('canvas').height;")};
+    cog_size size = cog_gfx_texture_get_size(half);
+    CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).w, size.w);
+    CHECK_EQ_INT(cog_gfx_screen_scaled(canvas, 0.5f).h, size.h);
+    size_the_canvas(200, 100);
+    step_until_rendered();
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_texture_get_state(half));
+    size = cog_gfx_texture_get_size(half);
+    CHECK_EQ_INT(100, size.w);
+    CHECK_EQ_INT(50, size.h);
+    cog_gfx_texture_destroy(half);
+}
+
+static int body_following_the_canvas_with_a_target(void *) {
+    step_until_the_device_comes();
+    follow_the_canvas_with_a_target();
+    return 0;
+}
+
+TEST_CHILD(web_canvas_screen_sized_target) {
+    cog_on_render(render_reading_the_target, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){}, body_following_the_canvas_with_a_target, nullptr));
+}
+
+TEST(on_the_web_a_screen_sized_target_keeps_its_handle_and_takes_the_canvass_size_times_its_scale) {
+    struct test_child child;
+    SPAWN(web_canvas_screen_sized_target, &child);
     check_child(&child);
 }
 

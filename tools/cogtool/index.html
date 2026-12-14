@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{name}}</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .failure { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%;
+    height: 100%; margin: 0; padding: 1em; color: #ddd; font: 18px/1.5 system-ui, sans-serif; text-align: center; }
+</style>
+</head>
+<body>
+<canvas></canvas>
+<template id="failure"><p class="failure">This game needs WebGPU, which this browser does not offer.<br>A recent Chrome, Edge, Safari or Firefox runs it.</p></template>
+<script type="module">
+  import { run } from "./cog.js";
+  run({
+    canvas: document.querySelector("canvas"),
+    wasmUrl: "game.wasm",
+    failureMessage: document.getElementById("failure").content.firstElementChild,
+  });
+</script>
+</body>
+</html>

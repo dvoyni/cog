@@ -14,8 +14,6 @@
 
 #include <string.h>
 
-#if TARGET_OS_OSX
-
 #include "offscreen.h"
 
 // Colours as the target reads them, in BGRA order, beside offscreen.h's.
@@ -111,13 +109,16 @@ TEST(a_9_slice_sprite_keeps_corners_at_four_times_its_size_shrinks_them_below_it
 
 // Probes the 24 by 24 quadrants node of wrapping() whose left edge is at x and top at 13: its 3 by 3 repeats, a
 // pixel each side of its seams reading the edges there, its top halves red then green, the left halves of its rows
-// blue then red. A 2 by 2 quad of pixels at the seams straddles them, as x is odd.
-#define PROBE_REPEATS(x)                                                                                               \
-    PROBE({AT((x) + 3, 11), RED}, {AT((x) + 11, 11), RED}, {AT((x) + 19, 11), RED}, {AT((x) + 3, 3), RED},          \
-          {AT((x) + 3, -5), RED}, {AT((x) + 23, -10), YELLOW}, {AT((x) + 7, 11), GREEN},                         \
-          {AT((x) + 8, 11), RED}, {AT((x) + 15, 11), GREEN}, {AT((x) + 16, 11), RED}, {AT((x) + 1, 6), BLUE},    \
-          {AT((x) + 1, 5), RED}, {AT((x) + 1, -2), BLUE}, {AT((x) + 1, -3), RED}, {AT((x) + 15, -2), YELLOW},  \
-          {AT((x) + 16, -3), RED}, {AT((x) + 24, 11), NAVY}, {AT((x) + 1, 14), NAVY})
+// blue then red. A 2 by 2 quad of pixels at the seams straddles them, as x is odd. Each repeat's pixel sits on a
+// texel's centre beside a texel of another colour, which an adapter's filter may reach by a step of its sub-texel
+// precision, so each reads within that step of its colour.
+#define PROBE_REPEATS(x, within)                                                                                       \
+    PROBE({AT((x) + 3, 11), RED, within}, {AT((x) + 11, 11), RED, within}, {AT((x) + 19, 11), RED, within},            \
+          {AT((x) + 3, 3), RED, within}, {AT((x) + 3, -5), RED, within}, {AT((x) + 23, -10), YELLOW, within},          \
+          {AT((x) + 7, 11), GREEN, within}, {AT((x) + 8, 11), RED, within}, {AT((x) + 15, 11), GREEN, within},         \
+          {AT((x) + 16, 11), RED, within}, {AT((x) + 1, 6), BLUE, within}, {AT((x) + 1, 5), RED, within},              \
+          {AT((x) + 1, -2), BLUE, within}, {AT((x) + 1, -3), RED, within}, {AT((x) + 15, -2), YELLOW, within},         \
+          {AT((x) + 16, -3), RED, within}, {AT((x) + 24, 11), NAVY}, {AT((x) + 1, 14), NAVY})
 
 static void wrapping(void) {
     make_scene_clearing_to(navy);
@@ -130,8 +131,11 @@ static void wrapping(void) {
     sprite_node(linear, (cog_vec2){24, 24}, -199.5f, 1);
     sprite_node(mipped, (cog_vec2){24, 24}, 160.5f, 1);
     CHECK(settle_sprite(mipped) && settle_sprite(linear));
-    PROBE_REPEATS(-111);
-    PROBE_REPEATS(49);
+    // A step of 8-bit sub-texel precision, D3D12's least, 1/256 of a neighbour in linear space: WARP reads 13 of green
+    // in red beside a seam, where the sRGB curve is steepest.
+    uint8_t sub_texel_step = srgb_byte(1.0 / 256);
+    PROBE_REPEATS(-111, sub_texel_step);
+    PROBE_REPEATS(49, sub_texel_step);
     // On a seam, the padding filled from the opposite edge gives half of each edge, in linear space.
     uint8_t half = srgb_byte(0.5);
     PROBE({AT(-205, 11), GREEN}, {AT(-204, 11), {0, half, half, 255}, 2}, {AT(-203, 11), RED},
@@ -272,5 +276,3 @@ TEST(a_dissolve_material_including_the_sprite_wgsl_keeps_slices_and_repeats_appl
     SPAWN(dissolves, &child);
     check_child(&child);
 }
-
-#endif

@@ -115,12 +115,18 @@ TEST(a_loaded_layouts_labels_are_its_unshifted_characters_upper_cased_and_keys_t
 
 // Engine tests.
 
-// What a key read, as words.
-static void describe(char *words, size_t size, cog_key key) {
-    snprintf(words, size, "%s%s%s%s", cog_is_key_down(key) ? "down " : "", cog_is_key_pressed(key) ? "pressed " : "",
-             cog_is_key_released(key) ? "released " : "", cog_is_key_repeated(key) ? "repeated " : "");
+// A key's state and reads, as words.
+static void describe_state(char *words, size_t size, bool down, bool pressed, bool released, bool repeated) {
+    snprintf(words, size, "%s%s%s%s", down ? "down " : "", pressed ? "pressed " : "", released ? "released " : "",
+             repeated ? "repeated " : "");
     size_t length = strlen(words);
     if (length) words[length - 1] = 0;
+}
+
+// What a key read, as words.
+static void describe(char *words, size_t size, cog_key key) {
+    describe_state(words, size, cog_is_key_down(key), cog_is_key_pressed(key), cog_is_key_released(key),
+                   cog_is_key_repeated(key));
 }
 
 typedef char key_description[48];
@@ -780,12 +786,6 @@ TEST(with_text_input_on_keys_the_ime_takes_and_control_keys_still_read_as_keys_a
 
 // SendInput, into the desktop session: only on CI's runner, with the test's window in the foreground.
 
-// Whether this runs on GitHub Actions, whose disposable runner the test may send keys and take the foreground on.
-static bool on_github_actions(void) {
-    const char *actions = getenv("GITHUB_ACTIONS");
-    return actions && strcmp(actions, "true") == 0;
-}
-
 #define SKIP_UNLESS_ON_CI(what)                                                                                        \
     do {                                                                                                               \
         if (!on_github_actions()) SKIP("%s, which only CI's disposable runner may", (what));                         \
@@ -834,6 +834,60 @@ static void input_scancode(uint32_t packed_scancode, bool up) {
     SendInput(1, &input, sizeof input);
 }
 
+// Sends the key of packed_scancode down, then up.
+static void tap_scancode(uint32_t packed_scancode) {
+    input_scancode(packed_scancode, false);
+    input_scancode(packed_scancode, true);
+}
+
+// SendInput's keys reach the window's queue in their own time, though in the order sent, so a test does not read them
+// at the next step: it steps, with no limit, until the key it waits for has read what it expects, gathering what
+// every key read and the text typed over those steps. A read sent before another has arrived once the later one has.
+
+// The reads a key can show at an update besides being down, as describe words them.
+enum key_read { key_pressed, key_released, key_repeated, key_read_count };
+
+static bool (*const key_read_functions[key_read_count])(cog_key) = {
+    [key_pressed] = cog_is_key_pressed, [key_released] = cog_is_key_released, [key_repeated] = cog_is_key_repeated};
+
+// What the updates since forget_reads read: each key's reads at any of them, and the text typed over them all.
+static struct {
+    bool seen[COG_KEY_COUNT][key_read_count];
+    char text[64];
+} reads;
+
+static void forget_reads(void) {
+    reads = (typeof(reads)){};
+}
+
+// Steps, adding what the update read to reads: false where the engine quit.
+static bool step_gathering_reads(void) {
+    if (!cog_test_step()) return false;
+    for (int key = 0; key < COG_KEY_COUNT; key++)
+        for (int read = 0; read < key_read_count; read++) reads.seen[key][read] |= key_read_functions[read](key);
+    size_t length = strlen(reads.text);
+    snprintf(reads.text + length, sizeof reads.text - length, "%s", cog_get_text_input());
+    return true;
+}
+
+// Steps until key has read read since forget_reads, for as long as the test's window keeps the foreground, which the
+// keys go to. False, printing which window took the foreground, where it left first.
+static bool step_until_read(cog_key key, enum key_read read) {
+    while (!reads.seen[key][read] && GetForegroundWindow() == cog_window() && step_gathering_reads()) {}
+    if (reads.seen[key][read]) return true;
+    char lead[128];
+    snprintf(lead, sizeof lead, "%s never read %s; the foreground window", cog_key_get_label(key),
+             read == key_pressed ? "pressed" : read == key_released ? "released" : "repeated");
+    print_window(lead, GetForegroundWindow());
+    return false;
+}
+
+// As describe, over the updates since forget_reads: down where the key is down now, and each read any of them showed.
+static void describe_reads(char *words, size_t size, cog_key key) {
+    describe_state(words, size, cog_is_key_down(key), reads.seen[key][key_pressed], reads.seen[key][key_released],
+                   reads.seen[key][key_repeated]);
+}
+
 // Sends an unassigned virtual key down and up, which no window reads, so a Windows key released after it opens no
 // Start menu.
 static void input_unassigned_key(void) {
@@ -846,7 +900,7 @@ static bool is_toggle(cog_key key) {
     return key == COG_KEY_CAPS_LOCK || key == COG_KEY_NUM_LOCK || key == COG_KEY_SCROLL_LOCK;
 }
 
-// Each key's US-position scancode sent down, then up: down at the next step, then released. Pause, which the keyboard
+// Each key's US-position scancode sent down, then up: pressed and down, then released. Pause, which the keyboard
 // sends as E1 1D 45, has no scancode KEYEVENTF_SCANCODE can send. Print Screen is left to the window's messages above:
 // sent into the session, it opens Windows' screen capture, a shell surface over every window that takes the foreground
 // and keeps it, from a moment later until something dismisses it, so no test after it would reach its window. The
@@ -866,17 +920,19 @@ static int body_inputting_each_key(void *) {
         cog_key key = cog_windows_key_of_scancode(packed_scancode % scancode_count, is_extended(packed_scancode));
         if (key == COG_KEY_UNKNOWN || key == COG_KEY_PAUSE || key == COG_KEY_PRINT_SCREEN || input_key[key]) continue;
         input_key[key] = true;
+        forget_reads();
         input_scancode(packed_scancode, false);
-        cog_test_step();
-        describe(input_down[key], sizeof input_down[key], key);
+        if (!step_until_read(key, key_pressed)) return 2;
+        describe_reads(input_down[key], sizeof input_down[key], key);
         if (key == COG_KEY_LEFT_SUPER || key == COG_KEY_RIGHT_SUPER) input_unassigned_key();
+        forget_reads();
         input_scancode(packed_scancode, true);
-        cog_test_step();
-        describe(input_up[key], sizeof input_up[key], key);
+        if (!step_until_read(key, key_released)) return 2;
+        describe_reads(input_up[key], sizeof input_up[key], key);
         if (is_toggle(key)) {
-            input_scancode(packed_scancode, false);
-            input_scancode(packed_scancode, true);
-            cog_test_step();
+            forget_reads();
+            tap_scancode(packed_scancode);
+            if (!step_until_read(key, key_released)) return 2;
         }
     }
     return 0;
@@ -897,15 +953,15 @@ TEST_CHILD(win32_keys_inputs_each_key) {
     CHECK(input_key[COG_KEY_KP_DIVIDE] && input_key[COG_KEY_NUM_LOCK]);
 }
 
-TEST(sendinput_of_each_keys_us_position_scancode_reads_it_down_at_the_next_update_and_released_after_its_key_up) {
+TEST(sendinput_of_each_keys_us_position_scancode_reads_it_pressed_and_down_and_after_its_key_up_released) {
     SKIP_UNLESS_ON_CI("sends key events into the desktop session");
     struct test_child child;
     SPAWN_IN_FOREGROUND(win32_keys_inputs_each_key, &child);
     check_child(&child);
 }
 
-// A tap between two steps, and repeated downs with no up between them; Alt alone then a letter, with no window menu,
-// and Alt+F4 still the close; and a focus moved to another window of the test's own, releasing a key still down.
+// A tap, and repeated downs with no up between them; Alt alone then a letter, with no window menu, and Alt+F4 still the
+// close; and a focus moved to another window of the test's own, releasing a key still down.
 
 static key_description tap_read, repeats_read, alt_then_letter[2], key_held_at_blur;
 static bool menu_after_alt;
@@ -921,30 +977,31 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
         refused = true;
         return 0;
     }
+    forget_reads();
+    tap_scancode(scancode_a);
+    if (!step_until_read(COG_KEY_A, key_released)) return 2;
+    describe_reads(tap_read, sizeof tap_read, COG_KEY_A);
+    forget_reads();
     input_scancode(scancode_a, false);
+    input_scancode(scancode_a, false);
+    input_scancode(scancode_a, false);
+    if (!step_until_read(COG_KEY_A, key_repeated)) return 2;
+    describe_reads(repeats_read, sizeof repeats_read, COG_KEY_A);
+    forget_reads();
     input_scancode(scancode_a, true);
-    cog_test_step();
-    describe(tap_read, sizeof tap_read, COG_KEY_A);
-    input_scancode(scancode_a, false);
-    input_scancode(scancode_a, false);
-    input_scancode(scancode_a, false);
-    cog_test_step();
-    describe(repeats_read, sizeof repeats_read, COG_KEY_A);
-    input_scancode(scancode_a, true);
+    if (!step_until_read(COG_KEY_A, key_released)) return 2;
 
-    input_scancode(scancode_left_alt, false);
-    input_scancode(scancode_left_alt, true);
-    cog_test_step();
-    input_scancode(scancode_a, false);
-    input_scancode(scancode_a, true);
-    cog_test_step();
+    forget_reads();
+    tap_scancode(scancode_left_alt);
+    if (!step_until_read(COG_KEY_LEFT_ALT, key_released)) return 2;
+    describe_reads(alt_then_letter[0], sizeof alt_then_letter[0], COG_KEY_LEFT_ALT);
+    forget_reads();
+    tap_scancode(scancode_a);
+    if (!step_until_read(COG_KEY_A, key_released)) return 2;
+    describe_reads(alt_then_letter[1], sizeof alt_then_letter[1], COG_KEY_A);
     GUITHREADINFO thread = {.cbSize = sizeof thread};
     GetGUIThreadInfo(GetCurrentThreadId(), &thread);
     menu_after_alt = thread.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE);
-    describe(alt_then_letter[0], sizeof alt_then_letter[0], COG_KEY_LEFT_ALT);
-    describe(alt_then_letter[1], sizeof alt_then_letter[1], COG_KEY_A);
-    if (strcmp("released", alt_then_letter[0]) != 0)
-        print_window("the Alt tap never reached the window; the foreground window", GetForegroundWindow());
     // Alt+F4 closes whichever window has the foreground, or on the desktop opens the shell's shut-down dialog, so it is
     // sent only while the test's window has it.
     if (GetForegroundWindow() == cog_window()) {
@@ -964,8 +1021,9 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     HWND own = CreateWindowExW(0, L"cog keys test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
+    forget_reads();
     input_scancode(scancode_a, false);
-    cog_test_step();
+    if (!step_until_read(COG_KEY_A, key_pressed)) return 2;
     // The focus loss reaches the window in its own time, so this steps with no limit while the test's own window has
     // the foreground, which Windows gives it at once or not at all.
     SetForegroundWindow(own);
@@ -984,7 +1042,7 @@ TEST_CHILD(win32_keys_inputs_taps_repeats_alt_and_blur) {
     if (refused) return;
     CHECK_EQ_STR("pressed released", tap_read);
     CHECK_EQ_STR("down pressed repeated", repeats_read);
-    CHECK_EQ_STR("released", alt_then_letter[0]);
+    CHECK_EQ_STR("pressed released", alt_then_letter[0]);
     CHECK_EQ_STR("pressed released", alt_then_letter[1]);
     CHECK(!menu_after_alt);
     CHECK_EQ_UINT(1, closes);
@@ -1045,25 +1103,29 @@ static int body_inputting_under_german(void *) {
     german = switch_layout(L"00000407");
     if (!german) return 0;
     constexpr uint32_t right_alt = 0x80 | 0x38;
+    forget_reads();
     input_scancode(right_alt, false);
-    cog_test_step();
-    describe(altgr_input[0][0], sizeof altgr_input[0][0], COG_KEY_RIGHT_ALT);
-    describe(altgr_input[0][1], sizeof altgr_input[0][1], COG_KEY_LEFT_CTRL);
+    if (!step_until_read(COG_KEY_RIGHT_ALT, key_pressed)) return 2;
+    describe_reads(altgr_input[0][0], sizeof altgr_input[0][0], COG_KEY_RIGHT_ALT);
+    describe_reads(altgr_input[0][1], sizeof altgr_input[0][1], COG_KEY_LEFT_CTRL);
+    forget_reads();
     input_scancode(right_alt, true);
-    cog_test_step();
-    describe(altgr_input[1][0], sizeof altgr_input[1][0], COG_KEY_RIGHT_ALT);
-    describe(altgr_input[1][1], sizeof altgr_input[1][1], COG_KEY_LEFT_CTRL);
+    if (!step_until_read(COG_KEY_RIGHT_ALT, key_released)) return 2;
+    describe_reads(altgr_input[1][0], sizeof altgr_input[1][0], COG_KEY_RIGHT_ALT);
+    describe_reads(altgr_input[1][1], sizeof altgr_input[1][1], COG_KEY_LEFT_CTRL);
 
+    forget_reads();
     input_scancode(scancode_left_shift, false);
     input_scancode(scancode_right_shift, false);
-    cog_test_step();
-    describe(shifts_input[0][0], sizeof shifts_input[0][0], COG_KEY_LEFT_SHIFT);
-    describe(shifts_input[0][1], sizeof shifts_input[0][1], COG_KEY_RIGHT_SHIFT);
+    if (!step_until_read(COG_KEY_RIGHT_SHIFT, key_pressed)) return 2;
+    describe_reads(shifts_input[0][0], sizeof shifts_input[0][0], COG_KEY_LEFT_SHIFT);
+    describe_reads(shifts_input[0][1], sizeof shifts_input[0][1], COG_KEY_RIGHT_SHIFT);
+    forget_reads();
     input_scancode(scancode_left_shift, true);
     input_scancode(scancode_right_shift, true);
-    cog_test_step();
-    describe(shifts_input[1][0], sizeof shifts_input[1][0], COG_KEY_LEFT_SHIFT);
-    describe(shifts_input[1][1], sizeof shifts_input[1][1], COG_KEY_RIGHT_SHIFT);
+    if (!step_until_read(COG_KEY_RIGHT_SHIFT, key_released)) return 2;
+    describe_reads(shifts_input[1][0], sizeof shifts_input[1][0], COG_KEY_LEFT_SHIFT);
+    describe_reads(shifts_input[1][1], sizeof shifts_input[1][1], COG_KEY_RIGHT_SHIFT);
     restore_layout();
     return 0;
 }
@@ -1105,12 +1167,15 @@ static int body_switching_to_french(void *) {
     copy_label(us_q, COG_KEY_Q);
     french = switch_layout(L"0000040C");
     if (!french) return 0;
+    forget_reads();
     input_scancode(0x10, false);
-    cog_test_step();
+    if (!step_until_read(COG_KEY_Q, key_pressed)) return 2;
     copy_label(french_labels[0], COG_KEY_Q);
     copy_label(french_labels[1], COG_KEY_W);
-    describe(french_q, sizeof french_q, COG_KEY_Q);
+    describe_reads(french_q, sizeof french_q, COG_KEY_Q);
+    forget_reads();
     input_scancode(0x10, true);
+    if (!step_until_read(COG_KEY_Q, key_released)) return 2;
     restore_layout();
     cog_test_step();
     copy_label(restored_q, COG_KEY_Q);
@@ -1151,9 +1216,16 @@ static void input_unicode(const wchar_t *text) {
     }
 }
 
-static void tap_scancode(uint32_t packed_scancode) {
-    input_scancode(packed_scancode, false);
-    input_scancode(packed_scancode, true);
+// The text typed over the updates since forget_reads, kept.
+static void copy_text_read(char out[64]) {
+    snprintf(out, 64, "%s", reads.text);
+}
+
+// Steps until text sent as Unicode has all been typed: its VK_PACKET downs read as no key, so a right Ctrl tap sent
+// after it, which types nothing, says when, its release arriving after every character sent before it.
+static bool step_until_typed(void) {
+    tap_scancode(scancode_right_ctrl);
+    return step_until_read(COG_KEY_RIGHT_CTRL, key_released);
 }
 
 static char unicode_typed[2][64], scancodes_typed[2][64], dead_key_typed[2][64];
@@ -1167,39 +1239,45 @@ static int body_inputting_text(void *) {
         return 0;
     }
     static const wchar_t text[] = L"héllo 日本 \xD83D\xDE00";
+    forget_reads();
     input_unicode(text);
-    cog_test_step();
-    copy_text(unicode_typed[0]);
+    if (!step_until_typed()) return 2;
+    copy_text_read(unicode_typed[0]);
     context_while_off = has_ime_context();
     turn_text_input(true);
+    forget_reads();
     input_unicode(text);
-    cog_test_step();
-    copy_text(unicode_typed[1]);
+    if (!step_until_typed()) return 2;
+    copy_text_read(unicode_typed[1]);
 
+    forget_reads();
     for (size_t i = 0; i < control_key_count; i++) tap_scancode(control_keys[i].packed_scancode);
     input_scancode(scancode_left_ctrl, false);
     tap_scancode(scancode_a);
     input_scancode(scancode_left_ctrl, true);
-    cog_test_step();
-    copy_text(scancodes_typed[0]);
+    if (!step_until_read(COG_KEY_LEFT_CTRL, key_released)) return 2;
+    copy_text_read(scancodes_typed[0]);
     for (size_t i = 0; i < control_key_count; i++)
-        describe(controls_input[i], sizeof controls_input[i], control_keys[i].key);
-    describe(ctrl_a_input[0], sizeof ctrl_a_input[0], COG_KEY_LEFT_CTRL);
-    describe(ctrl_a_input[1], sizeof ctrl_a_input[1], COG_KEY_A);
+        describe_reads(controls_input[i], sizeof controls_input[i], control_keys[i].key);
+    describe_reads(ctrl_a_input[0], sizeof ctrl_a_input[0], COG_KEY_LEFT_CTRL);
+    describe_reads(ctrl_a_input[1], sizeof ctrl_a_input[1], COG_KEY_A);
 
     us_international = switch_layout(L"00020409");
     if (!us_international) return 0;
+    forget_reads();
     tap_scancode(scancode_a);
-    cog_test_step();
-    copy_text(scancodes_typed[1]);
-    describe(letter_input, sizeof letter_input, COG_KEY_A);
+    if (!step_until_read(COG_KEY_A, key_released)) return 2;
+    copy_text_read(scancodes_typed[1]);
+    describe_reads(letter_input, sizeof letter_input, COG_KEY_A);
     constexpr uint32_t scancode_apostrophe = 0x28, scancode_e = 0x12;
+    forget_reads();
     tap_scancode(scancode_apostrophe);
-    cog_test_step();
-    copy_text(dead_key_typed[0]);
+    if (!step_until_read(COG_KEY_APOSTROPHE, key_released)) return 2;
+    copy_text_read(dead_key_typed[0]);
+    forget_reads();
     tap_scancode(scancode_e);
-    cog_test_step();
-    copy_text(dead_key_typed[1]);
+    if (!step_until_read(COG_KEY_E, key_released)) return 2;
+    copy_text_read(dead_key_typed[1]);
     restore_layout();
     return 0;
 }

@@ -1,0 +1,2 @@
+Night Rounds, made for Wickwalk and under cog's licence: synthesised by music.py beside Wickwalk's sources and
+encoded with ffmpeg 9.0.2's libvorbis at -q:a 2, as music.py says. Wickwalk streams it, looping, while it plays.

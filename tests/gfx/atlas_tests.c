@@ -399,8 +399,6 @@ TEST(every_call_ignores_handle_0_silently) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#if TARGET_OS_OSX
-
 #include "gfx/native/native.h"
 #include "probe.h"
 
@@ -1085,4 +1083,3 @@ TEST(a_sprite_inserted_into_an_atlas_whose_id_still_loads_is_placed_once_the_atl
     check_child(&child);
 }
 
-#endif

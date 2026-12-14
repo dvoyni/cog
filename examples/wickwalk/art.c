@@ -4,6 +4,7 @@
 
 #include "game.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -157,6 +158,26 @@ static void draw_wall(cog_resource res) {
                          &(cog_gfx_sprite_desc){.nine_slice = {WALL, WALL, WALL, WALL}});
 }
 
+// A disc size pixels across, its middle on a pixel's corner: its outer ring_width pixels in ring, the rest in fill,
+// and the button's middle, within core of it, in button_color.
+static void draw_disc(cog_resource res, int size, int ring_width, cog_color ring, cog_color fill, float core) {
+    cog_color pixels[CONTROL_PIXELS * CONTROL_PIXELS] = {};
+    float radius = (float)size / 2;
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            float from_middle = hypotf((float)x + 0.5f - radius, (float)y + 0.5f - radius);
+            if (from_middle > radius) continue;
+            pixels[y * size + x] = from_middle <= core                  ? button_color
+                                   : from_middle > radius - (float)ring_width ? ring
+                                                                       : fill;
+        }
+    cog_gfx_atlas_insert(res, atlas, (cog_bytes){pixels, (size_t)(size * size) * sizeof(cog_color)},
+                         (cog_size){size, size}, nullptr);   // copied
+}
+
+// The touch controls: the stick, a ring the knob moves in; the knob; and the button, a spark's colours.
+static const cog_color control_ring = {206, 198, 228, 200}, control_fill = {40, 36, 60, 110};
+
 // The loader of every "art/" id but the sheet's, by its name; the most literal pattern wins, so the sheet's own loader
 // takes its id.
 static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) {
@@ -168,6 +189,11 @@ static void load_art(void *, cog_resource res, const char *id, cog_bytes, bool) 
     else if (!strcmp(name, "life")) draw_life(res);
     else if (!strcmp(name, "floor")) draw_floor(res);
     else if (!strcmp(name, "wall")) draw_wall(res);
+    else if (!strcmp(name, "stick")) draw_disc(res, CONTROL_PIXELS, 2, control_ring, control_fill, 0);
+    else if (!strcmp(name, "knob"))
+        draw_disc(res, CONTROL_PIXELS / 2, 1, control_ring, (cog_color){206, 198, 228, 160}, 0);
+    else if (!strcmp(name, "button")) draw_disc(res, CONTROL_PIXELS, 2, (cog_color){255, 140, 40, 220},
+                                                (cog_color){255, 140, 40, 120}, 4);
     else cog_resource_fail(res, "no sprite is drawn for %s", id);
 }
 
