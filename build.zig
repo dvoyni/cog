@@ -250,8 +250,8 @@ const Options = struct {
     single_thread: bool,
     /// Android's NDK; null on every other target.
     ndk: ?Ndk,
-    /// wgpu-native's static library for the target; null on the web.
-    wgpu: ?std.Build.LazyPath,
+    /// wgpu-native's release build for the target; null on the web.
+    wgpu: ?Wgpu,
     /// Apple's SDK on macOS and iOS; null elsewhere.
     apple_sdk: ?AppleSdk,
 };
@@ -585,7 +585,7 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
     const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
     useNdk(o, lib);
     if (linkage == .dynamic) if (o.wgpu) |wgpu| {
-        mod.addObjectFile(wgpu);
+        mod.addObjectFile(wgpu.library);
         linkWgpuNeeds(mod, t);
         // The dynamic library exports cog's API only: a version script on
         // Linux and Android; on Windows, COG_API's dllexport alone. Zig's
@@ -605,7 +605,7 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
     const ar = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", format, "qcL" });
     const libcog = ar.addOutputFileArg("libcog.a");
     ar.addFileArg(cog.getEmittedBin());
-    ar.addFileArg(wgpu);
+    ar.addFileArg(wgpu.library);
     return libcog;
 }
 
@@ -745,14 +745,43 @@ fn wgpuCheck(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*s
     step.dependOn(&run.step);
 }
 
+/// wgpu-native for a native target, from our fork's release zip for it.
+const Wgpu = struct {
+    /// Its static library.
+    library: std.Build.LazyPath,
+    /// The zip's NOTICES.txt: wgpu-native's licences, webgpu.h's and those of
+    /// the Rust crates in the target's library, which cog's NOTICES.txt
+    /// carries last (architecture.md, Shipping).
+    notices: []const u8,
+};
+
 /// wgpu-native's release build for the target, fetched from its zip on first
-/// use. Debug cog takes it too. The web needs none: cog.js stands in.
-fn wgpuNative(b: *std.Build, t: std.Target) !?std.Build.LazyPath {
+/// use. Debug cog takes it too. The web needs none: cog.js stands in. A zip
+/// without NOTICES.txt stops the build, so that no zip of cog ships without
+/// its notices.
+fn wgpuNative(b: *std.Build, t: std.Target) !?Wgpu {
     if (OsDir.web.builds(t)) return null;
     const zip = wgpuZip(t) orelse
         std.process.fatal("wgpu-native has no release zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
     const dep = try b.dependencyLazy(zip, .{});
-    return dep.path("lib/libwgpu_native.a");
+    const io = b.graph.io;
+    var root = dep.builder.root.openDir(io, ".", .{}) catch |err| std.process.fatal("{s}: {t}", .{ zip, err });
+    defer root.close(io);
+    const zip_notices = root.readFileAlloc(io, "NOTICES.txt", b.allocator, .unlimited) catch |err| {
+        const url = dependencyUrl(zip);
+        const release = std.fs.path.basenamePosix(std.fs.path.dirnamePosix(url).?);
+        std.process.fatal("wgpu-native {s}: {s} has no NOTICES.txt ({t}), the notices cog's NOTICES.txt needs: {s}", .{ release, std.fs.path.basenamePosix(url), err, url });
+    };
+    b.dependOnFileContents(dep.path("NOTICES.txt"));
+    return .{ .library = dep.path("lib/libwgpu_native.a"), .notices = zip_notices };
+}
+
+/// The URL build.zig.zon fetches the dependency `name` from.
+fn dependencyUrl(name: []const u8) []const u8 {
+    const dependencies = @import("build.zig.zon").dependencies;
+    inline for (@typeInfo(@TypeOf(dependencies)).@"struct".field_names) |field|
+        if (std.mem.eql(u8, field, name)) return @field(dependencies, field).url;
+    unreachable;
 }
 
 /// The build.zig.zon name of the target's wgpu-native zip. Each matches its
@@ -829,7 +858,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     if (o.target.result.os.tag == .macos) if (o.wgpu) |wgpu| {
         exports.addArg("--macho");
         const wgpu_nm = b.addSystemCommand(&.{ "nm", "-gU" });
-        wgpu_nm.addFileArg(wgpu);
+        wgpu_nm.addFileArg(wgpu.library);
         // nm says on stderr when a member has no symbols at all.
         _ = wgpu_nm.captureStdErr(.{});
         exports.addFileArg(wgpu_nm.captureStdOut(.{}));
@@ -952,7 +981,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
         clash.addArg("-Wl,--no-whole-archive");
     }
     // There cog's part calls into wgpu-native, taken from its archive as usual.
-    if (t.os.tag == .windows) if (o.wgpu) |wgpu| clash.addFileArg(wgpu);
+    if (t.os.tag == .windows) if (o.wgpu) |wgpu| clash.addFileArg(wgpu.library);
     // All of libcog.a brings all of wgpu-native, and so its system libraries.
     const needs = wgpuNeeds(t);
     for (needs.frameworks) |f| clash.addArgs(&.{ "-framework", f });
@@ -1014,19 +1043,13 @@ fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step
 
 /// NOTICES.txt's third-party part (architecture.md, Shipping): the licence
 /// of each piece cog's libraries compile or embed, and where it is in them.
-/// A change that compiles or embeds another adds it here.
+/// A change that compiles or embeds another adds it here. wgpu-native's,
+/// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
 const notices = [_]Notice{
     .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
     // stb_vorbis comes with miniaudio, stb_truetype and stb_image with gfx.
     .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
     .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
-    // Its release zips carry no licence; vendor/webgpu holds the fork's own
-    // at the pinned release, with webgpu.h's.
-    .{
-        .name = "wgpu-native",
-        .files = &.{ "vendor/webgpu/LICENSE.MIT", "vendor/webgpu/LICENSE.APACHE", "vendor/webgpu/LICENSE.webgpu-headers" },
-        .only = &.{.native},
-    },
     .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
 };
 
@@ -1107,7 +1130,7 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
     const text = b.addWriteFiles();
     files.appendSlice(a, &.{
-        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t)) },
+        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu)) },
         .{ .path = "README.md", .source = text.add("README.md", readme(b, t, version, target, build_name, lines.items)) },
     }) catch @panic("OOM");
     const stage = b.addWriteFiles();
@@ -1117,6 +1140,8 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         paths.append(a, f.path) catch @panic("OOM");
     }
     const unzipped = packZip(b, stage.getDirectory(), name, paths.items, step, check);
+    // The zip's NOTICES.txt holds wgpu-native's byte for byte.
+    if (o.wgpu) |wgpu| check.dependOn(&b.addCheckFile(unzipped.path(b, "NOTICES.txt"), .{ .expected_matches = &.{wgpu.notices} }).step);
     const runs = runsNatively(b, t);
     for (lines.items) |line| {
         // MSVC's line links in CI's windows-msvc job.
@@ -1399,7 +1424,7 @@ fn addToolsZips(b: *std.Build) void {
     checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/tools.c"), .flags = &c_flags });
     for (tool_hosts) |query| {
         const target = b.resolveTargetQuery(withOldestOs(query));
-        const notices_txt = b.addWriteFiles().add("NOTICES.txt", noticesText(b, &tool_notices, target.result));
+        const notices_txt = b.addWriteFiles().add("NOTICES.txt", noticesText(b, &tool_notices, target.result, null));
         const host = targetName(b, target.result);
         const exe = cogtoolExe(b, target, .fast);
         const program = exe.out_filename;
@@ -1430,8 +1455,8 @@ fn addToolsZips(b: *std.Build) void {
 const notice_rule = "------------------------------------------------------------------------";
 
 /// NOTICES.txt for `t`: cog's licence, then each of `list` that `t`'s
-/// builds hold.
-fn noticesText(b: *std.Build, list: []const Notice, t: std.Target) []const u8 {
+/// builds hold, then `wgpu`'s notices as its zip has them, where given.
+fn noticesText(b: *std.Build, list: []const Notice, t: std.Target, wgpu: ?Wgpu) []const u8 {
     var text: std.ArrayList(u8) = .empty;
     const a = b.allocator;
     text.appendSlice(a, readRoot(b, "LICENSE")) catch @panic("OOM");
@@ -1439,6 +1464,7 @@ fn noticesText(b: *std.Build, list: []const Notice, t: std.Target) []const u8 {
         if (!OsDir.anyBuilds(n.only, t)) continue;
         for (n.files) |f| text.print(a, "\n{s}\n\n{s} ({s}):\n\n{s}", .{ notice_rule, n.name, std.fs.path.basename(f), readRoot(b, f) }) catch @panic("OOM");
     }
+    if (wgpu) |w| text.print(a, "\n{s}\n\n{s}", .{ notice_rule, w.notices }) catch @panic("OOM");
     return text.items;
 }
 
@@ -1532,7 +1558,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     // The web cog zip's folder, which the bundles take as --cog.
     const cog_zip = b.addWriteFiles();
     _ = cog_zip.addCopyFile(cog_js, "cog.js");
-    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result));
+    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result, null));
     const cogtool = cogtoolExe(b, b.graph.host, .fast);
     for (games.items) |game| {
         const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
