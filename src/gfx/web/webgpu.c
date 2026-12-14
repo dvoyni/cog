@@ -219,6 +219,12 @@ void wgpuBufferUnmap(WGPUBuffer buffer) {
     cog_js_buffer_unmap(buffer);
 }
 
+COG_JS("wgpu_wait_for_maps") void cog_js_wait_for_maps(void);
+
+void cog_gfx_web_wait_for_maps(void) {
+    cog_js_wait_for_maps();
+}
+
 // ---- Shader modules
 
 COG_JS("wgpuDeviceCreateShaderModule")
@@ -351,6 +357,7 @@ COG_JS("wgpuTextureDestroy") void cog_js_texture_destroy(WGPUTexture texture);
 COG_JS("wgpuTextureGetWidth") uint32_t cog_js_texture_get_width(WGPUTexture texture);
 COG_JS("wgpuTextureGetHeight") uint32_t cog_js_texture_get_height(WGPUTexture texture);
 COG_JS("wgpuTextureGetDepthOrArrayLayers") uint32_t cog_js_texture_get_depth_or_array_layers(WGPUTexture texture);
+COG_JS("wgpuTextureGetMipLevelCount") uint32_t cog_js_texture_get_mip_level_count(WGPUTexture texture);
 
 WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, const WGPUTextureDescriptor *descriptor) {
     return cog_js_device_create_texture(device, descriptor);
@@ -382,6 +389,10 @@ void wgpuTextureDestroy(WGPUTexture texture) {
 
 uint32_t wgpuTextureGetDepthOrArrayLayers(WGPUTexture texture) {
     return cog_js_texture_get_depth_or_array_layers(texture);
+}
+
+uint32_t wgpuTextureGetMipLevelCount(WGPUTexture texture) {
+    return cog_js_texture_get_mip_level_count(texture);
 }
 
 void wgpuTextureViewAddRef(WGPUTextureView view) {
@@ -427,6 +438,238 @@ void wgpuQueueWriteTexture(WGPUQueue queue, const WGPUTexelCopyTextureInfo *dest
                            size_t data_size, const WGPUTexelCopyBufferLayout *data_layout,
                            const WGPUExtent3D *write_size) {
     cog_js_queue_write_texture(queue, destination, data, data_size, data_layout, write_size);
+}
+
+// ---- Bind groups
+
+COG_JS("wgpuDeviceCreateBindGroup")
+WGPUBindGroup cog_js_device_create_bind_group(WGPUDevice device, const WGPUBindGroupDescriptor *descriptor);
+
+WGPUBindGroup wgpuDeviceCreateBindGroup(WGPUDevice device, const WGPUBindGroupDescriptor *descriptor) {
+    return cog_js_device_create_bind_group(device, descriptor);
+}
+
+void wgpuBindGroupRelease(WGPUBindGroup group) {
+    cog_js_release(group);
+}
+
+// ---- Command encoders and their copies
+
+COG_JS("wgpuDeviceCreateCommandEncoder")
+WGPUCommandEncoder cog_js_device_create_command_encoder(WGPUDevice device,
+                                                        const WGPUCommandEncoderDescriptor *descriptor);
+COG_JS("wgpuCommandEncoderCopyBufferToBuffer")
+void cog_js_command_encoder_copy_buffer_to_buffer(WGPUCommandEncoder encoder, WGPUBuffer source,
+                                                  uint64_t source_offset, WGPUBuffer destination,
+                                                  uint64_t destination_offset, uint64_t size);
+COG_JS("wgpuCommandEncoderCopyTextureToBuffer")
+void cog_js_command_encoder_copy_texture_to_buffer(WGPUCommandEncoder encoder, const WGPUTexelCopyTextureInfo *source,
+                                                   const WGPUTexelCopyBufferInfo *destination,
+                                                   const WGPUExtent3D *copy_size);
+COG_JS("wgpuCommandEncoderCopyTextureToTexture")
+void cog_js_command_encoder_copy_texture_to_texture(WGPUCommandEncoder encoder, const WGPUTexelCopyTextureInfo *source,
+                                                    const WGPUTexelCopyTextureInfo *destination,
+                                                    const WGPUExtent3D *copy_size);
+COG_JS("wgpuCommandEncoderFinish")
+WGPUCommandBuffer cog_js_command_encoder_finish(WGPUCommandEncoder encoder,
+                                                const WGPUCommandBufferDescriptor *descriptor);
+
+WGPUCommandEncoder wgpuDeviceCreateCommandEncoder(WGPUDevice device,
+                                                  WGPU_NULLABLE WGPUCommandEncoderDescriptor const *descriptor) {
+    return cog_js_device_create_command_encoder(device, descriptor);
+}
+
+void wgpuCommandEncoderRelease(WGPUCommandEncoder encoder) {
+    cog_js_release(encoder);
+}
+
+void wgpuCommandEncoderCopyBufferToBuffer(WGPUCommandEncoder encoder, WGPUBuffer source, uint64_t source_offset,
+                                          WGPUBuffer destination, uint64_t destination_offset, uint64_t size) {
+    cog_js_command_encoder_copy_buffer_to_buffer(encoder, source, source_offset, destination, destination_offset, size);
+}
+
+void wgpuCommandEncoderCopyTextureToBuffer(WGPUCommandEncoder encoder, WGPUTexelCopyTextureInfo const *source,
+                                           WGPUTexelCopyBufferInfo const *destination, WGPUExtent3D const *copy_size) {
+    cog_js_command_encoder_copy_texture_to_buffer(encoder, source, destination, copy_size);
+}
+
+void wgpuCommandEncoderCopyTextureToTexture(WGPUCommandEncoder encoder, WGPUTexelCopyTextureInfo const *source,
+                                            WGPUTexelCopyTextureInfo const *destination,
+                                            WGPUExtent3D const *copy_size) {
+    cog_js_command_encoder_copy_texture_to_texture(encoder, source, destination, copy_size);
+}
+
+WGPUCommandBuffer wgpuCommandEncoderFinish(WGPUCommandEncoder encoder,
+                                           WGPU_NULLABLE WGPUCommandBufferDescriptor const *descriptor) {
+    return cog_js_command_encoder_finish(encoder, descriptor);
+}
+
+void wgpuCommandBufferRelease(WGPUCommandBuffer commands) {
+    cog_js_release(commands);
+}
+
+// ---- Render passes
+//
+// A frame makes several of these calls for each draw, so a 64-bit offset or size goes to cog.js as a double, exact to
+// 2^53 bytes, which it takes as it is, where a BigInt would be allocated for each.
+
+// A size for cog.js: -1 for WGPU_WHOLE_SIZE, the rest of the buffer.
+static double convert_buffer_size(uint64_t size) {
+    return size == WGPU_WHOLE_SIZE ? -1 : (double)size;
+}
+
+COG_JS("wgpuCommandEncoderBeginRenderPass")
+WGPURenderPassEncoder cog_js_command_encoder_begin_render_pass(WGPUCommandEncoder encoder,
+                                                               const WGPURenderPassDescriptor *descriptor);
+COG_JS("wgpuRenderPassEncoderSetPipeline")
+void cog_js_render_pass_set_pipeline(WGPURenderPassEncoder pass, WGPURenderPipeline pipeline);
+COG_JS("wgpuRenderPassEncoderSetBindGroup")
+void cog_js_render_pass_set_bind_group(WGPURenderPassEncoder pass, uint32_t index, WGPUBindGroup group, size_t count,
+                                       const uint32_t *offsets);
+COG_JS("wgpuRenderPassEncoderSetVertexBuffer")
+void cog_js_render_pass_set_vertex_buffer(WGPURenderPassEncoder pass, uint32_t slot, WGPUBuffer buffer, double offset,
+                                          double size);
+COG_JS("wgpuRenderPassEncoderSetIndexBuffer")
+void cog_js_render_pass_set_index_buffer(WGPURenderPassEncoder pass, WGPUBuffer buffer, WGPUIndexFormat format,
+                                         double offset, double size);
+COG_JS("wgpuRenderPassEncoderSetViewport")
+void cog_js_render_pass_set_viewport(WGPURenderPassEncoder pass, float x, float y, float width, float height,
+                                     float min_depth, float max_depth);
+COG_JS("wgpuRenderPassEncoderSetScissorRect")
+void cog_js_render_pass_set_scissor_rect(WGPURenderPassEncoder pass, uint32_t x, uint32_t y, uint32_t width,
+                                         uint32_t height);
+COG_JS("wgpuRenderPassEncoderDraw")
+void cog_js_render_pass_draw(WGPURenderPassEncoder pass, uint32_t vertex_count, uint32_t instance_count,
+                             uint32_t first_vertex, uint32_t first_instance);
+COG_JS("wgpuRenderPassEncoderDrawIndexed")
+void cog_js_render_pass_draw_indexed(WGPURenderPassEncoder pass, uint32_t index_count, uint32_t instance_count,
+                                     uint32_t first_index, int32_t base_vertex, uint32_t first_instance);
+COG_JS("wgpuRenderPassEncoderDrawIndirect")
+void cog_js_render_pass_draw_indirect(WGPURenderPassEncoder pass, WGPUBuffer buffer, double offset);
+COG_JS("wgpuRenderPassEncoderDrawIndexedIndirect")
+void cog_js_render_pass_draw_indexed_indirect(WGPURenderPassEncoder pass, WGPUBuffer buffer, double offset);
+COG_JS("wgpuRenderPassEncoderEnd") void cog_js_render_pass_end(WGPURenderPassEncoder pass);
+
+WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass(WGPUCommandEncoder encoder,
+                                                        WGPURenderPassDescriptor const *descriptor) {
+    return cog_js_command_encoder_begin_render_pass(encoder, descriptor);
+}
+
+void wgpuRenderPassEncoderSetPipeline(WGPURenderPassEncoder pass, WGPURenderPipeline pipeline) {
+    cog_js_render_pass_set_pipeline(pass, pipeline);
+}
+
+void wgpuRenderPassEncoderSetBindGroup(WGPURenderPassEncoder pass, uint32_t index, WGPU_NULLABLE WGPUBindGroup group,
+                                       size_t count, uint32_t const *offsets) {
+    cog_js_render_pass_set_bind_group(pass, index, group, count, offsets);
+}
+
+void wgpuRenderPassEncoderSetVertexBuffer(WGPURenderPassEncoder pass, uint32_t slot, WGPU_NULLABLE WGPUBuffer buffer,
+                                          uint64_t offset, uint64_t size) {
+    cog_js_render_pass_set_vertex_buffer(pass, slot, buffer, (double)offset, convert_buffer_size(size));
+}
+
+void wgpuRenderPassEncoderSetIndexBuffer(WGPURenderPassEncoder pass, WGPUBuffer buffer, WGPUIndexFormat format,
+                                         uint64_t offset, uint64_t size) {
+    cog_js_render_pass_set_index_buffer(pass, buffer, format, (double)offset, convert_buffer_size(size));
+}
+
+void wgpuRenderPassEncoderSetViewport(WGPURenderPassEncoder pass, float x, float y, float width, float height,
+                                      float min_depth, float max_depth) {
+    cog_js_render_pass_set_viewport(pass, x, y, width, height, min_depth, max_depth);
+}
+
+void wgpuRenderPassEncoderSetScissorRect(WGPURenderPassEncoder pass, uint32_t x, uint32_t y, uint32_t width,
+                                         uint32_t height) {
+    cog_js_render_pass_set_scissor_rect(pass, x, y, width, height);
+}
+
+void wgpuRenderPassEncoderDraw(WGPURenderPassEncoder pass, uint32_t vertex_count, uint32_t instance_count,
+                               uint32_t first_vertex, uint32_t first_instance) {
+    cog_js_render_pass_draw(pass, vertex_count, instance_count, first_vertex, first_instance);
+}
+
+void wgpuRenderPassEncoderDrawIndexed(WGPURenderPassEncoder pass, uint32_t index_count, uint32_t instance_count,
+                                      uint32_t first_index, int32_t base_vertex, uint32_t first_instance) {
+    cog_js_render_pass_draw_indexed(pass, index_count, instance_count, first_index, base_vertex, first_instance);
+}
+
+void wgpuRenderPassEncoderDrawIndirect(WGPURenderPassEncoder pass, WGPUBuffer buffer, uint64_t offset) {
+    cog_js_render_pass_draw_indirect(pass, buffer, (double)offset);
+}
+
+void wgpuRenderPassEncoderDrawIndexedIndirect(WGPURenderPassEncoder pass, WGPUBuffer buffer, uint64_t offset) {
+    cog_js_render_pass_draw_indexed_indirect(pass, buffer, (double)offset);
+}
+
+void wgpuRenderPassEncoderEnd(WGPURenderPassEncoder pass) {
+    cog_js_render_pass_end(pass);
+}
+
+void wgpuRenderPassEncoderRelease(WGPURenderPassEncoder pass) {
+    cog_js_release(pass);
+}
+
+// ---- Compute passes
+
+COG_JS("wgpuCommandEncoderBeginComputePass")
+WGPUComputePassEncoder cog_js_command_encoder_begin_compute_pass(WGPUCommandEncoder encoder,
+                                                                 const WGPUComputePassDescriptor *descriptor);
+COG_JS("wgpuComputePassEncoderSetPipeline")
+void cog_js_compute_pass_set_pipeline(WGPUComputePassEncoder pass, WGPUComputePipeline pipeline);
+COG_JS("wgpuComputePassEncoderSetBindGroup")
+void cog_js_compute_pass_set_bind_group(WGPUComputePassEncoder pass, uint32_t index, WGPUBindGroup group,
+                                        size_t count, const uint32_t *offsets);
+COG_JS("wgpuComputePassEncoderDispatchWorkgroups")
+void cog_js_compute_pass_dispatch_workgroups(WGPUComputePassEncoder pass, uint32_t x, uint32_t y, uint32_t z);
+COG_JS("wgpuComputePassEncoderDispatchWorkgroupsIndirect")
+void cog_js_compute_pass_dispatch_workgroups_indirect(WGPUComputePassEncoder pass, WGPUBuffer buffer, double offset);
+COG_JS("wgpuComputePassEncoderEnd") void cog_js_compute_pass_end(WGPUComputePassEncoder pass);
+
+WGPUComputePassEncoder wgpuCommandEncoderBeginComputePass(WGPUCommandEncoder encoder,
+                                                          WGPU_NULLABLE WGPUComputePassDescriptor const *descriptor) {
+    return cog_js_command_encoder_begin_compute_pass(encoder, descriptor);
+}
+
+void wgpuComputePassEncoderSetPipeline(WGPUComputePassEncoder pass, WGPUComputePipeline pipeline) {
+    cog_js_compute_pass_set_pipeline(pass, pipeline);
+}
+
+void wgpuComputePassEncoderSetBindGroup(WGPUComputePassEncoder pass, uint32_t index, WGPU_NULLABLE WGPUBindGroup group,
+                                        size_t count, uint32_t const *offsets) {
+    cog_js_compute_pass_set_bind_group(pass, index, group, count, offsets);
+}
+
+void wgpuComputePassEncoderDispatchWorkgroups(WGPUComputePassEncoder pass, uint32_t x, uint32_t y, uint32_t z) {
+    cog_js_compute_pass_dispatch_workgroups(pass, x, y, z);
+}
+
+void wgpuComputePassEncoderDispatchWorkgroupsIndirect(WGPUComputePassEncoder pass, WGPUBuffer buffer,
+                                                      uint64_t offset) {
+    cog_js_compute_pass_dispatch_workgroups_indirect(pass, buffer, (double)offset);
+}
+
+void wgpuComputePassEncoderEnd(WGPUComputePassEncoder pass) {
+    cog_js_compute_pass_end(pass);
+}
+
+void wgpuComputePassEncoderRelease(WGPUComputePassEncoder pass) {
+    cog_js_release(pass);
+}
+
+// ---- Submission
+
+COG_JS("wgpuQueueSubmit")
+void cog_js_queue_submit(WGPUQueue queue, size_t count, const WGPUCommandBuffer *commands);
+COG_JS("wgpuQueueOnSubmittedWorkDone")
+uint32_t cog_js_queue_on_submitted_work_done(WGPUQueue queue, const WGPUQueueWorkDoneCallbackInfo *callback_info);
+
+void wgpuQueueSubmit(WGPUQueue queue, size_t count, WGPUCommandBuffer const *commands) {
+    cog_js_queue_submit(queue, count, commands);
+}
+
+WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallbackInfo callback_info) {
+    return (WGPUFuture){cog_js_queue_on_submitted_work_done(queue, &callback_info)};
 }
 
 // ---- Results, delivered from wgpuInstanceProcessEvents
@@ -508,4 +751,12 @@ void cog_web_wgpu_compilation_info_given(WGPUCompilationInfoCallback callback, W
     callback(status, &(WGPUCompilationInfo){.messageCount = message_count, .messages = messages}, payload1, payload2);
     cog_free(strings);
     cog_free(messages);
+}
+
+[[clang::export_name("cog_web_wgpu_queue_work_done")]]
+void cog_web_wgpu_queue_work_done(WGPUQueueWorkDoneCallback callback, WGPUQueueWorkDoneStatus status,
+                                  size_t message_length, void *payload1, void *payload2) {
+    WGPUStringView message = copy_message(message_length);
+    callback(status, message, payload1, payload2);
+    free_message(message);
 }

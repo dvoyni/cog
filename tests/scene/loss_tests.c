@@ -310,13 +310,14 @@ static void drawing_again(bool twice) {
     cog_test_lose_device();
     CHECK(cog_test_step());
     CHECK_EQ_UINT(0, losses);
+    // The new device comes the step after the loss's natively, some steps later on the web.
     if (twice) {
         // A frame of the recovery, which makes scene's shader variants again, compiled at a later frame's step 2.
-        CHECK(cog_test_step());
-        CHECK(cog_scene_shader_variants_pending());
+        while (!cog_scene_shader_variants_pending()) CHECK(cog_test_step());
         cog_test_lose_device();
         CHECK(cog_test_step());
     }
+    while (losses < (twice ? 2u : 1u)) CHECK(cog_test_step());
     CHECK(settle_all());
     CHECK_EQ_UINT(twice ? 2 : 1, losses);
     // Drawn as before, in the first frame once everything reads ready, with the instance data the game wrote before.
@@ -361,14 +362,12 @@ TEST_CHILD(loss_draws_again_after_two) {
 }
 
 TEST(a_scene_of_every_kind_of_node_draws_the_same_pixels_and_draws_once_everything_reads_ready_after_a_loss) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loss_draws_again, &child);
     check_child(&child);
 }
 
 TEST(a_second_loss_during_the_recovery_from_the_first_still_ends_with_every_node_drawing_as_before) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(loss_draws_again_after_two, &child);
     check_child(&child);

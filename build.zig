@@ -29,16 +29,17 @@ const sources = [_]Sources{
     .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
     .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
-    .{ .dir = "platform/native", .files = &.{ "run.c", "stubs.c" }, .except = &.{ .macos, .windows, .linux } },
+    .{ .dir = "platform/native", .files = &.{"run.c"}, .except = &.{ .macos, .windows, .linux, .android } },
+    .{ .dir = "platform/native", .files = &.{"stubs.c"}, .except = &.{ .macos, .windows, .linux } },
     .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows, .linux } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/android", .files = &.{"stubs.c"} },
-    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_shader.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
-    .{ .dir = "gfx/native", .files = &.{ "device.c", "draw.c", "groups.c", "mips.c", "uniforms.c" } },
+    .{ .dir = "platform/android", .files = &.{ "log.c", "run.c", "stubs.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
     .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "stubs.c", "voice.c" } },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
@@ -101,7 +102,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_log_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
@@ -487,7 +488,7 @@ fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources)
         .sanitize_c = if (web and o.optimize == .debug) .trap else null,
         .stack_protector = if (web) false else null,
     });
-    // Unit tests may include their module's private header, gfx's native one with wgpu-native's headers, and Linux's
+    // Unit tests may include their module's private header, gfx's GPU one with the webgpu.h headers, and Linux's
     // X11 one with the vendored X11 headers.
     for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
     mod.addIncludePath(b.path("vendor/webgpu"));
@@ -588,10 +589,14 @@ fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Bui
         mod.addObjectFile(wgpu.library);
         linkWgpuNeeds(mod, t);
         // The dynamic library exports cog's API only: a version script on
-        // Linux and Android; on Windows, COG_API's dllexport alone. Zig's
-        // Mach-O linker ignores export lists, harmless under two-level namespaces.
+        // Linux and Android, where it exports the entry point NativeActivity
+        // calls too; on Windows, COG_API's dllexport alone. Zig's Mach-O
+        // linker ignores export lists, harmless under two-level namespaces.
         if (t.os.tag == .linux)
-            lib.setVersionScript(b.addWriteFiles().add("cog.map", "{ global: cog_*; local: *; };\n"));
+            lib.setVersionScript(b.addWriteFiles().add("cog.map", if (t.abi.isAndroid())
+                "{ global: cog_*; ANativeActivity_onCreate; local: *; };\n"
+            else
+                "{ global: cog_*; local: *; };\n"));
     };
     return lib;
 }
@@ -615,7 +620,8 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// its AppKit, IOKit, CoreGraphics and Carbon code on macOS, and on Windows
 /// those of its Win32 window code, IMM32's imm32 for text input among them,
 /// and of platform's device calls, the registry's advapi32, COM's ole32 and
-/// ShellExecuteW's shell32. Android's libandroid comes with the NDK's sysroot.
+/// ShellExecuteW's shell32, and on Android platform's libandroid and liblog,
+/// which come with the NDK's sysroot.
 const WgpuNeeds = struct {
     frameworks: []const []const u8 = &.{},
     libs: []const []const u8 = &.{},
@@ -629,7 +635,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
         // Zig builds LLVM's libunwind and links it statically. On glibc it
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
-        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
+        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "log", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
         .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32" } },
         else => .{},
     };
@@ -845,7 +851,9 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     const lib = dynamic orelse return;
     step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
 
-    // The dynamic library exports exactly the headers' functions. Windows' DLL exports are left to its CI job.
+    // The dynamic library exports exactly the headers' functions, and on
+    // Android the entry point NativeActivity calls. Windows' DLL exports are
+    // left to its CI job.
     const nm_args: []const []const u8 = switch (o.target.result.os.tag) {
         .macos => &.{ "nm", "-gU" },
         // Android, whose OS is Linux, too.
@@ -858,6 +866,7 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     exports.addArg("exports");
     exports.addFileArg(nm.captureStdOut(.{}));
     exports.addDirectoryArg(b.path("include"));
+    if (o.target.result.abi.isAndroid()) exports.addArgs(&.{ "--entry", "ANativeActivity_onCreate" });
     // Zig's Mach-O linker ignores export lists, so libcog.dylib exports wgpu-native's symbols too.
     if (o.target.result.os.tag == .macos) if (o.wgpu) |wgpu| {
         exports.addArg("--macho");
@@ -1346,8 +1355,13 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
     }) catch @panic("OOM");
     for (lines) |line| {
         switch (line.toolchain) {
+            // libcog.so cannot link an Android game's main, so it finds it at run
+            // time in the game's library (architecture.md, Entry points).
             .cc => if (line.beside) |lib|
-                text.print(a, "\n## Dynamic linking\n\nThe game ships with `{s}` beside it.\n\n", .{std.fs.path.basename(lib)}) catch @panic("OOM")
+                text.print(a, "\n## Dynamic linking\n\nThe game ships with `{s}` beside it.{s}\n\n", .{
+                    std.fs.path.basename(lib),
+                    if (t.abi.isAndroid()) " Its library exports `main`, which `libcog.so` finds there at run time." else "",
+                }) catch @panic("OOM")
             else
                 text.appendSlice(a, "\n## Static linking\n\n") catch @panic("OOM"),
             .zig_cc => if (line.beside == null) text.appendSlice(a,

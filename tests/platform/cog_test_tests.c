@@ -177,7 +177,6 @@ TEST_CHILD(writes_counts_per_step) {
 }
 
 TEST(two_runs_of_one_test_give_the_same_updates_and_renders_step_by_step) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child first, second;
     SPAWN(writes_counts_per_step, &first);
     SPAWN(writes_counts_per_step, &second);
@@ -221,7 +220,6 @@ TEST_CHILD(renders_offscreen) {
 }
 
 TEST(offscreen_each_step_renders_once_into_a_target_in_the_screen_format_bgra8_srgb) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(renders_offscreen, &child);
     check_child(&child);
@@ -254,7 +252,6 @@ TEST_CHILD(quits_from_the_update) {
 }
 
 TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_nothing) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(quits_from_the_update, &child);
     check_child(&child);
@@ -289,7 +286,6 @@ TEST_CHILD(runs_twice_and_steps_from_the_render) {
 }
 
 TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_callback_fails) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(runs_twice_and_steps_from_the_render, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -317,6 +313,10 @@ static bool one_nswindow_in_body;
 static double window_pixels_w, window_pixels_h;
 #endif
 
+// Whether the windowed body found the window occluded after a step, and so printed run.h's never_drawn. Kept from that
+// step on, since a later acquire may find the window shown again.
+static bool body_saw_occlusion;
+
 static int body_windowed(void *) {
     window_open_in_body = cog_window_is_open();
     window_reported_in_body = cog_window_reported()->size;
@@ -330,6 +330,7 @@ static int body_windowed(void *) {
     for (int i = 0; i < 3; i++) {
         cog_test_step();
         if (cog_gfx_window_occluded) {
+            body_saw_occlusion = true;
             printf("%s\n", never_drawn);
             return 0;
         }
@@ -341,7 +342,7 @@ TEST_CHILD(runs_windowed) {
     cog_on_update(update_reading_the_window, nullptr);
     cog_on_render(render_clearing, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_windowed, nullptr));
-    if (cog_gfx_window_occluded) return;
+    if (body_saw_occlusion) return;
     CHECK(window_open_in_body);
     CHECK_EQ_FLOAT(320, window_reported_in_body.w, 0);
     CHECK_EQ_FLOAT(240, window_reported_in_body.h, 0);

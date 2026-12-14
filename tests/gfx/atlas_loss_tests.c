@@ -10,7 +10,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
@@ -55,14 +55,19 @@ static void settle_sprite(cog_gfx_sprite sprite) {
     while (cog_gfx_sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
 }
 
-// Loses the device at the next step, and takes that step.
+// Loses the device at the next step, and steps until the loss has been taken, the new device made and what the old one
+// held lost, however many steps that takes: natively the loss's own step, on the web, where the device is let go at
+// the loss and the new one comes some steps later, the step it comes in.
 static void lose(void) {
     cog_test_lose_device();
     CHECK(cog_test_step());
+    while (!cog_gfx_has_device()) CHECK(cog_test_step());
 }
 
 // wgpu-native's textures, read natively alone until #1637.
 #if !WEB_LACKS(1637)
+#include "wgpu.h"
+
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
@@ -407,7 +412,6 @@ TEST_CHILD(draws_managed_sprites_again) {
 }
 
 TEST(a_sheets_frames_and_a_png_sprite_draw_as_before_at_their_edges_and_smallest_mip_once_their_ids_are_ready_again) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_managed_sprites_again, &child);
     check_child(&child);
@@ -464,7 +468,6 @@ TEST_CHILD(fails_resized_sprites) {
 }
 
 TEST(a_reloads_insert_of_pixels_or_an_image_of_another_size_fails_its_sprite_logged_once) {
-    SKIP_IF_WEB_LACKS(1620);
     struct test_child child;
     SPAWN(fails_resized_sprites, &child);
     check_child(&child);
@@ -525,7 +528,6 @@ TEST_CHILD(refills_an_unmanaged_sprite) {
 }
 
 TEST(an_unmanaged_sprite_draws_transparent_black_after_a_loss_until_the_game_updates_it_then_draws_as_before) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refills_an_unmanaged_sprite, &child);
     check_child(&child);

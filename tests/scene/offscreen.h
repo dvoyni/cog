@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "gfx/gpu.h"
 #include "gfx/resources.h"
 #include "scene/scene.h"
 #include "cog.h"
@@ -54,11 +55,25 @@ static inline cog_node square(cog_node parent, float x, float y, cog_material ma
     return node;
 }
 
-// Steps while a variant of a built-in shader a render asked for is pending, so the next render draws through it.
+// Steps while the device's answers about the shaders and pipelines made are unread: on the web, whose device answers
+// some frames after they are made, until they are; natively, where it answers at once, never.
+static inline bool settle_answers(void) {
+    while (cog_gfx_unread_answer_count())
+        if (!cog_test_step()) return false;
+    return true;
+}
+
+// Steps while a variant of a built-in shader a render asked for is pending, so the next render draws through it. On
+// the web, whose device answers a pipeline some frames after a render makes it, it then steps once more, so a render
+// makes the pipelines it draws with, and on until their answers are read, so that a test counting renders from here
+// counts the same ones as natively.
 static inline bool settle_variants(void) {
     while (cog_scene_shader_variants_pending())
         if (!cog_test_step()) return false;
-    return true;
+#if defined(__wasm__)
+    if (!cog_test_step()) return false;
+#endif
+    return settle_answers();
 }
 
 // Steps until shader is ready, then once more, so the materials made with it are too and a render asks for the

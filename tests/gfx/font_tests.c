@@ -5,7 +5,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/resources.h"
@@ -348,10 +348,7 @@ static void check_a_glyph_from_the_update(void) {
     const cog_gfx_object *page = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     CHECK(page != nullptr);
     CHECK_EQ_INT(COG_GFX_FORMAT_R8, page->texture.format);
-    // wgpu-native's texture, read natively alone until #1637.
-#if !WEB_LACKS(1637)
     CHECK_EQ_UINT(1, wgpuTextureGetMipLevelCount(page->gpu));
-#endif
     cog_on_update(nullptr, nullptr);
 }
 

@@ -138,7 +138,6 @@ TEST_CHILD(clocks) {
 }
 
 TEST(each_step_rendering_a_scene_advances_its_time_by_the_frame_time_times_its_scale_and_a_scene_left_out_keeps_it) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(clocks, &child);
     check_child(&child);
@@ -172,7 +171,6 @@ TEST_CHILD(prepares_once) {
 }
 
 TEST(a_scene_prepared_twice_and_drawn_by_two_pipelines_in_a_frame_advances_its_clock_and_uploads_group_0_once) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(prepares_once, &child);
     check_child(&child);
@@ -198,7 +196,6 @@ TEST_CHILD(prepares_stale) {
 }
 
 TEST(a_stale_scene_prepared_in_the_render_callback_is_logged) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(prepares_stale, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -256,7 +253,6 @@ TEST_CHILD(reads_the_scene) {
 }
 
 TEST(a_shader_reads_the_frames_scene_time_in_both_passes_and_the_ambient_light_black_by_default) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(reads_the_scene, &child);
     check_child(&child);
@@ -302,7 +298,6 @@ TEST_CHILD(moves) {
 }
 
 TEST(a_node_and_its_children_moved_during_an_update_draw_at_their_new_world_transforms_in_the_next_render) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(moves, &child);
     check_child(&child);

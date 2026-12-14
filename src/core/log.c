@@ -1,7 +1,8 @@
-// Logging: levels, a replaceable sink and the console, and COG_LOG_FATAL's abort (api.md, Logging;
-// architecture.md, Errors).
+// Logging: levels, a replaceable sink and the console, Android's log through platform's backend, and COG_LOG_FATAL's
+// abort (api.md, Logging; architecture.md, Errors).
 
 #include "core/core.h"
+#include "platform/platform.h"
 #include "cog.h"
 
 #include <stdarg.h>
@@ -77,6 +78,9 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
     } else {
 #if defined(__wasm__)
         cog_web_console(level, line, (size_t)prefix + length);
+#elif defined(__ANDROID__)
+        // logcat shows the level as the entry's priority.
+        cog_android_log_write(level, message, length);
 #else
         // One write per line, so lines from several threads never interleave.
         message[length] = '\n';

@@ -14,6 +14,10 @@
 WGPUSurface cog_gfx_web_canvas_surface(WGPUInstance instance);
 WGPUTextureFormat cog_gfx_web_preferred_canvas_format(void);
 
+// For a test's offscreen frames: suspends the game through JSPI until every buffer map asked for so far has its result
+// queued for wgpuInstanceProcessEvents.
+void cog_gfx_web_wait_for_maps(void);
+
 // For tests: the handles cog.js's webgpu.h holds now, each from its creation until the release of its last reference.
 uint32_t cog_gfx_web_handle_count(void);
 

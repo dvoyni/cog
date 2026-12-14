@@ -457,7 +457,6 @@ TEST_CHILD(preloads_a_text) {
 }
 
 TEST(after_preloading_a_text_and_a_few_steps_every_glyph_sprite_of_it_reads_ready) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(preloads_a_text, &child);
     check_child(&child);

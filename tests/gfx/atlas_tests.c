@@ -399,7 +399,7 @@ TEST(every_call_ignores_handle_0_silently) {
     cog_gfx_atlas_destroy(atlas);
 }
 
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 #include "probe.h"
 
 // Steps until sprite is no longer PENDING, and checks it READY.
@@ -492,6 +492,8 @@ constexpr uint32_t grown_page = 64; // RGBA8 rows of 256 bytes, as a copy into a
 
 // Reads the pages straight from wgpu-native's device, natively alone until #1637.
 #if !WEB_LACKS(1637)
+#include "wgpu.h"
+
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
@@ -609,7 +611,6 @@ TEST_CHILD(grows_by_pages) {
 }
 
 TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_handle_keeping_the_first_pages_pixels) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(grows_by_pages, &child);
     check_child(&child);
@@ -793,7 +794,6 @@ TEST_CHILD(draws_sprites_from_their_pages) {
 }
 
 TEST(each_sprite_draws_from_its_layer_and_uv_before_and_after_a_page_is_added_and_new_ones_in_the_next_render) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_from_their_pages, &child);
     check_child(&child);
@@ -821,7 +821,6 @@ TEST_CHILD(draws_sprites_filtered) {
 }
 
 TEST(sprites_of_solid_colours_packed_side_by_side_and_drawn_magnified_with_linear_filtering_show_only_their_own) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_filtered, &child);
     check_child(&child);
@@ -847,7 +846,6 @@ TEST_CHILD(draws_sprites_at_the_smallest_mip) {
 }
 
 TEST(with_four_mips_each_sprite_sampled_at_the_smallest_level_shows_only_its_own_colour) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_sprites_at_the_smallest_mip, &child);
     check_child(&child);
@@ -916,7 +914,6 @@ TEST_CHILD(draws_wrapped_sprites) {
 }
 
 TEST(a_wrapped_sprite_sampled_with_linear_filtering_across_its_edge_into_its_padding_blends_its_own_opposite_edges) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_wrapped_sprites, &child);
     check_child(&child);
@@ -964,7 +961,6 @@ TEST_CHILD(generates_mips_per_frame) {
 }
 
 TEST(two_inserts_into_one_page_and_none_into_another_in_one_frame_make_the_first_pages_mips_once_and_not_the_other) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(generates_mips_per_frame, &child);
     check_child(&child);

@@ -1,13 +1,14 @@
-// Bind groups on wgpu-native's device, cached (architecture.md, Graphics, Bindings): one made for each layout and set
-// of entries a draw asks for, and kept for every later draw asking for the same, a data binding's entry naming its
-// uniform block and size but not its offset where the layout gives the binding a dynamic offset. An entry goes once
+// Bind groups through webgpu.h on every system, cached (architecture.md, Graphics, Bindings): one made for each layout
+// and set of entries a draw asks for, and kept for every later draw asking for the same, a data binding's entry naming
+// its uniform block and size but not its offset where the layout gives the binding a dynamic offset. An entry goes once
 // an object it holds is unmade or its GPU object replaced, or once no shader shares its layout; one a pipeline
 // outliving its shader makes after that stays until an object in it goes. All of it is the main thread's.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
+#include <stdio.h>
 #include <string.h>
 
 typedef struct cached {
@@ -87,8 +88,10 @@ WGPUBindGroup cog_gfx_bind_group(WGPUBindGroupLayout layout, const cog_gfx_group
     cog_gfx_catch_errors();
     WGPUBindGroup group = wgpuDeviceCreateBindGroup(
         cog_gfx_device(), &(WGPUBindGroupDescriptor){.layout = layout, .entryCount = count, .entries = made});
-    if (!cog_gfx_caught(why)) {
+    bool accepted = cog_gfx_caught(why);
+    if (!accepted || !group) {
         if (group) wgpuBindGroupRelease(group);
+        if (accepted) snprintf(why, cog_gfx_why_size, "the device made none");
         return nullptr;
     }
     grow();

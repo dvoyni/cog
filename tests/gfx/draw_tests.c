@@ -165,7 +165,6 @@ TEST_CHILD(draws_a_textured_quad) {
 }
 
 TEST(a_2x2_texture_sampled_nearest_on_two_triangles_reads_back_each_texel_at_its_quadrants_centre_and_clear_around) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_a_textured_quad, &child);
     check_child(&child);
@@ -203,7 +202,9 @@ TEST_CHILD(creates_a_pipeline_in_the_render_callback) {
 }
 
 TEST(a_pipeline_created_inside_the_render_callback_reads_ready_before_it_returns_and_draws_in_that_frame) {
-    SKIP_IF_WEB_LACKS(1619);
+#if defined(__wasm__)
+    SKIP("the web's device answers a pipeline some frames after it is made, which reads pending until then");
+#endif
     struct test_child child;
     SPAWN(creates_a_pipeline_in_the_render_callback, &child);
     check_child(&child);
@@ -229,7 +230,6 @@ TEST_CHILD(blends_the_quad) {
 }
 
 TEST(the_quad_blended_alpha_at_half_alpha_over_black_reads_half_the_linear_colour_srgb_encoded_within_one_step) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(blends_the_quad, &child);
     check_child(&child);
@@ -395,7 +395,6 @@ TEST_CHILD(draws_what_still_loads) {
 }
 
 TEST(a_draw_with_a_shader_or_a_texture_still_loading_draws_nothing_and_logs_nothing_and_draws_once_they_are_ready) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(draws_what_still_loads, &child);
     check_child(&child);
@@ -468,7 +467,6 @@ TEST_CHILD(refuses_draws) {
 }
 
 TEST(draws_outside_a_pass_or_missing_a_binding_do_nothing_and_log_why_and_a_stale_pipeline_logs_its_stale_use) {
-    SKIP_IF_WEB_LACKS(1619);
     struct test_child child;
     SPAWN(refuses_draws, &child);
     CHECK_EQ_INT(0, child.exit_code);
