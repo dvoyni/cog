@@ -658,6 +658,10 @@ void cog_web_window_begin_frame(void);
 // hidden input element whose text is typed, off drops its composition and gives focus back to the canvas.
 void cog_web_watch_keyboard(void);
 [[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(bool on);
+
+// The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
+// pointer and wheel events to the snapshot from then on.
+void cog_web_watch_pointer(void);
 #endif
 
 #if defined(_WIN32)

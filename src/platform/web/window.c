@@ -60,6 +60,7 @@ static const char *open_window(const cog_window_changes *changes) {
     if (!cog_web_has_webgpu()) return "the browser has no WebGPU";
     apply_window_changes(changes);
     report_canvas(cog_web_page_has_focus());
+    cog_web_watch_pointer();
     if (cog_hooks.acquire == cog_gfx_acquire_window) cog_gfx_open_window(&(cog_gfx_window){});
     return nullptr;
 }
