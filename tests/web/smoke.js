@@ -6,7 +6,9 @@
 // the page, so a check that counts updates runs the clock to a time whose last 16 ms holds no update's slot: the last
 // frame, somewhere in those 16 ms, then sees the same updates due wherever the grid falls. Then the test
 // programs in programs/, built into program-<name> folders with the harness's page, run through runner.js, as `zig
-// build test` runs each module's on the web, to check what the runner makes of their outcomes.
+// build test` runs each module's on the web, to check what the runner makes of their outcomes. Last, the bundles
+// `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
+// fixture folder as their files, each served and run as a static host serves it.
 //
 //   node smoke.js <folder of the games' and programs' folders>
 //
@@ -21,19 +23,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
-const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
+const contentTypes = {
+  ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".png": "image/png", ".txt": "text/plain",
+};
 
-// Serves /<serving>/<game>/<file> from the folder, <serving> being "wasm", which sends game.wasm as application/wasm,
-// or "octet", which sends it as application/octet-stream.
+// Serves /<serving>/<game>/<file> from the folder, <file> being a path under the game's folder, <serving> being
+// "wasm", which sends game.wasm as application/wasm, or "octet", which sends it as application/octet-stream.
 function serve(folder) {
   const server = http.createServer((request, response) => {
-    const [, serving, game, file] = new URL(request.url, "http://localhost").pathname.split("/");
-    const filePath = path.join(folder, game ?? "", file ?? "");
-    if (!["wasm", "octet"].includes(serving) || !game || !file || !fs.existsSync(filePath)) {
+    const [, serving, game, ...file] = new URL(request.url, "http://localhost").pathname.split("/").map(decodeURIComponent);
+    const gameFolder = path.join(folder, game ?? "");
+    const filePath = path.join(gameFolder, ...file);
+    if (!["wasm", "octet"].includes(serving) || !game || !filePath.startsWith(gameFolder + path.sep) ||
+      !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       response.writeHead(404).end();
       return;
     }
-    let type = contentTypes[path.extname(file)] ?? "application/octet-stream";
+    let type = contentTypes[path.extname(filePath)] ?? "application/octet-stream";
     if (serving === "octet" && type === "application/wasm") type = "application/octet-stream";
     response.writeHead(200, { "Content-Type": type }).end(fs.readFileSync(filePath));
   });
@@ -47,18 +53,24 @@ function serve(folder) {
 const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
-// each message's type and text, and every error the page itself threw.
-async function load(browser, origin, game, { serving = "wasm", withoutWebGpu = false } = {}) {
+// each message's type and text, and every error the page itself threw. A bundle's page, which sets no gameStarted,
+// has run main once cog's start line, its version, has reached the console.
+async function load(browser, origin, game, { serving = "wasm", withoutWebGpu = false, bundled = false } = {}) {
   const context = await browser.newContext();
   if (withoutWebGpu) await context.addInitScript(() => delete Navigator.prototype.gpu);
   const page = await context.newPage();
   const messages = [];
   page.on("console", (message) => messages.push({ type: message.type(), text: message.text() }));
   page.on("pageerror", (error) => messages.push({ type: "pageerror", text: String(error) }));
+  const started = bundled
+    ? page.waitForEvent("console", { predicate: (message) => versionPattern.test(message.text()), timeout: 0 })
+    : null;
+  // Awaited below, unless loading fails first.
+  started?.catch(() => {});
   await page.clock.install({ time: 1_000_000 });
   await page.clock.pauseAt(1_001_000);
   await page.goto(`${origin}/${serving}/${game}/index.html`);
-  await page.evaluate(() => window.gameStarted);
+  await (bundled ? started : page.evaluate(() => window.gameStarted));
   return { context, page, messages };
 }
 
@@ -217,6 +229,71 @@ const scenarios = {
     await page.clock.runFor(1000);
     check(failures, texts(messages).filter((t) => versionPattern.test(t)).length === 1, "the version logged once");
     checkNoErrors(failures, messages);
+    await context.close();
+  },
+
+  // The bundles cogtool bundle web made, beside this script's games.
+
+  async "a bundled example starts, its canvas filling the window, titled by --name"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "bundle-minimal", { bundled: true });
+    await page.clock.runFor(1000);
+    check(failures, texts(messages).filter((t) => versionPattern.test(t)).length === 1, "the version logged once");
+    const title = await page.title();
+    check(failures, title === "cog's minimal & co", `titled by --name, not "${title}"`);
+    const fill = await page.evaluate(() => {
+      const box = document.querySelector("canvas").getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height, windowWidth: innerWidth, windowHeight: innerHeight };
+    });
+    check(failures, fill.x === 0 && fill.y === 0 && fill.width === fill.windowWidth && fill.height === fill.windowHeight &&
+      fill.width > 0 && fill.height > 0, `the canvas fills the window: ${JSON.stringify(fill)}`);
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
+  async "a bundle's NOTICES.txt, favicon and files answer 200 beside index.html"(browser, origin, failures) {
+    const bundle = `${origin}/wasm/bundle-minimal`;
+    const get = (file) => fetch(`${bundle}/${file.split("/").map(encodeURIComponent).join("/")}`);
+    const notices = await get("NOTICES.txt");
+    check(failures, notices.status === 200 && (await notices.text()).length > 0, `NOTICES.txt answers ${notices.status}`);
+    const favicon = await get("favicon.png");
+    const png = Buffer.from(await favicon.arrayBuffer());
+    check(failures, favicon.status === 200 && png.subarray(0, 8).equals(Buffer.from("\x89PNG\r\n\x1a\n", "latin1")),
+      `favicon.png answers ${favicon.status} with a PNG`);
+    // The --files folder, cogtool's fixture, walked as a pack walks it: names starting with a dot left out.
+    const fixture = path.join(__dirname, "..", "cogtool", "fixture");
+    const walk = (folder) => fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.name.startsWith(".")
+      ? [] : entry.isDirectory() ? walk(path.join(folder, entry.name)).map((name) => `${entry.name}/${name}`) : [entry.name]);
+    const files = walk(fixture);
+    check(failures, files.length > 0, "the fixture has files");
+    for (const file of files) {
+      const response = await get(file);
+      const same = Buffer.from(await response.arrayBuffer()).equals(fs.readFileSync(path.join(fixture, file)));
+      check(failures, response.status === 200 && same, `${file} answers ${response.status}${same ? "" : ", not its bytes"}`);
+    }
+    const hidden = await get(".hidden");
+    check(failures, hidden.status === 404, `.hidden, left out, answers ${hidden.status}`);
+  },
+
+  async "a bundled example starts with game.wasm served as application/octet-stream"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "bundle-minimal", { serving: "octet", bundled: true });
+    await page.clock.runFor(1000);
+    check(failures, texts(messages).filter((t) => versionPattern.test(t)).length === 1, "the version logged once");
+    checkNoErrors(failures, messages);
+    await context.close();
+  },
+
+  async "without WebGPU a bundle's page shows its message in the canvas's place, the failed start logged once"(browser, origin, failures) {
+    const { context, page, messages } = await load(browser, origin, "bundle-window", { withoutWebGpu: true, bundled: true });
+    await page.clock.runFor(1000);
+    const errors = messages.filter((m) => m.type === "error" || m.type === "pageerror").map((m) => m.text);
+    check(failures, errors.length === 1 && errors[0].includes("WebGPU"), `one error naming WebGPU, not ${JSON.stringify(errors)}`);
+    check(failures, updateLines(messages).length === 0, `no update, not ${updateLines(messages).length}`);
+    const shown = await page.evaluate(() => {
+      const message = document.querySelector(".failure");
+      return { canvas: document.querySelector("canvas") !== null, text: message?.innerText ?? "", height: message?.offsetHeight ?? 0 };
+    });
+    check(failures, !shown.canvas && shown.text.includes("WebGPU") && shown.height === await page.evaluate(() => innerHeight),
+      `the page's message, filling the canvas's place: ${JSON.stringify(shown)}`);
     await context.close();
   },
 };
