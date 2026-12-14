@@ -812,12 +812,12 @@ static const char *refusal_in(struct test_child *child, int *length) {
         if ((child)->exit_code == 0 && refusal_) SKIP("%.*s", refusal_length_, refusal_);                              \
     } while (0)
 
-// Brings the test's window to the foreground, stepping until its update reads the focus, at most enough steps to guard
-// against a hang where activation never comes, not to measure time. False, printing why and which window has the
-// foreground, where Windows refuses.
+// Brings the test's window to the foreground, stepping with no limit until its update reads the focus, which the
+// activation brings in its own time, for as long as the window keeps the foreground. False, printing why and which
+// window has the foreground, where Windows refuses it or another window takes it first.
 static bool take_foreground(void) {
     SetForegroundWindow(cog_window());
-    for (int i = 0; i < 100 && !cog_has_window_focus(); i++) cog_test_step();
+    while (!cog_has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
     if (GetForegroundWindow() == cog_window() && cog_has_window_focus()) return true;
     printf("%s\n", foreground_refused);
     print_window("  the foreground window", GetForegroundWindow());
@@ -952,7 +952,10 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
         input_scancode(scancode_f4, false);
         input_scancode(scancode_f4, true);
         input_scancode(scancode_left_alt, true);
-        for (int i = 0; i < 100 && !closes; i++) cog_test_step();
+        // The close reaches the window in its own time, so this steps with no limit while the window keeps the
+        // foreground, which Alt+F4 goes to.
+        while (!closes && GetForegroundWindow() == cog_window() && cog_test_step()) {}
+        if (!closes) print_window("Alt+F4 never closed the window; the foreground window", GetForegroundWindow());
     }
 
     HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -963,8 +966,12 @@ static int body_inputting_taps_repeats_alt_and_blur(void *) {
     ShowWindow(own, SW_SHOWNOACTIVATE);
     input_scancode(scancode_a, false);
     cog_test_step();
+    // The focus loss reaches the window in its own time, so this steps with no limit while the test's own window has
+    // the foreground, which Windows gives it at once or not at all.
     SetForegroundWindow(own);
-    for (int i = 0; i < 100 && cog_has_window_focus(); i++) cog_test_step();
+    while (cog_has_window_focus() && GetForegroundWindow() == own && cog_test_step()) {}
+    if (cog_has_window_focus())
+        print_window("the focus never left the window; the foreground window", GetForegroundWindow());
     describe(key_held_at_blur, sizeof key_held_at_blur, COG_KEY_A);
     input_scancode(scancode_a, true);
     DestroyWindow(own);
