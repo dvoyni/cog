@@ -1,12 +1,14 @@
-// Pipelines on wgpu-native's device (architecture.md, Graphics, Shaders and pipelines): a render or compute pipeline
-// made from a shader's module and pipeline layout inside an error scope whose message fails the pipeline, holding the
-// shader's bind group layouts for its draws, and a strip's made again for each index format it is drawn indexed with.
+// Pipelines on the device, through webgpu.h on every system (architecture.md, Graphics, Shaders and pipelines): a
+// render or compute pipeline made from a shader's module and pipeline layout, synchronously, since wgpu-native panics
+// on the asynchronous calls, inside error scopes whose message, made one line, fails the pipeline once the device has
+// answered; it holds the shader's bind group layouts for its draws, and a strip's its module and layout, which its
+// indexed draws make it again with.
 
 #include "core/core.h"
-#include "gfx/gfx.h"
-#include "gfx/native/native.h"
+#include "gfx/gpu.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static const WGPUVertexFormat vertex_formats[] = {
     [COG_GFX_VERTEX_FLOAT32] = WGPUVertexFormat_Float32,
@@ -110,11 +112,9 @@ static WGPUShaderModule depth_only_module(WGPUDevice device) {
     return module = wgpuDeviceCreateShaderModule(device, &(WGPUShaderModuleDescriptor){.nextInChain = &source.chain});
 }
 
-// desc's render pipeline from module and layout: a strip's drawn indexed with indices in strip_format, or not indexed
-// for Undefined. A depth-only one, with no fragment entry point, has no fragment stage, or, with colour targets, an
-// empty one writing none of them.
-static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_desc *desc, WGPUShaderModule module,
-                                      WGPUPipelineLayout layout, WGPUIndexFormat strip_format) {
+WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx_pipeline_desc *desc,
+                                                WGPUShaderModule module, WGPUPipelineLayout layout,
+                                                WGPUIndexFormat strip_format) {
     WGPUVertexAttribute attributes[4][8];
     WGPUVertexBufferLayout buffers[4];
     uint32_t buffer_count = 0;
@@ -178,42 +178,60 @@ static WGPURenderPipeline make_render(WGPUDevice device, const cog_gfx_pipeline_
                 });
 }
 
-// desc's render pipeline as make_render makes it, inside an error scope: NULL, with the device's reason in why, if it
-// refused it.
-static WGPURenderPipeline make_render_caught(const cog_gfx_pipeline_desc *desc, WGPUShaderModule module,
-                                            WGPUPipelineLayout layout, WGPUIndexFormat strip_format,
-                                            char why[cog_gfx_why_size]) {
-    cog_gfx_catch_errors();
-    WGPURenderPipeline made = make_render(cog_gfx_device(), desc, module, layout, strip_format);
-    bool accepted = cog_gfx_caught(why);
-    if (accepted && made) return made;
-    if (made) wgpuRenderPipelineRelease(made);
-    if (accepted) snprintf(why, cog_gfx_why_size, "the device made none");
-    return nullptr;
+// Writes the device's message as "<type> error: <message>" into why, each of its lines trimmed, the empty ones dropped,
+// and the rest joined by spaces into one.
+static void say_refused(const cog_gfx_answer *answer, char *why, size_t why_size) {
+    snprintf(why, why_size, "%s error:", cog_gfx_error_name(answer->error));
+    size_t written = strlen(why);
+    for (const char *line = answer->message; *line && written + 1 < why_size;) {
+        size_t length = strcspn(line, "\r\n");
+        const char *next = line + length + strspn(line + length, "\r\n");
+        while (length && (*line == ' ' || *line == '\t')) line++, length--;
+        while (length && (line[length - 1] == ' ' || line[length - 1] == '\t')) length--;
+        if (length) written += snprintf(why + written, why_size - written, " %.*s", (int)length, line);
+        line = next;
+    }
+}
+
+// The device's answer to making *gpu: COMPILED or FAILED once it has come, a failed one released and *gpu NULL then;
+// ANSWER_AWAITED until it has.
+static cog_gfx_compiled answered(cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size) {
+    cog_gfx_pipeline_gpu *made = *gpu;
+    if (!cog_gfx_answered(made->answer)) return COG_GFX_ANSWER_AWAITED;
+    bool refused = made->answer->error != WGPUErrorType_NoError;
+    if (refused) say_refused(made->answer, why, why_size);
+    cog_gfx_answer_release(made->answer);
+    made->answer = nullptr;
+    if (!refused) return COG_GFX_COMPILED;
+    cog_gfx_pipeline_release(made);
+    *gpu = nullptr;
+    return COG_GFX_COMPILE_FAILED;
 }
 
 cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
                                           cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size) {
+    if (*gpu) return answered(gpu, why, why_size);
     WGPUDevice device = cog_gfx_device();
     if (!device) return COG_GFX_NO_DEVICE;
-    char caught[cog_gfx_why_size];
-    cog_gfx_catch_errors();
+    wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
+    wgpuDevicePushErrorScope(device, WGPUErrorFilter_OutOfMemory);
     WGPURenderPipeline render = nullptr;
     WGPUComputePipeline compute = nullptr;
     if (desc->compute)
         compute = make_compute(device, desc, shader);
     else
-        render = make_render(device, desc, shader->module, shader->layout, WGPUIndexFormat_Undefined);
-    bool accepted = cog_gfx_caught(caught);
-    if (!accepted || (!render && !compute)) {
-        snprintf(why, why_size, "%s", accepted ? "the device made none" : caught);
-        if (render) wgpuRenderPipelineRelease(render);
-        if (compute) wgpuComputePipelineRelease(compute);
+        render = cog_gfx_make_render_pipeline(device, desc, shader->module, shader->layout, WGPUIndexFormat_Undefined);
+    cog_gfx_answer *answer = cog_gfx_answer_create();
+    cog_gfx_answer_pop_scopes(answer, device, 2);
+    if (!render && !compute) {
+        cog_gfx_answer_release(answer);
+        snprintf(why, why_size, "the device made none");
         return COG_GFX_COMPILE_FAILED;
     }
     cog_gfx_pipeline_gpu *kept = cog_alloc_zero(sizeof *kept + shader->group_count * sizeof kept->groups[0]);
     kept->pipeline = render;
     kept->compute = compute;
+    kept->answer = answer;
     kept->group_count = shader->group_count;
     if (render && strip(desc)) {
         kept->module = shader->module;
@@ -226,11 +244,12 @@ cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, con
         wgpuBindGroupLayoutAddRef(kept->groups[g]);
     }
     *gpu = kept;
-    return COG_GFX_COMPILED;
+    return answered(gpu, why, why_size);
 }
 
 void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu) {
     if (!gpu) return;
+    cog_gfx_answer_release(gpu->answer);
     if (gpu->pipeline) wgpuRenderPipelineRelease(gpu->pipeline);
     if (gpu->compute) wgpuComputePipelineRelease(gpu->compute);
     for (uint32_t i = 0; i < 2; i++)
@@ -239,14 +258,4 @@ void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu) {
     if (gpu->layout) wgpuPipelineLayoutRelease(gpu->layout);
     for (uint32_t g = 0; g < gpu->group_count; g++) wgpuBindGroupLayoutRelease(gpu->groups[g]);
     cog_free(gpu);
-}
-
-WGPURenderPipeline cog_gfx_indexed_pipeline(const cog_gfx_pipeline_object *p, cog_gfx_index_format format,
-                                            char why[cog_gfx_why_size]) {
-    cog_gfx_pipeline_gpu *gpu = p->gpu;
-    if (!gpu->module) return gpu->pipeline;
-    if (!gpu->strips[format])
-        gpu->strips[format] =
-            make_render_caught(&p->desc, gpu->module, gpu->layout, cog_gfx_index_format_of(format), why);
-    return gpu->strips[format];
 }

@@ -512,6 +512,24 @@ static bool vertices_fit(const cog_gfx_pipeline_object *p, uint64_t vertex_end, 
 // The bytes of an index in each cog_gfx_index_format.
 static const uint32_t index_bytes[] = {[COG_GFX_INDEX_U16] = 2, [COG_GFX_INDEX_U32] = 4};
 
+// The render pipeline p draws indexed with, its indices in format: its own, or a strip's, which WebGPU draws indexed
+// only with its index format given, made with format inside error scopes when first needed and kept with p. NULL, with
+// the device's reason in why, if the device refused it.
+static WGPURenderPipeline indexed_pipeline(const cog_gfx_pipeline_object *p, cog_gfx_index_format format,
+                                           char why[cog_gfx_why_size]) {
+    cog_gfx_pipeline_gpu *gpu = p->gpu;
+    if (!gpu->module) return gpu->pipeline;
+    if (gpu->strips[format]) return gpu->strips[format];
+    cog_gfx_catch_errors();
+    WGPURenderPipeline made = cog_gfx_make_render_pipeline(cog_gfx_device(), &p->desc, gpu->module, gpu->layout,
+                                                           cog_gfx_index_format_of(format));
+    bool accepted = cog_gfx_caught(why);
+    if (accepted && made) return gpu->strips[format] = made;
+    if (made) wgpuRenderPipelineRelease(made);
+    if (accepted) snprintf(why, cog_gfx_why_size, "the device made none");
+    return nullptr;
+}
+
 // Whether the index buffer set can serve an indexed draw of p reading count indices from first: false, failing call,
 // for none set, one without INDEX usage or holding fewer, or a strip's pipeline for its format refused; false silently
 // while it is not ready. Sets the render pipeline it draws with.
@@ -533,7 +551,7 @@ static bool indices_ready(const cog_gfx_pipeline_object *p, uint64_t first, uint
         return false;
     }
     char why[cog_gfx_why_size];
-    *render = cog_gfx_indexed_pipeline(p, draw.index_format, why);
+    *render = indexed_pipeline(p, draw.index_format, why);
     if (!*render) cog_fail_at_call(call, "the strip's pipeline for its index format was refused: %s", why);
     return *render != nullptr;
 }

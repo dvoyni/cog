@@ -142,6 +142,90 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
     return (WGPUFuture){cog_js_device_pop_error_scope(device, &callback_info)};
 }
 
+// ---- Shader modules
+
+COG_JS("wgpuDeviceCreateShaderModule")
+WGPUShaderModule cog_js_device_create_shader_module(WGPUDevice device, const WGPUShaderModuleDescriptor *descriptor);
+COG_JS("wgpuShaderModuleGetCompilationInfo")
+uint32_t cog_js_shader_module_get_compilation_info(WGPUShaderModule module,
+                                                   const WGPUCompilationInfoCallbackInfo *callback_info);
+
+WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, const WGPUShaderModuleDescriptor *descriptor) {
+    return cog_js_device_create_shader_module(device, descriptor);
+}
+
+WGPUFuture wgpuShaderModuleGetCompilationInfo(WGPUShaderModule module, WGPUCompilationInfoCallbackInfo callback_info) {
+    return (WGPUFuture){cog_js_shader_module_get_compilation_info(module, &callback_info)};
+}
+
+void wgpuShaderModuleAddRef(WGPUShaderModule module) {
+    cog_js_add_ref(module);
+}
+
+void wgpuShaderModuleRelease(WGPUShaderModule module) {
+    cog_js_release(module);
+}
+
+// ---- Bind group and pipeline layouts
+
+COG_JS("wgpuDeviceCreateBindGroupLayout")
+WGPUBindGroupLayout cog_js_device_create_bind_group_layout(WGPUDevice device,
+                                                           const WGPUBindGroupLayoutDescriptor *descriptor);
+COG_JS("wgpuDeviceCreatePipelineLayout")
+WGPUPipelineLayout cog_js_device_create_pipeline_layout(WGPUDevice device,
+                                                        const WGPUPipelineLayoutDescriptor *descriptor);
+
+WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(WGPUDevice device,
+                                                    const WGPUBindGroupLayoutDescriptor *descriptor) {
+    return cog_js_device_create_bind_group_layout(device, descriptor);
+}
+
+void wgpuBindGroupLayoutAddRef(WGPUBindGroupLayout layout) {
+    cog_js_add_ref(layout);
+}
+
+void wgpuBindGroupLayoutRelease(WGPUBindGroupLayout layout) {
+    cog_js_release(layout);
+}
+
+WGPUPipelineLayout wgpuDeviceCreatePipelineLayout(WGPUDevice device, const WGPUPipelineLayoutDescriptor *descriptor) {
+    return cog_js_device_create_pipeline_layout(device, descriptor);
+}
+
+void wgpuPipelineLayoutAddRef(WGPUPipelineLayout layout) {
+    cog_js_add_ref(layout);
+}
+
+void wgpuPipelineLayoutRelease(WGPUPipelineLayout layout) {
+    cog_js_release(layout);
+}
+
+// ---- Pipelines
+
+COG_JS("wgpuDeviceCreateRenderPipeline")
+WGPURenderPipeline cog_js_device_create_render_pipeline(WGPUDevice device,
+                                                        const WGPURenderPipelineDescriptor *descriptor);
+COG_JS("wgpuDeviceCreateComputePipeline")
+WGPUComputePipeline cog_js_device_create_compute_pipeline(WGPUDevice device,
+                                                          const WGPUComputePipelineDescriptor *descriptor);
+
+WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, const WGPURenderPipelineDescriptor *descriptor) {
+    return cog_js_device_create_render_pipeline(device, descriptor);
+}
+
+void wgpuRenderPipelineRelease(WGPURenderPipeline pipeline) {
+    cog_js_release(pipeline);
+}
+
+WGPUComputePipeline wgpuDeviceCreateComputePipeline(WGPUDevice device,
+                                                    const WGPUComputePipelineDescriptor *descriptor) {
+    return cog_js_device_create_compute_pipeline(device, descriptor);
+}
+
+void wgpuComputePipelineRelease(WGPUComputePipeline pipeline) {
+    cog_js_release(pipeline);
+}
+
 // ---- The canvas's surface
 
 COG_JS("wgpu_canvas_surface") WGPUSurface cog_js_canvas_surface(WGPUInstance instance);
@@ -262,4 +346,20 @@ void cog_web_wgpu_error_scope_popped(WGPUPopErrorScopeCallback callback, WGPUPop
     WGPUStringView message = copy_message(message_length);
     callback(status, type, message, payload1, payload2);
     free_message(message);
+}
+
+// cog.js's: writes the compilation messages being delivered into messages, room for each, and their text into strings,
+// room for all of it.
+COG_JS("wgpu_compilation_messages")
+void cog_js_compilation_messages(WGPUCompilationMessage *messages, char *strings);
+
+[[clang::export_name("cog_web_wgpu_compilation_info_given")]]
+void cog_web_wgpu_compilation_info_given(WGPUCompilationInfoCallback callback, WGPUCompilationInfoRequestStatus status,
+                                         size_t message_count, size_t strings_size, void *payload1, void *payload2) {
+    WGPUCompilationMessage *messages = cog_alloc((message_count ? message_count : 1) * sizeof *messages);
+    char *strings = cog_alloc(strings_size ? strings_size : 1);
+    cog_js_compilation_messages(messages, strings);
+    callback(status, &(WGPUCompilationInfo){.messageCount = message_count, .messages = messages}, payload1, payload2);
+    cog_free(strings);
+    cog_free(messages);
 }

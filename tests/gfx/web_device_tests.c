@@ -14,6 +14,7 @@
 #if defined(__wasm__)
 
 #include "gfx/web/web.h"
+#include "platform/platform.h"
 #include "webgpu.h"
 
 #include <stdio.h>
@@ -509,8 +510,14 @@ static int body_holding_and_releasing(void *) {
     return 0;
 }
 
+// Frames of the test's own, so gfx asks for no device of its own, whose handles the checks would count.
+static cog_gfx_texture acquire_none(void) {
+    return (cog_gfx_texture){};
+}
+
 TEST_CHILD(web_webgpu_handles) {
     keep_the_last_adapter_and_device();
+    cog_hooks.acquire = acquire_none;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_holding_and_releasing, nullptr));
 }
 

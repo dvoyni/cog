@@ -195,9 +195,10 @@ COG_THREADSAFE const cog_wgsl_binding *cog_wgsl_find_binding(const cog_wgsl_refl
 
 // Shaders (api.md, Shaders; architecture.md, Graphics, Shaders and pipelines). A shader's source is preprocessed by
 // cog_wgsl_read in the background, its includes read through the file space, then reflected and compiled on the main
-// thread at step 2 of the first frame that finds it preprocessed and a device; until then it reads PENDING. Its
-// errors name the file and line they point to, the root named by the handle's id, or "line N" in an unmanaged one's.
-// Includes starting with cog: are the sources registered here, which need no file system.
+// thread at step 2 of the first frame that finds it preprocessed and a device; until then, and on the web until the
+// device has answered whether it compiled, it reads PENDING. Its errors name the file and line they point to, the root
+// named by the handle's id, or "line N" in an unmanaged one's. Includes starting with cog: are the sources registered
+// here, which need no file system.
 
 // Registers text as the embedded WGSL source at path, a "cog:" name, for shaders to include; registering a path again
 // replaces its text. Both stay valid for good. The first 16 paths allocate nothing, so a module's constructor can
@@ -218,7 +219,14 @@ typedef struct cog_gfx_shader_gpu cog_gfx_shader_gpu;
 // failed shader. They stay valid until the shader is destroyed.
 const cog_gfx_shader_gpu *cog_gfx_shader_get_gpu(cog_gfx_shader shader);
 
-typedef enum cog_gfx_compiled { COG_GFX_COMPILED, COG_GFX_COMPILE_FAILED, COG_GFX_NO_DEVICE } cog_gfx_compiled;
+// What the device's side of a shader or pipeline gave: compiled, failed, no device yet, or the device's answer still
+// to come, as on the web, where it arrives at a later frame's acquire.
+typedef enum cog_gfx_compiled {
+    COG_GFX_COMPILED,
+    COG_GFX_COMPILE_FAILED,
+    COG_GFX_NO_DEVICE,
+    COG_GFX_ANSWER_AWAITED,
+} cog_gfx_compiled;
 
 // Why the device refused a module: its message, made one line, and where in the module it points, from 1; line 0
 // where it points nowhere.
@@ -229,8 +237,10 @@ typedef struct cog_gfx_refusal {
 
 // The device's side of a shader, on the main thread: compiles text, the preprocessed module, and makes a bind group
 // layout for each of reflection's groups, or shares the one another shader declaring the group identically holds.
-// COMPILED with *gpu set; FAILED with *refusal set; NO_DEVICE while there is no device to compile on.
-// cog_gfx_shader_release frees what it made, letting go of its shared layouts; NULL does nothing.
+// COMPILED with *gpu set; FAILED with *refusal set; NO_DEVICE while there is no device to compile on; ANSWER_AWAITED
+// with *gpu set to what it made while the device has yet to answer whether it compiled, until a later call with it
+// gives COMPILED, or FAILED with *gpu NULL. *gpu is NULL for a first call. cog_gfx_shader_release frees what it made,
+// letting go of its shared layouts, answered or not; NULL does nothing.
 cog_gfx_compiled cog_gfx_shader_compile(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
                                         cog_gfx_refusal *refusal);
 void cog_gfx_shader_release(cog_gfx_shader_gpu *gpu);
@@ -264,8 +274,9 @@ typedef struct cog_gfx_pipeline_object {
 
 // The device's side of a pipeline, on the main thread: makes desc's render or compute pipeline from shader's module and
 // layout.
-// COMPILED with *gpu set; FAILED with the device's message in why; NO_DEVICE while there is none.
-// cog_gfx_pipeline_release frees what it made; NULL does nothing.
+// COMPILED with *gpu set; FAILED with the device's message, made one line, in why; NO_DEVICE while there is none;
+// ANSWER_AWAITED as cog_gfx_shader_compile gives it. cog_gfx_pipeline_release frees what it made, answered or not; NULL
+// does nothing.
 cog_gfx_compiled cog_gfx_pipeline_compile(const cog_gfx_pipeline_desc *desc, const cog_gfx_shader_gpu *shader,
                                           cog_gfx_pipeline_gpu **gpu, char *why, size_t why_size);
 void cog_gfx_pipeline_release(cog_gfx_pipeline_gpu *gpu);
@@ -298,10 +309,10 @@ bool cog_gfx_pipeline_fits(const cog_gfx_pipeline_object *p, const cog_gfx_targe
 cog_gfx_targets cog_gfx_pass_targets(void);
 
 // The device and the window's surface or a test's offscreen target (architecture.md, Graphics, Main loop, Window,
-// Errors and Testing). On the web, cog.js's webgpu.h gives the window's device some frames after it is asked for, as
-// cog_gfx_acquire_window delivers its answers; the window's surface is the canvas's, in the browser's preferred format
-// drawn through its sRGB variant, each frame's target at the canvas's size then, and the offscreen target is still to
-// come. All of it is the main thread's.
+// Errors and Testing). On the web, cog.js's webgpu.h gives the device some frames after the window or a test's offscreen
+// run asks for it, as each acquire delivers its answers; the window's surface is the canvas's, in the browser's
+// preferred format drawn through its sRGB variant, each frame's target at the canvas's size then, and the offscreen
+// target is still to come. All of it is the main thread's.
 
 // What the system's window gives gfx to draw into: its native surface, and its size now.
 typedef struct cog_gfx_window {

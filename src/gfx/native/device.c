@@ -81,17 +81,8 @@ static int length(WGPUStringView text) {
     cog_fail_engine("cog_run: %s: %s", what, why);
 }
 
-static const char *error_name(WGPUErrorType type) {
-    switch (type) {
-    case WGPUErrorType_Validation: return "validation";
-    case WGPUErrorType_OutOfMemory: return "out of memory";
-    case WGPUErrorType_Internal: return "internal";
-    default: return "unknown";
-    }
-}
-
 static void uncaptured_error(WGPUDevice const *, WGPUErrorType type, WGPUStringView message, void *, void *) {
-    cog_fail_later("the GPU device: %s error: %.*s", error_name(type), length(message), message.data);
+    cog_fail_later("the GPU device: %s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // ---- Making the device
@@ -591,7 +582,7 @@ static void scope_popped(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGP
     scope_answer *answer = to;
     if (answer->failed || status != WGPUPopErrorScopeStatus_Success || type == WGPUErrorType_NoError) return;
     answer->failed = true;
-    snprintf(answer->why, cog_gfx_why_size, "%s error: %.*s", error_name(type), length(message), message.data);
+    snprintf(answer->why, cog_gfx_why_size, "%s error: %.*s", cog_gfx_error_name(type), length(message), message.data);
 }
 
 // In place of the uncaptured error callback.

@@ -288,7 +288,6 @@ TEST_CHILD(reads_pipeline_states) {
 }
 
 TEST(a_pipeline_reads_pending_with_its_shader_then_ready_and_failed_with_a_failed_shader_or_a_missing_entry_point) {
-    SKIP_IF_WEB_LACKS(1618);
     struct test_child child;
     SPAWN(reads_pipeline_states, &child);
     CHECK_EQ_INT(0, child.exit_code);
