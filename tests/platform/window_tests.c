@@ -12,10 +12,6 @@
 #include <math.h>
 #include <string.h>
 
-#if defined(__linux__) && !defined(__ANDROID__)
-#include "platform/linux/x11.h"
-#endif
-
 // A fake surface in gfx's place: a target while the window is open, presented by doing nothing.
 
 static cog_gfx_texture acquire_once_open(void) {
@@ -285,7 +281,7 @@ static uint64_t first_created = UINT64_MAX;
 static uint32_t windows_at_end;
 #endif
 
-static void count_windows_at_end(void *) {
+static void quit_at_the_end(void *) {
 #if TARGET_OS_OSX
     windows_at_end = cog_macos_window_count();
 #endif
@@ -298,7 +294,7 @@ static void update_opening(void (*set)(void)) {
     uint64_t update = updates - 1;
     if (cog_is_window_created()) {
         if (first_created == UINT64_MAX) first_created = update;
-        if (update == first_created + 2) cog_loop_queue(count_windows_at_end, nullptr, 0);
+        if (update == first_created + 2) cog_loop_queue(quit_at_the_end, nullptr, 0);
     } else if (update == setter_update) {
         watch_then(cog_window_is_open);
         set();
@@ -374,17 +370,13 @@ TEST(setters_called_from_several_threads_before_one_frame_open_the_window_read_c
 }
 
 // Renders with the window open, on the fake surface's target, reading the display's refresh rate on the main thread.
-// On X11 it reads 0 where the display's mode gives none, as Xvfb's (api.md, Window), and x11_tests.c checks it is the
-// rate xrandr computes.
+// On Linux the display is RandR's, read from X11 under Wayland too, whose rate is 0 where the display's mode gives none,
+// as Xvfb's (api.md, Window; architecture.md, Display), and x11_tests.c checks it is the rate xrandr computes.
 static uint64_t renders;
 static double refresh_rate;
-static bool window_on_x11;
 
 static void render_reading_the_refresh_rate(void *, cog_gfx_texture) {
     refresh_rate = cog_get_display_refresh_rate();
-#if defined(__linux__) && !defined(__ANDROID__)
-    window_on_x11 = cog_x11_window() != 0;
-#endif
     __atomic_fetch_add(&renders, 1, __ATOMIC_RELEASE);
 }
 
@@ -398,7 +390,11 @@ TEST_CHILD(renders_reading_the_refresh_rate) {
     cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_reading_the_refresh_rate, nullptr);
     run();
-    CHECK(refresh_rate > 0 || (window_on_x11 && refresh_rate == 0));
+#if defined(__linux__) && !defined(__ANDROID__)
+    CHECK(refresh_rate >= 0);
+#else
+    CHECK(refresh_rate > 0);
+#endif
 }
 
 TEST(with_the_window_open_frames_render_and_read_the_displays_refresh_rate) {
