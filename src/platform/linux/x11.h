@@ -1,7 +1,7 @@
-// What Linux's X11 files in platform/linux/ offer each other and cog's tests: libX11's, libXcursor's and libXrandr's
-// functions, loaded at run time into tables compiled against the vendored headers, so a game links no X11 library
-// (architecture.md, Platform code), the window's connection, its cursor and its display. All of it is the main
-// thread's.
+// What Linux's X11 files in platform/linux/ offer each other and cog's tests: libX11's, libXcursor's, libXrandr's and
+// libXi's functions, loaded at run time into tables compiled against the vendored headers, so a game links no X11
+// library (architecture.md, Platform code), the window's connection, its cursor, its display, its keyboard and its
+// mouse. All of it is the main thread's.
 
 #ifndef COG_PLATFORM_LINUX_X11_H
 #define COG_PLATFORM_LINUX_X11_H
@@ -13,6 +13,7 @@
 #include <X11/Xcursor/Xcursor.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XInput2.h>
 #include <X11/extensions/Xrandr.h>
 
 #include <stdint.h>
@@ -34,6 +35,7 @@
     X(XNextEvent)                                                                                                      \
     X(XOpenDisplay)                                                                                                    \
     X(XPending)                                                                                                        \
+    X(XResetScreenSaver)                                                                                               \
     X(XResizeWindow)                                                                                                   \
     X(XSelectInput)                                                                                                    \
     X(XSendEvent)                                                                                                      \
@@ -56,7 +58,10 @@
     X(XFreePixmap)                                                                                                     \
     X(XDefineCursor)                                                                                                   \
     X(XGrabPointer)                                                                                                    \
-    X(XUngrabPointer)
+    X(XUngrabPointer)                                                                                                  \
+    X(XQueryExtension)                                                                                                 \
+    X(XGetEventData)                                                                                                   \
+    X(XFreeEventData)
 
 #define COG_XLIB_FIELD(name) typeof(name) *name;
 typedef struct cog_xlib_functions {
@@ -113,6 +118,25 @@ extern cog_xrandr_functions cog_xrandr;
 // Loads libXrandr.so.2 into cog_xrandr, once, after libX11: NULL, or why it could not, the same each time.
 const char *cog_xrandr_load(void);
 
+// libXi's functions, for the mouse through XInput 2, loaded from libXi.so.6 where it is installed.
+#define COG_XI_FUNCTIONS(X)                                                                                            \
+    X(XIQueryVersion)                                                                                                  \
+    X(XISelectEvents)                                                                                                  \
+    X(XIQueryDevice)                                                                                                   \
+    X(XIFreeDeviceInfo)
+
+#define COG_XI_FIELD(name) typeof(name) *name;
+typedef struct cog_xi_functions {
+    COG_XI_FUNCTIONS(COG_XI_FIELD)
+} cog_xi_functions;
+#undef COG_XI_FIELD
+
+// The table, filled by cog_xi_load.
+extern cog_xi_functions cog_xi;
+
+// Loads libXi.so.6 into cog_xi, once, after libX11: NULL, or why it could not, the same each time.
+const char *cog_xi_load(void);
+
 // The window, x11_window.c's, for run.c. Opens the display, after XInitThreads, since the Vulkan driver's WSI uses the
 // connection from its own threads, and the window on it with changes applied, and maps it: NULL, or why it could not,
 // such as no DISPLAY or no libX11.so.6.
@@ -163,6 +187,12 @@ void cog_x11_read_display_event(XEvent *event);
 // Nothing without DISPLAY, libX11.so.6 or a display that opens: the display getters then read 0.
 void cog_x11_report_first_display(void);
 
+// Keep-awake, x11_window.c's, as device.c follows it: while awake, the window's events read reset the server's
+// screensaver, at once and then every cog_x11_screensaver_reset_interval seconds in the loop's time, as SDL resets
+// it, so that it neither shows nor blanks the display.
+constexpr double cog_x11_screensaver_reset_interval = 30;
+void cog_x11_keep_awake(bool awake);
+
 // For tests: sends the server what the window's connection buffered and waits for its answer, so the events of every
 // request another connection completed before have been read, for the next step to take.
 void cog_x11_sync(void);
@@ -181,5 +211,21 @@ void cog_x11_follow_keyboard_changes(void);
 
 // Turns text input on or off as changes ask, off dropping a Compose sequence in progress.
 void cog_x11_apply_text_input(const cog_window_changes *changes);
+
+// The mouse, x11_mouse.c's, for x11_window.c and x11_cursor.c. Selects XInput 2's pointer events on the window as it
+// opens, which stops the core events of the same kinds: without libXi.so.6 or the server's XI2, the window reads no
+// mouse, which is logged.
+void cog_x11_open_mouse(void);
+
+// Reads event if it is XI2's, taking its data from the connection.
+void cog_x11_read_mouse_event(XEvent *event);
+
+// Reads an XI2 event whose data has been taken: for x11_mouse.c and tests, which feed it events the server cannot
+// make, such as a scroll valuator's, with cog_xi's XIQueryDevice and XIFreeDeviceInfo put in place of libXi's own.
+void cog_x11_read_xi2_event(const XGenericEventCookie *cookie);
+
+// As the lock is held or let go: while it is held, the position stays and the delta is XI2's raw motion, selected
+// only then; the first move after it goes places the mouse with no delta.
+void cog_x11_set_mouse_locked(bool locked);
 
 #endif // COG_PLATFORM_LINUX_X11_H

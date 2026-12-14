@@ -1,6 +1,6 @@
 // Linux's IME through IBus's input context over D-Bus, as SDL's IBus code and the Go engine's host talk to it, shared
-// by X11 and Wayland (ibus.h; architecture.md, Input and Platform code). libdbus-1.so.3 is dlopen'd once, as text input
-// first turns on, so a game links no D-Bus library.
+// by X11 and Wayland (ibus.h; architecture.md, Input and Platform code). libdbus is loaded through dbus.h as text
+// input first turns on, so a game links no D-Bus library.
 //
 // Nothing waits on the bus. A connection is opened without its authentication, which goes on as each frame reads and
 // writes; Hello, then CreateInputContext, are queued behind it, and every answer is matched by its call's serial as a
@@ -11,65 +11,14 @@
 // its connection closed, until text input next turns on, so the caller types through Compose meanwhile. A failed
 // lookup, an error answered to a key, and a lost connection do the same at once.
 
-// stat's S_ISSOCK, which glibc declares under -std=c23 only when asked, before the first header.
-#define _DEFAULT_SOURCE
-
 #include "platform/linux/ibus.h"
 #include "core/core.h"
 #include "platform/linux/keyboard.h"
 #include "platform/platform.h"
 
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-
-#define COG_DBUS_FUNCTIONS(X)                                                                                          \
-    X(dbus_connection_close)                                                                                           \
-    X(dbus_connection_open_private)                                                                                    \
-    X(dbus_connection_pop_message)                                                                                     \
-    X(dbus_connection_read_write)                                                                                      \
-    X(dbus_connection_send)                                                                                            \
-    X(dbus_connection_send_with_reply_and_block)                                                                       \
-    X(dbus_connection_unref)                                                                                           \
-    X(dbus_message_append_args)                                                                                        \
-    X(dbus_message_get_args)                                                                                           \
-    X(dbus_message_get_reply_serial)                                                                                   \
-    X(dbus_message_get_type)                                                                                           \
-    X(dbus_message_has_path)                                                                                           \
-    X(dbus_message_is_signal)                                                                                          \
-    X(dbus_message_iter_get_arg_type)                                                                                  \
-    X(dbus_message_iter_get_basic)                                                                                     \
-    X(dbus_message_iter_init)                                                                                          \
-    X(dbus_message_iter_next)                                                                                          \
-    X(dbus_message_iter_recurse)                                                                                       \
-    X(dbus_message_new_method_call)                                                                                    \
-    X(dbus_message_set_no_reply)                                                                                       \
-    X(dbus_message_unref)
-
-#define COG_DBUS_FIELD(name) typeof(name) *name;
-static struct {
-    COG_DBUS_FUNCTIONS(COG_DBUS_FIELD)
-} dbus;
-#undef COG_DBUS_FIELD
-
-static const char dbus_library[] = "libdbus-1.so.3";
-
-// Loads libdbus, once: whether it could.
-static bool load_dbus(void) {
-    static bool tried, loaded;
-    if (tried) return loaded;
-    tried = true;
-    void *library = dlopen(dbus_library, RTLD_NOW | RTLD_LOCAL);
-    if (!library) return false;
-#define COG_DBUS_LOAD(name)                                                                                            \
-    dbus.name = (typeof(name) *)dlsym(library, #name);                                                                 \
-    if (!dbus.name) return false;
-    COG_DBUS_FUNCTIONS(COG_DBUS_LOAD)
-#undef COG_DBUS_LOAD
-    return loaded = true;
-}
 
 // The client name an input context is made with.
 static const char client_name[] = "cog";
@@ -124,24 +73,6 @@ static void add_candidate(const char *address, const char *service, const char *
     candidate->service = service;
     candidate->interface = interface;
     ibus.candidate_count++;
-}
-
-// The session bus's address: DBUS_SESSION_BUS_ADDRESS, else the socket $XDG_RUNTIME_DIR/bus where it is there, as
-// libdbus finds it, into address; "" for none.
-static void session_bus_address(char *address, size_t size) {
-    address[0] = '\0';
-    const char *named = getenv("DBUS_SESSION_BUS_ADDRESS");
-    if (named && *named) {
-        snprintf(address, size, "%s", named);
-        return;
-    }
-    const char *runtime = getenv("XDG_RUNTIME_DIR");
-    if (!runtime || !*runtime) return;
-    char path[512];
-    struct stat status;
-    if ((size_t)snprintf(path, sizeof path, "%s/bus", runtime) < sizeof path && stat(path, &status) == 0 &&
-        S_ISSOCK(status.st_mode))
-        snprintf(address, size, "unix:path=%s", path);
 }
 
 // The machine's D-Bus id, as IBus reads it, into id: "machine-id" without one.
@@ -208,7 +139,7 @@ static void add_display_address_file(void) {
 static void find_candidates(void) {
     ibus.candidate_count = ibus.next_candidate = 0;
     char session[512];
-    session_bus_address(session, sizeof session);
+    cog_dbus_session_bus_address(session, sizeof session);
     add_candidate(session, COG_IBUS_PORTAL_SERVICE, COG_IBUS_PORTAL_INTERFACE);
     add_candidate(getenv("IBUS_ADDRESS"), COG_IBUS_SERVICE, COG_IBUS_INTERFACE);
     add_display_address_file();
@@ -219,34 +150,34 @@ static void find_candidates(void) {
 // Sends message, a call of the input context's or the bus's, and lets it go: its serial, 0 where it could not be sent.
 static dbus_uint32_t send_call(DBusMessage *message) {
     dbus_uint32_t serial = 0;
-    if (message && !dbus.dbus_connection_send(ibus.connection, message, &serial)) serial = 0;
-    if (message) dbus.dbus_message_unref(message);
+    if (message && !cog_dbus.dbus_connection_send(ibus.connection, message, &serial)) serial = 0;
+    if (message) cog_dbus.dbus_message_unref(message);
     return serial;
 }
 
 // A call of the input context's member, with no answer wanted.
 static void call_context(const char *member) {
-    DBusMessage *message =
-        dbus.dbus_message_new_method_call(ibus.service, ibus.context_path, COG_IBUS_INPUT_CONTEXT_INTERFACE, member);
-    if (message) dbus.dbus_message_set_no_reply(message, true);
+    DBusMessage *message = cog_dbus.dbus_message_new_method_call(ibus.service, ibus.context_path,
+                                                                 COG_IBUS_INPUT_CONTEXT_INTERFACE, member);
+    if (message) cog_dbus.dbus_message_set_no_reply(message, true);
     send_call(message);
 }
 
 // Hands the held key to ProcessKeyEvent, its answer found by the call's serial.
 static void send_key(held_entry *entry) {
-    DBusMessage *message = dbus.dbus_message_new_method_call(ibus.service, ibus.context_path,
-                                                             COG_IBUS_INPUT_CONTEXT_INTERFACE, "ProcessKeyEvent");
+    DBusMessage *message = cog_dbus.dbus_message_new_method_call(ibus.service, ibus.context_path,
+                                                                 COG_IBUS_INPUT_CONTEXT_INTERFACE, "ProcessKeyEvent");
     if (message)
-        dbus.dbus_message_append_args(message, DBUS_TYPE_UINT32, &entry->keysym, DBUS_TYPE_UINT32, &entry->evdev_code,
-                                      DBUS_TYPE_UINT32, &entry->modifiers, DBUS_TYPE_INVALID);
+        cog_dbus.dbus_message_append_args(message, DBUS_TYPE_UINT32, &entry->keysym, DBUS_TYPE_UINT32,
+                                          &entry->evdev_code, DBUS_TYPE_UINT32, &entry->modifiers, DBUS_TYPE_INVALID);
     entry->serial = send_call(message);
 }
 
 // Closes the connection, forgetting the input context.
 static void drop_connection(void) {
     if (ibus.connection) {
-        dbus.dbus_connection_close(ibus.connection);
-        dbus.dbus_connection_unref(ibus.connection);
+        cog_dbus.dbus_connection_close(ibus.connection);
+        cog_dbus.dbus_connection_unref(ibus.connection);
     }
     ibus.connection = nullptr;
     ibus.service = nullptr;
@@ -268,16 +199,16 @@ static void look_at_next_candidate(void) {
     drop_connection();
     while (ibus.next_candidate < ibus.candidate_count) {
         const ibus_candidate *candidate = &ibus.candidates[ibus.next_candidate++];
-        ibus.connection = dbus.dbus_connection_open_private(candidate->address, nullptr);
+        ibus.connection = cog_dbus.dbus_connection_open_private(candidate->address, nullptr);
         if (!ibus.connection) continue;
         ibus.service = candidate->service;
-        send_call(dbus.dbus_message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
-                                                    "org.freedesktop.DBus", "Hello"));
+        send_call(cog_dbus.dbus_message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                        "org.freedesktop.DBus", "Hello"));
         DBusMessage *create =
-            dbus.dbus_message_new_method_call(candidate->service, COG_IBUS_PATH, candidate->interface,
-                                              "CreateInputContext");
+            cog_dbus.dbus_message_new_method_call(candidate->service, COG_IBUS_PATH, candidate->interface,
+                                                  "CreateInputContext");
         const char *name = client_name;
-        if (create) dbus.dbus_message_append_args(create, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID);
+        if (create) cog_dbus.dbus_message_append_args(create, DBUS_TYPE_STRING, &name, DBUS_TYPE_INVALID);
         ibus.create_call = send_call(create);
         if (ibus.create_call) return;
         drop_connection();
@@ -293,19 +224,19 @@ static void use_context(const char *path) {
     char rule[512];
     snprintf(rule, sizeof rule, "type='signal',interface='%s',path='%s'", COG_IBUS_INPUT_CONTEXT_INTERFACE, path);
     const char *rule_text = rule;
-    DBusMessage *match = dbus.dbus_message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
-                                                           "org.freedesktop.DBus", "AddMatch");
+    DBusMessage *match = cog_dbus.dbus_message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                               "org.freedesktop.DBus", "AddMatch");
     if (match) {
-        dbus.dbus_message_append_args(match, DBUS_TYPE_STRING, &rule_text, DBUS_TYPE_INVALID);
-        dbus.dbus_message_set_no_reply(match, true);
+        cog_dbus.dbus_message_append_args(match, DBUS_TYPE_STRING, &rule_text, DBUS_TYPE_INVALID);
+        cog_dbus.dbus_message_set_no_reply(match, true);
     }
     send_call(match);
-    DBusMessage *capabilities = dbus.dbus_message_new_method_call(ibus.service, path, COG_IBUS_INPUT_CONTEXT_INTERFACE,
-                                                                  "SetCapabilities");
+    DBusMessage *capabilities =
+        cog_dbus.dbus_message_new_method_call(ibus.service, path, COG_IBUS_INPUT_CONTEXT_INTERFACE, "SetCapabilities");
     if (capabilities) {
         uint32_t capability = cog_ibus_capability_focus;
-        dbus.dbus_message_append_args(capabilities, DBUS_TYPE_UINT32, &capability, DBUS_TYPE_INVALID);
-        dbus.dbus_message_set_no_reply(capabilities, true);
+        cog_dbus.dbus_message_append_args(capabilities, DBUS_TYPE_UINT32, &capability, DBUS_TYPE_INVALID);
+        cog_dbus.dbus_message_set_no_reply(capabilities, true);
     }
     send_call(capabilities);
     if (ibus.focused) call_context("FocusIn");
@@ -390,13 +321,13 @@ static void settle_key(DBusMessage *message, dbus_uint32_t serial) {
     for (uint32_t i = 0; i < ibus.held_count; i++) {
         held_entry *entry = &ibus.held[i];
         if (entry->kind != HELD_KEY || entry->settled || entry->serial != serial) continue;
-        if (dbus.dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_ERROR) {
+        if (cog_dbus.dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_ERROR) {
             // IBus went, or its input context with it.
             give_up();
             return;
         }
         dbus_bool_t handled = false;
-        dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_BOOLEAN, &handled, DBUS_TYPE_INVALID);
+        cog_dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_BOOLEAN, &handled, DBUS_TYPE_INVALID);
         entry->settled = true;
         entry->consumed = handled;
         return;
@@ -405,14 +336,14 @@ static void settle_key(DBusMessage *message, dbus_uint32_t serial) {
 
 // A call answered: CreateInputContext's, which gives the input context or sends the lookup on, or a key's.
 static void read_answer(DBusMessage *message) {
-    dbus_uint32_t serial = dbus.dbus_message_get_reply_serial(message);
+    dbus_uint32_t serial = cog_dbus.dbus_message_get_reply_serial(message);
     if (!serial || serial != ibus.create_call) {
         settle_key(message, serial);
         return;
     }
     const char *path = nullptr;
-    if (dbus.dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_METHOD_RETURN &&
-        dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_OBJECT_PATH, &path, DBUS_TYPE_INVALID) && path)
+    if (cog_dbus.dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_METHOD_RETURN &&
+        cog_dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_OBJECT_PATH, &path, DBUS_TYPE_INVALID) && path)
         use_context(path);
     else
         look_at_next_candidate();
@@ -421,35 +352,35 @@ static void read_answer(DBusMessage *message) {
 // CommitText's text, an IBusText in a variant, (sa{sv}sv), its text the third field: NULL where it is not one.
 static const char *committed_text(DBusMessage *message) {
     DBusMessageIter variant, text, field;
-    if (!dbus.dbus_message_iter_init(message, &variant) ||
-        dbus.dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_VARIANT)
+    if (!cog_dbus.dbus_message_iter_init(message, &variant) ||
+        cog_dbus.dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_VARIANT)
         return nullptr;
-    dbus.dbus_message_iter_recurse(&variant, &text);
-    if (dbus.dbus_message_iter_get_arg_type(&text) != DBUS_TYPE_STRUCT) return nullptr;
-    dbus.dbus_message_iter_recurse(&text, &field);
-    if (!dbus.dbus_message_iter_next(&field) || !dbus.dbus_message_iter_next(&field) ||
-        dbus.dbus_message_iter_get_arg_type(&field) != DBUS_TYPE_STRING)
+    cog_dbus.dbus_message_iter_recurse(&variant, &text);
+    if (cog_dbus.dbus_message_iter_get_arg_type(&text) != DBUS_TYPE_STRUCT) return nullptr;
+    cog_dbus.dbus_message_iter_recurse(&text, &field);
+    if (!cog_dbus.dbus_message_iter_next(&field) || !cog_dbus.dbus_message_iter_next(&field) ||
+        cog_dbus.dbus_message_iter_get_arg_type(&field) != DBUS_TYPE_STRING)
         return nullptr;
     const char *string = nullptr;
-    dbus.dbus_message_iter_get_basic(&field, &string);
+    cog_dbus.dbus_message_iter_get_basic(&field, &string);
     return string;
 }
 
 // The input context's signals: CommitText and ForwardKeyEvent, queued; the rest, such as the preedit IBus draws itself,
 // ignored.
 static void read_signal(DBusMessage *message) {
-    if (!ibus.context_path[0] || !dbus.dbus_message_has_path(message, ibus.context_path)) return;
-    if (dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "CommitText")) {
+    if (!ibus.context_path[0] || !cog_dbus.dbus_message_has_path(message, ibus.context_path)) return;
+    if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "CommitText")) {
         const char *text = committed_text(message);
         if (!text) return;
         size_t size = strlen(text) + 1;
         held_entry *entry = insert_signal(HELD_COMMIT);
         entry->committed_text = cog_alloc(size);
         memcpy(entry->committed_text, text, size);
-    } else if (dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "ForwardKeyEvent")) {
+    } else if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "ForwardKeyEvent")) {
         uint32_t keysym, code, modifiers;
-        if (!dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &keysym, DBUS_TYPE_UINT32, &code,
-                                        DBUS_TYPE_UINT32, &modifiers, DBUS_TYPE_INVALID))
+        if (!cog_dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &keysym, DBUS_TYPE_UINT32, &code,
+                                            DBUS_TYPE_UINT32, &modifiers, DBUS_TYPE_INVALID))
             return;
         held_entry *entry = insert_signal(HELD_FORWARD);
         entry->keysym = keysym;
@@ -461,16 +392,16 @@ static void read_signal(DBusMessage *message) {
 // Reads what the connection received, without waiting: false once it is lost.
 static bool receive_messages(void) {
     while (ibus.connection) {
-        bool connected = dbus.dbus_connection_read_write(ibus.connection, 0);
-        DBusMessage *message = dbus.dbus_connection_pop_message(ibus.connection);
+        bool connected = cog_dbus.dbus_connection_read_write(ibus.connection, 0);
+        DBusMessage *message = cog_dbus.dbus_connection_pop_message(ibus.connection);
         if (!message) return connected;
-        switch (dbus.dbus_message_get_type(message)) {
+        switch (cog_dbus.dbus_message_get_type(message)) {
         case DBUS_MESSAGE_TYPE_METHOD_RETURN:
         case DBUS_MESSAGE_TYPE_ERROR: read_answer(message); break;
         case DBUS_MESSAGE_TYPE_SIGNAL: read_signal(message); break;
         default: break;
         }
-        dbus.dbus_message_unref(message);
+        cog_dbus.dbus_message_unref(message);
     }
     return true;
 }
@@ -489,7 +420,7 @@ void cog_ibus_turn_on(void) {
     if (ibus.on) return;
     ibus.on = true;
     ibus.gone = false;
-    if (!load_dbus() || cog_xkbcommon_load()) {
+    if (!cog_dbus_load() || cog_xkbcommon_load()) {
         give_up();
         return;
     }
@@ -546,10 +477,10 @@ bool cog_ibus_awaiting(void) {
 void cog_ibus_sync(void) {
     if (!ibus.connection) return;
     DBusMessage *ping =
-        dbus.dbus_message_new_method_call(ibus.service, "/", "org.freedesktop.DBus.Peer", "Ping");
+        cog_dbus.dbus_message_new_method_call(ibus.service, "/", "org.freedesktop.DBus.Peer", "Ping");
     if (!ping) return;
     DBusMessage *reply =
-        dbus.dbus_connection_send_with_reply_and_block(ibus.connection, ping, cog_dbus_timeout_infinite, nullptr);
-    dbus.dbus_message_unref(ping);
-    if (reply) dbus.dbus_message_unref(reply);
+        cog_dbus.dbus_connection_send_with_reply_and_block(ibus.connection, ping, cog_dbus_timeout_infinite, nullptr);
+    cog_dbus.dbus_message_unref(ping);
+    if (reply) cog_dbus.dbus_message_unref(reply);
 }

@@ -1,8 +1,15 @@
 // Platform info and the device calls: the arguments refused, and on macOS the info matching the system's own tools,
 // the GPU fields before and after the device, strings that stay put across threads, URLs reaching the main thread's
 // opener, and keep-awake's IOKit assertion; on Windows the info matching the system's own calls, URLs reaching the
-// main thread's ShellExecuteW with COM initialised, and keep-awake as the main thread's execution state (api.md,
-// Platform info, Device; architecture.md, Platform info and device). Engine tests run in a child each.
+// main thread's ShellExecuteW with COM initialised, and keep-awake as the main thread's execution state; on Linux the
+// info matching uname, /proc and the locale's variables, the GPU fields after the device, URLs reaching a stand-in
+// xdg-open, keep-awake inhibiting a stand-in screensaver over D-Bus, quietly where there is none, and Wayland's idle
+// inhibitor (api.md, Platform info, Device; architecture.md, Platform info and device). Engine tests run in a child
+// each.
+
+// setenv, unsetenv, mkdtemp, mkfifo and readlink, which glibc declares under -std=c23 only when asked, before the first
+// header.
+#define _DEFAULT_SOURCE
 
 #include "gfx/gfx.h"
 #include "platform/platform.h"
@@ -83,9 +90,7 @@ TEST(the_locale_tag_drops_the_encoding_and_modifier_joins_with_dashes_and_is_emp
     check_tag("", "");
 }
 
-#if TARGET_OS_OSX
-
-#include <pthread.h>
+#if TARGET_OS_OSX || (defined(__linux__) && !defined(__ANDROID__))
 
 // A shell command's first line of output, without its newline: "" where it prints none.
 static void first_line(const char *command, char *line, size_t size) {
@@ -95,6 +100,26 @@ static void first_line(const char *command, char *line, size_t size) {
     CHECK_EQ_INT(0, child.exit_code);
     snprintf(line, size, "%.*s", (int)strcspn(child.output, "\n"), child.output);
 }
+
+// The GPU fields read after the device is made. Copied, since the strings are the engine's only until cog_test_run
+// returns.
+static char vendor_after[64], name_after[128], adapter_vendor[64], adapter_name[128];
+
+static int body_reading_the_gpu(void *) {
+    cog_test_step();
+    cog_platform_info info = cog_get_platform_info();
+    snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
+    snprintf(name_after, sizeof name_after, "%s", info.gpu_name);
+    snprintf(adapter_vendor, sizeof adapter_vendor, "%s", cog_gfx_adapter_vendor());
+    snprintf(adapter_name, sizeof adapter_name, "%s", cog_gfx_adapter_name());
+    return 0;
+}
+
+#endif
+
+#if TARGET_OS_OSX
+
+#include <pthread.h>
 
 // The system's answers, read in this process: no engine runs, so no GPU device exists.
 
@@ -130,18 +155,6 @@ TEST(platform_info_on_macos_matches_sw_vers_sysctl_and_the_preferred_languages) 
 // The GPU fields: "" before the device, the adapter's after, offscreen and windowed. The GPU's name is the one
 // system_profiler gives, as "Apple M2 Pro", where it names a chipset; a virtual Mac's names none, and there it is the
 // one the adapter reports.
-
-// Copied, since the strings are the engine's only until cog_test_run returns.
-static char vendor_after[64], name_after[128], adapter_name[128];
-
-static int body_reading_the_gpu(void *) {
-    cog_test_step();
-    cog_platform_info info = cog_get_platform_info();
-    snprintf(vendor_after, sizeof vendor_after, "%s", info.gpu_vendor);
-    snprintf(name_after, sizeof name_after, "%s", info.gpu_name);
-    snprintf(adapter_name, sizeof adapter_name, "%s", cog_gfx_adapter_name());
-    return 0;
-}
 
 static void check_the_gpu_around(const cog_test_desc *desc) {
     cog_platform_info before = cog_get_platform_info();
@@ -341,6 +354,25 @@ TEST(keep_awake_turned_off_before_the_engine_starts_takes_no_assertion) {
 
 #endif
 
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+
+// Frames with a fake clock and no surface, as cog_run's windowless loop drives them, so that no window or GPU device
+// is made.
+
+static double now;
+
+static double fake_clock(void) {
+    return now;
+}
+
+static void run_next_frame(void) {
+    now += 1.0 / 60;
+    cog_loop_frame();
+    cog_loop_wait_for_update();
+}
+
+#endif
+
 #if defined(_WIN32)
 
 #include <objbase.h>
@@ -406,21 +438,6 @@ TEST(platform_info_on_windows_matches_rtlgetversion_the_bios_and_cpu_registry_va
     copy_as_utf8(languages, expected, sizeof expected);
     CHECK(*expected);
     CHECK_EQ_STR(expected, info.locale);
-}
-
-// Frames with a fake clock and no surface, as cog_run's windowless loop drives them, so that no window or GPU device
-// is made.
-
-static double now;
-
-static double fake_clock(void) {
-    return now;
-}
-
-static void run_next_frame(void) {
-    now += 1.0 / 60;
-    cog_loop_frame();
-    cog_loop_wait_for_update();
 }
 
 // URLs: from a worker to the main thread's ShellExecuteW, replaced so that no browser opens, with COM initialised
@@ -529,6 +546,377 @@ TEST(on_windows_keep_awake_turned_off_before_the_engine_starts_never_requires_th
     struct test_child child;
     SPAWN(device_starts_with_keep_awake_off_on_windows, &child);
     check_child(&child);
+}
+
+#endif
+
+#if defined(__linux__) && !defined(__ANDROID__)
+
+#include "dbus_standin.h"
+#include "platform/linux/wayland.h"
+#include "platform/linux/x11.h"
+
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+// The system's answers, read in this process as the ticket has them read: no engine runs, so no GPU device exists.
+
+TEST(platform_info_on_linux_matches_uname_dmi_cpuinfo_the_cores_online_and_meminfo) {
+    cog_platform_info info = cog_get_platform_info();
+    const char *strings[] = {info.os_name,  info.os_version, info.device_vendor, info.device_name,
+                             info.cpu_name, info.gpu_vendor, info.gpu_name,      info.locale};
+    for (size_t i = 0; i < sizeof strings / sizeof *strings; i++) CHECK(strings[i]);
+    char line[256];
+    CHECK_EQ_INT(COG_PLATFORM_LINUX, info.platform);
+    CHECK_EQ_STR("Linux", info.os_name);
+    first_line("uname -r", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_STR(line, info.os_version);
+    first_line("cat /sys/class/dmi/id/sys_vendor 2>/dev/null | sed 's/ *$//'", line, sizeof line);
+    CHECK_EQ_STR(line, info.device_vendor);
+    // The device tree's model where DMI names no product, as on arm64.
+    first_line("{ cat /sys/class/dmi/id/product_name; tr -d '\\0' </proc/device-tree/model; } 2>/dev/null | "
+               "sed -n '/[^ ]/{s/ *$//p;q;}'",
+               line, sizeof line);
+    CHECK_EQ_STR(line, info.device_name);
+    // Empty where the CPU names no model, as arm64's do.
+    first_line("sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n 1", line, sizeof line);
+    CHECK_EQ_STR(line, info.cpu_name);
+    first_line("getconf _NPROCESSORS_ONLN", line, sizeof line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.cpu_cores);
+    first_line("sed -n 's/^MemTotal: *\\([0-9]*\\) kB$/\\1/p' /proc/meminfo", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10) * 1024, info.ram_total);
+    CHECK(info.ram_available > 0);
+    CHECK(info.ram_available < info.ram_total);
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+}
+
+// The locale, from LC_ALL, LC_MESSAGES, then LANG, read once, at the first call, in a child each.
+
+TEST_CHILD(device_reads_lang_alone) {
+    unsetenv("LC_ALL");
+    unsetenv("LC_MESSAGES");
+    setenv("LANG", "de_DE.UTF-8", 1);
+    CHECK_EQ_STR("de-DE", cog_get_platform_info().locale);
+}
+
+TEST_CHILD(device_reads_lang_c) {
+    unsetenv("LC_ALL");
+    unsetenv("LC_MESSAGES");
+    setenv("LANG", "C", 1);
+    CHECK_EQ_STR("", cog_get_platform_info().locale);
+}
+
+TEST_CHILD(device_reads_lc_messages_before_lang) {
+    unsetenv("LC_ALL");
+    setenv("LC_MESSAGES", "fr_FR.UTF-8", 1);
+    setenv("LANG", "de_DE.UTF-8", 1);
+    CHECK_EQ_STR("fr-FR", cog_get_platform_info().locale);
+}
+
+TEST(on_linux_lang_de_de_utf8_gives_the_locale_de_de_lang_c_gives_none_and_lc_messages_comes_before_lang) {
+    struct test_child child;
+    SPAWN(device_reads_lang_alone, &child);
+    check_child(&child);
+    SPAWN(device_reads_lang_c, &child);
+    check_child(&child);
+    SPAWN(device_reads_lc_messages_before_lang, &child);
+    check_child(&child);
+}
+
+// The GPU fields: "" before the device, the adapter's after, offscreen and in an X11 window.
+
+static void check_the_gpu_around_on_linux(const cog_test_desc *desc) {
+    cog_platform_info before = cog_get_platform_info();
+    CHECK_EQ_STR("", before.gpu_vendor);
+    CHECK_EQ_STR("", before.gpu_name);
+    CHECK_EQ_INT(0, cog_test_run(desc, body_reading_the_gpu, nullptr));
+    CHECK(*name_after);
+    CHECK_EQ_STR(adapter_name, name_after);
+    CHECK_EQ_STR(adapter_vendor, vendor_after);
+}
+
+TEST_CHILD(device_reads_the_gpu_offscreen_on_linux) {
+    check_the_gpu_around_on_linux(&(cog_test_desc){.offscreen = true, .size = {64, 64}});
+}
+
+TEST(on_linux_offscreen_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
+    struct test_child child;
+    SPAWN(device_reads_the_gpu_offscreen_on_linux, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(device_reads_the_gpu_in_an_x11_window) {
+    unsetenv("WAYLAND_DISPLAY");
+    check_the_gpu_around_on_linux(&(cog_test_desc){.size = {64, 64}});
+}
+
+TEST(in_an_x11_window_the_gpu_fields_are_empty_before_the_device_and_the_adapters_vendor_and_name_after) {
+    const char *display = getenv("DISPLAY");
+    if (!display || !*display) SKIP("DISPLAY is not set, so no X11 window can open");
+    struct test_child child;
+    SPAWN(device_reads_the_gpu_in_an_x11_window, &child);
+    check_child(&child);
+}
+
+// URLs: from a worker to a stand-in xdg-open first on PATH, at the next frame, which writes its argument into a FIFO
+// the test reads, waiting for it with no time limit; nothing for NULL, "" or a bare path.
+
+static bool open_example_from_a_worker(void *, uint32_t) {
+    cog_open_url("https://example.com");
+    return true;
+}
+
+TEST_CHILD(device_opens_urls_through_xdg_open_on_linux) {
+    char folder[] = "/tmp/cog-xdg-open-XXXXXX";
+    CHECK(mkdtemp(folder));
+    char script[64], fifo[64], path[4096];
+    snprintf(script, sizeof script, "%s/xdg-open", folder);
+    FILE *file = fopen(script, "w");
+    CHECK(file);
+    if (!file) return;
+    fprintf(file, "#!/bin/sh\nprintf '%%s' \"$1\" >\"$COG_TEST_URL_FIFO\"\n");
+    fclose(file);
+    CHECK_EQ_INT(0, chmod(script, 0755));
+    snprintf(fifo, sizeof fifo, "%s/url", folder);
+    CHECK_EQ_INT(0, mkfifo(fifo, 0600));
+    setenv("COG_TEST_URL_FIFO", fifo, 1);
+    const char *system_path = getenv("PATH");
+    snprintf(path, sizeof path, "%s:%s", folder, system_path ? system_path : "");
+    setenv("PATH", path, 1);
+
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_loop_start();
+    cog_open_url(nullptr);
+    cog_open_url("");
+    cog_open_url("/usr/bin/xterm");
+    cog_job job = cog_job_run(open_example_from_a_worker, nullptr, 1, COG_JOB_HIGH);
+    // Waited for without running it here, so a worker runs it; with none, cog_job_wait runs it on this thread.
+    if (cog_job_get_worker_count() > 0)
+        while (!cog_job_is_done(job)) {}
+    else
+        cog_job_wait(job);
+    cog_job_release(job);
+    run_next_frame();
+    cog_loop_stop();
+
+    // Opening the FIFO waits until the stand-in opens it to write.
+    char url[128] = "";
+    FILE *reader = fopen(fifo, "r");
+    CHECK(reader);
+    if (reader) {
+        if (!fgets(url, sizeof url, reader)) url[0] = '\0';
+        fclose(reader);
+    }
+    CHECK_EQ_STR("https://example.com", url);
+    // No child of this process is left, running or a zombie: the one xdg-open was started by has been waited for.
+    errno = 0;
+    CHECK_EQ_INT(-1, waitpid(-1, nullptr, WNOHANG));
+    CHECK_EQ_INT(ECHILD, errno);
+    char command[96];
+    snprintf(command, sizeof command, "rm -rf '%s'", folder);
+    CHECK_EQ_INT(0, system(command));
+}
+
+TEST(on_linux_cog_open_url_from_a_worker_runs_xdg_open_with_it_leaving_no_zombie_and_null_empty_or_a_bare_path_does_nothing) {
+    struct test_child child;
+    SPAWN(device_opens_urls_through_xdg_open_on_linux, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_open_url: url is NULL\n"
+                 "ERROR: cog_open_url: url is empty\n"
+                 "ERROR: cog_open_url: url \"/usr/bin/xterm\" has no scheme, such as https:\n",
+                 after_version(&child));
+}
+
+// Keep-awake over D-Bus: a stand-in for the session's screensaver, served under dbus-run-session, answering Inhibit
+// with cookies counted from 1 and recording each Inhibit and UnInhibit it is handed, in order.
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    char calls[1024];
+    uint32_t call_count;
+    uint32_t cookies_given; // the stand-in's thread's
+} screensaver = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER};
+
+static void screensaver_record(const char *call) {
+    pthread_mutex_lock(&screensaver.lock);
+    size_t length = strlen(screensaver.calls);
+    snprintf(screensaver.calls + length, sizeof screensaver.calls - length, "%s", call);
+    screensaver.call_count++;
+    pthread_cond_broadcast(&screensaver.changed);
+    pthread_mutex_unlock(&screensaver.lock);
+}
+
+static void screensaver_handle(DBusMessage *call) {
+    char record[256];
+    bool on_path = standin_dbus.dbus_message_has_path(call, "/org/freedesktop/ScreenSaver");
+    if (on_path && standin_dbus.dbus_message_is_method_call(call, "org.freedesktop.ScreenSaver", "Inhibit")) {
+        const char *application = "", *reason = "";
+        standin_dbus.dbus_message_get_args(call, nullptr, DBUS_TYPE_STRING, &application, DBUS_TYPE_STRING, &reason,
+                                           DBUS_TYPE_INVALID);
+        uint32_t cookie = ++screensaver.cookies_given;
+        DBusMessage *reply = standin_dbus.dbus_message_new_method_return(call);
+        if (reply) standin_dbus.dbus_message_append_args(reply, DBUS_TYPE_UINT32, &cookie, DBUS_TYPE_INVALID);
+        standin_send(reply);
+        snprintf(record, sizeof record, "Inhibit %s, %s: %u; ", application, reason, cookie);
+        screensaver_record(record);
+        return;
+    }
+    if (on_path && standin_dbus.dbus_message_is_method_call(call, "org.freedesktop.ScreenSaver", "UnInhibit")) {
+        uint32_t cookie = 0;
+        standin_dbus.dbus_message_get_args(call, nullptr, DBUS_TYPE_UINT32, &cookie, DBUS_TYPE_INVALID);
+        snprintf(record, sizeof record, "UnInhibit %u; ", cookie);
+        screensaver_record(record);
+    }
+    // The rest, Peer's Ping among them, answered empty where an answer is wanted.
+    if (!standin_dbus.dbus_message_get_no_reply(call))
+        standin_send(standin_dbus.dbus_message_new_method_return(call));
+}
+
+// Waits, with no time limit, until the stand-in has recorded count calls, then copies what it recorded.
+static void screensaver_wait_for_calls(uint32_t count, char *copy, size_t size) {
+    pthread_mutex_lock(&screensaver.lock);
+    while (screensaver.call_count < count) pthread_cond_wait(&screensaver.changed, &screensaver.lock);
+    snprintf(copy, size, "%s", screensaver.calls);
+    pthread_mutex_unlock(&screensaver.lock);
+}
+
+TEST_CHILD(device_inhibits_the_screensaver_on_linux) {
+    CHECK(standin_serve_as("org.freedesktop.ScreenSaver", screensaver_handle));
+    char calls[1024];
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_loop_start();
+    screensaver_wait_for_calls(1, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; ", calls);
+    run_next_frame();
+    // Inhibit's answer received, so that releasing reads its cookie; UnInhibit waits for the next frame.
+    cog_linux_screensaver_sync();
+    cog_set_keep_awake(false);
+    screensaver_wait_for_calls(1, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; ", calls);
+    run_next_frame();
+    screensaver_wait_for_calls(2, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; ", calls);
+    cog_set_keep_awake(true);
+    run_next_frame();
+    screensaver_wait_for_calls(3, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; Inhibit test-platform, Playing a game: 2; ",
+                 calls);
+    cog_linux_screensaver_sync();
+    cog_loop_stop();
+    screensaver_wait_for_calls(4, calls, sizeof calls);
+    CHECK_EQ_STR("Inhibit test-platform, Playing a game: 1; UnInhibit 1; Inhibit test-platform, Playing a game: 2; "
+                 "UnInhibit 2; ",
+                 calls);
+}
+
+TEST(under_dbus_keep_awake_inhibits_the_sessions_screensaver_as_a_run_starts_and_uninhibits_its_cookie_at_the_frame_after_false) {
+    if (!dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL)) SKIP("libdbus-1.so.3 could not be loaded");
+    struct test_child child;
+    RUN_UNDER_DBUS(device_inhibits_the_screensaver_on_linux, &child);
+    check_child(&child);
+}
+
+// Keep-awake taken, let go and taken again over frames, then let go as the engine stops: the run goes on, logging
+// nothing, where no screensaver answers.
+static void switch_keep_awake_over_frames(void) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_loop_start();
+    run_next_frame();
+    cog_set_keep_awake(false);
+    run_next_frame();
+    cog_set_keep_awake(true);
+    run_next_frame();
+    cog_loop_stop();
+    CHECK_EQ_UINT(3, cog_loop_frames());
+}
+
+TEST_CHILD(device_keeps_awake_without_a_session_bus_on_linux) {
+    // No bus named, and a runtime folder of the test's own, which holds no bus socket.
+    unsetenv("DBUS_SESSION_BUS_ADDRESS");
+    char runtime[] = "/tmp/cog-runtime-XXXXXX";
+    CHECK(mkdtemp(runtime));
+    setenv("XDG_RUNTIME_DIR", runtime, 1);
+    switch_keep_awake_over_frames();
+    CHECK_EQ_INT(0, rmdir(runtime));
+}
+
+TEST(without_a_session_bus_keep_awake_logs_no_error_and_the_run_goes_on) {
+    struct test_child child;
+    SPAWN(device_keeps_awake_without_a_session_bus_on_linux, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(device_keeps_awake_without_a_screensaver_on_linux) {
+    switch_keep_awake_over_frames();
+}
+
+TEST(on_a_session_bus_with_no_screensaver_keep_awake_logs_no_error_and_the_run_goes_on) {
+    if (!dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL)) SKIP("libdbus-1.so.3 could not be loaded");
+    struct test_child child;
+    RUN_UNDER_DBUS(device_keeps_awake_without_a_screensaver_on_linux, &child);
+    check_child(&child);
+}
+
+// Keep-awake on Wayland: an idle inhibitor on the window's surface from the start, none at the step after false,
+// again at the step after true, and none once the engine stops. The window's surface is a fake one, so no GPU device is
+// made, and DISPLAY is unset, so the window is Wayland's whatever the compositor lacks.
+
+static bool inhibited_at_start, inhibited_after_false, inhibited_after_true;
+
+static int body_switching_the_idle_inhibitor(void *) {
+    inhibited_at_start = cog_wayland_idle_inhibitor();
+    cog_set_keep_awake(false);
+    cog_test_step();
+    inhibited_after_false = cog_wayland_idle_inhibitor();
+    cog_set_keep_awake(true);
+    cog_test_step();
+    inhibited_after_true = cog_wayland_idle_inhibitor();
+    return 0;
+}
+
+static cog_gfx_texture acquire_fake(void) {
+    return (cog_gfx_texture){1};
+}
+
+static void present_nothing(void) {}
+
+TEST_CHILD(device_inhibits_idle_on_wayland) {
+    unsetenv("DISPLAY");
+    cog_hooks.acquire = acquire_fake;
+    cog_hooks.present = present_nothing;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {64, 64}}, body_switching_the_idle_inhibitor, nullptr));
+    CHECK(inhibited_at_start);
+    CHECK(!inhibited_after_false);
+    CHECK(inhibited_after_true);
+    CHECK(!cog_wayland_idle_inhibitor());
+}
+
+// Why no Wayland window can hold an idle inhibitor here, NULL when one can: a compositor offering xdg-shell and
+// idle-inhibit is needed.
+static const char *why_no_idle_inhibitor(void) {
+    const char *why = cog_wayland_connect();
+    if (why) return why;
+    bool offered = cog_wayland_wm_base && cog_wayland_idle_inhibit_manager;
+    cog_wayland_disconnect();
+    return offered ? nullptr : "the Wayland compositor lacks xdg-shell or idle-inhibit";
+}
+
+TEST(on_wayland_keep_awake_holds_an_idle_inhibitor_on_the_windows_surface_not_after_false_again_after_true_none_once_stopped) {
+    const char *why_not = why_no_idle_inhibitor();
+    if (why_not) SKIP("%s", why_not);
+    struct test_child child;
+    SPAWN(device_inhibits_idle_on_wayland, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // The one line telling that the window is Wayland's anyway, where the compositor lacks what X11 would be taken for.
+    static const char anyway[] = "WARN: cog_run: the window is Wayland's anyway";
+    const char *output = after_version(&child);
+    if (strncmp(output, anyway, sizeof anyway - 1) == 0) output = strchr(output, '\n') + 1;
+    CHECK_EQ_STR("", output);
 }
 
 #endif

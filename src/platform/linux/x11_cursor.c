@@ -79,6 +79,14 @@ void cog_x11_apply_cursor(const cog_window_changes *changes) {
     show();
 }
 
+// The lock held or let go: reported, shown, and the mouse's delta taken from raw motion while it is held.
+static void set_locked(bool locked) {
+    cursor.locked = locked;
+    cog_window_report_cursor_locked(locked);
+    cog_x11_set_mouse_locked(locked);
+    show();
+}
+
 void cog_x11_hold_cursor(void) {
     bool wanted = cursor.lock_asked && cog_window_reported()->focused;
     if (wanted == cursor.locked) return;
@@ -91,9 +99,7 @@ void cog_x11_hold_cursor(void) {
     } else {
         cog_xlib.XUngrabPointer(connection, CurrentTime);
     }
-    cursor.locked = wanted;
-    cog_window_report_cursor_locked(wanted);
-    show();
+    set_locked(wanted);
 }
 
 void cog_x11_cursor_focus_lost(void) {
@@ -102,8 +108,5 @@ void cog_x11_cursor_focus_lost(void) {
 }
 
 void cog_x11_cursor_unmapped(void) {
-    if (!cursor.locked) return;
-    cursor.locked = false;
-    cog_window_report_cursor_locked(false);
-    show();
+    if (cursor.locked) set_locked(false);
 }

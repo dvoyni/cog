@@ -1,7 +1,7 @@
-// libwayland-client and libdecor loaded at run time into cog_wayland and cog_libdecor (architecture.md, Platform code;
-// wayland.h): dlopen'd once, as the first window opens, so a windowless run never loads them; the connection to the
-// compositor with the interfaces it announces, its seat's capabilities and its outputs' scales; and the choice between
-// Wayland and X11.
+// libwayland-client, libdecor and libwayland-cursor loaded at run time into cog_wayland, cog_libdecor and
+// cog_wayland_cursor (architecture.md, Platform code; wayland.h): dlopen'd once, as the first window opens or its
+// cursor first needs the theme, so a windowless run never loads them; the connection to the compositor with the
+// interfaces it announces, its seat and its outputs' scales; and the choice between Wayland and X11.
 
 #include "platform/linux/wayland.h"
 #include "cog.h"
@@ -13,8 +13,10 @@
 
 cog_wayland_functions cog_wayland;
 cog_libdecor_functions cog_libdecor;
+cog_wayland_cursor_functions cog_wayland_cursor;
 const char *cog_wayland_library = "libwayland-client.so.0";
 const char *cog_libdecor_library = "libdecor-0.so.0";
+const char *cog_wayland_cursor_library = "libwayland-cursor.so.0";
 
 // Opens library and fills a table's count function pointers, fields, each by its name in names, in the table's order:
 // NULL, or why it could not, written into why_not.
@@ -61,6 +63,17 @@ const char *cog_libdecor_load(void) {
                           why_not, sizeof why_not);
 }
 
+const char *cog_wayland_cursor_load(void) {
+    static bool tried;
+    static char why_not[256];
+    if (tried) return why_not[0] ? why_not : nullptr;
+    tried = true;
+    static const char *const names[] = {COG_WAYLAND_CURSOR_FUNCTIONS(COG_FUNCTION_NAME)};
+    static_assert(sizeof names / sizeof *names * sizeof(void (*)(void)) == sizeof cog_wayland_cursor);
+    return load_functions(cog_wayland_cursor_library, names, sizeof names / sizeof *names,
+                          (void (**)(void))&cog_wayland_cursor, why_not, sizeof why_not);
+}
+
 #undef COG_FUNCTION_NAME
 
 // ---- The choice
@@ -100,7 +113,12 @@ struct xdg_wm_base *cog_wayland_wm_base;
 struct zxdg_decoration_manager_v1 *cog_wayland_decoration_manager;
 struct wp_viewporter *cog_wayland_viewporter;
 struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
+struct zwp_idle_inhibit_manager_v1 *cog_wayland_idle_inhibit_manager;
 struct wl_seat *cog_wayland_seat;
+struct wl_shm *cog_wayland_shm;
+struct wp_cursor_shape_manager_v1 *cog_wayland_cursor_shape_manager;
+struct zwp_relative_pointer_manager_v1 *cog_wayland_relative_pointer_manager;
+struct zwp_pointer_constraints_v1 *cog_wayland_pointer_constraints;
 struct zwp_text_input_manager_v3 *cog_wayland_text_input_manager;
 
 static void answer_ping(void *, struct xdg_wm_base *wm_base, uint32_t serial) {
@@ -115,8 +133,10 @@ static uint32_t seat_capabilities;
 
 static void hear_seat_capabilities(void *, struct wl_seat *, uint32_t capabilities) {
     seat_capabilities = capabilities;
-    // Before the window opens, cog_wayland_open_keyboard reads them.
-    if (cog_wayland_surface()) cog_wayland_follow_keyboard_capability(capabilities & WL_SEAT_CAPABILITY_KEYBOARD);
+    // Before the window opens, cog_wayland_open_keyboard and cog_wayland_open_pointer read them.
+    if (!cog_wayland_surface()) return;
+    cog_wayland_follow_keyboard_capability(capabilities & WL_SEAT_CAPABILITY_KEYBOARD);
+    cog_wayland_follow_pointer_capability(capabilities & WL_SEAT_CAPABILITY_POINTER);
 }
 
 static void hear_seat_name(void *, struct wl_seat *, const char *) {}
@@ -223,12 +243,27 @@ static void note_global(void *, struct wl_registry *, uint32_t name, const char 
                !cog_wayland_fractional_scale_manager) {
         cog_wayland_fractional_scale_manager =
             wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name) == 0 &&
+               !cog_wayland_idle_inhibit_manager) {
+        cog_wayland_idle_inhibit_manager = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0 && !cog_wayland_seat) {
         // Version 10 would have the keyboard send its own repeats, which cog makes itself.
         cog_wayland_seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 9 ? version : 9);
         wl_seat_add_listener(cog_wayland_seat, &seat_listener, nullptr);
     } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0 && !cog_wayland_text_input_manager) {
         cog_wayland_text_input_manager = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0 && !cog_wayland_shm) {
+        cog_wayland_shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0 &&
+               !cog_wayland_cursor_shape_manager) {
+        cog_wayland_cursor_shape_manager = wl_registry_bind(registry, name, &wp_cursor_shape_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_relative_pointer_manager_v1_interface.name) == 0 &&
+               !cog_wayland_relative_pointer_manager) {
+        cog_wayland_relative_pointer_manager =
+            wl_registry_bind(registry, name, &zwp_relative_pointer_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0 &&
+               !cog_wayland_pointer_constraints) {
+        cog_wayland_pointer_constraints = wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1);
     } else if (strcmp(interface, wl_output_interface.name) == 0 && version >= 2) {
         bind_output(name, version);
     }
@@ -278,7 +313,12 @@ void cog_wayland_disconnect(void) {
     cog_wayland_decoration_manager = nullptr;
     cog_wayland_viewporter = nullptr;
     cog_wayland_fractional_scale_manager = nullptr;
+    cog_wayland_idle_inhibit_manager = nullptr;
     cog_wayland_seat = nullptr;
+    cog_wayland_shm = nullptr;
+    cog_wayland_cursor_shape_manager = nullptr;
+    cog_wayland_relative_pointer_manager = nullptr;
+    cog_wayland_pointer_constraints = nullptr;
     cog_wayland_text_input_manager = nullptr;
     seat_capabilities = 0;
     output_count = 0;

@@ -27,6 +27,12 @@
 // fractional-scale and the viewporter; else the surface's preferred buffer scale, where wl_surface 6 tells it; else
 // the largest integer scale of the outputs the surface is on (wayland.c). A change of scale keeps the logical size, so
 // it gives a resize.
+//
+// Keep-awake: while it holds, an idle inhibitor on the surface, where the compositor offers idle-inhibit, made as the
+// window opens or as keep-awake is taken, whichever is later, and destroyed as it is let go.
+//
+// The pointer is wayland_mouse.c's, taken as the window opens, and the cursor wayland_cursor.c's, given the cursor's
+// changes as the window's are, its lock held or let go after each frame's events.
 
 // readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -50,6 +56,10 @@ static struct libdecor *libdecor_context;
 static struct libdecor_frame *libdecor_frame;
 static struct wp_viewport *viewport;                 // where the scale is fractional
 static struct wp_fractional_scale_v1 *fractional_scale; // likewise
+static struct zwp_idle_inhibitor_v1 *idle_inhibitor;    // while kept awake, where the compositor offers idle-inhibit
+
+// Keep-awake as device.c last set it.
+static bool kept_awake;
 
 // Whether the first configure has been acknowledged, and whether the window has opened, reporting its state since.
 static bool acknowledged, opened;
@@ -345,6 +355,29 @@ static const struct wp_fractional_scale_v1_listener fractional_scale_listener = 
     .preferred_scale = hear_preferred_scale,
 };
 
+// ---- Keep-awake
+
+// Makes the idle inhibitor, or destroys it, as keep-awake, the surface and the compositor have it.
+static void follow_keep_awake(void) {
+    bool wanted = kept_awake && surface && cog_wayland_idle_inhibit_manager;
+    if (wanted == (idle_inhibitor != nullptr)) return;
+    if (wanted) {
+        idle_inhibitor = zwp_idle_inhibit_manager_v1_create_inhibitor(cog_wayland_idle_inhibit_manager, surface);
+    } else {
+        zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
+        idle_inhibitor = nullptr;
+    }
+}
+
+void cog_wayland_keep_awake(bool awake) {
+    kept_awake = awake;
+    follow_keep_awake();
+}
+
+struct zwp_idle_inhibitor_v1 *cog_wayland_idle_inhibitor(void) {
+    return idle_inhibitor;
+}
+
 // ---- Opening, applying and reading
 
 // The app_id, the executable's file name, from /proc/self/exe; "cog" where it cannot be read.
@@ -430,7 +463,7 @@ static void make_toplevel(void) {
 const char *cog_wayland_open_window(const cog_window_changes *changes) {
     surface = wl_compositor_create_surface(cog_wayland_compositor);
     wl_surface_add_listener(surface, &surface_listener, nullptr);
-    cog_wayland_open_keyboard();
+    follow_keep_awake();
     if (cog_wayland_fractional_scale_manager && cog_wayland_viewporter) {
         viewport = wp_viewporter_get_viewport(cog_wayland_viewporter, surface);
         fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(cog_wayland_fractional_scale_manager,
@@ -450,6 +483,9 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
         if (dispatch(true) < 0) return "the Wayland compositor closed the connection before configuring the window";
     opened = true;
     report();
+    cog_wayland_open_keyboard();
+    cog_wayland_open_pointer();
+    cog_wayland_apply_cursor(changes);
     cog_wayland_apply_text_input(changes);
     // Fullscreen once open, as a libdecor frame takes it only once mapped.
     if (changes->fullscreen_set && changes->fullscreen) {
@@ -462,6 +498,7 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
 
 void cog_wayland_apply_window_changes(const cog_window_changes *changes) {
     cog_wayland_apply_text_input(changes);
+    cog_wayland_apply_cursor(changes);
     if (changes->title) set_title(changes->title);
     if (!changes->size.w && !changes->min_size.w && !changes->resizable_set && !changes->fullscreen_set) return;
     if (changes->resizable_set) window.resizable = changes->resizable;
@@ -500,6 +537,7 @@ void cog_wayland_read_events(void) {
     reading_events = false;
     if (report_held) report();
     report_held = false;
+    cog_wayland_hold_cursor();
     cog_wayland_repeat_keys();
     cog_wayland_read_ime();
 }
@@ -533,4 +571,8 @@ struct libdecor_frame *cog_wayland_libdecor_frame(void) {
 
 cog_size cog_wayland_logical_size(void) {
     return window.logical;
+}
+
+float cog_wayland_scale(void) {
+    return window.scale;
 }
