@@ -17,6 +17,7 @@ function memoryBytes() {
 }
 
 const utf8Decoder = new TextDecoder();
+const utf8Encoder = new TextEncoder();
 
 // The text of length bytes of UTF-8 at pointer in the game's memory.
 function readText(pointer, length) {

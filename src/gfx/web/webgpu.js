@@ -83,8 +83,6 @@ function readStringView(address) {
   return readText(data, length);
 }
 
-const utf8Encoder = new TextEncoder();
-
 // The callback, and the payloads webgpu.h calls its userdata, of the callback info of type struct at address; every
 // mode is delivered alike.
 function readCallbackInfo(address, struct) {
