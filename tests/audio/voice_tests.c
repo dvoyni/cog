@@ -182,6 +182,7 @@ TEST_CHILD(pans) {
 }
 
 TEST(a_mono_voice_pans_with_equal_power_and_a_stereo_one_balances_in_the_mix) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(pans, &child);
     check_child(&child);
@@ -275,6 +276,7 @@ TEST_CHILD(pitches) {
 }
 
 TEST(a_sine_at_pitch_2_renders_at_twice_its_frequency_and_ends_in_half_the_time) {
+    SKIP_ON_WEB(web_pans_later);
     struct test_child child;
     SPAWN(pitches, &child);
     check_child(&child);

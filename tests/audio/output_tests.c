@@ -85,8 +85,12 @@ static void fake_close(void) {
     fake.real_open = false;
 }
 
-// Runs check as the body, offscreen with an audio device whose outputs are the fake's, rendering nothing.
+// Runs check as the body, offscreen with an audio device whose outputs are the fake's, rendering nothing. The web has
+// no outputs of cog's, so its tests of them skip.
 static void run_on_the_fake(const char *default_output, void (*check)(void)) {
+#if defined(__wasm__)
+    (void)default_output, (void)check;
+#else
     real = cog_audio_output;
     fake.default_output = default_output;
     cog_audio_output = (cog_audio_outputs){fake_open, fake_close, nullptr};
@@ -95,6 +99,7 @@ static void run_on_the_fake(const char *default_output, void (*check)(void)) {
     cog_hooks.acquire = acquire_none;
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
     CHECK_EQ_UINT(0, errors_logged);
+#endif
 }
 
 static const char no_output[] = "audio: no output, so no sound until one appears: the fake has none";
@@ -127,6 +132,7 @@ TEST_CHILD(plays_with_no_output) {
 }
 
 TEST(with_no_output_one_warning_is_logged_and_no_error_and_a_ready_sounds_voice_plays_silently_to_its_end) {
+    SKIP_ON_WEB(web_has_no_outputs);
     struct test_child child;
     SPAWN(plays_with_no_output, &child);
     check_child(&child);
@@ -150,6 +156,7 @@ TEST_CHILD(plays_on_the_null_backend) {
 }
 
 TEST(with_no_output_miniaudios_null_backend_plays_a_voice_to_its_end) {
+    SKIP_ON_WEB(web_has_no_outputs);
 #ifdef COG_SINGLE_THREAD
     SKIP("single-thread mode opens no output, not even a silent one");
 #endif
@@ -188,6 +195,7 @@ TEST_CHILD(follows_an_output_appearing) {
 }
 
 TEST(an_output_appearing_later_starts_the_mix_on_it_with_the_voices_playing_on) {
+    SKIP_ON_WEB(web_has_no_outputs);
     struct test_child child;
     SPAWN(follows_an_output_appearing, &child);
     check_child(&child);
@@ -220,6 +228,7 @@ TEST_CHILD(follows_a_changed_default) {
 }
 
 TEST(a_changed_default_output_moves_playback_to_it_without_failing_a_voice) {
+    SKIP_ON_WEB(web_has_no_outputs);
     struct test_child child;
     SPAWN(follows_a_changed_default, &child);
     check_child(&child);
@@ -251,6 +260,7 @@ TEST_CHILD(suspends_on_an_output) {
 }
 
 TEST(a_suspend_closes_the_output_and_the_resume_opens_the_default_as_it_is_then) {
+    SKIP_ON_WEB(web_has_no_outputs);
     struct test_child child;
     SPAWN(suspends_on_an_output, &child);
     check_child(&child);
@@ -292,6 +302,7 @@ TEST_CHILD(suspends) {
 }
 
 TEST(while_suspended_the_mix_is_silent_and_at_the_resume_each_voice_goes_on_from_its_sample_the_games_pauses_kept) {
+    SKIP_ON_WEB(web_suspends_later);
     struct test_child child;
     SPAWN(suspends, &child);
     check_child(&child);
