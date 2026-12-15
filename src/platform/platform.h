@@ -972,6 +972,27 @@ typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *pay
 // must not call this again. An exception fn leaves is logged and cleared.
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
 
+// A call into the activity alive's native side, such as ANativeActivity_setWindowFlags.
+typedef void (*cog_android_native_activity_fn)(ANativeActivity *activity, void *payload);
+
+// Calls fn with the activity alive and payload, from any thread, under the lock cog_android_call_activity takes, and
+// gives whether it did: whatever the activity's class, but not outside an app or between an onDestroy and the next
+// onCreate. fn must not wait for the UI thread, nor call either again.
+bool cog_android_call_native_activity(cog_android_native_activity_fn fn, void *payload);
+
+// ---- Android's device calls (architecture.md, Platform info and device): platform/android/device.c's
+
+// Called by each ANativeActivity_onCreate, on the UI thread with the activity's lock held: keep-awake set on activity
+// as the game wants it.
+void cog_android_device_take_activity(ANativeActivity *activity);
+
+// The one place each device call reaches Android, on cog's main thread inside cog_android_call_activity: the real
+// calls unless a test puts stand-ins in place. cog_android_start_activity calls the activity's startActivity(intent),
+// and cog_android_vibrate the vibrator's vibrate(VibrationEffect.createOneShot(milliseconds, amplitude)), amplitude
+// from 1 to 255 or -1, Vibrator.DEFAULT_AMPLITUDE. Either may leave a Java exception pending, which the caller logs.
+extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
+extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
+
 // ---- Android's disks (architecture.md, Files: Disk roots)
 
 // Takes what the disks need from the app's first activity, on the UI thread before main() starts, so every thread of

@@ -1,5 +1,5 @@
 // Platform info and the device calls on the native systems whose own answers come with their tickets: iOS's with
-// #1647 and Android's with #1662. Until then they tell nothing and do nothing.
+// #1647. Until then they tell nothing and do nothing.
 
 #include "platform/platform.h"
 
