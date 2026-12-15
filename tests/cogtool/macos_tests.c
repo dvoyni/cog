@@ -3,7 +3,7 @@
 // and the bundled game run from Contents/MacOS. The build passes, after cogtool's arguments, the game linked
 // statically and dynamically, then the dynamic library, which on macOS is libcog.dylib.
 
-// getenv and stat, which glibc declares under -std=c23 only when asked, before the first header.
+// stat, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
 #include "scratch.h"
@@ -54,7 +54,7 @@ static inputs make_inputs(const char *out, const char *game, const char *library
 // sign.
 static const char *fake_game(const char *library) {
     const char *path = in_scratch("game");
-    return write_macho(path, macho_arm64, macho_execute, library) ? path : nullptr;
+    return write_macho(path, macho_arm64, macho_execute, macho_macos, library) ? path : nullptr;
 }
 
 // The path of name inside the app.
@@ -213,10 +213,10 @@ SCRATCH_TEST(bundle_macos_refuses_notarize_without_sign_a_binary_not_arm64_mach_
     CHECK(write_file(text, "#!/bin/sh\n", 10));
     BUNDLE_FAILS(in, "text game: not an arm64 Mach-O executable", text);
     const char *intel = in_scratch("intel game");
-    CHECK(write_macho(intel, macho_x86_64, macho_execute, nullptr));
+    CHECK(write_macho(intel, macho_x86_64, macho_execute, macho_macos, nullptr));
     BUNDLE_FAILS(in, "intel game: not an arm64 Mach-O executable: a Mach-O for x86_64", intel);
     const char *library = in_scratch("libgame.dylib");
-    CHECK(write_macho(library, macho_arm64, macho_dylib, nullptr));
+    CHECK(write_macho(library, macho_arm64, macho_dylib, macho_macos, nullptr));
     BUNDLE_FAILS(in, "libgame.dylib: not an arm64 Mach-O executable", library);
     const char *universal = in_scratch("universal game");
     CHECK(write_file(universal, "\xca\xfe\xba\xbe\x00\x00\x00\x02", 8));
@@ -278,29 +278,6 @@ SCRATCH_TEST(off_a_mac_the_app_is_written_unsigned_with_a_warning_and_sign_is_re
 
 // ---- on a Mac, with Apple's tools
 
-#if defined(__APPLE__)
-#define ON_A_MAC()
-#else
-#define ON_A_MAC() SKIP("Apple's tools run on a Mac alone")
-#endif
-
-// Runs one of Apple's tools, at its path, with its arguments, into *child.
-#define APPLE(child, ...)                                                                                            \
-    do {                                                                                                             \
-        const char *argv_[] = {__VA_ARGS__, nullptr};                                                                \
-        RUN_PROGRAM(argv_, (child));                                                                                 \
-    } while (0)
-
-// Checks plutil reads key from the plist at path as raw.
-static void check_plutil_reads(const char *path, const char *key, const char *raw) {
-    struct test_child child;
-    APPLE(&child, "/usr/bin/plutil", "-extract", key, "raw", "-o", "-", path);
-    CHECK_EQ_INT(0, child.exit_code);
-    char *newline = strchr(child.output, '\n');
-    if (newline) *newline = '\0';
-    CHECK_EQ_STR(raw, child.output);
-}
-
 SCRATCH_TEST(plutil_accepts_the_info_plist_and_reads_back_each_key) {
     ON_A_MAC();
     inputs in = make_inputs("out", game(false), nullptr);
@@ -313,7 +290,7 @@ SCRATCH_TEST(plutil_accepts_the_info_plist_and_reads_back_each_key) {
     for (size_t i = 0; i < plist_key_count + 1; i++) {
         const char *key = i < plist_key_count ? plist_keys[i].key : "CFBundleExecutable";
         const char *raw = i < plist_key_count ? plist_keys[i].raw : base_name(in.game);
-        check_plutil_reads(info, key, raw);
+        CHECK(plutil_reads(info, key, raw));
     }
 }
 
@@ -416,81 +393,21 @@ SCRATCH_TEST(the_plist_writer_nests_dicts_and_arrays_and_escapes_text_as_plutil_
     struct test_child child;
     APPLE(&child, "/usr/bin/plutil", "-lint", path);
     CHECK_EQ_INT(0, child.exit_code);
-    for (size_t i = 0; i < sizeof expected / sizeof *expected; i++) check_plutil_reads(path, expected[i].key, expected[i].raw);
+    for (size_t i = 0; i < sizeof expected / sizeof *expected; i++)
+        CHECK(plutil_reads(path, expected[i].key, expected[i].raw));
 }
 
 // ---- --sign, on GitHub Actions' macOS runner alone
 
-// The identity --sign's test signs with, self-signed for code signing.
-#define SIGNER "cogtool test signer"
-
-static const char signer_config[] = "[req]\n"
-                                    "distinguished_name = dn\n"
-                                    "x509_extensions = ext\n"
-                                    "prompt = no\n"
-                                    "[dn]\n"
-                                    "CN = " SIGNER "\n"
-                                    "[ext]\n"
-                                    "basicConstraints = critical,CA:false\n"
-                                    "keyUsage = critical,digitalSignature\n"
-                                    "extendedKeyUsage = critical,codeSigning\n";
-
-// The user's keychain search list as it was before the test, restored after it.
-static path_buffer search_list[16];
-static int search_list_count;
-
-// Reads the user's keychain search list into search_list: security prints each keychain on its line, quoted.
-static bool read_search_list(void) {
-    struct test_child child;
-    const char *argv[] = {"/usr/bin/security", "list-keychains", "-d", "user", nullptr};
-    if (!test_run_program(argv, &child, __FILE__, __LINE__) || child.exit_code != 0) return false;
-    search_list_count = 0;
-    for (const char *at = child.output; (at = strchr(at, '"')) && search_list_count < 16;) {
-        const char *end = strchr(at + 1, '"');
-        if (!end) break;
-        snprintf(search_list[search_list_count++], sizeof(path_buffer), "%.*s", (int)(end - at - 1), at + 1);
-        at = end + 1;
-    }
-    return search_list_count > 0;
-}
-
-// Sets the user's keychain search list to first, where given, then search_list.
-static void set_search_list(const char *first) {
-    const char *argv[24] = {"/usr/bin/security", "list-keychains", "-d", "user", "-s"};
-    int count = 5;
-    if (first) argv[count++] = first;
-    for (int i = 0; i < search_list_count; i++) argv[count++] = search_list[i];
-    struct test_child child;
-    if (test_run_program(argv, &child, __FILE__, __LINE__) && child.exit_code != 0) printf("    %s", child.output);
-}
-
-// Makes the self-signed identity in a new keychain at keychain, puts it on the search list, and signs the app with it.
-static void sign_with_a_keychain(const char *keychain) {
-    const char *config = in_scratch("signer.cnf"), *key = in_scratch("signer.key"), *cert = in_scratch("signer.pem"),
-               *p12 = in_scratch("signer.p12");
-    CHECK(write_file(config, signer_config, sizeof signer_config - 1));
-    struct test_child child;
-    APPLE(&child, "/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
-          "-days", "2", "-config", config);
-    CHECK_EQ_INT(0, child.exit_code);
-    APPLE(&child, "/usr/bin/openssl", "pkcs12", "-export", "-inkey", key, "-in", cert, "-out", p12, "-passout",
-          "pass:cogtool");
-    CHECK_EQ_INT(0, child.exit_code);
-    APPLE(&child, "/usr/bin/security", "create-keychain", "-p", "cogtool", keychain);
-    CHECK_EQ_INT(0, child.exit_code);
-    set_search_list(keychain);
-    APPLE(&child, "/usr/bin/security", "unlock-keychain", "-p", "cogtool", keychain);
-    CHECK_EQ_INT(0, child.exit_code);
-    APPLE(&child, "/usr/bin/security", "import", p12, "-k", keychain, "-P", "cogtool", "-T", "/usr/bin/codesign");
-    CHECK_EQ_INT(0, child.exit_code);
-    APPLE(&child, "/usr/bin/security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k",
-          "cogtool", keychain);
-    CHECK_EQ_INT(0, child.exit_code);
-
+SCRATCH_TEST(sign_with_a_self_signed_identity_in_a_temporary_keychain_signs_with_the_hardened_runtime) {
+    ON_A_MAC();
+    NEEDS_A_DISPOSABLE_RUNNER();
+    CHECK(make_signer());
     inputs in = make_inputs("out", game(true), test_arg(5));
     NEEDS_GAME(in.game);
     BUNDLE_OK(in, "--sign", SIGNER, in.game);
     // Its flags at the first verbosity, its authorities at the second.
+    struct test_child child;
     APPLE(&child, "/usr/bin/codesign", "-dvv", in.app);
     if (!strstr(child.output, "(runtime)")) printf("    %s", child.output);
     CHECK(strstr(child.output, "(runtime)"));
@@ -498,21 +415,4 @@ static void sign_with_a_keychain(const char *keychain) {
     APPLE(&child, "/usr/bin/codesign", "-dvv", in_app(&in, "Contents/MacOS/libcog.dylib"));
     CHECK(strstr(child.output, "(runtime)"));
     CHECK(strstr(child.output, "Authority=" SIGNER));
-}
-
-SCRATCH_TEST(sign_with_a_self_signed_identity_in_a_temporary_keychain_signs_with_the_hardened_runtime) {
-    ON_A_MAC();
-    const char *actions = getenv("GITHUB_ACTIONS");
-    if (!actions || strcmp(actions, "true") != 0)
-        SKIP("it puts a temporary keychain on the user's search list, so it runs on GitHub Actions' disposable macOS "
-             "runner alone");
-    CHECK(read_search_list());
-    path_buffer keychain;
-    snprintf(keychain, sizeof keychain, "%s/cogtool.keychain-db", scratch_root);
-    sign_with_a_keychain(keychain);
-    // However it ended: the search list as it was, and the keychain gone.
-    set_search_list(nullptr);
-    struct test_child child;
-    const char *argv[] = {"/usr/bin/security", "delete-keychain", keychain, nullptr};
-    test_run_program(argv, &child, __FILE__, __LINE__);
 }

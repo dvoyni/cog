@@ -534,6 +534,14 @@ jobs:
               zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # The minimal example, built for the Simulator and bundled by the host's
+      # cogtool, which the Debug step installed, starts in a Simulator device
+      # of the script's own, booted with no window, and logs cog's start line.
+      - name: Simulator app
+        if: ${{ !cancelled() }}
+        run: |
+          zig build examples -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
+          tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip 2>&1 | tee -a zig-build.log
       # Apple clang links a program with the macOS zips' README lines and runs
       # it, and clang++ compiles cog.h as C++.
       - name: Apple clang

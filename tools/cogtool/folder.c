@@ -19,22 +19,6 @@ static uint16_t read_le16(const uint8_t *at) {
     return (uint16_t)(at[0] | at[1] << 8);
 }
 
-// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
-// folder path needs, or beneath path as a folder.
-static void check_place(const bundle *b, const char *path) {
-    size_t length = strlen(path);
-    for (size_t i = 0; i < b->shipped_count; i++) {
-        const char *shipped = b->shipped[i].path;
-        size_t shipped_length = strlen(shipped);
-        bool same = strcmp(shipped, path) == 0;
-        bool above = shipped_length < length && path[shipped_length] == '/' && memcmp(shipped, path, shipped_length) == 0;
-        bool beneath = length < shipped_length && shipped[length] == '/' && memcmp(shipped, path, length) == 0;
-        if (same || above || beneath)
-            fail("%s: in the place of %s, which the bundle writes beside the files; rename it", b->shipped[i].source,
-                 path);
-    }
-}
-
 // Where the executable loads the dynamic libcog, named library: b->library, the cog zip's lib/<library>, which fails
 // where --cog holds none; and the place beside the executable it ships in.
 static void find_library(bundle *b, const char *library) {

@@ -3,13 +3,14 @@
 //     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
 //                    [--category <category>] [--icon <png>]... [--files <folder>] [platform's flags] <binary>...
 //
-// The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, and Android's --orientation,
-// --permission, repeatable, --target-sdk, and the release key's --keystore, --key-alias, --keystore-password and
-// --key-password.
+// The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, iOS's --orientation, --profile, --sign
+// and --simulator, which takes no value, and Android's --orientation, --permission, repeatable, --target-sdk, and the
+// release key's --keystore, --key-alias, --keystore-password and --key-password.
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
 // disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
-// its own layout and formats: macOS in macos.c, Windows and Linux in folder.c, Android in android.c, the web in web.c.
+// its own layout and formats: macOS in macos.c, iOS in ios.c, Windows and Linux in folder.c, Android in android.c,
+// the web in web.c.
 
 #include "cogtool.h"
 
@@ -27,7 +28,7 @@ struct platform {
     const char *const *reserved;
     // Checks what only it takes, once the rest is checked, before anything is written; NULL where there is nothing.
     void (*check)(bundle *b);
-    // Writes the bundle into b->out; NULL until the platform's layout is built.
+    // Writes the bundle into b->out.
     void (*write)(bundle *b);
 };
 
@@ -61,13 +62,14 @@ typedef enum flag {
     flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
     // Some platforms' own.
     flag_sign, flag_notarize, flag_resources, flag_orientation, flag_permission, flag_target_sdk, flag_keystore,
-    flag_key_alias, flag_keystore_password, flag_key_password,
+    flag_key_alias, flag_keystore_password, flag_key_password, flag_profile, flag_simulator,
 } flag;
 
 static const char *const flags[] = {
     "--out",        "--cog",        "--name",       "--id",       "--version",           "--category",
     "--icon",       "--files",      "--sign",       "--notarize", "--resources",         "--orientation",
     "--permission", "--target-sdk", "--keystore",   "--key-alias", "--keystore-password", "--key-password",
+    "--profile",    "--simulator",
 };
 constexpr size_t flag_count = sizeof flags / sizeof *flags;
 
@@ -77,7 +79,10 @@ static const platform platforms[] = {
     // Its icon sits in Contents/Resources, beside the files.
     {"macos", macos_categories, "games", 1, true, 1u << flag_sign | 1u << flag_notarize,
      (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
-    {"ios", nullptr, nullptr, 1, true, 0, nullptr, nullptr, nullptr},
+    // Its own files sit beside the files, at the bundle's root: ios_check refuses them there.
+    {"ios", nullptr, nullptr, 1, true,
+     1u << flag_sign | 1u << flag_orientation | 1u << flag_profile | 1u << flag_simulator, nullptr, ios_check,
+     ios_write},
     // A library for each ABI: arm64-v8a and x86_64.
     {"android", android_categories, "game", 2, true,
      1u << flag_orientation | 1u << flag_permission | 1u << flag_target_sdk | 1u << flag_keystore |
@@ -165,6 +170,12 @@ bundle bundle_read(int argc, char **args) {
                  "and --files, and some platforms' own",
                  args[i]);
         if (f >= flag_sign && !(p->own_flags & 1u << f)) fail("%s: not a flag of bundle %s", args[i], p->name);
+        // The one flag without a value.
+        if (f == flag_simulator) {
+            if (b.simulator) fail("%s: given twice", flags[f]);
+            b.simulator = true;
+            continue;
+        }
         if (i + 1 == argc) fail("%s: needs a value", args[i]);
         const char *value = args[++i];
         if (f == flag_icon) {
@@ -184,6 +195,7 @@ bundle bundle_read(int argc, char **args) {
     b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
     b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
     b.sign = values[flag_sign], b.notarize = values[flag_notarize], b.resources = values[flag_resources];
+    b.profile = values[flag_profile];
     b.orientation = values[flag_orientation], b.target_sdk = values[flag_target_sdk];
     b.keystore = values[flag_keystore], b.key_alias = values[flag_key_alias];
     b.keystore_password = values[flag_keystore_password], b.key_password = values[flag_key_password];
@@ -225,7 +237,6 @@ bundle bundle_read(int argc, char **args) {
 
 int bundle_command(int argc, char **args) {
     bundle b = bundle_read(argc, args);
-    if (!b.platform->write) fail("bundle %s: not built yet", b.platform->name);
     b.platform->write(&b);
     return 0;
 }
@@ -257,6 +268,46 @@ found_file file_at(const char *source, const char *path) {
     if (!in || !system_size(in, &size)) fail("%s: cannot read it: %s", source, system_error());
     fclose(in);
     return (found_file){join("", path), source, size};
+}
+
+// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
+// folder path needs, or beneath path as a folder.
+void check_place(const bundle *b, const char *path) {
+    size_t length = strlen(path);
+    for (size_t i = 0; i < b->shipped_count; i++) {
+        const char *shipped = b->shipped[i].path;
+        size_t shipped_length = strlen(shipped);
+        bool same = strcmp(shipped, path) == 0;
+        bool above = shipped_length < length && path[shipped_length] == '/' && memcmp(shipped, path, shipped_length) == 0;
+        bool beneath = length < shipped_length && shipped[length] == '/' && memcmp(shipped, path, length) == 0;
+        if (same || above || beneath)
+            fail("%s: in the place of %s, which the bundle writes beside the files; rename it", b->shipped[i].source,
+                 path);
+    }
+}
+
+// The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
+// where path is there.
+char *find_outermost_missing(const char *path) {
+    if (system_kind(path) != entry_missing) return nullptr;
+    char *outermost = join("", path);
+    for (;;) {
+        // Its parent, after its last separator but one at its end.
+        size_t length = strlen(outermost);
+        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
+        while (length > 0 && outermost[length - 1] != '/' && outermost[length - 1] != '\\') length--;
+        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
+        if (length == 0) return outermost;
+        char *parent = allocate(length + 1);
+        memcpy(parent, outermost, length);
+        parent[length] = '\0';
+        if (system_kind(parent) != entry_missing) {
+            free(parent);
+            return outermost;
+        }
+        free(outermost);
+        outermost = parent;
+    }
 }
 
 void copy_executable_and_library(const bundle *b, const char *folder, const char *library_name) {

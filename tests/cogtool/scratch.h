@@ -63,12 +63,20 @@ bool png_of_size(const uint8_t *png, size_t size, uint32_t pixels);
 
 // ---- Mach-O
 
-// The CPU types and file types of Mach-O headers.
-enum : uint32_t { macho_arm64 = 0x0100000c, macho_x86_64 = 0x01000007, macho_execute = 2, macho_dylib = 6 };
+// The CPU types, file types and platforms of Mach-O headers.
+enum : uint32_t {
+    macho_arm64 = 0x0100000c,
+    macho_x86_64 = 0x01000007,
+    macho_execute = 2,
+    macho_dylib = 6,
+    macho_macos = 1,
+    macho_ios = 2,
+    macho_ios_simulator = 7,
+};
 
-// Writes a 64-bit Mach-O's header at path, for cpu and of file_type, with no load commands but one loading the
-// library at library's path, where given.
-bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, const char *library);
+// Writes a 64-bit Mach-O's header at path, for cpu and of file_type, with no load commands but a build version naming
+// platform, where not 0, and one loading the library at library's path, where given.
+bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, uint32_t platform, const char *library);
 
 // ---- PE and ELF
 
@@ -87,6 +95,50 @@ enum : uint16_t { elf_exec = 2, elf_dyn = 3 };
 // either is given.
 bool write_elf(const char *path, int elf_class, uint16_t machine, uint16_t type, bool interpreter, const char *needed,
                const char *runpath);
+
+// ---- Apple's tools
+
+#if defined(__APPLE__)
+#define ON_A_MAC()
+#else
+#define ON_A_MAC() SKIP("Apple's tools run on a Mac alone")
+#endif
+
+// Runs one of Apple's tools, at its path, with its arguments, into *child.
+#define APPLE(child, ...)                                                                                            \
+    do {                                                                                                             \
+        const char *argv_[] = {__VA_ARGS__, nullptr};                                                                \
+        RUN_PROGRAM(argv_, (child));                                                                                 \
+    } while (0)
+
+// Whether plutil reads key from the plist at path as raw, printing what it read where it does not.
+bool plutil_reads(const char *path, const char *key, const char *raw);
+
+// ---- a code-signing identity, in a keychain of the test's own
+
+// The name of the self-signed code-signing identity make_signer makes.
+#define SIGNER "cogtool test signer"
+
+// Whether the tests run on GitHub Actions' disposable runner, where a test may put a keychain on the user's search
+// list.
+bool on_disposable_runner(void);
+
+// Skips the test unless on GitHub Actions' disposable runner.
+#define NEEDS_A_DISPOSABLE_RUNNER()                                                                                  \
+    do {                                                                                                             \
+        if (!on_disposable_runner())                                                                                 \
+            SKIP("it puts a temporary keychain on the user's search list, so it runs on GitHub Actions' disposable " \
+                 "macOS runner alone");                                                                              \
+    } while (0)
+
+// Makes the key and the self-signed code-signing certificate of SIGNER with openssl, in the scratch folder as
+// signer.key and signer.pem: whether it made them.
+bool make_signer_certificate(void);
+
+// Makes SIGNER's key and certificate as make_signer_certificate does, and the identity they are in a new keychain in
+// the scratch folder, which it puts first on the user's search list. At the test's end, however it ends, the search
+// list is as it was and the keychain deleted. Whether it was all made.
+bool make_signer(void);
 
 // ---- a scratch folder per test, removed at its end
 
