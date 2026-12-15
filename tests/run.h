@@ -17,42 +17,13 @@
 // The updates run so far, which each update callback counts as it starts: one less is its own number, from 0.
 static uint64_t updates;
 
-// Whether the line at `line` is one the system logged, not cog or the child: Apple's frameworks log through NSLog and
-// CFLog to stderr where no terminal reads it, as macOS's Text Services Manager does while the layout switches or Caps
-// Lock toggles, each line starting with the time and the process, such as "2026-12-13 09:32:32.200
-// test-platform[10292:28752] TSM ...". cog's lines start with their level and a failed check's with its file, never so.
-static inline bool is_system_log_line(const char *line) {
-    for (const char *shape = "0000-00-00 00:00:00.000 "; *shape; shape++, line++)
-        if (*shape == '0' ? *line < '0' || *line > '9' : *line != *shape) return false;
-    line += strcspn(line, "[ \n");
-    if (*line++ != '[') return false;
-    size_t pid = strspn(line, "0123456789");
-    if (!pid || line[pid] != ':') return false;
-    line += pid + 1;
-    size_t thread = strspn(line, "0123456789abcdefABCDEF");
-    return thread && line[thread] == ']' && line[thread + 1] == ' ';
-}
-
-// The child's output after the version's line, which its failures write, with the lines the system logged dropped
-// from it.
+// The child's output after the version's line, which its failures write.
 static inline const char *after_version(struct test_child *child) {
     char *rest = strchr(child->output, '\n');
-    rest = rest ? rest + 1 : child->output;
-    char *kept = rest;
-    for (const char *line = rest; *line;) {
-        size_t length = strcspn(line, "\n");
-        if (line[length] == '\n') length++;
-        if (!is_system_log_line(line)) {
-            memmove(kept, line, length);
-            kept += length;
-        }
-        line += length;
-    }
-    *kept = '\0';
-    return rest;
+    return rest ? rest + 1 : child->output;
 }
 
-// A child that wrote nothing but the version's line and what the system logged, and exited with 0.
+// A child that wrote nothing but the version's line, and exited with 0.
 static inline void check_child(struct test_child *child) {
     CHECK_EQ_STR("", after_version(child));
     CHECK_EQ_INT(0, child->exit_code);
@@ -103,11 +74,14 @@ static inline const char *why_no_window_is_shown(void) {
 #else
 
 // Why a window opened now could not be shown, NULL when it can: on Linux, no display server named, neither Wayland's
-// nor X11's; Windows' tests run in a desktop session, which shows every window. The other systems' tests open none.
+// nor X11's; Windows' tests run in a desktop session, which shows every window; Android's run as plain executables
+// through adb shell, which have no activity to show one in. The other systems' tests open none.
 static inline const char *why_no_window_is_shown(void) {
 #if defined(_WIN32)
     return nullptr;
-#elif defined(__linux__) && !defined(__ANDROID__)
+#elif defined(__ANDROID__)
+    return "a plain executable run through adb shell has no activity, so no window opens: only offscreen tests run";
+#elif defined(__linux__)
     const char *wayland = getenv("WAYLAND_DISPLAY"), *x11 = getenv("DISPLAY");
     if ((!wayland || !*wayland) && (!x11 || !*x11))
         return "neither WAYLAND_DISPLAY nor DISPLAY is set, so no window opens";

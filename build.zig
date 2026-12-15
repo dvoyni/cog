@@ -30,7 +30,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/native", .files = &.{"run.c"}, .except = &.{ .macos, .windows, .linux, .android } },
-    .{ .dir = "platform/native", .files = &.{"stubs.c"}, .except = &.{ .macos, .windows, .linux } },
+    .{ .dir = "platform/native", .files = &.{"stubs.c"}, .except = &.{ .macos, .windows, .linux, .android } },
     .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows, .linux } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
@@ -383,25 +383,29 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 /// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
 /// into `zig-out/kcov/` (architecture.md, Testing). On the web,
 /// `tests/web/runner.js` runs each in Playwright's Chromium, but those whose
-/// tests need what is still stubs there, which it builds alone.
+/// tests need what is still stubs there, which it builds alone. On Android,
+/// `tests/android/runner.c` runs each on the device adb sees, through `adb
+/// shell`, from a folder under `-Dandroid-test-folder`.
 fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
     const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
+    const android_folder = b.option([]const u8, "android-test-folder", "test on Android: the device's folder the test programs are pushed into, /data/local/tmp/cog when left out") orelse "/data/local/tmp/cog";
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (kcov) kcovMerge(b, step) else null;
     // The web's served files pack their data with the host's cogtool.
     const packer = if (OsDir.web.builds(o.target.result)) cogtoolExe(b, b.graph.host, .fast) else null;
+    const android: ?AndroidRunner = if (OsDir.android.builds(o.target.result)) .{ .exe = androidRunnerExe(b), .folder = android_folder } else null;
     for (test_programs) |p| {
         if (p.web_stubbed and OsDir.web.builds(o.target.result)) {
             step.dependOn(&testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, false).step);
             continue;
         }
-        const run = testRun(b, o, libcog, p, false, merge, packer);
+        const run = testRun(b, o, libcog, p, false, merge, packer, android);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
     if (cogtool) |exe| {
-        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null);
+        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null);
         run.addArg(filter orelse "");
         run.addArtifactArg(exe);
         run.addDirectoryArg(b.path("tests/cogtool/fixture"));
@@ -454,11 +458,41 @@ fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.
 /// The run of the test program `p`, built against the static library, and
 /// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
 /// given. On the web, `tests/web/runner.js` runs it in Playwright's Chromium,
-/// beside its `web_files`, whose data `packer`, the host's cogtool, packs.
-fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile) *std.Build.Step.Run {
+/// beside its `web_files`, whose data `packer`, the host's cogtool, packs. On
+/// Android, `android`'s runner runs it on the device through `adb shell`.
+fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, android: ?AndroidRunner) *std.Build.Step.Run {
     const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
     if (OsDir.web.builds(o.target.result)) return webTestRun(b, exe, p, packer.?);
+    if (android) |runner| return androidTestRun(b, exe, runner);
     return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+}
+
+/// Android's test runner, `tests/android/runner.c` built for the host, and
+/// the device's folder it pushes the test programs into.
+const AndroidRunner = struct {
+    exe: *std.Build.Step.Compile,
+    folder: []const u8,
+};
+
+fn androidRunnerExe(b: *std.Build) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = "android-test-runner",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path("tests/android/runner.c"), .flags = &c_flags });
+    return exe;
+}
+
+/// The run of an Android test program, `exe`, by `runner` on the device adb
+/// sees, which fails saying what to start or attach where it sees none
+/// (architecture.md, Testing). The arguments added after it are the program's.
+fn androidTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: AndroidRunner) *std.Build.Step.Run {
+    const run = b.addRunArtifact(runner.exe);
+    run.setName(b.fmt("run {s} through adb", .{exe.name}));
+    run.addArg(runner.folder);
+    run.addArtifactArg(exe);
+    run.has_side_effects = true;
+    return run;
 }
 
 /// The test program `p`, named `name`, built against the static library,
