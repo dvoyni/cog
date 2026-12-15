@@ -59,6 +59,7 @@ static void hear_log(void *payload, cog_log_level level, const char *message) {
 static struct {
     const char *default_output;
     bool real_silent, real_open;
+    bool notice_at_close; // the fake's close gives a notice, as AAudio's stream may as it closes
     char heard[256];
 } fake;
 
@@ -81,6 +82,7 @@ static bool fake_open(bool silent, char why[cog_audio_why_size]) {
 
 static void fake_close(void) {
     heard("closed");
+    if (fake.notice_at_close) cog_audio_output_changed();
     if (fake.real_open) real.close();
     fake.real_open = false;
 }
@@ -232,6 +234,68 @@ TEST(a_changed_default_output_moves_playback_to_it_without_failing_a_voice) {
     struct test_child child;
     SPAWN(follows_a_changed_default, &child);
     check_child(&child);
+}
+
+// A notice the output gives as it closes, as AAudio's stream may, opens nothing more: the default it closed for is open.
+
+static void check_a_notice_as_the_output_closes(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    fake.notice_at_close = true;
+    fake.default_output = "headphones";
+    cog_audio_output_changed();
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed headphones ", fake.heard);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed headphones ", fake.heard);
+    CHECK(cog_voice_is_playing(voice));
+}
+
+TEST_CHILD(ignores_a_notice_as_the_output_closes) {
+    run_on_the_fake("speakers", check_a_notice_as_the_output_closes);
+}
+
+TEST(a_notice_the_output_gives_as_it_closes_opens_nothing_more) {
+    SKIP_ON_WEB(web_has_no_outputs);
+    struct test_child child;
+    SPAWN(ignores_a_notice_as_the_output_closes, &child);
+    check_child(&child);
+}
+
+// Android: AAudio disconnects the output's stream as its route changes, such as headphones unplugged, and tells it
+// through the stream's error callback, cog's, which moves the mix to the default output, the voice going on from the
+// same sample, with no warning.
+
+#if defined(__ANDROID__)
+static void check_a_disconnected_stream(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 0, 1));
+    fake.default_output = "speakers";
+    cog_audio_android_stream_error(nullptr, nullptr, AAUDIO_ERROR_DISCONNECTED);
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("headphones closed speakers ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    CHECK(cog_voice_is_playing(voice));
+    CHECK_EQ_UINT(0, warnings);
+}
+
+TEST_CHILD(reopens_a_disconnected_stream) {
+    run_on_the_fake("headphones", check_a_disconnected_stream);
+}
+#endif
+
+TEST(on_android_a_disconnected_stream_is_reopened_on_the_default_output_and_the_mix_goes_on_from_where_it_was) {
+#if defined(__ANDROID__)
+    struct test_child child;
+    SPAWN(reopens_a_disconnected_stream, &child);
+    check_child(&child);
+#else
+    SKIP("AAudio's streams are Android's");
+#endif
 }
 
 // A suspend closes the output, a notice meanwhile opens none, and the resume opens the default as it is then, the voice

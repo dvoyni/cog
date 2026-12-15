@@ -10,6 +10,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__ANDROID__)
+#include <aaudio/AAudio.h>
+#endif
+
 // ---- Readers (miniaudio.c): a sound's file decoded in order, told apart by its bytes: Ogg Vorbis through stb_vorbis,
 // MP3 and WAV through miniaudio's own decoders, all behind miniaudio's decoder.
 
@@ -324,10 +328,18 @@ extern cog_audio_outputs cog_audio_output;
 
 // The system's notice, from any thread, that its outputs changed: one appeared or went, or the default is another.
 // The next frame moves the mix to the default output, unless no voice has asked for one yet or the app is suspended,
-// whose resume opens the default anew.
+// whose resume opens the default anew. A notice while the output closes is ignored, since the default it closes for
+// opens after it, or at the resume: an output that raises one as it closes, as AAudio's stream may, is not reopened
+// again and again.
 void cog_audio_output_changed(void);
 
 // macOS's notices (macos/outputs.c): Core Audio's, as its default output changes.
 void cog_audio_macos_watch(bool watching);
+
+#if defined(__ANDROID__)
+// Android's notices (android/outputs.c): AAudio's error callback on the output's stream, which miniaudio's AAudio
+// streams are given in place of its own, as a route change, such as headphones unplugged, disconnects the stream.
+void cog_audio_android_stream_error(AAudioStream *stream, void *payload, aaudio_result_t error);
+#endif
 
 #endif // COG_AUDIO_H

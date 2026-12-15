@@ -44,6 +44,7 @@ const sources = [_]Sources{
     .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
     .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "stubs.c", "voice.c" } },
+    .{ .dir = "audio/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
