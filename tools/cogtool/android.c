@@ -1,17 +1,19 @@
 // cogtool bundle android (architecture.md, Shipping: Android): <name>.apk from the game's shared library for each
 // ABI given,
 //
-//     AndroidManifest.xml      from manifest_template, linked by aapt2 against the target SDK's android.jar
+//     AndroidManifest.xml      from manifest_template, linked by aapt2 against API 35's android.jar
 //     resources.arsc           aapt2's
+//     res/mipmap-<density>-v4/ic_launcher.png
+//                              the launcher icon at each density, from --icon, compiled and linked by aapt2
 //     classes.dex              CogActivity's, from the Android cog zip, given as --cog
 //     lib/<abi>/lib<name>.so   each library, in arm64-v8a or x86_64 by its ELF header, and libcog.so beside it where
 //                              it loads it
 //     assets/                  the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
 //
 // every entry stored, so the libraries load from the APK and the assets read in place, aligned by zipalign to 16 KB
-// pages and signed by apksigner with the debug key, ~/.android/debug.keystore, which keytool makes where missing, as
-// Android Studio does. It is made in <name>.apk.tmp beside the APK, then moved over it, so a failure leaves no
-// partial APK.
+// pages and signed by apksigner with the release key the flags give, else the debug key, ~/.android/debug.keystore,
+// which keytool makes where missing, as Android Studio does. It is made in <name>.apk.tmp beside the APK, then moved
+// over it, so a failure leaves no partial APK.
 
 #include "cogtool.h"
 
@@ -20,9 +22,22 @@
 #include <string.h>
 #include <time.h>
 
-// The oldest Android cog runs on, and the one the APK targets, whose android.jar the manifest links against.
+// The oldest Android cog runs on, and the one the APK targets unless --target-sdk raises it, whose android.jar the
+// manifest links against.
 constexpr int min_sdk = 29;
 constexpr int target_sdk = 35;
+
+// The orientations --orientation takes, as cog_set_window_orientation names them, with the screenOrientation each
+// writes: each follows the system's rotation lock, as the Go engine's cogship wrote them.
+static const struct orientation {
+    const char *name, *screen_orientation;
+} orientations[] = {{"landscape", "userLandscape"}, {"portrait", "userPortrait"}, {"any", "fullUser"}};
+
+// The launcher icon's densities, with its size in pixels at each, smallest first.
+static const struct launcher_icon {
+    const char *density;
+    int size;
+} launcher_icons[] = {{"mdpi", 48}, {"hdpi", 72}, {"xhdpi", 96}, {"xxhdpi", 144}, {"xxxhdpi", 192}};
 
 // The oldest build-tools whose zipalign aligns to 16 KB pages, with -P, and the ones to install, which cog's dex is
 // made with.
@@ -220,6 +235,112 @@ static char *find_libcog_for(const bundle *b, const char *path, const abi *libra
     return libcog;
 }
 
+// ---- the flags
+
+// The screenOrientation --orientation writes, any's where it is NULL; fails naming a value of another name.
+static const char *find_screen_orientation(const char *orientation) {
+    if (!orientation) orientation = "any";
+    for (size_t i = 0; i < sizeof orientations / sizeof *orientations; i++)
+        if (strcmp(orientations[i].name, orientation) == 0) return orientations[i].screen_orientation;
+    fail("--orientation %s: not landscape, portrait or any, as cog_set_window_orientation names them", orientation);
+}
+
+// The targetSdkVersion, --target-sdk's where given, else target_sdk; fails naming one that is no API level or is
+// below target_sdk.
+static int read_target_sdk(const char *value) {
+    if (!value) return target_sdk;
+    size_t digits = strspn(value, "0123456789");
+    if (digits == 0 || digits > 4 || value[digits] != '\0')
+        fail("--target-sdk %s: not an API level, a number such as %d", value, target_sdk + 1);
+    int level = atoi(value);
+    if (level < target_sdk) fail("--target-sdk %s: below %d, the oldest an APK of cog's targets", value, target_sdk);
+    return level;
+}
+
+// A password's source, given to apksigner as it is and to keytool as an option such as -storepass:env and its value.
+typedef struct password_source {
+    char keytool_option[32];
+    const char *keytool_value; // the variable's name or the file's path
+} password_source;
+
+// The source of the password flag gives, in apksigner's env:<variable> or file:<path> form, keytool's option for it
+// being keytool_option. Fails naming the flag where it is in neither form, without its value, which may be the
+// password itself, or names a variable that is not set or a file that is not there.
+static password_source read_password_source(const char *flag, const char *keytool_option, const char *source) {
+    password_source found = {};
+    const char *form = strncmp(source, "env:", 4) == 0 ? "env" : strncmp(source, "file:", 5) == 0 ? "file" : nullptr;
+    if (!form || !source[strlen(form) + 1])
+        fail("%s: give env:<variable> or file:<path>, which apksigner reads the password from, so it stays off the "
+             "command line",
+             flag);
+    snprintf(found.keytool_option, sizeof found.keytool_option, "%s:%s", keytool_option, form);
+    found.keytool_value = source + strlen(form) + 1;
+    if (form[0] == 'e' && !getenv(found.keytool_value))
+        fail("%s %s: the variable %s is not set", flag, source, found.keytool_value);
+    entry_kind kind = form[0] == 'f' ? system_kind(found.keytool_value) : entry_file;
+    if (kind == entry_missing) fail("%s %s: cannot find it: %s", flag, source, system_error());
+    if (kind != entry_file) fail("%s %s: not a file", flag, source);
+    return found;
+}
+
+// The release key's password sources, read from the flags.
+typedef struct release_key {
+    password_source keystore_password, key_password; // key_password's option empty where --key-password is not given
+} release_key;
+
+// Reads the release key's flags, where given: the keystore, its alias and its password together, and each password
+// in apksigner's env: or file: form. Fails naming a flag given without the others, or a bad one.
+static release_key read_release_key(const bundle *b) {
+    release_key key = {};
+    if (!b->keystore) {
+        const char *flag_without_keystore = b->key_alias           ? "--key-alias"
+                             : b->keystore_password ? "--keystore-password"
+                             : b->key_password      ? "--key-password"
+                                                    : nullptr;
+        if (flag_without_keystore)
+            fail("%s: given without --keystore, the release key's keystore", flag_without_keystore);
+        return key;
+    }
+    if (!b->key_alias || !b->keystore_password)
+        fail("--keystore %s: needs --key-alias and --keystore-password too", b->keystore);
+    entry_kind kind = system_kind(b->keystore);
+    if (kind == entry_missing) fail("--keystore %s: cannot find it: %s", b->keystore, system_error());
+    if (kind != entry_file) fail("--keystore %s: not a file", b->keystore);
+    key.keystore_password = read_password_source("--keystore-password", "-storepass", b->keystore_password);
+    if (b->key_password) key.key_password = read_password_source("--key-password", "-keypass", b->key_password);
+    return key;
+}
+
+// Checks, through keytool, that the release key the flags give, where they give one, opens: the keystore with its
+// password, holding the alias, and the alias's private key with its password, the keystore's where --key-password
+// is not given.
+static void check_release_key_opens(const bundle *b, const release_key *key, const android_tools *tools) {
+    if (!b->keystore) return;
+    const password_source *keystore_password = &key->keystore_password;
+    // A certificate request reads the private key, so it checks all three; only where it fails do the lists tell
+    // which is wrong.
+    const char *certificate_request[12] = {tools->keytool, "-certreq", "-keystore", b->keystore, "-alias", b->key_alias,
+                               keystore_password->keytool_option, keystore_password->keytool_value};
+    if (b->key_password)
+        certificate_request[8] = key->key_password.keytool_option,
+        certificate_request[9] = key->key_password.keytool_value;
+    if (system_run_quietly(certificate_request)) return;
+    const char *keystore_listing[] = {tools->keytool, "-list", "-keystore", b->keystore, keystore_password->keytool_option,
+                          keystore_password->keytool_value, nullptr};
+    if (!system_run_quietly(keystore_listing))
+        fail("--keystore %s: keytool cannot open it with --keystore-password %s: the password is wrong, or the file "
+             "is no keystore",
+             b->keystore, b->keystore_password);
+    const char *alias_listing[] = {tools->keytool, "-list", "-keystore", b->keystore, keystore_password->keytool_option,
+                                keystore_password->keytool_value, "-alias", b->key_alias, nullptr};
+    if (!system_run_quietly(alias_listing))
+        fail("--key-alias %s: --keystore %s holds no key by that alias", b->key_alias, b->keystore);
+    fail("--key-alias %s: keytool cannot read its private key in --keystore %s with %s %s: the password is wrong, or "
+         "the alias names a certificate alone",
+         b->key_alias, b->keystore, b->key_password ? "--key-password" : "the keystore's password, --keystore-password",
+         b->key_password ? b->key_password : b->keystore_password);
+}
+
 void android_check(bundle *b) {
     // The library given for each ABI so far.
     const char *library_for_abi[abi_count] = {};
@@ -243,16 +364,23 @@ void android_check(bundle *b) {
     if (system_kind(dex) != entry_file)
         fail("--cog %s: holds no classes.dex; give the folder an Android cog zip was unpacked into", b->cog);
     free(dex);
+    find_screen_orientation(b->orientation);
+    read_target_sdk(b->target_sdk);
+    for (size_t i = 0; i < b->permission_count; i++)
+        if (!b->permissions[i][0]) fail("--permission: empty");
+    release_key key = read_release_key(b);
     android_tools tools;
     const char *missing = android_find_tools(&tools);
     if (missing) fail("%s", missing);
+    check_release_key_opens(b, &key, &tools);
 }
 
 // ---- the manifest
 
-// The manifest, given the package, the version code, the version name, the label and the library's name, each but
-// the code as an attribute's text. Every configuration change Android 15 has is handled in place, so a turn or a
-// font change never restarts the game, and Back stays a key, which cog reads as a close request.
+// The manifest, given the package, the version code, the version name, the target SDK, the permissions' lines, the
+// label, the category, the screen orientation and the library's name, each text as an attribute's. Its icon is the
+// launcher icon. Every configuration change Android 15 has is handled in place, so a turn or a font change never
+// restarts the game, and Back stays a key, which cog reads as a close request.
 static const char manifest_template[] =
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
     "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
@@ -260,8 +388,11 @@ static const char manifest_template[] =
     "    android:versionCode=\"%lld\"\n"
     "    android:versionName=\"%s\">\n"
     "    <uses-sdk android:minSdkVersion=\"%d\" android:targetSdkVersion=\"%d\"/>\n"
+    "%s"
     "    <application\n"
     "        android:label=\"%s\"\n"
+    "        android:icon=\"@mipmap/ic_launcher\"\n"
+    "        android:appCategory=\"%s\"\n"
     "        android:hasCode=\"true\"\n"
     "        android:extractNativeLibs=\"false\"\n"
     "        android:enableOnBackInvokedCallback=\"false\"\n"
@@ -270,6 +401,7 @@ static const char manifest_template[] =
     "            android:name=\"com.dvoyni.cog.CogActivity\"\n"
     "            android:exported=\"true\"\n"
     "            android:launchMode=\"singleTask\"\n"
+    "            android:screenOrientation=\"%s\"\n"
     "            android:configChanges=\"mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|"
     "fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|"
     "fontWeightAdjustment|grammaticalGender\">\n"
@@ -302,17 +434,40 @@ static char *escape_attribute_text(const char *text) {
     return escaped;
 }
 
+// The uses-permission lines of the permissions given, from allocate.
+static char *make_permission_lines(const bundle *b) {
+    static const char line[] = "    <uses-permission android:name=\"%s\"/>\n";
+    // Each name escaped at its longest, as escape_attribute_text allocates it.
+    size_t length = 1;
+    for (size_t i = 0; i < b->permission_count; i++) length += sizeof line + strlen(b->permissions[i]) * 7 + 2;
+    char *lines = allocate(length), *at = lines;
+    *at = '\0';
+    for (size_t i = 0; i < b->permission_count; i++) {
+        char *name = escape_attribute_text(b->permissions[i]);
+        at += sprintf(at, line, name);
+        free(name);
+    }
+    return lines;
+}
+
 // Writes the manifest at path, for the library named name, without lib and .so. Its version code is the time it is
 // bundled in minutes, so each bundle installs over the one before.
 static void write_manifest(const bundle *b, const char *name, const char *path) {
     char *package = escape_attribute_text(b->id), *version = escape_attribute_text(b->version),
-         *label = escape_attribute_text(b->name), *library = escape_attribute_text(name);
+         *label = escape_attribute_text(b->name), *library = escape_attribute_text(name),
+         *permissions = make_permission_lines(b);
     long long code = (long long)time(nullptr) / 60;
-    int length = snprintf(nullptr, 0, manifest_template, package, code, version, min_sdk, target_sdk, label, library);
+    int sdk = read_target_sdk(b->target_sdk);
+    const char *orientation = find_screen_orientation(b->orientation);
+#define MANIFEST_ARGUMENTS                                                                                             \
+    package, code, version, min_sdk, sdk, permissions, label, b->category, orientation, library
+    int length = snprintf(nullptr, 0, manifest_template, MANIFEST_ARGUMENTS);
     char *text = allocate((size_t)length + 1);
-    snprintf(text, (size_t)length + 1, manifest_template, package, code, version, min_sdk, target_sdk, label, library);
+    snprintf(text, (size_t)length + 1, manifest_template, MANIFEST_ARGUMENTS);
+#undef MANIFEST_ARGUMENTS
     write_whole(path, text, (size_t)length);
     free(text);
+    free(permissions);
     free(library);
     free(label);
     free(version);
@@ -445,6 +600,31 @@ static char *prepare_debug_keystore(const android_tools *tools) {
     return keystore;
 }
 
+// Writes the launcher icon at each density into the folder resources, as mipmap-<density>-v4/ic_launcher.png, and
+// makes the folder aapt2 links it into under linked/res. The -v4 is the one aapt2 adds to a density's folder, and
+// aapt2 for Windows makes no folders under --output-to-dir, so they are named and made here.
+static void write_launcher_icons(bundle *b, const char *resources, const char *linked) {
+    char *linked_resources = join(linked, "res");
+    for (size_t i = 0; i < sizeof launcher_icons / sizeof *launcher_icons; i++) {
+        char folder_name[32];
+        snprintf(folder_name, sizeof folder_name, "mipmap-%s-v4", launcher_icons[i].density);
+        char *folder = join(resources, folder_name), *path = join(folder, "ic_launcher.png"),
+             *linked_folder = join(linked_resources, folder_name);
+        make_folders(folder);
+        make_folders(linked_folder);
+        image made = icons_make(&b->icons, launcher_icons[i].size);
+        size_t byte_size;
+        uint8_t *png = png_encode(made, &byte_size);
+        write_whole(path, png, byte_size);
+        free(png);
+        free(made.rgba);
+        free(linked_folder);
+        free(path);
+        free(folder);
+    }
+    free(linked_resources);
+}
+
 // Adds what to files, their count in *count with room for *capacity.
 static found_file *add_file(found_file *files, size_t *count, size_t *capacity, found_file what) {
     files = grow(files, capacity, *count, sizeof *files);
@@ -467,14 +647,18 @@ void android_write(bundle *b) {
     char *linked = join(work, "linked");
     make_folders(linked);
 
-    // aapt2 links the manifest into the binary one and resources.arsc.
+    // The launcher icon at each density, which aapt2 compiles, then links with the manifest into the binary one,
+    // resources.arsc and the icons' entries.
+    char *resources = join(work, "res"), *compiled = join(work, "compiled.zip");
+    write_launcher_icons(b, resources, linked);
+    system_run((const char *const[]){tools.aapt2, "compile", "--dir", resources, "-o", compiled, nullptr});
     const char *library_file = base_name(b->binaries[0]);
     char *name = join("", library_file + 3);
     name[strlen(name) - 3] = '\0';
     char *manifest = join(work, "AndroidManifest.xml");
     write_manifest(b, name, manifest);
     system_run((const char *const[]){tools.aapt2, "link", "--output-to-dir", "-o", linked, "--manifest", manifest,
-                                     "-I", tools.android_jar, nullptr});
+                                     "-I", tools.android_jar, compiled, nullptr});
 
     // The APK's entries: aapt2's, the dex, each library with libcog.so beside it where it loads it, then the assets.
     size_t count = 0, capacity = 0;
@@ -504,15 +688,24 @@ void android_write(bundle *b) {
          *signed_apk = join(work, "signed.apk");
     write_zip(files, count, unaligned);
 
-    // The libraries aligned to 16 KB pages and the rest to 4 bytes, then signed with the debug key; v4's signature,
-    // a file beside the APK for incremental installs, is left out.
+    // The libraries aligned to 16 KB pages and the rest to 4 bytes, then signed with the release key, its passwords
+    // read by apksigner itself, or else the debug key; v4's signature, a file beside the APK for incremental installs,
+    // is left out.
     system_run((const char *const[]){tools.zipalign, "-f", "-P", "16", "4", unaligned, aligned, nullptr});
-    char *keystore = prepare_debug_keystore(&tools);
-    char password[64];
-    snprintf(password, sizeof password, "pass:%s", debug_password);
-    system_run((const char *const[]){tools.java, "-jar", tools.apksigner_jar, "sign", "--ks", keystore, "--ks-pass",
-                                     password, "--ks-key-alias", debug_alias, "--key-pass", password,
-                                     "--v4-signing-enabled", "false", "--out", signed_apk, aligned, nullptr});
+    char debug_password_source[64];
+    snprintf(debug_password_source, sizeof debug_password_source, "pass:%s", debug_password);
+    const char *keystore = b->keystore ? b->keystore : prepare_debug_keystore(&tools),
+               *alias = b->keystore ? b->key_alias : debug_alias,
+               *keystore_password = b->keystore ? b->keystore_password : debug_password_source,
+               *key_password = b->keystore ? b->key_password : debug_password_source;
+    const char *signing_command[20] = {tools.java,      "-jar",           tools.apksigner_jar,    "sign",
+                            "--ks",          keystore,         "--ks-pass",            keystore_password,
+                            "--ks-key-alias", alias,           "--v4-signing-enabled", "false",
+                            "--out",         signed_apk};
+    size_t argument_count = 14;
+    if (key_password) signing_command[argument_count++] = "--key-pass", signing_command[argument_count++] = key_password;
+    signing_command[argument_count++] = aligned;
+    system_run(signing_command);
     if (!system_replace(signed_apk, apk)) fail("%s: cannot write it: %s", apk, system_error());
     remove_on_failure(nullptr);
     if (!system_remove_tree(work)) fail("%s: cannot remove it: %s", work, system_error());

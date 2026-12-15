@@ -131,6 +131,11 @@ typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
     const char *sign, *notarize, *resources; // a platform's own flags, NULL when not given
+    // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
+    // each in apksigner's env:<variable> or file:<path> form.
+    const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
+    const char **permissions; // each --permission, in order
+    size_t permission_count;
     const char **binaries;
     size_t binary_count; // 0 only for bundle windows given --resources
     const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
@@ -298,6 +303,10 @@ bool system_make_executable(const char *path);
 // Runs the program at argv[0], with its arguments up to a NULL, its output going to cogtool's, and waits for it;
 // fails naming the command unless it exits with 0.
 void system_run(const char *const *argv);
+
+// Runs the program as system_run does, but with its input and output going nowhere: whether it exits with 0. Fails
+// only where it cannot be run.
+bool system_run_quietly(const char *const *argv);
 
 // The path of the program named name in a folder PATH names, with Windows' .exe after it there, from allocate; NULL
 // where none holds it.
