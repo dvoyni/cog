@@ -64,13 +64,8 @@ static bool exports_initialize(const uint8_t *at, const uint8_t *end) {
 
 // Fails naming path, and how to link it, unless it is a wasm module exporting _initialize, as a reactor does.
 static void check_reactor(const char *path) {
-    FILE *in = system_open(path, "rb");
-    uint64_t length;
-    if (!in || !system_size(in, &length)) fail("%s: cannot read it: %s", path, system_error());
-    uint8_t *module = allocate(length);
-    bool read = fread(module, 1, length, in) == length;
-    fclose(in);
-    if (!read) fail("%s: cannot read it: %s", path, system_error());
+    size_t length;
+    uint8_t *module = read_whole(path, &length);
     static const uint8_t header[8] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     if (length < sizeof header || memcmp(module, header, sizeof header) != 0)
         fail("%s: not a wasm module; %s", path, how_to_link);

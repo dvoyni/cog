@@ -17,9 +17,10 @@
 // Where each file's data starts.
 constexpr uint64_t alignment = 16;
 
-// The pack being written, which a failure closes and removes.
+// The pack being written, which a failure closes and removes, and the folder a bundle is being made in, which it
+// removes with everything in it.
 static FILE *partial_file;
-static const char *partial_path;
+static const char *partial_path, *partial_folder;
 
 void fail(const char *format, ...) {
     fflush(stdout);
@@ -31,7 +32,12 @@ void fail(const char *format, ...) {
     fputc('\n', stderr);
     if (partial_file) fclose(partial_file);
     if (partial_path) system_remove(partial_path);
+    if (partial_folder) system_remove_tree(partial_folder);
     exit(1);
+}
+
+void remove_on_failure(const char *path) {
+    partial_folder = path;
 }
 
 void *allocate(size_t size) {
@@ -105,7 +111,7 @@ found_file *find_files(const char *folder, size_t *count) {
     return f.files;
 }
 
-static void put(FILE *out, const char *out_path, const void *bytes, size_t size) {
+void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size) {
     if (fwrite(bytes, 1, size, out) != size) fail("%s: cannot write it: %s", out_path, system_error());
 }
 
@@ -119,7 +125,7 @@ void copy_file_into(FILE *out, const char *out_path, const found_file *f) {
             if (ferror(in)) fail("%s: cannot read it: %s", f->source, system_error());
             fail("%s: it changed while it was read", f->source);
         }
-        put(out, out_path, buffer, got);
+        put_bytes(out, out_path, buffer, got);
         left -= got;
     }
     if (fgetc(in) != EOF) fail("%s: it changed while it was read", f->source);
@@ -134,6 +140,17 @@ void write_whole(const char *path, const void *bytes, size_t size) {
     FILE *out = system_open(path, "wb");
     if (!out) fail("%s: cannot write it: %s", path, system_error());
     if (fwrite(bytes, 1, size, out) != size || fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+}
+
+uint8_t *read_whole(const char *path, size_t *size) {
+    FILE *in = system_open(path, "rb");
+    uint64_t length;
+    if (!in || !system_size(in, &length)) fail("%s: cannot read it: %s", path, system_error());
+    uint8_t *bytes = allocate(length ? (size_t)length : 1);
+    if (fread(bytes, 1, (size_t)length, in) != length) fail("%s: cannot read it: %s", path, system_error());
+    fclose(in);
+    *size = (size_t)length;
+    return bytes;
 }
 
 const char *base_name(const char *path) {
@@ -163,7 +180,7 @@ void make_folders(const char *path) {
 
 static void put_u32(FILE *out, const char *out_path, uint64_t value) {
     uint8_t bytes[4] = {(uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24)};
-    put(out, out_path, bytes, sizeof bytes);
+    put_bytes(out, out_path, bytes, sizeof bytes);
 }
 
 int pack_command(const char *folder, const char *out_path) {
@@ -195,7 +212,7 @@ int pack_command(const char *folder, const char *out_path) {
     for (size_t i = 0; i < count; i++) {
         size_t length = strlen(files[i].path);
         put_u32(out, temporary, length);
-        put(out, temporary, files[i].path, length);
+        put_bytes(out, temporary, files[i].path, length);
         put_u32(out, temporary, offsets[i]);
         put_u32(out, temporary, files[i].size);
     }
@@ -203,7 +220,7 @@ int pack_command(const char *folder, const char *out_path) {
     at = table;
     for (size_t i = 0; i < count; i++) {
         // Padding is written even before an empty file, so every offset lies within the pack.
-        put(out, temporary, zeros, (size_t)(offsets[i] - at));
+        put_bytes(out, temporary, zeros, (size_t)(offsets[i] - at));
         copy_file_into(out, temporary, &files[i]);
         at = offsets[i] + files[i].size;
     }
@@ -262,4 +279,97 @@ int list_command(const char *path) {
     fclose(in);
     for (uint32_t i = 0; i < count; i++) printf("%.*s\t%u\n", (int)files[i].length, files[i].path, files[i].size);
     return 0;
+}
+
+// ---- ELF files
+
+// What an ELF's headers hold, from <elf.h>, beside cogtool.h's.
+enum : uint64_t {
+    elf_class_64 = 2,
+    elf_data_little = 1,
+    elf_load = 1,
+    elf_dynamic = 2,
+    elf_interp = 3,
+    elf_needed = 1,
+    elf_strtab = 5,
+    elf_rpath = 15,
+    elf_runpath = 29,
+    elf_flags_1 = 0x6ffffffb,
+    elf_flag_1_pie = 0x08000000,
+};
+
+static uint16_t read_le16(const uint8_t *at) {
+    return (uint16_t)(at[0] | at[1] << 8);
+}
+
+static uint64_t read_le64(const uint8_t *at) {
+    return read_le32(at) | (uint64_t)read_le32(at + 4) << 32;
+}
+
+// Whether an rpath's list, its entries split by colons, holds $ORIGIN.
+static bool has_origin(const char *list) {
+    for (const char *at = list;;) {
+        size_t length = strcspn(at, ":");
+        if ((length == 7 && memcmp(at, "$ORIGIN", 7) == 0) || (length == 9 && memcmp(at, "${ORIGIN}", 9) == 0))
+            return true;
+        if (!at[length]) return false;
+        at += length + 1;
+    }
+}
+
+// Reads the size bytes of an ELF file into *elf; NULL, else why it cannot.
+static const char *read_elf_bytes(const uint8_t *bytes, size_t size, elf_file *elf) {
+    *elf = (elf_file){};
+    if (size < 64 || memcmp(bytes, "\x7f" "ELF", 4) != 0) return "not an ELF file";
+    if (bytes[4] != elf_class_64) return "a 32-bit ELF";
+    if (bytes[5] != elf_data_little) return "a big-endian ELF";
+    elf->type = read_le16(bytes + 16), elf->machine = read_le16(bytes + 18);
+    uint64_t headers = read_le64(bytes + 32);
+    uint16_t header_size = read_le16(bytes + 54), header_count = read_le16(bytes + 56);
+    if (header_size < 56 || headers > size || (size - headers) / header_size < header_count)
+        return "its program headers are cut short";
+
+    // The segments: whether one names an interpreter, and the dynamic section.
+    uint64_t dynamic = 0, dynamic_size = 0;
+    for (uint16_t i = 0; i < header_count; i++) {
+        const uint8_t *header = bytes + headers + (size_t)i * header_size;
+        uint32_t kind = read_le32(header);
+        if (kind == elf_interp) elf->interpreter = true;
+        if (kind == elf_dynamic) dynamic = read_le64(header + 8), dynamic_size = read_le64(header + 32);
+    }
+    if (dynamic > size || dynamic_size > size - dynamic) return "its dynamic section is cut short";
+    uint64_t strings = 0;
+    for (uint64_t at = dynamic; at + 16 <= dynamic + dynamic_size; at += 16) {
+        uint64_t tag = read_le64(bytes + at);
+        if (tag == elf_strtab) strings = read_le64(bytes + at + 8);
+        if (tag == elf_flags_1) elf->position_independent = read_le64(bytes + at + 8) & elf_flag_1_pie;
+    }
+
+    // The string table's file offset: in the loaded segment holding its address.
+    uint64_t table = 0;
+    for (uint16_t i = 0; i < header_count && strings && !table; i++) {
+        const uint8_t *header = bytes + headers + (size_t)i * header_size;
+        uint64_t offset = read_le64(header + 8), address = read_le64(header + 16), length = read_le64(header + 32);
+        if (read_le32(header) == elf_load && strings >= address && strings - address < length)
+            table = offset + (strings - address);
+    }
+    if (dynamic_size && (!table || table >= size)) return "its dynamic section names no string table";
+    for (uint64_t at = dynamic; at + 16 <= dynamic + dynamic_size; at += 16) {
+        uint64_t tag = read_le64(bytes + at), value = read_le64(bytes + at + 8);
+        if (tag != elf_needed && tag != elf_rpath && tag != elf_runpath) continue;
+        if (value >= size - table || !memchr(bytes + table + value, '\0', size - table - value))
+            return "its dynamic section is cut short";
+        const char *text = (const char *)bytes + table + value;
+        if (tag == elf_needed) elf->needs_libcog = elf->needs_libcog || strcmp(text, "libcog.so") == 0;
+        else elf->origin = elf->origin || has_origin(text);
+    }
+    return nullptr;
+}
+
+const char *read_elf(const char *path, elf_file *elf) {
+    size_t size;
+    uint8_t *bytes = read_whole(path, &size);
+    const char *problem = read_elf_bytes(bytes, size, elf);
+    free(bytes);
+    return problem;
 }

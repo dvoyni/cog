@@ -195,6 +195,77 @@ bool system_make_executable(const char *) {
     return true;
 }
 
+// Appends arg to the command line, from allocate, at *line of *length characters, quoted as the C runtime splits it:
+// backslashes doubled before a quote, the closing one included, and the quote escaped.
+static void append_argument(wchar_t **line, size_t *length, const char *arg) {
+    wchar_t *wide = widen(arg);
+    // Each character at its longest, a space and the quotes.
+    *line = reallocate(*line, (*length + 2 * wcslen(wide) + 4) * sizeof **line);
+    wchar_t *at = *line + *length;
+    if (*length) *at++ = L' ';
+    *at++ = L'"';
+    for (const wchar_t *c = wide;; c++) {
+        size_t backslashes = 0;
+        for (; *c == L'\\'; c++) backslashes++;
+        if (*c == L'\0' || *c == L'"') backslashes = backslashes * 2 + (*c == L'"');
+        for (size_t i = 0; i < backslashes; i++) *at++ = L'\\';
+        if (*c == L'\0') break;
+        *at++ = *c;
+    }
+    *at++ = L'"';
+    *at = L'\0';
+    *length = (size_t)(at - *line);
+    free(wide);
+}
+
+void system_run(const char *const *argv) {
+    wchar_t *line = nullptr, *program = widen(argv[0]);
+    size_t length = 0;
+    for (const char *const *arg = argv; *arg; arg++) append_argument(&line, &length, *arg);
+    STARTUPINFOW startup = {.cb = sizeof startup};
+    PROCESS_INFORMATION process;
+    // Its output goes to cogtool's, which it inherits.
+    fflush(stdout);
+    fflush(stderr);
+    if (!CreateProcessW(program, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
+        fail("%s: cannot run it: %s", argv[0], system_error());
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    free(program);
+    if (code != 0) fail("%s: exited with %lu", narrow(line), (unsigned long)code);
+    free(line);
+}
+
+char *system_find_program(const char *name) {
+    const char *list = getenv("PATH");
+    char *file = allocate(strlen(name) + sizeof ".exe");
+    strcat(strcpy(file, name), ".exe");
+    for (const char *at = list ? list : ""; *at;) {
+        size_t length = strcspn(at, ";");
+        char *folder = allocate(length + 1);
+        memcpy(folder, at, length);
+        folder[length] = '\0';
+        char *path = length ? join(folder, file) : nullptr;
+        free(folder);
+        if (path && system_kind(path) == entry_file) {
+            free(file);
+            return path;
+        }
+        free(path);
+        at += length + (at[length] == ';');
+    }
+    free(file);
+    return nullptr;
+}
+
+const char *system_home(void) {
+    const char *home = getenv("USERPROFILE");
+    return home && home[0] ? home : nullptr;
+}
+
 const char *system_error(void) {
     static char text[256];
     DWORD error = GetLastError();

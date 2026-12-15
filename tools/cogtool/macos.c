@@ -196,11 +196,11 @@ static void notarize(const char *app, const char *profile) {
     char zip[1024];
     snprintf(zip, sizeof zip, "%s/cogtool-notarize-%ld.zip", temporary && temporary[0] ? temporary : "/tmp",
              (long)getpid());
-    apple_run((const char *const[]){"/usr/bin/ditto", "-c", "-k", "--keepParent", app, zip, nullptr});
-    apple_run((const char *const[]){"/usr/bin/xcrun", "notarytool", "submit", zip, "--keychain-profile", profile,
-                                    "--wait", nullptr});
+    system_run((const char *const[]){"/usr/bin/ditto", "-c", "-k", "--keepParent", app, zip, nullptr});
+    system_run((const char *const[]){"/usr/bin/xcrun", "notarytool", "submit", zip, "--keychain-profile", profile,
+                                     "--wait", nullptr});
     system_remove(zip);
-    apple_run((const char *const[]){"/usr/bin/xcrun", "stapler", "staple", app, nullptr});
+    system_run((const char *const[]){"/usr/bin/xcrun", "stapler", "staple", app, nullptr});
 }
 #endif
 

@@ -47,6 +47,11 @@ jobs:
       # keys through libXtst, and their labels come through xkbcommon-x11;
       # Adwaita is the cursor theme whose cursors they read.
       - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
+      # cogtool's Android bundles, in the tests and test-apk below, take the
+      # newest build-tools of 35 or later and platform 35's android.jar from the
+      # runner's SDK, and run apksigner and keytool on its JDK.
+      - name: Android SDK
+        run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
       # run-minimal runs the example's program as copied into its folder, and
       # Zig's build runner, which starts each child by fork, may fork another
       # while it writes that copy: the child holds the copy open for writing
@@ -132,7 +137,8 @@ jobs:
             GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
           done
       # Android's offscreen tests on an x86_64 API 34 emulator with KVM
-      # (architecture.md, Testing), through adb shell, in both thread modes:
+      # (architecture.md, Testing), through adb shell, in both thread modes,
+      # then the minimal example's APK installed and started there:
       # the Debug run links the libcog.a the zip above published. KVM opens to
       # the runner's user through a udev rule, as udev makes its node. The
       # action runs each line of its script with sh, which has no pipefail.
@@ -153,6 +159,7 @@ jobs:
           script: |
             bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
             bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android -Dsingle-thread 2>&1 | tee -a zig-build.log'
+            bash -o pipefail -c 'zig build test-apk -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
       # cogtool for every desktop host, each in a tools zip of its own, which
       # the upload below takes beside the target zips (architecture.md, Libraries).
       - name: Tools zips

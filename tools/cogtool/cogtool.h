@@ -8,8 +8,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// Prints "cogtool: " and the message as one line on stderr, removes the pack being written, if any, and exits with 1.
+// Prints "cogtool: " and the message as one line on stderr, removes the pack or the folder being written, if any, and
+// exits with 1.
 [[noreturn, gnu::format(printf, 1, 2)]] void fail(const char *format, ...);
+
+// Makes fail remove the folder at path, with everything in it, until called again; NULL for none.
+void remove_on_failure(const char *path);
 
 // malloc and realloc, failing when out of memory.
 void *allocate(size_t size);
@@ -42,6 +46,9 @@ typedef struct found_file {
 // entry that is neither a file nor a folder.
 found_file *find_files(const char *folder, size_t *count);
 
+// Writes the size bytes to out, written at out_path; fails naming it.
+void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size);
+
 // Copies f's bytes to out, written at out_path, failing where f cannot be read or no longer has its size.
 void copy_file_into(FILE *out, const char *out_path, const found_file *f);
 
@@ -51,11 +58,32 @@ void make_folders(const char *path);
 // Writes the size bytes at path, replacing what is there; fails naming it.
 void write_whole(const char *path, const void *bytes, size_t size);
 
+// The whole file at path, from allocate, its size in *size; fails naming it where it cannot be read.
+uint8_t *read_whole(const char *path, size_t *size);
+
 // The little-endian 32-bit number at at.
 uint32_t read_le32(const uint8_t *at);
 
 // The last part of path, after its last separator.
 const char *base_name(const char *path);
+
+// ---- ELF files, in cogtool.c
+
+// What an ELF file's headers hold, from <elf.h>.
+enum : uint16_t { elf_type_executable = 2, elf_type_shared = 3, elf_machine_x86_64 = 62, elf_machine_aarch64 = 183 };
+
+// What cogtool reads of an ELF file.
+typedef struct elf_file {
+    uint16_t type, machine;
+    bool interpreter;          // a segment names one, as an executable's does
+    bool position_independent; // its dynamic section's flags say it is a position-independent executable
+    bool needs_libcog;         // its dynamic section needs libcog.so
+    bool origin;               // its rpath or runpath holds $ORIGIN
+} elf_file;
+
+// Reads the ELF file at path into *elf; NULL, else why it cannot: it is no ELF, a 32-bit or big-endian one, or its
+// headers are cut short.
+const char *read_elf(const char *path, elf_file *elf);
 
 // ---- icons, in icons.c
 
@@ -163,6 +191,27 @@ void linux_check(bundle *b);
 // Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
 void linux_write(bundle *b);
 
+// ---- Android, in android.c
+
+// The programs and the file an APK is made with, from the Android SDK and a JDK.
+typedef struct android_tools {
+    char *aapt2, *zipalign, *apksigner_jar; // apksigner.jar, which java runs, from the newest build-tools
+    char *android_jar;                  // the platform's of the target SDK
+    char *java, *keytool;               // the JDK's
+} android_tools;
+
+// Finds the tools: the SDK where ANDROID_HOME, then ANDROID_SDK_ROOT, names it, and the JDK where JAVA_HOME names it,
+// else java and keytool on PATH. NULL, else what is missing and what installs it.
+const char *android_find_tools(android_tools *tools);
+
+// Checks what bundle android alone takes: each binary a shared library for arm64-v8a or x86_64, one for each ABI, all
+// named lib<name>.so alike, and the cog zip's lib/libcog.so, of that ABI, where one loads libcog.so; the cog zip's
+// classes.dex; and the SDK's tools and a JDK.
+void android_check(bundle *b);
+
+// Writes <name>.apk into b->out, signed with the debug key, made where missing (architecture.md, Shipping: Android).
+void android_write(bundle *b);
+
 // ---- the web, in web.c
 
 // Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
@@ -197,10 +246,6 @@ void plist_close(plist *p, const char *kind);
 void plist_write(plist *p, const char *path);
 
 #if defined(__APPLE__)
-// Runs the program at argv[0], with its arguments up to a NULL, its output going to cogtool's; fails naming the
-// command unless it exits with 0.
-void apple_run(const char *const *argv);
-
 // Signs the code or the bundle at path with codesign: ad hoc where identity is NULL, else with that identity, the
 // hardened runtime and a secure timestamp.
 void apple_sign(const char *path, const char *identity);
@@ -249,6 +294,17 @@ bool system_remove_tree(const char *path);
 
 // Makes the file at path executable where the system marks it so; false with system_error() saying why.
 bool system_make_executable(const char *path);
+
+// Runs the program at argv[0], with its arguments up to a NULL, its output going to cogtool's, and waits for it;
+// fails naming the command unless it exits with 0.
+void system_run(const char *const *argv);
+
+// The path of the program named name in a folder PATH names, with Windows' .exe after it there, from allocate; NULL
+// where none holds it.
+char *system_find_program(const char *name);
+
+// The user's home folder: HOME, or USERPROFILE on Windows; NULL where it names none.
+const char *system_home(void);
 
 // Why the last system call failed, as the system says it.
 const char *system_error(void);
