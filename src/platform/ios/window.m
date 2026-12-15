@@ -3,8 +3,9 @@
 // in pixels and UIKit's in points, so the view's bounds are converted at its scale: the window's size is the whole
 // screen in pixels. The view reports the window's state at each layout, so a change of its bounds is a resize.
 //
-// The window has focus while open, and its safe area is the whole of it, until UIKit's activation (#1643) and the
-// view's safe-area insets (#1642) give them.
+// The window has focus while UIKit's scene is active, so an incoming call's banner, Control Center or the app switcher,
+// which leave the scene in the foreground but inactive, take it. Its safe area is the whole of it, until the view's
+// safe-area insets (#1642) give it.
 
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
@@ -17,6 +18,9 @@
 
 static UIWindow *window;
 
+// Whether the scene is active: read as the window opens, then as the scene delegate hears it change.
+static bool active;
+
 static void report(void) {
     UIView *view = window.rootViewController.view;
     double scale = view.contentScaleFactor;
@@ -24,7 +28,7 @@ static void report(void) {
     cog_size size = {(int32_t)lround(points.width * scale), (int32_t)lround(points.height * scale)};
     cog_window_report(&(cog_window_state){
         .size = size,
-        .focused = true,
+        .focused = active,
         .scale = (float)scale,
         .safe_area = {0, 0, (float)size.w, (float)size.h},
     });
@@ -66,6 +70,7 @@ const char *cog_ios_open_window(UIWindowScene *scene) {
     // A view backed by a CAMetalLayer draws at scale 1 unless told the screen's.
     view.contentScaleFactor = scene.screen.nativeScale;
     window = made;
+    active = scene.activationState == UISceneActivationStateForegroundActive;
     [window makeKeyAndVisible];
     report();
     return nullptr;
@@ -73,4 +78,9 @@ const char *cog_ios_open_window(UIWindowScene *scene) {
 
 void *cog_ios_metal_layer(void) {
     return (__bridge void *)window.rootViewController.view.layer;
+}
+
+void cog_ios_window_focus(bool focused) {
+    active = focused;
+    if (window) report();
 }

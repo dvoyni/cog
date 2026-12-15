@@ -1,10 +1,14 @@
 // The app's lifecycle: suspend with one last update and the writes in flight waited for, nothing run while suspended,
-// resume with no catch-up and no time counted, low memory, callbacks removed, and quitting only once the writes in
-// flight have completed (api.md, Window events and lifecycle, Tests; architecture.md, Window events and lifecycle).
-// The loop runs once per process, so each test runs its body in a child.
+// resume with no catch-up and no time counted, low memory, callbacks removed, quitting only once the writes in flight
+// have completed, which iOS skips, and iOS's trips to the background and back (api.md, Window events and lifecycle,
+// Tests; architecture.md, Window events and lifecycle). The loop runs once per process, so each test runs its body in
+// a child.
 
 #include "core/core.h"
 #include "platform/platform.h"
+#if TARGET_OS_IOS
+#include "platform/ios/ios.h"
+#endif
 #include "cog.h"
 #include "cog_test.h"
 #include "run.h"
@@ -389,6 +393,7 @@ TEST_CHILD(quits_once_the_write_completed) {
 }
 
 TEST(a_step_whose_update_wrote_then_quit_returns_false_once_the_write_has_completed) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(quits_once_the_write_completed, &child);
     check_child(&child);
@@ -402,6 +407,7 @@ TEST_CHILD(cog_run_returns_once_the_write_completed) {
 }
 
 TEST(cog_run_whose_update_wrote_then_quit_returns_once_the_write_has_completed) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(cog_run_returns_once_the_write_completed, &child);
     check_child(&child);
@@ -470,6 +476,80 @@ TEST(a_frame_after_cog_loop_suspend_runs_the_last_update_and_its_write_and_after
     SPAWN(suspends_and_resumes_frames, &child);
     check_child(&child);
 }
+
+#if TARGET_OS_IOS
+
+// iOS's scene delegate's trips to the background and back, as a plain executable spawned in the Simulator meets them,
+// with no app, so no display link or timer runs the frames: entering the background runs the suspending frame before
+// it returns, the last update's write waited for, with a suspend callback or without; entering it again does nothing;
+// the first frame after entering the foreground resumes the loop, the time away, and the time until that frame, not
+// caught up; entering it again does nothing. Real trips, focus and the memory warning are checked by hand in an app.
+
+// The updates the driver's frame at time ran, waited for.
+static uint32_t ios_frame_at(double time) {
+    now = time;
+    uint32_t before = updates_now();
+    cog_ios_run_frame();
+    cog_loop_wait_for_update();
+    return updates_now() - before;
+}
+
+// The update writing the save on its second call, the last update's, with no suspend callback.
+static void save_on_the_second_update(void *) {
+    count_frame_update(nullptr);
+    if (updates_now() == 2) save();
+}
+
+static void enter_the_background_and_come_back(void) {
+    mount_saves();
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_on_app_resume(hear_resume, nullptr);
+    cog_loop_start();
+    CHECK_EQ_UINT(1, frame_at(0));
+    now = 1.0 / 60;
+    cog_ios_enter_background();
+    // Not waited for here: the handler ran the last update and waited for its write before it returned.
+    CHECK_EQ_UINT(2, updates_now());
+    check_saved(cog_file_poll(saved));
+    cog_ios_enter_background();
+    CHECK_EQ_UINT(2, updates_now());
+    now = 10;
+    cog_ios_enter_foreground();
+    cog_ios_enter_foreground();
+    // The scene took a second to show again. Its first frame resumes the loop, with no update owed yet, the next one
+    // falling a step later, and each frame after runs its own.
+    CHECK_EQ_UINT(0, ios_frame_at(11));
+    CHECK_EQ_UINT(1, ios_frame_at(11 + 1.0 / 60));
+    CHECK_EQ_UINT(1, ios_frame_at(11 + 2.0 / 60));
+    cog_loop_stop();
+}
+
+TEST_CHILD(ios_enters_the_background_and_comes_back) {
+    cog_on_update(count_frame_update, nullptr);
+    cog_on_app_suspend(save_on_suspend, nullptr);
+    enter_the_background_and_come_back();
+    CHECK_EQ_STR("suspend resume ", heard);
+}
+
+TEST(on_ios_entering_the_background_runs_the_last_update_and_its_write_before_returning_and_the_foreground_resumes) {
+    struct test_child child;
+    SPAWN(ios_enters_the_background_and_comes_back, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(ios_enters_the_background_without_a_suspend_callback) {
+    cog_on_update(save_on_the_second_update, nullptr);
+    enter_the_background_and_come_back();
+    CHECK_EQ_STR("resume ", heard);
+}
+
+TEST(on_ios_entering_the_background_without_a_suspend_callback_still_runs_the_last_update_and_waits_for_its_write) {
+    struct test_child child;
+    SPAWN(ios_enters_the_background_without_a_suspend_callback, &child);
+    check_child(&child);
+}
+
+#endif
 
 #if defined(_WIN32)
 

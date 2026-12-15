@@ -165,6 +165,7 @@ TEST_CHILD(quits_on_close_without_a_callback) {
 }
 
 TEST(with_no_close_callback_an_injected_close_makes_the_next_step_return_false_running_no_update) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(quits_on_close_without_a_callback, &child);
     check_child(&child);
@@ -203,6 +204,7 @@ TEST_CHILD(runs_on_after_close_with_a_callback) {
 }
 
 TEST(with_a_close_callback_an_injected_close_calls_it_once_and_the_engine_runs_on_until_cog_quit) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(runs_on_after_close_with_a_callback, &child);
     check_child(&child);
@@ -229,6 +231,7 @@ TEST_CHILD(delivers_without_an_update_callback) {
 }
 
 TEST(with_no_update_callback_events_are_still_delivered_and_close_quits) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(delivers_without_an_update_callback, &child);
     check_child(&child);
