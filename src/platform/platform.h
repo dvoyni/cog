@@ -953,10 +953,16 @@ bool cog_android_is_app(void);
 #include <android/native_activity.h>
 #include <jni.h>
 
-// Called by each ANativeActivity_onCreate, on the UI thread: makes activity the one alive, which it lets go at its
-// onDestroy. The first in the process binds CogActivity, registering its natives, or logs once that the activity is
-// none.
+// Called by each ANativeActivity_onCreate, on the UI thread: makes activity the one alive. The first in the process
+// binds CogActivity, registering its natives, or logs once that the activity is none.
 void cog_android_activity_created(ANativeActivity *activity);
+
+// Called by each activity's onDestroy, on the UI thread: lets activity go, if it is the one alive, and gives whether
+// it is finishing, as at a finish or a task removed, rather than being made again.
+bool cog_android_activity_destroyed(ANativeActivity *activity);
+
+// Finishes the activity alive, from any thread, and gives whether there was one: its finish() runs on the UI thread.
+bool cog_android_finish_activity(void);
 
 // How often CogActivity was bound and its natives registered: 1 once an app whose activity is a CogActivity has
 // started, else 0, whatever activities Android makes again.
@@ -971,6 +977,17 @@ typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *pay
 // call, since its onDestroy waits for it, so fn must not wait for the UI thread, such as on what it posts there, and
 // must not call this again. An exception fn leaves is logged and cleared.
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
+
+// ---- Android's lifecycle (architecture.md, Window events and lifecycle): platform/android/run.c's
+
+// NativeActivity's onLowMemory, from any thread, activity unused: the next frame's step 1 hands the warning to
+// cog_loop_low_memory, and cog's thread is woken for it.
+void cog_android_record_low_memory(ANativeActivity *activity);
+
+// Back, down or let go, on cog's thread, as the input queue reads it and finishes it as handled, so the activity never
+// finishes by itself: let go, it is a close request, which cog_on_window_close's callback gets, or which quits with
+// none.
+void cog_android_back(bool down);
 
 // ---- Android's disks (architecture.md, Files: Disk roots)
 

@@ -4,19 +4,32 @@
 // At the first onCreate in the process, on the UI thread, cog finds the class through the activity's class loader,
 // since FindClass on a thread of cog's own sees only the system's classes, and registers its natives on it, once per
 // process, whatever rows the table has. An activity that is no CogActivity, as where the manifest names the framework's
-// NativeActivity, still runs: cog logs once that typed text and safe-area changes won't work, and makes no calls.
+// NativeActivity, still runs: cog logs once that typed text, safe-area changes and low memory from API 34 won't work,
+// and makes no calls.
 //
-// Each onCreate makes its activity the one alive, and its onDestroy lets it go, both on the UI thread. Calls into it
-// come from any thread, under the lock those take, so none reaches an activity after its onDestroy.
+// Each onCreate makes its activity the one alive, and its onDestroy, which run.c sets, lets it go, both on the UI
+// thread. Calls into it come from any thread, under the lock those take, so none reaches an activity after its
+// onDestroy, and so does a finish, as main() returns.
 
 #include "platform/platform.h"
 #include "cog.h"
 
 #include <pthread.h>
 
+// ComponentCallbacks2's TRIM_MEMORY_BACKGROUND: the lowest trim level that is low memory. From API 34 onTrimMemory
+// gives it and TRIM_MEMORY_UI_HIDDEN alone, below it, which the stop already covers, and onLowMemory never comes.
+constexpr jint trim_memory_background = 40;
+
+// CogActivity.trimMemory: Android asked the app to trim its memory, at level, recorded as low memory from
+// TRIM_MEMORY_BACKGROUND on.
+static void trim_memory(JNIEnv *, jclass, jint level) {
+    if (level >= trim_memory_background) cog_android_record_low_memory(nullptr);
+}
+
 // CogActivity's natives, by Java name and signature, up to the null row: #1656's and #1657's join this table, and
 // what each learns goes to C from there.
 static const JNINativeMethod natives[] = {
+    {"trimMemory", "(I)V", (void *)trim_memory},
     {nullptr, nullptr, nullptr},
 };
 
@@ -69,8 +82,8 @@ static void bind_cog_activity(ANativeActivity *activity) {
         natives_registration_count++;
     } else {
         cog_log(COG_LOG_WARN,
-                "Android: the activity is not %s, which the manifest should name: typed text and safe-area changes "
-                "won't work",
+                "Android: the activity is not %s, which the manifest should name: typed text, safe-area changes "
+                "and low memory from API 34 won't work",
                 cog_activity_class_name);
     }
     if (cog_activity) (*env)->DeleteLocalRef(env, cog_activity);
@@ -80,22 +93,11 @@ static void bind_cog_activity(ANativeActivity *activity) {
     (*env)->DeleteLocalRef(env, activity_class);
 }
 
-static void let_go_of_activity(ANativeActivity *activity) {
-    pthread_mutex_lock(&alive_lock);
-    if (activity == alive_activity) {
-        if (alive_object) (*activity->env)->DeleteGlobalRef(activity->env, alive_object);
-        alive_activity = nullptr;
-        alive_object = nullptr;
-    }
-    pthread_mutex_unlock(&alive_lock);
-}
-
 void cog_android_activity_created(ANativeActivity *activity) {
     if (first_created) {
         first_created = false;
         bind_cog_activity(activity);
     }
-    activity->callbacks->onDestroy = let_go_of_activity;
     JNIEnv *env = activity->env;
     jobject object = cog_activity_bound ? (*env)->NewGlobalRef(env, activity->clazz) : nullptr;
     pthread_mutex_lock(&alive_lock);
@@ -104,6 +106,39 @@ void cog_android_activity_created(ANativeActivity *activity) {
     alive_activity = activity;
     alive_object = object;
     pthread_mutex_unlock(&alive_lock);
+}
+
+// Whether the activity's isFinishing() is true, or false, the exception cleared, where it throws.
+static bool is_finishing(ANativeActivity *activity) {
+    JNIEnv *env = activity->env;
+    jclass activity_class = (*env)->GetObjectClass(env, activity->clazz);
+    jmethodID is_finishing = (*env)->GetMethodID(env, activity_class, "isFinishing", "()Z");
+    bool finishing = (*env)->CallBooleanMethod(env, activity->clazz, is_finishing);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        finishing = false;
+    }
+    (*env)->DeleteLocalRef(env, activity_class);
+    return finishing;
+}
+
+bool cog_android_activity_destroyed(ANativeActivity *activity) {
+    pthread_mutex_lock(&alive_lock);
+    if (activity == alive_activity) {
+        if (alive_object) (*activity->env)->DeleteGlobalRef(activity->env, alive_object);
+        alive_activity = nullptr;
+        alive_object = nullptr;
+    }
+    pthread_mutex_unlock(&alive_lock);
+    return is_finishing(activity);
+}
+
+bool cog_android_finish_activity(void) {
+    pthread_mutex_lock(&alive_lock);
+    ANativeActivity *activity = alive_activity;
+    if (activity) ANativeActivity_finish(activity);
+    pthread_mutex_unlock(&alive_lock);
+    return activity;
 }
 
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
