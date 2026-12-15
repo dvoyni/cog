@@ -1,16 +1,28 @@
 // The device and the window's surface under cog_run: the screen format, the render callback's target cleared by a
-// pass, passes refused outside the render callback, given a stale texture or begun twice, and a device or surface that
-// cannot be made (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
+// pass, passes refused outside the render callback, given a stale texture or begun twice, a device or surface that
+// cannot be made, and the surface dropped and made again on the same device, as Android's native window goes and comes
+// (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "gfx/gpu.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
 #include "run.h"
 #include "test.h"
 
 #include <stdio.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include "platform/linux/wayland.h"
+#include "platform/linux/x11.h"
+#endif
 
 // Passes refused outside the render callback.
 
@@ -264,3 +276,78 @@ TEST(a_surface_that_cannot_be_made_logs_why_and_exits_with_1) {
 }
 #endif
 
+// ---- the surface dropped, then made again on the same device: natively, since the web's canvas keeps its one surface
+#if !defined(__wasm__)
+
+// The window's size, as each system's window code gives gfx.
+static cog_size surface_pixels(void) {
+    return cog_window_reported()->size;
+}
+
+// What the test's window gives gfx to draw into, as its system's window code gives it; false on Android and iOS, whose
+// tests run offscreen.
+static bool find_window_source(cog_gfx_window *window) {
+#if defined(_WIN32)
+    *window = (cog_gfx_window){.hwnd = cog_windows_window(), .hinstance = GetModuleHandleW(nullptr)};
+#elif TARGET_OS_OSX
+    *window = (cog_gfx_window){.metal_layer = cog_macos_metal_layer()};
+#elif defined(__linux__) && !defined(__ANDROID__)
+    if (cog_wayland_surface())
+        *window =
+            (cog_gfx_window){.wayland_display = cog_wayland_connection(), .wayland_surface = cog_wayland_surface()};
+    else
+        *window = (cog_gfx_window){.xlib_display = cog_x11_connection(), .xlib_window = cog_x11_window()};
+#else
+    return false;
+#endif
+    window->pixels = surface_pixels;
+    return true;
+}
+
+static cog_vec4 window_clear;
+static uint64_t window_renders;
+
+static void render_window(void *, cog_gfx_texture target) {
+    window_renders++;
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = window_clear}});
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// A 320 by 240 window has at least as many pixels at any scale.
+#define WINDOW_CLEARED(b, g, r) {0, 0, {b, g, r, 255}}, {319, 239, {b, g, r, 255}}, {160, 120, {b, g, r, 255}}
+
+static void drop_and_make_the_surface(void) {
+    window_clear = (cog_vec4){1, 0, 0, 1};
+    PROBE(WINDOW_CLEARED(0, 0, 255));
+    WGPUDevice device = cog_gfx_device();
+    cog_gfx_drop_surface();
+    uint64_t renders_before = window_renders;
+    for (int i = 0; i < 3; i++) cog_test_step();
+    CHECK_EQ_UINT(renders_before, window_renders);
+    cog_gfx_window window;
+    find_window_source(&window);
+    cog_gfx_open_window(&window);
+    window_clear = (cog_vec4){0, 1, 0, 1};
+    PROBE(WINDOW_CLEARED(0, 255, 0));
+    CHECK_EQ_PTR(device, cog_gfx_device());
+}
+
+static int dropping_and_making_the_surface(void *) {
+    drop_and_make_the_surface();
+    return 0;
+}
+
+TEST_CHILD(drops_and_makes_the_surface) {
+    cog_on_render(render_window, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, dropping_and_making_the_surface, nullptr));
+}
+
+TEST(a_dropped_surface_renders_nothing_and_a_new_one_renders_on_the_same_device) {
+    cog_gfx_window window;
+    if (!find_window_source(&window)) SKIP("this system's tests make no window surface of their own");
+    struct test_child child;
+    SPAWN_DRAWN(drops_and_makes_the_surface, &child);
+    check_child(&child);
+}
+#endif
