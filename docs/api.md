@@ -445,6 +445,8 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Text input turned on or off takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
 
+On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
+
 ```c
 // Keyboard: physical keys, named after their position on the US layout
 typedef enum cog_key {
