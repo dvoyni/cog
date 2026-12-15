@@ -676,6 +676,24 @@ uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls tu
 // Writes cog_log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
 // cog_log's default output, beside stderr.
 void cog_ios_log_write(cog_log_level level, const char *line);
+
+// ---- iOS's touches (architecture.md, Input): platform/ios/touches.c's
+//
+// The CAMetalLayer view's touchesBegan, touchesMoved, touchesEnded and touchesCancelled hand each UITouch here, by the
+// method it came to, the UITouch's address, which names it for as long as it is down, and its location in the view's
+// points. The shared input gives it a touch id of cog's own at its beginning, so an address UIKit gives again later is
+// another touch. All are the main thread's.
+
+typedef enum cog_ios_touch_phase {
+    COG_IOS_TOUCH_BEGAN,
+    COG_IOS_TOUCH_MOVED,
+    COG_IOS_TOUCH_ENDED,
+    COG_IOS_TOUCH_CANCELLED, // as when a system gesture takes the touch
+} cog_ios_touch_phase;
+
+// Reads a touch of phase, at points in the view, which scale, the view's points to pixels, turns into window pixels:
+// one beginning goes down there, one moving moves there, and one ending or cancelled moves there and lifts.
+void cog_ios_read_touch(cog_ios_touch_phase phase, uint64_t id, cog_vec2 points, float scale);
 #endif
 
 #if defined(__wasm__)
