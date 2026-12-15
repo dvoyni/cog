@@ -319,22 +319,35 @@ typedef struct cog_audio_outputs {
     // Stops and closes what open opened: its thread renders no more once it returns.
     void (*close)(void);
     // Starts or stops the system's notices that its outputs changed, from the mix's start to its stop: NULL for a
-    // system that sends none, whose default output miniaudio follows by itself.
+    // system that sends none, whose default output miniaudio follows by itself. iOS's are its interruptions' ends.
     void (*watch)(bool watching);
 } cog_audio_outputs;
 
 // miniaudio's devices, on the system's backend and on its null backend; tests put their own.
 extern cog_audio_outputs cog_audio_output;
 
-// The system's notice, from any thread, that its outputs changed: one appeared or went, or the default is another.
-// The next frame moves the mix to the default output, unless no voice has asked for one yet or the app is suspended,
-// whose resume opens the default anew. A notice while the output closes is ignored, since the default it closes for
-// opens after it, or at the resume: an output that raises one as it closes, as AAudio's stream may, is not reopened
-// again and again.
+// The system's notice, from any thread, that its outputs changed: one appeared or went, or the default is another; on
+// iOS, that an interruption, which stopped the output, ended. The next frame moves the mix to the default output,
+// unless no voice has asked for one yet or the app is suspended, whose resume opens the default anew. A notice while
+// the output closes is ignored, since the default it closes for opens after it, or at the resume: an output that
+// raises one as it closes, as AAudio's stream may, is not reopened again and again.
 void cog_audio_output_changed(void);
 
 // macOS's notices (macos/outputs.c): Core Audio's, as its default output changes.
 void cog_audio_macos_watch(bool watching);
+
+// iOS's notices (ios/session.m): its audio session's interruptions, whose end, the output having stopped as it began,
+// opens the default anew, reactivating the session; its output follows a route change by itself. As the notices start,
+// the session's category is set to Ambient, which miniaudio leaves as it is.
+void cog_audio_ios_watch(bool watching);
+
+// iOS's notices as the system posts them, on the calling thread, for tests: an interruption beginning or ending, and a
+// route change as the old output went, such as headphones unplugged.
+void cog_audio_ios_post_interruption(bool began);
+void cog_audio_ios_post_old_output_gone(void);
+
+// The audio session's category, such as AVAudioSessionCategoryAmbient, into name of size bytes: for tests.
+void cog_audio_ios_category(char *name, size_t size);
 
 #if defined(__ANDROID__)
 // Android's notices (android/outputs.c): AAudio's error callback on the output's stream, which miniaudio's AAudio
