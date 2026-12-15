@@ -187,10 +187,10 @@ void cog_android_window_ask(const cog_window_changes *changes) {
                 strerror(errno));
 }
 
-// The UI thread's, at each onCreate and as the configuration changes: reads the display's real size in its current
-// rotation and its refresh rate through JNI, and the configuration's density, keeping what was read last where either
-// cannot be read.
-static void read_display(ANativeActivity *activity) {
+// At each onCreate, and as the configuration changes through run.c's onConfigurationChanged: reads the display's real
+// size in its current rotation and its refresh rate through JNI, and the configuration's density, keeping what was
+// read last where either cannot be read.
+void cog_android_window_configuration_changed(ANativeActivity *activity) {
     JNIEnv *env = activity->env;
     if ((*env)->PushLocalFrame(env, 16) != JNI_OK) {
         log_exception(env, "making room to read the display");
@@ -227,8 +227,7 @@ static void read_display(ANativeActivity *activity) {
     pthread_mutex_unlock(&settings.lock);
 }
 
-// NativeActivity's onWindowFocusChanged: API 29's immersive flags set again as the window regains focus.
-static void focus_changed(ANativeActivity *activity, int focused) {
+void cog_android_window_focus_changed(ANativeActivity *activity, bool focused) {
     if (focused && cog_android_fullscreen_calls_at(android_get_device_api_level()) ==
                        COG_ANDROID_FULLSCREEN_IMMERSIVE_FLAGS)
         make_requests(activity, true);
@@ -237,7 +236,7 @@ static void focus_changed(ANativeActivity *activity, int focused) {
 // The UI thread's choreographer's callback as the display's refresh rate changes: the display read again.
 static void refresh_rate_changed(int64_t, void *) {
     ANativeActivity *activity = cog_android_activity_alive();
-    if (activity) read_display(activity);
+    if (activity) cog_android_window_configuration_changed(activity);
 }
 
 // AChoreographer_registerRefreshRateCallback, from API 30, looked up since cog runs from API 29.
@@ -274,9 +273,7 @@ void cog_android_window_created(ANativeActivity *activity) {
         add_pipe();
         follow_refresh_rate();
     }
-    activity->callbacks->onConfigurationChanged = read_display;
-    activity->callbacks->onWindowFocusChanged = focus_changed;
-    read_display(activity);
+    cog_android_window_configuration_changed(activity);
     make_requests(activity, false);
 }
 

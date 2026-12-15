@@ -5,7 +5,8 @@
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
 // returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Before it
-// starts that thread, it records what the disks need from the activity (disk.c).
+// starts that thread, it records what the disks need from the activity (disk.c). Each frame's step 1 also applies
+// text input turned on or off and hands input what CogActivity's field typed (text.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
 // main(). Each onCreate hands its activity to activity.c, which binds CogActivity at the first and keeps the activity
@@ -191,11 +192,14 @@ static void wait_for_native_window(void) {
     follow_native_window();
 }
 
-// The window is the activity's: of its settings, only the orientation and fullscreen asked reach Android, made on the
-// UI thread; fullscreen reads as asked from the next report.
+// The window is the activity's: of its settings, the orientation and fullscreen asked reach Android, made on the UI
+// thread, fullscreen reading as asked from the next report; and text input: CogActivity's field and its keyboard follow
+// it, and hardware keys type text while it is on.
 static void apply_window_changes(const cog_window_changes *changes) {
     cog_android_window_ask(changes);
     if (changes->fullscreen_set) fullscreen_asked = changes->fullscreen;
+    cog_android_apply_text_input(changes);
+    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input);
 }
 
 // Opening the window asks nothing more of Android.
@@ -204,12 +208,14 @@ static const char *open_window(const cog_window_changes *changes) {
     return nullptr;
 }
 
-// Step 1: the display reported where it was read again, the window opened if a setter asked for it, then the native
-// window followed.
+// Step 1: the display reported where it was read again, the window opened if a setter asked for it, what
+// CogActivity's text field typed handed to input, then the native window followed and the input queue read.
 static void begin_frame(void) {
     cog_android_display_follow();
     cog_window_begin_frame(open_window, apply_window_changes);
+    cog_android_take_text_edits();
     if (cog_window_is_open()) follow_native_window();
+    cog_android_read_input();
 }
 
 // The hooks of the window and its surface, but those a test put in place.
@@ -327,13 +333,29 @@ static void *run_main(void *) {
     return nullptr;
 }
 
+// The UI thread's onConfigurationChanged, which several modules hear: input reads the keys' labels again, and the
+// window the display.
+static void configuration_changed(ANativeActivity *activity) {
+    cog_android_input_configuration_changed();
+    cog_android_window_configuration_changed(activity);
+}
+
+// The UI thread's onWindowFocusChanged, which several modules hear: the window sets API 29's fullscreen flags again.
+static void window_focus_changed(ANativeActivity *activity, int focused) {
+    cog_android_window_focus_changed(activity, focused);
+}
+
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_t) {
     bool made_again = main_started;
     // Set first, so that what binding CogActivity logs goes to logcat.
     main_started = true;
     cog_android_activity_created(activity);
     cog_android_window_created(activity);
-    // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy.
+    cog_android_input_created(activity);
+    // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy, input.c its
+    // input queue. The callbacks several modules hear are this file's, each calling theirs.
+    activity->callbacks->onConfigurationChanged = configuration_changed;
+    activity->callbacks->onWindowFocusChanged = window_focus_changed;
     activity->callbacks->onNativeWindowCreated = take_native_window;
     activity->callbacks->onNativeWindowDestroyed = give_back_native_window;
     if (made_again) return;
