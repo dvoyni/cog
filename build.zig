@@ -104,7 +104,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_log_tests.c", "android_text_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
@@ -2182,10 +2182,12 @@ fn exampleNames(b: *std.Build) []const []const u8 {
 
 /// `zig build test-apk` for an Android target: the minimal example's
 /// library, `minimal`, bundled as an APK by the host's `cogtool bundle
-/// android`, signed with a debug key of the build's own, kept in its cache
-/// under `test-apk-home`, never the user's; then `tests/android/runner.c`
-/// installs it on the device adb sees, starts it, waits for cog's start line
-/// in logcat and uninstalls it (architecture.md, Testing).
+/// android` with cog's launcher icons, locked to landscape and signed with a
+/// release key the JDK's `keytool` makes in the build's cache, its password
+/// passed through the environment, and with the home folder in the cache too,
+/// so no key of the user's is touched; then `tests/android/runner.c` installs
+/// it on the device adb sees, starts it, waits for cog's start line in logcat
+/// and uninstalls it (architecture.md, Testing).
 fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) void {
     const step = b.step("test-apk", "Bundle the minimal example as an APK, then install and start it on the device adb sees");
     if (!t.abi.isAndroid()) {
@@ -2196,6 +2198,12 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     _ = cog.add("NOTICES.txt", "");
     _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
     const package = "com.dvoyni.cog.test.minimal";
+    const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
+    const password = "test-apk-release";
+    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
+    keytool.setName("make test-apk's release key with keytool");
+    keytool.setEnvironmentVariable(password_variable, password);
+    const keystore = keytool.addOutputFileArg("release.p12");
     const bundle = b.addRunArtifact(cogtoolExe(b, b.graph.host, .fast));
     bundle.setCwd(.cache_root);
     bundle.setEnvironmentVariable("HOME", "test-apk-home");
@@ -2205,7 +2213,10 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     const out = bundle.addOutputDirectoryArg("apk");
     bundle.addArg("--cog");
     bundle.addDirectoryArg(cog.getDirectory());
-    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b) });
+    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--keystore" });
+    bundle.addFileArg(keystore);
+    bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
+    bundle.setEnvironmentVariable(password_variable, password);
     bundle.addArtifactArg(minimal);
     const run = b.addRunArtifact(androidRunnerExe(b));
     run.setName("install and start minimal.apk through adb");
@@ -2214,6 +2225,17 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     run.addArg(package);
     run.has_side_effects = true;
     step.dependOn(&run.step);
+}
+
+/// The JDK's program named `name`: in `JAVA_HOME`'s `bin` where it names
+/// one, else the one on `PATH`, as `cogtool bundle android` finds them.
+fn jdkProgram(b: *std.Build, name: []const u8) []const u8 {
+    // Zig's configure cache does not track the environment.
+    b.graph.poisonCache();
+    const jdk = b.graph.environ_map.get("JAVA_HOME") orelse return name;
+    if (jdk.len == 0) return name;
+    const suffix = if (b.graph.host.result.os.tag == .windows) ".exe" else "";
+    return b.pathJoin(&.{ jdk, "bin", b.fmt("{s}{s}", .{ name, suffix }) });
 }
 
 /// The module of a game built as the examples are, of `files` under `root`

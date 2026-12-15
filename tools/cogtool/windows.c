@@ -218,25 +218,50 @@ static void append_argument(wchar_t **line, size_t *length, const char *arg) {
     free(wide);
 }
 
-void system_run(const char *const *argv) {
-    wchar_t *line = nullptr, *program = widen(argv[0]);
+// Runs the program at argv[0], with its arguments up to a NULL, and waits for it: its exit code, its command line in
+// *line, from allocate. Its input and output are cogtool's, which it inherits, or NUL where quiet.
+static DWORD run_and_wait(const char *const *argv, bool quiet, wchar_t **line) {
+    wchar_t *program = widen(argv[0]);
     size_t length = 0;
-    for (const char *const *arg = argv; *arg; arg++) append_argument(&line, &length, *arg);
+    *line = nullptr;
+    for (const char *const *arg = argv; *arg; arg++) append_argument(line, &length, *arg);
     STARTUPINFOW startup = {.cb = sizeof startup};
-    PROCESS_INFORMATION process;
-    // Its output goes to cogtool's, which it inherits.
+    HANDLE nowhere = INVALID_HANDLE_VALUE;
+    if (quiet) {
+        SECURITY_ATTRIBUTES inherited = {.nLength = sizeof inherited, .bInheritHandle = TRUE};
+        nowhere = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited,
+                              OPEN_EXISTING, 0, nullptr);
+        if (nowhere == INVALID_HANDLE_VALUE) fail("NUL: cannot open it: %s", system_error());
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = startup.hStdOutput = startup.hStdError = nowhere;
+    }
     fflush(stdout);
     fflush(stderr);
-    if (!CreateProcessW(program, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
+    PROCESS_INFORMATION process;
+    if (!CreateProcessW(program, *line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
         fail("%s: cannot run it: %s", argv[0], system_error());
     WaitForSingleObject(process.hProcess, INFINITE);
     DWORD code = 1;
     GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    if (nowhere != INVALID_HANDLE_VALUE) CloseHandle(nowhere);
     free(program);
+    return code;
+}
+
+void system_run(const char *const *argv) {
+    wchar_t *line;
+    DWORD code = run_and_wait(argv, false, &line);
     if (code != 0) fail("%s: exited with %lu", narrow(line), (unsigned long)code);
     free(line);
+}
+
+bool system_run_quietly(const char *const *argv) {
+    wchar_t *line;
+    DWORD code = run_and_wait(argv, true, &line);
+    free(line);
+    return code == 0;
 }
 
 char *system_find_program(const char *name) {

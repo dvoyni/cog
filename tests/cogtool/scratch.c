@@ -56,9 +56,15 @@ bool write_file(const char *path, const void *bytes, size_t size) {
 }
 
 bool exists(const char *path) {
+#if defined(_WIN32)
+    // A folder too, which fopen cannot open there.
+    wide_buffer w;
+    return GetFileAttributesW(wide(path, w)) != INVALID_FILE_ATTRIBUTES;
+#else
     FILE *f = open_file(path, "rb");
     if (f) fclose(f);
     return f != nullptr;
+#endif
 }
 
 void make_folder(const char *path) {
