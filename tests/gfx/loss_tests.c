@@ -567,8 +567,6 @@ TEST(a_managed_textures_update_is_lost_with_the_device_and_one_made_in_the_lost_
     check_child(&child);
 }
 
-// Forces the native device's making to fail, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- no device made again
 
 static void failing_to_make_the_device_again(void) {
@@ -577,7 +575,11 @@ static void failing_to_make_the_device_again(void) {
     cog_gfx_device_failure = "forced by a test";
     cog_test_lose_device();
     cog_test_step();
-    CHECK(!"the step after the loss returned");
+#if defined(__wasm__)
+    // The web asks for the device once the new adapter has come, some steps later.
+    while (cog_test_step()) {}
+#endif
+    CHECK(!"the step asking for the device again returned");
 }
 
 BODY(failing_to_make_the_device_again)
@@ -592,7 +594,6 @@ TEST(a_lost_device_that_cannot_be_made_again_logs_why_and_exits_with_1) {
     CHECK_EQ_INT(1, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_run: the lost GPU device cannot be made again: forced by a test\n", after_version(&child));
 }
-#endif
 
 // ---- the window's surface configured again on the new device
 
@@ -605,11 +606,12 @@ static void render_window(void *, cog_gfx_texture target) {
 }
 
 // A 320 by 240 window has at least as many pixels at any scale.
-#define WINDOW_CLEARED(b, g, r) {0, 0, {b, g, r, 255}}, {319, 239, {b, g, r, 255}}, {160, 120, {b, g, r, 255}}
+#define WINDOW_CLEARED(r, g, b)                                                                                        \
+    {0, 0, {SCREEN_BYTES(r, g, b)}}, {319, 239, {SCREEN_BYTES(r, g, b)}}, {160, 120, {SCREEN_BYTES(r, g, b)}}
 
 static void presenting_the_window_again(void) {
     window_clear = (cog_vec4){1, 0, 0, 1};
-    PROBE(WINDOW_CLEARED(0, 0, 255));
+    PROBE(WINDOW_CLEARED(255, 0, 0));
     CHECK(lose_and_wait());
     window_clear = (cog_vec4){0, 1, 0, 1};
     PROBE(WINDOW_CLEARED(0, 255, 0));

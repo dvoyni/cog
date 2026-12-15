@@ -2,7 +2,7 @@
 // disk_start, which runs it and answers through disk.c's exports once it is done, so nothing blocks.
 //
 // The read-only disk reads over HTTP, each path a URL relative to the page's: a read is a fetch, a stat a HEAD request
-// whose Content-Length is the size, and a 404 not found. HTTP cannot list, so a list fails.
+// whose Content-Length is the size, and a 404 not found. HTTP cannot list, so disk.c fails a list without asking.
 //
 // The read-write disk keeps each file as one record of the "files" store of an IndexedDB database named after the
 // app, its key the file's path under the disk's root and its value the file's bytes. Directories are the keys' path
@@ -11,7 +11,7 @@
 // disk.c's operations, by number.
 const diskRead = 0, diskStat = 1, diskList = 2, diskWrite = 3, diskRemove = 4;
 
-// A failure whose message is the reason logged, such as "HTTP cannot list".
+// A failure whose message is the reason logged, such as "HTTP 500 Internal Server Error".
 class DiskFailure extends Error {}
 
 // What an operation answers once done, each a function called with the task disk.c gave: a read's bytes, a stat's
@@ -77,7 +77,6 @@ cogImports.disk_start = (
 const makeDiskUrl = (location) => location.split("/").map(encodeURIComponent).join("/");
 
 async function runOverHttp(operation, location) {
-  if (operation === diskList) throw new DiskFailure("HTTP cannot list");
   let response;
   try {
     response = await fetch(makeDiskUrl(location), { method: operation === diskStat ? "HEAD" : "GET" });

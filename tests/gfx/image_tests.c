@@ -336,6 +336,13 @@ static bool show_image(const uint8_t *file, size_t size) {
            show(texture, 0, 0, false);
 }
 
+// How far a 16-bit channel may read from its high byte: on the web the browser decodes it, rounding it to 8 bits.
+#if defined(__wasm__)
+constexpr uint8_t rounding_tolerance = 1;
+#else
+constexpr uint8_t rounding_tolerance = 0;
+#endif
+
 static void check_kinds(void) {
     CHECK(show_image(grey_png, sizeof grey_png));
     PROBE({0, 0, BGRA(0, 0, 0, 255)}, {3, 1, BGRA(64, 64, 64, 255)}, {1, 2, BGRA(128, 128, 128, 255)},
@@ -343,11 +350,11 @@ static void check_kinds(void) {
     CHECK(show_image(palette_png, sizeof palette_png));
     PROBE({0, 0, BGRA(255, 0, 0, 255)}, {1, 1, BGRA(0, 255, 0, 255)}, {2, 2, BGRA(0, 0, 255, 255)},
           {3, 3, BGRA(64, 64, 64, 255)});
-    // 16-bit channels keep their high byte.
+    // 16-bit channels keep their high byte, which the web's browser may round up instead.
     CHECK(show_image(rgb16_png, sizeof rgb16_png));
-    PROBE({0, 0, BGRA(128, 255, 64, 255)}, {3, 3, BGRA(128, 255, 64, 255)});
+    PROBE({0, 0, BGRA(128, 255, 64, 255), rounding_tolerance}, {3, 3, BGRA(128, 255, 64, 255), rounding_tolerance});
     CHECK(show_image(grey16_png, sizeof grey16_png));
-    PROBE({0, 0, BGRA(128, 128, 128, 255)}, {3, 3, BGRA(128, 128, 128, 255)});
+    PROBE({0, 0, BGRA(128, 128, 128, 255), rounding_tolerance}, {3, 3, BGRA(128, 128, 128, 255), rounding_tolerance});
     CHECK(show_image(progressive_jpg, sizeof progressive_jpg));
     PROBE(QUADRANTS);
 }
@@ -359,9 +366,6 @@ TEST_CHILD(decodes_each_kind) {
 }
 
 TEST(greyscale_palette_and_16_bit_pngs_and_a_progressive_jpeg_decode_to_rgba_with_opaque_alpha) {
-#if defined(__wasm__)
-    SKIP("the browser rounds a 16-bit PNG's channels to 8 bits, where stb_image keeps their high byte");
-#endif
     struct test_child child;
     SPAWN(decodes_each_kind, &child);
     check_child(&child);
@@ -491,6 +495,10 @@ static void check_failing(void) {
         cog_gfx_texture texture = cog_gfx_texture_get(failing[i]);
         CHECK(texture.id != 0);
         CHECK(step_until_settled(texture));
+#if defined(__wasm__)
+        // The web's device refuses the wide one some frames after it reads READY (architecture.md, Graphics).
+        while (cog_gfx_texture_get_state(texture) == COG_RESOURCE_READY && cog_test_step()) {}
+#endif
         CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(texture));
         CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(failing[i]));
     }
@@ -510,9 +518,6 @@ TEST_CHILD(fails_images) {
 }
 
 TEST(a_file_no_png_or_jpeg_a_truncated_one_and_one_larger_than_the_device_takes_fail_later_logged_with_their_ids) {
-#if defined(__wasm__)
-    SKIP("the web's device refuses the wide texture some frames after it reads ready, which this check stops at");
-#endif
     struct test_child child;
     SPAWN(fails_images, &child);
     CHECK_EQ_INT(0, child.exit_code);

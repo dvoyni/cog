@@ -372,6 +372,10 @@ cog_gfx_texture cog_gfx_acquire_offscreen(void) {
 // land in the step that started them, as natively.
 void cog_gfx_present_offscreen(void) {
     if (!cog_gfx_rendering() || !cog_gfx_frame_end(true)) return;
+    cog_gfx_web_poll();
+}
+
+void cog_gfx_web_poll(void) {
     cog_gfx_web_wait_for_maps();
     wgpuInstanceProcessEvents(gpu.instance);
 }

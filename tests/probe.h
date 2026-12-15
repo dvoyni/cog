@@ -16,6 +16,12 @@
 #include <stdio.h>
 #include <string.h>
 
+// An opaque colour's 4 bytes in the window's target's order: B, G, R, A, but R, G, B, A where the screen format is
+// RGBA8_SRGB, as on Android and on the web where the browser prefers it.
+#define SCREEN_BYTES(r, g, b)                                                                                          \
+    cog_gfx_get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (r) : (b), (g),                                         \
+        cog_gfx_get_screen_format() == COG_GFX_FORMAT_RGBA8_SRGB ? (b) : (r), 255
+
 // A point of the target, in pixels from its top left, and the bytes expected there, each within tolerance of it.
 typedef struct probe_point {
     int32_t x, y;

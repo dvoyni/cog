@@ -38,7 +38,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "log.c", "run.c", "text.c" } },
+    .{ .dir = "platform/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "insets.c", "log.c", "run.c", "text.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
@@ -103,14 +103,12 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_log_tests.c", "android_text_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_insets_tests.c", "android_log_tests.c", "android_text_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
-    // The release game's settle waits for its font and glyphs, which need gfx's web device, until #1615 and the tickets
-    // after it.
-    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" }, .web_stubbed = true },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" } },
 };
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
@@ -144,10 +142,6 @@ const Sources = struct {
     /// A test program's game: the files under `examples/<dir>/` it is
     /// built with, all but the game's `main.c`, compiled as an example is.
     game: []const []const u8 = &.{},
-    /// Whether what a test program tests is still stubs on the web, its
-    /// module or one it needs, so that `zig build test` builds the program
-    /// there but runs it not.
-    web_stubbed: bool = false,
     /// Options added to Chromium's command line for a test program on the
     /// web, such as `--autoplay-policy=no-user-gesture-required`.
     chromium_args: []const []const u8 = &.{},
@@ -384,8 +378,7 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 /// bundles are made of, linked statically and against `dynamic`, then
 /// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
 /// into `zig-out/kcov/` (architecture.md, Testing). On the web,
-/// `tests/web/runner.js` runs each in Playwright's Chromium, but those whose
-/// tests need what is still stubs there, which it builds alone. On Android,
+/// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
 /// `tests/android/runner.c` runs each on the device adb sees, through `adb
 /// shell`, from a folder under `-Dandroid-test-folder`.
 fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
@@ -398,10 +391,6 @@ fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*st
     const packer = if (OsDir.web.builds(o.target.result)) cogtoolExe(b, b.graph.host, .fast) else null;
     const android: ?AndroidRunner = if (OsDir.android.builds(o.target.result)) .{ .exe = androidRunnerExe(b), .folder = android_folder } else null;
     for (test_programs) |p| {
-        if (p.web_stubbed and OsDir.web.builds(o.target.result)) {
-            step.dependOn(&testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, false).step);
-            continue;
-        }
         const run = testRun(b, o, libcog, p, false, merge, packer, android);
         if (filter) |f| run.addArg(f);
         step.dependOn(&run.step);
@@ -550,7 +539,7 @@ fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources)
 fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
     const folder = b.addWriteFiles();
     addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
-    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), packer);
+    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
     const run = b.addSystemCommand(&.{"node"});
     run.addFileArg(b.path("tests/web/runner.js"));
     run.addArg(b.fmt("--name={s}", .{p.dir}));
@@ -1618,15 +1607,17 @@ fn webBuild(b: *std.Build, o: Options) void {
 
 /// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
 /// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
-/// `tests/web/` and the minimal example, built as a game links game.wasm and
+/// `tests/web/` and each example, built as a game links game.wasm and
 /// checked to import nothing from WASI, goes into a folder of its own with
-/// cog.js and the test page, installed as `zig-out/web-tests/<name>/`, and
+/// cog.js and the test page, and an example's with the files it ships
+/// (`addShipped`), installed as `zig-out/web-tests/<name>/`, and
 /// each test program in `tests/web/programs/`, built as `zig build test`
 /// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
 /// page, and the minimal example and the `window` game bundled by the host's
 /// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
-/// `tests/web/smoke.js` runs the games and the bundles in Playwright's Chromium,
-/// and the programs through `tests/web/runner.js`. Needs node, and
+/// `tests/web/smoke.js` runs the games, the examples, named to it, and the
+/// bundles in Playwright's Chromium, and the programs through
+/// `tests/web/runner.js`. Needs node, and
 /// Playwright where smoke.js says it finds it.
 fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
     const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
@@ -1636,11 +1627,15 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     const cog_js = cogJs(b, "src");
     const folders = b.addWriteFiles();
 
-    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8 };
+    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
     var games: std.ArrayList(Game) = .empty;
     for (cFiles(b, "tests/web")) |file|
         games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
-    games.append(b.allocator, .{ .name = "minimal", .root = "examples/minimal", .files = cFiles(b, "examples/minimal") }) catch @panic("OOM");
+    const examples = exampleNames(b);
+    for (examples) |name| {
+        const root = b.fmt("examples/{s}", .{name});
+        games.append(b.allocator, .{ .name = name, .root = root, .files = cFiles(b, root), .example = true }) catch @panic("OOM");
+    }
 
     // The web cog zip's folder, which the bundles take as --cog.
     const cog_zip = b.addWriteFiles();
@@ -1657,6 +1652,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
         _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
         _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
         _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
+        if (game.example) addShipped(b, folders, game.root, game.name, cogtool);
         // The minimal example and the game asking for a window, bundled
         // with cogtool's fixture folder as their files.
         if (std.mem.eql(u8, game.name, "minimal") or std.mem.eql(u8, game.name, "window")) {
@@ -1685,6 +1681,7 @@ fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Buil
     const smoke = b.addSystemCommand(&.{"node"});
     smoke.addFileArg(b.path("tests/web/smoke.js"));
     smoke.addDirectoryArg(folders.getDirectory());
+    smoke.addArgs(examples);
     smoke.has_side_effects = true;
     step.dependOn(&smoke.step);
 }
@@ -2125,7 +2122,6 @@ const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" }
 /// Folders are read while configuring, which Zig repeats when one is added or
 /// its files change, so a new example needs no change here.
 fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
-    const io = b.graph.io;
     const t = o.target.result;
     const web = OsDir.web.builds(t);
     const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
@@ -2134,20 +2130,9 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     // The host's cogtool packs the examples' data: the build's own when it is for the host.
     const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
 
-    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
-        // cog as another package's dependency comes without its examples.
-        error.FileNotFound => return,
-        else => std.process.fatal("examples: {t}", .{err}),
-    };
-    defer dir.close(io);
-    b.dependOnDirectoryContents(b.path("examples"));
-    var it = dir.iterate();
-    while (it.next(io) catch |err| std.process.fatal("examples: {t}", .{err})) |entry| {
-        if (entry.kind != .directory) continue;
-        const name = b.dupe(entry.name);
+    for (exampleNames(b)) |name| {
         const path = b.fmt("examples/{s}", .{name});
         const files = cFiles(b, path);
-        if (files.len == 0) continue;
 
         const mod = exampleModule(b, o, libcog, path, files);
 
@@ -2169,6 +2154,28 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
+}
+
+/// The examples: the folders under `examples/` with C files, by name, read
+/// while configuring, which Zig repeats when one is added or its files change.
+fn exampleNames(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
+        // cog as another package's dependency comes without its examples.
+        error.FileNotFound => return &.{},
+        else => std.process.fatal("examples: {t}", .{err}),
+    };
+    defer dir.close(io);
+    b.dependOnDirectoryContents(b.path("examples"));
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("examples: {t}", .{err})) |entry| {
+        if (entry.kind != .directory) continue;
+        if (cFiles(b, b.fmt("examples/{s}", .{entry.name})).len == 0) continue;
+        names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    }
+    std.mem.sort([]const u8, names.items, {}, lessThan);
+    return names.items;
 }
 
 /// The module of a game built as the examples are, of `files` under `root`
@@ -2201,18 +2208,18 @@ fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compi
     const out = b.addWriteFiles();
     _ = out.addCopyFile(compile.getEmittedBin(), compile.out_filename);
     if (cog_js) |js| _ = out.addCopyFile(js, "cog.js");
-    addShipped(b, out, path, packer);
+    addShipped(b, out, path, "", packer);
     return out.getDirectory();
 }
 
-/// Adds to `out` the files shipped from the folder `path`: its `files/` as
-/// they are, and its `data/` packed into `data.pack` by `packer`, the host's
-/// cogtool.
-fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, packer: *std.Build.Step.Compile) void {
+/// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
+/// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
+/// by `packer`, the host's cogtool.
+fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, packer: *std.Build.Step.Compile) void {
     const io = b.graph.io;
     const files = b.fmt("{s}/files", .{path});
     if (b.root.access(io, files, .{})) {
-        _ = out.addCopyDirectory(b.path(files), "", .{});
+        _ = out.addCopyDirectory(b.path(files), subfolder, .{});
     } else |_| {}
     const data = b.fmt("{s}/data", .{path});
     if (b.root.access(io, data, .{})) {
@@ -2221,7 +2228,7 @@ fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, p
         // A copy, whose path changes with what it holds: the folder's own, as
         // an argument, would leave the pack as it was when a file changes.
         pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path(data), "", .{}));
-        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), "data.pack");
+        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), b.pathJoin(&.{ subfolder, "data.pack" }));
     } else |_| {}
 }
 

@@ -432,21 +432,32 @@ TEST(shaders_declaring_a_group_identically_share_its_layout_and_one_differing_in
     check_child(&child);
 }
 
-// Asks wgpu-native's adapter and device for a feature, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- float32-filterable
 
+// The adapter asked for, once answered.
+typedef struct adapter_answer {
+    bool answered;
+    WGPUAdapter adapter;
+} adapter_answer;
+
 static void adapter_given(WGPURequestAdapterStatus, WGPUAdapter adapter, WGPUStringView, void *to, void *) {
-    *(WGPUAdapter *)to = adapter;
+    *(adapter_answer *)to = (adapter_answer){.answered = true, .adapter = adapter};
 }
 
 static void checking_float32_filterable(void) {
     WGPUInstance instance = wgpuCreateInstance(nullptr);
-    WGPUAdapter adapter = nullptr;
+    adapter_answer answer = {};
     wgpuInstanceRequestAdapter(instance, &(WGPURequestAdapterOptions){},
-                               (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
+                               (WGPURequestAdapterCallbackInfo){.mode = WGPUCallbackMode_AllowProcessEvents,
                                                                 .callback = adapter_given,
-                                                                .userdata1 = &adapter});
+                                                                .userdata1 = &answer});
+    // Answered at once natively, and on the web at a later frame.
+    wgpuInstanceProcessEvents(instance);
+    while (!answer.answered) {
+        CHECK(cog_test_step());
+        wgpuInstanceProcessEvents(instance);
+    }
+    WGPUAdapter adapter = answer.adapter;
     CHECK(adapter);
     bool offered = wgpuAdapterHasFeature(adapter, WGPUFeatureName_Float32Filterable);
     printf("the adapter %s float32-filterable\n", offered ? "offers" : "does not offer");
@@ -462,13 +473,11 @@ TEST_CHILD(checks_float32_filterable) {
 }
 
 TEST(the_device_has_float32_filterable_where_the_adapter_offers_it) {
-    SKIP_IF_WEB_LACKS(1615);
     struct test_child child;
     SPAWN(checks_float32_filterable, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strncmp(after_version(&child), "the adapter ", 12) == 0);
 }
-#endif
 
 // ---- cog: includes
 

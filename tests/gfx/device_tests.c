@@ -72,7 +72,6 @@ TEST_CHILD(reads_the_screen_format) {
 }
 
 TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_after_it_opened) {
-    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(reads_the_screen_format, &child);
@@ -153,7 +152,6 @@ TEST_CHILD(clears_the_target) {
 }
 
 TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_errors) {
-    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(clears_the_target, &child);
     check_child(&child);
@@ -196,7 +194,6 @@ TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
 }
 
 TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachment_does_nothing_silently) {
-    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(begins_a_stale_pass_and_an_empty_one, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -230,7 +227,6 @@ TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
 }
 
 TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_callback) {
-    SKIP_IF_WEB_LACKS(1616);
     struct test_child child;
     SPAWN_DRAWN(begins_a_pass_twice_and_leaves_it_begun, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -238,8 +234,6 @@ TEST(a_pass_begun_while_one_is_fails_and_one_left_begun_ends_with_the_render_cal
     CHECK_EQ_STR("ERROR: cog_gfx_pass_begin: a pass is begun already: end it first\n", after_version(&child));
 }
 
-// Forces the native device's making to fail, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // A device or surface that cannot be made.
 
 static void run_opening_the_window(void) {
@@ -253,7 +247,6 @@ TEST_CHILD(fails_to_make_the_device) {
 }
 
 TEST(a_device_that_cannot_be_made_logs_why_and_exits_with_1) {
-    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(fails_to_make_the_device, &child);
@@ -267,14 +260,12 @@ TEST_CHILD(fails_to_make_the_surface) {
 }
 
 TEST(a_surface_that_cannot_be_made_logs_why_and_exits_with_1) {
-    SKIP_IF_WEB_LACKS(1616);
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN(fails_to_make_the_surface, &child);
     CHECK_EQ_INT(1, child.exit_code);
     CHECK_EQ_STR("ERROR: cog_run: the window's surface cannot be made: forced by a test\n", after_version(&child));
 }
-#endif
 
 // ---- the surface dropped, then made again on the same device: natively, since the web's canvas keeps its one surface
 #if !defined(__wasm__)
