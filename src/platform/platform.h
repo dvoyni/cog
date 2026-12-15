@@ -267,6 +267,18 @@ bool cog_gamepad_slot_ok(const char *call, uint32_t slot);
 bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button);
 bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis);
 
+#if defined(__linux__)
+// ---- Evdev keys (architecture.md, Input): platform/posix/evdev_keys.c's, Linux's and Android's
+
+// The cog_key of the key of evdev code, as linux/input-event-codes.h numbers them: what Wayland's wl_keyboard.key
+// carries, an X11 keycode less 8, and an Android key event's scan code. COG_KEY_UNKNOWN for a code cog names no key
+// for.
+cog_key cog_linux_key_of_evdev_code(uint32_t code);
+
+// The codes cog_linux_key_of_evdev_code reads: every evdev code it names a key for is below this.
+constexpr uint32_t cog_linux_evdev_code_count = 128;
+#endif
+
 // ---- Gamepad mappings (architecture.md, Input)
 
 // Windows and Linux map a raw device to the standard layout through SDL_GameControllerDB, embedded in their libraries
@@ -1002,6 +1014,64 @@ void cog_android_device_take_activity(ANativeActivity *activity);
 // from 1 to 255 or -1, Vibrator.DEFAULT_AMPLITUDE. Either may leave a Java exception pending, which the caller logs.
 extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
 extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
+
+// ---- Android's input (architecture.md, Input and Platform code): platform/android/input.c's
+
+// Called by each ANativeActivity_onCreate, on the UI thread: hooks the activity's input queue, which cog's thread
+// attaches to its looper and reads, and its configuration changes, as a keyboard comes or goes, at which cog's thread
+// reads the keys' labels again.
+void cog_android_input_created(ANativeActivity *activity);
+
+// cog's thread's, at each frame's step 1 and as its looper finds input waiting: reads every event the activity's
+// input queue holds, each handed to the IME first, then read as below and finished, handled for what cog reports and
+// not for the rest, so the volume, media and power keys stay the phone's. Motions of other than pointers are left to
+// the gamepads. A queue taken back lifts every finger down. Does nothing in a plain executable.
+void cog_android_read_input(void);
+
+// cog's thread's, as text input turns on or off: while it is on, each key going down or repeating types its character
+// in its keyboard's KeyCharacterMap, a dead key's accent combined with the next, unless Ctrl or Meta is held. Turning
+// it off drops an accent pending.
+void cog_android_set_key_typing(bool enabled);
+
+// Back going down, but for its repeats, or up, which cog_android_read_input finishes as handled, so the activity never
+// finishes by itself: cog's thread's. A close request, #1654's to fill; until then it does nothing.
+void cog_android_back(bool down);
+
+// The most pointers one motion event carries, Android's MAX_POINTERS.
+constexpr uint32_t cog_android_pointer_limit = 16;
+
+// A motion event's pointers as AMotionEvent's getters give them.
+typedef struct cog_android_motion {
+    int32_t action; // AMotionEvent_getAction's: AMOTION_EVENT_ACTION_*, with the index of the pointer it is about
+    uint32_t pointer_count;                              // at most cog_android_pointer_limit
+    int32_t pointer_ids[cog_android_pointer_limit];      // Android's, which it gives again once a pointer is up
+    cog_vec2 pointer_positions[cog_android_pointer_limit]; // window pixels, the batch's latest
+} cog_android_motion;
+
+// Reads a pointer's motion as touches by its pointer id, which the shared input gives a fresh touch id each time it
+// goes down: a down, a pointer down, a move of every pointer, an up or a pointer up of the one it is about, at its
+// position, and a cancel lifting every finger down. Hovers and other actions are dropped. cog's thread's.
+void cog_android_read_motion(const cog_android_motion *motion);
+
+// A key event as AKeyEvent's getters give it.
+typedef struct cog_android_key_event {
+    int32_t action;       // AKEY_EVENT_ACTION_*
+    int32_t key_code;     // AKEYCODE_*
+    int32_t scan_code;    // the key's evdev code; 0 for none, as adb's input keyevent sends
+    int32_t meta_state;   // AMETA_*
+    int32_t repeat_count; // above 0 for the system's repeats
+    int32_t device_id;    // AInputEvent_getDeviceId's: whose KeyCharacterMap types it
+} cog_android_key_event;
+
+// The key of a key event: by its scan code through the evdev table, else by its key code at its US place;
+// COG_KEY_UNKNOWN where neither names one of cog's.
+cog_key cog_android_key_of_event(int32_t scan_code, int32_t key_code);
+
+// Reads a key event, and gives whether cog reports it, which finishes it as handled: Back, handed to
+// cog_android_back, and every key cog_android_key_of_event places, going down, repeating or going up, a repeat never a
+// press. What it types while key typing is on comes from its KeyCharacterMap, through JNI, so not in a plain
+// executable. cog's thread's.
+bool cog_android_read_key(const cog_android_key_event *event);
 
 // ---- Android's disks (architecture.md, Files: Disk roots)
 

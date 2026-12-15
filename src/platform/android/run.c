@@ -178,17 +178,22 @@ static void wait_for_native_window(void) {
     follow_native_window();
 }
 
-// The window is the activity's: opening it asks nothing of Android, and its settings do nothing here.
-static const char *open_window(const cog_window_changes *) {
+// The window is the activity's: opening it asks nothing of Android, and its settings do nothing here but text input,
+// which has keys type text.
+static void apply_window_changes(const cog_window_changes *changes) {
+    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input);
+}
+
+static const char *open_window(const cog_window_changes *changes) {
+    apply_window_changes(changes);
     return nullptr;
 }
 
-static void apply_window_changes(const cog_window_changes *) {}
-
-// Step 1: the window opened if a setter asked for it, then the native window followed.
+// Step 1: the window opened if a setter asked for it, then the native window followed and the input queue read.
 static void begin_frame(void) {
     cog_window_begin_frame(open_window, apply_window_changes);
     if (cog_window_is_open()) follow_native_window();
+    cog_android_read_input();
 }
 
 // The hooks of the window and its surface, but those a test put in place.
@@ -311,7 +316,9 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     // Set first, so that what binding CogActivity logs goes to logcat.
     main_started = true;
     cog_android_activity_created(activity);
-    // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy.
+    cog_android_input_created(activity);
+    // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy, input.c its
+    // input queue.
     activity->callbacks->onNativeWindowCreated = take_native_window;
     activity->callbacks->onNativeWindowDestroyed = give_back_native_window;
     if (made_again) return;

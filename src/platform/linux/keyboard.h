@@ -1,7 +1,7 @@
-// What Linux's keyboard code shares between X11 and Wayland: each key's evdev code read as a cog_key, by its place,
-// and xkbcommon, loaded at run time from libxkbcommon.so.0 into a table compiled against the vendored headers, which
-// gives each key's label from a keymap and types text through the locale's Compose sequences (architecture.md, Input
-// and Platform code). All of it is the main thread's.
+// What Linux's keyboard code shares between X11 and Wayland, beside the keys of evdev codes in platform.h: xkbcommon,
+// loaded at run time from libxkbcommon.so.0 into a table compiled against the vendored headers, which gives each key's
+// label from a keymap and types text through the locale's Compose sequences (architecture.md, Input and Platform
+// code). All of it is the main thread's.
 
 #ifndef COG_PLATFORM_LINUX_KEYBOARD_H
 #define COG_PLATFORM_LINUX_KEYBOARD_H
@@ -12,13 +12,6 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <stdint.h>
-
-// The cog_key of the key of evdev code, as linux/input-event-codes.h numbers them: what Wayland's wl_keyboard.key
-// carries, and an X11 keycode less 8. COG_KEY_UNKNOWN for a code cog names no key for.
-cog_key cog_linux_key_of_evdev_code(uint32_t code);
-
-// The codes cog_linux_key_of_evdev_code reads: every evdev code it names a key for is below this.
-constexpr uint32_t cog_linux_evdev_code_count = 128;
 
 // What XKB adds to a key's evdev code for its keycode, X11's keycode.
 constexpr uint32_t cog_linux_xkb_keycode_offset = 8;
