@@ -513,6 +513,8 @@ static void image_queued(void *data) {
 void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
     landed *l = cog_alloc(sizeof *l);
     *l = (landed){texture, image};
+    // Held until its updates are queued: its upload's reference goes to the main thread, which may let it go first.
+    cog_gfx_object_hold(texture);
     cog_mutex_lock(&holding.lock);
     texture->texture.size = image.size;
     texture->texture.mips = cog_gfx_full_chain((uint32_t)(image.size.w > image.size.h ? image.size.w : image.size.h));
@@ -520,6 +522,7 @@ void cog_gfx_image_decoded(cog_gfx_object *texture, cog_gfx_image image) {
     on_main(image_queued, l);
     queue_held(texture->handle);
     cog_mutex_unlock(&holding.lock);
+    cog_gfx_object_drop(texture);
 }
 
 void cog_gfx_image_failed(cog_gfx_object *texture, const char *why) {
