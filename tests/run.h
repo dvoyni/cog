@@ -29,6 +29,17 @@ static inline void check_child(struct test_child *child) {
     CHECK_EQ_INT(0, child->exit_code);
 }
 
+// Skips a test of quitting on iOS, whose apps never quit themselves: there cog_quit does nothing.
+#if TARGET_OS_IOS
+#define SKIP_QUITTING_ON_IOS()                                                                                         \
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns and cog_test_step " \
+         "never returns false there")
+#else
+#define SKIP_QUITTING_ON_IOS()                                                                                         \
+    do {                                                                                                               \
+    } while (0)
+#endif
+
 // Whether this runs on GitHub Actions, whose runners are disposable: a test that would disturb the user's desktop runs
 // there alone, and a window never drawn there fails rather than skips, since nothing covers it.
 static inline bool on_github_actions(void) {

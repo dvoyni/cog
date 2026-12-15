@@ -9,7 +9,11 @@
 // called in main() opens it at the first frame. From then on a CADisplayLink on the main run loop runs the frames, one
 // at each of its ticks.
 //
-// cog_quit stops the frames once the loop has ended, its writes waited for, and UIKit keeps the app.
+// UIKit's lifecycle drives the loop's (architecture.md, Window events and lifecycle). The scene's resigning active, as
+// for a call's banner, Control Center or the app switcher, is a focus loss, and its becoming active the gain; frames
+// go on meanwhile. Its trip to the background suspends the loop, and the first frame after its return resumes it. The
+// app delegate hears the memory warning, which the loop delivers at the next update. cog_quit does nothing on iOS,
+// whose apps never quit themselves, so the frames run as long as the app does.
 //
 // cog_test_run runs an offscreen test's body directly, touching no UIKit, so a plain executable, as xcrun simctl spawn
 // runs, runs it. A windowed test needs an app: cog_test_run hands the process to UIKit as cog_run does, and once the
@@ -46,7 +50,13 @@ static struct {
 static CFRunLoopTimerRef timer;
 static CADisplayLink *display_link;
 
-static void run_frame(void);
+// Whether the scene is in the background, from the delegate hearing it enter until it hears it enter the foreground:
+// no frame runs meanwhile, since Metal refuses GPU work there.
+static bool in_background;
+
+// Set as the scene comes back: the next frame resumes the loop, so the time the scene takes to show again, before the
+// display link's first tick, counts as time away rather than as updates owed.
+static bool resume_at_next_frame;
 
 // The display link's target.
 @interface CogFrameTarget : NSObject
@@ -55,13 +65,13 @@ static void run_frame(void);
 @implementation CogFrameTarget
 
 - (void)tick:(CADisplayLink *)link {
-    run_frame();
+    cog_ios_run_frame();
 }
 
 @end
 
 static void timer_fired(CFRunLoopTimerRef, void *) {
-    run_frame();
+    cog_ios_run_frame();
 }
 
 // Starts the windowless frames' timer, its first frame at once.
@@ -77,32 +87,24 @@ static void stop_timer(void) {
     timer = nullptr;
 }
 
-// Each frame the screen shows, at its maximum rate, as SDL asks: on ProMotion iPhones, above 60 Hz once the bundle's
-// Info.plist sets CADisableMinimumFrameDurationOnPhone.
+// The display link: each frame the screen shows, at its maximum rate, as SDL asks, so on ProMotion iPhones above 60 Hz
+// once the bundle's Info.plist sets CADisableMinimumFrameDurationOnPhone; paused when it starts in the background, as
+// when the suspending frame opens the window.
 static void start_display_link(void) {
     display_link = [CADisplayLink displayLinkWithTarget:[CogFrameTarget new] selector:@selector(tick:)];
     float maximum = (float)scene.screen.maximumFramesPerSecond;
     display_link.preferredFrameRateRange = CAFrameRateRangeMake(maximum, maximum, maximum);
+    display_link.paused = in_background;
     [display_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
-static void stop_display_link(void) {
-    [display_link invalidate];
-    display_link = nil;
-}
-
-// Runs a frame, then, while windowless, sets the timer to the time the next frame has something to do. Once the loop
-// has quit, nothing runs frames.
-static void run_frame(void) {
-    bool going;
-    @autoreleasepool {
-        going = cog_loop_frame();
+void cog_ios_run_frame(void) {
+    if (resume_at_next_frame) {
+        resume_at_next_frame = false;
+        cog_loop_resume();
     }
-    if (!going) {
-        stop_timer();
-        stop_display_link();
-        cog_loop_stop();
-        return;
+    @autoreleasepool {
+        cog_loop_frame();
     }
     if (!timer) return;
     double wait = cog_loop_next_frame_time() - cog_hooks.clock();
@@ -203,13 +205,52 @@ static void run_windowed_test(void) {
     exit(run_body(windowed_test.body, windowed_test.payload));
 }
 
+void cog_ios_enter_background(void) {
+    if (in_background) return;
+    in_background = true;
+    stop_timer();
+    display_link.paused = YES;
+    cog_loop_suspend();
+    if (windowed_test.body) return;
+    // iOS's grant ends with the task's end; a nil application, as a plain executable has, begins and ends none.
+    UIApplication *application = UIApplication.sharedApplication;
+    UIBackgroundTaskIdentifier task = [application beginBackgroundTaskWithName:@"cog: the last update"
+                                                             expirationHandler:nil];
+    @autoreleasepool {
+        cog_loop_frame();
+    }
+    [application endBackgroundTask:task];
+}
+
+void cog_ios_enter_foreground(void) {
+    if (!in_background) return;
+    in_background = false;
+    // A windowed test's steps count time in frames, so none passes before its next step.
+    if (windowed_test.body) {
+        cog_loop_resume();
+        return;
+    }
+    resume_at_next_frame = true;
+    if (display_link)
+        display_link.paused = NO;
+    else
+        start_timer();
+}
+
+// The memory warning, at the next update.
 @interface CogApplicationDelegate : UIResponder <UIApplicationDelegate>
 @end
 
 @implementation CogApplicationDelegate
+
+- (void)applicationDidReceiveMemoryWarning:(UIApplication *)application {
+    cog_loop_low_memory();
+}
+
 @end
 
-// The first scene UIKit connects is the window's, and starts the loop.
+// The first scene UIKit connects is the window's, and starts the loop; its activation and trips to the background
+// drive the loop's lifecycle.
 @interface CogSceneDelegate : UIResponder <UIWindowSceneDelegate>
 @end
 
@@ -231,6 +272,22 @@ static void run_windowed_test(void) {
     cog_ios_report_display(scene.screen);
     cog_loop_start();
     start_timer();
+}
+
+- (void)sceneWillResignActive:(UIScene *)resigning {
+    if (resigning == scene) cog_ios_window_focus(false);
+}
+
+- (void)sceneDidBecomeActive:(UIScene *)activated {
+    if (activated == scene) cog_ios_window_focus(true);
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)leaving {
+    if (leaving == scene) cog_ios_enter_background();
+}
+
+- (void)sceneWillEnterForeground:(UIScene *)returning {
+    if (returning == scene) cog_ios_enter_foreground();
 }
 
 // The scene turned, or its screen changed, with the window or without it.

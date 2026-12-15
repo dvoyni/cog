@@ -79,9 +79,12 @@ static void bump_signal(void) {
 #endif
 }
 
+// iOS apps never quit themselves, so there it does nothing: the loop runs on, and cog_test_step never returns false.
 void cog_quit(void) {
+#if !TARGET_OS_IOS
     __atomic_store_n(&loop.quit, true, __ATOMIC_SEQ_CST);
     bump_signal();
+#endif
 }
 
 static bool quitting(void) {

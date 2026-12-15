@@ -18,93 +18,8 @@
 #include <unistd.h>
 #endif
 
-// ---- the executable
-
-// What Mach-O's headers hold, from <mach-o/loader.h> and <mach-o/fat.h>.
-enum : uint32_t {
-    mh_magic = 0xfeedface,
-    mh_magic_64 = 0xfeedfacf,
-    fat_magic = 0xcafebabe,
-    fat_magic_64 = 0xcafebabf,
-    cpu_type_x86_64 = 0x01000007,
-    cpu_type_arm64 = 0x0100000c,
-    mh_execute = 2,
-    lc_load_dylib = 0x0c,
-    lc_load_weak_dylib = 0x80000018,
-    lc_reexport_dylib = 0x8000001f,
-    lc_lazy_load_dylib = 0x20,
-    lc_load_upward_dylib = 0x80000023,
-};
-
 // The name of the dynamic libcog, in the macOS zip's lib/ and beside the executable.
 static const char libcog[] = "libcog.dylib";
-
-static uint32_t be32(const uint8_t *at) {
-    return (uint32_t)at[0] << 24 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 8 | (uint32_t)at[3];
-}
-
-[[noreturn]] static void not_arm64(const char *path, const char *why) {
-    fail("%s: not an arm64 Mach-O executable: %s", path, why);
-}
-
-// Whether a load command of the size bytes at commands loads a library named libcog.dylib.
-static bool loads_libcog(const uint8_t *command, uint32_t size) {
-    uint32_t kind = read_le32(command);
-    if (kind != lc_load_dylib && kind != lc_load_weak_dylib && kind != lc_reexport_dylib &&
-        kind != lc_lazy_load_dylib && kind != lc_load_upward_dylib)
-        return false;
-    uint32_t name = size >= 12 ? read_le32(command + 8) : size;
-    if (name >= size) return false;
-    // Its name, up to its NUL or the command's end, and the last part of it.
-    const char *start = (const char *)command + name;
-    const char *end = memchr(start, '\0', size - name);
-    size_t length = end ? (size_t)(end - start) : size - name;
-    const char *base = start;
-    for (size_t i = 0; i < length; i++)
-        if (start[i] == '/') base = start + i + 1;
-    return (size_t)(start + length - base) == sizeof libcog - 1 && memcmp(base, libcog, sizeof libcog - 1) == 0;
-}
-
-// Fails naming path unless it is an arm64 Mach-O executable; whether it loads libcog.dylib.
-static bool check_executable(const char *path) {
-    FILE *in = system_open(path, "rb");
-    if (!in) fail("%s: cannot read it: %s", path, system_error());
-    uint8_t header[32];
-    size_t got = fread(header, 1, sizeof header, in);
-    // Each failure exits, closing the file.
-    uint32_t magic = got >= 4 ? read_le32(header) : 0;
-    if (got >= 4 && (be32(header) == fat_magic || be32(header) == fat_magic_64))
-        not_arm64(path, "a universal binary; give its arm64 one alone, as lipo -thin arm64 makes it");
-    if (magic == mh_magic) not_arm64(path, "a 32-bit Mach-O");
-    if (got < sizeof header || magic != mh_magic_64) not_arm64(path, "not Mach-O");
-    uint32_t cpu = read_le32(header + 4), type = read_le32(header + 12), count = read_le32(header + 16),
-             size = read_le32(header + 20);
-    if (cpu == cpu_type_x86_64) not_arm64(path, "a Mach-O for x86_64");
-    if (cpu != cpu_type_arm64) {
-        char why[64];
-        snprintf(why, sizeof why, "a Mach-O for CPU type %#x", cpu);
-        not_arm64(path, why);
-    }
-    if (type != mh_execute) {
-        char why[64];
-        snprintf(why, sizeof why, "a Mach-O of file type %u, a library or an object", type);
-        not_arm64(path, why);
-    }
-    uint8_t *commands = allocate(size ? size : 1);
-    got = fread(commands, 1, size, in);
-    fclose(in);
-    if (got != size) not_arm64(path, "its load commands are cut short");
-    bool loads = false;
-    uint32_t at = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t command_size = size - at >= 8 ? read_le32(commands + at + 4) : 0;
-        if (command_size < 8 || command_size > size - at) not_arm64(path, "its load commands are cut short");
-        loads = loads || loads_libcog(commands + at, command_size);
-        at += command_size;
-    }
-    free(commands);
-    return loads;
-}
 
 void macos_check(bundle *b) {
     if (b->notarize && !b->sign)
@@ -112,7 +27,10 @@ void macos_check(bundle *b) {
 #if !defined(__APPLE__)
     if (b->sign) fail("--sign %s: signing runs on a Mac, with Apple's codesign", b->sign);
 #endif
-    if (!check_executable(b->binaries[0])) return;
+    apple_executable executable;
+    const char *problem = apple_read_executable(b->binaries[0], &executable);
+    if (problem) fail("%s: not an arm64 Mach-O executable: %s", b->binaries[0], problem);
+    if (!executable.loads_libcog) return;
     char *library = join(b->cog, "lib/libcog.dylib");
     if (system_kind(library) != entry_file)
         fail("%s: it loads %s, and --cog %s holds no lib/%s; give the folder the macOS cog zip was unpacked into",
@@ -227,10 +145,10 @@ void macos_write(bundle *b) {
     // Code inside the app is signed before the app that seals it.
     if (b->library) {
         char *library = join(macos, libcog);
-        apple_sign(library, b->sign);
+        apple_sign(library, b->sign, nullptr);
         free(library);
     }
-    apple_sign(app, b->sign);
+    apple_sign(app, b->sign, nullptr);
     if (b->notarize) notarize(app, b->notarize);
 #else
     fprintf(stderr, "cogtool: warning: %s is unsigned: codesign runs on a Mac alone, and macOS opens the app once it "

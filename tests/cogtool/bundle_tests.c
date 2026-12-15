@@ -246,7 +246,7 @@ SCRATCH_TEST(bundle_read_takes_every_input_checked) {
     CHECK(!exists(args[2]));
 
     const char *executable = in_scratch("arm64 game");
-    CHECK(write_macho(executable, macho_arm64, macho_execute, nullptr));
+    CHECK(write_macho(executable, macho_arm64, macho_execute, macho_macos, nullptr));
     char *macos[] = {"macos",   "--out", (char *)in_scratch("out"), "--cog",     (char *)cog_zip(), "--name",
                      "Game",    "--id",  "com.example.game",        "--version", "1.2.3",           "--category",
                      "puzzle-games", (char *)executable};

@@ -982,6 +982,7 @@ TEST_CHILD(wickwalk_prints_the_save) {
 #endif
 
 TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(wickwalk_closes, &child);
     check_child(&child);

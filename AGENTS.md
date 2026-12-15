@@ -78,6 +78,13 @@ for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
 done
 ```
 
+Then the minimal example, bundled by `cogtool bundle ios --simulator`, starts in a Simulator device of the script's own, booted with no window and deleted after:
+
+```sh
+zig build examples -Dtarget=aarch64-ios-simulator
+tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip
+```
+
 Then Apple clang links a program with the macOS zips' README lines, and compiles `cog.h` as C++:
 
 ```sh

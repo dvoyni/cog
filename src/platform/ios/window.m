@@ -8,7 +8,8 @@
 // The view controller supports the orientations the game locked the window to, within those the bundle's Info.plist
 // lists, which UIApplication gives; a lock changed while the window is open asks UIKit to turn the scene to them.
 //
-// The window has focus while open, until UIKit's activation (#1643) gives it.
+// The window has focus while UIKit's scene is active, so an incoming call's banner, Control Center or the app switcher,
+// which leave the scene in the foreground but inactive, take it.
 
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
@@ -22,6 +23,9 @@
 #include <string.h>
 
 static UIWindow *window;
+
+// Whether the scene is active: read as the window opens, then as the scene delegate hears it change.
+static bool active;
 
 // The orientations the view controller supports, as a UIInterfaceOrientationMask: set before it is made.
 static UIInterfaceOrientationMask supported;
@@ -95,7 +99,7 @@ static void report(void) {
     UIEdgeInsets insets = view.safeAreaInsets;
     cog_window_report(&(cog_window_state){
         .size = size,
-        .focused = true,
+        .focused = active,
         .scale = (float)scale,
         .safe_area = cog_ios_safe_area(size, (float)scale,
                                        (cog_insets){(float)insets.left, (float)insets.top, (float)insets.right,
@@ -173,6 +177,7 @@ const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *
     UIView *view = made.rootViewController.view;
     // A view backed by a CAMetalLayer draws at scale 1 unless told the screen's.
     view.contentScaleFactor = scene.screen.nativeScale;
+    active = scene.activationState == UISceneActivationStateForegroundActive;
     [made makeKeyAndVisible];
     // Reported from here on, once shown: UIKit lays the view out first in the scene's orientation, which a lock may
     // turn at once.
@@ -192,4 +197,9 @@ void cog_ios_apply_window_changes(const cog_window_changes *changes) {
 
 void *cog_ios_metal_layer(void) {
     return (__bridge void *)window.rootViewController.view.layer;
+}
+
+void cog_ios_window_focus(bool focused) {
+    active = focused;
+    if (window) report();
 }

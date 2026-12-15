@@ -632,30 +632,6 @@ static found_file *add_file(found_file *files, size_t *count, size_t *capacity, 
     return files;
 }
 
-// The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
-// where path is there.
-static char *find_outermost_missing(const char *path) {
-    if (system_kind(path) != entry_missing) return nullptr;
-    char *outermost = join("", path);
-    for (;;) {
-        // Its parent, after its last separator but one at its end.
-        size_t length = strlen(outermost);
-        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
-        while (length > 0 && outermost[length - 1] != '/' && outermost[length - 1] != '\\') length--;
-        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
-        if (length == 0) return outermost;
-        char *parent = allocate(length + 1);
-        memcpy(parent, outermost, length);
-        parent[length] = '\0';
-        if (system_kind(parent) != entry_missing) {
-            free(parent);
-            return outermost;
-        }
-        free(outermost);
-        outermost = parent;
-    }
-}
-
 void android_write(bundle *b) {
     android_tools tools;
     android_find_tools(&tools);
