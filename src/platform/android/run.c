@@ -27,6 +27,8 @@
 // resizability do nothing more on a phone, and the size stays the last native window's while there is none, so the
 // game sees at most a resize as the native window comes back.
 //
+// cog_run reads the gamepads, windowless or not; cog_test_run reads none, since tests read no real gamepad.
+//
 // cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
 // offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
 // target and touches no system UI. A windowed one needs an app, and waits for the activity's native window, with no
@@ -192,11 +194,12 @@ static const char *open_window(const cog_window_changes *changes) {
 }
 
 // Step 1: the window opened if a setter asked for it, what CogActivity's text field typed handed to input, then the
-// native window followed and the input queue read.
+// native window followed, the gamepads listed, if cog_run started them, and the input queue read.
 static void begin_frame(void) {
     cog_window_begin_frame(open_window, apply_window_changes);
     cog_android_take_text_edits();
     if (cog_window_is_open()) follow_native_window();
+    cog_android_poll_gamepads();
     cog_android_read_input();
 }
 
@@ -238,6 +241,7 @@ static void wait_for_tick(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    cog_android_gamepads_start();
     cog_loop_start();
     while (cog_loop_frame()) {
         if (native_window.held)
@@ -246,6 +250,7 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    cog_android_gamepads_stop();
 }
 
 typedef int (*main_fn)(int argc, char **argv);

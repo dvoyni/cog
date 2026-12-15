@@ -1024,9 +1024,13 @@ void cog_android_input_created(ANativeActivity *activity);
 
 // cog's thread's, at each frame's step 1 and as its looper finds input waiting: reads every event the activity's
 // input queue holds, each handed to the IME first, then read as below and finished, handled for what cog reports and
-// not for the rest, so the volume, media and power keys stay the phone's. Motions of other than pointers are left to
-// the gamepads. A queue taken back lifts every finger down. Does nothing in a plain executable.
+// not for the rest, so the volume, media and power keys stay the phone's. A pad's events go to the gamepads: its
+// joystick motions, and its keys cog_android_read_gamepad_key takes. A queue taken back lifts every finger down. Does
+// nothing in a plain executable.
 void cog_android_read_input(void);
+
+// cog's thread's JNI environment, which run.c keeps attached to the VM: NULL in a plain executable.
+JNIEnv *cog_android_main_thread_env(void);
 
 // cog's thread's, as text input turns on or off: while it is on, each key going down or repeating types its character
 // in its keyboard's KeyCharacterMap, a dead key's accent combined with the next, unless Ctrl or Meta is held. Turning
@@ -1072,6 +1076,66 @@ cog_key cog_android_key_of_event(int32_t scan_code, int32_t key_code);
 // press. What it types while key typing is on comes from its KeyCharacterMap, through JNI, so not in a plain
 // executable. cog's thread's.
 bool cog_android_read_key(const cog_android_key_event *event);
+
+// ---- Android's gamepads (architecture.md, Input): platform/android/gamepads.c's
+//
+// An input device whose sources include the gamepad's or the joystick's is a pad. The NDK tells no device changes, so
+// cog's thread lists the input devices through JNI at each frame's step 1, which InputDevice answers from a list the
+// system keeps current: a new pad takes the lowest free slot, and a pad gone frees its slot. A pad's buttons come as
+// key events, already mapped by Android's key layouts, and its sticks, triggers and hat as joystick motions.
+
+// Whether an input device or event of sources is a pad's: they include AINPUT_SOURCE_GAMEPAD or
+// AINPUT_SOURCE_JOYSTICK.
+bool cog_android_is_gamepad_source(int32_t sources);
+
+// cog's thread's: cog_run starts reading the pads as it starts and stops as it ends, disconnecting every pad; until
+// started, polling does nothing and pads' events are dropped, so cog_test_run reads no real pad.
+void cog_android_gamepads_start(void);
+void cog_android_gamepads_stop(void);
+
+// cog's thread's, at each frame's step 1: lists the input devices, connecting each new pad and each left out while
+// slots were taken, and disconnecting each gone.
+void cog_android_poll_gamepads(void);
+
+// The standard button of a pad's key code: BUTTON_A to BUTTON_MODE as their names say, and the d-pad's; as SDL reads
+// them, a pad's BACK is its back button, MENU its start and DPAD_CENTER its south. COG_GAMEPAD_BUTTON_COUNT for none.
+cog_gamepad_button cog_android_gamepad_button_of_key_code(int32_t key_code);
+
+// Reads a key event of a pad's source, and gives whether it is the pad's, which finishes it as handled, so B never
+// becomes Back: each key code a standard button stands for goes down, but for its repeats, or up on the slot of the
+// event's device; any other gamepad button, such as BUTTON_L2 beside its trigger's axis, is dropped. Other keys, such
+// as a pad's volume, are left to cog_android_read_key. cog's thread's.
+bool cog_android_read_gamepad_key(const cog_android_key_event *event);
+
+// A joystick motion's axes, as AMotionEvent_getAxisValue gives them, the batch's latest.
+typedef struct cog_android_gamepad_motion {
+    int32_t device_id;
+    float x, y, z, rz;                             // AXIS_X and AXIS_Y, the left stick, AXIS_Z and AXIS_RZ, the right
+    float left_trigger, right_trigger, brake, gas; // AXIS_LTRIGGER, AXIS_RTRIGGER, AXIS_BRAKE and AXIS_GAS
+    float hat_x, hat_y;                            // AXIS_HAT_X and AXIS_HAT_Y: -1, 0 or 1
+} cog_android_gamepad_motion;
+
+// Reads a pad's joystick motion onto the slot of its device: the sticks from -1 to 1, +Y down as Android gives them,
+// each trigger the greater of its pair, and the hat's directions as the d-pad's presses and releases. cog's thread's.
+void cog_android_read_gamepad_motion(const cog_android_gamepad_motion *motion);
+
+// An input device as InputDevice describes it.
+typedef struct cog_android_input_device {
+    int32_t sources;         // getSources(): AINPUT_SOURCE_* bits
+    char name[128];          // getName(), UTF-8, cut at a character's boundary
+    uint32_t vibrator_count; // from API 31 its VibratorManager's vibrators, before 1 where getVibrator() has one
+} cog_android_input_device;
+
+// The one place the gamepads reach Android, on cog's thread through JNI: the real calls unless a test puts stand-ins
+// in place. cog_android_list_input_devices writes the ids InputDevice.getDeviceIds() gives into ids, up to capacity,
+// and gives how many it gave, 0 in a plain executable. cog_android_describe_input_device describes the device of id,
+// false for one gone. cog_android_vibrate_input_device plays a one-shot VibrationEffect of milliseconds at amplitude,
+// 1 to 255, on the device's vibrator at vibrator_index, of its vibrator_count, or cancels what it plays with
+// milliseconds 0.
+extern uint32_t (*cog_android_list_input_devices)(int32_t *ids, uint32_t capacity);
+extern bool (*cog_android_describe_input_device)(int32_t id, cog_android_input_device *device);
+extern void (*cog_android_vibrate_input_device)(int32_t id, uint32_t vibrator_index, int64_t milliseconds,
+                                                int32_t amplitude);
 
 // ---- Android's disks (architecture.md, Files: Disk roots)
 

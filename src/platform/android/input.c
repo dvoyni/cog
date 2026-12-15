@@ -4,7 +4,8 @@
 // The UI thread's onInputQueueCreated hands the queue over, and cog's thread attaches it to its own looper as it next
 // reads, so its waits for the choreographer wake for input too; onInputQueueDestroyed detaches it under the same lock,
 // so cog's thread never reads a queue Android has taken back. Each event goes to the IME first, then is read and
-// finished: handled for what cog reports, unhandled for the rest.
+// finished: handled for what cog reports, unhandled for the rest. A pad's joystick motions and buttons go to
+// gamepads.c.
 //
 // Pointers are touches by their pointer id, which the shared input turns into a fresh touch id at each down. Keys are
 // placed by their scan code, Linux's evdev code, else by their key code at its US place. Their labels and the text
@@ -137,11 +138,17 @@ static bool look_up_java(JNIEnv *env) {
     return true;
 }
 
+JNIEnv *cog_android_main_thread_env(void) {
+    JNIEnv *env;
+    if (!java_vm || (*java_vm)->GetEnv(java_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return nullptr;
+    return env;
+}
+
 // cog's thread's environment, the JNI calls looked up: NULL in a plain executable, or where they cannot be, which is
 // logged once.
 static JNIEnv *java_env(void) {
-    JNIEnv *env;
-    if (!java_vm || (*java_vm)->GetEnv(java_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return nullptr;
+    JNIEnv *env = cog_android_main_thread_env();
+    if (!env) return nullptr;
     if (!java.looked_up) {
         java.looked_up = true;
         java.usable = look_up_java(env);
@@ -386,7 +393,24 @@ static struct {
 static bool read_event(const AInputEvent *event) {
     switch (AInputEvent_getType(event)) {
     case AINPUT_EVENT_TYPE_MOTION: {
-        if (!(AInputEvent_getSource(event) & AINPUT_SOURCE_CLASS_POINTER)) return false;
+        int32_t source = AInputEvent_getSource(event);
+        if (source & AINPUT_SOURCE_CLASS_JOYSTICK) {
+            cog_android_read_gamepad_motion(&(cog_android_gamepad_motion){
+                .device_id = AInputEvent_getDeviceId(event),
+                .x = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_X, 0),
+                .y = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_Y, 0),
+                .z = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_Z, 0),
+                .rz = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_RZ, 0),
+                .left_trigger = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_LTRIGGER, 0),
+                .right_trigger = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_RTRIGGER, 0),
+                .brake = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_BRAKE, 0),
+                .gas = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_GAS, 0),
+                .hat_x = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_X, 0),
+                .hat_y = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HAT_Y, 0),
+            });
+            return true;
+        }
+        if (!(source & AINPUT_SOURCE_CLASS_POINTER)) return false;
         cog_android_motion motion = {.action = AMotionEvent_getAction(event)};
         size_t count = AMotionEvent_getPointerCount(event);
         motion.pointer_count = count < cog_android_pointer_limit ? (uint32_t)count : cog_android_pointer_limit;
@@ -397,15 +421,19 @@ static bool read_event(const AInputEvent *event) {
         cog_android_read_motion(&motion);
         return true;
     }
-    case AINPUT_EVENT_TYPE_KEY:
-        return cog_android_read_key(&(cog_android_key_event){
+    case AINPUT_EVENT_TYPE_KEY: {
+        cog_android_key_event key = {
             .action = AKeyEvent_getAction(event),
             .key_code = AKeyEvent_getKeyCode(event),
             .scan_code = AKeyEvent_getScanCode(event),
             .meta_state = AKeyEvent_getMetaState(event),
             .repeat_count = AKeyEvent_getRepeatCount(event),
             .device_id = AInputEvent_getDeviceId(event),
-        });
+        };
+        if (cog_android_is_gamepad_source(AInputEvent_getSource(event)) && cog_android_read_gamepad_key(&key))
+            return true;
+        return cog_android_read_key(&key);
+    }
     default: return false;
     }
 }
