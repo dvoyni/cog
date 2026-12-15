@@ -221,16 +221,16 @@ static int run_apk(const char *apk, const char *package) {
     if (*expected) {
         // The event's message is "[<user>,<pid>,<process>,<adjustment>,<state>]", the process named after the
         // package, whose dots the pattern escapes.
-        char died[512] = "\\[[0-9]+,[0-9]+,";
-        size_t at = strlen(died);
-        for (const char *c = package; *c && at + 3 < sizeof died; c++) {
-            if (*c == '.') died[at++] = '\\';
-            died[at++] = *c;
+        char death_pattern[512] = "\\[[0-9]+,[0-9]+,";
+        size_t at = strlen(death_pattern);
+        for (const char *c = package; *c && at + 3 < sizeof death_pattern; c++) {
+            if (*c == '.') death_pattern[at++] = '\\';
+            death_pattern[at++] = *c;
         }
-        died[at++] = ',';
-        died[at] = '\0';
+        death_pattern[at++] = ',';
+        death_pattern[at] = '\0';
         append_text(command, sizeof command, "logcat -b events -v brief -T \"$since\" -s am_proc_died:I -m 1 -e ");
-        append_for_shell(command, sizeof command, died);
+        append_for_shell(command, sizeof command, death_pattern);
         append_text(command, sizeof command, " >/dev/null || exit 6; ");
     }
     append_text(command, sizeof command,
