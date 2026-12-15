@@ -185,7 +185,8 @@ static const char *const *find_expected_errors(const char *package) {
 }
 
 // Installs the APK, starts its CogActivity and waits for cog's start line, "cog <major>.<minor>.<patch>", in logcat
-// from the package's user ID, then stops the package and checks every error and fatal line its user ID logged since it
+// from the package's user ID, then for each error line its example logs on purpose, which may come some updates later,
+// for at most 10 seconds each, then stops the package and checks every error and fatal line its user ID logged since it
 // was started, the system's own left out, against the lines its example logs on purpose: it prints each other one and
 // each of those that never came. Then it uninstalls the package; 0 once the start line came and the errors were those
 // expected, else 1. The lines are told by the user ID, not the process, which a game that quits at once has ended by
@@ -212,8 +213,17 @@ static int run_apk(const char *apk, const char *package) {
                 "am start -W -n \"$package/com.dvoyni.cog.CogActivity\" >/dev/null || exit 3; "
                 "logcat -v brief -T \"$since\" --uid=\"$uid\" -s cog:I -m 1 -e ");
     append_for_shell(command, sizeof command, "^cog [0-9]+\\.[0-9]+\\.[0-9]+$");
+    append_text(command, sizeof command, " || exit 4; ");
+    const char *const *expected = find_expected_errors(package);
+    for (const char *const *line = expected; *line; line++) {
+        append_text(command, sizeof command, "line=");
+        append_for_shell(command, sizeof command, *line);
+        append_text(command, sizeof command,
+                    "; tries=0; until logcat -d -v tag -t \"$since\" --uid=\"$uid\" '*:E' | sed 's/ *: /: /' | "
+                    "grep -F -x -q -e \"$line\" || [ $tries -ge 20 ]; do sleep 0.5; tries=$((tries + 1)); done; ");
+    }
     append_text(command, sizeof command,
-                " || exit 4; am force-stop \"$package\"; "
+                "am force-stop \"$package\"; "
                 "errors=$(logcat -d -v tag -t \"$since\" --uid=\"$uid\" '*:E' | grep '^[EF]/' | "
                 // The tag format pads a short tag with spaces before its colon.
                 "sed 's/ *: /: /' | grep -v");
@@ -223,7 +233,6 @@ static int run_apk(const char *apk, const char *package) {
     }
     // The lines other than those expected, the empty one left out too, then each expected one that never came.
     append_text(command, sizeof command, "); code=0; others=$(printf '%s\\n' \"$errors\" | grep -F -x -v -e ''");
-    const char *const *expected = find_expected_errors(package);
     for (const char *const *line = expected; *line; line++) {
         append_text(command, sizeof command, " -e ");
         append_for_shell(command, sizeof command, *line);
