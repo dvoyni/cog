@@ -31,7 +31,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
     .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
-    .{ .dir = "platform/native", .files = &.{"run.c"}, .except = &.{ .macos, .windows, .linux, .android } },
+    .{ .dir = "platform/ios", .files = &.{ "log.c", "run.m", "window.m" } },
     .{ .dir = "platform/native", .files = &.{"stubs.c"}, .except = &.{ .macos, .windows, .linux, .android } },
     .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows, .linux, .android } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
@@ -660,7 +660,8 @@ fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Bui
 /// The system frameworks and libraries wgpu-native needs in what links it,
 /// and on Apple those of miniaudio, which links them rather than loading them
 /// at run time, of platform's gamepads, GameController and CoreHaptics, and of
-/// its AppKit, IOKit, CoreGraphics and Carbon code on macOS, and on Windows
+/// its AppKit, IOKit, CoreGraphics and Carbon code on macOS and its UIKit code
+/// on iOS, and on Windows
 /// those of its Win32 window code, IMM32's imm32 for text input among them,
 /// and of platform's device calls, the registry's advapi32, COM's ole32 and
 /// ShellExecuteW's shell32, and on Android platform's libandroid and liblog,
@@ -674,7 +675,7 @@ fn wgpuNeeds(t: std.Target) WgpuNeeds {
     return switch (t.os.tag) {
         .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit", "CoreGraphics", "Carbon", "GameController", "CoreHaptics" } },
         // miniaudio's iOS build takes its audio session from AVFoundation.
-        .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation", "GameController", "CoreHaptics" } },
+        .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation", "UIKit", "GameController", "CoreHaptics" } },
         // Zig builds LLVM's libunwind and links it statically. On glibc it
         // stands in for libgcc_s's unwinder, the name gcc and clang know, and
         // glibc before 2.34 keeps libpthread and libdl apart from libc.
