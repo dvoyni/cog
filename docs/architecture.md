@@ -224,7 +224,7 @@ Disk roots:
 | Linux | The executable's folder | `$XDG_DATA_HOME/<app>`, or `~/.local/share/<app>` |
 | macOS | The app bundle's `Resources` folder, or the executable's folder when not bundled | `~/Library/Application Support/<app>` |
 | iOS | The app bundle | `Library/Application Support/<app>` in the app's sandbox |
-| Android | The APK's assets | `<app>` in the app's internal storage |
+| Android | The APK's assets, or the executable's folder in a plain executable | `<app>` in the app's internal storage, the activity's internal data path, or in the executable's folder in a plain executable |
 | Web | The page's URL | An IndexedDB database named after the app |
 
 Mounting:
@@ -249,6 +249,7 @@ Reading and writing through the mounts:
 - `cog_file_write` and `cog_file_remove` go to the highest-priority read-write mount that matches the path. With none, they fail.
 - A write's data is copied at the call. Closing a pending write or remove abandons its result, not the change: its file system still completes it, and suspending waits for it (see Window events and lifecycle).
 - On web, the read-only disk file system fetches each read, and a 404 means not found. Stat sends a `HEAD` request, so its size is the response's `Content-Length`, which is wrong where the server compresses. It cannot list, since HTTP cannot: a list fails and says so. Listing, exact sizes and mounts layered without a request per lookup come from packs.
+- On Android, an app's read-only disk file system reads the APK's assets through an `AAssetManager` taken from the application context, so it outlives every activity, and it serves any thread. A read hands over the asset's buffer with no copy, keeping the asset open until the read is released. The NDK lists files only, never folders, so stats and lists come from a folder index of the APK's zip directory, read once, on the first operation, and its sizes are exact. A plain executable, as a test run through `adb shell` is, has no APK and no internal storage, so both disk file systems are rooted at its folder, as on macOS when not bundled.
 - On web, the read-write disk file system keeps each file as one record of an IndexedDB database named after the app, keyed by its path under the root, so it lists and its sizes are exact. Its directories are its keys' path prefixes, so one exists while a file lies beneath it, and as on a folder, a write beneath a file or where a directory is fails. IndexedDB stores bytes as they are, has room for saves and is in every target browser, where `localStorage` holds a few megabytes of strings and the origin-private file system writes synchronously only in workers.
 
 Pack files:
