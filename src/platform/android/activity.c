@@ -1,0 +1,136 @@
+// CogActivity: cog's NativeActivity subclass, com.dvoyni.cog.CogActivity, its natives, and cog's calls into the
+// activity alive (architecture.md, Platform code).
+//
+// At the first onCreate in the process, on the UI thread, cog finds the class through the activity's class loader,
+// since FindClass on a thread of cog's own sees only the system's classes, and registers its natives on it, once per
+// process, whatever rows the table has. An activity that is no CogActivity, as where the manifest names the framework's
+// NativeActivity, still runs: cog logs once that typed text and safe-area changes won't work, and makes no calls.
+//
+// Each onCreate makes its activity the one alive, and its onDestroy lets it go, both on the UI thread. Calls into it
+// come from any thread, under the lock those take, so none reaches an activity after its onDestroy.
+
+#include "platform/platform.h"
+#include "cog.h"
+
+#include <pthread.h>
+
+// CogActivity's natives, by Java name and signature, up to the null row: #1656's and #1657's join this table, and
+// what each learns goes to C from there.
+static const JNINativeMethod natives[] = {
+    {nullptr, nullptr, nullptr},
+};
+
+static const char cog_activity_class_name[] = "com.dvoyni.cog.CogActivity";
+
+// Held while the activity alive changes and through each call into it. A pthread mutex, since the UI thread runs
+// beside cog's thread in single-thread mode too.
+static pthread_mutex_t alive_lock = PTHREAD_MUTEX_INITIALIZER;
+// The activity alive and a global reference to its Java object, which calls into it take; NULL between an onDestroy
+// and the next onCreate. The reference is NULL also while the activity is no CogActivity.
+static ANativeActivity *alive_activity;
+static jobject alive_object;
+
+// Whether the first activity was a CogActivity, which every later one is too, since the manifest names one class: set
+// on the UI thread at the first onCreate.
+static bool cog_activity_bound;
+static bool first_created = true;
+// How often the class was bound and its natives registered: written on the UI thread, read on any.
+static _Atomic uint32_t natives_registration_count;
+
+uint32_t cog_android_natives_registration_count(void) {
+    return natives_registration_count;
+}
+
+// Finds CogActivity through activity's class loader, and binds it where activity is one: registers its natives.
+// Logs once where it is not.
+static void bind_cog_activity(ANativeActivity *activity) {
+    JNIEnv *env = activity->env;
+    jclass activity_class = (*env)->GetObjectClass(env, activity->clazz);
+    jmethodID get_class_loader =
+        (*env)->GetMethodID(env, activity_class, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    jobject loader = (*env)->CallObjectMethod(env, activity->clazz, get_class_loader);
+    jclass loader_class = (*env)->GetObjectClass(env, loader);
+    jmethodID load_class =
+        (*env)->GetMethodID(env, loader_class, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+    jstring name = (*env)->NewStringUTF(env, cog_activity_class_name);
+    jclass cog_activity = (*env)->CallObjectMethod(env, loader, load_class, name);
+    // An APK with no dex throws ClassNotFoundException here.
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        cog_activity = nullptr;
+    }
+    if (cog_activity && (*env)->IsInstanceOf(env, activity->clazz, cog_activity)) {
+        jint count = 0;
+        while (natives[count].name) count++;
+        // ART warns of a registration of no natives, so none is made while the table is empty.
+        if (count > 0 && (*env)->RegisterNatives(env, cog_activity, natives, count) != JNI_OK)
+            cog_log(COG_LOG_FATAL, "Android: %s's natives cannot be registered", cog_activity_class_name);
+        cog_activity_bound = true;
+        natives_registration_count++;
+    } else {
+        cog_log(COG_LOG_WARN,
+                "Android: the activity is not %s, which the manifest should name: typed text and safe-area changes "
+                "won't work",
+                cog_activity_class_name);
+    }
+    if (cog_activity) (*env)->DeleteLocalRef(env, cog_activity);
+    (*env)->DeleteLocalRef(env, name);
+    (*env)->DeleteLocalRef(env, loader_class);
+    (*env)->DeleteLocalRef(env, loader);
+    (*env)->DeleteLocalRef(env, activity_class);
+}
+
+static void let_go_of_activity(ANativeActivity *activity) {
+    pthread_mutex_lock(&alive_lock);
+    if (activity == alive_activity) {
+        if (alive_object) (*activity->env)->DeleteGlobalRef(activity->env, alive_object);
+        alive_activity = nullptr;
+        alive_object = nullptr;
+    }
+    pthread_mutex_unlock(&alive_lock);
+}
+
+void cog_android_activity_created(ANativeActivity *activity) {
+    if (first_created) {
+        first_created = false;
+        bind_cog_activity(activity);
+    }
+    activity->callbacks->onDestroy = let_go_of_activity;
+    JNIEnv *env = activity->env;
+    jobject object = cog_activity_bound ? (*env)->NewGlobalRef(env, activity->clazz) : nullptr;
+    pthread_mutex_lock(&alive_lock);
+    // Android may make the next activity before the last one's onDestroy, which then finds it no longer alive.
+    if (alive_object) (*env)->DeleteGlobalRef(env, alive_object);
+    alive_activity = activity;
+    alive_object = object;
+    pthread_mutex_unlock(&alive_lock);
+}
+
+bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
+    pthread_mutex_lock(&alive_lock);
+    if (!alive_object) {
+        pthread_mutex_unlock(&alive_lock);
+        return false;
+    }
+    JavaVM *vm = alive_activity->vm;
+    JNIEnv *env;
+    jint status = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    // A thread the VM does not know, such as a job worker, is attached for the call alone.
+    bool attached = status == JNI_EDETACHED;
+    if (attached) status = (*vm)->AttachCurrentThread(vm, &env, nullptr);
+    if (status != JNI_OK) {
+        pthread_mutex_unlock(&alive_lock);
+        cog_log(COG_LOG_ERROR, "Android: a thread cannot attach to the Java VM to call %s", cog_activity_class_name);
+        return false;
+    }
+    fn(env, alive_object, payload);
+    if ((*env)->ExceptionCheck(env)) {
+        // Logcat gets the exception and its stack.
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        cog_log(COG_LOG_ERROR, "Android: a call into %s threw", cog_activity_class_name);
+    }
+    pthread_mutex_unlock(&alive_lock);
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    return true;
+}

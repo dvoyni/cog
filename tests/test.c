@@ -345,6 +345,41 @@ static bool spawn_failed(const char *file, int line, const char *what, const cha
     return false;
 }
 
+// Whether the line at `line` is one the system wrote into a child's output, not cog or the child. Apple's frameworks
+// log through NSLog and CFLog to stderr where no terminal reads it, as macOS's Text Services Manager does while the
+// layout switches or Caps Lock toggles, each line starting with the time and the process, such as "2026-12-13
+// 09:32:32.200 test-platform[10292:28752] TSM ...". Mali's Vulkan driver on Android writes a line to stderr as it
+// loads, where it cannot read its kernel module's parameters, as under adb shell. cog's lines start with their level
+// and a failed check's with its file, never so.
+static bool is_system_line(const char *line) {
+    static const char mali[] = "Could not open module param file '/sys/module/mali_kbase/";
+    if (strncmp(line, mali, sizeof mali - 1) == 0) return true;
+    for (const char *shape = "0000-00-00 00:00:00.000 "; *shape; shape++, line++)
+        if (*shape == '0' ? *line < '0' || *line > '9' : *line != *shape) return false;
+    line += strcspn(line, "[ \n");
+    if (*line++ != '[') return false;
+    size_t pid = strspn(line, "0123456789");
+    if (!pid || line[pid] != ':') return false;
+    line += pid + 1;
+    size_t thread = strspn(line, "0123456789abcdefABCDEF");
+    return thread && line[thread] == ']' && line[thread + 1] == ' ';
+}
+
+// Drops the lines the system wrote from a child's output.
+static void drop_system_lines(char *output) {
+    char *kept = output;
+    for (const char *line = output; *line;) {
+        size_t length = strcspn(line, "\n");
+        if (line[length] == '\n') length++;
+        if (!is_system_line(line)) {
+            memmove(kept, line, length);
+            kept += length;
+        }
+        line += length;
+    }
+    *kept = '\0';
+}
+
 // Keeps what fits of a child's output.
 static void keep_output(struct test_child *child, size_t *length, const char *bytes, size_t n) {
     size_t room = sizeof child->output - 1 - *length;
@@ -465,6 +500,7 @@ static bool run_process(const char *const *argv, struct test_child *child, const
         if (errno != EINTR) return spawn_failed(file, line, what, strerror(errno));
     if (WIFEXITED(status)) child->exit_code = WEXITSTATUS(status);
 #endif
+    drop_system_lines(child->output);
     child->aborted = child->exit_code == aborted_exit_code;
     if (child->aborted) child->exit_code = -1;
     return true;
@@ -484,6 +520,7 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     }
     if (code == -1) child->aborted = true;
     else child->exit_code = code;
+    drop_system_lines(child->output);
     return true;
 #else
     char what[160];
@@ -570,16 +607,26 @@ static char **web_arguments(int *argc) {
 }
 #endif
 
+// Ends the process with code, its output flushed. On Android it skips the static destructors: Mali's Vulkan driver
+// crashes in its own as the process exits, its threads still running while the device it made lives.
+static int end_process(int code) {
+#if defined(__ANDROID__)
+    fflush(nullptr);
+    _Exit(code);
+#endif
+    return code;
+}
+
 int main(int argc, char **argv) {
 #if defined(__wasm__)
     argv = web_arguments(&argc);
 #endif
     program = argc > 0 ? argv[0] : "";
-    if (argc == 3 && strcmp(argv[1], "--child") == 0) return run_child(argv[2]);
+    if (argc == 3 && strcmp(argv[1], "--child") == 0) return end_process(run_child(argv[2]));
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;
     struct test_counts counts = test_run(first, filter, stdout);
     printf("%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
            counts.passed, counts.failed, counts.skipped);
-    return counts.failed ? 1 : 0;
+    return end_process(counts.failed ? 1 : 0);
 }

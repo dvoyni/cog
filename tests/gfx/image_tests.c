@@ -251,14 +251,18 @@ static void check_loaded(void) {
     static const char *const ids[] = {"art/dot.png", "art/dot.jpg", "art/webp.png", "art/text.png",
                                       "art/truncated.png"};
     cog_gfx_texture textures[5];
-    // A handle at once, PENDING.
+    // A handle at once, PENDING: decodes held, so no worker can fail a file before its state is read.
+    __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
         textures[i] = cog_gfx_texture_get(ids[i]);
         CHECK(textures[i].id != 0);
         CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_texture_get_state(textures[i]));
     }
+    __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     for (int i = 0; i < 5; i++) {
-        CHECK(step_until_settled(textures[i]));
+        // Stepped until the id settles, which its texture has by then: the id is READY only once its loader's work
+        // has ended too, on a worker, which may be after its texture is.
+        while (cog_get_resource_state(ids[i]) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_gfx_texture_get_state(textures[i]));
         CHECK_EQ_INT(i < 2 ? COG_RESOURCE_READY : COG_RESOURCE_FAILED, cog_get_resource_state(ids[i]));
     }
@@ -274,13 +278,27 @@ TEST_CHILD(image_loads_files) {
     run_undrawn(body_check_loaded);
 }
 
+// Whether output has a line starting with start, which it cuts out of output.
+static bool cut_line(char *output, const char *start) {
+    char *line = strstr(output, start);
+    if (!line || (line != output && line[-1] != '\n')) return false;
+    char *end = line + strcspn(line, "\n");
+    if (*end) end++;
+    memmove(line, end, strlen(end) + 1);
+    return true;
+}
+
 TEST(png_and_jpeg_ids_load_ready_while_a_webp_and_text_fail_as_no_png_or_jpeg_and_a_cut_png_as_undecoded_logged) {
     struct test_child child;
     SPAWN(image_loads_files, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "ERROR: \"art/webp.png\": texture: not a PNG or JPEG\n"));
-    CHECK(strstr(child.output, "ERROR: \"art/text.png\": texture: not a PNG or JPEG\n"));
-    CHECK(strstr(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: "));
+    bool webp_logged = cut_line(child.output, "ERROR: \"art/webp.png\": texture: not a PNG or JPEG\n");
+    bool text_logged = cut_line(child.output, "ERROR: \"art/text.png\": texture: not a PNG or JPEG\n");
+    bool truncated_logged = cut_line(child.output, "ERROR: \"art/truncated.png\": texture: the PNG does not decode: ");
+    // The rest is what failed in the child, if anything did.
+    check_child(&child);
+    CHECK(webp_logged);
+    CHECK(text_logged);
+    CHECK(truncated_logged);
 }
 
 // ---- sRGB and linear

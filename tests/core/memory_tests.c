@@ -164,7 +164,7 @@ TEST_CHILD(restores_the_default_for_null) {
 TEST(null_restores_the_default_and_an_incomplete_replacement_is_refused) {
     struct test_child child;
     SPAWN(restores_the_default_for_null, &child);
-    CHECK_EQ_STR(CONSOLE_OUTPUT("ERROR: cog_set_allocator: allocator->free is NULL\n"), child.output);
+    CHECK_EQ_STR("ERROR: cog_set_allocator: allocator->free is NULL\n", child.output);
     CHECK_EQ_INT(0, child.exit_code);
 }
 
@@ -218,7 +218,7 @@ TEST(a_replacement_returning_null_is_fatal) {
     struct test_child child;
     SPAWN(allocates_from_a_replacement_that_returns_null, &child);
     CHECK(child.aborted);
-    CHECK_EQ_STR(CONSOLE_OUTPUT("FATAL: cog_alloc: out of memory: 24 bytes\n"), child.output);
+    CHECK_EQ_STR("FATAL: cog_alloc: out of memory: 24 bytes\n", child.output);
 }
 
 TEST_CHILD(reallocates_with_a_replacement_that_returns_null) {
@@ -231,7 +231,7 @@ TEST(a_replacement_realloc_returning_null_is_fatal) {
     struct test_child child;
     SPAWN(reallocates_with_a_replacement_that_returns_null, &child);
     CHECK(child.aborted);
-    CHECK_EQ_STR(CONSOLE_OUTPUT("FATAL: cog_realloc: out of memory: 64 bytes\n"), child.output);
+    CHECK_EQ_STR("FATAL: cog_realloc: out of memory: 64 bytes\n", child.output);
 }
 
 TEST_CHILD(allocates_more_than_the_default_can_give) {
@@ -246,6 +246,6 @@ TEST(a_request_the_default_cannot_meet_is_fatal) {
     // The C library may say something of its own first.
     char expected[96];
     snprintf(expected, sizeof expected, "FATAL: cog_alloc: out of memory: %zu bytes\n", (size_t)SIZE_MAX - 4096);
-    CHECK(strstr(child.output, CONSOLE_OUTPUT(expected)) != nullptr);
+    CHECK(strstr(child.output, expected) != nullptr);
     CHECK(strstr(child.output, "went on") == nullptr);
 }

@@ -658,7 +658,13 @@ TEST(a_read_of_a_compressed_depth16_depth24_stencil8_or_multisampled_texture_or_
     CHECK_EQ_INT(0, child.exit_code);
     char log[2048];
     LOGGED(texture_refusals, texture_refusal_count, log);
-    CHECK_EQ_STR(log, after_version(&child));
+    // A device without BC compression, as a phone's GPU may be, logs the BC1 texture's failure first.
+    const char *output = after_version(&child);
+    static const char lacks_bc[] = ": the device lacks texture-compression-bc, which BC1 needs\n";
+    const char *lacks = strstr(output, lacks_bc);
+    if (lacks && strncmp(output, "ERROR: texture 0x", 17) == 0 && !memchr(output, '\n', (size_t)(lacks - output)))
+        output = lacks + strlen(lacks_bc);
+    CHECK_EQ_STR(log, output);
 }
 
 // Buffer ranges refused, each returning 0 with the last error set and logged: inside a pass, past the end, off

@@ -154,7 +154,7 @@ COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_
 
 ### Logging
 
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes, the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop and in a plain Android executable, such as a test run through `adb shell`; in an Android app, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes; and the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
 
 ```c
 typedef enum cog_log_level {
@@ -573,6 +573,8 @@ COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone hapti
 ### File systems
 
 A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
+
+On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
 
 ```c
 typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
@@ -1439,7 +1441,7 @@ void cog_node_set_text_outline(cog_node node, cog_color color, float width);   /
 
 ## Tests
 
-Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
+Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
 
 ```c
 typedef struct cog_test_desc {

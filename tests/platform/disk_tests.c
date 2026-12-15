@@ -1,8 +1,9 @@
-// The disk file systems on Windows, Linux and macOS: the default mount at the root, the read-only disk over the
-// fixtures beside the test executable, the read-write disk in the user data folder under a temporary home, names in
+// The disk file systems on Windows, Linux, macOS and Android: the default mount at the root, the read-only disk over
+// the fixtures beside the test executable, the read-write disk in the user data folder under a temporary home, names in
 // UTF-8 and long paths, names' case, errors, Windows' own refusals and single-thread mode, through cog.h, and a
-// bundle's folder through platform's private header. Android skips them until its ticket brings its folders. The web's
-// disks are no folders, and web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
+// bundle's folder through platform's private header. A plain Android executable, as run through adb shell, has no app,
+// so its user data folder is its own folder; an app's assets are android_assets_tests.c's. The web's disks are no
+// folders, and web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
 
 // threads.h's nanosleep, setenv and mkdtemp, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -19,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
 #define HAS_DISKS 1
 #if defined(_WIN32)
 #include <windows.h>
@@ -33,17 +34,11 @@
 #endif
 #endif
 
-// Skips the test where cog has no disk file systems yet, or, for NEEDS_FOLDERS, where they are no folders: the web's,
-// which web_disk_tests.c tests.
-#if defined(__ANDROID__)
-#define NEEDS_DISKS() SKIP("#1661 brings Android's folders")
-#else
-#define NEEDS_DISKS() (void)0
-#endif
+// Skips the test where the disks are no folders: the web's, which web_disk_tests.c tests.
 #if defined(__wasm__)
 #define NEEDS_FOLDERS() SKIP("the web's disks are no folders: web_disk_tests.c tests them")
 #else
-#define NEEDS_FOLDERS() NEEDS_DISKS()
+#define NEEDS_FOLDERS() (void)0
 #endif
 
 #if HAS_DISKS
@@ -183,10 +178,9 @@ static void remove_fixtures(void) {
     remove_tree(path);
 }
 
-// Writes the fixtures once: "<fixtures>.txt" holding "beside", and in the folder "inner.txt" holding "inner",
-// "data/hero.png" holding "hero" and the empty folder "empty".
-static void make_fixtures(void) {
-    if (fixtures[0]) return;
+// Finds the executable's folder once, into exe_folder.
+static void find_exe_folder(void) {
+    if (exe_folder[0]) return;
 #if defined(_WIN32)
     wchar_t path[path_size];
     DWORD length = GetModuleFileNameW(nullptr, path, path_size);
@@ -202,6 +196,14 @@ static void make_fixtures(void) {
     exe_folder[length] = '\0';
 #endif
     *strrchr(exe_folder, '/') = '\0';
+}
+
+// Writes the fixtures once: "<fixtures>.txt" holding "beside", and in the folder "inner.txt" holding "inner",
+// "data/hero.png" holding "hero" and the empty folder "empty".
+static void make_fixtures(void) {
+    if (fixtures[0]) return;
+    find_exe_folder();
+    if (!exe_folder[0]) return;
     snprintf(fixtures, sizeof fixtures, "cog-disk-tests-%lu", process_id());
     char name[path_size], folder[path_size];
     snprintf(name, sizeof name, "%s.txt", fixtures);
@@ -250,10 +252,13 @@ static void use_home(void) {
 #endif
 }
 
-// The user data folder under the temporary home.
+// The user data folder under the temporary home, or a plain Android executable's own folder.
 static void user_folder(char *out, size_t size) {
 #if defined(_WIN32)
     snprintf(out, size, "%s", home);
+#elif defined(__ANDROID__)
+    find_exe_folder();
+    snprintf(out, size, "%s", exe_folder);
 #elif defined(__APPLE__)
     snprintf(out, size, "%s/Library/Application Support", home);
 #else
@@ -651,7 +656,6 @@ TEST(on_linux_the_user_data_folder_follows_xdg_data_home_when_it_is_set) {
 }
 
 TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_and_set_the_last_error) {
-    NEEDS_DISKS();
     EXPECT_ERROR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"");
     CHECK_EQ_UINT(0, cog_fs_create_disk("../up").id);
     CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", cog_get_last_error());
@@ -662,7 +666,6 @@ TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_an
 }
 
 TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_slash_fails_the_read_write_create) {
-    NEEDS_DISKS();
 #if HAS_DISKS
     begin();
     use_home();

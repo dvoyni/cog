@@ -223,7 +223,15 @@ static WGPUTextureFormat pick_format(WGPUAdapter adapter) {
 }
 
 static void make_instance(void) {
+#if defined(__ANDROID__)
+    // Vulkan only (architecture.md, Targets): GLES's backend would load the EGL driver, whose unloading at exit some
+    // drivers, as Mali's, crash in.
+    WGPUInstanceExtras vulkan = {.chain.sType = (WGPUSType)WGPUSType_InstanceExtras,
+                                 .backends = WGPUInstanceBackend_Vulkan};
+    gpu.instance = wgpuCreateInstance(&(WGPUInstanceDescriptor){.nextInChain = &vulkan.chain});
+#else
     gpu.instance = wgpuCreateInstance(nullptr);
+#endif
     if (!gpu.instance) cannot_go_on("no GPU instance", "wgpu-native made none");
 }
 

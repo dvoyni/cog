@@ -1,5 +1,5 @@
-// Logging: levels, a replaceable sink and the console, Android's log through platform's backend, and COG_LOG_FATAL's
-// abort (api.md, Logging; architecture.md, Errors).
+// Logging: levels, a replaceable sink and the console, Android's log through platform's backend in an app, and
+// COG_LOG_FATAL's abort (api.md, Logging; architecture.md, Errors).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -52,6 +52,15 @@ void cog_on_log(cog_log_fn fn, void *payload) {
     unlock();
 }
 
+#if !defined(__wasm__)
+// Writes the console's line, length bytes with room for one more, ending it with "\n": one write per line, so lines
+// from several threads never interleave.
+static void write_to_stderr(char *line, size_t length) {
+    line[length] = '\n';
+    fwrite(line, 1, length + 1, stderr);
+}
+#endif
+
 void cog_log(cog_log_level level, const char *fmt, ...) {
     if (!fmt || !valid(level) || (int)level < atomic_load_explicit(&min_level, memory_order_relaxed))
         return;
@@ -79,12 +88,14 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
 #if defined(__wasm__)
         cog_web_console(level, line, (size_t)prefix + length);
 #elif defined(__ANDROID__)
-        // logcat shows the level as the entry's priority.
-        cog_android_log_write(level, message, length);
+        // An app writes to logcat, which shows the level as the entry's priority; a plain executable, as run through
+        // adb shell, to its stderr.
+        if (cog_android_is_app())
+            cog_android_log_write(level, message, length);
+        else
+            write_to_stderr(line, (size_t)prefix + length);
 #else
-        // One write per line, so lines from several threads never interleave.
-        message[length] = '\n';
-        fwrite(line, 1, (size_t)prefix + length + 1, stderr);
+        write_to_stderr(line, (size_t)prefix + length);
 #endif
     }
 
