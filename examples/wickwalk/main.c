@@ -43,7 +43,9 @@
 #include "game.h"
 
 int main(void) {
-    game_start();
+    // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it; it
+    // loads on its first read, from the disk beneath it.
+    game_start(cog_fs_create_pack("data.pack"));
     cog_run();
     return 0;
 }

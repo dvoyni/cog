@@ -243,9 +243,7 @@ static void use_saves_home(void) {
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
     use_saves_home();
-    cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
-    game_start();
-    cog_fs_unmount(game.data_pack);
+    game_start(cog_fs_create(&data_reader, nullptr));
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
