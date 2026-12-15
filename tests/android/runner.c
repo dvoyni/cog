@@ -5,13 +5,14 @@
 //     runner --apk <apk> <package> [<apk> <package>...]
 //
 // It checks that adb sees a device. Given a program, it pushes it into a folder of its own under the device folder,
-// runs it there through adb shell with the arguments, the filter first, its temporary files there too, then removes
-// the folder, and exits with the program's exit code, which adb shell returns. The program's output comes through as
-// it writes it. Given APKs, it takes each in turn: installs it, starts its CogActivity, waits with no time limit for
-// the line cog logs as it starts, and where its example logs errors on purpose for its process to end by itself, then
-// stops the package, prints the errors it logged and uninstalls it, and exits with 0 once every one's line came with no
-// error logged. adb is found on PATH, else in the platform-tools of the SDK that ANDROID_HOME, then ANDROID_SDK_ROOT,
-// names, and honours ANDROID_SERIAL, which names the device where several are attached.
+// runs it there through adb shell with the arguments, the filter first, its temporary files there too and
+// GITHUB_ACTIONS as the runner has it, then removes the folder, and exits with the program's exit code, which adb shell
+// returns. The program's output comes through as it writes it. Given APKs, it takes each in turn: installs it, starts
+// its CogActivity, waits with no time limit for the line cog logs as it starts, and where its example logs errors on
+// purpose for its process to end by itself, then stops the package, prints the errors it logged and uninstalls it, and
+// exits with 0 once every one's line came with no error logged. adb is found on PATH, else in the platform-tools of the
+// SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which names the device where several
+// are attached.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -325,6 +326,13 @@ int main(int argc, char **argv) {
     // Temporary files go into the folder too, so that they go with it.
     append_text(command, sizeof command, " && TMPDIR=");
     append_for_shell(command, sizeof command, folder);
+    // GitHub Actions' disposable runner, which a test may disturb, runs the emulator too: the program hears so as it
+    // would natively, as the audio output's test does, which opens an output only there.
+    const char *actions = getenv("GITHUB_ACTIONS");
+    if (actions && *actions) {
+        append_text(command, sizeof command, " GITHUB_ACTIONS=");
+        append_for_shell(command, sizeof command, actions);
+    }
     append_text(command, sizeof command, " ./");
     append_for_shell(command, sizeof command, name);
     for (int i = 3; i < argc; i++) {
