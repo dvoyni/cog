@@ -323,15 +323,22 @@ typedef struct cog_gfx_window {
     void *wayland_display;    // Linux on Wayland: the window's wl_display
     void *wayland_surface;    // and its wl_surface
     void *hwnd, *hinstance;   // Windows: the window's HWND, and the HINSTANCE of the module that registered its class
+    void *android_window;     // Android: the activity's ANativeWindow
     cog_size (*pixels)(void); // the window's drawable size in pixels now
 } cog_gfx_window;
 
 // Called by the system's window code once the window has opened: makes the GPU instance, adapter and device, and the
-// window's surface, configured opaque, as a copy source, at the window's size, in its first sRGB format, BGRA8_SRGB
-// before RGBA8_SRGB, or in a plain format drawn through an sRGB view where it offers none. If any of them cannot be
-// made, the engine cannot go on: logs the reason at COG_LOG_ERROR and exits the process with code 1. The device's
-// uncaptured errors are logged at COG_LOG_ERROR.
+// window's surface, configured opaque where it offers that, else in the first alpha mode it offers, as a copy source,
+// at the window's size, in its first sRGB format, BGRA8_SRGB before RGBA8_SRGB, or in a plain format drawn through an
+// sRGB view where it offers none. If any of them cannot be made, the engine cannot go on: logs the reason at
+// COG_LOG_ERROR and exits the process with code 1. The device's uncaptured errors are logged at COG_LOG_ERROR. Called
+// again after cog_gfx_drop_surface, it makes only the new surface, on the same device, in the same format and alpha
+// mode, configured at the next acquire.
 void cog_gfx_open_window(const cog_gfx_window *window);
+
+// Lets go of the window's surface, its swapchain ended, keeping the device, as Android takes the native window back:
+// acquiring renders nothing until cog_gfx_open_window gives a new one. Nothing without a surface.
+void cog_gfx_drop_surface(void);
 
 // cog_hooks' acquire and present for the window. Acquiring gives the frame's target, the window's texture, or 0 to
 // render nothing: before the window opens, while it has no area, and when its texture cannot be acquired. A surface

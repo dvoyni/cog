@@ -229,10 +229,11 @@ static void use_saves_home(void) {
 #endif
 }
 
-// Spawns a child running the game, but on Android, where the game saves to no folder until #1661 brings Android's, and
-// shows a phone's touch controls over what its checks read, which #1666 settles with the rest of its suite there.
+// Spawns a child running the game, but on Android, where a plain executable saves into its own folder, which no
+// variable points into the tests' home, and the game shows a phone's touch controls over what its checks read: #1666
+// settles both with the rest of its suite there.
 #if defined(__ANDROID__)
-#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1661's folders for its saves, and #1666's suite")
+#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1666's suite")
 #else
 #define SPAWN_GAME(name, child) SPAWN(name, child)
 #endif
@@ -242,9 +243,7 @@ static void use_saves_home(void) {
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
     use_saves_home();
-    cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
-    game_start();
-    cog_fs_unmount(game.data_pack);
+    game_start(cog_fs_create(&data_reader, nullptr));
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));

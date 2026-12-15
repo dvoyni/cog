@@ -192,7 +192,6 @@ typedef struct game_state {
     cog_gfx_font font;        // HELP_FONT
     cog_node goal, controls;  // the help's two lines
 
-    cog_fs data_pack;         // mounted over the disk at the root
     cog_gfx_font hud_font;    // HUD_FONT
     uint32_t score;           // 10 a lantern lit
     bool walked;              // since the yard was laid out; until then the message prompts the keys that walk
@@ -226,9 +225,10 @@ typedef struct game_state {
 
 extern game_state game;
 
-// Sets everything up as main() does before cog_run: the window, the loaders, the effects, the music, the scene and the
-// update, and starts loading the first level.
-void game_start(void);
+// Sets everything up as main() does before cog_run: mounts data, the file system holding the game's data, at the root
+// over the disk, and sets up the window, the loaders, the effects, the music, the scene and the update, and starts
+// loading the first level.
+void game_start(cog_fs data);
 
 // Starts loading level_ids[index], under the loading screen; the update lays it out once it is ready, unloading the
 // level before it, or shows that it failed and goes on to the next.

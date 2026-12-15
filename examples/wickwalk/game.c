@@ -636,7 +636,7 @@ static void update(void *) {
     if (game.hitboxes) draw_hitboxes();
 }
 
-void game_start(void) {
+void game_start(cog_fs data) {
     cog_set_window_title("Wickwalk");
     cog_set_window_size((cog_size){1280, 720});
     cog_set_window_min_size((cog_size){YARD_WIDTH, YARD_HEIGHT});
@@ -650,10 +650,8 @@ void game_start(void) {
     lantern_lit = cog_gfx_sprite_get("art/lantern-lit");
     game.walk = cog_animation_get(WALK_SHEET);
 
-    // The game's data, its font, levels and music, packed at build time into data.pack, which ships beside it;
-    // mounted over the disk, it loads on its first read, from the disk beneath it.
-    game.data_pack = cog_fs_create_pack("data.pack");
-    cog_fs_mount_read_only(game.data_pack, "", 10);
+    // The game's data, mounted over the disk before anything reads it.
+    cog_fs_mount_read_only(data, "", 10);
     cog_on_resource_request(HELP_FONT, true, load_font, nullptr);
     game.font = cog_gfx_font_get(HELP_FONT);
     game.hud_font = cog_gfx_font_get(HUD_FONT);
