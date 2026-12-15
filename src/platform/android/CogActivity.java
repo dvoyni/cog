@@ -27,8 +27,9 @@ import java.nio.charset.StandardCharsets;
  * calls cog's ANativeActivity_onCreate. At its first onCreate in the process cog finds this class through the
  * activity's class loader and registers its natives, and it calls the activity alive through JNI from any thread, so a
  * method cog calls posts what it does to the UI thread rather than waiting for it. It holds the hidden field the
- * on-screen keyboard types into, whose committed text it hands cog, and tells cog what covers the window's edges. Its
- * classes.dex, beside it, is rebuilt by zig build dex (architecture.md, Platform code, Input and Window).
+ * on-screen keyboard types into, whose committed text it hands cog, tells cog what covers the window's edges, and
+ * hands it each trim of memory. Its classes.dex, beside it, is rebuilt by zig build dex (architecture.md, Platform
+ * code, Input and Window).
  */
 public class CogActivity extends NativeActivity {
     /** Whether cog has text input on, which the field follows. */
@@ -275,5 +276,21 @@ public class CogActivity extends NativeActivity {
             }
             return true;
         }
+    }
+
+    /**
+     * Tells cog that Android asked the app to trim its memory, at level, one of ComponentCallbacks2's TRIM_MEMORY_
+     * levels.
+     */
+    private static native void trimMemory(int level);
+
+    /**
+     * Hands cog every trim of memory Android asks, which NativeActivity does not forward: from API 34 it is the only
+     * low-memory warning, since onLowMemory is never called.
+     */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        trimMemory(level);
     }
 }

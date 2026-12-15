@@ -298,8 +298,6 @@ void cog_android_set_key_typing(bool enabled) {
     if (!enabled) keyboard.pending_accent = 0;
 }
 
-void cog_android_back(bool) {}
-
 bool cog_android_read_key(const cog_android_key_event *event) {
     bool down = event->action == AKEY_EVENT_ACTION_DOWN;
     if (!down && event->action != AKEY_EVENT_ACTION_UP) return false;
