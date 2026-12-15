@@ -490,14 +490,26 @@ static void fill_colours(void) {
 
 constexpr uint32_t grown_page = 64; // RGBA8 rows of 256 bytes, as a copy into a buffer aligns them
 
-// Reads the pages straight from wgpu-native's device, natively alone until #1637.
-#if !WEB_LACKS(1637)
+#if defined(__wasm__)
+#include "gfx/web/web.h"
+#else
 #include "wgpu.h"
+#endif
 
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
     const cog_gfx_object *object = cog_resource_object(texture.id, &cog_gfx_texture_resource, "test", nullptr, nullptr);
     return object ? object->gpu : nullptr;
+}
+
+// Waits for the maps asked for so far and delivers their results.
+static void wait_for_maps(WGPUDevice device) {
+#if defined(__wasm__)
+    (void)device;
+    cog_gfx_web_poll();
+#else
+    wgpuDevicePoll(device, true, nullptr);
+#endif
 }
 
 static void mapped(WGPUMapAsyncStatus status, WGPUStringView, void *ok, void *) {
@@ -525,7 +537,7 @@ static bool read_page(cog_gfx_texture texture, uint32_t layer, unsigned char pix
     wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, bytes,
                        (WGPUBufferMapCallbackInfo){
                            .mode = WGPUCallbackMode_AllowProcessEvents, .callback = mapped, .userdata1 = &ok});
-    wgpuDevicePoll(device, true, nullptr);
+    wait_for_maps(device);
     if (ok) memcpy(pixels, wgpuBufferGetConstMappedRange(buffer, 0, bytes), bytes);
     wgpuBufferUnmap(buffer);
     wgpuBufferRelease(buffer);
@@ -615,7 +627,6 @@ TEST(inserting_past_the_first_pages_room_adds_a_page_under_the_same_texture_hand
     SPAWN(grows_by_pages, &child);
     check_child(&child);
 }
-#endif
 
 // ---- sprites drawn from their layer and UV, before and after a page is added, through one texture binding
 
@@ -782,10 +793,7 @@ static void check_drawing_pages(void) {
     if (!cells_drawn(12, 0, __FILE__, __LINE__)) return;
     CHECK_EQ_UINT(renders + 1, drawn.renders);
     CHECK_EQ_UINT(drawn.pages.id, cog_gfx_atlas_get_texture(atlas).id);
-    // wgpu-native's texture, read natively alone until #1637.
-#if !WEB_LACKS(1637)
     CHECK_EQ_UINT(2, layers_made(drawn.pages));
-#endif
     finish_drawn(atlas);
 }
 

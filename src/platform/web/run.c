@@ -56,6 +56,12 @@ static void begin_test_step(void) {
     if (test_begin_frame) test_begin_frame();
 }
 
+bool cog_web_wait_for_frame_in_test(void) {
+    if (cog_hooks.begin_frame != begin_test_step) return false;
+    cog_web_wait_for_frame();
+    return true;
+}
+
 // The window's size as last reported, which the offscreen target follows.
 static cog_size reported_pixels(void) {
     return cog_window_reported()->size;

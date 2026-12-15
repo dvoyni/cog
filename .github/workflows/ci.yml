@@ -119,6 +119,18 @@ jobs:
               zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # An example linked by zig cc from each web zip with its README's line,
+      # outside cog's build, runs in Playwright's Chromium under Xvfb, as the
+      # Web step installed it (architecture.md, Testing).
+      - name: Web zips
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ runner.temp }}/web/node_modules
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+        run: |
+          for zip in zig-out/cog-*-web-wasm32-*.zip; do
+            GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
+          done
       # Android's offscreen tests on an x86_64 API 34 emulator with KVM
       # (architecture.md, Testing), through adb shell, in both thread modes:
       # the Debug run links the libcog.a the zip above published. KVM opens to
@@ -378,6 +390,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # A window never drawn fails on CI (tests/run.h), so nothing may cover
+      # the test windows: the display stays awake for the whole job, held by
+      # caffeinate until the last step stops it, with display sleep and the
+      # screensaver turned off where the runner allows.
+      - name: Display awake
+        run: |
+          sudo pmset -a displaysleep 0 sleep 0 || echo "pmset refused: display sleep left as it is"
+          defaults -currentHost write com.apple.screensaver idleTime -int 0
+          nohup caffeinate -dimsu > /dev/null 2>&1 &
+          echo "CAFFEINATE_PID=$!" >> "$GITHUB_ENV"
       - name: Debug
         run: zig build install test check-headers check-wgpu check-vendor examples run-minimal run-files 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
@@ -421,6 +443,9 @@ jobs:
           name: logs-macos
           path: zig-build.log
           if-no-files-found: ignore
+      - name: Display sleep allowed again
+        if: ${{ always() && env.CAFFEINATE_PID != '' }}
+        run: kill "$CAFFEINATE_PID"
 
   # The published macOS zips link on Linux with zig cc and no SDK: against
   # libcog.dylib, and against libcog.a with the framework stubs

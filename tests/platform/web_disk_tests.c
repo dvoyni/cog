@@ -172,11 +172,11 @@ static void stat_and_list_over_http(void) {
 
     CHECK_EQ_INT(COG_FILE_FAILED, settle_and_close(cog_file_list("data")));
     cog_on_log(nullptr, nullptr);
-    CHECK_EQ_INT(4, heard.count);
+    CHECK_EQ_INT(3, heard.count);
     CHECK(has_heard(0, "\"broken.txt\": could not stat it: HTTP 500 Internal Server Error"));
     CHECK(has_heard(1, "\"broken.txt\": a file system failed to stat it"));
-    CHECK(has_heard(2, "\"data\": could not list it: HTTP cannot list"));
-    CHECK(has_heard(3, "\"data\": a file system failed to list it"));
+    // The disk's own list fails unlogged: only the file space's failure, with no other mount listing it.
+    CHECK(has_heard(2, "\"data\": a file system failed to list it"));
     cog_fs_destroy(root);
 }
 

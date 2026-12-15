@@ -64,9 +64,11 @@ static void lose(void) {
     while (!cog_gfx_has_device()) CHECK(cog_test_step());
 }
 
-// wgpu-native's textures, read natively alone until #1637.
-#if !WEB_LACKS(1637)
+#if defined(__wasm__)
+#include "gfx/web/web.h"
+#else
 #include "wgpu.h"
+#endif
 
 // The GPU texture handle holds, made.
 static WGPUTexture gpu_of(cog_gfx_texture texture) {
@@ -78,7 +80,6 @@ static uint32_t layers_made(cog_gfx_texture texture) {
     WGPUTexture gpu = gpu_of(texture);
     return gpu ? wgpuTextureGetDepthOrArrayLayers(gpu) : 0;
 }
-#endif
 
 // Sprites drawn over cells of a 32 by 16 target, 8 pixels a side, four to a row: a quad each, sampling its page at a
 // mip level, through one pipeline and sampler.
@@ -238,8 +239,6 @@ static int heard_times(const char *text) {
     return times;
 }
 
-// Reads the pages wgpu-native's textures hold, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- atlases kept: their handles, their textures' handles and pages, and every sprite's info
 
 // A loader's atlas of three 16×16 sprites, a page each, in its sub-ids: its calls, whether the last reloaded, and
@@ -332,7 +331,6 @@ TEST(a_managed_and_an_unmanaged_atlas_keep_their_handles_texture_handles_pages_a
     SPAWN(keeps_atlases, &child);
     check_child(&child);
 }
-#endif
 
 // ---- managed sprites drawn as before: a sheet's frames from pixels, and a PNG, at their edges and smallest mip
 
@@ -533,8 +531,6 @@ TEST(an_unmanaged_sprite_draws_transparent_black_after_a_loss_until_the_game_upd
     check_child(&child);
 }
 
-// Reads the pages straight from wgpu-native's device, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- a font's glyphs, a fallback's included, rasterized again by themselves
 
 static const unsigned char jetbrains_mono[] = {
@@ -546,6 +542,16 @@ static const unsigned char noto_sans_symbols[] = {
 
 // A font's R8 pages are 2048 pixels a side, a row of 2048 bytes as a copy into a buffer aligns them.
 constexpr uint32_t font_page = 2048;
+
+// Waits for the maps asked for so far and delivers their results.
+static void wait_for_maps(WGPUDevice device) {
+#if defined(__wasm__)
+    (void)device;
+    cog_gfx_web_poll();
+#else
+    wgpuDevicePoll(device, true, nullptr);
+#endif
+}
 
 static void mapped(WGPUMapAsyncStatus status, WGPUStringView, void *ok, void *) {
     *(bool *)ok = status == WGPUMapAsyncStatus_Success;
@@ -569,7 +575,7 @@ static bool read_font_page(cog_gfx_texture texture, uint8_t *pixels) {
     wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, bytes,
                        (WGPUBufferMapCallbackInfo){
                            .mode = WGPUCallbackMode_AllowProcessEvents, .callback = mapped, .userdata1 = &ok});
-    wgpuDevicePoll(device, true, nullptr);
+    wait_for_maps(device);
     if (ok) memcpy(pixels, wgpuBufferGetConstMappedRange(buffer, 0, bytes), bytes);
     wgpuBufferUnmap(buffer);
     wgpuBufferRelease(buffer);
@@ -634,5 +640,4 @@ TEST(a_fonts_glyphs_a_fallbacks_included_are_rasterized_again_into_their_places_
     SPAWN(rasterizes_glyphs_again, &child);
     check_child(&child);
 }
-#endif
 
