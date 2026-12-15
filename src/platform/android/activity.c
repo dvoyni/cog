@@ -151,13 +151,14 @@ static bool is_finishing(ANativeActivity *activity) {
 
 bool cog_android_activity_destroyed(ANativeActivity *activity) {
     pthread_mutex_lock(&alive_lock);
-    if (activity == alive_activity) {
+    bool was_alive = activity == alive_activity;
+    if (was_alive) {
         if (alive_object) (*activity->env)->DeleteGlobalRef(activity->env, alive_object);
         alive_activity = nullptr;
         alive_object = nullptr;
     }
     pthread_mutex_unlock(&alive_lock);
-    return is_finishing(activity);
+    return was_alive && is_finishing(activity);
 }
 
 bool cog_android_finish_activity(void) {

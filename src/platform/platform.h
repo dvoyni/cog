@@ -983,7 +983,8 @@ bool cog_android_is_app(void);
 void cog_android_activity_created(ANativeActivity *activity);
 
 // Called by each activity's onDestroy, on the UI thread: lets activity go, if it is the one alive, and gives whether
-// it is finishing, as at a finish or a task removed, rather than being made again.
+// it was the one alive and is finishing, as at a finish or a task removed, rather than being made again or finished
+// once Android has made the next one, as a launch that clears the task does.
 bool cog_android_activity_destroyed(ANativeActivity *activity);
 
 // Finishes the activity alive, from any thread, and gives whether there was one: its finish() runs on the UI thread.
