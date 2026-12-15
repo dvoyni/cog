@@ -1,5 +1,5 @@
-// The disk file systems' system calls on Linux, macOS and iOS (platform.h's Disks): POSIX I/O, behind native/disk.c's
-// backend. Each system's folders and names' case are in its own folder; Android's come with its own ticket.
+// The disk file systems' system calls on Linux, Android, macOS and iOS (platform.h's Disks): POSIX I/O, behind
+// native/disk.c's backend. Each system's folders and names' case are in its own folder.
 
 // fstatat, strerror_r's POSIX form and O_CLOEXEC, which glibc declares under -std=c23 only when asked, before the
 // first header.
