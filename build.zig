@@ -2182,10 +2182,12 @@ fn exampleNames(b: *std.Build) []const []const u8 {
 
 /// `zig build test-apk` for an Android target: the minimal example's
 /// library, `minimal`, bundled as an APK by the host's `cogtool bundle
-/// android`, signed with a debug key of the build's own, kept in its cache
-/// under `test-apk-home`, never the user's; then `tests/android/runner.c`
-/// installs it on the device adb sees, starts it, waits for cog's start line
-/// in logcat and uninstalls it (architecture.md, Testing).
+/// android` with cog's launcher icons, locked to landscape and signed with a
+/// release key the JDK's `keytool` makes in the build's cache, its password
+/// passed through the environment, and with the home folder in the cache too,
+/// so no key of the user's is touched; then `tests/android/runner.c` installs
+/// it on the device adb sees, starts it, waits for cog's start line in logcat
+/// and uninstalls it (architecture.md, Testing).
 fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) void {
     const step = b.step("test-apk", "Bundle the minimal example as an APK, then install and start it on the device adb sees");
     if (!t.abi.isAndroid()) {
@@ -2196,6 +2198,12 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     _ = cog.add("NOTICES.txt", "");
     _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
     const package = "com.dvoyni.cog.test.minimal";
+    const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
+    const password = "test-apk-release";
+    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
+    keytool.setName("make test-apk's release key with keytool");
+    keytool.setEnvironmentVariable(password_variable, password);
+    const keystore = keytool.addOutputFileArg("release.p12");
     const bundle = b.addRunArtifact(cogtoolExe(b, b.graph.host, .fast));
     bundle.setCwd(.cache_root);
     bundle.setEnvironmentVariable("HOME", "test-apk-home");
@@ -2205,7 +2213,10 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     const out = bundle.addOutputDirectoryArg("apk");
     bundle.addArg("--cog");
     bundle.addDirectoryArg(cog.getDirectory());
-    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b) });
+    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--keystore" });
+    bundle.addFileArg(keystore);
+    bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
+    bundle.setEnvironmentVariable(password_variable, password);
     bundle.addArtifactArg(minimal);
     const run = b.addRunArtifact(androidRunnerExe(b));
     run.setName("install and start minimal.apk through adb");
@@ -2214,6 +2225,17 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     run.addArg(package);
     run.has_side_effects = true;
     step.dependOn(&run.step);
+}
+
+/// The JDK's program named `name`: in `JAVA_HOME`'s `bin` where it names
+/// one, else the one on `PATH`, as `cogtool bundle android` finds them.
+fn jdkProgram(b: *std.Build, name: []const u8) []const u8 {
+    // Zig's configure cache does not track the environment.
+    b.graph.poisonCache();
+    const jdk = b.graph.environ_map.get("JAVA_HOME") orelse return name;
+    if (jdk.len == 0) return name;
+    const suffix = if (b.graph.host.result.os.tag == .windows) ".exe" else "";
+    return b.pathJoin(&.{ jdk, "bin", b.fmt("{s}{s}", .{ name, suffix }) });
 }
 
 /// The module of a game built as the examples are, of `files` under `root`

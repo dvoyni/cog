@@ -7,6 +7,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,15 +115,35 @@ static char *make_command_line(const char *const *argv) {
     return line;
 }
 
-void system_run(const char *const *argv) {
+// Runs the program at argv[0], with its arguments up to a NULL, and waits for it: its wait status. Its input and output
+// are cogtool's, or /dev/null where quiet.
+static int run_and_wait(const char *const *argv, bool quiet) {
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    if (quiet) {
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_adddup2(&actions, 1, 2);
+    }
     pid_t pid;
-    int error = posix_spawn(&pid, argv[0], nullptr, nullptr, (char *const *)argv, environ);
+    int error = posix_spawn(&pid, argv[0], &actions, nullptr, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
     if (error) fail("%s: cannot run it: %s", argv[0], strerror(error));
     int status;
     while (waitpid(pid, &status, 0) < 0)
         if (errno != EINTR) fail("%s: cannot wait for it: %s", argv[0], strerror(errno));
+    return status;
+}
+
+void system_run(const char *const *argv) {
+    int status = run_and_wait(argv, false);
     if (!WIFEXITED(status)) fail("%s: ended by signal %d", make_command_line(argv), WTERMSIG(status));
     if (WEXITSTATUS(status) != 0) fail("%s: exited with %d", make_command_line(argv), WEXITSTATUS(status));
+}
+
+bool system_run_quietly(const char *const *argv) {
+    int status = run_and_wait(argv, true);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 char *system_find_program(const char *name) {
