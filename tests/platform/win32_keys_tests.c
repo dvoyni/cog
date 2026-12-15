@@ -816,7 +816,7 @@ static const char *refusal_in(struct test_child *child, int *length) {
 // activation brings in its own time, for as long as the window keeps the foreground. False, printing why and which
 // window has the foreground, where Windows refuses it or another window takes it first.
 static bool take_foreground(void) {
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     while (!cog_has_window_focus() && GetForegroundWindow() == cog_window() && cog_test_step()) {}
     if (GetForegroundWindow() == cog_window() && cog_has_window_focus()) return true;
     printf("%s\n", foreground_refused);

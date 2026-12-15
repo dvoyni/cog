@@ -390,7 +390,7 @@ static int body_activating_windows(void *) {
     HWND own = CreateWindowExW(0, L"cog test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     cog_test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";
@@ -404,7 +404,7 @@ static int body_activating_windows(void *) {
     step_until_focus(false, own);
     snprintf(heard_activating_own, sizeof heard_activating_own, "%s", heard);
     heard[0] = '\0';
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     step_until_focus(true, cog_window());
     snprintf(heard_activating_cog_again, sizeof heard_activating_cog_again, "%s", heard);
     DestroyWindow(own);

@@ -406,9 +406,9 @@ TEST(a_focus_loss_releases_every_mouse_button_still_down) {
 // The real mouse, on CI's disposable runner alone: SendInput's moves, buttons and wheel reach the window as a mouse's
 // would, and with the foreground, the lock's relative motion reads in the delta and focus moving to another window
 // releases a button held. SendInput's input reaches the window's queue in its own time, so each read steps until what
-// it waits for arrives, with no limit. Each body first raises the window above every other, without activating it,
-// since shown without activation it can open behind the window in front, which then takes the pointer's moves and
-// clicks; and moves it where no shell surface covers the points it uses (win32_real_input.h).
+// it waits for arrives, with no limit. Each body first takes the foreground for the window, since shown without
+// activation it can open behind the window in front, which then takes the pointer's moves and clicks; and moves it
+// where no shell surface covers the points it uses (win32_real_input.h).
 
 #define SKIP_OFF_CI()                                                                                                  \
     do {                                                                                                               \
@@ -422,7 +422,7 @@ static const char foreground_refused[] = "Windows refuses the foreground to this
 
 // Takes the foreground for the window: whether Windows gave it.
 static bool take_foreground(void) {
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     cog_test_step();
     return GetForegroundWindow() == cog_window();
 }
