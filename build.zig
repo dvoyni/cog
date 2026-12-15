@@ -200,19 +200,29 @@ const OsDir = enum {
 };
 
 pub fn build(b: *std.Build) !void {
+    // Every option is declared here, before wgpuNative's lazy dependency: on a
+    // cold cache that ends the first configure to fetch wgpu-native, and Zig
+    // rejects as invalid an option passed that is not declared by then.
     const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
     const optimize = b.standardOptimizeOption(.{});
-    const t = target.result;
     const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
     const update_api_diff = b.option(bool, "update-api-diff", "check-headers: write tests/headers/api.diff instead of checking it") orelse false;
+    const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
+    const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
+    const tests: TestOptions = .{
+        .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
+        .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
+        .android_folder = b.option([]const u8, "android-test-folder", "test on Android: the device's folder the test programs are pushed into, /data/local/tmp/cog when left out") orelse "/data/local/tmp/cog",
+    };
+    const t = target.result;
 
     const options: Options = .{
         .target = target,
         .optimize = optimize,
         .single_thread = single_thread or OsDir.web.builds(t),
-        .ndk = androidNdk(b, t),
+        .ndk = androidNdk(b, t, ndk_path),
         .wgpu = try wgpuNative(b, t),
-        .apple_sdk = appleSdk(b, t),
+        .apple_sdk = appleSdk(b, t, sdk_path),
     };
 
     // libcog.a on every target: Zig's cog.lib on Windows is the DLL's import library's name.
@@ -230,7 +240,7 @@ pub fn build(b: *std.Build) !void {
     const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
     if (cogtool) |exe| b.installArtifact(exe);
 
-    addTests(b, options, static, dynamic, cogtool);
+    addTests(b, options, tests, static, dynamic, cogtool);
     wgpuCheck(b, options, static, dynamic);
     addHeaderChecks(b, options, static, dynamic, update_api_diff);
     addVendorChecks(b, options, static, dynamic);
@@ -292,12 +302,11 @@ const Ndk = struct {
     const page_size = 16 * 1024;
 };
 
-/// Finds the NDK for an Android target through `-Dndk`, then
+/// Finds the NDK for an Android target through `option`, `-Dndk`, then
 /// `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, and writes Zig's libc file for
 /// its sysroot (architecture.md, SDKs). Without one the build stops here,
 /// before anything compiles.
-fn androidNdk(b: *std.Build, t: std.Target) ?Ndk {
-    const option = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
+fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
     if (!t.abi.isAndroid()) return null;
     const root = option orelse env: {
         // Zig's configure cache does not track the environment.
@@ -373,6 +382,16 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
     return exe;
 }
 
+/// `zig build test`'s options, which `build` declares.
+const TestOptions = struct {
+    /// `-Dtest-filter`: the text the names of the tests run contain; null runs them all.
+    filter: ?[]const u8,
+    /// `-Dkcov`.
+    kcov: bool,
+    /// `-Dandroid-test-folder`.
+    android_folder: []const u8,
+};
+
 /// `zig build test`: builds each module's test program against the static
 /// library and runs it, passing `-Dtest-filter` on as its first argument.
 /// cogtool's runs on a desktop host only, given `cogtool` built for it, the
@@ -383,23 +402,20 @@ fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module
 /// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
 /// `tests/android/runner.c` runs each on the device adb sees, through `adb
 /// shell`, from a folder under `-Dandroid-test-folder`.
-fn addTests(b: *std.Build, o: Options, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
-    const filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text");
-    const kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false;
-    const android_folder = b.option([]const u8, "android-test-folder", "test on Android: the device's folder the test programs are pushed into, /data/local/tmp/cog when left out") orelse "/data/local/tmp/cog";
+fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const step = b.step("test", "Build and run every module's test program");
-    const merge = if (kcov) kcovMerge(b, step) else null;
+    const merge = if (tests.kcov) kcovMerge(b, step) else null;
     // The web's served files pack their data with the host's cogtool.
     const packer = if (OsDir.web.builds(o.target.result)) cogtoolExe(b, b.graph.host, .fast) else null;
-    const android: ?AndroidRunner = if (OsDir.android.builds(o.target.result)) .{ .exe = androidRunnerExe(b), .folder = android_folder } else null;
+    const android: ?AndroidRunner = if (OsDir.android.builds(o.target.result)) .{ .exe = androidRunnerExe(b), .folder = tests.android_folder } else null;
     for (test_programs) |p| {
         const run = testRun(b, o, libcog, p, false, merge, packer, android);
-        if (filter) |f| run.addArg(f);
+        if (tests.filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
     if (cogtool) |exe| {
         const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null);
-        run.addArg(filter orelse "");
+        run.addArg(tests.filter orelse "");
         run.addArtifactArg(exe);
         run.addDirectoryArg(b.path("tests/cogtool/fixture"));
         run.addFileArg(b.path(cog_icon));
@@ -729,10 +745,10 @@ const AppleSdk = struct {
     }
 };
 
-/// The SDK `-Dsdk` names, else the one `xcrun` finds for the target, on
-/// macOS and iOS; null elsewhere. With neither, an Apple target stops here.
-fn appleSdk(b: *std.Build, t: std.Target) ?AppleSdk {
-    const option = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
+/// The SDK `option`, `-Dsdk`, names, else the one `xcrun` finds for the
+/// target, on macOS and iOS; null elsewhere. With neither, an Apple target
+/// stops here.
+fn appleSdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?AppleSdk {
     const name = switch (t.os.tag) {
         .macos => "macosx",
         .ios => if (t.abi == .simulator) "iphonesimulator" else "iphoneos",
