@@ -146,6 +146,42 @@ bool system_run_quietly(const char *const *argv) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+#if defined(__APPLE__)
+bool system_run_reading(const char *const *argv, char **output) {
+    int pipe_ends[2];
+    if (pipe(pipe_ends) != 0) fail("%s: cannot run it: %s", argv[0], strerror(errno));
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], 1);
+    posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&actions, pipe_ends[0]);
+    posix_spawn_file_actions_addclose(&actions, pipe_ends[1]);
+    pid_t pid;
+    int error = posix_spawn(&pid, argv[0], &actions, nullptr, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(pipe_ends[1]);
+    if (error) fail("%s: cannot run it: %s", argv[0], strerror(error));
+    // Its output to its end, then its exit.
+    size_t length = 0, capacity = 4096;
+    char *text = allocate(capacity);
+    for (;;) {
+        if (capacity - length < 2) text = reallocate(text, capacity *= 2);
+        ssize_t got = read(pipe_ends[0], text + length, capacity - length - 1);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) break;
+        length += (size_t)got;
+    }
+    close(pipe_ends[0]);
+    text[length] = '\0';
+    *output = text;
+    int status;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) fail("%s: cannot wait for it: %s", argv[0], strerror(errno));
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+#endif
+
 char *system_find_program(const char *name) {
     const char *list = getenv("PATH");
     for (const char *at = list ? list : ""; *at;) {

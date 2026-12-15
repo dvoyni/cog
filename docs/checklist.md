@@ -1224,7 +1224,7 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 
 On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Apple ID's provisioning profile minted once by Xcode for one bundle id, `<id>`. Every app reuses that id and profile, so each installs over the last. The log is the terminal's where `xcrun devicectl` launches the app.
 
-1. The suite as test apps: each module's test program, bundled with the profile, installed and run on the iPhone, each passing with no test skipped for want of a GPU:
+1. The suite as test apps: each module's test program, bundled with the profile, installed and run on the iPhone, each passing with no test skipped for want of a GPU. `zig build test -Dtarget=aarch64-ios` builds each program, `test-<module>`, and then fails, since the Mac cannot run them; the loop bundles each:
 
    ```sh
    git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
@@ -1232,7 +1232,7 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
    zig build -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
    unzip -q zips/cog-0.1.0-ios-aarch64-release.zip -d zips/ios
-   zig build test -Dtarget=aarch64-ios               # builds each test-<module>; its runs fail on the Mac
+   zig build test -Dtarget=aarch64-ios
    for program in $(find .zig-cache/o -name 'test-*' -type f -perm -u+x); do
      zig-out/bin/cogtool bundle ios --out bundles/ios-tests --cog zips/ios --name $(basename $program) \
        --id <id> --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" $program

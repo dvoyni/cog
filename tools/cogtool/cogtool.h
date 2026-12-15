@@ -130,7 +130,8 @@ typedef struct platform platform;
 typedef struct bundle {
     const platform *platform;
     const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
-    const char *sign, *notarize, *resources; // a platform's own flags, NULL when not given
+    const char *sign, *notarize, *resources, *profile; // a platform's own flags, NULL when not given
+    bool simulator;                                    // iOS's --simulator
     // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
     // each in apksigner's env:<variable> or file:<path> form.
     const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
@@ -162,6 +163,14 @@ found_file file_at(const char *source, const char *path);
 
 // Copies each file to its path under root, making folders where missing.
 void copy_files(const found_file *files, size_t count, const char *root);
+
+// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
+// folder path needs, or beneath path as a folder.
+void check_place(const bundle *b, const char *path);
+
+// The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
+// where path is there.
+char *find_outermost_missing(const char *path);
 
 // Copies the binary into folder, under its own name, and b->library beside it as library_name, where there is one,
 // making both executable.
@@ -227,7 +236,72 @@ void web_check(bundle *b);
 // Web).
 void web_write(bundle *b);
 
+// ---- iOS, in ios.c
+
+// Checks what bundle ios alone takes: --profile and --sign together, and neither with --simulator; --orientation's
+// value; the binary an arm64 Mach-O executable for iOS devices, or for the Simulator with --simulator, loading no
+// libcog.dylib; and no file of the files in the place of what the bundle writes. Then, on a Mac alone, Xcode's actool,
+// and the profile, read and checked against --id and --sign's identity.
+void ios_check(bundle *b);
+
+// Writes <name>.app into b->out, replacing one there, signed with --profile and --sign where given (architecture.md,
+// Shipping: iOS).
+void ios_write(bundle *b);
+
+// What cogtool reads of a provisioning profile: the plist inside it, as plutil reads it.
+typedef struct ios_profile {
+    // Its entitlements' application-identifier: the team's prefix, a dot, then the app's id, or a prefix of ids ending
+    // in a * wildcard.
+    const char *app_id;
+    const char *expiration;    // its ExpirationDate, in UTC, such as 2027-12-15T10:00:00Z
+    const char **certificates; // the base64 of each of its DeveloperCertificates
+    size_t certificate_count;
+} ios_profile;
+
+// NULL where the profile lets the identity whose certificate's SHA-1 hash is certificate, 40 hex digits, sign the app
+// id at now, a time in expiration's form; else why it cannot: it has expired, its app id does not match id, or it
+// holds no certificate of that hash.
+const char *ios_profile_problem(const ios_profile *profile, const char *id, const char *certificate, const char *now);
+
+// Finds the code-signing identity codesign takes for identity in listing, which security find-identity -p codesigning
+// prints, as codesign does (man codesign, Signing identities): given 40 hex digits, the one whose certificate's SHA-1
+// hash they are; else the one named identity, else the one whose name holds it. Its hash goes into hash, in upper-case
+// hex; NULL, else why none is taken: none matches, or several do.
+const char *ios_find_identity(const char *listing, const char *identity, char hash[41]);
+
+// A provisioning profile's plist: the content of the CMS signed data (RFC 5652) in the size bytes at profile, in BER,
+// as Apple encodes them, or in DER. From allocate, its size in *plist_size; NULL where profile holds none.
+uint8_t *ios_profile_plist(const uint8_t *profile, size_t size, size_t *plist_size);
+
+#if defined(__APPLE__)
+// Reads the provisioning profile at path, its plist written at decoded for plutil, which reads it. Fails naming
+// --profile and path where it holds no plist, or the plist lacks a key. Unlike security cms -D, which imports the
+// certificates it finds into the user's keychain, it touches no keychain.
+ios_profile ios_profile_read(const char *path, const char *decoded);
+#endif
+
 // ---- what macOS and iOS share, in apple.c
+
+// The platforms a Mach-O's build version names, from <mach-o/loader.h>.
+enum : uint32_t {
+    apple_platform_none = 0,
+    apple_platform_macos = 1,
+    apple_platform_ios = 2,
+    apple_platform_ios_simulator = 7,
+};
+
+// What cogtool reads of an arm64 Mach-O executable.
+typedef struct apple_executable {
+    uint32_t platform; // the one its build version or minimum version names, apple_platform_none where none does
+    bool loads_libcog; // a load command loads a library named libcog.dylib
+} apple_executable;
+
+// Reads the arm64 Mach-O executable at path into *executable; NULL, else why it is not one. Fails naming path where it
+// cannot be read.
+const char *apple_read_executable(const char *path, apple_executable *executable);
+
+// The platform's name, such as "the iOS Simulator", for messages.
+const char *apple_platform_name(uint32_t platform);
 
 // An Info.plist being written: a dict of keys and their values, nested dicts and arrays among them.
 typedef struct plist {
@@ -239,9 +313,10 @@ typedef struct plist {
 // A plist whose top dict is open.
 plist plist_begin(void);
 
-// Adds a string or a bool, keyed in a dict; key is NULL in an array.
+// Adds a string, a bool or an integer, keyed in a dict; key is NULL in an array.
 void plist_string(plist *p, const char *key, const char *value);
 void plist_bool(plist *p, const char *key, bool value);
+void plist_integer(plist *p, const char *key, int value);
 
 // Opens a value of kind "dict" or "array", keyed as plist_string's are, and closes the last opened.
 void plist_open(plist *p, const char *key, const char *kind);
@@ -251,9 +326,10 @@ void plist_close(plist *p, const char *kind);
 void plist_write(plist *p, const char *path);
 
 #if defined(__APPLE__)
-// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL, else with that identity, the
-// hardened runtime and a secure timestamp.
-void apple_sign(const char *path, const char *identity);
+// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL; else with that identity and,
+// for iOS, the entitlements in the plist at the path entitlements, or, where it is NULL, for macOS, the hardened
+// runtime and a secure timestamp.
+void apple_sign(const char *path, const char *identity, const char *entitlements);
 #endif
 
 // ---- the system's file
@@ -307,6 +383,12 @@ void system_run(const char *const *argv);
 // Runs the program as system_run does, but with its input and output going nowhere: whether it exits with 0. Fails
 // only where it cannot be run.
 bool system_run_quietly(const char *const *argv);
+
+#if defined(__APPLE__)
+// Runs the program as system_run_quietly does, but with what it writes to stdout in *output, NUL-terminated, from
+// allocate: whether it exits with 0. Fails only where it cannot be run.
+bool system_run_reading(const char *const *argv, char **output);
+#endif
 
 // The path of the program named name in a folder PATH names, with Windows' .exe after it there, from allocate; NULL
 // where none holds it.

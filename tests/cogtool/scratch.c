@@ -118,24 +118,32 @@ static void put_le64(uint8_t *at, uint64_t value) {
     put_le32(at, (uint32_t)value), put_le32(at + 4, (uint32_t)(value >> 32));
 }
 
-bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, const char *library) {
+bool write_macho(const char *path, uint32_t cpu, uint32_t file_type, uint32_t platform, const char *library) {
     uint8_t bytes[512] = {};
     put_le32(bytes, 0xfeedfacf);
     put_le32(bytes + 4, cpu);
     put_le32(bytes + 12, file_type);
     size_t size = 32;
+    uint32_t count = 0;
+    if (platform) {
+        // LC_BUILD_VERSION: its kind and size, the platform, the oldest version and the SDK's, and no tools.
+        put_le32(bytes + size, 0x32);
+        put_le32(bytes + size + 4, 24);
+        put_le32(bytes + size + 8, platform);
+        size += 24, count++;
+    }
     if (library) {
         // LC_LOAD_DYLIB: its kind and size, its name's offset, a timestamp and two versions, then the name, padded
         // to 8 bytes.
         size_t command_size = (24 + strlen(library) + 1 + 7) / 8 * 8;
-        put_le32(bytes + 16, 1);
-        put_le32(bytes + 20, (uint32_t)command_size);
-        put_le32(bytes + 32, 0x0c);
-        put_le32(bytes + 36, (uint32_t)command_size);
-        put_le32(bytes + 40, 24);
-        memcpy(bytes + 56, library, strlen(library));
-        size += command_size;
+        put_le32(bytes + size, 0x0c);
+        put_le32(bytes + size + 4, (uint32_t)command_size);
+        put_le32(bytes + size + 8, 24);
+        memcpy(bytes + size + 24, library, strlen(library));
+        size += command_size, count++;
     }
+    put_le32(bytes + 16, count);
+    put_le32(bytes + 20, (uint32_t)(size - 32));
     return write_file(path, bytes, size);
 }
 
@@ -217,6 +225,113 @@ bool write_elf(const char *path, int elf_class, uint16_t machine, uint16_t type,
         memcpy(bytes + 0x380, interpreter_path, sizeof interpreter_path);
     }
     return write_file(path, bytes, sizeof bytes);
+}
+
+// ---- Apple's tools
+
+bool plutil_reads(const char *path, const char *key, const char *raw) {
+    struct test_child child;
+    const char *argv[] = {"/usr/bin/plutil", "-extract", key, "raw", "-o", "-", path, nullptr};
+    if (!test_run_program(argv, &child, __FILE__, __LINE__)) return false;
+    char *newline = strchr(child.output, '\n');
+    if (newline) *newline = '\0';
+    bool reads = child.exit_code == 0 && strcmp(child.output, raw) == 0;
+    if (!reads) printf("    plutil reads %s as \"%s\", not \"%s\"\n", key, child.output, raw);
+    return reads;
+}
+
+// ---- a code-signing identity, in a keychain of the test's own
+
+static const char signer_config[] = "[req]\n"
+                                    "distinguished_name = dn\n"
+                                    "x509_extensions = ext\n"
+                                    "prompt = no\n"
+                                    "[dn]\n"
+                                    "CN = " SIGNER "\n"
+                                    "[ext]\n"
+                                    "basicConstraints = critical,CA:false\n"
+                                    "keyUsage = critical,digitalSignature\n"
+                                    "extendedKeyUsage = critical,codeSigning\n";
+
+// The user's keychain search list as it was before the test, given back at its end, and the test's keychain.
+static path_buffer search_list[16];
+static int search_list_count;
+static path_buffer signer_keychain;
+
+// Runs the program at argv[0] with its arguments, printing its output unless it exits with 0: whether it did.
+static bool run_ok(const char *const *argv) {
+    struct test_child child;
+    if (!test_run_program(argv, &child, __FILE__, __LINE__)) return false;
+    if (child.exit_code != 0) printf("    %s: %s", argv[0], child.output);
+    return child.exit_code == 0;
+}
+
+// Reads the user's keychain search list into search_list: security prints each keychain on its line, quoted.
+static bool read_search_list(void) {
+    struct test_child child;
+    const char *argv[] = {"/usr/bin/security", "list-keychains", "-d", "user", nullptr};
+    if (!test_run_program(argv, &child, __FILE__, __LINE__) || child.exit_code != 0) return false;
+    search_list_count = 0;
+    for (const char *at = child.output; (at = strchr(at, '"')) && search_list_count < 16;) {
+        const char *end = strchr(at + 1, '"');
+        if (!end) break;
+        snprintf(search_list[search_list_count++], sizeof(path_buffer), "%.*s", (int)(end - at - 1), at + 1);
+        at = end + 1;
+    }
+    return search_list_count > 0;
+}
+
+// Sets the user's keychain search list to first, where given, then search_list.
+static void set_search_list(const char *first) {
+    const char *argv[24] = {"/usr/bin/security", "list-keychains", "-d", "user", "-s"};
+    int count = 5;
+    if (first) argv[count++] = first;
+    for (int i = 0; i < search_list_count; i++) argv[count++] = search_list[i];
+    run_ok(argv);
+}
+
+// Gives the user's search list back as it was, and deletes the test's keychain.
+static void remove_signer(void) {
+    set_search_list(nullptr);
+    struct test_child child;
+    const char *argv[] = {"/usr/bin/security", "delete-keychain", signer_keychain, nullptr};
+    test_run_program(argv, &child, __FILE__, __LINE__);
+}
+
+bool on_disposable_runner(void) {
+    const char *actions = getenv("GITHUB_ACTIONS");
+    return actions && strcmp(actions, "true") == 0;
+}
+
+bool make_signer_certificate(void) {
+    const char *config = in_scratch("signer.cnf"), *key = in_scratch("signer.key"),
+               *certificate = in_scratch("signer.pem");
+    return write_file(config, signer_config, sizeof signer_config - 1) &&
+           run_ok((const char *const[]){"/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
+                                        key, "-out", certificate, "-days", "2", "-config", config, nullptr});
+}
+
+bool make_signer(void) {
+    const char *key = in_scratch("signer.key"), *certificate = in_scratch("signer.pem"),
+               *p12 = in_scratch("signer.p12");
+    if (!make_signer_certificate() ||
+        !run_ok((const char *const[]){"/usr/bin/openssl", "pkcs12", "-export", "-inkey", key, "-in", certificate,
+                                      "-out", p12, "-passout", "pass:cogtool", nullptr}) ||
+        !read_search_list())
+        return false;
+    snprintf(signer_keychain, sizeof signer_keychain, "%s/cogtool.keychain-db", scratch_root);
+    if (!run_ok((const char *const[]){"/usr/bin/security", "create-keychain", "-p", "cogtool", signer_keychain,
+                                      nullptr}))
+        return false;
+    test_at_end(remove_signer);
+    set_search_list(signer_keychain);
+    return run_ok((const char *const[]){"/usr/bin/security", "unlock-keychain", "-p", "cogtool", signer_keychain,
+                                        nullptr}) &&
+           run_ok((const char *const[]){"/usr/bin/security", "import", p12, "-k", signer_keychain, "-P", "cogtool",
+                                        "-T", "/usr/bin/codesign", nullptr}) &&
+           run_ok((const char *const[]){"/usr/bin/security", "set-key-partition-list", "-S",
+                                        "apple-tool:,apple:,codesign:", "-s", "-k", "cogtool", signer_keychain,
+                                        nullptr});
 }
 
 // ---- a scratch folder per test, removed at its end
