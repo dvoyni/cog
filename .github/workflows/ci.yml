@@ -146,6 +146,22 @@ jobs:
       - name: Tools zips
         if: ${{ !cancelled() }}
         run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
+      # Android's classes.dex, rebuilt from CogActivity.java with the JDK, the
+      # build-tools and the platform tools/dex/dex.c pins, must be the committed
+      # one (architecture.md, Platform code). It comes after the emulator's
+      # step, whose SDK tools run on the runner's own JDK, since setup-java's
+      # JAVA_HOME holds for every step after it.
+      - uses: actions/setup-java@v5
+        if: ${{ !cancelled() }}
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Dex
+        if: ${{ !cancelled() }}
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
+          zig build dex 2>&1 | tee -a zig-build.log
+          git diff --exit-code -- src/platform/android/classes.dex
       # The zips link without Zig (architecture.md, Testing): gcc links a
       # program with each Linux zip's README lines and runs it, arm64's
       # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
