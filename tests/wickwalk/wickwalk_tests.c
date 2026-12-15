@@ -92,10 +92,6 @@ static const unsigned char music_ogg[] = {
 #embed "../../examples/wickwalk/data/music/night-rounds.ogg"
 };
 
-// data.pack itself, a pack of no files, its count 0: the game mounts its pack below the tests' file system, and a
-// read the tests' file system lacks, such as the save's, goes on to it, which then reads as not found.
-static const unsigned char empty_pack[4] = {};
-
 static const struct {
     const char *path;
     cog_bytes bytes;
@@ -104,7 +100,6 @@ static const struct {
     {"levels/2.level", COG_BYTES(level_2)},    {"levels/3.level", COG_BYTES(level_3)},
     {"levels/yard.map", COG_BYTES(yard_map)},  {"levels/court.map", COG_BYTES(court_map)},
     {"levels/walk.map", COG_BYTES(walk_map)},  {MUSIC, COG_BYTES(music_ogg)},
-    {"data.pack", COG_BYTES(empty_pack)},
 };
 
 // A path the tests' file system leaves out, as if data.pack lacked it; NULL for none.
@@ -118,8 +113,8 @@ static cog_bytes data_file(const char *path) {
     return (cog_bytes){};
 }
 
-// A read-only file system holding the game's data as data.pack would, mounted over the pack, since the real one is not
-// beside the tests.
+// A read-only file system holding the game's data as data.pack would, in the pack's place, since it is not beside the
+// tests.
 static void data_read(void *, cog_fs_request request, const char *path) {
     cog_bytes file = data_file(path);
     cog_fs_complete_read(request, file.size ? COG_FS_OK : COG_FS_NOT_FOUND, file);
@@ -234,21 +229,21 @@ static void use_saves_home(void) {
 #endif
 }
 
-// Spawns a child running the game, but on Android, where the game saves to no folder until #1661 brings Android's, and
-// shows a phone's touch controls over what its checks read, which #1666 settles with the rest of its suite there.
+// Spawns a child running the game, but on Android, where a plain executable saves into its own folder, which no
+// variable points into the tests' home, and the game shows a phone's touch controls over what its checks read: #1666
+// settles both with the rest of its suite there.
 #if defined(__ANDROID__)
-#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1661's folders for its saves, and #1666's suite")
+#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1666's suite")
 #else
 #define SPAWN_GAME(name, child) SPAWN(name, child)
 #endif
 
-// Starts the game as its main() does, its data mounted over its pack and its saves in the tests' home, and runs checks
-// offscreen in place of cog_run, with no audio device.
+// Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
+// checks offscreen in place of cog_run, with no audio device.
 static void run_game(void (*checks)(void)) {
     checks_run = checks;
     use_saves_home();
-    cog_fs_mount_read_only(cog_fs_create(&data_reader, nullptr), "", 20);
-    game_start();
+    game_start(cog_fs_create(&data_reader, nullptr));
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));

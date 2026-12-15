@@ -4,11 +4,12 @@
 // ANativeActivity_onCreate runs on the UI thread, whose callbacks must return quickly: at its first call in the
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
-// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them.
+// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Before it
+// starts that thread, it records what the disks need from the activity (disk.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
-// main(). The activity alive is swapped at each onCreate and let go at its onDestroy, both on the UI thread; calls into
-// Java are made only on it.
+// main(). Each onCreate hands its activity to activity.c, which binds CogActivity at the first and keeps the activity
+// alive for calls into it from any thread.
 //
 // With libcog.a inside the game's library, cog links the game's main; with libcog.so beside it, it cannot, and finds
 // main at run time in the library NativeActivity loaded, which must export it. These sit in cog_run's object file, so
@@ -51,9 +52,6 @@ static main_fn find_main(void) {
     return main;
 #endif
 }
-
-// The activity alive, NULL between an onDestroy and the next onCreate: the UI thread's.
-static ANativeActivity *alive_activity;
 
 // Set as main() starts, once per process, by the UI thread, before cog's thread starts: so every thread of cog's reads
 // it as set.
@@ -105,15 +103,12 @@ static void *run_main(void *) {
     return nullptr;
 }
 
-static void let_go_of_activity(ANativeActivity *activity) {
-    if (activity == alive_activity) alive_activity = nullptr;
-}
-
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_t) {
-    alive_activity = activity;
-    activity->callbacks->onDestroy = let_go_of_activity;
-    if (main_started) return;
+    bool made_again = main_started;
+    // Set first, so that what binding CogActivity logs goes to logcat.
     main_started = true;
+    cog_android_activity_created(activity);
+    if (made_again) return;
     game_main = find_main();
     if (!game_main)
         cog_log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
@@ -121,6 +116,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
     java_vm = activity->vm;
+    cog_android_disks_record(activity);
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);

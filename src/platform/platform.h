@@ -947,6 +947,64 @@ void cog_android_log_write(cog_log_level level, const char *text, size_t length)
 // Whether this process is an app, whose main() ANativeActivity_onCreate started, rather than a plain executable, as
 // one run through adb shell is: platform/android/run.c's.
 bool cog_android_is_app(void);
+
+// ---- CogActivity (architecture.md, Platform code): platform/android/activity.c's
+
+#include <android/native_activity.h>
+#include <jni.h>
+
+// Called by each ANativeActivity_onCreate, on the UI thread: makes activity the one alive, which it lets go at its
+// onDestroy. The first in the process binds CogActivity, registering its natives, or logs once that the activity is
+// none.
+void cog_android_activity_created(ANativeActivity *activity);
+
+// How often CogActivity was bound and its natives registered: 1 once an app whose activity is a CogActivity has
+// started, else 0, whatever activities Android makes again.
+uint32_t cog_android_natives_registration_count(void);
+
+// A call into the activity alive: env is the calling thread's, and activity a reference to its Java object, which
+// lasts the call.
+typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *payload);
+
+// Calls fn with the activity alive and payload, from any thread, and gives whether it did: not where the activity is
+// no CogActivity, outside an app, or between an onDestroy and the next onCreate. The activity stays alive through the
+// call, since its onDestroy waits for it, so fn must not wait for the UI thread, such as on what it posts there, and
+// must not call this again. An exception fn leaves is logged and cleared.
+bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
+
+// ---- Android's disks (architecture.md, Files: Disk roots)
+
+// Takes what the disks need from the app's first activity, on the UI thread before main() starts, so every thread of
+// cog's reads it unchanged: the application context's asset manager, which outlives every activity, the APK's path
+// and the internal data path. platform/android/disk.c's, as are the two getters, which give NULL in a plain executable.
+struct ANativeActivity;
+struct AAssetManager;
+void cog_android_disks_record(struct ANativeActivity *activity);
+struct AAssetManager *cog_android_asset_manager(void);
+const char *cog_android_apk_path(void);
+
+// The read-only disk over the APK's assets at root, a path under assets/ that cog_fs_create_disk has checked:
+// platform/android/assets.c's, as is the index below.
+cog_fs cog_android_assets_create(const char *root);
+
+// The folder index the assets' disk stats and lists from, made from an APK's zip directory: every file under assets/
+// by its path there, with its exact size, and every folder above one. A path that is empty, absolute, holds ".." or
+// an empty name, a folder's own entry, and a second entry for one path are left out.
+typedef struct cog_android_asset_index cog_android_asset_index;
+
+// The index of the zip whose size bytes are at zip, from cog_alloc; NULL when they hold no zip directory, with why in
+// reason.
+cog_android_asset_index *cog_android_asset_index_make(const void *zip, size_t size,
+                                                      char reason[cog_disk_reason_size]);
+void cog_android_asset_index_free(cog_android_asset_index *index);
+
+// What is at path, "" being assets/ itself, a folder: COG_FS_OK, or COG_FS_NOT_FOUND.
+cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index, const char *path, cog_fs_entry *info);
+
+// The folder path's entries, sorted by name, into *entries, from cog_alloc, their names inside the index, and their
+// count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
+cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
+                                           cog_fs_entry **entries, uint32_t *count);
 #endif
 
 #endif // COG_PLATFORM_H
