@@ -14,9 +14,12 @@
 
 #include <pthread.h>
 
-// CogActivity's natives, by Java name and signature, up to the null row: #1656's and #1657's join this table, and
-// what each learns goes to C from there.
+// CogActivity's natives, by Java name and signature, up to the null row: what each learns goes to C from there.
 static const JNINativeMethod natives[] = {
+    // The text field's (platform/android/text.c).
+    {"textInputEnabled", "()Z", (void *)cog_android_native_text_input_enabled},
+    {"textEdited", "(I[B)V", (void *)cog_android_native_text_edited},
+    {"actionKeyPressed", "()V", (void *)cog_android_native_action_key_pressed},
     {nullptr, nullptr, nullptr},
 };
 

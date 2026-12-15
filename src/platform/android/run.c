@@ -4,7 +4,9 @@
 // ANativeActivity_onCreate runs on the UI thread, whose callbacks must return quickly: at its first call in the
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
-// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them.
+// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Each
+// frame's step 1 opens the window, the activity's, once a setter asks for it, applies text input turned on or off, and
+// hands input what CogActivity's field typed (text.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
 // main(). Each onCreate hands its activity to activity.c, which binds CogActivity at the first and keeps the activity
@@ -16,8 +18,8 @@
 //
 // cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
 // offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
-// target and touches no system UI. A windowed one needs an app, and steps its frames windowless until the window's
-// surface comes with #1653.
+// target and touches no system UI. A windowed one needs an app, and steps its frames windowless, step 1 as cog_run's,
+// until the window's surface comes with #1653.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -31,7 +33,25 @@
 #include <jni.h>
 #include <pthread.h>
 
+// The window is the activity's: opening it asks nothing of Android, and of its changes only text input's do anything
+// here so far.
+static const char *open_window(const cog_window_changes *changes) {
+    cog_android_apply_text_input(changes);
+    return nullptr;
+}
+
+static void apply_window_changes(const cog_window_changes *changes) {
+    cog_android_apply_text_input(changes);
+}
+
+// Step 1: the window opened if a setter asked for it, its changes applied, then what the text field typed since.
+static void begin_frame(void) {
+    cog_window_begin_frame(open_window, apply_window_changes);
+    cog_android_take_text_edits();
+}
+
 void cog_run(void) {
+    cog_hooks.begin_frame = begin_frame;
     cog_loop_start();
     while (cog_loop_frame()) cog_loop_sleep();
     cog_loop_stop();
@@ -76,6 +96,8 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
                                          "offscreen tests only");
         return 1;
+    } else {
+        cog_hooks.begin_frame = begin_frame;
     }
     cog_loop_start();
     if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
