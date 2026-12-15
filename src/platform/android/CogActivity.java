@@ -72,13 +72,16 @@ public class CogActivity extends NativeActivity {
     /** The insets Android applied to the window last, null before the first, and the window's metrics then. */
     private WindowInsets appliedInsets;
     private int windowWidth, windowHeight;
+    /** Whether insets were applied since the decor view's last layout. */
+    private boolean insetsAppliedSinceLayout;
 
     /**
      * Sets the insets listener on the decor view, which tells cog the insets each time Android applies them to the
      * window, with the window's metrics as its size, since the view, laid out after its insets, still has its size from
      * before a turn. Those metrics are the window's bounds, which a window kept off the cutout or the bars, as where it
-     * is not edge to edge, is smaller than: so the insets are told again with the view's size too, each time its
-     * layout changes that size. Then makes the hidden text field, and has it follow text input as it stands.
+     * is not edge to edge, is smaller than: so the insets are told again with the view's size too, at each layout that
+     * follows new insets, as where fullscreen hides the bars and the size stays, or changes that size. Then makes the
+     * hidden text field, and has it follow text input as it stands.
      */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -86,6 +89,7 @@ public class CogActivity extends NativeActivity {
         View decor = getWindow().getDecorView();
         decor.setOnApplyWindowInsetsListener((view, insets) -> {
             appliedInsets = insets;
+            insetsAppliedSinceLayout = true;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Rect window = getWindowManager().getCurrentWindowMetrics().getBounds();
                 windowWidth = window.width();
@@ -96,9 +100,11 @@ public class CogActivity extends NativeActivity {
         });
         decor.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             boolean resized = right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && appliedInsets != null && resized) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && appliedInsets != null
+                    && (resized || insetsAppliedSinceLayout)) {
                 tellInsets(appliedInsets, right - left, bottom - top);
             }
+            insetsAppliedSinceLayout = false;
         });
         field = new EditText(this) {
             // An IME edits in batches, and one that only commits its composition, as finishComposingText does,
