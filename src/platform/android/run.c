@@ -4,7 +4,8 @@
 // ANativeActivity_onCreate runs on the UI thread, whose callbacks must return quickly: at its first call in the
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
-// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them.
+// returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Before it
+// starts that thread, it records what the disks need from the activity (disk.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
 // main(). Each onCreate hands its activity to activity.c, which binds CogActivity at the first and keeps the activity
@@ -115,6 +116,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     Dl_info info;
     main_arguments[0] = (char *)(dladdr((void *)game_main, &info) && info.dli_fname ? info.dli_fname : "game");
     java_vm = activity->vm;
+    cog_android_disks_record(activity);
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
