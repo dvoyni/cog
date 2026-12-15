@@ -59,6 +59,11 @@ static FILE *open_no_file(const char *, const char *) {
 #error "miniaudio's iOS build compiles from ios/miniaudio.m, as Objective-C"
 #endif
 #endif
+#if defined(__ANDROID__)
+// AAudio alone, there since API 26, below the oldest Android cog builds for, so OpenSL ES is left out
+// (architecture.md, Audio). miniaudio loads libaaudio at run time.
+#define MA_NO_OPENSL
+#endif
 #if defined(__wasm__)
 // The browser plays the sound; on the web only the decoders run here
 // (architecture.md, External libraries).
@@ -237,6 +242,7 @@ static struct {
     cog_audio_voice *queued; // the last queued first
     bool suspended;          // atomic: set and cleared by the main thread, read by the rendering one
     bool following;          // atomic: a notice's move to the default output is queued
+    bool closing;            // atomic: the main thread is closing the output, so the notices it raises are ignored
     // The main thread's.
     bool output_open; // the system's default output, or the stand-in
     bool warned;      // that there is no output, since one last opened
@@ -445,6 +451,26 @@ static bool default_output(ma_context *context, ma_device_id *id, char why[cog_a
     return false;
 }
 
+#if defined(__ANDROID__)
+// Android's notices are AAudio's: a route change, such as headphones unplugged, disconnects the output's stream, which
+// its error callback tells. cog's callback, cog_audio_android_stream_error, is given in place of miniaudio's, which
+// would reopen the stream itself, so the mix moves as on any system's notice. The context's AAudio calls are its own,
+// so its builder's setErrorCallback is replaced by one passing cog's callback on to AAudio's.
+
+static ma_proc aaudio_set_error_callback;
+
+static void set_cogs_error_callback(ma_AAudioStreamBuilder *builder, ma_AAudioStream_errorCallback, void *payload) {
+    ((MA_PFN_AAudioStreamBuilder_setErrorCallback)aaudio_set_error_callback)(
+        builder, (ma_AAudioStream_errorCallback)cog_audio_android_stream_error, payload);
+}
+
+static void send_stream_errors_to_cog(ma_context *context) {
+    if (context->backend != ma_backend_aaudio) return;
+    aaudio_set_error_callback = context->aaudio.AAudioStreamBuilder_setErrorCallback;
+    context->aaudio.AAudioStreamBuilder_setErrorCallback = (ma_proc)set_cogs_error_callback;
+}
+#endif
+
 static bool open_device(bool silent, char why[cog_audio_why_size]) {
     // The system's backends are every one but the null backend, which stands in silently.
     ma_backend backends[ma_backend_null], null = ma_backend_null;
@@ -455,6 +481,9 @@ static bool open_device(bool silent, char why[cog_audio_why_size]) {
         snprintf(why, cog_audio_why_size, "%s", ma_result_description(result));
         return false;
     }
+#if defined(__ANDROID__)
+    send_stream_errors_to_cog(&device.context);
+#endif
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.format = ma_format_f32;
     config.playback.channels = mix_channels;
@@ -512,7 +541,10 @@ static void open_output(void) {
 }
 
 static void close_output(void) {
-    if (mix.output_open) cog_audio_output.close();
+    if (!mix.output_open) return;
+    __atomic_store_n(&mix.closing, true, __ATOMIC_SEQ_CST);
+    cog_audio_output.close();
+    __atomic_store_n(&mix.closing, false, __ATOMIC_SEQ_CST);
     mix.output_open = false;
 }
 
@@ -538,6 +570,7 @@ static void follow_output(void *) {
 }
 
 void cog_audio_output_changed(void) {
+    if (__atomic_load_n(&mix.closing, __ATOMIC_SEQ_CST)) return;
     if (!__atomic_exchange_n(&mix.following, true, __ATOMIC_SEQ_CST)) cog_loop_queue(follow_output, nullptr, 0);
 }
 
