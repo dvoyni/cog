@@ -1,5 +1,5 @@
-// cog_run on Android, and the entry point NativeActivity calls after loading the game's library (api.md, Main loop;
-// architecture.md, Main loop, Platform code and Entry points).
+// cog_run and cog_test_run on Android, and the entry point NativeActivity calls after loading the game's library
+// (api.md, Main loop, Tests; architecture.md, Main loop, Platform code, Entry points and Testing).
 //
 // ANativeActivity_onCreate runs on the UI thread, whose callbacks must return quickly: at its first call in the
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
@@ -13,9 +13,17 @@
 // With libcog.a inside the game's library, cog links the game's main; with libcog.so beside it, it cannot, and finds
 // main at run time in the library NativeActivity loaded, which must export it. These sit in cog_run's object file, so
 // a static link brings them along.
+//
+// cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
+// offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
+// target and touches no system UI. A windowed one needs an app, and steps its frames windowless until the window's
+// surface comes with #1653.
 
+#include "core/core.h"
+#include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "cog.h"
+#include "cog_test.h"
 
 #include <android/looper.h>
 #include <android/native_activity.h>
@@ -47,8 +55,37 @@ static main_fn find_main(void) {
 // The activity alive, NULL between an onDestroy and the next onCreate: the UI thread's.
 static ANativeActivity *alive_activity;
 
-// Set as main() starts, once per process: the UI thread's.
+// Set as main() starts, once per process, by the UI thread, before cog's thread starts: so every thread of cog's reads
+// it as set.
 static bool main_started;
+
+bool cog_android_is_app(void) {
+    return main_started;
+}
+
+// The offscreen target's size: the size reported last.
+static cog_size reported_pixels(void) {
+    return cog_window_reported()->size;
+}
+
+int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
+    cog_test_desc desc;
+    if (!cog_test_begin(given, body, &desc)) return 1;
+    if (desc.offscreen) {
+        // The offscreen target, unless a test put its own in place.
+        if (!cog_hooks.acquire) cog_hooks.acquire = cog_gfx_acquire_offscreen;
+        if (!cog_hooks.present) cog_hooks.present = cog_gfx_present_offscreen;
+    } else if (!main_started) {
+        cog_fail_at_call("cog_test_run", "a window needs an app: a plain executable, as run through adb shell, runs "
+                                         "offscreen tests only");
+        return 1;
+    }
+    cog_loop_start();
+    if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
+    int code = cog_test_body(body, payload);
+    cog_loop_stop();
+    return code;
+}
 
 // What the main thread is started with.
 static JavaVM *java_vm;

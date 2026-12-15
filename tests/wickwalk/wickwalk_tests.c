@@ -229,6 +229,14 @@ static void use_saves_home(void) {
 #endif
 }
 
+// Spawns a child running the game, but on Android, where the game saves to no folder until #1661 brings Android's, and
+// shows a phone's touch controls over what its checks read, which #1666 settles with the rest of its suite there.
+#if defined(__ANDROID__)
+#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1661's folders for its saves, and #1666's suite")
+#else
+#define SPAWN_GAME(name, child) SPAWN(name, child)
+#endif
+
 // Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
 // checks offscreen in place of cog_run, with no audio device.
 static void run_game(void (*checks)(void)) {
@@ -315,7 +323,7 @@ TEST_CHILD(wickwalk_holds_d) {
 
 TEST(a_held_d_walks_the_lamplighter_exactly_its_speed_times_the_steps_time_and_letting_go_stops_it) {
     struct test_child child;
-    SPAWN(wickwalk_holds_d, &child);
+    SPAWN_GAME(wickwalk_holds_d, &child);
     check_child(&child);
 }
 
@@ -341,7 +349,7 @@ TEST_CHILD(wickwalk_drawn) {
 
 TEST(a_probe_pixel_at_the_lamplighters_place_has_its_cloaks_colour_facing_either_way) {
     struct test_child child;
-    SPAWN(wickwalk_drawn, &child);
+    SPAWN_GAME(wickwalk_drawn, &child);
     check_child(&child);
 }
 
@@ -392,7 +400,7 @@ TEST_CHILD(wickwalk_touched) {
 
 TEST(a_wisps_touch_takes_a_life_and_plays_its_effect_into_a_mix_silent_but_for_the_music_until_then) {
     struct test_child child;
-    SPAWN(wickwalk_touched, &child);
+    SPAWN_GAME(wickwalk_touched, &child);
     check_child(&child);
 }
 
@@ -435,7 +443,7 @@ TEST_CHILD(wickwalk_walk_frames) {
 
 TEST(the_walk_shows_the_frame_its_frame_table_names_at_each_time_and_plays_every_frame_while_walking) {
     struct test_child child;
-    SPAWN(wickwalk_walk_frames, &child);
+    SPAWN_GAME(wickwalk_walk_frames, &child);
     check_child(&child);
 }
 
@@ -477,7 +485,7 @@ TEST_CHILD(wickwalk_resizes) {
 
 TEST(after_each_resize_the_camera_shows_the_whole_yard_at_the_largest_whole_zoom_that_fits) {
     struct test_child child;
-    SPAWN(wickwalk_resizes, &child);
+    SPAWN_GAME(wickwalk_resizes, &child);
     check_child(&child);
 }
 
@@ -509,7 +517,7 @@ TEST_CHILD(wickwalk_throws) {
 
 TEST(a_click_throws_a_spark_at_the_cursor_which_lights_the_lantern_there) {
     struct test_child child;
-    SPAWN(wickwalk_throws, &child);
+    SPAWN_GAME(wickwalk_throws, &child);
     check_child(&child);
 }
 
@@ -602,7 +610,7 @@ TEST_CHILD(wickwalk_helps) {
 
 TEST(both_lines_of_help_are_drawn_in_the_walls_crisp_at_each_zoom_and_never_on_the_yards_floor) {
     struct test_child child;
-    SPAWN(wickwalk_helps, &child);
+    SPAWN_GAME(wickwalk_helps, &child);
     check_child(&child);
 }
 
@@ -631,7 +639,7 @@ TEST_CHILD(wickwalk_loads_next) {
 
 TEST(the_next_level_loads_while_the_music_plays_on_and_the_progress_event_ends_with_loading_false) {
     struct test_child child;
-    SPAWN(wickwalk_loads_next, &child);
+    SPAWN_GAME(wickwalk_loads_next, &child);
     check_child(&child);
 }
 
@@ -695,7 +703,7 @@ TEST_CHILD(wickwalk_unloads) {
 
 TEST(an_unloaded_level_and_what_only_it_held_read_failed_and_their_handles_draw_nothing_with_no_error) {
     struct test_child child;
-    SPAWN(wickwalk_unloads, &child);
+    SPAWN_GAME(wickwalk_unloads, &child);
     check_child(&child);
 }
 
@@ -724,7 +732,7 @@ TEST_CHILD(wickwalk_misses) {
 
 TEST(a_level_missing_from_the_pack_fails_and_the_game_shows_it_and_goes_on_to_the_next) {
     struct test_child child;
-    SPAWN(wickwalk_misses, &child);
+    SPAWN_GAME(wickwalk_misses, &child);
     CHECK_EQ_INT(0, child.exit_code);
     // The one error logged: the level's file not found.
     CHECK_EQ_STR("ERROR: \"levels/2.level\": file not found\n", after_version(&child));
@@ -803,7 +811,7 @@ TEST_CHILD(wickwalk_score_whole) {
 
 TEST(the_score_appears_whole_its_first_and_last_glyphs_drawn_at_the_same_step) {
     struct test_child child;
-    SPAWN(wickwalk_score_whole, &child);
+    SPAWN_GAME(wickwalk_score_whole, &child);
     check_child(&child);
 }
 
@@ -865,7 +873,7 @@ TEST_CHILD(wickwalk_lit_cube) {
 
 TEST(a_cubes_face_toward_the_moon_is_brighter_than_its_far_face_which_the_ambient_light_keeps_from_black) {
     struct test_child child;
-    SPAWN(wickwalk_lit_cube, &child);
+    SPAWN_GAME(wickwalk_lit_cube, &child);
     check_child(&child);
 }
 
@@ -911,7 +919,7 @@ TEST_CHILD(wickwalk_closes) {
 
 TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
     struct test_child child;
-    SPAWN(wickwalk_closes, &child);
+    SPAWN_GAME(wickwalk_closes, &child);
     check_child(&child);
 }
 
@@ -957,7 +965,7 @@ TEST_CHILD(wickwalk_two_fingers) {
 
 TEST(two_fingers_on_the_touch_controls_walk_the_lamplighter_and_throw_a_spark_at_once) {
     struct test_child child;
-    SPAWN(wickwalk_two_fingers, &child);
+    SPAWN_GAME(wickwalk_two_fingers, &child);
     check_child(&child);
 }
 
@@ -1003,7 +1011,7 @@ TEST_CHILD(wickwalk_safe_area) {
 
 TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
     struct test_child child;
-    SPAWN(wickwalk_safe_area, &child);
+    SPAWN_GAME(wickwalk_safe_area, &child);
     check_child(&child);
 }
 
@@ -1062,7 +1070,7 @@ TEST_CHILD(wickwalk_gamepad) {
 
 TEST(a_gamepad_walks_and_throws_names_its_buttons_and_pauses_the_game_as_it_leaves) {
     struct test_child child;
-    SPAWN(wickwalk_gamepad, &child);
+    SPAWN_GAME(wickwalk_gamepad, &child);
     check_child(&child);
 }
 
@@ -1095,7 +1103,7 @@ TEST_CHILD(wickwalk_unfocused) {
 
 TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
     struct test_child child;
-    SPAWN(wickwalk_unfocused, &child);
+    SPAWN_GAME(wickwalk_unfocused, &child);
     check_child(&child);
 }
 
@@ -1160,9 +1168,9 @@ TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
     set_variable(SAVES_HOME, shared_home);
     test_at_end(remove_shared_home);
     struct test_child child;
-    SPAWN(wickwalk_saves, &child);
+    SPAWN_GAME(wickwalk_saves, &child);
     check_child(&child);
-    SPAWN(wickwalk_starts_from_save, &child);
+    SPAWN_GAME(wickwalk_starts_from_save, &child);
     check_child(&child);
 }
 
@@ -1280,7 +1288,7 @@ TEST_CHILD(wickwalk_loses_device) {
 
 TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen_as_before) {
     struct test_child child;
-    SPAWN(wickwalk_loses_device, &child);
+    SPAWN_GAME(wickwalk_loses_device, &child);
     check_child(&child);
 }
 
@@ -1316,6 +1324,6 @@ TEST_CHILD(wickwalk_low_memory) {
 
 TEST(a_low_memory_warning_unloads_the_level_loaded_ahead_and_what_only_it_holds) {
     struct test_child child;
-    SPAWN(wickwalk_low_memory, &child);
+    SPAWN_GAME(wickwalk_low_memory, &child);
     check_child(&child);
 }

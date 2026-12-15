@@ -931,7 +931,7 @@ bool cog_disk_same_case(char *full, size_t from);
 char *cog_disk_files_folder_of(const char *executable);
 
 #if defined(__ANDROID__)
-// ---- Android's log (api.md, Logging; architecture.md, Platform code)
+// ---- Android's log and entry point (api.md, Logging; architecture.md, Platform code and Entry points)
 
 // The most bytes cog writes in one logcat entry, which drops what goes past about 4 KB.
 constexpr size_t cog_android_log_piece_limit = 4000;
@@ -941,8 +941,12 @@ constexpr size_t cog_android_log_piece_limit = 4000;
 size_t cog_android_log_piece_length(const char *text, size_t length);
 
 // Writes length bytes of UTF-8 text to logcat under cog's tag, at level's priority, in the pieces
-// cog_android_log_piece_length cuts: cog_log's default output, platform/android/log.c's.
+// cog_android_log_piece_length cuts: cog_log's default output in an app, platform/android/log.c's.
 void cog_android_log_write(cog_log_level level, const char *text, size_t length);
+
+// Whether this process is an app, whose main() ANativeActivity_onCreate started, rather than a plain executable, as
+// one run through adb shell is: platform/android/run.c's.
+bool cog_android_is_app(void);
 #endif
 
 #endif // COG_PLATFORM_H

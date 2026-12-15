@@ -110,19 +110,12 @@ void test_at_end(void (*fn)(void));
 // failed one makes the child exit with 1.
 #define TEST_CHILD(name) TEST_DEFINE(name, test_register_child)
 
-// What a child's output holds of the lines cog's console wrote: text, but on
-// Android, where the console is logcat, whose lines adb logcat shows.
-#if defined(__ANDROID__)
-#define CONSOLE_OUTPUT(text) ""
-#else
-#define CONSOLE_OUTPUT(text) text
-#endif
-
 // How a child process ended, and what it wrote.
 struct test_child {
     bool aborted;      // ended by abort()
     int exit_code;     // when it exited instead; -1 for any other end
-    char output[4096]; // its stdout and stderr together, lines ending in "\n" on every system, cut to fit
+    char output[4096]; // its stdout and stderr together, but for lines the system wrote into them, such as
+                       // NSLog's, lines ending in "\n" on every system, cut to fit
 };
 
 // Runs the TEST_CHILD `name` in a new process of this program and waits for it
