@@ -632,9 +632,37 @@ static found_file *add_file(found_file *files, size_t *count, size_t *capacity, 
     return files;
 }
 
+// The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
+// where path is there.
+static char *find_outermost_missing(const char *path) {
+    if (system_kind(path) != entry_missing) return nullptr;
+    char *outermost = join("", path);
+    for (;;) {
+        // Its parent, after its last separator but one at its end.
+        size_t length = strlen(outermost);
+        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
+        while (length > 0 && outermost[length - 1] != '/' && outermost[length - 1] != '\\') length--;
+        while (length > 1 && (outermost[length - 1] == '/' || outermost[length - 1] == '\\')) length--;
+        if (length == 0) return outermost;
+        char *parent = allocate(length + 1);
+        memcpy(parent, outermost, length);
+        parent[length] = '\0';
+        if (system_kind(parent) != entry_missing) {
+            free(parent);
+            return outermost;
+        }
+        free(outermost);
+        outermost = parent;
+    }
+}
+
 void android_write(bundle *b) {
     android_tools tools;
     android_find_tools(&tools);
+    // A failure from here on removes what this run made: --out and the folders above it it made, else the work
+    // folder alone, so nothing is left.
+    char *made_out = find_outermost_missing(b->out);
+    remove_on_failure(made_out);
     make_folders(b->out);
     char *apk_name = allocate(strlen(b->name) + sizeof ".apk");
     strcat(strcpy(apk_name, b->name), ".apk");
@@ -643,7 +671,7 @@ void android_write(bundle *b) {
     strcat(strcpy(work, apk), ".tmp");
     if (system_kind(work) != entry_missing && !system_remove_tree(work))
         fail("%s: cannot remove it: %s", work, system_error());
-    remove_on_failure(work);
+    if (!made_out) remove_on_failure(work);
     char *linked = join(work, "linked");
     make_folders(linked);
 
@@ -708,5 +736,6 @@ void android_write(bundle *b) {
     system_run(signing_command);
     if (!system_replace(signed_apk, apk)) fail("%s: cannot write it: %s", apk, system_error());
     remove_on_failure(nullptr);
+    free(made_out);
     if (!system_remove_tree(work)) fail("%s: cannot remove it: %s", work, system_error());
 }

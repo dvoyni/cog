@@ -549,6 +549,40 @@ SCRATCH_TEST(the_release_key_signs_the_apk_in_place_of_the_debug_key_its_passwor
     CHECK(!exists(in_folder(in.home, ".android")));
 }
 
+SCRATCH_TEST(a_wrong_key_password_for_a_pkcs12_key_which_keytool_lets_by_fails_leaving_no_out_folder) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    // keytool ignores a key password for PKCS12, so apksigner alone refuses it, once --out is made.
+    const char *keystore = in_scratch("release.p12");
+    MAKE_RELEASE_KEY(tools, keystore, "PKCS12", "store-secret", "store-secret");
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
+    set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");
+    struct test_child child;
+    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(!exists(in.out));
+
+    // --out made a folder below one that is missing too: both go.
+    inputs deeper = in;
+    deeper.out = in_scratch("made/out");
+    BUNDLE(&child, deeper, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(!exists(in_scratch("made")));
+
+    // An --out there already keeps what it held, and gains nothing.
+    make_folder(in.out);
+    CHECK(write_file(in_folder(in.out, "beside.txt"), "kept", 4));
+    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(holds(in_folder(in.out, "beside.txt"), "kept", 4));
+    CHECK(!exists(apk_path(&in)));
+    CHECK(!exists(in_folder(in.out, GAME_NAME ".apk.tmp")));
+}
+
 SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_an_unknown_alias_or_a_wrong_key_password) {
     android_tools tools;
     NEEDS_ANDROID_TOOLS(&tools);
