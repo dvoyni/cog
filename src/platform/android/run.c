@@ -93,7 +93,9 @@ static struct {
     uint32_t gives, drops;
 } native_window = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-// cog's thread's looper, set as it starts, before any callback wakes it; NULL in a plain executable.
+// cog's thread's looper, set as it starts, before any callback wakes it; NULL in a plain executable. It is held for the
+// process's life, since the UI thread's callbacks, as a focus change, still wake it once main() has returned and the
+// thread has ended, until the finished activity's onDestroy ends the process.
 static ALooper *cog_looper;
 
 // The activity's life, as the UI thread's callbacks give it, and what cog's thread made of it. A pthread mutex guards
@@ -525,6 +527,7 @@ static void *run_main(void *) {
     if ((*java_vm)->AttachCurrentThread(java_vm, &env, &attach) != JNI_OK)
         cog_log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
     cog_looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+    ALooper_acquire(cog_looper);
     game_main(1, main_arguments);
     // The activity alive finished, whose onDestroy ends the process; with none alive, the next onCreate finishes its.
     answer_ui_thread(&app.main_returned, true);
