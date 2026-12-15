@@ -375,7 +375,9 @@ cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *ma
 uint32_t cog_file_writes_in_flight(void);
 
 // Waits until no write or remove is in flight. Where there are no workers, it runs the background items meanwhile, by
-// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them.
+// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them. On the web, whose
+// browser completes the read-write disk's writes only once the game gives control back, a test's step waits for its
+// frames once those are all that is left, and elsewhere it leaves them to the browser then.
 void cog_file_wait_for_writes(void);
 
 // Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
@@ -677,6 +679,14 @@ void cog_web_gamepads_stop(void);
 // Each frame's, at step 1, doing nothing unless started: connects and disconnects the pads as the events heard since
 // tell, connects those left out while a slot is free, and reads every connected pad from navigator.getGamepads().
 void cog_web_read_gamepads(void);
+
+// From platform/web/run.c, for the writes the browser completes once the game gives control back: in a test's step,
+// waits for the browser's next animation frame through JSPI and returns true; elsewhere, in cog_run's frames or the
+// step a visibility change runs, returns false at once, since nothing can wait there.
+bool cog_web_wait_for_frame_in_test(void);
+
+// From platform/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
+uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
 #if defined(_WIN32)
@@ -978,6 +988,27 @@ bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
 // The UI thread's: the activity alive, CogActivity or not; NULL between an onDestroy and the next onCreate.
 ANativeActivity *cog_android_activity_alive(void);
 
+// A call into the activity alive's native side, such as ANativeActivity_setWindowFlags.
+typedef void (*cog_android_native_activity_fn)(ANativeActivity *activity, void *payload);
+
+// Calls fn with the activity alive and payload, from any thread, under the lock cog_android_call_activity takes, and
+// gives whether it did: whatever the activity's class, but not outside an app or between an onDestroy and the next
+// onCreate. fn must not wait for the UI thread, nor call either again.
+bool cog_android_call_native_activity(cog_android_native_activity_fn fn, void *payload);
+
+// ---- Android's device calls (architecture.md, Platform info and device): platform/android/device.c's
+
+// Called by each ANativeActivity_onCreate, on the UI thread with the activity's lock held: keep-awake set on activity
+// as the game wants it.
+void cog_android_device_take_activity(ANativeActivity *activity);
+
+// The one place each device call reaches Android, on cog's main thread inside cog_android_call_activity: the real
+// calls unless a test puts stand-ins in place. cog_android_start_activity calls the activity's startActivity(intent),
+// and cog_android_vibrate the vibrator's vibrate(VibrationEffect.createOneShot(milliseconds, amplitude)), amplitude
+// from 1 to 255 or -1, Vibrator.DEFAULT_AMPLITUDE. Either may leave a Java exception pending, which the caller logs.
+extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
+extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
+
 // ---- Android's window settings and display (architecture.md, Window): platform/android/window.c's
 
 // ActivityInfo's SCREEN_ORIENTATION_ value that orientation asks setRequestedOrientation for, each within the
@@ -1049,6 +1080,32 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 // count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
+
+// ---- The safe area (architecture.md, Window): platform/android/insets.c's
+
+// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels, gesture zones and the
+// keyboard left out.
+typedef struct cog_android_insets {
+    cog_insets cutout; // the display cutout's
+    cog_insets bars;   // the visible system bars'
+    // The window's sizes they are for: its metrics, {0, 0} at API 29, which tells none, so they fit any size; and the
+    // decor view's size laid out with them, {0, 0} until its layout, which a window kept off the cutout or the bars is
+    // smaller than its metrics by.
+    cog_size window_size;
+    cog_size laid_out_size;
+} cog_android_insets;
+
+// From any thread, the UI thread's listener among them: the insets as they now are, for the next
+// cog_android_report_safe_area.
+void cog_android_insets_told(const cog_android_insets *insets);
+
+// The main thread's, which Android's begin_frame calls once per frame right after it reports the window's state:
+// reports that state again with the safe area the insets told leave of its size, the window less the deeper of the
+// cutout's and the bars' at each edge, where it differs. Android tells a turn's insets before its size, so insets told
+// for other sizes wait for a report of one of theirs, those that fitted before kept meanwhile; with none told, as
+// without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
+// {0, 0}.
+void cog_android_report_safe_area(void);
 #endif
 
 #endif // COG_PLATFORM_H

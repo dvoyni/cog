@@ -100,8 +100,6 @@ static void make_world_then_ui(void) {
 // The UI over the world: its depth cleared, its node behind the world's shows over it.
 #define UI_OVER_WORLD {AT(0, 0), GREEN}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
-// Sets the native offscreen target's hooks, natively alone until #1637.
-#if !WEB_LACKS(1637)
 // ---- with no render callback, every scene with the forward pipeline, in the order they were created
 
 // The step's target, read once the render callback has drawn into it, whatever callback that is: the loop's hooks in
@@ -162,7 +160,6 @@ TEST(with_no_render_callback_scenes_made_before_the_loop_draw_in_creation_order_
     SPAWN(renders_by_default, &child);
     check_child(&child);
 }
-#endif
 
 // ---- one color pass per camera, in order, with no group 2; a scene with no camera draws none
 

@@ -78,7 +78,8 @@ static bool fullscreen_asked;
 
 // cog's thread's: reports the held native window's size, the scale and fullscreen as asked when one differs from what
 // was read last, or always when told, keeping the rest of the state reported; the first report is focused, all of it
-// safe.
+// safe. Then, at every call, whatever changed, reports the safe area the insets CogActivity tells leave of it, since
+// fullscreen hides and shows the bars without a resize.
 static void report_window(bool always) {
     static cog_window_state last_read;
     cog_window_state read = {
@@ -86,17 +87,18 @@ static void report_window(bool always) {
         .fullscreen = fullscreen_asked,
         .scale = cog_android_window_scale(),
     };
-    if (!always && read.size.w == last_read.size.w && read.size.h == last_read.size.h &&
-        read.fullscreen == last_read.fullscreen && read.scale == last_read.scale)
-        return;
-    last_read = read;
-    cog_window_state state = *cog_window_reported();
-    if (state.scale == 0) state.focused = true; // none reported yet
-    state.size = read.size;
-    state.fullscreen = read.fullscreen;
-    state.scale = read.scale;
-    state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
-    cog_window_report(&state);
+    if (always || read.size.w != last_read.size.w || read.size.h != last_read.size.h ||
+        read.fullscreen != last_read.fullscreen || read.scale != last_read.scale) {
+        last_read = read;
+        cog_window_state state = *cog_window_reported();
+        if (state.scale == 0) state.focused = true; // none reported yet
+        state.size = read.size;
+        state.fullscreen = read.fullscreen;
+        state.scale = read.scale;
+        state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
+        cog_window_report(&state);
+    }
+    cog_android_report_safe_area();
 }
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.

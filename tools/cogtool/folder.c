@@ -19,22 +19,6 @@ static uint16_t read_le16(const uint8_t *at) {
     return (uint16_t)(at[0] | at[1] << 8);
 }
 
-static uint64_t read_le64(const uint8_t *at) {
-    return read_le32(at) | (uint64_t)read_le32(at + 4) << 32;
-}
-
-// The whole file at path, from allocate, its size in *size; fails naming it where it cannot be read.
-static uint8_t *read_whole(const char *path, size_t *size) {
-    FILE *in = system_open(path, "rb");
-    uint64_t length;
-    if (!in || !system_size(in, &length)) fail("%s: cannot read it: %s", path, system_error());
-    uint8_t *bytes = allocate(length ? (size_t)length : 1);
-    if (fread(bytes, 1, (size_t)length, in) != length) fail("%s: cannot read it: %s", path, system_error());
-    fclose(in);
-    *size = (size_t)length;
-    return bytes;
-}
-
 // Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
 // folder path needs, or beneath path as a folder.
 static void check_place(const bundle *b, const char *path) {
@@ -317,25 +301,6 @@ void windows_write(bundle *b) {
 
 // ---- Linux: the executable, the .desktop entry and the hicolor icons
 
-// What an ELF's headers hold, from <elf.h>.
-enum : uint64_t {
-    elf_class_64 = 2,
-    elf_data_little = 1,
-    elf_exec = 2,
-    elf_dyn = 3,
-    elf_machine_x86_64 = 62,
-    elf_machine_aarch64 = 183,
-    elf_load = 1,
-    elf_dynamic = 2,
-    elf_interp = 3,
-    elf_needed = 1,
-    elf_strtab = 5,
-    elf_rpath = 15,
-    elf_runpath = 29,
-    elf_flags_1 = 0x6ffffffb,
-    elf_flag_1_pie = 0x08000000,
-};
-
 // The name of the dynamic libcog, in the Linux zip's lib/ and beside the executable.
 static const char libcog_so[] = "libcog.so";
 
@@ -343,81 +308,25 @@ static const char libcog_so[] = "libcog.so";
     fail("%s: not an ELF executable for x86_64 or arm64: %s", path, why);
 }
 
-// Whether an rpath's list, its entries split by colons, holds $ORIGIN.
-static bool has_origin(const char *list) {
-    for (const char *at = list;;) {
-        size_t length = strcspn(at, ":");
-        if ((length == 7 && memcmp(at, "$ORIGIN", 7) == 0) || (length == 9 && memcmp(at, "${ORIGIN}", 9) == 0))
-            return true;
-        if (!at[length]) return false;
-        at += length + 1;
-    }
-}
-
 // Fails naming path unless it is a 64-bit little-endian ELF executable for x86_64 or arm64, or one that loads
 // libcog.so without an rpath of $ORIGIN, where the bundle puts it; whether it loads libcog.so.
 static bool check_elf(const char *path) {
-    size_t size;
-    uint8_t *elf = read_whole(path, &size);
-    if (size < 64 || memcmp(elf, "\x7f" "ELF", 4) != 0) not_elf(path, "not an ELF file");
-    if (elf[4] != elf_class_64) not_elf(path, "a 32-bit ELF");
-    if (elf[5] != elf_data_little) not_elf(path, "a big-endian ELF");
-    uint16_t type = read_le16(elf + 16), machine = read_le16(elf + 18);
-    if (machine != elf_machine_x86_64 && machine != elf_machine_aarch64) {
+    elf_file elf;
+    const char *problem = read_elf(path, &elf);
+    if (problem) not_elf(path, problem);
+    if (elf.machine != elf_machine_x86_64 && elf.machine != elf_machine_aarch64) {
         char why[64];
-        snprintf(why, sizeof why, "an ELF for machine %u", machine);
+        snprintf(why, sizeof why, "an ELF for machine %u", elf.machine);
         not_elf(path, why);
     }
-    if (type != elf_exec && type != elf_dyn) not_elf(path, "an object file");
-    uint64_t headers = read_le64(elf + 32);
-    uint16_t header_size = read_le16(elf + 54), header_count = read_le16(elf + 56);
-    if (header_size < 56 || headers > size || (size - headers) / header_size < header_count)
-        not_elf(path, "its program headers are cut short");
-
-    // The segments: whether one names an interpreter, the dynamic section, and what is loaded where.
-    bool interpreter = false;
-    uint64_t dynamic = 0, dynamic_size = 0;
-    for (uint16_t i = 0; i < header_count; i++) {
-        const uint8_t *header = elf + headers + (size_t)i * header_size;
-        uint32_t kind = read_le32(header);
-        if (kind == elf_interp) interpreter = true;
-        if (kind == elf_dynamic) dynamic = read_le64(header + 8), dynamic_size = read_le64(header + 32);
-    }
-    if (dynamic > size || dynamic_size > size - dynamic) not_elf(path, "its dynamic section is cut short");
-    uint64_t strings = 0, flags = 0;
-    for (uint64_t at = dynamic; at + 16 <= dynamic + dynamic_size; at += 16) {
-        uint64_t tag = read_le64(elf + at);
-        if (tag == elf_strtab) strings = read_le64(elf + at + 8);
-        if (tag == elf_flags_1) flags = read_le64(elf + at + 8);
-    }
+    if (elf.type != elf_type_executable && elf.type != elf_type_shared) not_elf(path, "an object file");
     // A shared library has no interpreter, unless it is a position-independent executable that says so.
-    if (type == elf_dyn && !interpreter && !(flags & elf_flag_1_pie)) not_elf(path, "a shared library");
-
-    // The string table's file offset: in the loaded segment holding its address.
-    uint64_t table = 0;
-    for (uint16_t i = 0; i < header_count && strings && !table; i++) {
-        const uint8_t *header = elf + headers + (size_t)i * header_size;
-        uint64_t offset = read_le64(header + 8), address = read_le64(header + 16), length = read_le64(header + 32);
-        if (read_le32(header) == elf_load && strings >= address && strings - address < length)
-            table = offset + (strings - address);
-    }
-    if (dynamic_size && (!table || table >= size)) not_elf(path, "its dynamic section names no string table");
-    bool loads = false, origin = false;
-    for (uint64_t at = dynamic; at + 16 <= dynamic + dynamic_size; at += 16) {
-        uint64_t tag = read_le64(elf + at), value = read_le64(elf + at + 8);
-        if (tag != elf_needed && tag != elf_rpath && tag != elf_runpath) continue;
-        if (value >= size - table || !memchr(elf + table + value, '\0', size - table - value))
-            not_elf(path, "its dynamic section is cut short");
-        const char *text = (const char *)elf + table + value;
-        if (tag == elf_needed) loads = loads || strcmp(text, libcog_so) == 0;
-        else origin = origin || has_origin(text);
-    }
-    free(elf);
-    if (loads && !origin)
+    if (elf.type == elf_type_shared && !elf.interpreter && !elf.position_independent) not_elf(path, "a shared library");
+    if (elf.needs_libcog && !elf.origin)
         fail("%s: it loads %s without an rpath of $ORIGIN, so it would not find it beside it in the bundle; link it "
              "with -Wl,-rpath,'$ORIGIN'",
              path, libcog_so);
-    return loads;
+    return elf.needs_libcog;
 }
 
 // The sizes of the hicolor icons.

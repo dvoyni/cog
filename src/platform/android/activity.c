@@ -4,19 +4,36 @@
 // At the first onCreate in the process, on the UI thread, cog finds the class through the activity's class loader,
 // since FindClass on a thread of cog's own sees only the system's classes, and registers its natives on it, once per
 // process, whatever rows the table has. An activity that is no CogActivity, as where the manifest names the framework's
-// NativeActivity, still runs: cog logs once that typed text and safe-area changes won't work, and makes no calls.
+// NativeActivity, still runs: cog logs once that typed text, safe-area changes, URLs and vibrating won't work, and
+// makes no JNI calls into it.
 //
 // Each onCreate makes its activity the one alive, and its onDestroy lets it go, both on the UI thread. Calls into it
-// come from any thread, under the lock those take, so none reaches an activity after its onDestroy.
+// come from any thread, under the lock those take, so none reaches an activity after its onDestroy: through JNI into a
+// CogActivity, or into NativeActivity's own side, such as its window flags, whatever its class.
 
 #include "platform/platform.h"
 #include "cog.h"
 
 #include <pthread.h>
 
-// CogActivity's natives, by Java name and signature, up to the null row: #1656's and #1657's join this table, and
-// what each learns goes to C from there.
+// CogActivity.insetsChanged, on the UI thread: the display cutout's left, top, right and bottom insets, then the
+// visible system bars', in pixels, then the window's metrics they are for, 0 by 0 at API 29, then the decor view's
+// size laid out with them, 0 by 0 until its layout.
+static void insets_changed(JNIEnv *, jclass, jint cutout_left, jint cutout_top, jint cutout_right,
+                           jint cutout_bottom, jint bars_left, jint bars_top, jint bars_right, jint bars_bottom,
+                           jint window_width, jint window_height, jint laid_out_width, jint laid_out_height) {
+    cog_android_insets_told(&(cog_android_insets){
+        .cutout = {cutout_left, cutout_top, cutout_right, cutout_bottom},
+        .bars = {bars_left, bars_top, bars_right, bars_bottom},
+        .window_size = {window_width, window_height},
+        .laid_out_size = {laid_out_width, laid_out_height},
+    });
+}
+
+// CogActivity's natives, by Java name and signature, up to the null row: #1656's joins this table, and what each
+// learns goes to C from there.
 static const JNINativeMethod natives[] = {
+    {"insetsChanged", "(IIIIIIIIIIII)V", (void *)insets_changed},
     {nullptr, nullptr, nullptr},
 };
 
@@ -69,8 +86,8 @@ static void bind_cog_activity(ANativeActivity *activity) {
         natives_registration_count++;
     } else {
         cog_log(COG_LOG_WARN,
-                "Android: the activity is not %s, which the manifest should name: typed text and safe-area changes "
-                "won't work",
+                "Android: the activity is not %s, which the manifest should name: typed text, safe-area changes, "
+                "URLs and vibrating won't work",
                 cog_activity_class_name);
     }
     if (cog_activity) (*env)->DeleteLocalRef(env, cog_activity);
@@ -103,6 +120,7 @@ void cog_android_activity_created(ANativeActivity *activity) {
     if (alive_object) (*env)->DeleteGlobalRef(env, alive_object);
     alive_activity = activity;
     alive_object = object;
+    cog_android_device_take_activity(activity);
     pthread_mutex_unlock(&alive_lock);
 }
 
@@ -138,4 +156,12 @@ bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
     pthread_mutex_unlock(&alive_lock);
     if (attached) (*vm)->DetachCurrentThread(vm);
     return true;
+}
+
+bool cog_android_call_native_activity(cog_android_native_activity_fn fn, void *payload) {
+    pthread_mutex_lock(&alive_lock);
+    bool alive = alive_activity;
+    if (alive) fn(alive_activity, payload);
+    pthread_mutex_unlock(&alive_lock);
+    return alive;
 }

@@ -20,6 +20,7 @@
 #include "platform/linux/wayland.h"
 #include "platform/linux/x11.h"
 #include "platform/platform.h"
+#include "platform/posix/proc.h"
 #include "cog.h"
 
 #include <errno.h>
@@ -46,33 +47,6 @@ static void read_first_line(const char *path, char *to, size_t size) {
     to[length] = '\0';
 }
 
-// The value of the first "name : value" line of the file at path, as /proc/cpuinfo and /proc/meminfo give them, into
-// to: whether there is one.
-static bool read_field(const char *path, const char *name, char *to, size_t size) {
-    FILE *file = fopen(path, "r");
-    if (!file) return false;
-    char line[512];
-    size_t name_length = strlen(name);
-    bool found = false;
-    while (!found && fgets(line, sizeof line, file)) {
-        if (strncmp(line, name, name_length) != 0) continue;
-        const char *value = line + name_length;
-        value += strspn(value, " \t");
-        if (*value != ':') continue;
-        value += 1 + strspn(value + 1, " \t");
-        snprintf(to, size, "%.*s", (int)strcspn(value, "\n"), value);
-        found = true;
-    }
-    fclose(file);
-    return found;
-}
-
-// A field of /proc/meminfo, given in kB, in bytes; 0 where it cannot be read.
-static uint64_t read_memory_field(const char *name) {
-    char value[64];
-    return read_field("/proc/meminfo", name, value, sizeof value) ? strtoull(value, nullptr, 10) * 1024 : 0;
-}
-
 // The first of LC_ALL, LC_MESSAGES and LANG that is set, as the C library picks the messages' language, into to; ""
 // where none is.
 static void read_language(char *to, size_t size) {
@@ -94,15 +68,15 @@ void cog_system_read_info(cog_system_info *info) {
     read_first_line("/sys/class/dmi/id/sys_vendor", info->device_vendor, sizeof info->device_vendor);
     read_first_line("/sys/class/dmi/id/product_name", info->device_name, sizeof info->device_name);
     if (!*info->device_name) read_first_line("/proc/device-tree/model", info->device_name, sizeof info->device_name);
-    read_field("/proc/cpuinfo", "model name", info->cpu_name, sizeof info->cpu_name);
+    cog_proc_read_field("/proc/cpuinfo", "model name", info->cpu_name, sizeof info->cpu_name);
     long cores = sysconf(_SC_NPROCESSORS_ONLN);
     info->cpu_cores = cores > 0 ? (uint32_t)cores : 0;
-    info->ram_total = read_memory_field("MemTotal");
+    info->ram_total = cog_proc_read_memory_field("MemTotal");
     read_language(info->locale, sizeof info->locale);
 }
 
 uint64_t cog_system_ram_available(void) {
-    return read_memory_field("MemAvailable");
+    return cog_proc_read_memory_field("MemAvailable");
 }
 
 // ---- URLs

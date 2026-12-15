@@ -699,8 +699,8 @@ TEST(a_real_input_window_larger_than_the_work_area_has_only_the_work_areas_top_l
 
 // The real cursor, on CI's disposable runner alone: moved over the client area with SendInput, the cursor Windows
 // shows there is each shape's system cursor, and none while hidden; and with the foreground, a lock clips it to the
-// centre until focus moves to another window, which lets the clip go. The cursor's body first raises the window above
-// every other and moves it where no shell surface covers the points the pointer moves to (win32_real_input.h): shown
+// centre until focus moves to another window, which lets the clip go. The cursor's body first takes the foreground for
+// the window and moves it where no shell surface covers the points the pointer moves to (win32_real_input.h): shown
 // without activation, it can open behind the window in front, which then takes the moves and sets the cursor there.
 
 #define SKIP_OFF_CI()                                                                                                  \
@@ -793,7 +793,7 @@ static int body_locking_the_real_cursor(void *) {
     HWND own = CreateWindowExW(0, L"cog lock test's own", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr,
                                instance, nullptr);
     ShowWindow(own, SW_SHOWNOACTIVATE);
-    SetForegroundWindow(cog_window());
+    ask_foreground(cog_window());
     cog_test_step();
     if (GetForegroundWindow() != cog_window()) {
         foreground_refused = "Windows refuses the foreground to this process, so its windows cannot be activated";
