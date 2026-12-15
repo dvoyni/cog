@@ -435,17 +435,37 @@ TEST(without_xkbcommon_an_x11_window_gives_the_us_labels_on_the_french_layout_an
     CHECK_EQ_INT(1, count_in(child.output, "keyboard:"));
 }
 
-// The focus moved away while a key is down: the key released at the update the loss shows at.
+// The focus moved away while a key is down: the key released at the update the loss is reported at. A window manager
+// may hand the focus straight back, as openbox does when it goes to the root, so the loss is waited for as cog reports
+// it, which the updates' focus can miss when the gain comes in the same read.
 
+static bool focus_loss_reported, key_read_at_focus_loss;
 static char read_on_focus_loss[64];
+
+static void note_focus_loss(void *, bool focused) {
+    if (!focused) focus_loss_reported = true;
+}
+
+// The update's focus, and D's state at the first update the loss was reported at.
+static void update_reading_key_at_focus_loss(void *) {
+    focused_in_update = cog_has_window_focus();
+    if (!focus_loss_reported || key_read_at_focus_loss) return;
+    describe(read_on_focus_loss, sizeof read_on_focus_loss, COG_KEY_D);
+    key_read_at_focus_loss = true;
+}
+
+static bool has_key_been_read_at_focus_loss(void) {
+    return key_read_at_focus_loss;
+}
 
 static int body_losing_focus(void *) {
     if (!focus_cogs_window()) return 1;
     post_key(KEY_D, true);
     cog_test_step();
+    cog_on_window_focus(note_focus_loss, nullptr);
+    cog_on_update(update_reading_key_at_focus_loss, nullptr);
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
-    if (!step_until(is_unfocused)) return 2;
-    describe(read_on_focus_loss, sizeof read_on_focus_loss, COG_KEY_D);
+    if (!step_until(has_key_been_read_at_focus_loss)) return 2;
     post_key(KEY_D, false);
     return 0;
 }
