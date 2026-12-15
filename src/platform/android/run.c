@@ -5,7 +5,8 @@
 // process it starts the engine's main thread, which calls the game's main(), and returns at once. That thread gets its
 // own ALooper, which the choreographer and the input queue need, and stays attached to the Java VM until main()
 // returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them. Before it
-// starts that thread, it records what the disks need from the activity (disk.c).
+// starts that thread, it records what the disks need from the activity (disk.c). Each frame's step 1 also applies
+// text input turned on or off and hands input what CogActivity's field typed (text.c).
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
 // main(). Each onCreate hands its activity to activity.c, which binds CogActivity at the first and keeps the activity
@@ -178,9 +179,10 @@ static void wait_for_native_window(void) {
     follow_native_window();
 }
 
-// The window is the activity's: opening it asks nothing of Android, and its settings do nothing here but text input,
-// which has keys type text.
+// The window is the activity's: opening it asks nothing of Android, and of its settings only text input does anything
+// here: CogActivity's field and its keyboard follow it, and hardware keys type text while it is on.
 static void apply_window_changes(const cog_window_changes *changes) {
+    cog_android_apply_text_input(changes);
     if (changes->text_input_set) cog_android_set_key_typing(changes->text_input);
 }
 
@@ -189,9 +191,11 @@ static const char *open_window(const cog_window_changes *changes) {
     return nullptr;
 }
 
-// Step 1: the window opened if a setter asked for it, then the native window followed and the input queue read.
+// Step 1: the window opened if a setter asked for it, what CogActivity's text field typed handed to input, then the
+// native window followed and the input queue read.
 static void begin_frame(void) {
     cog_window_begin_frame(open_window, apply_window_changes);
+    cog_android_take_text_edits();
     if (cog_window_is_open()) follow_native_window();
     cog_android_read_input();
 }

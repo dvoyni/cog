@@ -1132,6 +1132,30 @@ void cog_android_insets_told(const cog_android_insets *insets);
 // without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
 // {0, 0}.
 void cog_android_report_safe_area(void);
+
+// ---- Typed text through CogActivity's field (architecture.md, Input and Platform code): platform/android/text.c's
+//
+// The field's watcher hands C each edit of its committed text, on the UI thread, which C records in order for the next
+// frame: each code point deleted becomes a Backspace pressed and released, and the text inserted is typed.
+
+// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted.
+void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length);
+// The UI thread's: the keyboard's action key, which becomes Enter pressed and released.
+void cog_android_record_action_key(void);
+// The main thread's, at step 1: hands input what the field recorded since the last take, in order.
+void cog_android_take_text_edits(void);
+
+// The main thread's, as the window opens or applies its changes: text input turned on or off, if changes set it, which
+// it asks the activity alive to follow; without CogActivity, or between activities, nothing is shown, and the next
+// activity follows it as it is made.
+void cog_android_apply_text_input(const cog_window_changes *changes);
+// Whether text input is on, as the last changes applied set it: what the field follows. From any thread.
+bool cog_android_text_input_enabled(void);
+
+// CogActivity's natives for its field, rows of activity.c's table: textInputEnabled, textEdited and actionKeyPressed.
+jboolean cog_android_native_text_input_enabled(JNIEnv *env, jclass cog_activity);
+void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted);
+void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
 #endif // COG_PLATFORM_H
