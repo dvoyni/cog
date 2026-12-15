@@ -138,7 +138,7 @@ jobs:
           done
       # Android's offscreen tests on an x86_64 API 34 emulator with KVM
       # (architecture.md, Testing), through adb shell, in both thread modes,
-      # then the minimal example's APK installed and started there:
+      # then every example's APK installed and started there:
       # the Debug run links the libcog.a the zip above published. KVM opens to
       # the runner's user through a udev rule, as udev makes its node. The
       # action runs each line of its script with sh, which has no pipefail.
