@@ -483,8 +483,7 @@ static void take_queue_back(ANativeActivity *, AInputQueue *destroyed) {
     pthread_mutex_unlock(&queue.lock);
 }
 
-// The UI thread's onConfigurationChanged, as a keyboard comes or goes.
-static void mark_labels_stale(ANativeActivity *) {
+void cog_android_input_configuration_changed(void) {
     __atomic_store_n(&labels_stale, true, __ATOMIC_RELEASE);
 }
 
@@ -493,6 +492,5 @@ void cog_android_input_created(ANativeActivity *activity) {
     if (!java_vm) java_vm = activity->vm;
     activity->callbacks->onInputQueueCreated = hand_queue_over;
     activity->callbacks->onInputQueueDestroyed = take_queue_back;
-    activity->callbacks->onConfigurationChanged = mark_labels_stale;
-    mark_labels_stale(activity);
+    cog_android_input_configuration_changed();
 }

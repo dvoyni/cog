@@ -97,6 +97,8 @@ TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
     cog_set_window_resizable(false);
     cog_set_window_fullscreen(true);
     cog_set_window_fullscreen(false);
+    cog_set_window_orientation(COG_ORIENTATION_PORTRAIT);
+    cog_set_window_orientation(COG_ORIENTATION_LANDSCAPE);
     begin_frame();
     CHECK_EQ_UINT(1, opens);
     CHECK_EQ_UINT(0, applies);
@@ -107,6 +109,8 @@ TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
     CHECK_EQ_INT(240, opened_with.min_size.h);
     CHECK(opened_with.resizable_set && !opened_with.resizable);
     CHECK(opened_with.fullscreen_set && !opened_with.fullscreen);
+    CHECK(opened_with.orientation_set);
+    CHECK_EQ_INT(COG_ORIENTATION_LANDSCAPE, opened_with.orientation);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
     cog_set_window_fullscreen(true);
@@ -116,6 +120,12 @@ TEST_CHILD(opens_with_the_last_values_then_applies_the_changes_since) {
     CHECK_EQ_UINT(1, applies);
     CHECK(!applied_with.title && !applied_with.size.w && !applied_with.min_size.w && !applied_with.resizable_set);
     CHECK(applied_with.fullscreen_set && applied_with.fullscreen);
+    CHECK(!applied_with.orientation_set);
+    cog_set_window_orientation(COG_ORIENTATION_ANY);
+    begin_frame();
+    CHECK_EQ_UINT(2, applies);
+    CHECK(applied_with.orientation_set && !applied_with.fullscreen_set);
+    CHECK_EQ_INT(COG_ORIENTATION_ANY, applied_with.orientation);
 }
 
 TEST(the_window_opens_with_the_last_value_of_each_setter_and_a_copy_of_the_title_then_takes_only_later_changes) {
@@ -173,6 +183,8 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_STR("cog_set_window_min_size: {320, -1}: a side is 0 or less", cog_get_last_error());
     cog_set_window_title(nullptr);
     CHECK_EQ_STR("cog_set_window_title: title is NULL", cog_get_last_error());
+    cog_set_window_orientation((cog_orientation)3);
+    CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", cog_get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
@@ -183,13 +195,14 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_UINT(0, applies);
 }
 
-TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_or_a_null_title_changes_nothing_and_sets_the_last_error) {
+TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orientation_changes_nothing_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(changes_nothing_for_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(child.output, "cog_set_window_size: {0, 600}: a side is 0 or less\n"));
     CHECK(strstr(child.output, "cog_set_window_min_size: {320, -1}: a side is 0 or less\n"));
     CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
+    CHECK(strstr(child.output, "cog_set_window_orientation: orientation 3 is not a cog_orientation\n"));
     CHECK(strstr(child.output, "cog_set_window_size: {-1, 600}: a side is 0 or less\n"));
 }
 

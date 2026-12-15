@@ -424,6 +424,9 @@ typedef struct cog_window_changes {
     cog_size min_size; // likewise
     bool resizable_set, resizable;
     bool fullscreen_set, fullscreen;
+    // The orientations the window may turn to, on mobile; ignored on desktop and the web.
+    bool orientation_set;
+    cog_orientation orientation;
     // The cursor over the window. A lock is held only while the window has focus: one asked without it waits for it.
     // A focus loss reported asks the lock off, so a lock asked before it is let go.
     bool cursor_set;
@@ -1000,6 +1003,9 @@ typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *pay
 // must not call this again. An exception fn leaves is logged and cleared.
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
 
+// The UI thread's: the activity alive, CogActivity or not; NULL between an onDestroy and the next onCreate.
+ANativeActivity *cog_android_activity_alive(void);
+
 // ---- Android's lifecycle (architecture.md, Window events and lifecycle): platform/android/run.c's
 
 // NativeActivity's onLowMemory, from any thread, activity unused: the next frame's step 1 hands the warning to
@@ -1027,12 +1033,60 @@ void cog_android_device_take_activity(ANativeActivity *activity);
 extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
 extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
 
+// ---- Android's window settings and display (architecture.md, Window): platform/android/window.c's
+
+// ActivityInfo's SCREEN_ORIENTATION_ value that orientation asks setRequestedOrientation for, each within the
+// player's rotation lock: full user for any, user landscape or user portrait.
+int32_t cog_android_screen_orientation(cog_orientation orientation);
+
+// The calls fullscreen makes to hide and show the status and navigation bars.
+typedef enum cog_android_fullscreen_calls {
+    // The decor view's setSystemUiVisibility with cog_android_system_ui_flags, set again as the window regains focus,
+    // since Android clears them: API 29's.
+    COG_ANDROID_FULLSCREEN_IMMERSIVE_FLAGS,
+    // The window's WindowInsetsController hiding the bars, shown for a moment by a swipe, and showing them: from
+    // API 30.
+    COG_ANDROID_FULLSCREEN_INSETS_CONTROLLER,
+} cog_android_fullscreen_calls;
+
+// The calls fullscreen makes at api_level.
+cog_android_fullscreen_calls cog_android_fullscreen_calls_at(int api_level);
+
+// View's SYSTEM_UI_FLAG_ values API 29 sets for fullscreen, immersive sticky, or for none, 0.
+int32_t cog_android_system_ui_flags(bool fullscreen);
+
+// Called by each ANativeActivity_onCreate, on the UI thread, after cog_android_activity_created: the first adds the
+// pipe of the requests to the UI thread's looper. Each reads the display and the density, and makes the requests asked
+// so far again, on an activity Android makes again.
+void cog_android_window_created(ANativeActivity *activity);
+
+// The UI thread's, from run.c's onConfigurationChanged: reads the display and the density again.
+void cog_android_window_configuration_changed(ANativeActivity *activity);
+
+// The UI thread's, from run.c's onWindowFocusChanged: at API 29, sets the immersive flags again as the window regains
+// focus, since Android clears them.
+void cog_android_window_focus_changed(ANativeActivity *activity, bool focused);
+
+// cog's thread's: asks the UI thread for the orientation and fullscreen among changes, the last of each winning, made
+// through the pipe on the activity alive and again on each one after it. Outside an app nothing is made.
+void cog_android_window_ask(const cog_window_changes *changes);
+
+// cog's thread's, as each frame begins: reports the display read last on the UI thread, once per read. Outside an app
+// none is read, so the display getters give 0.
+void cog_android_display_follow(void);
+
+// The window's scale read last: the configuration's density over 160, 1 outside an app. From any thread.
+float cog_android_window_scale(void);
+
 // ---- Android's input (architecture.md, Input and Platform code): platform/android/input.c's
 
 // Called by each ANativeActivity_onCreate, on the UI thread: hooks the activity's input queue, which cog's thread
-// attaches to its looper and reads, and its configuration changes, as a keyboard comes or goes, at which cog's thread
-// reads the keys' labels again.
+// attaches to its looper and reads, and has the keys' labels read again.
 void cog_android_input_created(ANativeActivity *activity);
+
+// The UI thread's, from run.c's onConfigurationChanged, as a keyboard comes or goes among other changes: cog's thread
+// reads the keys' labels again.
+void cog_android_input_configuration_changed(void);
 
 // cog's thread's, at each frame's step 1 and as its looper finds input waiting: reads every event the activity's
 // input queue holds, each handed to the IME first, then read as below and finished, handled for what cog reports and

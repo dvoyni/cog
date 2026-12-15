@@ -85,9 +85,13 @@ void cog_set_window_fullscreen(bool fullscreen) {
     CHANGE((window.changes.fullscreen_set = true, window.changes.fullscreen = fullscreen));
 }
 
-// Ignored on desktop, and until the mobile systems' window code, everywhere; it still asks for the window.
-void cog_set_window_orientation(cog_orientation) {
-    __atomic_store_n(&window.wanted, true, __ATOMIC_RELEASE);
+// Ignored on desktop and the web, where it still asks for the window.
+void cog_set_window_orientation(cog_orientation orientation) {
+    if ((unsigned)orientation > COG_ORIENTATION_PORTRAIT) {
+        cog_fail_at_call(__func__, "orientation %d is not a cog_orientation", (int)orientation);
+        return;
+    }
+    CHANGE((window.changes.orientation_set = true, window.changes.orientation = orientation));
 }
 
 void cog_set_cursor(cog_cursor cursor) {
@@ -167,8 +171,8 @@ static bool take_changes(cog_window_changes *changes) {
     cog_mutex_unlock(&window.lock);
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
-           changes->fullscreen_set || changes->cursor_set || changes->cursor_visible_set || changes->cursor_locked_set ||
-           changes->text_input_set;
+           changes->fullscreen_set || changes->orientation_set || changes->cursor_set || changes->cursor_visible_set ||
+           changes->cursor_locked_set || changes->text_input_set;
 }
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),

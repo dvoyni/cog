@@ -130,6 +130,11 @@ void cog_android_activity_created(ANativeActivity *activity) {
     pthread_mutex_unlock(&alive_lock);
 }
 
+// Written on the UI thread alone, so read there without the lock.
+ANativeActivity *cog_android_activity_alive(void) {
+    return alive_activity;
+}
+
 // Whether the activity's isFinishing() is true, or false, the exception cleared, where it throws.
 static bool is_finishing(ANativeActivity *activity) {
     JNIEnv *env = activity->env;
