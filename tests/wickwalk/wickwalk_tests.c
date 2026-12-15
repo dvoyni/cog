@@ -12,7 +12,8 @@
 // gesture lose the device, and the game comes back under its loading screen drawing as before; and a low memory
 // warning unloads the level loaded ahead. The game's data reaches it through a file system the tests provide, holding
 // its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's; on
-// the web, to the page's IndexedDB database, which each child starting anew deletes.
+// the web, to the page's IndexedDB database, which each child starting anew deletes, and on Android to the program's
+// own folder, from which each child starting anew removes the save.
 
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
@@ -142,11 +143,51 @@ static void use_saves(bool from_last_save) {
     if (!from_last_save) test_web_run_script("indexedDB.deleteDatabase(\"" APP_NAME "\"); return 0;");
 }
 #else
+enum { PATH_SIZE = 600 };
+
+// The save's file under home, then the folders above it up to home, deepest first: their count.
+static int save_paths(const char *home, char paths[4][PATH_SIZE]) {
+#if defined(__APPLE__)
+    snprintf(paths[1], PATH_SIZE, "%s/Library/Application Support/" APP_NAME, home);
+    snprintf(paths[2], PATH_SIZE, "%s/Library/Application Support", home);
+    snprintf(paths[3], PATH_SIZE, "%s/Library", home);
+#else
+    snprintf(paths[1], PATH_SIZE, "%s/" APP_NAME, home);
+#endif
+    snprintf(paths[0], PATH_SIZE, "%s/progress.txt", paths[1]);
+#if defined(__APPLE__)
+    return 4;
+#else
+    return 2;
+#endif
+}
+
+// The home the saves' folder is in.
+static char saves_home[PATH_SIZE];
+
+#if defined(__ANDROID__)
+// A plain executable on Android saves into its own folder (architecture.md, Files), which no variable points
+// elsewhere: every child, the same program, shares it, so a child starting anew removes the save the one before left,
+// and the runner removes the folder with the program.
+static void use_saves(bool from_last_save) {
+    ssize_t length = readlink("/proc/self/exe", saves_home, sizeof saves_home - 1);
+    if (length <= 0) {
+        fprintf(stderr, "the program's own folder could not be read\n");
+        exit(1);
+    }
+    saves_home[length] = '\0';
+    *strrchr(saves_home, '/') = '\0';
+    if (from_last_save) return;
+    char paths[4][PATH_SIZE];
+    save_paths(saves_home, paths);
+    remove(paths[0]);
+    rmdir(paths[1]);
+}
+#else
 // The user data folder the game's saves go to is pointed into a home of the tests' own: APPDATA at it on Windows,
 // XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other child
 // makes its own, removed as it exits.
 #define SAVES_HOME "WICKWALK_TESTS_SAVES_HOME"
-enum { PATH_SIZE = 600 };
 
 static void set_variable(const char *name, const char *value) {
 #if defined(_WIN32)
@@ -175,23 +216,6 @@ static bool make_home(char home[PATH_SIZE]) {
 #endif
 }
 
-// The save's file under home, then the folders above it up to home, deepest first: their count.
-static int save_paths(const char *home, char paths[4][PATH_SIZE]) {
-#if defined(__APPLE__)
-    snprintf(paths[1], PATH_SIZE, "%s/Library/Application Support/" APP_NAME, home);
-    snprintf(paths[2], PATH_SIZE, "%s/Library/Application Support", home);
-    snprintf(paths[3], PATH_SIZE, "%s/Library", home);
-#else
-    snprintf(paths[1], PATH_SIZE, "%s/" APP_NAME, home);
-#endif
-    snprintf(paths[0], PATH_SIZE, "%s/progress.txt", paths[1]);
-#if defined(__APPLE__)
-    return 4;
-#else
-    return 2;
-#endif
-}
-
 // Removes the save from home, and the folders it made, and home, if nothing else is in them.
 static void remove_home(const char *home) {
     char paths[4][PATH_SIZE];
@@ -206,8 +230,6 @@ static void remove_home(const char *home) {
 #endif
     }
 }
-
-static char saves_home[PATH_SIZE];
 
 static void remove_saves_home(void) {
     remove_home(saves_home);
@@ -239,14 +261,6 @@ static void use_saves(bool) {
     use_saves_home();
 }
 #endif
-
-// Spawns a child running the game, but on Android, where a plain executable saves into its own folder, which no
-// variable points into the tests' home, and the game shows a phone's touch controls over what its checks read: #1666
-// settles both with the rest of its suite there.
-#if defined(__ANDROID__)
-#define SPAWN_GAME(name, child) SKIP("the game on Android needs #1666's suite")
-#else
-#define SPAWN_GAME(name, child) SPAWN(name, child)
 #endif
 
 // Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
@@ -337,7 +351,7 @@ TEST_CHILD(wickwalk_holds_d) {
 
 TEST(a_held_d_walks_the_lamplighter_exactly_its_speed_times_the_steps_time_and_letting_go_stops_it) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_holds_d, &child);
+    SPAWN(wickwalk_holds_d, &child);
     check_child(&child);
 }
 
@@ -363,7 +377,7 @@ TEST_CHILD(wickwalk_drawn) {
 
 TEST(a_probe_pixel_at_the_lamplighters_place_has_its_cloaks_colour_facing_either_way) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_drawn, &child);
+    SPAWN(wickwalk_drawn, &child);
     check_child(&child);
 }
 
@@ -414,7 +428,7 @@ TEST_CHILD(wickwalk_touched) {
 
 TEST(a_wisps_touch_takes_a_life_and_plays_its_effect_into_a_mix_silent_but_for_the_music_until_then) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_touched, &child);
+    SPAWN(wickwalk_touched, &child);
     check_child(&child);
 }
 
@@ -457,14 +471,25 @@ TEST_CHILD(wickwalk_walk_frames) {
 
 TEST(the_walk_shows_the_frame_its_frame_table_names_at_each_time_and_plays_every_frame_while_walking) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_walk_frames, &child);
+    SPAWN(wickwalk_walk_frames, &child);
     check_child(&child);
 }
 
 // ---- the whole yard after a resize
 
+// On a phone the game shows its touch controls from the start, in the window's lower corners, over the yard's corners
+// and the bottom wall's help, which the checks below read: they hide them, as the game keeps them hidden elsewhere
+// until a touch.
+static void hide_touch_controls(void) {
+    game.touch.shown = false;
+    cog_node_set_visible(game.touch.stick, false);
+    cog_node_set_visible(game.touch.knob, false);
+    cog_node_set_visible(game.touch.button, false);
+}
+
 static void resizes(void) {
     CHECK(settle());
+    hide_touch_controls();
     static const cog_size sizes[] = {{1000, 600}, {700, 400}, {YARD_WIDTH, YARD_HEIGHT}, {400, 1000}, {1280, 720}};
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         cog_size size = sizes[i];
@@ -499,7 +524,7 @@ TEST_CHILD(wickwalk_resizes) {
 
 TEST(after_each_resize_the_camera_shows_the_whole_yard_at_the_largest_whole_zoom_that_fits) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_resizes, &child);
+    SPAWN(wickwalk_resizes, &child);
     check_child(&child);
 }
 
@@ -531,7 +556,7 @@ TEST_CHILD(wickwalk_throws) {
 
 TEST(a_click_throws_a_spark_at_the_cursor_which_lights_the_lantern_there) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_throws, &child);
+    SPAWN(wickwalk_throws, &child);
     check_child(&child);
 }
 
@@ -588,6 +613,7 @@ static bool check_line(cog_bytes data, cog_size size, int zoom, const char *text
 
 static void helps(void) {
     CHECK(settle());
+    hide_touch_controls();
     constexpr int inside_x = YARD_WIDTH / 2 - WALL, inside_y = YARD_HEIGHT / 2 - WALL;
     // The lives' flames end before this art pixel; the goal keeps one clear of them.
     constexpr int lives_end = -inside_x + 8 * LIVES - 1;
@@ -624,7 +650,7 @@ TEST_CHILD(wickwalk_helps) {
 
 TEST(both_lines_of_help_are_drawn_in_the_walls_crisp_at_each_zoom_and_never_on_the_yards_floor) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_helps, &child);
+    SPAWN(wickwalk_helps, &child);
     check_child(&child);
 }
 
@@ -653,7 +679,7 @@ TEST_CHILD(wickwalk_loads_next) {
 
 TEST(the_next_level_loads_while_the_music_plays_on_and_the_progress_event_ends_with_loading_false) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_loads_next, &child);
+    SPAWN(wickwalk_loads_next, &child);
     check_child(&child);
 }
 
@@ -717,7 +743,7 @@ TEST_CHILD(wickwalk_unloads) {
 
 TEST(an_unloaded_level_and_what_only_it_held_read_failed_and_their_handles_draw_nothing_with_no_error) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_unloads, &child);
+    SPAWN(wickwalk_unloads, &child);
     check_child(&child);
 }
 
@@ -746,7 +772,7 @@ TEST_CHILD(wickwalk_misses) {
 
 TEST(a_level_missing_from_the_pack_fails_and_the_game_shows_it_and_goes_on_to_the_next) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_misses, &child);
+    SPAWN(wickwalk_misses, &child);
     CHECK_EQ_INT(0, child.exit_code);
     // The one error logged: the level's file not found.
     CHECK_EQ_STR("ERROR: \"levels/2.level\": file not found\n", after_version(&child));
@@ -825,7 +851,7 @@ TEST_CHILD(wickwalk_score_whole) {
 
 TEST(the_score_appears_whole_its_first_and_last_glyphs_drawn_at_the_same_step) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_score_whole, &child);
+    SPAWN(wickwalk_score_whole, &child);
     check_child(&child);
 }
 
@@ -887,7 +913,7 @@ TEST_CHILD(wickwalk_lit_cube) {
 
 TEST(a_cubes_face_toward_the_moon_is_brighter_than_its_far_face_which_the_ambient_light_keeps_from_black) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_lit_cube, &child);
+    SPAWN(wickwalk_lit_cube, &child);
     check_child(&child);
 }
 
@@ -957,7 +983,7 @@ TEST_CHILD(wickwalk_prints_the_save) {
 
 TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_closes, &child);
+    SPAWN(wickwalk_closes, &child);
     check_child(&child);
 #if defined(__wasm__)
     SPAWN(wickwalk_prints_the_save, &child);
@@ -1008,7 +1034,7 @@ TEST_CHILD(wickwalk_two_fingers) {
 
 TEST(two_fingers_on_the_touch_controls_walk_the_lamplighter_and_throw_a_spark_at_once) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_two_fingers, &child);
+    SPAWN(wickwalk_two_fingers, &child);
     check_child(&child);
 }
 
@@ -1054,7 +1080,7 @@ TEST_CHILD(wickwalk_safe_area) {
 
 TEST(after_the_safe_area_changes_the_touch_controls_sit_inside_it) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_safe_area, &child);
+    SPAWN(wickwalk_safe_area, &child);
     check_child(&child);
 }
 
@@ -1113,7 +1139,7 @@ TEST_CHILD(wickwalk_gamepad) {
 
 TEST(a_gamepad_walks_and_throws_names_its_buttons_and_pauses_the_game_as_it_leaves) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_gamepad, &child);
+    SPAWN(wickwalk_gamepad, &child);
     check_child(&child);
 }
 
@@ -1146,7 +1172,7 @@ TEST_CHILD(wickwalk_unfocused) {
 
 TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_unfocused, &child);
+    SPAWN(wickwalk_unfocused, &child);
     check_child(&child);
 }
 
@@ -1199,7 +1225,7 @@ TEST_CHILD(wickwalk_starts_from_save) {
     run_game_saved(starts_from_save, true);
 }
 
-#if !defined(__wasm__)
+#if !defined(__wasm__) && !defined(__ANDROID__)
 static char shared_home[PATH_SIZE];
 
 static void remove_shared_home(void) {
@@ -1209,15 +1235,15 @@ static void remove_shared_home(void) {
 #endif
 
 TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
-#if !defined(__wasm__)
+#if !defined(__wasm__) && !defined(__ANDROID__)
     CHECK(make_home(shared_home));
     set_variable(SAVES_HOME, shared_home);
     test_at_end(remove_shared_home);
 #endif
     struct test_child child;
-    SPAWN_GAME(wickwalk_saves, &child);
+    SPAWN(wickwalk_saves, &child);
     check_child(&child);
-    SPAWN_GAME(wickwalk_starts_from_save, &child);
+    SPAWN(wickwalk_starts_from_save, &child);
     check_child(&child);
 }
 
@@ -1335,7 +1361,7 @@ TEST_CHILD(wickwalk_loses_device) {
 
 TEST(the_debug_key_and_three_fingers_lose_the_device_and_the_game_comes_back_under_its_loading_screen_as_before) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_loses_device, &child);
+    SPAWN(wickwalk_loses_device, &child);
     check_child(&child);
 }
 
@@ -1371,6 +1397,6 @@ TEST_CHILD(wickwalk_low_memory) {
 
 TEST(a_low_memory_warning_unloads_the_level_loaded_ahead_and_what_only_it_holds) {
     struct test_child child;
-    SPAWN_GAME(wickwalk_low_memory, &child);
+    SPAWN(wickwalk_low_memory, &child);
     check_child(&child);
 }

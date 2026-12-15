@@ -1,16 +1,17 @@
 // Android's test runner, a program for the host that `zig build test` runs once per test program for an Android
-// target, and `zig build test-apk` once for its APK (architecture.md, Testing):
+// target, and `zig build test-apk` once for the examples' APKs (architecture.md, Testing):
 //
 //     runner <device folder> <program> [<argument>...]
-//     runner --apk <apk> <package>
+//     runner --apk <apk> <package> [<apk> <package>...]
 //
 // It checks that adb sees a device. Given a program, it pushes it into a folder of its own under the device folder,
 // runs it there through adb shell with the arguments, the filter first, its temporary files there too, then removes
 // the folder, and exits with the program's exit code, which adb shell returns. The program's output comes through as
-// it writes it. Given an APK, it installs it, starts its CogActivity, waits with no time limit for the line cog logs
-// as it starts, then stops and uninstalls the package, and exits with 0 once the line came. adb is found on PATH, else
-// in the platform-tools of the SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which
-// names the device where several are attached.
+// it writes it. Given APKs, it takes each in turn: installs it, starts its CogActivity, waits with no time limit for
+// the line cog logs as it starts, then stops the package, prints the errors it logged and uninstalls it, and exits with
+// 0 once every one's line came with no error logged. adb is found on PATH, else in the platform-tools of the SDK that
+// ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which names the device where several are
+// attached.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -155,8 +156,35 @@ static const char *base_name(const char *path) {
     return base;
 }
 
+// The error line Mali's driver logs in every app that makes a Vulkan device, under the app's process name, which is no
+// error of the app's.
+static const char mali_line[] = ": setpriority success to [0-9]* : mali-";
+
+// The error lines an example logs on purpose, as logcat's tag format writes them, "<priority>/<tag>: <message>", by its
+// package. As the harness's EXPECT_ERROR, each must come, so a reworded message cannot hide, and any other fails.
+static const struct expected_errors {
+    const char *package;
+    const char *lines[4];
+} expected_errors[] = {
+    // The files example shows that cog refuses a path reaching outside the file space at the call, logging why.
+    {"com.dvoyni.cog.test.files", {"E/cog: cog_file_read: \"../outside.txt\": paths may not contain \"..\""}},
+};
+
+// The error lines the package's example logs on purpose, ending in NULL.
+static const char *const *find_expected_errors(const char *package) {
+    static const char *const none[] = {nullptr};
+    for (size_t i = 0; i < sizeof expected_errors / sizeof *expected_errors; i++)
+        if (strcmp(expected_errors[i].package, package) == 0) return expected_errors[i].lines;
+    return none;
+}
+
 // Installs the APK, starts its CogActivity and waits for cog's start line, "cog <major>.<minor>.<patch>", in logcat
-// from the package's process, then stops and uninstalls the package; 0 once the line came, else 1.
+// from the package's user ID, then stops the package and checks every error and fatal line its user ID logged since it
+// was started, Mali's own left out, against the lines its example logs on purpose: it prints each other one and each
+// of those that never came. Then it uninstalls the package; 0 once the start line came and the errors were those
+// expected, else 1. The lines are told by the user ID, not the process, which a game that quits at once has ended by
+// the time it is looked for, and from the moment before the start, since a package installed may take the user ID of
+// one uninstalled just before.
 static int run_apk(const char *apk, const char *package) {
     const char *uninstall[] = {adb_path, "uninstall", package, nullptr};
     // A package left by a run that stopped early.
@@ -166,22 +194,50 @@ static int run_apk(const char *apk, const char *package) {
         fprintf(stderr, "adb could not install %s\n", apk);
         return 1;
     }
-    char activity[1024];
-    snprintf(activity, sizeof activity, "%s/com.dvoyni.cog.CogActivity", package);
-    const char *start[] = {adb_path, "shell", "am", "start", "-W", "-n", activity, nullptr};
-    int code = run(start, true) == 0 ? 0 : 1;
-    if (code) fprintf(stderr, "adb could not start %s\n", activity);
 
-    // The line from the process started, read from logcat's start, so it is found however early it came.
-    static char command[4096];
-    append_text(command, sizeof command, "pid=$(pidof ");
+    // The device's shell, its exit code telling which part failed; logcat's times are to the millisecond.
+    static char command[8192];
+    command[0] = '\0';
+    append_text(command, sizeof command, "package=");
     append_for_shell(command, sizeof command, package);
-    append_text(command, sizeof command, ") && logcat --pid=\"$pid\" -s cog:I -m 1 -e ");
+    append_text(command, sizeof command,
+                "; uid=$(cmd package list packages -U \"$package\" | grep -F \"package:$package uid:\") || exit 2; "
+                "uid=${uid##*uid:}; uid=${uid%%,*}; since=$(date +%s.%N); since=${since%??????}; "
+                "am start -W -n \"$package/com.dvoyni.cog.CogActivity\" >/dev/null || exit 3; "
+                "logcat -v brief -T \"$since\" --uid=\"$uid\" -s cog:I -m 1 -e ");
     append_for_shell(command, sizeof command, "^cog [0-9]+\\.[0-9]+\\.[0-9]+$");
-    const char *wait[] = {adb_path, "shell", command, nullptr};
-    if (!code && run(wait, false) != 0) {
-        fprintf(stderr, "%s did not run until cog's start line\n", package);
-        code = 1;
+    append_text(command, sizeof command,
+                " || exit 4; am force-stop \"$package\"; "
+                "errors=$(logcat -d -v tag -t \"$since\" --uid=\"$uid\" '*:E' | grep '^[EF]/' | grep -v ");
+    append_for_shell(command, sizeof command, mali_line);
+    // The tag format pads a short tag with spaces before its colon.
+    append_text(command, sizeof command, " | sed 's/ *: /: /'");
+    // The lines other than those expected, the empty one left out too, then each expected one that never came.
+    append_text(command, sizeof command, "); code=0; others=$(printf '%s\\n' \"$errors\" | grep -F -x -v -e ''");
+    const char *const *expected = find_expected_errors(package);
+    for (const char *const *line = expected; *line; line++) {
+        append_text(command, sizeof command, " -e ");
+        append_for_shell(command, sizeof command, *line);
+    }
+    append_text(command, sizeof command, ") && { printf '%s\\n' \"$others\"; code=5; }");
+    for (const char *const *line = expected; *line; line++) {
+        append_text(command, sizeof command, "; line=");
+        append_for_shell(command, sizeof command, *line);
+        append_text(command, sizeof command, "; printf '%s\\n' \"$errors\" | grep -F -x -q -e \"$line\" || ");
+        append_text(command, sizeof command, "{ echo \"never came: $line\"; code=5; }");
+    }
+    append_text(command, sizeof command, "; exit $code");
+    const char *shell[] = {adb_path, "shell", command, nullptr};
+    int code = run(shell, false);
+    static const char *const problems[] = {
+        [2] = "has no user ID once installed",
+        [3] = "could not be started",
+        [4] = "did not run until cog's start line",
+        [5] = "logged errors other than those its example declares, as above",
+    };
+    if (code) {
+        bool known = code > 0 && code < (int)(sizeof problems / sizeof *problems) && problems[code];
+        fprintf(stderr, "%s %s\n", package, known ? problems[code] : "could not be run through adb shell");
     }
     const char *stop[] = {adb_path, "shell", "am", "force-stop", package, nullptr};
     run(stop, true);
@@ -189,14 +245,14 @@ static int run_apk(const char *apk, const char *package) {
         fprintf(stderr, "adb could not uninstall %s\n", package);
         code = 1;
     }
-    return code;
+    return code ? 1 : 0;
 }
 
 int main(int argc, char **argv) {
-    bool apk = argc == 4 && strcmp(argv[1], "--apk") == 0;
+    bool apk = argc >= 4 && argc % 2 == 0 && strcmp(argv[1], "--apk") == 0;
     if (argc < 3 || (strcmp(argv[1], "--apk") == 0 && !apk)) {
         fprintf(stderr, "usage: runner <device folder> <program> [<argument>...]\n"
-                        "       runner --apk <apk> <package>\n");
+                        "       runner --apk <apk> <package> [<apk> <package>...]\n");
         return 2;
     }
     const char *device_folder = argv[1], *program = argv[2], *name = base_name(program);
@@ -214,7 +270,12 @@ int main(int argc, char **argv) {
                 name);
         return 1;
     }
-    if (apk) return run_apk(argv[2], argv[3]);
+    if (apk) {
+        // One after another, so that each has the device to itself.
+        int code = 0;
+        for (int i = 2; i < argc; i += 2) code |= run_apk(argv[i], argv[i + 1]);
+        return code;
+    }
 
     // A folder of the program's own, so that runs of several builds on one device never meet.
     char folder[1024], pushed[1100];

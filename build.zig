@@ -2131,6 +2131,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
     const cog_js = if (web) cogJs(b, "src") else null;
     // The host's cogtool packs the examples' data: the build's own when it is for the host.
     const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
+    var libraries: std.ArrayList(*std.Build.Step.Compile) = .empty;
 
     for (exampleNames(b)) |name| {
         const path = b.fmt("examples/{s}", .{name});
@@ -2148,7 +2149,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         if (web) compile.wasi_exec_model = .reactor;
         const folder = exampleFolder(b, path, compile, cog_js, packer);
         step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
-        if (std.mem.eql(u8, name, "minimal")) addApkTest(b, t, compile);
+        libraries.append(b.allocator, compile) catch @panic("OOM");
 
         const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
         if (compile.kind == .exe and !web) {
@@ -2157,6 +2158,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
+    addApkTest(b, t, libraries.items, packer);
 }
 
 /// The examples: the folders under `examples/` with C files, by name, read
@@ -2181,16 +2183,19 @@ fn exampleNames(b: *std.Build) []const []const u8 {
     return names.items;
 }
 
-/// `zig build test-apk` for an Android target: the minimal example's
-/// library, `minimal`, bundled as an APK by the host's `cogtool bundle
-/// android` with cog's launcher icons, locked to landscape and signed with a
-/// release key the JDK's `keytool` makes in the build's cache, its password
-/// passed through the environment, and with the home folder in the cache too,
-/// so no key of the user's is touched; then `tests/android/runner.c` installs
-/// it on the device adb sees, starts it, waits for cog's start line in logcat
-/// and uninstalls it (architecture.md, Testing).
-fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) void {
-    const step = b.step("test-apk", "Bundle the minimal example as an APK, then install and start it on the device adb sees");
+/// `zig build test-apk` for an Android target: each example's library in
+/// `libraries`, named as its example, bundled as an APK,
+/// `com.dvoyni.cog.test.<name>`, by `cogtool`, the host's, with the files the
+/// example ships (`addShipped`), cog's launcher icons and the `VIBRATE`
+/// permission, locked to landscape and signed with a release key the JDK's
+/// `keytool` makes in the build's cache, its password passed through the
+/// environment, and with the home folder in the cache too, so no key of the
+/// user's is touched; then `tests/android/runner.c` takes the APKs in turn on
+/// the device adb sees: installs one, starts it, waits for cog's start line in
+/// logcat, stops it, fails on any error it logged but those the runner
+/// declares for its example, and uninstalls it (architecture.md, Testing).
+fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile) void {
+    const step = b.step("test-apk", "Bundle each example as an APK, then install and start each on the device adb sees");
     if (!t.abi.isAndroid()) {
         step.dependOn(&b.addFail("test-apk installs an APK: give an Android -Dtarget, such as x86_64-linux-android").step);
         return;
@@ -2198,32 +2203,40 @@ fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) vo
     const cog = b.addWriteFiles();
     _ = cog.add("NOTICES.txt", "");
     _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
-    const package = "com.dvoyni.cog.test.minimal";
     const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
     const password = "test-apk-release";
     const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
     keytool.setName("make test-apk's release key with keytool");
     keytool.setEnvironmentVariable(password_variable, password);
     const keystore = keytool.addOutputFileArg("release.p12");
-    const bundle = b.addRunArtifact(cogtoolExe(b, b.graph.host, .fast));
-    bundle.setCwd(.cache_root);
-    bundle.setEnvironmentVariable("HOME", "test-apk-home");
-    // Windows' home.
-    bundle.setEnvironmentVariable("USERPROFILE", "test-apk-home");
-    bundle.addArgs(&.{ "bundle", "android", "--out" });
-    const out = bundle.addOutputDirectoryArg("apk");
-    bundle.addArg("--cog");
-    bundle.addDirectoryArg(cog.getDirectory());
-    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--keystore" });
-    bundle.addFileArg(keystore);
-    bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
-    bundle.setEnvironmentVariable(password_variable, password);
-    bundle.addArtifactArg(minimal);
     const run = b.addRunArtifact(androidRunnerExe(b));
-    run.setName("install and start minimal.apk through adb");
+    run.setName("install and start the examples' APKs through adb");
     run.addArg("--apk");
-    run.addFileArg(out.path(b, "minimal.apk"));
-    run.addArg(package);
+    for (libraries) |library| {
+        const name = library.name;
+        const files = b.addWriteFiles();
+        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", cogtool);
+        const package = b.fmt("com.dvoyni.cog.test.{s}", .{name});
+        const bundle = b.addRunArtifact(cogtool);
+        bundle.setName(b.fmt("bundle {s}.apk", .{name}));
+        bundle.setCwd(.cache_root);
+        bundle.setEnvironmentVariable("HOME", "test-apk-home");
+        // Windows' home.
+        bundle.setEnvironmentVariable("USERPROFILE", "test-apk-home");
+        bundle.addArgs(&.{ "bundle", "android", "--out" });
+        const out = bundle.addOutputDirectoryArg("apk");
+        bundle.addArg("--cog");
+        bundle.addDirectoryArg(cog.getDirectory());
+        bundle.addArg("--files");
+        bundle.addDirectoryArg(files.getDirectory());
+        bundle.addArgs(&.{ "--name", name, "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--permission", "android.permission.VIBRATE", "--keystore" });
+        bundle.addFileArg(keystore);
+        bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
+        bundle.setEnvironmentVariable(password_variable, password);
+        bundle.addArtifactArg(library);
+        run.addFileArg(out.path(b, b.fmt("{s}.apk", .{name})));
+        run.addArg(package);
+    }
     run.has_side_effects = true;
     step.dependOn(&run.step);
 }
