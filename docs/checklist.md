@@ -32,11 +32,11 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
    zig build test -Dsingle-thread
    ```
 
-2. Every example and the release game as an ad hoc signed `.app`, with `cogtool bundle macos`:
+2. Every example and the release game as an ad hoc signed `.app`, with `cogtool bundle macos`. The examples take the triple, so they are built for macOS 13 and every Apple-silicon Mac, as [Targets in architecture.md](architecture.md#targets) names them, not for this Mac's own version and chip, as the host's target would build them; `cogtool` runs only here, so it is the host's:
 
    ```sh
    zig build -Doptimize=ReleaseFast
-   zig build examples -Doptimize=ReleaseFast
+   zig build examples -Dtarget=aarch64-macos -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
    unzip -q zips/cog-0.1.0-macos-aarch64-release.zip -d zips/macos
    examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
