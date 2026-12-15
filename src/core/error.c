@@ -110,6 +110,10 @@ void cog_fail_engine(const char *fmt, ...) {
 #if defined(__wasm__)
     cog_web_stop_engine();
     __builtin_trap();
+#elif defined(__ANDROID__)
+    // Without the static destructors, in which Mali's Vulkan driver crashes while the device it made lives.
+    fflush(nullptr);
+    _Exit(1);
 #else
     exit(1);
 #endif

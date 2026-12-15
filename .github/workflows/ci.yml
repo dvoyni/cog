@@ -26,7 +26,7 @@ defaults:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
@@ -119,6 +119,28 @@ jobs:
               zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
             done
           done
+      # Android's offscreen tests on an x86_64 API 34 emulator with KVM
+      # (architecture.md, Testing), through adb shell, in both thread modes:
+      # the Debug run links the libcog.a the zip above published. KVM opens to
+      # the runner's user through a udev rule, as udev makes its node. The
+      # action runs each line of its script with sh, which has no pipefail.
+      - name: KVM
+        if: ${{ !cancelled() }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-cog-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android
+        if: ${{ !cancelled() }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
+            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android -Dsingle-thread 2>&1 | tee -a zig-build.log'
       # cogtool for every desktop host, each in a tools zip of its own, which
       # the upload below takes beside the target zips (architecture.md, Libraries).
       - name: Tools zips

@@ -360,3 +360,27 @@ TEST(a_childs_lines_end_in_a_newline_on_every_system) {
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("one\ntwo\n", child.output);
 }
+
+// Lines shaped as the system writes them: Apple's NSLog and CFLog lines, and Mali's Vulkan driver's, beside the
+// child's own, and near misses, which stay.
+TEST_CHILD(prints_lines_beside_the_systems) {
+    printf("2026-12-13 09:32:32.200 test-harness[10292:28752] TSM AdjustCapsLockLED - Auto\n"
+           "ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+           "2026-12-13 09:32:32.201 test-harness[10292:a0b] another\n"
+           "Could not open module param file '/sys/module/mali_kbase/parameters/large_page_conf'\n"
+           "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+           "2026-12-13 09:32:32 test-harness[10292:28752] no milliseconds\n"
+           "2026-12-13 09:32:32.202 test-harness: no process id\n"
+           "2026-12-13 09:32:32.203 test-harness[10292:28752] at the end, unended");
+}
+
+TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
+    struct test_child child;
+    SPAWN(prints_lines_beside_the_systems, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_set_cursor: cursor 8 is not a cog_cursor\n"
+                 "tests/run.h:38: CHECK_EQ_STR(\"\", after_version(child)) failed\n"
+                 "2026-12-13 09:32:32 test-harness[10292:28752] no milliseconds\n"
+                 "2026-12-13 09:32:32.202 test-harness: no process id\n",
+                 child.output);
+}
