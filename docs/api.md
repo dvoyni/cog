@@ -576,6 +576,8 @@ COG_THREADSAFE void cog_vibrate(float strength, float seconds);   // phone hapti
 
 A file system is created read-only or read-write, either built in or provided by the game as a set of callbacks, and then mounted at a path with a priority. Suspending and quitting wait for pending writes and removes, so a game's writer completes them through its own work, such as a background job, never by waiting for a later update or frame. See architecture.md.
 
+On Android, an app's read-only disk reads its APK's assets, and its read-write disk writes into its internal storage. A plain executable, such as a test run through `adb shell`, has neither, so both disks are rooted at its own folder.
+
 ```c
 typedef struct cog_fs         { uint64_t id; } cog_fs;      // read-only
 typedef struct cog_fs_rw      { uint64_t id; } cog_fs_rw;   // read-write

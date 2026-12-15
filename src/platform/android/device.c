@@ -7,12 +7,12 @@
 // activity's window flag KEEP_SCREEN_ON, set through NativeActivity, which needs no JNI, and set again on each
 // activity Android makes.
 //
-// Each call into an activity holds its lock, so that Android's UI thread destroys it not meanwhile (android.h), and
-// logs what failed once it is let go. Every local reference a call makes is freed with its local frame, since cog's
+// Each call into an activity goes through activity.c, under the lock its onCreate and onDestroy take, so Android's UI
+// thread destroys it not meanwhile, and logs what failed once it is let go. URLs and vibrations need a CogActivity;
+// keep-awake works with any activity. Every local reference a call makes is freed with its local frame, since cog's
 // main thread, attached for good, never returns to Java to free them.
 
 #include "core/core.h"
-#include "platform/android/android.h"
 #include "platform/platform.h"
 #include "platform/posix/proc.h"
 #include "cog.h"
@@ -65,24 +65,15 @@ uint64_t cog_system_ram_available(void) {
     return cog_proc_read_memory_field("MemAvailable");
 }
 
-// ---- Calls into Java, on cog's main thread with the activity locked
+// ---- Calls into Java, on cog's main thread inside cog_android_call_activity
 
 // What a call into Java could not do, logged once the activity is let go: "" where it did all.
 typedef struct java_problem {
     char text[256];
 } java_problem;
 
-// The calling thread's JNIEnv, with a local frame pushed for what the call makes: NULL where the thread is not
-// attached to the Java VM, which cog's main thread always is.
-static JNIEnv *begin_java_call(ANativeActivity *activity) {
-    JNIEnv *env = nullptr;
-    if ((*activity->vm)->GetEnv(activity->vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return nullptr;
-    return (*env)->PushLocalFrame(env, 16) == JNI_OK ? env : nullptr;
-}
-
-static void end_java_call(JNIEnv *env) {
-    (*env)->PopLocalFrame(env, nullptr);
-}
+// How many local references a call into the activity makes at most, freed with its local frame.
+constexpr jint local_reference_count = 16;
 
 // Whether a Java exception is pending: if so, it is cleared, and kept in *thrown, a local reference.
 static bool take_exception(JNIEnv *env, jthrowable *thrown) {
@@ -159,40 +150,47 @@ static void start_view_intent(JNIEnv *env, jobject activity, const char *url, ja
         describe(env, thrown, url, problem);
 }
 
+// A URL to open and what opening it could not do: cog_system_open_url's payload.
+typedef struct url_opening {
+    const char *url;
+    java_problem problem;
+} url_opening;
+
+static void open_url_from_activity(JNIEnv *env, jobject activity, void *payload) {
+    url_opening *opening = payload;
+    if ((*env)->PushLocalFrame(env, local_reference_count) != JNI_OK) return;
+    start_view_intent(env, activity, opening->url, &opening->problem);
+    (*env)->PopLocalFrame(env, nullptr);
+}
+
 void cog_system_open_url(const char *url) {
-    java_problem problem = {};
-    ANativeActivity *activity = cog_android_activity_lock();
-    JNIEnv *env = activity ? begin_java_call(activity) : nullptr;
-    if (env) {
-        start_view_intent(env, activity->clazz, url, &problem);
-        end_java_call(env);
-    } else {
-        snprintf(problem.text, sizeof problem.text, "%s: no activity lives to open it from", url);
-    }
-    cog_android_activity_unlock();
-    if (*problem.text) cog_fail_later("%s", problem.text);
+    url_opening opening = {.url = url};
+    if (!cog_android_call_activity(open_url_from_activity, &opening))
+        snprintf(opening.problem.text, sizeof opening.problem.text, "%s: no CogActivity is alive to open it from", url);
+    if (*opening.problem.text) cog_fail_later("%s", opening.problem.text);
 }
 
 // ---- Keep-awake
 
-// Whether the screen is kept on, for every activity Android makes: under the activity's lock.
-static bool kept_awake;
+// Whether the screen is kept on, for every activity Android makes: written on the main thread before it is set on
+// the activity alive, and read as Android makes one, both under the activity's lock, so the newest activity always
+// ends with the newest value.
+static _Atomic bool kept_awake;
 
-static void set_keep_screen_on(ANativeActivity *activity, bool on) {
+static void set_keep_screen_on(ANativeActivity *activity, void *payload) {
+    bool on = *(bool *)payload;
     ANativeActivity_setWindowFlags(activity, on ? AWINDOW_FLAG_KEEP_SCREEN_ON : 0, on ? 0 : AWINDOW_FLAG_KEEP_SCREEN_ON);
 }
 
 void cog_system_keep_awake(bool awake) {
-    ANativeActivity *activity = cog_android_activity_lock();
-    if (awake != kept_awake) {
-        kept_awake = awake;
-        if (activity) set_keep_screen_on(activity, awake);
-    }
-    cog_android_activity_unlock();
+    if (kept_awake == awake) return;
+    kept_awake = awake;
+    cog_android_call_native_activity(set_keep_screen_on, &awake);
 }
 
 void cog_android_device_take_activity(ANativeActivity *activity) {
-    if (kept_awake) set_keep_screen_on(activity, true);
+    bool on = kept_awake;
+    if (on) set_keep_screen_on(activity, &on);
 }
 
 // ---- Vibrate
@@ -249,20 +247,28 @@ static void play_vibration(JNIEnv *env, jobject activity, float strength, jlong 
     }
 }
 
-// The arguments are checked. Without an activity, as in a plain executable, there is no vibrator to ask for.
+// A vibration to play and what playing it could not do: cog_system_vibrate's payload.
+typedef struct vibration {
+    float strength;
+    jlong milliseconds;
+    java_problem problem;
+} vibration;
+
+static void vibrate_from_activity(JNIEnv *env, jobject activity, void *payload) {
+    vibration *asked = payload;
+    if ((*env)->PushLocalFrame(env, local_reference_count) != JNI_OK) return;
+    play_vibration(env, activity, asked->strength, asked->milliseconds, &asked->problem);
+    (*env)->PopLocalFrame(env, nullptr);
+}
+
+// The arguments are checked. Without a CogActivity alive, as in a plain executable, there is no vibrator to ask for.
 void cog_system_vibrate(float strength, float seconds) {
     double milliseconds = round((double)seconds * 1000);
     if (milliseconds < 1) return;
-    java_problem problem = {};
-    ANativeActivity *activity = cog_android_activity_lock();
-    JNIEnv *env = activity ? begin_java_call(activity) : nullptr;
-    if (env) {
-        // Some 35 years stand for any longer.
-        play_vibration(env, activity->clazz, strength, (jlong)fmin(milliseconds, 0x1p40), &problem);
-        end_java_call(env);
-    }
-    cog_android_activity_unlock();
-    if (*problem.text) cog_fail_later("%s", problem.text);
+    // Some 35 years stand for any longer.
+    vibration asked = {.strength = strength, .milliseconds = (jlong)fmin(milliseconds, 0x1p40)};
+    cog_android_call_activity(vibrate_from_activity, &asked);
+    if (*asked.problem.text) cog_fail_later("%s", asked.problem.text);
 }
 
 // Low memory comes unasked, through NativeActivity's onLowMemory.

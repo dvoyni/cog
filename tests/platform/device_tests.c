@@ -954,7 +954,7 @@ TEST(platform_info_on_android_matches_the_system_properties_the_cores_configured
 }
 
 // The device calls in a plain executable, as run through adb shell, which has no activity: a URL is logged and opens
-// nothing, and keep-awake and vibrating do nothing, logging nothing.
+// nothing, for want of a CogActivity, and keep-awake and vibrating do nothing, logging nothing.
 
 TEST_CHILD(device_has_no_activity_on_android) {
     cog_hooks = (cog_loop_hooks){.clock = fake_clock};
@@ -968,11 +968,11 @@ TEST_CHILD(device_has_no_activity_on_android) {
     cog_loop_stop();
 }
 
-TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_an_activity_and_keep_awake_and_vibrate_do_nothing) {
+TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_a_cog_activity_and_keep_awake_and_vibrate_do_nothing) {
     struct test_child child;
     SPAWN(device_has_no_activity_on_android, &child);
     CHECK_EQ_INT(0, child.exit_code);
-    CHECK_EQ_STR("ERROR: https://example.com: no activity lives to open it from\n", after_version(&child));
+    CHECK_EQ_STR("ERROR: https://example.com: no CogActivity is alive to open it from\n", after_version(&child));
 }
 
 #endif

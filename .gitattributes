@@ -6,3 +6,5 @@
 # cogtool's fixture is packed byte for byte, its CRLF line included, and its
 # pack's checksum is the same on every system.
 tests/cogtool/fixture/** binary
+# Android's committed dex, which CI compares byte for byte with the one it rebuilds.
+*.dex binary
