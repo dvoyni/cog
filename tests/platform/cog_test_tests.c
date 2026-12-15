@@ -6,6 +6,7 @@
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "probe.h"
 #include "run.h"
 #include "test.h"
 
@@ -164,7 +165,7 @@ TEST(two_runs_of_one_test_give_the_same_updates_and_renders_step_by_step) {
     CHECK_EQ_INT(0, second.exit_code);
 }
 
-// Offscreen renders: once per step, with a target a pass clears, in the screen format.
+// Offscreen renders: once per step, with a target a pass clears, in the screen format, which a probe reads back.
 
 static cog_gfx_format format_in_body;
 static bool errors_left;
@@ -174,6 +175,7 @@ static void render_clearing(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
     errors_left |= *cog_get_last_error() != 0;
+    probe_read(target);
 }
 
 static void check_renders_per_step(void) {
@@ -183,9 +185,16 @@ static void check_renders_per_step(void) {
     }
 }
 
+// The clear colour at the target's centre: linear 0.25, 0.5 and 0.75, sRGB-encoded as the target stores them, each
+// within the rounding.
+static void probe_the_clear(void) {
+    PROBE({32, 16, {SCREEN_BYTES(srgb_byte(0.25), srgb_byte(0.5), srgb_byte(0.75))}, 1});
+}
+
 static int body_rendering(void *) {
     format_in_body = cog_gfx_get_screen_format();
     check_renders_per_step();
+    probe_the_clear();
     return 0;
 }
 
@@ -196,7 +205,7 @@ TEST_CHILD(renders_offscreen) {
     CHECK(!errors_left);
 }
 
-TEST(offscreen_each_step_renders_once_into_a_target_in_the_screen_format_bgra8_srgb) {
+TEST(offscreen_each_step_renders_once_into_a_target_in_the_screen_format_bgra8_srgb_which_a_probe_reads_back_cleared) {
     struct test_child child;
     SPAWN(renders_offscreen, &child);
     check_child(&child);
@@ -279,6 +288,26 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
              version / 1000000, version / 1000 % 1000, version % 1000);
     CHECK_EQ_STR(expected, child.output);
 }
+
+#if TARGET_OS_IOS
+
+// On iOS a windowed run needs an app, which a plain executable spawned in the Simulator is not: cog_test_run fails it,
+// saying so, before UIKit, which would end the process.
+
+TEST_CHILD(runs_windowed_outside_an_app) {
+    CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_returning_0, nullptr));
+}
+
+TEST(on_ios_a_windowed_run_outside_an_app_fails_saying_it_needs_one) {
+    struct test_child child;
+    SPAWN(runs_windowed_outside_an_app, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_test_run: a window needs an app: a plain executable, as xcrun simctl spawn runs, runs "
+                 "offscreen tests only\n",
+                 child.output);
+}
+
+#endif
 
 // A windowed run: the window open before the body, at the desc's size in pixels as the system reported it, and steps
 // rendering to its surface. On macOS, one NSWindow, its content that size in pixels.

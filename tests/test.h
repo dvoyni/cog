@@ -28,6 +28,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 struct test {
     const char *name;
     void (*fn)(void);
@@ -122,7 +126,9 @@ struct test_child {
 // to end, filling `*child`. It fails the test if the child cannot be started.
 // On the web a new page of the program stands for the process, and a trap,
 // the web's abort(), ends it as aborted; a child that calls cog_run, which
-// returns at once there, skips the test.
+// returns at once there, skips the test. In the Simulator, a child the engine
+// ends for want of a GPU adapter skips the test, saying so, where this process
+// gets no Metal either.
 #define SPAWN(name, child)                                                                \
     do {                                                                                  \
         if (!test_spawn(#name, (child), __FILE__, __LINE__)) return;                      \
@@ -185,6 +191,12 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
 bool test_run_program(const char *const *argv, struct test_child *child, const char *file, int line);
 
 // The runner, which the harness's own tests drive with tests of their own.
+
+#if TARGET_OS_SIMULATOR
+// Whether this process gets Metal, which SPAWN asks before skipping a test whose child the engine ended for want of a
+// GPU adapter: Metal's own answer, unless the harness's tests put theirs in place.
+extern bool (*test_gets_metal)(void);
+#endif
 
 enum test_outcome { TEST_PASSED, TEST_FAILED, TEST_SKIPPED };
 
