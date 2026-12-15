@@ -5,7 +5,7 @@
 //
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
 // disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
-// its own layout and formats: macOS in macos.c, Windows and Linux in folder.c, the web in web.c.
+// its own layout and formats: macOS in macos.c, Windows and Linux in folder.c, Android in android.c, the web in web.c.
 
 #include "cogtool.h"
 
@@ -71,7 +71,7 @@ static const platform platforms[] = {
      (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
     {"ios", nullptr, nullptr, 1, true, 0, nullptr, nullptr, nullptr},
     // A library for each ABI: arm64-v8a and x86_64.
-    {"android", android_categories, "game", 2, true, 0, nullptr, nullptr, nullptr},
+    {"android", android_categories, "game", 2, true, 0, nullptr, android_check, android_write},
     // The page, the game and the favicon sit beside the files, at the page's URL.
     {"web", nullptr, nullptr, 1, false, 0,
      (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr}, web_check, web_write},

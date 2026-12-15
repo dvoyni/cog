@@ -1,19 +1,10 @@
-// What macOS and iOS bundles share (architecture.md, Shipping): the Info.plist writer, and Apple's tools run on a
-// Mac, codesign among them.
+// What macOS and iOS bundles share (architecture.md, Shipping): the Info.plist writer, and codesign, run on a Mac.
 
 #include "cogtool.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
-
-#if defined(__APPLE__)
-#include <errno.h>
-#include <spawn.h>
-#include <sys/wait.h>
-
-extern char **environ;
-#endif
 
 // ---- Info.plist
 
@@ -92,34 +83,15 @@ void plist_write(plist *p, const char *path) {
     *p = (plist){};
 }
 
-// ---- Apple's tools
+// ---- codesign
 
 #if defined(__APPLE__)
-void apple_run(const char *const *argv) {
-    pid_t pid;
-    int error = posix_spawn(&pid, argv[0], nullptr, nullptr, (char *const *)argv, environ);
-    if (error) fail("%s: cannot run it: %s", argv[0], strerror(error));
-    int status;
-    while (waitpid(pid, &status, 0) < 0)
-        if (errno != EINTR) fail("%s: cannot wait for it: %s", argv[0], strerror(errno));
-    if (!WIFEXITED(status)) fail("%s ended by signal %d", argv[0], WTERMSIG(status));
-    if (WEXITSTATUS(status) != 0) {
-        // The command, as a line of what failed.
-        char line[2048] = "";
-        for (const char *const *arg = argv; *arg && strlen(line) + strlen(*arg) + 2 < sizeof line; arg++) {
-            if (arg != argv) strcat(line, " ");
-            strcat(line, *arg);
-        }
-        fail("%s: exited with %d", line, WEXITSTATUS(status));
-    }
-}
-
 void apple_sign(const char *path, const char *identity) {
     if (!identity) {
-        apple_run((const char *const[]){"/usr/bin/codesign", "--force", "--sign", "-", path, nullptr});
+        system_run((const char *const[]){"/usr/bin/codesign", "--force", "--sign", "-", path, nullptr});
         return;
     }
-    apple_run((const char *const[]){"/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign",
-                                    identity, path, nullptr});
+    system_run((const char *const[]){"/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--sign",
+                                     identity, path, nullptr});
 }
 #endif

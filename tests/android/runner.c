@@ -1,12 +1,15 @@
 // Android's test runner, a program for the host that `zig build test` runs once per test program for an Android
-// target (architecture.md, Testing):
+// target, and `zig build test-apk` once for its APK (architecture.md, Testing):
 //
 //     runner <device folder> <program> [<argument>...]
+//     runner --apk <apk> <package>
 //
-// It checks that adb sees a device, pushes the program into a folder of its own under the device folder, runs it there
-// through adb shell with the arguments, the filter first, its temporary files there too, then removes the folder, and
-// exits with the program's exit code, which adb shell returns. The program's output comes through as it writes it. adb is found on PATH, else in
-// the platform-tools of the SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which
+// It checks that adb sees a device. Given a program, it pushes it into a folder of its own under the device folder,
+// runs it there through adb shell with the arguments, the filter first, its temporary files there too, then removes
+// the folder, and exits with the program's exit code, which adb shell returns. The program's output comes through as
+// it writes it. Given an APK, it installs it, starts its CogActivity, waits with no time limit for the line cog logs
+// as it starts, then stops and uninstalls the package, and exits with 0 once the line came. adb is found on PATH, else
+// in the platform-tools of the SDK that ANDROID_HOME, then ANDROID_SDK_ROOT, names, and honours ANDROID_SERIAL, which
 // names the device where several are attached.
 
 #include <stdio.h>
@@ -152,9 +155,48 @@ static const char *base_name(const char *path) {
     return base;
 }
 
+// Installs the APK, starts its CogActivity and waits for cog's start line, "cog <major>.<minor>.<patch>", in logcat
+// from the package's process, then stops and uninstalls the package; 0 once the line came, else 1.
+static int run_apk(const char *apk, const char *package) {
+    const char *uninstall[] = {adb_path, "uninstall", package, nullptr};
+    // A package left by a run that stopped early.
+    run(uninstall, true);
+    const char *install[] = {adb_path, "install", apk, nullptr};
+    if (run(install, true) != 0) {
+        fprintf(stderr, "adb could not install %s\n", apk);
+        return 1;
+    }
+    char activity[1024];
+    snprintf(activity, sizeof activity, "%s/com.dvoyni.cog.CogActivity", package);
+    const char *start[] = {adb_path, "shell", "am", "start", "-W", "-n", activity, nullptr};
+    int code = run(start, true) == 0 ? 0 : 1;
+    if (code) fprintf(stderr, "adb could not start %s\n", activity);
+
+    // The line from the process started, read from logcat's start, so it is found however early it came.
+    static char command[4096];
+    append_text(command, sizeof command, "pid=$(pidof ");
+    append_for_shell(command, sizeof command, package);
+    append_text(command, sizeof command, ") && logcat --pid=\"$pid\" -s cog:I -m 1 -e ");
+    append_for_shell(command, sizeof command, "^cog [0-9]+\\.[0-9]+\\.[0-9]+$");
+    const char *wait[] = {adb_path, "shell", command, nullptr};
+    if (!code && run(wait, false) != 0) {
+        fprintf(stderr, "%s did not run until cog's start line\n", package);
+        code = 1;
+    }
+    const char *stop[] = {adb_path, "shell", "am", "force-stop", package, nullptr};
+    run(stop, true);
+    if (run(uninstall, true) != 0) {
+        fprintf(stderr, "adb could not uninstall %s\n", package);
+        code = 1;
+    }
+    return code;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 3) {
-        fprintf(stderr, "usage: runner <device folder> <program> [<argument>...]\n");
+    bool apk = argc == 4 && strcmp(argv[1], "--apk") == 0;
+    if (argc < 3 || (strcmp(argv[1], "--apk") == 0 && !apk)) {
+        fprintf(stderr, "usage: runner <device folder> <program> [<argument>...]\n"
+                        "       runner --apk <apk> <package>\n");
         return 2;
     }
     const char *device_folder = argv[1], *program = argv[2], *name = base_name(program);
@@ -172,6 +214,7 @@ int main(int argc, char **argv) {
                 name);
         return 1;
     }
+    if (apk) return run_apk(argv[2], argv[3]);
 
     // A folder of the program's own, so that runs of several builds on one device never meet.
     char folder[1024], pushed[1100];

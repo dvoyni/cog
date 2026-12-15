@@ -114,7 +114,7 @@ const test_programs = [_]Sources{
 
 /// cogtool's test program, built only for a desktop host, with cogtool's own
 /// files but its main.
-const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "macos_tests.c", "scratch.c", "web_tests.c" } };
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "macos_tests.c", "scratch.c", "web_tests.c" } };
 
 /// The desktop hosts cogtool is built for (architecture.md, Targets).
 const tool_hosts = [_]std.Target.Query{
@@ -1450,7 +1450,7 @@ fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: b
     mod.addIncludePath(b.path("vendor/stb_image_resize2"));
     // Its commands, and the system's own file.
     const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
-    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
     if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
     // CommandLineToArgvW, which gives the arguments in UTF-16.
     if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
@@ -2160,6 +2160,7 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         if (web) compile.wasi_exec_model = .reactor;
         const folder = exampleFolder(b, path, compile, cog_js, packer);
         step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
+        if (std.mem.eql(u8, name, "minimal")) addApkTest(b, t, compile);
 
         const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
         if (compile.kind == .exe and !web) {
@@ -2168,6 +2169,42 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
             run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
         }
     }
+}
+
+/// `zig build test-apk` for an Android target: the minimal example's
+/// library, `minimal`, bundled as an APK by the host's `cogtool bundle
+/// android`, signed with a debug key of the build's own, kept in its cache
+/// under `test-apk-home`, never the user's; then `tests/android/runner.c`
+/// installs it on the device adb sees, starts it, waits for cog's start line
+/// in logcat and uninstalls it (architecture.md, Testing).
+fn addApkTest(b: *std.Build, t: std.Target, minimal: *std.Build.Step.Compile) void {
+    const step = b.step("test-apk", "Bundle the minimal example as an APK, then install and start it on the device adb sees");
+    if (!t.abi.isAndroid()) {
+        step.dependOn(&b.addFail("test-apk installs an APK: give an Android -Dtarget, such as x86_64-linux-android").step);
+        return;
+    }
+    const cog = b.addWriteFiles();
+    _ = cog.add("NOTICES.txt", "");
+    _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
+    const package = "com.dvoyni.cog.test.minimal";
+    const bundle = b.addRunArtifact(cogtoolExe(b, b.graph.host, .fast));
+    bundle.setCwd(.cache_root);
+    bundle.setEnvironmentVariable("HOME", "test-apk-home");
+    // Windows' home.
+    bundle.setEnvironmentVariable("USERPROFILE", "test-apk-home");
+    bundle.addArgs(&.{ "bundle", "android", "--out" });
+    const out = bundle.addOutputDirectoryArg("apk");
+    bundle.addArg("--cog");
+    bundle.addDirectoryArg(cog.getDirectory());
+    bundle.addArgs(&.{ "--name", "minimal", "--id", package, "--version", cogVersion(b) });
+    bundle.addArtifactArg(minimal);
+    const run = b.addRunArtifact(androidRunnerExe(b));
+    run.setName("install and start minimal.apk through adb");
+    run.addArg("--apk");
+    run.addFileArg(out.path(b, "minimal.apk"));
+    run.addArg(package);
+    run.has_side_effects = true;
+    step.dependOn(&run.step);
 }
 
 /// The module of a game built as the examples are, of `files` under `root`
