@@ -14,9 +14,24 @@
 
 #include <pthread.h>
 
-// CogActivity's natives, by Java name and signature, up to the null row: #1656's and #1657's join this table, and
-// what each learns goes to C from there.
+// CogActivity.insetsChanged, on the UI thread: the display cutout's left, top, right and bottom insets, then the
+// visible system bars', in pixels, then the window's metrics they are for, 0 by 0 at API 29, then the decor view's
+// size laid out with them, 0 by 0 until its layout.
+static void insets_changed(JNIEnv *, jclass, jint cutout_left, jint cutout_top, jint cutout_right,
+                           jint cutout_bottom, jint bars_left, jint bars_top, jint bars_right, jint bars_bottom,
+                           jint window_width, jint window_height, jint laid_out_width, jint laid_out_height) {
+    cog_android_insets_told(&(cog_android_insets){
+        .cutout = {cutout_left, cutout_top, cutout_right, cutout_bottom},
+        .bars = {bars_left, bars_top, bars_right, bars_bottom},
+        .window_size = {window_width, window_height},
+        .laid_out_size = {laid_out_width, laid_out_height},
+    });
+}
+
+// CogActivity's natives, by Java name and signature, up to the null row: #1656's joins this table, and what each
+// learns goes to C from there.
 static const JNINativeMethod natives[] = {
+    {"insetsChanged", "(IIIIIIIIIIII)V", (void *)insets_changed},
     {nullptr, nullptr, nullptr},
 };
 

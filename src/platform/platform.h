@@ -971,6 +971,32 @@ typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *pay
 // call, since its onDestroy waits for it, so fn must not wait for the UI thread, such as on what it posts there, and
 // must not call this again. An exception fn leaves is logged and cleared.
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
+
+// ---- The safe area (architecture.md, Window): platform/android/insets.c's
+
+// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels, gesture zones and the
+// keyboard left out.
+typedef struct cog_android_insets {
+    cog_insets cutout; // the display cutout's
+    cog_insets bars;   // the visible system bars'
+    // The window's sizes they are for: its metrics, {0, 0} at API 29, which tells none, so they fit any size; and the
+    // decor view's size laid out with them, {0, 0} until its layout, which a window kept off the cutout or the bars is
+    // smaller than its metrics by.
+    cog_size window_size;
+    cog_size laid_out_size;
+} cog_android_insets;
+
+// From any thread, the UI thread's listener among them: the insets as they now are, for the next
+// cog_android_report_safe_area.
+void cog_android_insets_told(const cog_android_insets *insets);
+
+// The main thread's, which Android's begin_frame calls once per frame right after it reports the window's state:
+// reports that state again with the safe area the insets told leave of its size, the window less the deeper of the
+// cutout's and the bars' at each edge, where it differs. Android tells a turn's insets before its size, so insets told
+// for other sizes wait for a report of one of theirs, those that fitted before kept meanwhile; with none told, as
+// without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
+// {0, 0}.
+void cog_android_report_safe_area(void);
 #endif
 
 #endif // COG_PLATFORM_H
