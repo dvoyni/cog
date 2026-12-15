@@ -72,17 +72,20 @@ static cog_size reported_pixels(void) {
 }
 
 // cog's thread's: reports the held native window's size when it differs from the size read last, or always when
-// told, keeping the rest of the state reported; the first report is focused, at scale 1, all of it safe.
+// told, keeping the rest of the state reported; the first report is focused, at scale 1, all of it safe. Then, at
+// every call, reports the safe area the insets CogActivity tells leave of it.
 static void report_size(bool always) {
     static cog_size last_read_size;
     cog_size size = {ANativeWindow_getWidth(native_window.held), ANativeWindow_getHeight(native_window.held)};
-    if (!always && size.w == last_read_size.w && size.h == last_read_size.h) return;
-    last_read_size = size;
-    cog_window_state state = *cog_window_reported();
-    if (state.scale == 0) state = (cog_window_state){.focused = true, .scale = 1}; // none reported yet
-    state.size = size;
-    state.safe_area = (cog_rect){0, 0, size.w, size.h};
-    cog_window_report(&state);
+    if (always || size.w != last_read_size.w || size.h != last_read_size.h) {
+        last_read_size = size;
+        cog_window_state state = *cog_window_reported();
+        if (state.scale == 0) state = (cog_window_state){.focused = true, .scale = 1}; // none reported yet
+        state.size = size;
+        state.safe_area = (cog_rect){0, 0, size.w, size.h};
+        cog_window_report(&state);
+    }
+    cog_android_report_safe_area();
 }
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.
