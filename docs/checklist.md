@@ -39,11 +39,10 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
    zig build examples -Dtarget=aarch64-macos -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
    unzip -q zips/cog-0.1.0-macos-aarch64-release.zip -d zips/macos
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle macos --out bundles/macos --cog zips/macos --name $name \
        --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/$name
    done
@@ -146,11 +145,10 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-windows-x86_64-release.zip zips/windows"
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.exe
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
        --version 0.1.0 --resources build/$name
      zig cc -target x86_64-windows-gnu -O2 -std=c23 -Izips/windows/include examples/$name/*.c \
@@ -246,11 +244,10 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle linux --out bundles/linux/$name --cog zips/linux --name $name \
        --files stage/$name zig-out/examples/$name/$name
    done
@@ -358,11 +355,10 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
    zig build examples -Doptimize=ReleaseFast
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle linux --out bundles/linux/$name --cog zips/linux --name $name \
        --files stage/$name zig-out/examples/$name/$name
    done
@@ -455,7 +451,7 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
 
 ## The web: Chrome on Windows
 
-On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools.
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -466,16 +462,17 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -548,7 +545,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 ## The web: Edge on Windows
 
-On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools.
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -559,16 +556,17 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -641,7 +639,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 ## The web: Firefox on Windows
 
-On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools.
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -652,16 +650,17 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -735,7 +734,7 @@ On the owner's Windows box, in Git Bash. The log is the browser's console, in it
 
 ## The web: Chrome on macOS
 
-On the owner's Mac. The log is the browser's console, in its developer tools.
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -746,16 +745,17 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -828,7 +828,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
 
 ## The web: Firefox on macOS
 
-On the owner's Mac. The log is the browser's console, in its developer tools.
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -839,16 +839,17 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -922,7 +923,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
 
 ## The web: Safari on macOS
 
-On the owner's Mac. The log is the browser's console, in its developer tools.
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -933,16 +934,17 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -1017,7 +1019,7 @@ On the owner's Mac. The log is the browser's console, in its developer tools.
 
 ## The web: Chrome on Android
 
-On a desktop host with `adb`, the Android phone attached by USB with USB debugging on. The log is the browser's console, in its developer tools, which `chrome://inspect` on the desktop's Chrome opens for the phone's tab.
+On a desktop host with `adb`, the Android phone attached by USB with USB debugging on. The log is the browser's console, in its developer tools, which `chrome://inspect` on the desktop's Chrome opens for the phone's tab. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -1028,16 +1030,17 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -1118,7 +1121,7 @@ On a desktop host with `adb`, the Android phone attached by USB with USB debuggi
 
 ## The web: Safari on iOS
 
-On a desktop host, with an HTTPS host to copy the bundles to. The log is the browser's console, in its developer tools, which the Mac's Safari opens for the iPhone's tab under Develop > <iPhone>, with Web Inspector on in the iPhone's Settings > Apps > Safari > Advanced.
+On a desktop host, with an HTTPS host to copy the bundles to. The log is the browser's console, in its developer tools, which the Mac's Safari opens for the iPhone's tab under Develop > <iPhone>, with Web Inspector on in the iPhone's Settings > Apps > Safari > Advanced. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
 
 1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
 
@@ -1129,16 +1132,17 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
    zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
        --files stage/$name zig-out/examples/$name/$name.wasm
    done
    { echo '<!doctype html><title>cog 0.1.0</title><ul>'
-     for name in $examples; do echo "<li><a href=\"$name/\">$name</a></li>"; done
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
      echo '</ul>'; } > bundles/web/index.html
    ```
 
@@ -1241,11 +1245,10 @@ On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Appl
 
    ```sh
    zig build examples -Dtarget=aarch64-ios -Doptimize=ReleaseFast
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle ios --out bundles/ios --cog zips/ios --name $name --id <id> \
        --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" \
        --files stage/$name zig-out/examples/$name/$name
@@ -1346,11 +1349,10 @@ On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and 
    zig build examples -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK>
    gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
    unzip -q zips/cog-0.1.0-android-aarch64-release.zip -d zips/android
-   examples="debug files input lifecycle meshes minimal slice sound sprites text wickwalk"
-   mkdir -p stage && for name in $examples; do
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/lib$name.so
    done
-   for name in $examples; do
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
      zig-out/bin/cogtool bundle android --out bundles/android --cog zips/android --name $name \
        --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/lib$name.so
    done
