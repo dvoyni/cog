@@ -435,17 +435,37 @@ TEST(without_xkbcommon_an_x11_window_gives_the_us_labels_on_the_french_layout_an
     CHECK_EQ_INT(1, count_in(child.output, "keyboard:"));
 }
 
-// The focus moved away while a key is down: the key released at the update the loss shows at.
+// The focus moved away while a key is down: the key released at the update the loss is reported at. A window manager
+// may hand the focus straight back, as openbox does when it goes to the root, so the loss is waited for as cog reports
+// it, which the updates' focus can miss when the gain comes in the same read.
 
+static bool focus_loss_reported, key_read_at_focus_loss;
 static char read_on_focus_loss[64];
+
+static void note_focus_loss(void *, bool focused) {
+    if (!focused) focus_loss_reported = true;
+}
+
+// The update's focus, and D's state at the first update the loss was reported at.
+static void update_reading_key_at_focus_loss(void *) {
+    focused_in_update = cog_has_window_focus();
+    if (!focus_loss_reported || key_read_at_focus_loss) return;
+    describe(read_on_focus_loss, sizeof read_on_focus_loss, COG_KEY_D);
+    key_read_at_focus_loss = true;
+}
+
+static bool has_key_been_read_at_focus_loss(void) {
+    return key_read_at_focus_loss;
+}
 
 static int body_losing_focus(void *) {
     if (!focus_cogs_window()) return 1;
     post_key(KEY_D, true);
     cog_test_step();
+    cog_on_window_focus(note_focus_loss, nullptr);
+    cog_on_update(update_reading_key_at_focus_loss, nullptr);
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
-    if (!step_until(is_unfocused)) return 2;
-    describe(read_on_focus_loss, sizeof read_on_focus_loss, COG_KEY_D);
+    if (!step_until(has_key_been_read_at_focus_loss)) return 2;
     post_key(KEY_D, false);
     return 0;
 }
@@ -797,15 +817,31 @@ TEST(x11_xtest_keys_with_text_input_on_reach_ibus_process_key_event_with_keysym_
     check_child(&child);
 }
 
-static char focus_seen_by_ibus[64];
+// The window's focus as text input turns on, then each change cog reports, and what IBus's input context heard: its
+// FocusIn as it is made while the window has the focus, then each change. A window manager may move the focus more
+// often than the test does: openbox, seeing it go to the root, focuses nothing, then hands it back to the window, so
+// the window can lose and gain it again around the test's own moves.
+static char focus_seen_by_window[64], focus_seen_by_ibus[64];
+
+static void note_window_focus(void *, bool focused) {
+    size_t length = strlen(focus_seen_by_window);
+    snprintf(focus_seen_by_window + length, sizeof focus_seen_by_window - length, "%s", focused ? "in " : "out ");
+}
+
+static bool has_window_lost_focus(void) {
+    return strstr(focus_seen_by_window, "out ") != nullptr;
+}
 
 static int body_moving_focus_under_ibus(void *) {
     if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
     if (!focus_cogs_window()) return 1;
+    note_window_focus(nullptr, cog_has_window_focus());
+    cog_on_window_focus(note_window_focus, nullptr);
     turn_text_input(true);
     settle_ibus();
     cog_xlib.XSetInputFocus(test_connection, DefaultRootWindow(test_connection), RevertToNone, CurrentTime);
-    if (!step_until(is_unfocused)) return 2;
+    // The loss as cog reports it, which a window manager handing the focus straight back can hide from the updates.
+    if (!step_until(has_window_lost_focus)) return 2;
     if (!focus_cogs_window()) return 4;
     cog_ibus_sync();
     standin_read(standin.focus, focus_seen_by_ibus, sizeof focus_seen_by_ibus);
@@ -814,7 +850,9 @@ static int body_moving_focus_under_ibus(void *) {
 
 TEST_CHILD(x11_ibus_follows_focus) {
     CHECK_EQ_INT(0, run_typing_window_with(body_moving_focus_under_ibus, true));
-    CHECK_EQ_STR("in out in ", focus_seen_by_ibus);
+    // The window lost the focus the test moved away, then gained it again.
+    CHECK(strstr(focus_seen_by_window, "out in ") != nullptr);
+    CHECK_EQ_STR(focus_seen_by_window, focus_seen_by_ibus);
 }
 
 TEST(x11_ibus_input_context_sees_focus_in_and_out_as_the_window_gains_and_loses_the_focus) {
