@@ -410,6 +410,9 @@ typedef struct cog_window_changes {
     cog_size min_size; // likewise
     bool resizable_set, resizable;
     bool fullscreen_set, fullscreen;
+    // The orientations the window may turn to, on mobile; ignored on desktop and the web.
+    bool orientation_set;
+    cog_orientation orientation;
     // The cursor over the window. A lock is held only while the window has focus: one asked without it waits for it.
     // A focus loss reported asks the lock off, so a lock asked before it is let go.
     bool cursor_set;
@@ -971,6 +974,47 @@ typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *pay
 // call, since its onDestroy waits for it, so fn must not wait for the UI thread, such as on what it posts there, and
 // must not call this again. An exception fn leaves is logged and cleared.
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
+
+// The UI thread's: the activity alive, CogActivity or not; NULL between an onDestroy and the next onCreate.
+ANativeActivity *cog_android_activity_alive(void);
+
+// ---- Android's window settings and display (architecture.md, Window): platform/android/window.c's
+
+// ActivityInfo's SCREEN_ORIENTATION_ value that orientation asks setRequestedOrientation for, each within the
+// player's rotation lock: full user for any, user landscape or user portrait.
+int32_t cog_android_screen_orientation(cog_orientation orientation);
+
+// The calls fullscreen makes to hide and show the status and navigation bars.
+typedef enum cog_android_fullscreen_calls {
+    // The decor view's setSystemUiVisibility with cog_android_system_ui_flags, set again as the window regains focus,
+    // since Android clears them: API 29's.
+    COG_ANDROID_FULLSCREEN_IMMERSIVE_FLAGS,
+    // The window's WindowInsetsController hiding the bars, shown for a moment by a swipe, and showing them: from
+    // API 30.
+    COG_ANDROID_FULLSCREEN_INSETS_CONTROLLER,
+} cog_android_fullscreen_calls;
+
+// The calls fullscreen makes at api_level.
+cog_android_fullscreen_calls cog_android_fullscreen_calls_at(int api_level);
+
+// View's SYSTEM_UI_FLAG_ values API 29 sets for fullscreen, immersive sticky, or for none, 0.
+int32_t cog_android_system_ui_flags(bool fullscreen);
+
+// Called by each ANativeActivity_onCreate, on the UI thread, after cog_android_activity_created: the first adds the
+// pipe of the requests to the UI thread's looper. Each hooks the activity's configuration and focus changes, reads the
+// display and the density, and makes the requests asked so far again, on an activity Android makes again.
+void cog_android_window_created(ANativeActivity *activity);
+
+// cog's thread's: asks the UI thread for the orientation and fullscreen among changes, the last of each winning, made
+// through the pipe on the activity alive and again on each one after it. Outside an app nothing is made.
+void cog_android_window_ask(const cog_window_changes *changes);
+
+// cog's thread's, as each frame begins: reports the display read last on the UI thread, once per read. Outside an app
+// none is read, so the display getters give 0.
+void cog_android_display_follow(void);
+
+// The window's scale read last: the configuration's density over 160, 1 outside an app. From any thread.
+float cog_android_window_scale(void);
 
 // ---- Android's disks (architecture.md, Files: Disk roots)
 

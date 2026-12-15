@@ -15,16 +15,18 @@
 // main at run time in the library NativeActivity loaded, which must export it. These sit in cog_run's object file, so
 // a static link brings them along.
 //
-// The window is the activity's, so the first window setter asks nothing of Android: from that frame on, the surface
-// follows the activity's native window, which the UI thread's callbacks give and take back. The first native window
-// cog's thread takes makes gfx's device and its Vulkan surface; a later one makes only a new surface, on the same
-// device. Android frees a native window once onNativeWindowDestroyed returns, so that callback wakes cog's thread and
-// waits until it has dropped the surface, for at most release_timeout. With no native window, frames render nothing,
-// sleeping between them as windowless ones do; with one, the choreographer paces them, its frame callbacks posted on
-// cog's thread's looper. The window's size is the native window's, read each frame: a change, as at a turn the
-// manifest handles in place, is a resize, and the surface is configured again at it. Size, minimum size and
-// resizability do nothing more on a phone, and the size stays the last native window's while there is none, so the
-// game sees at most a resize as the native window comes back.
+// The window is the activity's, so the first window setter asks nothing of Android but the orientation and fullscreen
+// asked, which window.c makes on the UI thread: from that frame on, the surface follows the activity's native window,
+// which the UI thread's callbacks give and take back. The first native window cog's thread takes makes gfx's device and
+// its Vulkan surface; a later one makes only a new surface, on the same device. Android frees a native window once
+// onNativeWindowDestroyed returns, so that callback wakes cog's thread and waits until it has dropped the surface, for
+// at most release_timeout. With no native window, frames render nothing, sleeping between them as windowless ones do;
+// with one, the choreographer paces them, its frame callbacks posted on cog's thread's looper. The window's size is the
+// native window's, read each frame: a change, as at a turn the manifest handles in place, is a resize, and the surface
+// is configured again at it. Size, minimum size and resizability do nothing more on a phone, and the size stays the
+// last native window's while there is none, so the game sees at most a resize as the native window comes back. The
+// scale is the configuration's density over 160, and fullscreen reads as asked, both reported with the size; the
+// display is reported as each frame begins.
 //
 // cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
 // offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
@@ -71,17 +73,29 @@ static cog_size reported_pixels(void) {
     return cog_window_reported()->size;
 }
 
-// cog's thread's: reports the held native window's size when it differs from the size read last, or always when
-// told, keeping the rest of the state reported; the first report is focused, at scale 1, all of it safe.
-static void report_size(bool always) {
-    static cog_size last_read_size;
-    cog_size size = {ANativeWindow_getWidth(native_window.held), ANativeWindow_getHeight(native_window.held)};
-    if (!always && size.w == last_read_size.w && size.h == last_read_size.h) return;
-    last_read_size = size;
+// Fullscreen as asked last: cog's thread's.
+static bool fullscreen_asked;
+
+// cog's thread's: reports the held native window's size, the scale and fullscreen as asked when one differs from what
+// was read last, or always when told, keeping the rest of the state reported; the first report is focused, all of it
+// safe.
+static void report_window(bool always) {
+    static cog_window_state last_read;
+    cog_window_state read = {
+        .size = {ANativeWindow_getWidth(native_window.held), ANativeWindow_getHeight(native_window.held)},
+        .fullscreen = fullscreen_asked,
+        .scale = cog_android_window_scale(),
+    };
+    if (!always && read.size.w == last_read.size.w && read.size.h == last_read.size.h &&
+        read.fullscreen == last_read.fullscreen && read.scale == last_read.scale)
+        return;
+    last_read = read;
     cog_window_state state = *cog_window_reported();
-    if (state.scale == 0) state = (cog_window_state){.focused = true, .scale = 1}; // none reported yet
-    state.size = size;
-    state.safe_area = (cog_rect){0, 0, size.w, size.h};
+    if (state.scale == 0) state.focused = true; // none reported yet
+    state.size = read.size;
+    state.fullscreen = read.fullscreen;
+    state.scale = read.scale;
+    state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
     cog_window_report(&state);
 }
 
@@ -110,7 +124,7 @@ static bool native_window_changed(void) {
 // the size.
 static void follow_native_window(void) {
     if (!native_window_changed()) {
-        if (native_window.held) report_size(false);
+        if (native_window.held) report_window(false);
         return;
     }
     if (native_window.held) drop_native_window();
@@ -120,7 +134,7 @@ static void follow_native_window(void) {
     if (taken) ANativeWindow_acquire(taken);
     pthread_mutex_unlock(&native_window.lock);
     if (!taken) return;
-    report_size(true);
+    report_window(true);
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
 }
@@ -175,15 +189,23 @@ static void wait_for_native_window(void) {
     follow_native_window();
 }
 
-// The window is the activity's: opening it asks nothing of Android, and its settings do nothing here.
-static const char *open_window(const cog_window_changes *) {
+// The window is the activity's: of its settings, only the orientation and fullscreen asked reach Android, made on the
+// UI thread; fullscreen reads as asked from the next report.
+static void apply_window_changes(const cog_window_changes *changes) {
+    cog_android_window_ask(changes);
+    if (changes->fullscreen_set) fullscreen_asked = changes->fullscreen;
+}
+
+// Opening the window asks nothing more of Android.
+static const char *open_window(const cog_window_changes *changes) {
+    apply_window_changes(changes);
     return nullptr;
 }
 
-static void apply_window_changes(const cog_window_changes *) {}
-
-// Step 1: the window opened if a setter asked for it, then the native window followed.
+// Step 1: the display reported where it was read again, the window opened if a setter asked for it, then the native
+// window followed.
 static void begin_frame(void) {
+    cog_android_display_follow();
     cog_window_begin_frame(open_window, apply_window_changes);
     if (cog_window_is_open()) follow_native_window();
 }
@@ -308,6 +330,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     // Set first, so that what binding CogActivity logs goes to logcat.
     main_started = true;
     cog_android_activity_created(activity);
+    cog_android_window_created(activity);
     // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy.
     activity->callbacks->onNativeWindowCreated = take_native_window;
     activity->callbacks->onNativeWindowDestroyed = give_back_native_window;

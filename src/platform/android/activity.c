@@ -106,6 +106,11 @@ void cog_android_activity_created(ANativeActivity *activity) {
     pthread_mutex_unlock(&alive_lock);
 }
 
+// Written on the UI thread alone, so read there without the lock.
+ANativeActivity *cog_android_activity_alive(void) {
+    return alive_activity;
+}
+
 bool cog_android_call_activity(cog_android_activity_fn fn, void *payload) {
     pthread_mutex_lock(&alive_lock);
     if (!alive_object) {
