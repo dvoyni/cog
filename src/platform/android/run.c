@@ -42,6 +42,9 @@
 // the recent apps, quits the loop at its onDestroy, waits for main() to return, for at most answer_timeout, and ends
 // the process too. An activity destroyed to be made again ends nothing.
 //
+// cog_run reads the gamepads at step 1, windowless or not, but none while the app is suspended; cog_test_run reads
+// none, since tests read no real gamepad.
+//
 // cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
 // offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
 // target and touches no system UI. A windowed one needs an app, and waits for the activity's native window, with no
@@ -371,10 +374,12 @@ static void dispatch_window_focus(ANativeActivity *, int focused) {
     record_window_focus(focused);
 }
 
-// Step 1: the app's lifecycle followed, the window opened if a setter asked for it, what CogActivity's text field typed
-// handed to input, then the native window followed and the input queue read.
+// Step 1: the app's lifecycle followed, the gamepads listed, if cog_run started them and the app is not suspended, the
+// window opened if a setter asked for it, what CogActivity's text field typed handed to input, then the native window
+// followed and the input queue read.
 static void begin_frame(void) {
     follow_lifecycle();
+    if (!app.suspended) cog_android_poll_gamepads();
     cog_window_begin_frame(open_window, apply_window_changes);
     cog_android_take_text_edits();
     if (cog_window_is_open()) follow_native_window();
@@ -422,6 +427,7 @@ void cog_run(void) {
     use_window_hooks();
     // onStop waits only for a running loop to suspend.
     answer_ui_thread(&app.looping, true);
+    cog_android_gamepads_start();
     cog_loop_start();
     while (cog_loop_frame()) {
         settle_lifecycle();
@@ -433,6 +439,7 @@ void cog_run(void) {
             cog_loop_sleep();
     }
     end_loop();
+    cog_android_gamepads_stop();
 }
 
 typedef int (*main_fn)(int argc, char **argv);
