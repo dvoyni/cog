@@ -4,8 +4,9 @@
 // main thread's ShellExecuteW with COM initialised, and keep-awake as the main thread's execution state; on Linux the
 // info matching uname, /proc and the locale's variables, the GPU fields after the device, URLs reaching a stand-in
 // xdg-open, keep-awake inhibiting a stand-in screensaver over D-Bus, quietly where there is none, and Wayland's idle
-// inhibitor (api.md, Platform info, Device; architecture.md, Platform info and device). Engine tests run in a child
-// each.
+// inhibitor; on Android the info matching the system properties, getconf and /proc, and, in a plain executable, which
+// has no activity, a URL logged and opened nowhere, and keep-awake and vibrating doing nothing (api.md, Platform info,
+// Device; architecture.md, Platform info and device). Engine tests run in a child each.
 
 // setenv, unsetenv, mkdtemp, mkfifo and readlink, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -90,7 +91,7 @@ TEST(the_locale_tag_drops_the_encoding_and_modifier_joins_with_dashes_and_is_emp
     check_tag("", "");
 }
 
-#if TARGET_OS_OSX || (defined(__linux__) && !defined(__ANDROID__))
+#if TARGET_OS_OSX || defined(__linux__)
 
 // A shell command's first line of output, without its newline: "" where it prints none.
 static void first_line(const char *command, char *line, size_t size) {
@@ -368,7 +369,7 @@ TEST(keep_awake_turned_off_before_the_engine_starts_takes_no_assertion) {
 
 #endif
 
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(_WIN32) || defined(__linux__)
 
 // Frames with a fake clock and no surface, as cog_run's windowless loop drives them, so that no window or GPU device
 // is made.
@@ -911,6 +912,67 @@ TEST(on_wayland_keep_awake_holds_an_idle_inhibitor_on_the_windows_surface_not_af
     const char *output = after_version(&child);
     if (strncmp(output, anyway, sizeof anyway - 1) == 0) output = strchr(output, '\n') + 1;
     CHECK_EQ_STR("", output);
+}
+
+#endif
+
+#if defined(__ANDROID__)
+
+// The system's answers, read in this process as the ticket has them read: no engine runs, so no GPU device exists.
+
+TEST(platform_info_on_android_matches_the_system_properties_the_cores_configured_and_meminfo) {
+    cog_platform_info info = cog_get_platform_info();
+    char line[256];
+    CHECK_EQ_INT(COG_PLATFORM_ANDROID, info.platform);
+    CHECK_EQ_STR("Android", info.os_name);
+    first_line("getprop ro.build.version.release", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_STR(line, info.os_version);
+    first_line("getprop ro.product.manufacturer", line, sizeof line);
+    CHECK_EQ_STR(line, info.device_vendor);
+    first_line("getprop ro.product.model", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_STR(line, info.device_name);
+    // The kernel's model name, as x86_64's gives, else the SoC's maker and model, as on arm64.
+    first_line("name=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n 1); "
+               "maker=$(getprop ro.soc.manufacturer); model=$(getprop ro.soc.model); "
+               "if [ -n \"$name\" ]; then echo \"$name\"; elif [ -n \"$model\" ]; then echo $maker $model; fi",
+               line, sizeof line);
+    CHECK_EQ_STR(line, info.cpu_name);
+    first_line("getconf _NPROCESSORS_CONF", line, sizeof line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10), info.cpu_cores);
+    first_line("sed -n 's/^MemTotal: *\\([0-9]*\\) kB$/\\1/p' /proc/meminfo", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_UINT(strtoull(line, nullptr, 10) * 1024, info.ram_total);
+    CHECK(info.ram_available > 0);
+    CHECK(info.ram_available < info.ram_total);
+    first_line("locale=$(getprop persist.sys.locale); echo ${locale:-$(getprop ro.product.locale)}", line, sizeof line);
+    CHECK(*line);
+    CHECK_EQ_STR(line, info.locale);
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+}
+
+// The device calls in a plain executable, as run through adb shell, which has no activity: a URL is logged and opens
+// nothing, and keep-awake and vibrating do nothing, logging nothing.
+
+TEST_CHILD(device_has_no_activity_on_android) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_loop_start();
+    cog_open_url("https://example.com");
+    cog_vibrate(0.5f, 0.2f);
+    cog_set_keep_awake(false);
+    run_next_frame();
+    cog_set_keep_awake(true);
+    run_next_frame();
+    cog_loop_stop();
+}
+
+TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_an_activity_and_keep_awake_and_vibrate_do_nothing) {
+    struct test_child child;
+    SPAWN(device_has_no_activity_on_android, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: https://example.com: no activity lives to open it from\n", after_version(&child));
 }
 
 #endif

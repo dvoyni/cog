@@ -7,8 +7,8 @@
 // returns. cog_run runs the loop there, windowless: frames run as updates fall due, sleeping between them.
 //
 // Android never unloads the library, so a later onCreate, as for an activity Android makes again, starts no second
-// main(). The activity alive is swapped at each onCreate and let go at its onDestroy, both on the UI thread; calls into
-// Java are made only on it.
+// main(). The activity alive is swapped at each onCreate and let go at its onDestroy, both on the UI thread, under a
+// lock that cog's threads take to call into it (android.h).
 //
 // With libcog.a inside the game's library, cog links the game's main; with libcog.so beside it, it cannot, and finds
 // main at run time in the library NativeActivity loaded, which must export it. These sit in cog_run's object file, so
@@ -21,6 +21,7 @@
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "platform/android/android.h"
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
@@ -52,8 +53,20 @@ static main_fn find_main(void) {
 #endif
 }
 
-// The activity alive, NULL between an onDestroy and the next onCreate: the UI thread's.
-static ANativeActivity *alive_activity;
+// The activity alive, NULL between an onDestroy and the next onCreate: the UI thread swaps it under the lock.
+static struct {
+    cog_mutex lock;
+    ANativeActivity *activity;
+} alive;
+
+ANativeActivity *cog_android_activity_lock(void) {
+    cog_mutex_lock(&alive.lock);
+    return alive.activity;
+}
+
+void cog_android_activity_unlock(void) {
+    cog_mutex_unlock(&alive.lock);
+}
 
 // Set as main() starts, once per process, by the UI thread, before cog's thread starts: so every thread of cog's reads
 // it as set.
@@ -106,11 +119,16 @@ static void *run_main(void *) {
 }
 
 static void let_go_of_activity(ANativeActivity *activity) {
-    if (activity == alive_activity) alive_activity = nullptr;
+    cog_mutex_lock(&alive.lock);
+    if (activity == alive.activity) alive.activity = nullptr;
+    cog_mutex_unlock(&alive.lock);
 }
 
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_t) {
-    alive_activity = activity;
+    cog_mutex_lock(&alive.lock);
+    alive.activity = activity;
+    cog_android_device_take_activity(activity);
+    cog_mutex_unlock(&alive.lock);
     activity->callbacks->onDestroy = let_go_of_activity;
     if (main_started) return;
     main_started = true;
