@@ -606,11 +606,12 @@ static void render_window(void *, cog_gfx_texture target) {
 }
 
 // A 320 by 240 window has at least as many pixels at any scale.
-#define WINDOW_CLEARED(b, g, r) {0, 0, {b, g, r, 255}}, {319, 239, {b, g, r, 255}}, {160, 120, {b, g, r, 255}}
+#define WINDOW_CLEARED(r, g, b)                                                                                        \
+    {0, 0, {SCREEN_BYTES(r, g, b)}}, {319, 239, {SCREEN_BYTES(r, g, b)}}, {160, 120, {SCREEN_BYTES(r, g, b)}}
 
 static void presenting_the_window_again(void) {
     window_clear = (cog_vec4){1, 0, 0, 1};
-    PROBE(WINDOW_CLEARED(0, 0, 255));
+    PROBE(WINDOW_CLEARED(255, 0, 0));
     CHECK(lose_and_wait());
     window_clear = (cog_vec4){0, 1, 0, 1};
     PROBE(WINDOW_CLEARED(0, 255, 0));

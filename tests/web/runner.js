@@ -12,9 +12,11 @@
 //
 // Chromium has WebGPU through SwiftShader. It is Playwright's full Chromium, never its headless shell, which finds no
 // WebGPU adapter on Linux and elsewhere destroys a device once the canvas has shown a frame of it. On Linux it runs
-// headed, so it needs a display: CI runs it under Xvfb. Elsewhere it runs headless. Playwright comes from where node
-// finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers. The smoke run launches its
-// browser for games that need a device through launchChromium too, and zip_game.js serves and launches as this does.
+// headed, so it needs a display: CI runs it under Xvfb. Elsewhere it runs headless. On Linux its Vulkan feature is
+// enabled too, without which its buffers mapped at creation fail after the canvas has shown a few frames. Playwright
+// comes from where node finds it: NODE_PATH names its node_modules, and PLAYWRIGHT_BROWSERS_PATH its browsers. The
+// smoke run launches its browser for games that need a device through launchChromium too, and zip_game.js serves and
+// launches as this does.
 
 "use strict";
 
@@ -82,7 +84,8 @@ function launchChromium(programName, chromiumArgs = []) {
   return chromium.launch({
     headless: !headed,
     channel: "chromium",
-    args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", ...chromiumArgs],
+    args: ["--mute-audio", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader",
+      ...(process.platform === "linux" ? ["--enable-features=Vulkan"] : []), ...chromiumArgs],
   });
 }
 

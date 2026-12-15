@@ -11,7 +11,8 @@
 // `cogtool bundle web` made in bundle-<name> folders, of the minimal example and the window game, with cogtool's
 // fixture folder as their files, each served and run as a static host serves it. Then each example named after the
 // folder, in a folder of its own with the files it ships, runs 60 frames in the browser that has a device, logging no
-// error.
+// error. A scenario that has not ended after scenarioTimeout seconds of real time fails, named with the last lines its
+// page wrote, and ends the run, as runner.js's test timeout does for a test.
 //
 //   node smoke.js <folder of the games' and programs' folders> <example>...
 //
@@ -55,6 +56,12 @@ function serve(folder) {
 // takes slots 0 to 60, past 1000 ms and short of 1016.67; 2016.25 ms slots 0 to 120; and 2025 ms at 30 a second slots 0
 // to 60, past 2000 ms and short of 2033.33.
 const past1sAt60 = 1016.25, past2sAt60 = 2016.25, past2sAt30 = 2025;
+
+// The seconds of real time a scenario may take before it fails as hanging, as runner.js's test timeout.
+const scenarioTimeout = 120;
+
+// What the page load last loaded wrote, for a scenario that hangs to be named with.
+let lastPageMessages = [];
 
 // A page of game's, loaded with the clock paused and main run, and what it wrote to the console from the start:
 // each message's type and text, and every error the page itself threw. withoutWebGpu takes navigator.gpu away,
@@ -111,6 +118,7 @@ async function load(browser, origin, game,
   }
   const page = await context.newPage();
   const messages = [];
+  lastPageMessages = messages;
   page.on("console", (message) => messages.push({ type: message.type(), text: message.text() }));
   page.on("pageerror", (error) => messages.push({ type: "pageerror", text: String(error) }));
   const started = bundled
@@ -342,7 +350,9 @@ const scenarios = {
   // cleared green on the new device where the first render cleared it red, as a pixel read back from it says.
   async "cog_test_lose_device loses the device at the next frame and the screen renders again on a new device"(_, origin, failures, _folder, gpuBrowser) {
     const { context, page, messages } = await load(gpuBrowser, origin, "lose", { watchDevices: true });
-    while (!texts(messages).includes("INFO: render 2") || !texts(messages).includes("INFO: lost"))
+    // Until the engine renders again, or fails, logging why.
+    const failed = () => messages.some((m) => m.type === "error" || m.type === "pageerror");
+    while ((!texts(messages).includes("INFO: render 2") || !texts(messages).includes("INFO: lost")) && !failed())
       await page.clock.runFor(16);
     const lines = texts(messages);
     const at = (text, from = 0) => lines.indexOf(text, from);
@@ -358,7 +368,7 @@ const scenarios = {
     check(failures, lines.filter((text) => text === "INFO: lost").length === 1, "the lost event once");
     const counts = await page.evaluate(() => [adapterRequests, devices.length, destroys]);
     check(failures, JSON.stringify(counts) === "[2,2,1]", `two adapters, two devices, one destroyed, not ${counts}`);
-    while (!texts(messages).some((text) => text.startsWith("INFO: read "))) await page.clock.runFor(16);
+    while (!texts(messages).some((text) => text.startsWith("INFO: read ")) && !failed()) await page.clock.runFor(16);
     const read = texts(messages).find((text) => text.startsWith("INFO: read "));
     check(failures, read === "INFO: read 0 255 0 255", `the screen drawn green again, not "${read}"`);
     checkNoErrors(failures, messages);
@@ -516,18 +526,28 @@ async function main() {
   try {
     for (const [name, scenario] of Object.entries(scenarios)) {
       const failures = [];
-      try {
-        await scenario(browser, origin, failures, folder, gpuBrowser);
-      } catch (error) {
-        failures.push(String(error.stack ?? error));
+      lastPageMessages = [];
+      let timer;
+      const hanging = new Promise((resolve) => (timer = setTimeout(resolve, scenarioTimeout * 1000, true)));
+      const ending = scenario(browser, origin, failures, folder, gpuBrowser)
+        .catch((error) => failures.push(String(error.stack ?? error)))
+        .then(() => false);
+      const hung = await Promise.race([ending, hanging]);
+      clearTimeout(timer);
+      if (hung) {
+        const lines = lastPageMessages.slice(-20).map((m) => `${m.type}: ${m.text}`);
+        failures.push(`no end after ${scenarioTimeout} s; the page's last lines:\n       ${lines.join("\n       ")}`);
       }
       console.log(`${failures.length ? "FAIL" : "ok  "} ${name}`);
       for (const failure of failures) console.log(`     ${failure}`);
       if (failures.length) failed++;
+      // The scenario still runs, so nothing after it could trust the browsers.
+      if (hung) break;
     }
   } finally {
-    await browser.close();
-    await gpuBrowser.close();
+    // As runner.js closes its browser: one that a hung scenario left stuck is left to the process's exit.
+    const closing = Promise.all([browser.close(), gpuBrowser.close()]);
+    await Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
     server.close();
   }
   console.log(failed ? `${failed} failed` : "all passed");

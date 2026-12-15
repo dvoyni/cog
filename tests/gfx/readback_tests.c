@@ -97,7 +97,7 @@ TEST(the_offscreen_target_cleared_to_red_black_and_white_reads_back_exactly_in_b
 // A 320 by 240 window has at least as many pixels at any scale.
 static void check_window_cleared(void) {
     clear = (cog_vec4){1, 0, 0, 1};
-    PROBE(EVERYWHERE(320, 240, 0, 0, 255, 255));
+    PROBE(EVERYWHERE(320, 240, SCREEN_BYTES(255, 0, 0)));
 }
 
 static int body_clearing_the_window(void *) {
@@ -110,7 +110,7 @@ TEST_CHILD(reads_the_window) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_clearing_the_window, nullptr));
 }
 
-TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_bgra_order) {
+TEST(the_windows_target_cleared_to_red_reads_back_exactly_in_the_screen_formats_order) {
     SKIP_WITHOUT_WINDOW_SERVER();
     struct test_child child;
     SPAWN_DRAWN(reads_the_window, &child);
