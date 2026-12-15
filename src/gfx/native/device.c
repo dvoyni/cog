@@ -86,10 +86,13 @@ static WGPUSurface make_surface(const cog_gfx_window *window) {
                                                .surface = window->wayland_surface};
     WGPUSurfaceSourceWindowsHWND hwnd = {
         .chain.sType = WGPUSType_SurfaceSourceWindowsHWND, .hinstance = window->hinstance, .hwnd = window->hwnd};
+    WGPUSurfaceSourceAndroidNativeWindow android = {.chain.sType = WGPUSType_SurfaceSourceAndroidNativeWindow,
+                                                    .window = window->android_window};
     const WGPUChainedStruct *source = window->metal_layer       ? &metal.chain
                                       : window->xlib_display    ? &xlib.chain
                                       : window->wayland_display ? &wayland.chain
                                       : window->hwnd            ? &hwnd.chain
+                                      : window->android_window  ? &android.chain
                                                                 : nullptr;
     WGPUSurface surface = nullptr;
     if (source) surface = wgpuInstanceCreateSurface(gpu.instance, &(WGPUSurfaceDescriptor){.nextInChain = source});
@@ -207,10 +210,16 @@ static bool offers(const WGPUSurfaceCapabilities *caps, WGPUTextureFormat format
 }
 
 // The surface's format: BGRA8_SRGB, else RGBA8_SRGB, else the first plain one with an sRGB variant to view it
-// through. Sets the format the target is drawn through.
-static WGPUTextureFormat pick_format(WGPUAdapter adapter) {
+// through. Sets the format the target is drawn through, and the alpha mode: opaque where the surface offers it, else
+// the first it offers, as Android's Vulkan surfaces offer inherit alone.
+static WGPUTextureFormat pick_format(WGPUAdapter adapter, WGPUCompositeAlphaMode *alpha_mode) {
     WGPUSurfaceCapabilities caps = {};
     wgpuSurfaceGetCapabilities(gpu.surface, adapter, &caps);
+    *alpha_mode = WGPUCompositeAlphaMode_Opaque;
+    bool opaque_offered = false;
+    for (size_t i = 0; i < caps.alphaModeCount; i++)
+        opaque_offered |= caps.alphaModes[i] == WGPUCompositeAlphaMode_Opaque;
+    if (!opaque_offered && caps.alphaModeCount) *alpha_mode = caps.alphaModes[0];
     WGPUTextureFormat picked = offers(&caps, WGPUTextureFormat_BGRA8UnormSrgb)   ? WGPUTextureFormat_BGRA8UnormSrgb
                                : offers(&caps, WGPUTextureFormat_RGBA8UnormSrgb) ? WGPUTextureFormat_RGBA8UnormSrgb
                                                                                  : WGPUTextureFormat_Undefined;
@@ -294,10 +303,16 @@ static void make_screen(void) {
 }
 
 void cog_gfx_open_window(const cog_gfx_window *window) {
+    if (gpu.device) {
+        gpu.surface = make_surface(window);
+        gpu.reconfigure = true;
+        return;
+    }
     make_instance();
     gpu.surface = make_surface(window);
     make_device(gpu.surface);
-    WGPUTextureFormat format = pick_format(gpu.adapter);
+    WGPUCompositeAlphaMode alpha_mode;
+    WGPUTextureFormat format = pick_format(gpu.adapter, &alpha_mode);
     gpu.pixels = window->pixels;
     gpu.config = (WGPUSurfaceConfiguration){
         .device = gpu.device,
@@ -305,10 +320,17 @@ void cog_gfx_open_window(const cog_gfx_window *window) {
         .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
         .viewFormatCount = format == gpu.view_format ? 0 : 1,
         .viewFormats = &gpu.view_format,
-        .alphaMode = WGPUCompositeAlphaMode_Opaque,
+        .alphaMode = alpha_mode,
         .presentMode = WGPUPresentMode_Fifo,
     };
     make_screen();
+}
+
+// The surface's last reference, let go, ends its swapchain once the GPU is idle and destroys it before returning.
+void cog_gfx_drop_surface(void) {
+    if (!gpu.surface) return;
+    wgpuSurfaceRelease(gpu.surface);
+    gpu.surface = nullptr;
 }
 
 // Makes the offscreen target at size, in place of the one before, if any: the handle stays.
