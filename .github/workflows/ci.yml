@@ -390,6 +390,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mlugg/setup-zig@v2
+      # A window never drawn fails on CI (tests/run.h), so nothing may cover
+      # the test windows: the display stays awake for the whole job, held by
+      # caffeinate until the last step stops it, with display sleep and the
+      # screensaver turned off where the runner allows.
+      - name: Display awake
+        run: |
+          sudo pmset -a displaysleep 0 sleep 0 || echo "pmset refused: display sleep left as it is"
+          defaults -currentHost write com.apple.screensaver idleTime -int 0
+          nohup caffeinate -dimsu > /dev/null 2>&1 &
+          echo "CAFFEINATE_PID=$!" >> "$GITHUB_ENV"
       - name: Debug
         run: zig build install test check-headers check-wgpu check-vendor examples run-minimal run-files 2>&1 | tee -a zig-build.log
       - name: ReleaseFast
@@ -433,6 +443,9 @@ jobs:
           name: logs-macos
           path: zig-build.log
           if-no-files-found: ignore
+      - name: Display sleep allowed again
+        if: ${{ always() && env.CAFFEINATE_PID != '' }}
+        run: kill "$CAFFEINATE_PID"
 
   # The published macOS zips link on Linux with zig cc and no SDK: against
   # libcog.dylib, and against libcog.a with the framework stubs

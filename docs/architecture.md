@@ -948,7 +948,7 @@ CI:
 | Linux arm64 | `ubuntu-24.04-arm` | none | Unit and engine tests on lavapipe, under Xvfb, bare and with openbox, with XTest, and on Wayland under mutter from GNOME 48 or newer from a container and under weston at scale 1 and 2 |
 | Windows | `windows-latest` | none | Unit and engine tests on WARP in its interactive session, with `SendInput` |
 | Windows arm64 | `windows-11-arm` | none | The same as Windows, once the image's full-screen Microsoft account sign-in window, and the Start and Search it leaves shown, are closed, and the arm64 `cogtool` from its tools zip |
-| macOS | `macos-latest` | macOS, iOS | Unit and engine tests on the runner's paravirtual Metal, with posted `NSEvent`s; iOS offscreen tests spawned in the Simulator, or a minimal Simulator app if a spawned process gets no Metal; an example linked by Apple clang against both libraries |
+| macOS | `macos-latest` | macOS, iOS | Unit and engine tests on the runner's paravirtual Metal, its display kept awake for the job so no screensaver or sleep covers a test's window, with posted `NSEvent`s; iOS offscreen tests spawned in the Simulator, or a minimal Simulator app if a spawned process gets no Metal; an example linked by Apple clang against both libraries |
 | macOS from Linux, after macOS | `ubuntu-latest` | none | The macOS link with the framework stubs, from the macOS job's zips |
 | MSVC, after Linux | `windows-latest` and `windows-11-arm` | none | An example linked by MSVC against the DLL, from the Linux job's zips: x86_64's on `windows-latest`, and arm64's with MSVC's arm64 tools on `windows-11-arm` |
 
