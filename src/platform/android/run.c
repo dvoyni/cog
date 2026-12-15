@@ -93,7 +93,9 @@ static struct {
     uint32_t gives, drops;
 } native_window = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-// cog's thread's looper, set as it starts, before any callback wakes it; NULL in a plain executable.
+// cog's thread's looper, set as it starts, before any callback wakes it; NULL in a plain executable. It is held for the
+// process's life, since the UI thread's callbacks, as a focus change, still wake it once main() has returned and the
+// thread has ended, until the finished activity's onDestroy ends the process.
 static ALooper *cog_looper;
 
 // The activity's life, as the UI thread's callbacks give it, and what cog's thread made of it. A pthread mutex guards
@@ -370,8 +372,11 @@ static void start(ANativeActivity *) {
     tell_cog_thread(&app.stopped, false);
 }
 
-// The UI thread's onStop: suspends the app, waiting for the last update and the writes in flight.
-static void stop(ANativeActivity *) {
+// The UI thread's onStop: suspends the app, waiting for the last update and the writes in flight; but not at the stop
+// of an activity Android has made the next one before, as a launch that clears the task does, which comes after the
+// next one's start.
+static void stop(ANativeActivity *activity) {
+    if (activity != cog_android_activity_alive()) return;
     tell_cog_thread(&app.stopped, true);
     wait_for_cog_thread(stop_answered, "the last update before the stop");
 }
@@ -385,6 +390,8 @@ static void record_window_focus(bool focused) {
 // focus to each module that follows it, the window's report and the window's settings, which set API 29's fullscreen
 // flags again.
 static void dispatch_window_focus(ANativeActivity *activity, int focused) {
+    // The focus of an activity Android has made the next one before, as at a launch that clears the task, is stale.
+    if (activity != cog_android_activity_alive()) return;
     record_window_focus(focused);
     cog_android_window_focus_changed(activity, focused);
 }
@@ -520,6 +527,7 @@ static void *run_main(void *) {
     if ((*java_vm)->AttachCurrentThread(java_vm, &env, &attach) != JNI_OK)
         cog_log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
     cog_looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+    ALooper_acquire(cog_looper);
     game_main(1, main_arguments);
     // The activity alive finished, whose onDestroy ends the process; with none alive, the next onCreate finishes its.
     answer_ui_thread(&app.main_returned, true);
@@ -543,13 +551,13 @@ static void configuration_changed(ANativeActivity *activity) {
     _Exit(0);
 }
 
-// The UI thread's onDestroy: lets the activity go, then, at a finish, ends the process, once main() has returned or,
-// at a finish the game did not ask for, once it has quit the loop and main() has returned, or answer_timeout has
-// passed.
+// The UI thread's onDestroy: lets the activity go, then, at a finish of the activity alive, ends the process, once
+// main() has returned or, at a finish the game did not ask for, once it has quit the loop and main() has returned, or
+// answer_timeout has passed. An activity finished once Android has made the next one ends nothing.
 static void end_activity(ANativeActivity *activity) {
-    bool finishing = cog_android_activity_destroyed(activity);
+    bool alive_finished = cog_android_activity_destroyed(activity);
     bool main_returned = read_app_field(&app.main_returned);
-    if (!finishing && !main_returned) return;
+    if (!alive_finished && !main_returned) return;
     if (!main_returned) {
         cog_quit();
         wake_cog_thread();

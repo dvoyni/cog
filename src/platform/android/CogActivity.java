@@ -259,8 +259,9 @@ public class CogActivity extends NativeActivity {
     /**
      * The field's input connection, which applies the keyboard's Del itself: as a key event it would go on to
      * NativeActivity's input queue rather than to the field. It deletes the code point before the cursor, which the
-     * watcher tells, and in the empty field, where it edits nothing, still deletes one character as a Backspace. With
-     * a composition under way the key goes on as the IME sent it.
+     * watcher tells. With a composition under way the key goes on as the IME sent it. A delete before the cursor in
+     * the empty field, where it edits nothing, is still told as one Backspace, whether it comes as the key or as the
+     * delete AOSP's keyboard sends for its Del there.
      */
     private final class FieldConnection extends InputConnectionWrapper {
         FieldConnection(InputConnection connection) {
@@ -269,18 +270,33 @@ public class CogActivity extends NativeActivity {
 
         @Override
         public boolean sendKeyEvent(KeyEvent event) {
-            Editable editable = field.getText();
-            if (event.getKeyCode() != KeyEvent.KEYCODE_DEL || BaseInputConnection.getComposingSpanStart(editable) >= 0) {
+            if (event.getKeyCode() != KeyEvent.KEYCODE_DEL
+                    || BaseInputConnection.getComposingSpanStart(field.getText()) >= 0) {
                 return super.sendKeyEvent(event);
             }
             if (typing && event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (editable.length() == 0) {
-                    textEdited(1, NOTHING_INSERTED);
-                } else {
-                    deleteSurroundingTextInCodePoints(1, 0);
-                }
+                deleteSurroundingTextInCodePoints(1, 0);
             }
             return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+            tellDeleteInEmptyField(beforeLength);
+            return super.deleteSurroundingText(beforeLength, afterLength);
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+            tellDeleteInEmptyField(beforeLength);
+            return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength);
+        }
+
+        /** Tells a delete before the cursor in the empty field, which edits nothing, as one Backspace. */
+        private void tellDeleteInEmptyField(int beforeLength) {
+            if (typing && beforeLength > 0 && field.getText().length() == 0) {
+                textEdited(1, NOTHING_INSERTED);
+            }
         }
     }
 
