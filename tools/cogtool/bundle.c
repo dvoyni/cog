@@ -3,6 +3,10 @@
 //     cogtool bundle <platform> --out <folder> --cog <folder> --name <name> [--id <id>] [--version <version>]
 //                    [--category <category>] [--icon <png>]... [--files <folder>] [platform's flags] <binary>...
 //
+// The platforms' own flags: macOS's --sign and --notarize, Windows' --resources, and Android's --orientation,
+// --permission, repeatable, --target-sdk, and the release key's --keystore, --key-alias, --keystore-password and
+// --key-password.
+//
 // What every platform shares: the flags, read and checked before anything is written, the files at the read-only
 // disk root with NOTICES.txt, and the icons (icons.c). Each platform checks its own flags and binaries, then writes
 // its own layout and formats: macOS in macos.c, Windows and Linux in folder.c, Android in android.c, the web in web.c.
@@ -56,11 +60,15 @@ static const char *const android_categories[] = {
 typedef enum flag {
     flag_out, flag_cog, flag_name, flag_id, flag_version, flag_category, flag_icon, flag_files,
     // Some platforms' own.
-    flag_sign, flag_notarize, flag_resources,
+    flag_sign, flag_notarize, flag_resources, flag_orientation, flag_permission, flag_target_sdk, flag_keystore,
+    flag_key_alias, flag_keystore_password, flag_key_password,
 } flag;
 
-static const char *const flags[] = {"--out",   "--cog",   "--name",  "--id",     "--version",  "--category",
-                                    "--icon",  "--files", "--sign",  "--notarize", "--resources"};
+static const char *const flags[] = {
+    "--out",        "--cog",        "--name",       "--id",       "--version",           "--category",
+    "--icon",       "--files",      "--sign",       "--notarize", "--resources",         "--orientation",
+    "--permission", "--target-sdk", "--keystore",   "--key-alias", "--keystore-password", "--key-password",
+};
 constexpr size_t flag_count = sizeof flags / sizeof *flags;
 
 static const platform platforms[] = {
@@ -71,7 +79,10 @@ static const platform platforms[] = {
      (const char *const[]){"AppIcon.icns", nullptr}, macos_check, macos_write},
     {"ios", nullptr, nullptr, 1, true, 0, nullptr, nullptr, nullptr},
     // A library for each ABI: arm64-v8a and x86_64.
-    {"android", android_categories, "game", 2, true, 0, nullptr, android_check, android_write},
+    {"android", android_categories, "game", 2, true,
+     1u << flag_orientation | 1u << flag_permission | 1u << flag_target_sdk | 1u << flag_keystore |
+         1u << flag_key_alias | 1u << flag_keystore_password | 1u << flag_key_password,
+     nullptr, android_check, android_write},
     // The page, the game and the favicon sit beside the files, at the page's URL.
     {"web", nullptr, nullptr, 1, false, 0,
      (const char *const[]){"index.html", "cog.js", "game.wasm", "favicon.png", nullptr}, web_check, web_write},
@@ -140,6 +151,7 @@ bundle bundle_read(int argc, char **args) {
     const char *values[flag_count] = {};
     const char **icons = allocate((size_t)argc * sizeof *icons);
     size_t icon_count = 0;
+    b.permissions = allocate((size_t)argc * sizeof *b.permissions);
     b.binaries = allocate((size_t)argc * sizeof *b.binaries);
     for (int i = 1; i < argc; i++) {
         if (strncmp(args[i], "--", 2) != 0) {
@@ -157,6 +169,8 @@ bundle bundle_read(int argc, char **args) {
         const char *value = args[++i];
         if (f == flag_icon) {
             icons[icon_count++] = value;
+        } else if (f == flag_permission) {
+            b.permissions[b.permission_count++] = value;
         } else {
             if (values[f]) fail("%s: given twice", flags[f]);
             values[f] = value;
@@ -170,6 +184,9 @@ bundle bundle_read(int argc, char **args) {
     b.out = values[flag_out], b.cog = values[flag_cog], b.name = values[flag_name];
     b.id = values[flag_id], b.version = values[flag_version], b.files = values[flag_files];
     b.sign = values[flag_sign], b.notarize = values[flag_notarize], b.resources = values[flag_resources];
+    b.orientation = values[flag_orientation], b.target_sdk = values[flag_target_sdk];
+    b.keystore = values[flag_keystore], b.key_alias = values[flag_key_alias];
+    b.keystore_password = values[flag_keystore_password], b.key_password = values[flag_key_password];
     check_name(b.name);
     if (b.id) {
         const char *problem = id_problem(b.id);

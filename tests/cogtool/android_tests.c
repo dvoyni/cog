@@ -1,8 +1,9 @@
 // cogtool bundle android (architecture.md, Shipping: Android), through its command line: its refusals, each in one
 // line with nothing written, with fake libraries and, for the tools, a fake SDK and JDK; and, where the Android SDK's
-// tools and a JDK are installed, the APK it makes of fake libraries, read back by aapt2, zipalign and apksigner, and
-// the debug key it makes and reuses. Each test keeps the debug key in its scratch folder, never in the user's home.
-// A bundled game installed and started on a device is zig build test-apk's.
+// tools and a JDK are installed, the APK it makes of fake libraries, read back by aapt2, zipalign and apksigner, the
+// debug key it makes and reuses, and the release keys keytool makes for the tests, with their refusals. Each test
+// keeps every key in its scratch folder, never in the user's home. A bundled game installed and started on a device
+// is zig build test-apk's.
 
 // setenv and unsetenv, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -200,6 +201,51 @@ SCRATCH_TEST(bundle_android_refuses_a_cog_folder_without_classes_dex_or_the_libc
                  dynamic);
 }
 
+SCRATCH_TEST(bundle_android_refuses_an_unknown_orientation_a_target_sdk_below_35_and_a_category_outside_androids) {
+    inputs in = make_inputs();
+    BUNDLE_FAILS(in, TEXTS("--orientation sideways: not landscape, portrait or any"), "--orientation", "sideways",
+                 in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--target-sdk 34: below 35"), "--target-sdk", "34", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--target-sdk 3x: not an API level"), "--target-sdk", "3x", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--category games: not one of android's", "accessibility", "game"), "--category", "games",
+                 in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--permission: empty"), "--permission", "", in.arm64);
+}
+
+SCRATCH_TEST(bundle_android_refuses_a_release_key_given_in_part_or_a_password_on_the_command_line) {
+    inputs in = make_inputs();
+    BUNDLE_FAILS(in, TEXTS("--key-alias: given without --keystore"), "--key-alias", "release", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--key-password: given without --keystore"), "--key-password", "env:PASSWORD", in.arm64);
+    const char *keystore = in_scratch("release.keystore");
+    write_file(keystore, "", 0);
+    BUNDLE_FAILS(in, TEXTS("--keystore", "needs --key-alias and --keystore-password"), "--keystore", keystore,
+                 "--key-alias", "release", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--keystore", "missing.keystore: cannot find it"), "--keystore",
+                 in_scratch("missing.keystore"), "--key-alias", "release", "--keystore-password", "env:PASSWORD",
+                 in.arm64);
+
+    // A password itself, which the refusal never repeats.
+    struct test_child child;
+    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password", "pass:hunter22",
+           in.arm64);
+    CHECK(failed_in_one_line(&child, 1));
+    CHECK(strstr(child.output, "--keystore-password: give env:<variable> or file:<path>"));
+    CHECK(!strstr(child.output, "hunter22"));
+    CHECK(!exists(in.out));
+    BUNDLE_FAILS(in, TEXTS("--keystore-password: give env:<variable> or file:<path>"), "--keystore", keystore,
+                 "--key-alias", "release", "--keystore-password", "hunter22", in.arm64);
+
+    // A variable not set, and a file not there.
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", nullptr);
+    BUNDLE_FAILS(in, TEXTS("--keystore-password env:COG_TEST_KEYSTORE_PASSWORD: the variable", "is not set"),
+                 "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+                 "env:COG_TEST_KEYSTORE_PASSWORD", in.arm64);
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", "hunter22");
+    BUNDLE_FAILS(in, TEXTS("--key-password file:", "missing.txt: cannot find it"), "--keystore", keystore,
+                 "--key-alias", "release", "--keystore-password", "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password",
+                 "file:missing.txt", in.arm64);
+}
+
 // Writes a fake file at name in the scratch folder.
 static void write_fake(const char *name) {
     write_file(in_scratch(name), "", 0);
@@ -373,6 +419,65 @@ SCRATCH_TEST(aapt2_shows_the_apks_package_label_version_sdks_abis_and_cogactivit
     HOLDS_LINE(child.output, ":configChanges(0x0101001f)=0x5000ffff");
     HOLDS_LINE(child.output, ":name(0x01010003)=\"android.app.lib_name\"");
     HOLDS_LINE(child.output, ":value(0x01010024)=\"game\"");
+    // By default: the launcher icon, any orientation the rotation lock allows, fullUser, and the game category.
+    HOLDS_LINE(child.output, ":icon(0x01010002)=@0x7f");
+    HOLDS_LINE(child.output, ":screenOrientation(0x0101001e)=13\n");
+    HOLDS_LINE(child.output, ":appCategory(0x01010545)=0\n");
+    CHECK(!strstr(child.output, "uses-permission"));
+}
+
+SCRATCH_TEST(aapt2_shows_the_manifests_orientation_each_permission_its_category_and_the_target_sdk_given) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    BUNDLE_OK(in, "--orientation", "landscape", "--permission", "android.permission.INTERNET", "--permission",
+              "android.permission.VIBRATE", "--category", "audio", "--target-sdk", "36", in.arm64);
+    struct test_child child;
+    RUN_TOOL(&child, tools.aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk_path(&in));
+    // userLandscape, which follows the rotation lock, and audio's appCategory.
+    HOLDS_LINE(child.output, ":screenOrientation(0x0101001e)=11\n");
+    HOLDS_LINE(child.output, ":name(0x01010003)=\"android.permission.INTERNET\"");
+    HOLDS_LINE(child.output, ":name(0x01010003)=\"android.permission.VIBRATE\"");
+    HOLDS_LINE(child.output, ":appCategory(0x01010545)=1\n");
+    HOLDS_LINE(child.output, ":targetSdkVersion(0x01010270)=36\n");
+
+    // userPortrait.
+    BUNDLE_OK(in, "--orientation", "portrait", in.arm64);
+    RUN_TOOL(&child, tools.aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk_path(&in));
+    HOLDS_LINE(child.output, ":screenOrientation(0x0101001e)=12\n");
+}
+
+SCRATCH_TEST(aapt2_shows_the_launcher_icon_at_every_density_each_png_of_its_densitys_size) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    BUNDLE_OK(in, in.arm64);
+    struct test_child child;
+    RUN_TOOL(&child, tools.aapt2, "dump", "badging", apk_path(&in));
+    static const struct {
+        const char *badging, *entry;
+        uint32_t size;
+    } densities[] = {
+        {"application-icon-160:'res/mipmap-mdpi-v4/ic_launcher.png'", "res/mipmap-mdpi-v4/ic_launcher.png", 48},
+        {"application-icon-240:'res/mipmap-hdpi-v4/ic_launcher.png'", "res/mipmap-hdpi-v4/ic_launcher.png", 72},
+        {"application-icon-320:'res/mipmap-xhdpi-v4/ic_launcher.png'", "res/mipmap-xhdpi-v4/ic_launcher.png", 96},
+        {"application-icon-480:'res/mipmap-xxhdpi-v4/ic_launcher.png'", "res/mipmap-xxhdpi-v4/ic_launcher.png", 144},
+        {"application-icon-640:'res/mipmap-xxxhdpi-v4/ic_launcher.png'", "res/mipmap-xxxhdpi-v4/ic_launcher.png",
+         192},
+    };
+    size_t size;
+    uint8_t *apk = read_file(apk_path(&in), &size);
+    CHECK(apk);
+    if (!apk) return;
+    for (size_t i = 0; i < sizeof densities / sizeof *densities; i++) {
+        HOLDS_LINE(child.output, densities[i].badging);
+        size_t png_size = 0;
+        const uint8_t *png = find_stored_entry(apk, size, densities[i].entry, &png_size);
+        if (!png || !png_of_size(png, png_size, densities[i].size))
+            printf("    %s: not a stored PNG of %u px\n", densities[i].entry, densities[i].size);
+        CHECK(png && png_of_size(png, png_size, densities[i].size));
+    }
+    free(apk);
 }
 
 SCRATCH_TEST(the_apk_is_aligned_to_16_kb_pages_and_signed_with_the_debug_key) {
@@ -410,6 +515,105 @@ SCRATCH_TEST(without_a_debug_keystore_cogtool_makes_one_and_the_next_bundle_reus
     free(certificate);
     free(kept);
     free(made);
+}
+
+// ---- the release key, where the tools are installed
+
+// Makes a release key with keytool at name in the scratch folder, giving its path: a keystore of the type, PKCS12
+// or JKS, holding the key aliased release, CN=Release Test, under the passwords given.
+#define MAKE_RELEASE_KEY(tools, path, type, store_password, key_password)                                            \
+    do {                                                                                                             \
+        struct test_child keytool_;                                                                                  \
+        RUN_TOOL(&keytool_, (tools).keytool, "-genkeypair", "-keystore", (path), "-storetype", (type), "-storepass",  \
+                 (store_password), "-keypass", (key_password), "-alias", "release", "-keyalg", "RSA", "-keysize",    \
+                 "2048", "-validity", "1", "-dname", "CN=Release Test,O=cog,C=US");                                  \
+    } while (0)
+
+SCRATCH_TEST(the_release_key_signs_the_apk_in_place_of_the_debug_key_its_passwords_from_a_variable_and_a_file) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    const char *keystore = in_scratch("release.p12");
+    MAKE_RELEASE_KEY(tools, keystore, "PKCS12", "store-secret", "store-secret");
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
+    const char *key_password = in_scratch("key-password.txt");
+    write_file(key_password, "store-secret\n", 13);
+    char key_password_source[sizeof(path_buffer) + 8];
+    snprintf(key_password_source, sizeof key_password_source, "file:%s", key_password);
+    BUNDLE_OK(in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+              "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", key_password_source, in.arm64);
+    struct test_child child;
+    RUN_TOOL(&child, tools.java, "-jar", tools.apksigner_jar, "verify", "--print-certs", apk_path(&in));
+    HOLDS_LINE(child.output, "certificate DN: CN=Release Test, O=cog, C=US");
+    CHECK(!strstr(child.output, "Android Debug"));
+    CHECK(!exists(in_folder(in.home, ".android")));
+}
+
+SCRATCH_TEST(a_wrong_key_password_for_a_pkcs12_key_which_keytool_lets_by_fails_leaving_no_out_folder) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    // keytool ignores a key password for PKCS12, so apksigner alone refuses it, once --out is made.
+    const char *keystore = in_scratch("release.p12");
+    MAKE_RELEASE_KEY(tools, keystore, "PKCS12", "store-secret", "store-secret");
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
+    set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");
+    struct test_child child;
+    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(!exists(in.out));
+
+    // --out made a folder below one that is missing too: both go.
+    inputs deeper = in;
+    deeper.out = in_scratch("made/out");
+    BUNDLE(&child, deeper, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(!exists(in_scratch("made")));
+
+    // An --out there already keeps what it held, and gains nothing.
+    make_folder(in.out);
+    CHECK(write_file(in_folder(in.out, "beside.txt"), "kept", 4));
+    BUNDLE(&child, in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+           "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    CHECK_EQ_INT(1, child.exit_code);
+    CHECK(holds(in_folder(in.out, "beside.txt"), "kept", 4));
+    CHECK(!exists(apk_path(&in)));
+    CHECK(!exists(in_folder(in.out, GAME_NAME ".apk.tmp")));
+}
+
+SCRATCH_TEST(bundle_android_refuses_a_wrong_keystore_password_an_unknown_alias_or_a_wrong_key_password) {
+    android_tools tools;
+    NEEDS_ANDROID_TOOLS(&tools);
+    inputs in = make_inputs();
+    // A JKS keystore, whose key has a password of its own.
+    const char *keystore = in_scratch("release.jks");
+    MAKE_RELEASE_KEY(tools, keystore, "JKS", "store-secret", "key-secret");
+    set_variable("COG_TEST_KEYSTORE_PASSWORD", "store-secret");
+    set_variable("COG_TEST_KEY_PASSWORD", "key-secret");
+    set_variable("COG_TEST_WRONG_PASSWORD", "wrong-secret");
+    BUNDLE_FAILS(in, TEXTS("--keystore", "release.jks: keytool cannot open it with --keystore-password "
+                           "env:COG_TEST_WRONG_PASSWORD: the password is wrong"),
+                 "--keystore", keystore, "--key-alias", "release", "--keystore-password", "env:COG_TEST_WRONG_PASSWORD",
+                 "--key-password", "env:COG_TEST_KEY_PASSWORD", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--key-alias nobody: --keystore", "holds no key by that alias"), "--keystore", keystore,
+                 "--key-alias", "nobody", "--keystore-password", "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password",
+                 "env:COG_TEST_KEY_PASSWORD", in.arm64);
+    BUNDLE_FAILS(in, TEXTS("--key-alias release: keytool cannot read its private key", "--key-password "
+                           "env:COG_TEST_WRONG_PASSWORD: the password is wrong"),
+                 "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+                 "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_WRONG_PASSWORD", in.arm64);
+    // With no --key-password, the keystore's, which this key's is not: refused, never asked for.
+    BUNDLE_FAILS(in, TEXTS("--key-alias release: keytool cannot read its private key", "the keystore's password"),
+                 "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+                 "env:COG_TEST_KEYSTORE_PASSWORD", in.arm64);
+    // Given both, it signs.
+    BUNDLE_OK(in, "--keystore", keystore, "--key-alias", "release", "--keystore-password",
+              "env:COG_TEST_KEYSTORE_PASSWORD", "--key-password", "env:COG_TEST_KEY_PASSWORD", in.arm64);
+    struct test_child child;
+    RUN_TOOL(&child, tools.java, "-jar", tools.apksigner_jar, "verify", "--print-certs", apk_path(&in));
+    HOLDS_LINE(child.output, "certificate DN: CN=Release Test, O=cog, C=US");
 }
 
 SCRATCH_TEST(a_library_loading_libcog_so_has_the_cog_zips_beside_it_in_the_apk) {

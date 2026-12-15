@@ -271,5 +271,4 @@ void cog_system_vibrate(float strength, float seconds) {
     if (*asked.problem.text) cog_fail_later("%s", asked.problem.text);
 }
 
-// Low memory comes unasked, through NativeActivity's onLowMemory.
-void cog_system_poll_low_memory(void) {}
+// cog_system_poll_low_memory is the lifecycle's, in run.c, which hands the warnings the UI thread recorded to the loop.

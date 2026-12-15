@@ -29,6 +29,21 @@
 // scale is the configuration's density over 160, and fullscreen reads as asked, both reported with the size; the
 // display is reported as each frame begins.
 //
+// The activity's life reaches cog's thread through state the UI thread's callbacks set under a lock, waking it, and
+// which it reads at step 1, so in single-thread mode too no callback touches the loop. A stop suspends the app: onStop
+// waits until cog's thread has run the last update and the writes in flight, for at most answer_timeout, and from then
+// on cog's thread sleeps on its looper until something wakes it, running a frame for each wake, as to drop the native
+// window. A trip to the recent apps only pauses the activity, and suspends nothing. The start after a stop resumes it,
+// the time away not caught up. The window's focus follows onWindowFocusChanged, and low memory comes from
+// onLowMemory, and from API 34, which never calls it, from CogActivity's onTrimMemory (activity.c), handed to the loop
+// at the next frame's start. Back, which the input queue hands over, is a close request.
+//
+// The end: as main() returns, cog finishes the activity alive, or the next one Android makes where none lives, and its
+// onDestroy ends the process, since Android keeps a finished activity's process and main() runs once in it, so a
+// launch after the end runs main() again in a new process. A finish the game did not ask for, as a task removed from
+// the recent apps, quits the loop at its onDestroy, waits for main() to return, for at most answer_timeout, and ends
+// the process too. An activity destroyed to be made again ends nothing.
+//
 // cog_test_run runs the body on the thread main() runs on: the process's main thread in a plain executable, as an
 // offscreen test is run through adb shell, and cog's thread in an app. An offscreen test draws into gfx's offscreen
 // target and touches no system UI. A windowed one needs an app, and waits for the activity's native window, with no
@@ -48,10 +63,17 @@
 #include <jni.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 // How long onNativeWindowDestroyed waits for cog's thread to drop the surface: well under the five seconds Android
 // gives a callback.
 constexpr double release_timeout = 2;
+
+// How long onStop waits for cog's thread to run the last update and the writes in flight, and onDestroy, at a finish
+// the game did not ask for, for main() to return: under the five seconds Android waits for the UI thread before it
+// reports the app not responding.
+constexpr double answer_timeout = 4;
 
 // How long cog's thread waits for the choreographer's frame callback before running a frame anyway, so updates go on
 // where the callbacks stop.
@@ -66,8 +88,89 @@ static struct {
     ANativeWindow *held;  // under the lock, written by cog's thread alone: with a reference of its own; NULL for none
     // Atomics, each moved under the lock and woken: as Android gives a native window, and as cog's thread drops one.
     uint32_t gives, drops;
-    ALooper *looper; // cog's thread's, woken to drop a native window, set before it holds one
 } native_window = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+// cog's thread's looper, set as it starts, before any callback wakes it; NULL in a plain executable.
+static ALooper *cog_looper;
+
+// The activity's life, as the UI thread's callbacks give it, and what cog's thread made of it. A pthread mutex guards
+// it, as it does the native window.
+static struct {
+    pthread_mutex_t lock;
+    bool stopped;    // under the lock: from onStop to the next onStart
+    bool focused;    // under the lock: as onWindowFocusChanged gave it last
+    bool low_memory; // under the lock: onLowMemory came since step 1 last took it
+    // Under the lock, written by cog's thread alone, which reads them without it: the loop runs, from cog_run's or a
+    // windowed cog_test_run's start to its end; and it suspended the loop at a stop and has not resumed it.
+    bool looping, suspended;
+    bool main_returned; // under the lock
+    // An atomic, moved under the lock and woken as cog's thread suspends the loop and as main() returns.
+    uint32_t answers;
+} app = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+// Wakes cog's thread wherever it waits: on its looper, as while the choreographer paces it or while suspended, or on
+// the loop's signal, as cog_loop_sleep does.
+static void wake_cog_thread(void) {
+    if (cog_looper) ALooper_wake(cog_looper);
+    __atomic_fetch_add(&cog_loop_signal, 1, __ATOMIC_SEQ_CST);
+    cog_wake_all(&cog_loop_signal);
+}
+
+// Sets *field to value under the app's lock, then wakes cog's thread to see it: the UI thread's.
+static void tell_cog_thread(bool *field, bool value) {
+    pthread_mutex_lock(&app.lock);
+    *field = value;
+    pthread_mutex_unlock(&app.lock);
+    wake_cog_thread();
+}
+
+// Reads *field under the app's lock.
+static bool read_app_field(const bool *field) {
+    pthread_mutex_lock(&app.lock);
+    bool value = *field;
+    pthread_mutex_unlock(&app.lock);
+    return value;
+}
+
+// cog's thread's: sets *field to value and moves the answers word under the app's lock, then wakes the UI thread to see
+// it.
+static void answer_ui_thread(bool *field, bool value) {
+    pthread_mutex_lock(&app.lock);
+    *field = value;
+    __atomic_fetch_add(&app.answers, 1, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&app.lock);
+    cog_wake_all(&app.answers);
+}
+
+// What the UI thread waits for, read under the app's lock: at a stop, the loop suspended, or not running, where step 1
+// suspends it as it starts, or main() returned; and at a finish, main() returned.
+static bool stop_answered(void) {
+    return app.suspended || !app.looping || app.main_returned;
+}
+
+static bool main_has_returned(void) {
+    return app.main_returned;
+}
+
+// The UI thread's: waits until done holds, or answer_timeout has passed, when it logs that what it waited for, named by
+// what, had not come.
+static void wait_for_cog_thread(bool (*done)(void), const char *what) {
+    double until = cog_get_time() + answer_timeout;
+    while (true) {
+        pthread_mutex_lock(&app.lock);
+        bool settled = done();
+        uint32_t answers = app.answers;
+        pthread_mutex_unlock(&app.lock);
+        if (settled) return;
+        double left = until - cog_get_time();
+        if (left <= 0) {
+            cog_log(COG_LOG_ERROR, "Android: %s had not come after waiting %g s for cog's thread", what,
+                    answer_timeout);
+            return;
+        }
+        cog_wait_for(&app.answers, answers, (uint32_t)ceil(left * 1000));
+    }
+}
 
 // The surface's size: the size reported last.
 static cog_size reported_pixels(void) {
@@ -77,23 +180,30 @@ static cog_size reported_pixels(void) {
 // Fullscreen as asked last: cog's thread's.
 static bool fullscreen_asked;
 
-// cog's thread's: reports the held native window's size, the scale and fullscreen as asked when one differs from what
-// was read last, or always when told, keeping the rest of the state reported; the first report is focused, all of it
-// safe. Then, at every call, whatever changed, reports the safe area the insets CogActivity tells leave of it, since
-// fullscreen hides and shows the bars without a resize.
+// cog's thread's, once the window is open: reports the held native window's size, the focus Android gave last, the
+// scale and fullscreen as asked, when any differs from what was read last, or always when told, keeping the rest of
+// the state reported; the first report is all of it safe. Until the first native window, nothing is reported; with
+// none held, the size stays the last one's. Then, at every call, whatever changed, reports the safe area the insets
+// CogActivity tells leave of it, since fullscreen hides and shows the bars without a resize.
 static void report_window(bool always) {
+    static bool read_once;
     static cog_window_state last_read;
+    if (!native_window.held && !read_once) return;
     cog_window_state read = {
-        .size = {ANativeWindow_getWidth(native_window.held), ANativeWindow_getHeight(native_window.held)},
+        .size = last_read.size,
         .fullscreen = fullscreen_asked,
+        .focused = read_app_field(&app.focused),
         .scale = cog_android_window_scale(),
     };
-    if (always || read.size.w != last_read.size.w || read.size.h != last_read.size.h ||
-        read.fullscreen != last_read.fullscreen || read.scale != last_read.scale) {
+    if (native_window.held)
+        read.size = (cog_size){ANativeWindow_getWidth(native_window.held), ANativeWindow_getHeight(native_window.held)};
+    if (always || !read_once || read.size.w != last_read.size.w || read.size.h != last_read.size.h ||
+        read.focused != last_read.focused || read.fullscreen != last_read.fullscreen || read.scale != last_read.scale) {
+        read_once = true;
         last_read = read;
         cog_window_state state = *cog_window_reported();
-        if (state.scale == 0) state.focused = true; // none reported yet
         state.size = read.size;
+        state.focused = read.focused;
         state.fullscreen = read.fullscreen;
         state.scale = read.scale;
         state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
@@ -124,10 +234,10 @@ static bool native_window_changed(void) {
 
 // cog's thread's, once the window is open: drops the surface on a native window Android took back, and makes one on a
 // native window it gave, with gfx's device the first time unless a test put its own surface in place; then reports
-// the size.
+// the size and the focus.
 static void follow_native_window(void) {
     if (!native_window_changed()) {
-        if (native_window.held) report_window(false);
+        report_window(false);
         return;
     }
     if (native_window.held) drop_native_window();
@@ -136,7 +246,10 @@ static void follow_native_window(void) {
     ANativeWindow *taken = native_window.held = native_window.given;
     if (taken) ANativeWindow_acquire(taken);
     pthread_mutex_unlock(&native_window.lock);
-    if (!taken) return;
+    if (!taken) {
+        report_window(false);
+        return;
+    }
     report_window(true);
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.android_window = taken, .pixels = reported_pixels});
@@ -159,7 +272,7 @@ static void give_back_native_window(ANativeActivity *, ANativeWindow *window) {
     if (native_window.given == window) native_window.given = nullptr;
     bool held = native_window.held == window;
     uint32_t drops = native_window.drops;
-    if (held) ALooper_wake(native_window.looper);
+    if (held) ALooper_wake(cog_looper);
     pthread_mutex_unlock(&native_window.lock);
     double until = cog_get_time() + release_timeout;
     while (held) {
@@ -208,9 +321,76 @@ static const char *open_window(const cog_window_changes *changes) {
     return nullptr;
 }
 
-// Step 1: the display reported where it was read again, the window opened if a setter asked for it, what
-// CogActivity's text field typed handed to input, then the native window followed and the input queue read.
+// cog's thread's: asked the loop to suspend at a stop, which the frame or step asking runs to its end.
+static bool suspend_asked;
+
+// cog's thread's, after a frame or step: tells onStop that the suspend asked has run.
+static void settle_lifecycle(void) {
+    if (!suspend_asked) return;
+    suspend_asked = false;
+    answer_ui_thread(&app.suspended, true);
+}
+
+// cog's thread's, at step 1: asks the loop to suspend at a stop, and resumes it at the start after one.
+static void follow_lifecycle(void) {
+    settle_lifecycle();
+    pthread_mutex_lock(&app.lock);
+    bool stopped = app.stopped, suspended = app.suspended;
+    if (!stopped && suspended) app.suspended = false;
+    pthread_mutex_unlock(&app.lock);
+    if (stopped && !suspended && !suspend_asked) {
+        cog_loop_suspend();
+        suspend_asked = true;
+    } else if (!stopped && suspended) {
+        cog_loop_resume();
+    }
+}
+
+void cog_system_poll_low_memory(void) {
+    pthread_mutex_lock(&app.lock);
+    bool low = app.low_memory;
+    app.low_memory = false;
+    pthread_mutex_unlock(&app.lock);
+    if (low) cog_loop_low_memory();
+}
+
+void cog_android_record_low_memory(ANativeActivity *) {
+    tell_cog_thread(&app.low_memory, true);
+}
+
+void cog_android_back(bool down) {
+    if (!down) cog_event_record((cog_event){COG_EVENT_CLOSE});
+}
+
+// The UI thread's onStart: resumes the app after a stop; the first start finds none.
+static void start(ANativeActivity *) {
+    tell_cog_thread(&app.stopped, false);
+}
+
+// The UI thread's onStop: suspends the app, waiting for the last update and the writes in flight.
+static void stop(ANativeActivity *) {
+    tell_cog_thread(&app.stopped, true);
+    wait_for_cog_thread(stop_answered, "the last update before the stop");
+}
+
+// The window's focus, as Android gives it, for the window's report at step 1: the UI thread's.
+static void record_window_focus(bool focused) {
+    tell_cog_thread(&app.focused, focused);
+}
+
+// The UI thread's onWindowFocusChanged, which cog sets here alone, since Android keeps one per callback: it hands the
+// focus to each module that follows it, the window's report and the window's settings, which set API 29's fullscreen
+// flags again.
+static void dispatch_window_focus(ANativeActivity *activity, int focused) {
+    record_window_focus(focused);
+    cog_android_window_focus_changed(activity, focused);
+}
+
+// Step 1: the app's lifecycle followed, the display reported where it was read again, the window opened if a setter
+// asked for it, what CogActivity's text field typed handed to input, then the native window followed and the input
+// queue read.
 static void begin_frame(void) {
+    follow_lifecycle();
     cog_android_display_follow();
     cog_window_begin_frame(open_window, apply_window_changes);
     cog_android_take_text_edits();
@@ -230,6 +410,7 @@ static void use_window_hooks(void) {
 static void end_loop(void) {
     cog_loop_stop();
     if (native_window.held) drop_native_window();
+    answer_ui_thread(&app.looping, false);
 }
 
 // The choreographer's frame callback, posted and not yet called: cog's thread's.
@@ -256,9 +437,14 @@ static void wait_for_tick(void) {
 
 void cog_run(void) {
     use_window_hooks();
+    // onStop waits only for a running loop to suspend.
+    answer_ui_thread(&app.looping, true);
     cog_loop_start();
     while (cog_loop_frame()) {
-        if (native_window.held)
+        settle_lifecycle();
+        if (app.suspended)
+            ALooper_pollOnce(-1, nullptr, nullptr, nullptr);
+        else if (native_window.held)
             wait_for_tick();
         else
             cog_loop_sleep();
@@ -305,6 +491,7 @@ int cog_test_run(const cog_test_desc *given, cog_test_fn body, void *payload) {
         if (cog_hooks.acquire == cog_gfx_acquire_offscreen) cog_gfx_open_offscreen(reported_pixels);
     } else {
         use_window_hooks();
+        answer_ui_thread(&app.looping, true);
         cog_loop_start();
         cog_set_window_size(desc.size);
         cog_window_begin_frame(open_window, apply_window_changes);
@@ -326,8 +513,11 @@ static void *run_main(void *) {
     JavaVMAttachArgs attach = {.version = JNI_VERSION_1_6, .name = "cog"};
     if ((*java_vm)->AttachCurrentThread(java_vm, &env, &attach) != JNI_OK)
         cog_log(COG_LOG_FATAL, "Android: the main thread cannot attach to the Java VM");
-    native_window.looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+    cog_looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     game_main(1, main_arguments);
+    // The activity alive finished, whose onDestroy ends the process; with none alive, the next onCreate finishes its.
+    answer_ui_thread(&app.main_returned, true);
+    cog_android_finish_activity();
     // A thread attached to the VM must detach before it ends.
     (*java_vm)->DetachCurrentThread(java_vm);
     return nullptr;
@@ -340,9 +530,26 @@ static void configuration_changed(ANativeActivity *activity) {
     cog_android_window_configuration_changed(activity);
 }
 
-// The UI thread's onWindowFocusChanged, which several modules hear: the window sets API 29's fullscreen flags again.
-static void window_focus_changed(ANativeActivity *activity, int focused) {
-    cog_android_window_focus_changed(activity, focused);
+// Ends the process, as Android would keep it: what stdio holds written first, and no exit handlers, since Mali's driver
+// aborts at a normal exit.
+[[noreturn]] static void end_process(void) {
+    fflush(nullptr);
+    _Exit(0);
+}
+
+// The UI thread's onDestroy: lets the activity go, then, at a finish, ends the process, once main() has returned or,
+// at a finish the game did not ask for, once it has quit the loop and main() has returned, or answer_timeout has
+// passed.
+static void end_activity(ANativeActivity *activity) {
+    bool finishing = cog_android_activity_destroyed(activity);
+    bool main_returned = read_app_field(&app.main_returned);
+    if (!finishing && !main_returned) return;
+    if (!main_returned) {
+        cog_quit();
+        wake_cog_thread();
+        wait_for_cog_thread(main_has_returned, "main()'s return at a finish the game did not ask for");
+    }
+    end_process();
 }
 
 JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_t) {
@@ -352,13 +559,20 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity *activity, void *, size_
     cog_android_activity_created(activity);
     cog_android_window_created(activity);
     cog_android_input_created(activity);
-    // Each activity's native window, which the window's frames follow; activity.c hooks its onDestroy, input.c its
-    // input queue. The callbacks several modules hear are this file's, each calling theirs.
+    // Each activity's native window, which the window's frames follow, and its life; input.c hooks its input queue. A
+    // callback more than one module needs is set here alone, as a dispatcher.
     activity->callbacks->onConfigurationChanged = configuration_changed;
-    activity->callbacks->onWindowFocusChanged = window_focus_changed;
     activity->callbacks->onNativeWindowCreated = take_native_window;
     activity->callbacks->onNativeWindowDestroyed = give_back_native_window;
-    if (made_again) return;
+    activity->callbacks->onStart = start;
+    activity->callbacks->onStop = stop;
+    activity->callbacks->onWindowFocusChanged = dispatch_window_focus;
+    activity->callbacks->onLowMemory = cog_android_record_low_memory;
+    activity->callbacks->onDestroy = end_activity;
+    if (made_again) {
+        if (read_app_field(&app.main_returned)) ANativeActivity_finish(activity);
+        return;
+    }
     game_main = find_main();
     if (!game_main)
         cog_log(COG_LOG_FATAL, "Android: the game's library exports no main, which libcog.so calls: link it without "
