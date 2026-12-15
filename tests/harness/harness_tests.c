@@ -4,6 +4,7 @@
 #include "test.h"
 
 #include "cog.h"
+#include "core/core.h"
 
 #include <math.h>
 #include <string.h>
@@ -383,4 +384,47 @@ TEST(a_childs_output_drops_the_lines_the_system_wrote_and_keeps_its_own) {
                  "2026-12-13 09:32:32 test-harness[10292:28752] no milliseconds\n"
                  "2026-12-13 09:32:32.202 test-harness: no process id\n",
                  child.output);
+}
+
+// In the Simulator, a child the engine ends for want of a GPU adapter skips its test, quoting the engine's line, where
+// this process gets no Metal either; with Metal, and elsewhere, the test goes on past the spawn, failing as it would.
+
+TEST_CHILD(finds_no_gpu_adapter) {
+    cog_fail_engine("cog_run: no GPU adapter: forced by a test");
+}
+
+static void spawns_a_child_finding_no_gpu_adapter(void) {
+    struct test_child child;
+    SPAWN(finds_no_gpu_adapter, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+#if TARGET_OS_SIMULATOR
+static bool (*metals_answer)(void);
+
+static bool no_metal(void) {
+    return false;
+}
+
+static bool metal(void) {
+    return true;
+}
+
+static void give_metals_answer_back(void) {
+    test_gets_metal = metals_answer;
+}
+#endif
+
+TEST(in_the_simulator_a_child_finding_no_gpu_adapter_skips_its_test_where_the_process_gets_no_metal) {
+#if TARGET_OS_SIMULATOR
+    metals_answer = test_gets_metal;
+    test_at_end(give_metals_answer_back);
+    test_gets_metal = no_metal;
+    CHECK_EQ_INT(TEST_SKIPPED, run(spawns_a_child_finding_no_gpu_adapter));
+    CHECK_EQ_STR("SPAWN(finds_no_gpu_adapter): the process spawned in the Simulator gets no Metal: cog_run: no GPU "
+                 "adapter: forced by a test\n",
+                 message);
+    test_gets_metal = metal;
+#endif
+    CHECK_EQ_INT(TEST_FAILED, run(spawns_a_child_finding_no_gpu_adapter));
 }

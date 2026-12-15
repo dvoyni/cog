@@ -1,8 +1,0 @@
-// platform's functions the native systems but macOS, Windows, Linux and Android still stub where those implement
-// them: each does nothing and returns its zero value until its system's ticket implements it, moving it out of this
-// file. iOS's cog_test_run comes with #1639.
-
-#include "core/core.h"
-#include "cog_test.h"
-
-int cog_test_run(const cog_test_desc *, cog_test_fn, void *) { return 0; }

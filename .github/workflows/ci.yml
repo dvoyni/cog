@@ -548,6 +548,24 @@ jobs:
           name: zips-macos
           path: zig-out/*.zip
           if-no-files-found: error
+      # iOS's tests spawned in the Simulator (architecture.md, Testing), in both
+      # thread modes, on a device of the job's own: an iPhone of the newest iOS
+      # runtime the runner has, any one, as the Simulator's GPU is the Mac's,
+      # booted headless. They come after the zips' upload, so a failing run
+      # leaves the zips and every check before it.
+      - name: Simulator booted
+        if: ${{ !cancelled() }}
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last')
+          iphone=$(jq -r '[.supportedDeviceTypes[] | select(.productFamily == "iPhone")] | last | .identifier' <<< "$runtime")
+          udid=$(xcrun simctl create cog-tests "$iphone" "$(jq -r .identifier <<< "$runtime")")
+          xcrun simctl bootstatus "$udid" -b
+      - name: Simulator
+        if: ${{ !cancelled() }}
+        run: zig build test -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
+      - name: Simulator single-thread
+        if: ${{ !cancelled() }}
+        run: zig build test -Dtarget=aarch64-ios-simulator -Dsingle-thread 2>&1 | tee -a zig-build.log
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

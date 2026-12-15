@@ -17,6 +17,11 @@
 #include <signal.h>
 #endif
 
+#if TARGET_OS_SIMULATOR
+#include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
+#endif
+
 #if defined(_WIN32)
 #include <windows.h>
 #elif !defined(__wasm__)
@@ -523,6 +528,19 @@ static bool run_process(const char *const *argv, struct test_child *child, const
 #endif
 }
 
+#if TARGET_OS_SIMULATOR
+// Whether Metal gives this process a device: Metal's MTLCreateSystemDefaultDevice, which the engine's libraries link,
+// looked up since the harness is C. Its device, retained, is let go at once.
+static bool process_gets_metal(void) {
+    CFTypeRef (*default_device)(void) = (CFTypeRef (*)(void))dlsym(RTLD_DEFAULT, "MTLCreateSystemDefaultDevice");
+    CFTypeRef device = default_device ? default_device() : nullptr;
+    if (device) CFRelease(device);
+    return device;
+}
+
+bool (*test_gets_metal)(void) = process_gets_metal;
+#endif
+
 bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {
 #if defined(__wasm__)
     // A page of this program's own stands for the child's process.
@@ -555,7 +573,20 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     path = module;
 #endif
     const char *argv[] = {path, "--child", name, nullptr};
-    return run_process(argv, child, what, file, line);
+    if (!run_process(argv, child, what, file, line)) return false;
+#if TARGET_OS_SIMULATOR
+    // A process spawned in the Simulator may get no Metal, as where the Mac lends the Simulator no GPU: the engine, in
+    // gfx's native device, then ends the child finding no GPU adapter. Where this process, which the child's Simulator
+    // runs too, gets none either, the test skips, as on a machine lacking what it needs; with Metal, it fails.
+    const char *no_adapter = child->exit_code == 1 ? strstr(child->output, "ERROR: cog_run: no GPU adapter: ") : nullptr;
+    if (no_adapter && !test_gets_metal()) {
+        const char *message = no_adapter + strlen("ERROR: ");
+        test_skip("%s: the process spawned in the Simulator gets no Metal: %.*s", what, (int)strcspn(message, "\n"),
+                  message);
+        return false;
+    }
+#endif
+    return true;
 #endif
 }
 
