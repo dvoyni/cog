@@ -11,7 +11,8 @@
 // new run starts from it; a close asks whether to save, and confirming saves and quits; the debug key and the touch
 // gesture lose the device, and the game comes back under its loading screen drawing as before; and a low memory
 // warning unloads the level loaded ahead. The game's data reaches it through a file system the tests provide, holding
-// its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's.
+// its files embedded, and its saves go to a home of the tests' own, so they read and write no folder of anyone's; on
+// the web, to the page's IndexedDB database, which each child starting anew deletes.
 
 // setenv, unsetenv and mkdtemp, for the saves' home, which glibc declares only when asked.
 #define _DEFAULT_SOURCE
@@ -133,6 +134,14 @@ static const cog_fs_reader data_reader = {data_read, data_stat, data_list, nullp
 
 // ---- the saves' home
 
+#if defined(__wasm__)
+// On the web the saves go to the IndexedDB database named after the app, which every child of the program's page
+// shares: a child starting anew deletes it, which IndexedDB finishes before the game opens it, and one starting from
+// the save the child before it made keeps it.
+static void use_saves(bool from_last_save) {
+    if (!from_last_save) test_web_run_script("indexedDB.deleteDatabase(\"" APP_NAME "\"); return 0;");
+}
+#else
 // The user data folder the game's saves go to is pointed into a home of the tests' own: APPDATA at it on Windows,
 // XDG_DATA_HOME on Linux and HOME on macOS. A test whose children share one names it in SAVES_HOME; any other child
 // makes its own, removed as it exits.
@@ -158,10 +167,6 @@ static bool make_home(char home[PATH_SIZE]) {
         snprintf(home, PATH_SIZE, "%swickwalk-tests-%lu-%u", temp, (unsigned long)GetCurrentProcessId(), n);
         if (CreateDirectoryA(home, nullptr)) return true;
     }
-    return false;
-#elif defined(__wasm__)
-    // wasi-libc has no mkdtemp, and on the web this program is built but never run, its tests needing what is still
-    // stubbed there.
     return false;
 #else
     const char *temp = getenv("TMPDIR");
@@ -229,6 +234,12 @@ static void use_saves_home(void) {
 #endif
 }
 
+// Natively a child starting from the last save finds it in the home SAVES_HOME names.
+static void use_saves(bool) {
+    use_saves_home();
+}
+#endif
+
 // Spawns a child running the game, but on Android, where a plain executable saves into its own folder, which no
 // variable points into the tests' home, and the game shows a phone's touch controls over what its checks read: #1666
 // settles both with the rest of its suite there.
@@ -239,14 +250,18 @@ static void use_saves_home(void) {
 #endif
 
 // Starts the game as its main() does, its data mounted in its pack's place and its saves in the tests' home, and runs
-// checks offscreen in place of cog_run, with no audio device.
-static void run_game(void (*checks)(void)) {
+// checks offscreen in place of cog_run, with no audio device; from_last_save, from the save the child before made.
+static void run_game_saved(void (*checks)(void), bool from_last_save) {
     checks_run = checks;
-    use_saves_home();
+    use_saves(from_last_save);
     game_start(cog_fs_create(&data_reader, nullptr));
     cog_on_render(render, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {width, height}}, body,
                                  nullptr));
+}
+
+static void run_game(void (*checks)(void)) {
+    run_game_saved(checks, false);
 }
 
 // The glyphs of a line of help, laid out as its node lays it out, from the node's place: their count.
@@ -878,6 +893,9 @@ TEST(a_cubes_face_toward_the_moon_is_brighter_than_its_far_face_which_the_ambien
 
 // ---- closing
 
+// What the save holds, saved as the game quits from its first yard.
+static const char save_written_on_quitting[] = "wickwalk 1\nlevel 0\nyard 1\nscore 0\n";
+
 static void closes(void) {
     CHECK(settle());
     // Closing asks whether to save, holding the yard still, and Esc plays on.
@@ -901,6 +919,7 @@ static void closes(void) {
     CHECK(game.closing);
     cog_test_key_down(COG_KEY_Y);
     CHECK(!cog_test_step());
+#if !defined(__wasm__)
     char paths[4][PATH_SIZE];
     save_paths(saves_home, paths);
     FILE *save = fopen(paths[0], "rb");
@@ -908,18 +927,43 @@ static void closes(void) {
     char text[64] = "";
     size_t read = fread(text, 1, sizeof text - 1, save);
     fclose(save);
-    CHECK_EQ_STR("wickwalk 1\nlevel 0\nyard 1\nscore 0\n", text);
+    CHECK_EQ_STR(save_written_on_quitting, text);
     CHECK(read > 0);
+#endif
 }
 
 TEST_CHILD(wickwalk_closes) {
     run_game(closes);
 }
 
+#if defined(__wasm__)
+// On the web the save is in IndexedDB, which the engine reads alone, so a child of its own prints it.
+static void printing_the_save(void) {
+    cog_file save = cog_file_read(SAVE_PATH);
+    while (cog_file_poll(save) == COG_FILE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_FILE_READY, cog_file_poll(save));
+    cog_bytes data = cog_file_get_data(save);
+    printf("%.*s", (int)data.size, (const char *)data.ptr);
+    cog_file_close(save);
+}
+
+TEST_CHILD(wickwalk_prints_the_save) {
+    checks_run = printing_the_save;
+    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves", 0);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {16, 16}}, body,
+                                 nullptr));
+}
+#endif
+
 TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_game) {
     struct test_child child;
     SPAWN_GAME(wickwalk_closes, &child);
     check_child(&child);
+#if defined(__wasm__)
+    SPAWN(wickwalk_prints_the_save, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR(save_written_on_quitting, after_version(&child));
+#endif
 }
 
 // ---- two fingers on the touch controls
@@ -1152,20 +1196,24 @@ static void starts_from_save(void) {
 }
 
 TEST_CHILD(wickwalk_starts_from_save) {
-    run_game(starts_from_save);
+    run_game_saved(starts_from_save, true);
 }
 
+#if !defined(__wasm__)
 static char shared_home[PATH_SIZE];
 
 static void remove_shared_home(void) {
     set_variable(SAVES_HOME, nullptr);
     remove_home(shared_home);
 }
+#endif
 
 TEST(a_save_made_as_the_app_suspends_reads_back_and_a_new_run_starts_from_it) {
+#if !defined(__wasm__)
     CHECK(make_home(shared_home));
     set_variable(SAVES_HOME, shared_home);
     test_at_end(remove_shared_home);
+#endif
     struct test_child child;
     SPAWN_GAME(wickwalk_saves, &child);
     check_child(&child);

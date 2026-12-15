@@ -564,6 +564,8 @@ COG_THREADSAFE cog_platform_info cog_get_platform_info(void);
 
 ### Device
 
+On Android, `cog_vibrate` needs the `VIBRATE` permission in the game's manifest: without it, Android's refusal is logged once and nothing vibrates. See architecture.md.
+
 ```c
 COG_THREADSAFE void cog_open_url(const char *url);           // system browser, url with its scheme ("https:"); on web a new tab, at the next click or key press, of the last url asked
 COG_THREADSAFE void cog_set_keep_awake(bool awake);          // default true: the screen does not sleep while the game runs

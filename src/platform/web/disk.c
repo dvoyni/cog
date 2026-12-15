@@ -3,8 +3,10 @@
 // file as one record keyed by its path under the root. cog.js's disk.js runs each operation, a fetch or a HEAD request,
 // or an IndexedDB request, and answers through the exports below once it is done, so no call blocks.
 //
-// A missing file answers not found; any other failure fails, logged with the path and why. A read's bytes are copied
-// into the game's memory and held by its request until the file space releases them.
+// A missing file answers not found; any other failure fails, logged with the path and why, but the HTTP disk's list,
+// which fails at once unlogged, since HTTP cannot list: the file space logs it where no other mount lists the
+// directory. A read's bytes are copied into the game's memory and held by its request until the file space releases
+// them.
 
 #include "platform/platform.h"
 #include "core/core.h"
@@ -48,6 +50,17 @@ typedef struct disk_task {
     disk_task *task, operation operation, const char *database, size_t database_length, const char *location,
     size_t location_length, const void *data, size_t data_size);
 
+// The writes and removes handed to cog.js and not yet answered, which the browser completes on its own.
+static uint32_t writes_in_browser;
+
+static bool is_write_or_remove(operation operation) {
+    return operation == operation_write || operation == operation_remove;
+}
+
+uint32_t cog_web_disk_writes_in_browser(void) {
+    return writes_in_browser;
+}
+
 // root and path joined by a slash, or either alone where the other is empty, without a trailing slash, from cog_alloc.
 static char *join(const char *root, const char *path) {
     size_t root_length = strlen(root), path_length = strlen(path);
@@ -67,6 +80,7 @@ static void free_task(disk_task *task) {
 
 // Ends task: its request completed with result and nothing more, and task freed.
 static void end_task(disk_task *task, cog_fs_result result) {
+    if (is_write_or_remove(task->operation)) writes_in_browser--;
     switch (task->operation) {
     case operation_read: cog_fs_complete_read(task->request, result, (cog_bytes){}); break;
     case operation_stat: cog_fs_complete_stat(task->request, result, (cog_fs_entry){}); break;
@@ -143,6 +157,7 @@ static void start_operation(void *payload, cog_fs_request request, operation ope
     web_disk *disk = payload;
     disk_task *task = cog_alloc(sizeof *task);
     *task = (disk_task){disk, request, operation, join(disk->root, path)};
+    if (is_write_or_remove(operation)) writes_in_browser++;
     size_t database_length = disk->database ? strlen(disk->database) : 0;
     cog_web_disk_start(task, operation, disk->database, database_length, task->location, strlen(task->location),
                        data.ptr, data.size);
@@ -157,7 +172,9 @@ static void disk_stat(void *payload, cog_fs_request request, const char *path) {
 }
 
 static void disk_list(void *payload, cog_fs_request request, const char *path) {
-    start_operation(payload, request, operation_list, path, (cog_bytes){});
+    web_disk *disk = payload;
+    if (!disk->database) cog_fs_complete_list(request, COG_FS_ERROR, nullptr, 0);
+    else start_operation(payload, request, operation_list, path, (cog_bytes){});
 }
 
 static void disk_write(void *payload, cog_fs_request request, const char *path, cog_bytes data) {

@@ -7,10 +7,14 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 char **system_start(int *, char **argv) {
     return argv;
@@ -98,6 +102,48 @@ bool system_remove_tree(const char *path) {
 
 bool system_make_executable(const char *path) {
     return chmod(path, 0755) == 0;
+}
+
+// The command, as a line naming what failed, from allocate.
+static char *make_command_line(const char *const *argv) {
+    size_t length = 1;
+    for (const char *const *arg = argv; *arg; arg++) length += strlen(*arg) + 1;
+    char *line = allocate(length);
+    line[0] = '\0';
+    for (const char *const *arg = argv; *arg; arg++) strcat(strcat(line, arg == argv ? "" : " "), *arg);
+    return line;
+}
+
+void system_run(const char *const *argv) {
+    pid_t pid;
+    int error = posix_spawn(&pid, argv[0], nullptr, nullptr, (char *const *)argv, environ);
+    if (error) fail("%s: cannot run it: %s", argv[0], strerror(error));
+    int status;
+    while (waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) fail("%s: cannot wait for it: %s", argv[0], strerror(errno));
+    if (!WIFEXITED(status)) fail("%s: ended by signal %d", make_command_line(argv), WTERMSIG(status));
+    if (WEXITSTATUS(status) != 0) fail("%s: exited with %d", make_command_line(argv), WEXITSTATUS(status));
+}
+
+char *system_find_program(const char *name) {
+    const char *list = getenv("PATH");
+    for (const char *at = list ? list : ""; *at;) {
+        size_t length = strcspn(at, ":");
+        // An empty entry is the current folder.
+        char *folder = length ? allocate(length + 1) : join("", ".");
+        if (length) memcpy(folder, at, length), folder[length] = '\0';
+        char *path = join(folder, name);
+        free(folder);
+        if (system_kind(path) == entry_file && access(path, X_OK) == 0) return path;
+        free(path);
+        at += length + (at[length] == ':');
+    }
+    return nullptr;
+}
+
+const char *system_home(void) {
+    const char *home = getenv("HOME");
+    return home && home[0] ? home : nullptr;
 }
 
 const char *system_error(void) {

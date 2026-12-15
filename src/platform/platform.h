@@ -267,6 +267,18 @@ bool cog_gamepad_slot_ok(const char *call, uint32_t slot);
 bool cog_gamepad_button_ok(const char *call, cog_gamepad_button button);
 bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis);
 
+#if defined(__linux__)
+// ---- Evdev keys (architecture.md, Input): platform/posix/evdev_keys.c's, Linux's and Android's
+
+// The cog_key of the key of evdev code, as linux/input-event-codes.h numbers them: what Wayland's wl_keyboard.key
+// carries, an X11 keycode less 8, and an Android key event's scan code. COG_KEY_UNKNOWN for a code cog names no key
+// for.
+cog_key cog_linux_key_of_evdev_code(uint32_t code);
+
+// The codes cog_linux_key_of_evdev_code reads: every evdev code it names a key for is below this.
+constexpr uint32_t cog_linux_evdev_code_count = 128;
+#endif
+
 // ---- Gamepad mappings (architecture.md, Input)
 
 // Windows and Linux map a raw device to the standard layout through SDL_GameControllerDB, embedded in their libraries
@@ -375,7 +387,9 @@ cog_gamepad_layout_state cog_gamepad_apply_mapping(const cog_gamepad_mapping *ma
 uint32_t cog_file_writes_in_flight(void);
 
 // Waits until no write or remove is in flight. Where there are no workers, it runs the background items meanwhile, by
-// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them.
+// cog_hooks.clock, as frames do, for the disk file systems' and the game's own to complete them. On the web, whose
+// browser completes the read-write disk's writes only once the game gives control back, a test's step waits for its
+// frames once those are all that is left, and elsewhere it leaves them to the browser then.
 void cog_file_wait_for_writes(void);
 
 // Whether both of size's sides are more than 0; if not, fails call: for the window's sizes and a test's.
@@ -674,6 +688,14 @@ void cog_web_gamepads_stop(void);
 // Each frame's, at step 1, doing nothing unless started: connects and disconnects the pads as the events heard since
 // tell, connects those left out while a slot is free, and reads every connected pad from navigator.getGamepads().
 void cog_web_read_gamepads(void);
+
+// From platform/web/run.c, for the writes the browser completes once the game gives control back: in a test's step,
+// waits for the browser's next animation frame through JSPI and returns true; elsewhere, in cog_run's frames or the
+// step a visibility change runs, returns false at once, since nothing can wait there.
+bool cog_web_wait_for_frame_in_test(void);
+
+// From platform/web/disk.c: the read-write disk's writes and removes handed to IndexedDB and not yet answered.
+uint32_t cog_web_disk_writes_in_browser(void);
 #endif
 
 #if defined(_WIN32)
@@ -984,10 +1006,85 @@ bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
 // cog_loop_low_memory, and cog's thread is woken for it.
 void cog_android_record_low_memory(ANativeActivity *activity);
 
-// Back, down or let go, on cog's thread, as the input queue reads it and finishes it as handled, so the activity never
-// finishes by itself: let go, it is a close request, which cog_on_window_close's callback gets, or which quits with
-// none.
+// A call into the activity alive's native side, such as ANativeActivity_setWindowFlags.
+typedef void (*cog_android_native_activity_fn)(ANativeActivity *activity, void *payload);
+
+// Calls fn with the activity alive and payload, from any thread, under the lock cog_android_call_activity takes, and
+// gives whether it did: whatever the activity's class, but not outside an app or between an onDestroy and the next
+// onCreate. fn must not wait for the UI thread, nor call either again.
+bool cog_android_call_native_activity(cog_android_native_activity_fn fn, void *payload);
+
+// ---- Android's device calls (architecture.md, Platform info and device): platform/android/device.c's
+
+// Called by each ANativeActivity_onCreate, on the UI thread with the activity's lock held: keep-awake set on activity
+// as the game wants it.
+void cog_android_device_take_activity(ANativeActivity *activity);
+
+// The one place each device call reaches Android, on cog's main thread inside cog_android_call_activity: the real
+// calls unless a test puts stand-ins in place. cog_android_start_activity calls the activity's startActivity(intent),
+// and cog_android_vibrate the vibrator's vibrate(VibrationEffect.createOneShot(milliseconds, amplitude)), amplitude
+// from 1 to 255 or -1, Vibrator.DEFAULT_AMPLITUDE. Either may leave a Java exception pending, which the caller logs.
+extern void (*cog_android_start_activity)(JNIEnv *env, jobject activity, jobject intent);
+extern void (*cog_android_vibrate)(JNIEnv *env, jobject vibrator, jlong milliseconds, jint amplitude);
+
+// ---- Android's input (architecture.md, Input and Platform code): platform/android/input.c's
+
+// Called by each ANativeActivity_onCreate, on the UI thread: hooks the activity's input queue, which cog's thread
+// attaches to its looper and reads, and its configuration changes, as a keyboard comes or goes, at which cog's thread
+// reads the keys' labels again.
+void cog_android_input_created(ANativeActivity *activity);
+
+// cog's thread's, at each frame's step 1 and as its looper finds input waiting: reads every event the activity's
+// input queue holds, each handed to the IME first, then read as below and finished, handled for what cog reports and
+// not for the rest, so the volume, media and power keys stay the phone's. Motions of other than pointers are left to
+// the gamepads. A queue taken back lifts every finger down. Does nothing in a plain executable.
+void cog_android_read_input(void);
+
+// cog's thread's, as text input turns on or off: while it is on, each key going down or repeating types its character
+// in its keyboard's KeyCharacterMap, a dead key's accent combined with the next, unless Ctrl or Meta is held. Turning
+// it off drops an accent pending.
+void cog_android_set_key_typing(bool enabled);
+
+// Back going down, but for its repeats, or up, which cog_android_read_input finishes as handled, so the activity never
+// finishes by itself: cog's thread's, run.c's. Let go, it is a close request, which cog_on_window_close's callback
+// gets, or which quits with none.
 void cog_android_back(bool down);
+
+// The most pointers one motion event carries, Android's MAX_POINTERS.
+constexpr uint32_t cog_android_pointer_limit = 16;
+
+// A motion event's pointers as AMotionEvent's getters give them.
+typedef struct cog_android_motion {
+    int32_t action; // AMotionEvent_getAction's: AMOTION_EVENT_ACTION_*, with the index of the pointer it is about
+    uint32_t pointer_count;                              // at most cog_android_pointer_limit
+    int32_t pointer_ids[cog_android_pointer_limit];      // Android's, which it gives again once a pointer is up
+    cog_vec2 pointer_positions[cog_android_pointer_limit]; // window pixels, the batch's latest
+} cog_android_motion;
+
+// Reads a pointer's motion as touches by its pointer id, which the shared input gives a fresh touch id each time it
+// goes down: a down, a pointer down, a move of every pointer, an up or a pointer up of the one it is about, at its
+// position, and a cancel lifting every finger down. Hovers and other actions are dropped. cog's thread's.
+void cog_android_read_motion(const cog_android_motion *motion);
+
+// A key event as AKeyEvent's getters give it.
+typedef struct cog_android_key_event {
+    int32_t action;       // AKEY_EVENT_ACTION_*
+    int32_t key_code;     // AKEYCODE_*
+    int32_t scan_code;    // the key's evdev code; 0 for none, as adb's input keyevent sends
+    int32_t meta_state;   // AMETA_*
+    int32_t repeat_count; // above 0 for the system's repeats
+    int32_t device_id;    // AInputEvent_getDeviceId's: whose KeyCharacterMap types it
+} cog_android_key_event;
+
+// The key of a key event: by its scan code through the evdev table, else by its key code at its US place;
+// COG_KEY_UNKNOWN where neither names one of cog's.
+cog_key cog_android_key_of_event(int32_t scan_code, int32_t key_code);
+
+// Reads a key event, and gives whether cog reports it, which finishes it as handled: Back, handed to
+// cog_android_back, and every key cog_android_key_of_event places, going down, repeating or going up, a repeat never a
+// press. What it types while key typing is on comes from its KeyCharacterMap, through JNI, so not in a plain
+// executable. cog's thread's.
+bool cog_android_read_key(const cog_android_key_event *event);
 
 // ---- Android's disks (architecture.md, Files: Disk roots)
 
@@ -1022,6 +1119,56 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 // count into *count: COG_FS_OK, or COG_FS_NOT_FOUND where path is no folder.
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
+
+// ---- The safe area (architecture.md, Window): platform/android/insets.c's
+
+// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels, gesture zones and the
+// keyboard left out.
+typedef struct cog_android_insets {
+    cog_insets cutout; // the display cutout's
+    cog_insets bars;   // the visible system bars'
+    // The window's sizes they are for: its metrics, {0, 0} at API 29, which tells none, so they fit any size; and the
+    // decor view's size laid out with them, {0, 0} until its layout, which a window kept off the cutout or the bars is
+    // smaller than its metrics by.
+    cog_size window_size;
+    cog_size laid_out_size;
+} cog_android_insets;
+
+// From any thread, the UI thread's listener among them: the insets as they now are, for the next
+// cog_android_report_safe_area.
+void cog_android_insets_told(const cog_android_insets *insets);
+
+// The main thread's, which Android's begin_frame calls once per frame right after it reports the window's state:
+// reports that state again with the safe area the insets told leave of its size, the window less the deeper of the
+// cutout's and the bars' at each edge, where it differs. Android tells a turn's insets before its size, so insets told
+// for other sizes wait for a report of one of theirs, those that fitted before kept meanwhile; with none told, as
+// without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
+// {0, 0}.
+void cog_android_report_safe_area(void);
+
+// ---- Typed text through CogActivity's field (architecture.md, Input and Platform code): platform/android/text.c's
+//
+// The field's watcher hands C each edit of its committed text, on the UI thread, which C records in order for the next
+// frame: each code point deleted becomes a Backspace pressed and released, and the text inserted is typed.
+
+// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted.
+void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length);
+// The UI thread's: the keyboard's action key, which becomes Enter pressed and released.
+void cog_android_record_action_key(void);
+// The main thread's, at step 1: hands input what the field recorded since the last take, in order.
+void cog_android_take_text_edits(void);
+
+// The main thread's, as the window opens or applies its changes: text input turned on or off, if changes set it, which
+// it asks the activity alive to follow; without CogActivity, or between activities, nothing is shown, and the next
+// activity follows it as it is made.
+void cog_android_apply_text_input(const cog_window_changes *changes);
+// Whether text input is on, as the last changes applied set it: what the field follows. From any thread.
+bool cog_android_text_input_enabled(void);
+
+// CogActivity's natives for its field, rows of activity.c's table: textInputEnabled, textEdited and actionKeyPressed.
+jboolean cog_android_native_text_input_enabled(JNIEnv *env, jclass cog_activity);
+void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted);
+void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
 #endif // COG_PLATFORM_H

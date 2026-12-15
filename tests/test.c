@@ -288,6 +288,20 @@ static void check_log(void) {
     }
 }
 
+// Natively, the file in COG_TEST_TRACE's folder that names the test this process runs, so that a CI step stopped in a
+// hang says which test it stopped in; removed once every test has run, so only a process stopped or crashed leaves
+// one. Empty without COG_TEST_TRACE, and for a child.
+static char trace_path[1024];
+
+// Writes name into the trace file, in place of the test before it.
+static void trace_test(const char *name) {
+    if (!trace_path[0]) return;
+    FILE *file = fopen(trace_path, "w");
+    if (!file) return;
+    fprintf(file, "%s\n", name);
+    fclose(file);
+}
+
 // Runs a test or a child with the harness as cog's log sink, or with cog's own console.
 static enum test_outcome run_with(const struct test *test, char *message, size_t size, bool harness_sinks) {
     struct run run = {.name = test->name, .outcome = TEST_PASSED, .message = message, .size = size};
@@ -299,6 +313,8 @@ static enum test_outcome run_with(const struct test *test, char *message, size_t
     if (harness_sinks) install_sink();
 #if defined(__wasm__)
     if (!outer) test_web_started(test->name, strlen(test->name));
+#else
+    if (!outer) trace_test(test->name);
 #endif
     // Each test's errors are logged at their first failure, however recently the test before failed the same way.
     cog_forget_logged_errors();
@@ -625,7 +641,20 @@ int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return end_process(run_child(argv[2]));
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;
+#if !defined(__wasm__)
+    const char *trace_folder = getenv("COG_TEST_TRACE");
+#if defined(_WIN32)
+    unsigned long process_id = GetCurrentProcessId();
+#else
+    unsigned long process_id = (unsigned long)getpid();
+#endif
+    if (trace_folder && *trace_folder)
+        snprintf(trace_path, sizeof trace_path, "%s/%s-%lu.txt", trace_folder, program_name(program), process_id);
+#endif
     struct test_counts counts = test_run(first, filter, stdout);
+#if !defined(__wasm__)
+    if (trace_path[0]) remove(trace_path);
+#endif
     printf("%s: %d passed, %d failed, %d skipped\n", argc > 0 ? program_name(argv[0]) : "tests",
            counts.passed, counts.failed, counts.skipped);
     return end_process(counts.failed ? 1 : 0);

@@ -1,0 +1,519 @@
+// cogtool bundle android (architecture.md, Shipping: Android): <name>.apk from the game's shared library for each
+// ABI given,
+//
+//     AndroidManifest.xml      from manifest_template, linked by aapt2 against the target SDK's android.jar
+//     resources.arsc           aapt2's
+//     classes.dex              CogActivity's, from the Android cog zip, given as --cog
+//     lib/<abi>/lib<name>.so   each library, in arm64-v8a or x86_64 by its ELF header, and libcog.so beside it where
+//                              it loads it
+//     assets/                  the --files folder's files and NOTICES.txt, where cog_fs_create_disk("") reads
+//
+// every entry stored, so the libraries load from the APK and the assets read in place, aligned by zipalign to 16 KB
+// pages and signed by apksigner with the debug key, ~/.android/debug.keystore, which keytool makes where missing, as
+// Android Studio does. It is made in <name>.apk.tmp beside the APK, then moved over it, so a failure leaves no
+// partial APK.
+
+#include "cogtool.h"
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+// The oldest Android cog runs on, and the one the APK targets, whose android.jar the manifest links against.
+constexpr int min_sdk = 29;
+constexpr int target_sdk = 35;
+
+// The oldest build-tools whose zipalign aligns to 16 KB pages, with -P, and the ones to install, which cog's dex is
+// made with.
+constexpr unsigned oldest_build_tools = 35;
+static const char build_tools_package[] = "build-tools;37.0.0";
+
+#if defined(_WIN32)
+static const char executable_suffix[] = ".exe";
+#else
+static const char executable_suffix[] = "";
+#endif
+
+// The ABIs cog builds for Android, and the Zig target each is built with.
+typedef struct abi {
+    uint16_t machine;
+    const char *name, *target;
+} abi;
+
+static const abi abis[] = {
+    {elf_machine_aarch64, "arm64-v8a", "aarch64-linux-android"},
+    {elf_machine_x86_64, "x86_64", "x86_64-linux-android"},
+};
+constexpr size_t abi_count = sizeof abis / sizeof *abis;
+
+// The debug key, as Android Studio makes it.
+static const char debug_alias[] = "androiddebugkey";
+static const char debug_password[] = "android";
+
+// ---- the tools
+
+// The formatted problem, in a buffer the next call reuses.
+[[gnu::format(printf, 1, 2)]] static const char *format_problem(const char *format, ...) {
+    static char text[2048];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    return text;
+}
+
+// The file named name in folder, with the suffix after it, from allocate; NULL where it is no file.
+static char *find_file(const char *folder, const char *name, const char *suffix) {
+    char *named = allocate(strlen(name) + strlen(suffix) + 1);
+    strcat(strcpy(named, name), suffix);
+    char *path = join(folder, named);
+    free(named);
+    if (system_kind(path) == entry_file) return path;
+    free(path);
+    return nullptr;
+}
+
+// The leading number of a build-tools folder's name, its major version; 0 where it has none.
+static unsigned major_version(const char *name) {
+    return *name >= '0' && *name <= '9' ? (unsigned)strtoul(name, nullptr, 10) : 0;
+}
+
+// Whether version a, dot-joined numbers, is older than b, number by number.
+static bool is_older_version(const char *a, const char *b) {
+    while (*a || *b) {
+        char *a_end, *b_end;
+        unsigned long x = strtoul(a, &a_end, 10), y = strtoul(b, &b_end, 10);
+        if (x != y) return x < y;
+        if (a_end == a || b_end == b) return strcmp(a, b) < 0;
+        a = a_end + (*a_end == '.'), b = b_end + (*b_end == '.');
+    }
+    return false;
+}
+
+// The newest build-tools folder in sdk of oldest_build_tools or later, from allocate; NULL where there is none.
+static char *find_newest_build_tools(const char *sdk) {
+    char *all = join(sdk, "build-tools");
+    const char *newest = nullptr;
+    entry *entries = nullptr;
+    size_t count = 0;
+    if (system_kind(all) == entry_folder) entries = system_list(all, &count);
+    for (size_t i = 0; i < count; i++)
+        if (entries[i].kind == entry_folder && major_version(entries[i].name) >= oldest_build_tools &&
+            (!newest || is_older_version(newest, entries[i].name)))
+            newest = entries[i].name;
+    char *path = newest ? join(all, newest) : nullptr;
+    for (size_t i = 0; i < count; i++) free(entries[i].name);
+    free(entries);
+    free(all);
+    return path;
+}
+
+// Finds the build-tools and android.jar in the SDK; NULL, else what is missing.
+static const char *find_sdk_tools(android_tools *tools) {
+    const char *variable = "ANDROID_HOME", *sdk = getenv(variable);
+    if (!sdk || !sdk[0]) variable = "ANDROID_SDK_ROOT", sdk = getenv(variable);
+    if (!sdk || !sdk[0])
+        return "no Android SDK: neither ANDROID_HOME nor ANDROID_SDK_ROOT names one; install one with Android Studio "
+               "or the command-line tools' sdkmanager, and set ANDROID_HOME to it";
+    if (system_kind(sdk) != entry_folder)
+        return format_problem("%s %s: not a folder; set it to the Android SDK's folder", variable, sdk);
+    char *build_tools = find_newest_build_tools(sdk);
+    if (!build_tools)
+        return format_problem("the Android SDK %s holds no build-tools %u or later, whose zipalign aligns to 16 KB "
+                              "pages; sdkmanager \"%s\" installs them",
+                              sdk, oldest_build_tools, build_tools_package);
+    char *lib = join(build_tools, "lib");
+    tools->aapt2 = find_file(build_tools, "aapt2", executable_suffix);
+    tools->zipalign = find_file(build_tools, "zipalign", executable_suffix);
+    tools->apksigner_jar = find_file(lib, "apksigner.jar", "");
+    free(lib);
+    const char *missing = !tools->aapt2           ? "aapt2"
+                          : !tools->zipalign      ? "zipalign"
+                          : !tools->apksigner_jar ? "lib/apksigner.jar"
+                                                  : nullptr;
+    if (missing)
+        return format_problem("the Android build-tools %s hold no %s; sdkmanager \"%s\" installs whole ones",
+                              build_tools, missing, build_tools_package);
+    free(build_tools);
+    char platform[64];
+    snprintf(platform, sizeof platform, "platforms/android-%d", target_sdk);
+    char *platform_folder = join(sdk, platform);
+    tools->android_jar = find_file(platform_folder, "android.jar", "");
+    free(platform_folder);
+    if (!tools->android_jar)
+        return format_problem("the Android SDK %s holds no %s/android.jar, which the manifest is linked against; "
+                              "sdkmanager \"platforms;android-%d\" installs it",
+                              sdk, platform, target_sdk);
+    return nullptr;
+}
+
+// Finds java and keytool; NULL, else what is missing.
+static const char *find_jdk(android_tools *tools) {
+    static const char how_to_install[] = "install a JDK of version 17 or later and set JAVA_HOME to it";
+    const char *jdk = getenv("JAVA_HOME");
+    if (!jdk || !jdk[0]) {
+        tools->java = system_find_program("java");
+        tools->keytool = system_find_program("keytool");
+        if (!tools->java || !tools->keytool)
+            return format_problem("no JDK, which apksigner and keytool run on: JAVA_HOME names none, and PATH holds "
+                                  "no %s; %s",
+                                  tools->java ? "keytool" : "java", how_to_install);
+        return nullptr;
+    }
+    char *bin = join(jdk, "bin");
+    tools->java = find_file(bin, "java", executable_suffix);
+    tools->keytool = find_file(bin, "keytool", executable_suffix);
+    free(bin);
+    if (!tools->java || !tools->keytool)
+        return format_problem("JAVA_HOME %s: holds no JDK, as it has no bin/%s%s, which apksigner and keytool run "
+                              "on; %s",
+                              jdk, tools->java ? "keytool" : "java", executable_suffix, how_to_install);
+    return nullptr;
+}
+
+const char *android_find_tools(android_tools *tools) {
+    *tools = (android_tools){};
+    const char *missing = find_sdk_tools(tools);
+    return missing ? missing : find_jdk(tools);
+}
+
+// ---- the libraries
+
+// The ABI of the library at path, from its ELF header, its file in *elf; fails naming a file that is not a shared
+// library for one of cog's ABIs.
+static const abi *read_library_abi(const char *path, elf_file *elf) {
+    static const char how_to_build[] = "build it for aarch64-linux-android or x86_64-linux-android";
+    const char *why = read_elf(path, elf);
+    if (why) fail("%s: not a shared library for arm64-v8a or x86_64: %s; %s", path, why, how_to_build);
+    const abi *found = nullptr;
+    for (size_t i = 0; i < abi_count; i++)
+        if (abis[i].machine == elf->machine) found = &abis[i];
+    if (!found)
+        fail("%s: a library for machine %u, not arm64-v8a or x86_64, the ABIs cog builds for Android; %s", path,
+             elf->machine, how_to_build);
+    if (elf->type != elf_type_shared || elf->interpreter)
+        fail("%s: an executable, not a shared library, which Android loads the game as; link it with -shared", path);
+    return found;
+}
+
+// Whether the library's file name is lib<name>.so, the name Android loads a library by.
+static bool is_library_name(const char *file_name) {
+    size_t length = strlen(file_name);
+    return length > 6 && strncmp(file_name, "lib", 3) == 0 && strcmp(file_name + length - 3, ".so") == 0;
+}
+
+// The cog zip's lib/libcog.so, from allocate, checked to be for the ABI of the library at path, which loads it.
+static char *find_libcog_for(const bundle *b, const char *path, const abi *library) {
+    char *libcog = join(b->cog, "lib/libcog.so");
+    if (system_kind(libcog) != entry_file)
+        fail("%s: it loads libcog.so, and --cog %s holds no lib/libcog.so; give the folder the Android cog zip it "
+             "linked against was unpacked into",
+             path, b->cog);
+    elf_file elf;
+    const char *why = read_elf(libcog, &elf);
+    if (why) fail("%s: %s", libcog, why);
+    if (elf.machine != library->machine)
+        fail("%s: it loads libcog.so, and --cog %s holds the libcog.so of another ABI than %s; give the %s cog zip, "
+             "or link libcog.a to bundle both ABIs",
+             path, b->cog, library->name, library->target);
+    return libcog;
+}
+
+void android_check(bundle *b) {
+    // The library given for each ABI so far.
+    const char *library_for_abi[abi_count] = {};
+    for (size_t i = 0; i < b->binary_count; i++) {
+        const char *path = b->binaries[i];
+        elf_file elf;
+        const abi *library = read_library_abi(path, &elf);
+        const char *name = base_name(path);
+        if (!is_library_name(name))
+            fail("%s: not named lib<name>.so, the name Android loads a library by; rename it", path);
+        if (i > 0 && strcmp(name, base_name(b->binaries[0])) != 0)
+            fail("%s and %s: named apart; the libraries for each ABI share one name, which CogActivity loads",
+                 b->binaries[0], path);
+        size_t index = (size_t)(library - abis);
+        if (library_for_abi[index])
+            fail("%s and %s: both for %s; give one library for each ABI", library_for_abi[index], path, library->name);
+        library_for_abi[index] = path;
+        if (elf.needs_libcog) free(find_libcog_for(b, path, library));
+    }
+    char *dex = join(b->cog, "classes.dex");
+    if (system_kind(dex) != entry_file)
+        fail("--cog %s: holds no classes.dex; give the folder an Android cog zip was unpacked into", b->cog);
+    free(dex);
+    android_tools tools;
+    const char *missing = android_find_tools(&tools);
+    if (missing) fail("%s", missing);
+}
+
+// ---- the manifest
+
+// The manifest, given the package, the version code, the version name, the label and the library's name, each but
+// the code as an attribute's text. Every configuration change Android 15 has is handled in place, so a turn or a
+// font change never restarts the game, and Back stays a key, which cog reads as a close request.
+static const char manifest_template[] =
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+    "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+    "    package=\"%s\"\n"
+    "    android:versionCode=\"%lld\"\n"
+    "    android:versionName=\"%s\">\n"
+    "    <uses-sdk android:minSdkVersion=\"%d\" android:targetSdkVersion=\"%d\"/>\n"
+    "    <application\n"
+    "        android:label=\"%s\"\n"
+    "        android:hasCode=\"true\"\n"
+    "        android:extractNativeLibs=\"false\"\n"
+    "        android:enableOnBackInvokedCallback=\"false\"\n"
+    "        android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\">\n"
+    "        <activity\n"
+    "            android:name=\"com.dvoyni.cog.CogActivity\"\n"
+    "            android:exported=\"true\"\n"
+    "            android:launchMode=\"singleTask\"\n"
+    "            android:configChanges=\"mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|"
+    "fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|"
+    "fontWeightAdjustment|grammaticalGender\">\n"
+    "            <meta-data android:name=\"android.app.lib_name\" android:value=\"%s\"/>\n"
+    "            <intent-filter>\n"
+    "                <action android:name=\"android.intent.action.MAIN\"/>\n"
+    "                <category android:name=\"android.intent.category.LAUNCHER\"/>\n"
+    "            </intent-filter>\n"
+    "        </activity>\n"
+    "    </application>\n"
+    "</manifest>\n";
+
+// text as an attribute's value that aapt2 reads back as text, from allocate: a backslash before each backslash and
+// quote, which aapt2 takes as escapes, and before a leading @ or ?, which it takes for a reference; then XML's &, <,
+// > and " escaped.
+static char *escape_attribute_text(const char *text) {
+    char *escaped = allocate(strlen(text) * 7 + 2), *at = escaped;
+    if (text[0] == '@' || text[0] == '?') *at++ = '\\';
+    for (const char *c = text; *c; c++) {
+        if (*c == '\\' || *c == '"' || *c == '\'') *at++ = '\\';
+        const char *entity = *c == '&'   ? "&amp;"
+                             : *c == '<' ? "&lt;"
+                             : *c == '>' ? "&gt;"
+                             : *c == '"' ? "&quot;"
+                                         : nullptr;
+        if (entity) memcpy(at, entity, strlen(entity)), at += strlen(entity);
+        else *at++ = *c;
+    }
+    *at = '\0';
+    return escaped;
+}
+
+// Writes the manifest at path, for the library named name, without lib and .so. Its version code is the time it is
+// bundled in minutes, so each bundle installs over the one before.
+static void write_manifest(const bundle *b, const char *name, const char *path) {
+    char *package = escape_attribute_text(b->id), *version = escape_attribute_text(b->version),
+         *label = escape_attribute_text(b->name), *library = escape_attribute_text(name);
+    long long code = (long long)time(nullptr) / 60;
+    int length = snprintf(nullptr, 0, manifest_template, package, code, version, min_sdk, target_sdk, label, library);
+    char *text = allocate((size_t)length + 1);
+    snprintf(text, (size_t)length + 1, manifest_template, package, code, version, min_sdk, target_sdk, label, library);
+    write_whole(path, text, (size_t)length);
+    free(text);
+    free(library);
+    free(label);
+    free(version);
+    free(package);
+}
+
+// ---- the zip
+
+// The CRC-32 of zip, of the size bytes at bytes, after crc, the one of the bytes before them.
+static uint32_t crc32_update(uint32_t crc, const uint8_t *bytes, size_t size) {
+    static uint32_t table[256];
+    if (!table[1])
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >> 1 : c >> 1;
+            table[i] = c;
+        }
+    crc = ~crc;
+    for (size_t i = 0; i < size; i++) crc = table[(crc ^ bytes[i]) & 0xff] ^ crc >> 8;
+    return ~crc;
+}
+
+// The CRC-32 of f's bytes, failing where it cannot be read or no longer has its size.
+static uint32_t compute_file_crc32(const found_file *f) {
+    FILE *in = system_open(f->source, "rb");
+    if (!in) fail("%s: cannot read it: %s", f->source, system_error());
+    static uint8_t buffer[1 << 16];
+    uint32_t crc = 0;
+    uint64_t read = 0;
+    for (size_t got; (got = fread(buffer, 1, sizeof buffer, in)) > 0; read += got)
+        crc = crc32_update(crc, buffer, got);
+    if (ferror(in)) fail("%s: cannot read it: %s", f->source, system_error());
+    fclose(in);
+    if (read != f->size) fail("%s: it changed while it was read", f->source);
+    return crc;
+}
+
+static void put_le16(uint8_t *at, uint16_t value) {
+    at[0] = (uint8_t)value, at[1] = (uint8_t)(value >> 8);
+}
+
+static void put_le32(uint8_t *at, uint32_t value) {
+    put_le16(at, (uint16_t)value), put_le16(at + 2, (uint16_t)(value >> 16));
+}
+
+// A zip entry's fields its local header and its central directory record share, from the version it needs on: 1.0,
+// UTF-8 names, stored, dated 1980-01-01 at 00:00 so the bytes depend on the files alone, its CRC-32, its sizes and its
+// name's length.
+static void put_entry_fields(uint8_t *at, uint32_t crc, uint32_t size, uint16_t name_length) {
+    put_le16(at, 10);
+    put_le16(at + 2, 0x0800);
+    put_le16(at + 4, 0);
+    put_le16(at + 6, 0);
+    put_le16(at + 8, 1 << 5 | 1);
+    put_le32(at + 10, crc);
+    put_le32(at + 14, size);
+    put_le32(at + 18, size);
+    put_le16(at + 22, name_length);
+    put_le16(at + 24, 0);
+}
+
+// Writes the zip at path holding each file at its path, stored. Fails where it would pass a zip's 4 GB or 65535
+// entries, which an APK needs no ZIP64 for.
+static void write_zip(const found_file *files, size_t count, const char *path) {
+    if (count >= UINT16_MAX) fail("%s: more than a zip's %u files", path, UINT16_MAX - 1);
+    FILE *out = system_open(path, "wb");
+    if (!out) fail("%s: cannot write it: %s", path, system_error());
+    uint32_t *crcs = allocate(count * sizeof *crcs), *offsets = allocate(count * sizeof *offsets);
+    uint64_t at = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t name_length = strlen(files[i].path);
+        if (at + 30 + name_length + files[i].size > UINT32_MAX)
+            fail("%s: its files come to more than a zip's 4 GB", path);
+        crcs[i] = compute_file_crc32(&files[i]);
+        offsets[i] = (uint32_t)at;
+        uint8_t header[30];
+        put_le32(header, 0x04034b50);
+        put_entry_fields(header + 4, crcs[i], (uint32_t)files[i].size, (uint16_t)name_length);
+        put_bytes(out, path, header, sizeof header);
+        put_bytes(out, path, files[i].path, name_length);
+        copy_file_into(out, path, &files[i]);
+        at += 30 + name_length + files[i].size;
+    }
+    uint64_t directory = at;
+    for (size_t i = 0; i < count; i++) {
+        size_t name_length = strlen(files[i].path);
+        // Made by 2.0, then the shared fields, no comment, on disk 0, with no attributes, and its local header's
+        // offset.
+        uint8_t record[46] = {};
+        put_le32(record, 0x02014b50);
+        put_le16(record + 4, 20);
+        put_entry_fields(record + 6, crcs[i], (uint32_t)files[i].size, (uint16_t)name_length);
+        put_le32(record + 42, offsets[i]);
+        put_bytes(out, path, record, sizeof record);
+        put_bytes(out, path, files[i].path, name_length);
+        at += sizeof record + name_length;
+    }
+    if (at > UINT32_MAX) fail("%s: its files come to more than a zip's 4 GB", path);
+    // The end of the central directory: on disk 0, its entries, its size and where it starts, and no comment.
+    uint8_t end[22] = {};
+    put_le32(end, 0x06054b50);
+    put_le16(end + 8, (uint16_t)count);
+    put_le16(end + 10, (uint16_t)count);
+    put_le32(end + 12, (uint32_t)(at - directory));
+    put_le32(end + 16, (uint32_t)directory);
+    put_bytes(out, path, end, sizeof end);
+    if (fclose(out) != 0) fail("%s: cannot write it: %s", path, system_error());
+    free(offsets);
+    free(crcs);
+}
+
+// ---- the APK
+
+// The debug key's keystore, from allocate: ~/.android/debug.keystore, which keytool makes where missing, its key
+// androiddebugkey and its passwords android, as Android Studio makes it.
+static char *prepare_debug_keystore(const android_tools *tools) {
+    const char *home = system_home();
+    if (!home)
+        fail("no home folder, whose .android/debug.keystore holds the debug key: HOME, or USERPROFILE on Windows, "
+             "names none");
+    char *folder = join(home, ".android"), *keystore = join(folder, "debug.keystore");
+    if (system_kind(keystore) == entry_missing) {
+        make_folders(folder);
+        system_run((const char *const[]){tools->keytool, "-genkeypair", "-keystore", keystore, "-storepass",
+                                         debug_password, "-keypass", debug_password, "-alias", debug_alias, "-keyalg",
+                                         "RSA", "-keysize", "2048", "-validity", "10950", "-dname",
+                                         "CN=Android Debug,O=Android,C=US", nullptr});
+    }
+    free(folder);
+    return keystore;
+}
+
+// Adds what to files, their count in *count with room for *capacity.
+static found_file *add_file(found_file *files, size_t *count, size_t *capacity, found_file what) {
+    files = grow(files, capacity, *count, sizeof *files);
+    files[(*count)++] = what;
+    return files;
+}
+
+void android_write(bundle *b) {
+    android_tools tools;
+    android_find_tools(&tools);
+    make_folders(b->out);
+    char *apk_name = allocate(strlen(b->name) + sizeof ".apk");
+    strcat(strcpy(apk_name, b->name), ".apk");
+    char *apk = join(b->out, apk_name);
+    char *work = allocate(strlen(apk) + sizeof ".tmp");
+    strcat(strcpy(work, apk), ".tmp");
+    if (system_kind(work) != entry_missing && !system_remove_tree(work))
+        fail("%s: cannot remove it: %s", work, system_error());
+    remove_on_failure(work);
+    char *linked = join(work, "linked");
+    make_folders(linked);
+
+    // aapt2 links the manifest into the binary one and resources.arsc.
+    const char *library_file = base_name(b->binaries[0]);
+    char *name = join("", library_file + 3);
+    name[strlen(name) - 3] = '\0';
+    char *manifest = join(work, "AndroidManifest.xml");
+    write_manifest(b, name, manifest);
+    system_run((const char *const[]){tools.aapt2, "link", "--output-to-dir", "-o", linked, "--manifest", manifest,
+                                     "-I", tools.android_jar, nullptr});
+
+    // The APK's entries: aapt2's, the dex, each library with libcog.so beside it where it loads it, then the assets.
+    size_t count = 0, capacity = 0;
+    found_file *files = find_files(linked, &count);
+    capacity = count;
+    char *dex = join(b->cog, "classes.dex");
+    files = add_file(files, &count, &capacity, file_at(dex, "classes.dex"));
+    for (size_t i = 0; i < b->binary_count; i++) {
+        elf_file elf;
+        const abi *library = read_library_abi(b->binaries[i], &elf);
+        char *folder = join("lib", library->name), *entry = join(folder, library_file);
+        files = add_file(files, &count, &capacity, file_at(b->binaries[i], entry));
+        if (elf.needs_libcog) {
+            char *libcog = find_libcog_for(b, b->binaries[i], library), *libcog_entry = join(folder, "libcog.so");
+            files = add_file(files, &count, &capacity, file_at(libcog, libcog_entry));
+            free(libcog_entry);
+        }
+        free(entry);
+        free(folder);
+    }
+    for (size_t i = 0; i < b->shipped_count; i++) {
+        char *entry = join("assets", b->shipped[i].path);
+        files = add_file(files, &count, &capacity, file_at(b->shipped[i].source, entry));
+        free(entry);
+    }
+    char *unaligned = join(work, "unaligned.apk"), *aligned = join(work, "aligned.apk"),
+         *signed_apk = join(work, "signed.apk");
+    write_zip(files, count, unaligned);
+
+    // The libraries aligned to 16 KB pages and the rest to 4 bytes, then signed with the debug key; v4's signature,
+    // a file beside the APK for incremental installs, is left out.
+    system_run((const char *const[]){tools.zipalign, "-f", "-P", "16", "4", unaligned, aligned, nullptr});
+    char *keystore = prepare_debug_keystore(&tools);
+    char password[64];
+    snprintf(password, sizeof password, "pass:%s", debug_password);
+    system_run((const char *const[]){tools.java, "-jar", tools.apksigner_jar, "sign", "--ks", keystore, "--ks-pass",
+                                     password, "--ks-key-alias", debug_alias, "--key-pass", password,
+                                     "--v4-signing-enabled", "false", "--out", signed_apk, aligned, nullptr});
+    if (!system_replace(signed_apk, apk)) fail("%s: cannot write it: %s", apk, system_error());
+    remove_on_failure(nullptr);
+    if (!system_remove_tree(work)) fail("%s: cannot remove it: %s", work, system_error());
+}
