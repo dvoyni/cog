@@ -285,6 +285,62 @@ jobs:
       - name: Trace folder
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
+      # The hosted agent's console covers the real-input tests' window, which Windows does not raise over it, and
+      # takes the foreground back as each test's process ends: it is minimised, the agent left running. It shows in
+      # conhost's own window on windows-11-arm, which Windows gives the console's process, and in Windows Terminal's
+      # on windows-latest, over the screen's centre, where the test window opens, its pseudoconsole's window owned by
+      # the terminal's. windows-arm64 runs this step too.
+      - &minimise-agent-console
+        name: Minimise the hosted agent's console
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ConsoleWindows {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+              [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+              public static uint ProcessIdOf(IntPtr window) {
+                  uint processId;
+                  GetWindowThreadProcessId(window, out processId);
+                  return processId;
+              }
+              // The shown top-level windows of the consoles of the process processId: conhost's own, of class
+              // ConsoleWindowClass, or the terminal's that owns its pseudoconsole's, of class PseudoConsoleWindow.
+              public static List<IntPtr> ShownOf(uint processId) {
+                  var shown = new List<IntPtr>();
+                  foreach (string className in new[] { "ConsoleWindowClass", "PseudoConsoleWindow" }) {
+                      for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, className, null); window != IntPtr.Zero;
+                           window = FindWindowEx(IntPtr.Zero, window, className, null)) {
+                          if (ProcessIdOf(window) != processId) continue;
+                          const uint gwOwner = 4;
+                          IntPtr shownWindow = className == "PseudoConsoleWindow" ? GetWindow(window, gwOwner) : window;
+                          if (shownWindow != IntPtr.Zero && IsWindowVisible(shownWindow)) shown.Add(shownWindow);
+                      }
+                  }
+                  return shown;
+              }
+              public static void Minimize(IntPtr window) {
+                  const int swMinimize = 6;
+                  ShowWindowAsync(window, swMinimize);
+              }
+          }
+          '@
+          foreach ($agent in Get-Process hosted-compute-agent -ErrorAction SilentlyContinue) {
+            foreach ($window in [ConsoleWindows]::ShownOf($agent.Id)) {
+              $shownBy = (Get-Process -Id ([ConsoleWindows]::ProcessIdOf($window)) -ErrorAction SilentlyContinue).ProcessName
+              [ConsoleWindows]::Minimize($window)
+              for ($waited = 0; -not [ConsoleWindows]::IsIconic($window) -and $waited -lt 10; $waited++) { Start-Sleep -Seconds 1 }
+              $state = if ([ConsoleWindows]::IsIconic($window)) { 'minimised' } else { 'still shown' }
+              Write-Host "hosted-compute-agent.exe's console, process $($agent.Id), shown by $shownBy.exe: $state"
+            }
+          }
       - name: Debug
         timeout-minutes: 12
         run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
@@ -334,7 +390,6 @@ jobs:
       # The image opens a full-screen, topmost Microsoft account sign-in window as the session starts, and Start and
       # Search open a moment after it goes: each covers the real-input tests' window and keeps the foreground. Each
       # shown window's host is stopped by its own process ID; Windows restarts Start's and Search's with them closed.
-      # Some sessions also show the hosted agent's console, which is minimised.
       - name: Close the sign-in window, Start and Search
         shell: pwsh
         run: |
@@ -347,8 +402,6 @@ jobs:
               static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
               [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
               [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-              [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
-              [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
               [DllImport("dwmapi.dll")]
               static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
               // The top-level windows of class className, or titled title, null for any, that are visible and not
@@ -365,8 +418,7 @@ jobs:
                   }
                   return shown;
               }
-              public static List<IntPtr> ShownOfClass(string className) { return Shown(className, null); }
-              public static uint ProcessIdOf(IntPtr window) {
+              static uint ProcessIdOf(IntPtr window) {
                   uint processId;
                   GetWindowThreadProcessId(window, out processId);
                   return processId;
@@ -374,10 +426,6 @@ jobs:
               // The processes of the shown top-level windows titled title.
               public static List<uint> ProcessIdsOfTitle(string title) {
                   return Shown(null, title).ConvertAll(ProcessIdOf);
-              }
-              public static void Minimize(IntPtr window) {
-                  const int swMinimize = 6;
-                  ShowWindowAsync(window, swMinimize);
               }
           }
           '@
@@ -408,16 +456,7 @@ jobs:
             elseif ($null -ne $quietSince -and $watched - $quietSince -ge 10) { break }
             Start-Sleep -Seconds 2
           }
-          # The hosted agent's console covers the real-input tests' window, which Windows does not raise over it, and
-          # takes the foreground back as each test's process ends: it is minimised, the agent left running.
-          foreach ($window in [ShownWindows]::ShownOfClass('ConsoleWindowClass')) {
-            $process = Get-Process -Id ([ShownWindows]::ProcessIdOf($window)) -ErrorAction SilentlyContinue
-            if (-not $process -or $process.ProcessName -ne 'hosted-compute-agent') { continue }
-            [ShownWindows]::Minimize($window)
-            for ($waited = 0; -not [ShownWindows]::IsIconic($window) -and $waited -lt 10; $waited++) { Start-Sleep -Seconds 1 }
-            $state = if ([ShownWindows]::IsIconic($window)) { 'minimised' } else { 'still shown' }
-            Write-Host "hosted-compute-agent.exe's console, process $($process.Id): $state"
-          }
+      - *minimise-agent-console
       - name: Debug
         timeout-minutes: 12
         run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
