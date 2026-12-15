@@ -1,33 +1,107 @@
 // iOS's window: one UIWindow over the whole of the scene UIKit connected, whose root view controller's view hosts a
 // CAMetalLayer at the screen's native scale, for gfx's surface (architecture.md, Window and Platform code). Sizes are
 // in pixels and UIKit's in points, so the view's bounds are converted at its scale: the window's size is the whole
-// screen in pixels. The view reports the window's state at each layout, so a change of its bounds is a resize.
+// screen in pixels, its scale the view's, and its safe area what the view's safe-area insets leave of it. The view
+// reports the window's state, and the screen's, once shown, then at each layout and each change of its insets, so a
+// turn's resize and its new safe area come in one report.
 //
-// The window has focus while open, and its safe area is the whole of it, until UIKit's activation (#1643) and the
-// view's safe-area insets (#1642) give them.
+// The view controller supports the orientations the game locked the window to, within those the bundle's Info.plist
+// lists, which UIApplication gives; a lock changed while the window is open asks UIKit to turn the scene to them.
+//
+// The window has focus while open, until UIKit's activation (#1643) gives it.
 
 #import <QuartzCore/CAMetalLayer.h>
 #import <UIKit/UIKit.h>
 
+#include "core/core.h"
 #include "platform/ios/ios.h"
 #include "platform/platform.h"
 #include "cog.h"
 
 #include <math.h>
+#include <string.h>
 
 static UIWindow *window;
+
+// The orientations the view controller supports, as a UIInterfaceOrientationMask: set before it is made.
+static UIInterfaceOrientationMask supported;
+
+static cog_size to_pixels(CGSize size) {
+    return (cog_size){(int32_t)lround(size.width), (int32_t)lround(size.height)};
+}
+
+cog_rect cog_ios_safe_area(cog_size size, float scale, cog_insets insets) {
+    float left = roundf(insets.left * scale), top = roundf(insets.top * scale);
+    float right = roundf(insets.right * scale), bottom = roundf(insets.bottom * scale);
+    return (cog_rect){left, top, fmaxf((float)size.w - left - right, 0), fmaxf((float)size.h - top - bottom, 0)};
+}
+
+// UIKit's names for the orientations in mask, joined by ", " into names, which holds 64 bytes.
+static void name_orientations(uint32_t mask, char names[static 64]) {
+    static const struct {
+        UIInterfaceOrientationMask bit;
+        const char *name;
+    } orientations[] = {
+        {UIInterfaceOrientationMaskPortrait, "portrait"},
+        {UIInterfaceOrientationMaskPortraitUpsideDown, "portrait upside down"},
+        {UIInterfaceOrientationMaskLandscapeLeft, "landscape left"},
+        {UIInterfaceOrientationMaskLandscapeRight, "landscape right"},
+    };
+    names[0] = '\0';
+    for (size_t i = 0; i < sizeof orientations / sizeof orientations[0]; i++) {
+        if (!(mask & orientations[i].bit)) continue;
+        if (names[0]) strcat(names, ", ");
+        strcat(names, orientations[i].name);
+    }
+    if (!names[0]) strcpy(names, "none");
+}
+
+uint32_t cog_ios_supported_orientations(cog_orientation orientation, uint32_t bundle) {
+    static const struct {
+        const char *name;
+        UIInterfaceOrientationMask mask;
+    } asked[] = {
+        [COG_ORIENTATION_ANY] = {"any", UIInterfaceOrientationMaskAll},
+        [COG_ORIENTATION_LANDSCAPE] = {"landscape", UIInterfaceOrientationMaskLandscape},
+        [COG_ORIENTATION_PORTRAIT] = {"portrait", UIInterfaceOrientationMaskPortrait},
+    };
+    uint32_t shared = (uint32_t)asked[orientation].mask & bundle;
+    if (shared) return shared;
+    char names[64];
+    name_orientations(bundle, names);
+    cog_fail_later("cog_set_window_orientation: %s shares no orientation with the bundle's Info.plist, which lists %s, "
+                   "so the window keeps the bundle's",
+                   asked[orientation].name, names);
+    return bundle;
+}
+
+// The screen in pixels in the interface's orientation, whose native bounds are portrait's, and its maximum frames per
+// second.
+void cog_ios_report_display(UIScreen *screen) {
+    cog_size native = to_pixels(screen.nativeBounds.size);
+    CGSize points = screen.bounds.size;
+    bool turned = (points.width > points.height) != (native.w > native.h);
+    cog_display_report(&(cog_display_state){
+        .size = turned ? (cog_size){native.h, native.w} : native,
+        .refresh_rate = (float)screen.maximumFramesPerSecond,
+    });
+}
 
 static void report(void) {
     UIView *view = window.rootViewController.view;
     double scale = view.contentScaleFactor;
     CGSize points = view.bounds.size;
-    cog_size size = {(int32_t)lround(points.width * scale), (int32_t)lround(points.height * scale)};
+    cog_size size = to_pixels(CGSizeMake(points.width * scale, points.height * scale));
+    UIEdgeInsets insets = view.safeAreaInsets;
     cog_window_report(&(cog_window_state){
         .size = size,
         .focused = true,
         .scale = (float)scale,
-        .safe_area = {0, 0, (float)size.w, (float)size.h},
+        .safe_area = cog_ios_safe_area(size, (float)scale,
+                                       (cog_insets){(float)insets.left, (float)insets.top, (float)insets.right,
+                                                    (float)insets.bottom}),
     });
+    cog_ios_report_display(window.windowScene.screen);
 }
 
 // The root view controller's view, backed by a CAMetalLayer.
@@ -45,6 +119,11 @@ static void report(void) {
     if (window) report();
 }
 
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    if (window) report();
+}
+
 @end
 
 @interface CogViewController : UIViewController
@@ -56,19 +135,59 @@ static void report(void) {
     self.view = [CogView new];
 }
 
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return supported;
+}
+
 @end
 
-const char *cog_ios_open_window(UIWindowScene *scene) {
+// The orientations for_window supports for the orientation the game locked it to.
+static UIInterfaceOrientationMask orientations_for(UIWindow *for_window, cog_orientation orientation) {
+    UIInterfaceOrientationMask bundle =
+        [UIApplication.sharedApplication supportedInterfaceOrientationsForWindow:for_window];
+    return cog_ios_supported_orientations(orientation, (uint32_t)bundle);
+}
+
+// Asks UIKit to turn the scene to an orientation the view controller supports, where it shows another.
+static void turn_to_supported(void) {
+    if (@available(iOS 16.0, *)) {
+        [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        UIWindowSceneGeometryPreferencesIOS *preferences =
+            [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:supported];
+        [window.windowScene requestGeometryUpdateWithPreferences:preferences
+                                                    errorHandler:^(NSError *error) {
+                                                      cog_fail_later("cog_set_window_orientation: iOS does not turn "
+                                                                     "the window: %s",
+                                                                     error.localizedDescription.UTF8String);
+                                                    }];
+    } else {
+        [UIViewController attemptRotationToDeviceOrientation];
+    }
+}
+
+const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *changes) {
     UIWindow *made = [[UIWindow alloc] initWithWindowScene:scene];
     if (!made) return "UIKit made no UIWindow";
+    supported = orientations_for(made, changes->orientation);
     made.rootViewController = [CogViewController new];
     UIView *view = made.rootViewController.view;
     // A view backed by a CAMetalLayer draws at scale 1 unless told the screen's.
     view.contentScaleFactor = scene.screen.nativeScale;
+    [made makeKeyAndVisible];
+    // Reported from here on, once shown: UIKit lays the view out first in the scene's orientation, which a lock may
+    // turn at once.
     window = made;
-    [window makeKeyAndVisible];
     report();
     return nullptr;
+}
+
+void cog_ios_apply_window_changes(const cog_window_changes *changes) {
+    if (!changes->orientation_set) return;
+    UIInterfaceOrientationMask asked = orientations_for(window, changes->orientation);
+    // The scene already shows one of the orientations supported.
+    if (asked == supported) return;
+    supported = asked;
+    turn_to_supported();
 }
 
 void *cog_ios_metal_layer(void) {
