@@ -561,11 +561,13 @@ static bool fill(void *payload, uint32_t) {
         s->pixels = cog_alloc(s->bytes);
         s->make(s->make_payload, s->pixels);
     }
+    // Taken out of s first: the first write gives up the wait's reference, after which s may be gone.
+    void *pixels = s->pixels;
     uint32_t bitmap = s->decoded.browser_image;
-    s->decoded.browser_image = 0;
-    write_first(s, s->pixels, bitmap);
-    cog_free(s->pixels);
     s->pixels = nullptr;
+    s->decoded.browser_image = 0;
+    write_first(s, pixels, bitmap);
+    cog_free(pixels);
     return true;
 }
 
