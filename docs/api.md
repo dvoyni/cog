@@ -447,6 +447,8 @@ Polled from a snapshot taken when each update starts. Down is the state at that 
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
+On iOS, pads are read from `cog_run`'s start, windowless or not. iOS tells of no pad that comes or goes while the app is in the background, so such a pad connects or disconnects, with its event, at the first update after the resume. See architecture.md.
+
 ```c
 // Keyboard: physical keys, named after their position on the US layout
 typedef enum cog_key {

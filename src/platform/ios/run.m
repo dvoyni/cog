@@ -11,6 +11,10 @@
 //
 // cog_quit stops the frames once the loop has ended, its writes waited for, and UIKit keeps the app.
 //
+// cog_run follows the GameController framework's gamepads from the loop's start, windowless or not, for the app's
+// life: their changes come on the main queue, which UIKit's run loop serves. A test follows none, so a pad connected to
+// the Mac never takes a slot the test injects into.
+//
 // cog_test_run runs an offscreen test's body directly, touching no UIKit, so a plain executable, as xcrun simctl spawn
 // runs, runs it. A windowed test needs an app: cog_test_run hands the process to UIKit as cog_run does, and once the
 // scene has connected and UIKit has launched, opens the window with no display link nor timer, waits until UIKit shows
@@ -229,6 +233,7 @@ static void run_windowed_test(void) {
         return;
     }
     cog_loop_start();
+    cog_apple_gamepads_start();
     start_timer();
 }
 

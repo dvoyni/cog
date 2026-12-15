@@ -8,12 +8,18 @@
 // The framework calls the handlers on the controller's handler queue, the main queue, which the main thread's run loop
 // serves as it reads the system's events.
 //
+// iOS tells of no pad that comes or goes while the app is in the background, so as the scene comes back the pads the
+// framework no longer lists are disconnected and those it lists connected, at the first update after the resume.
+//
 // Rumble plays on the controller's haptics, as SDL's MFi driver does: a continuous haptic event for the duration on
 // the left handle's engine for the low-frequency motor and on the right handle's for the high. A pad without haptics
 // has no motors.
 
 #import <CoreHaptics/CoreHaptics.h>
 #import <GameController/GameController.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#endif
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -35,7 +41,8 @@
 @end
 
 static CogGamepad *pads[COG_GAMEPAD_COUNT]; // by slot
-static id observers[2];                     // the connection's and disconnection's, while started
+// While started: the connection's, the disconnection's and, on iOS, the scene's return from the background.
+static id observers[3];
 
 // The pad's slot, COG_GAMEPAD_COUNT once it has been disconnected: a handler queued before its disconnection runs
 // after it.
@@ -184,6 +191,17 @@ void cog_apple_gamepad_disconnect(void *given) {
     if (observers[0]) connect_present();
 }
 
+#if TARGET_OS_IOS
+// The pads that came or went while the app was in the background: those the framework no longer lists disconnected,
+// then those it lists connected.
+static void follow_changes_while_away(void) {
+    NSArray<GCController *> *present = GCController.controllers;
+    for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++)
+        if (pads[i] && ![present containsObject:pads[i]->controller]) disconnect(pads[i]);
+    connect_present();
+}
+#endif
+
 void cog_apple_gamepads_start(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     observers[0] = [center addObserverForName:GCControllerDidConnectNotification
@@ -198,11 +216,19 @@ void cog_apple_gamepads_start(void) {
                                    usingBlock:^(NSNotification *note) {
                                      cog_apple_gamepad_disconnect((__bridge void *)note.object);
                                    }];
+#if TARGET_OS_IOS
+    observers[2] = [center addObserverForName:UISceneWillEnterForegroundNotification
+                                       object:nil
+                                        queue:NSOperationQueue.mainQueue
+                                   usingBlock:^(NSNotification *) {
+                                     follow_changes_while_away();
+                                   }];
+#endif
     connect_present();
 }
 
 void cog_apple_gamepads_stop(void) {
-    for (uint32_t i = 0; i < 2; i++) {
+    for (uint32_t i = 0; i < sizeof observers / sizeof observers[0]; i++) {
         if (observers[i]) [NSNotificationCenter.defaultCenter removeObserver:observers[i]];
         observers[i] = nil;
     }
@@ -236,6 +262,13 @@ void cog_apple_set_gamepad_element(void *controller, const char *element, float 
         [(GCControllerButtonInput *)input setValue:x];
     serve_main_queue();
 }
+
+#if TARGET_OS_IOS
+void cog_apple_post_scene_return(void) {
+    [NSNotificationCenter.defaultCenter postNotificationName:UISceneWillEnterForegroundNotification object:nil];
+    serve_main_queue();
+}
+#endif
 
 void *cog_apple_present_gamepad(void) {
     CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
