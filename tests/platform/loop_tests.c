@@ -462,6 +462,9 @@ TEST_CHILD(stops_after_quit) {
 }
 
 TEST(a_frame_after_cog_quit_runs_nothing) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so frames go on");
+#endif
     struct test_child child;
     SPAWN(stops_after_quit, &child);
     check_child(&child);

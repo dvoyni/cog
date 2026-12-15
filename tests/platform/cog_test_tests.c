@@ -238,10 +238,32 @@ TEST_CHILD(quits_from_the_update) {
 }
 
 TEST(once_the_update_calls_cog_quit_the_step_returns_false_and_later_steps_run_nothing) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(quits_from_the_update, &child);
     check_child(&child);
 }
+
+#if TARGET_OS_IOS
+
+// On iOS cog_quit does nothing: every step goes on, updating and rendering, and nothing is logged.
+
+TEST_CHILD(goes_on_after_cog_quit) {
+    cog_on_update(quit_on_the_third_update, nullptr);
+    cog_on_render(count_render, nullptr);
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_stepping_past_quit, nullptr));
+    for (int i = 0; i < 4; i++) CHECK(stepped[i]);
+    CHECK_EQ_UINT(4, updates_now());
+    CHECK_EQ_UINT(4, renders);
+}
+
+TEST(on_ios_once_the_update_calls_cog_quit_every_step_goes_on_and_nothing_is_logged) {
+    struct test_child child;
+    SPAWN(goes_on_after_cog_quit, &child);
+    check_child(&child);
+}
+
+#endif
 
 // The calls refused: a second run, a step from a callback, and wrong arguments.
 
