@@ -156,9 +156,15 @@ static const char *base_name(const char *path) {
     return base;
 }
 
-// The error line Mali's driver logs in every app that makes a Vulkan device, under the app's process name, which is no
-// error of the app's.
-static const char mali_line[] = ": setpriority success to [0-9]* : mali-";
+// The error lines the system logs in every app's process, as grep's patterns, which are no errors of the app's.
+static const char *const system_lines[] = {
+    // Mali's driver, as the app makes a Vulkan device, under the app's process name.
+    ": setpriority success to [0-9]* : mali-",
+    // ART on a debuggable system, as the emulator is, starting an app that is not debuggable.
+    ": Not starting debugger since process cannot load the jdwp agent\\.$",
+    // The emulator's graphics, as the app's window gets its surface.
+    "^E/platform: Failed to open rendernode: No such file or directory$",
+};
 
 // The error lines an example logs on purpose, as logcat's tag format writes them, "<priority>/<tag>: <message>", by its
 // package. As the harness's EXPECT_ERROR, each must come, so a reworded message cannot hide, and any other fails.
@@ -180,8 +186,8 @@ static const char *const *find_expected_errors(const char *package) {
 
 // Installs the APK, starts its CogActivity and waits for cog's start line, "cog <major>.<minor>.<patch>", in logcat
 // from the package's user ID, then stops the package and checks every error and fatal line its user ID logged since it
-// was started, Mali's own left out, against the lines its example logs on purpose: it prints each other one and each
-// of those that never came. Then it uninstalls the package; 0 once the start line came and the errors were those
+// was started, the system's own left out, against the lines its example logs on purpose: it prints each other one and
+// each of those that never came. Then it uninstalls the package; 0 once the start line came and the errors were those
 // expected, else 1. The lines are told by the user ID, not the process, which a game that quits at once has ended by
 // the time it is looked for, and from the moment before the start, since a package installed may take the user ID of
 // one uninstalled just before.
@@ -208,10 +214,13 @@ static int run_apk(const char *apk, const char *package) {
     append_for_shell(command, sizeof command, "^cog [0-9]+\\.[0-9]+\\.[0-9]+$");
     append_text(command, sizeof command,
                 " || exit 4; am force-stop \"$package\"; "
-                "errors=$(logcat -d -v tag -t \"$since\" --uid=\"$uid\" '*:E' | grep '^[EF]/' | grep -v ");
-    append_for_shell(command, sizeof command, mali_line);
-    // The tag format pads a short tag with spaces before its colon.
-    append_text(command, sizeof command, " | sed 's/ *: /: /'");
+                "errors=$(logcat -d -v tag -t \"$since\" --uid=\"$uid\" '*:E' | grep '^[EF]/' | "
+                // The tag format pads a short tag with spaces before its colon.
+                "sed 's/ *: /: /' | grep -v");
+    for (size_t i = 0; i < sizeof system_lines / sizeof *system_lines; i++) {
+        append_text(command, sizeof command, " -e ");
+        append_for_shell(command, sizeof command, system_lines[i]);
+    }
     // The lines other than those expected, the empty one left out too, then each expected one that never came.
     append_text(command, sizeof command, "); code=0; others=$(printf '%s\\n' \"$errors\" | grep -F -x -v -e ''");
     const char *const *expected = find_expected_errors(package);
