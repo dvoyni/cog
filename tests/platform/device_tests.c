@@ -5,8 +5,10 @@
 // info matching uname, /proc and the locale's variables, the GPU fields after the device, URLs reaching a stand-in
 // xdg-open, keep-awake inhibiting a stand-in screensaver over D-Bus, quietly where there is none, and Wayland's idle
 // inhibitor; on Android the info matching the system properties, getconf and /proc, and, in a plain executable, which
-// has no activity, a URL logged and opened nowhere, and keep-awake and vibrating doing nothing (api.md, Platform info,
-// Device; architecture.md, Platform info and device). Engine tests run in a child each.
+// has no activity, a URL logged and opened nowhere, and keep-awake and vibrating doing nothing; on iOS the info
+// matching sysconf and, in the Simulator, its environment, and, in a plain executable, which has no app, a URL logged
+// and opened nowhere, keep-awake doing nothing, and in the Simulator vibrating too (api.md, Platform info, Device;
+// architecture.md, Platform info and device). Engine tests run in a child each.
 
 // setenv, unsetenv, mkdtemp, mkfifo and readlink, which glibc declares under -std=c23 only when asked, before the first
 // header.
@@ -371,7 +373,7 @@ TEST(keep_awake_turned_off_before_the_engine_starts_takes_no_assertion) {
 
 #endif
 
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || TARGET_OS_IOS
 
 // Frames with a fake clock and no surface, as cog_run's windowless loop drives them, so that no window or GPU device
 // is made.
@@ -975,6 +977,73 @@ TEST(in_a_plain_executable_on_android_a_url_is_logged_for_want_of_a_cog_activity
     SPAWN(device_has_no_activity_on_android, &child);
     CHECK_EQ_INT(0, child.exit_code);
     CHECK_EQ_STR("ERROR: https://example.com: no CogActivity is alive to open it from\n", after_version(&child));
+}
+
+#endif
+
+#if TARGET_OS_IOS
+
+#include <sys/utsname.h>
+#include <unistd.h>
+
+// The system's answers, read in this process: no engine runs, so no GPU device exists. In the Simulator the version and
+// the model are the simulated device's, which its environment names, the CPU, its cores and the RAM the Mac's, and no
+// RAM available is told, since the Simulator sets the app no limit. The cores and the RAM are checked against sysconf,
+// and on a device the model against uname, which read them apart from sysctl; the CPU's name, which only sysctl tells,
+// macOS's test checks.
+
+TEST(platform_info_on_ios_gives_its_version_apple_the_model_the_cores_and_ram_and_a_locale) {
+    cog_platform_info info = cog_get_platform_info();
+    CHECK_EQ_INT(COG_PLATFORM_IOS, info.platform);
+    CHECK_EQ_STR("iOS", info.os_name);
+#if TARGET_OS_SIMULATOR
+    CHECK_EQ_STR(getenv("SIMULATOR_RUNTIME_VERSION"), info.os_version);
+    CHECK_EQ_STR(getenv("SIMULATOR_MODEL_IDENTIFIER"), info.device_name);
+#else
+    struct utsname system;
+    CHECK_EQ_INT(0, uname(&system));
+    CHECK_EQ_STR(system.machine, info.device_name);
+    CHECK(info.ram_available > 0);
+#endif
+    CHECK(*info.os_version);
+    CHECK(*info.device_name);
+    CHECK_EQ_STR("Apple", info.device_vendor);
+    CHECK(info.cpu_cores > 0);
+    CHECK(info.cpu_cores <= (uint64_t)sysconf(_SC_NPROCESSORS_CONF));
+    CHECK(info.ram_total > 0);
+    CHECK_EQ_UINT((uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE), info.ram_total);
+    CHECK(info.ram_available < info.ram_total);
+    CHECK(*info.locale);
+    CHECK_EQ_STR("", info.gpu_vendor);
+    CHECK_EQ_STR("", info.gpu_name);
+}
+
+// The device calls in a plain executable, as xcrun simctl spawn runs, which has no UIApplication: a URL is logged and
+// opens nothing, for want of an app, text NSURL refuses is logged as no URL, and keep-awake does nothing, logging
+// nothing; in the Simulator, which has no haptics, so does vibrating.
+
+TEST_CHILD(device_has_no_application_on_ios) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock};
+    cog_loop_start();
+    cog_open_url("https://example.com");
+    cog_open_url("https://exa mple.com");
+#if TARGET_OS_SIMULATOR
+    cog_vibrate(0.5f, 0.2f);
+#endif
+    cog_set_keep_awake(false);
+    run_next_frame();
+    cog_set_keep_awake(true);
+    run_next_frame();
+    cog_loop_stop();
+}
+
+TEST(in_a_plain_executable_on_ios_a_url_is_logged_for_want_of_an_app_and_keep_awake_and_the_simulators_vibrate_do_nothing) {
+    struct test_child child;
+    SPAWN(device_has_no_application_on_ios, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: https://example.com: no app runs to open it from\n"
+                 "ERROR: https://exa mple.com: not a URL\n",
+                 after_version(&child));
 }
 
 #endif

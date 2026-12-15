@@ -28,11 +28,10 @@ const sources = [_]Sources{
     .{ .dir = "platform/posix", .files = &.{"disk.c"} },
     // The keys of evdev codes, which Linux's keys and Android's scan codes are, and /proc's fields.
     .{ .dir = "platform/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
-    .{ .dir = "platform/apple", .files = &.{ "disk.c", "gamepads.m" } },
+    .{ .dir = "platform/apple", .files = &.{ "device.c", "disk.c", "gamepads.m" } },
     .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
-    .{ .dir = "platform/ios", .files = &.{ "log.c", "run.m", "window.m" } },
-    .{ .dir = "platform/native", .files = &.{"device.c"}, .except = &.{ .macos, .windows, .linux, .android } },
+    .{ .dir = "platform/ios", .files = &.{ "device.m", "log.c", "run.m", "window.m" } },
     .{ .dir = "platform/native", .files = &.{"sleep.c"} },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },

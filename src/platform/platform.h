@@ -487,6 +487,12 @@ extern const char *cog_window_failure;
 #endif
 
 #if defined(__APPLE__)
+// Platform info on macOS and iOS, platform/apple/device.c's, from any thread: a sysctl's string into to, "" where it
+// cannot be read or does not fit; and what both systems read alike into *info: the vendor, the CPU's name, the logical
+// cores, the total RAM and the language.
+void cog_apple_read_sysctl(const char *name, char *to, size_t size);
+void cog_apple_read_info(cog_system_info *info);
+
 // Gamepads on macOS and iOS, platform/apple/gamepads.m's: the GameController framework's controllers with an extended
 // gamepad profile, handed to the Input section's backend interface. Their changes come on the main queue, which the
 // main thread's run loop serves, as AppKit's and UIKit's events do. All are the main thread's; a controller is a
