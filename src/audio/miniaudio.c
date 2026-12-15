@@ -425,12 +425,18 @@ static void render_to_device(ma_device *, void *samples, const void *, ma_uint32
     render(samples, frames);
 }
 
-// A system whose own notices move the mix opens its default output by id, so that miniaudio does not follow it as
-// well: macOS.
+// The system's notices, and whether the mix opens the default output by id: a system whose notices move the mix to
+// a new default does, so that miniaudio does not follow it as well, macOS. iOS's notices are its audio session's
+// interruptions, and its output follows the route by itself.
 #if defined(__APPLE__) && TARGET_OS_OSX
 #define SYSTEM_WATCH cog_audio_macos_watch
+#define OPENS_DEFAULT_BY_ID true
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+#define SYSTEM_WATCH cog_audio_ios_watch
+#define OPENS_DEFAULT_BY_ID false
 #else
 #define SYSTEM_WATCH nullptr
+#define OPENS_DEFAULT_BY_ID false
 #endif
 
 // The default output's id, or false with why.
@@ -475,8 +481,11 @@ static bool open_device(bool silent, char why[cog_audio_why_size]) {
     // The system's backends are every one but the null backend, which stands in silently.
     ma_backend backends[ma_backend_null], null = ma_backend_null;
     for (int i = 0; i < ma_backend_null; i++) backends[i] = (ma_backend)i;
+    ma_context_config context = ma_context_config_init();
+    // iOS's session category is cog's, set as the mix starts, where miniaudio's own would be PlayAndRecord.
+    context.coreaudio.sessionCategory = ma_ios_session_category_none;
     ma_result result = silent ? ma_context_init(&null, 1, nullptr, &device.context)
-                              : ma_context_init(backends, ma_backend_null, nullptr, &device.context);
+                              : ma_context_init(backends, ma_backend_null, &context, &device.context);
     if (result != MA_SUCCESS) {
         snprintf(why, cog_audio_why_size, "%s", ma_result_description(result));
         return false;
@@ -490,7 +499,7 @@ static bool open_device(bool silent, char why[cog_audio_why_size]) {
     config.sampleRate = mix_rate;
     config.dataCallback = render_to_device;
     ma_device_id id;
-    if (!silent && SYSTEM_WATCH != nullptr) {
+    if (!silent && OPENS_DEFAULT_BY_ID) {
         if (!default_output(&device.context, &id, why)) goto fail;
         config.playback.pDeviceID = &id;
     }

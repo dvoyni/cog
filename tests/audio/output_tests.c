@@ -1,11 +1,12 @@
 // The mix's outputs and the app's lifecycle, checked in the rendered mix: with no output, one warning, sounds loading
 // and voices played silently to their end, on a fake stand-in and on miniaudio's null backend; an output appearing
-// later, and a changed default, taking the mix on from where it was; a suspend that holds the mix silent and a resume
-// that goes on from the same sample, the game's own pauses of voices and buses kept; and focus loss pausing nothing
-// (architecture.md, Audio, Window events and lifecycle, and Testing; audio.h, The mix and Outputs). The system's
-// outputs are a fake, through audio's private header, whose output the test pulls the mix for as an output's thread
-// would, so no test opens a real output. Every engine test runs in a child each, since cog_test_run runs once per
-// process, and on a fake surface, making no GPU device.
+// later, and a changed default, taking the mix on from where it was; iOS's audio session, Ambient, and its
+// interruptions; a suspend that holds the mix silent and a resume that goes on from the same sample, the game's own
+// pauses of voices and buses kept; and focus loss pausing nothing (architecture.md, Audio, Window events and
+// lifecycle, and Testing; audio.h, The mix and Outputs). The system's outputs are a fake, through audio's private
+// header, whose output the test pulls the mix for as an output's thread would, so no test opens a real output but on
+// GitHub Actions; iOS's notices are the system's own, posted as it posts them. Every engine test runs in a child each,
+// since cog_test_run runs once per process, and on a fake surface, making no GPU device.
 
 #include "audio/audio.h"
 #include "cog.h"
@@ -55,9 +56,11 @@ static void hear_log(void *payload, cog_log_level level, const char *message) {
 }
 
 // The system's outputs, faked: its default output's name, or NULL while it has none, and what the mix opened and
-// closed, in order. The silent stand-in is a fake too, unless real_silent asks for miniaudio's null backend.
+// closed, in order. The silent stand-in is a fake too, unless real_silent asks for miniaudio's null backend. The
+// system's notices are none, unless watch gives its own.
 static struct {
     const char *default_output;
+    void (*watch)(bool watching);
     bool real_silent, real_open;
     bool notice_at_close; // the fake's close gives a notice, as AAudio's stream may as it closes
     char heard[256];
@@ -95,7 +98,7 @@ static void run_on_the_fake(const char *default_output, void (*check)(void)) {
 #else
     real = cog_audio_output;
     fake.default_output = default_output;
-    cog_audio_output = (cog_audio_outputs){fake_open, fake_close, nullptr};
+    cog_audio_output = (cog_audio_outputs){fake_open, fake_close, fake.watch};
     cog_on_log(hear_log, nullptr);
     checks = check;
     cog_hooks.acquire = acquire_none;
@@ -295,6 +298,143 @@ TEST(on_android_a_disconnected_stream_is_reopened_on_the_default_output_and_the_
     check_child(&child);
 #else
     SKIP("AAudio's streams are Android's");
+#endif
+}
+
+// iOS: the audio session's category, SoloAmbient in a new process, is Ambient once the mix has started. An
+// interruption's beginning closes nothing, since Core Audio stops the output itself, and its end opens the default
+// anew, the voice going on from the same sample, with no warning; one whose end never comes is covered by the resume.
+// A route change as the old output went, such as headphones unplugged, leaves the output as it is and logs nothing.
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+static char category[64];
+
+static void check_the_category(void) {
+    cog_audio_ios_category(category, sizeof category);
+    CHECK_EQ_STR("AVAudioSessionCategoryAmbient", category);
+}
+
+TEST_CHILD(sets_the_category) {
+    cog_audio_ios_category(category, sizeof category);
+    CHECK_EQ_STR("AVAudioSessionCategorySoloAmbient", category);
+    fake.watch = cog_audio_ios_watch;
+    run_on_the_fake("speakers", check_the_category);
+}
+
+// On the real output, which miniaudio opens as a voice plays: its session's category would be PlayAndRecord. Opening
+// an output may make sound, so this runs only on GitHub Actions' disposable runner, as sound_tests.c's, playing
+// silence with the master bus at 0, and not in single-thread mode, which opens none.
+
+static void check_the_category_on_the_output(void) {
+    static float silence[2 * 4800];
+    cog_bus_set_volume((cog_bus){}, 0, 0);
+    cog_sound_play(decoded_from(wav_of(silence, 4800, 2)), &(cog_voice_desc){.loop = true});
+    CHECK(cog_test_step());
+    check_the_category();
+}
+
+TEST_CHILD(keeps_the_category_on_the_output) {
+    checks = check_the_category_on_the_output;
+    cog_hooks.acquire = acquire_none;
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true}, body_checking, nullptr));
+}
+
+static void check_interruptions(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    pull(100);
+    cog_audio_ios_post_interruption(true);
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers ", fake.heard);
+    cog_audio_ios_post_interruption(false);
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers closed speakers ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    cog_audio_ios_post_interruption(true);
+    cog_test_app_suspend();
+    CHECK(cog_test_step());
+    cog_test_app_resume();
+    CHECK_EQ_STR("speakers closed speakers closed speakers ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 200, 1));
+    CHECK(cog_voice_is_playing(voice));
+    CHECK_EQ_UINT(0, warnings);
+}
+
+TEST_CHILD(follows_interruptions) {
+    fake.watch = cog_audio_ios_watch;
+    run_on_the_fake("speakers", check_interruptions);
+}
+
+static uint32_t lines_logged;
+
+static void count_lines(void *, cog_log_level, const char *) {
+    lines_logged++;
+}
+
+static void check_an_old_output_gone(void) {
+    cog_voice voice = cog_sound_play(decoded(), nullptr);
+    CHECK(cog_test_step());
+    pull(100);
+    cog_on_log(count_lines, nullptr);
+    cog_audio_ios_post_old_output_gone();
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK_EQ_STR("speakers ", fake.heard);
+    pull(100);
+    CHECK_EQ_UINT(200, first_unlike(100, 100, 1));
+    CHECK(cog_voice_is_playing(voice));
+    CHECK_EQ_UINT(0, lines_logged);
+}
+
+TEST_CHILD(keeps_playing_as_the_old_output_goes) {
+    fake.watch = cog_audio_ios_watch;
+    run_on_the_fake("speakers", check_an_old_output_gone);
+}
+#endif
+
+TEST(on_ios_the_audio_sessions_category_once_the_mix_has_started_is_ambient) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    struct test_child child;
+    SPAWN(sets_the_category, &child);
+    check_child(&child);
+#else
+    SKIP("the audio session is iOS's");
+#endif
+}
+
+TEST(on_ios_the_audio_sessions_category_stays_ambient_as_miniaudio_opens_the_output) {
+#if !defined(__APPLE__) || !TARGET_OS_IPHONE
+    SKIP("the audio session is iOS's");
+#else
+    if (!on_github_actions()) SKIP("opening an audio output runs only on GitHub Actions");
+#ifdef COG_SINGLE_THREAD
+    SKIP("single-thread mode opens no audio output");
+#endif
+    struct test_child child;
+    SPAWN(keeps_the_category_on_the_output, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+#endif
+}
+
+TEST(on_ios_an_interruptions_end_opens_the_default_output_anew_as_does_the_resume_after_one_with_no_end) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    struct test_child child;
+    SPAWN(follows_interruptions, &child);
+    check_child(&child);
+#else
+    SKIP("the audio session is iOS's");
+#endif
+}
+
+TEST(on_ios_a_route_change_as_the_old_output_goes_leaves_the_output_playing_and_logs_nothing) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    struct test_child child;
+    SPAWN(keeps_playing_as_the_old_output_goes, &child);
+    check_child(&child);
+#else
+    SKIP("the audio session is iOS's");
 #endif
 }
 
