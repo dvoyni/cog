@@ -1,5 +1,5 @@
-// Logging: levels, a replaceable sink and the console, Android's log through platform's backend in an app, and
-// COG_LOG_FATAL's abort (api.md, Logging; architecture.md, Errors).
+// Logging: levels, a replaceable sink and the console, Android's log through platform's backend in an app, iOS's
+// unified log beside the console, and COG_LOG_FATAL's abort (api.md, Logging; architecture.md, Errors).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -94,6 +94,10 @@ void cog_log(cog_log_level level, const char *fmt, ...) {
             cog_android_log_write(level, message, length);
         else
             write_to_stderr(line, (size_t)prefix + length);
+#elif TARGET_OS_IOS
+        // The unified log, for Xcode and Console.app, and stderr, for simctl spawn and --console launches.
+        cog_ios_log_write(level, line);
+        write_to_stderr(line, (size_t)prefix + length);
 #else
         write_to_stderr(line, (size_t)prefix + length);
 #endif

@@ -665,6 +665,13 @@ bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
 #endif
 
+#if TARGET_OS_IOS
+// ---- iOS's log (api.md, Logging): platform/ios/log.c's
+// Writes cog_log's line, "LEVEL: message", to the unified log under the subsystem com.dvoyni.cog, at level's type:
+// cog_log's default output, beside stderr.
+void cog_ios_log_write(cog_log_level level, const char *line);
+#endif
+
 #if defined(__wasm__)
 // The web's window, the page's canvas, from platform/web/window.c: cog_run's step 1, and a windowed test's. Opens the
 // canvas once asked, applies the changes asked since, and reports its state as measured now.
