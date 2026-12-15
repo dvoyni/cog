@@ -947,6 +947,30 @@ void cog_android_log_write(cog_log_level level, const char *text, size_t length)
 // Whether this process is an app, whose main() ANativeActivity_onCreate started, rather than a plain executable, as
 // one run through adb shell is: platform/android/run.c's.
 bool cog_android_is_app(void);
+
+// ---- CogActivity (architecture.md, Platform code): platform/android/activity.c's
+
+#include <android/native_activity.h>
+#include <jni.h>
+
+// Called by each ANativeActivity_onCreate, on the UI thread: makes activity the one alive, which it lets go at its
+// onDestroy. The first in the process binds CogActivity, registering its natives, or logs once that the activity is
+// none.
+void cog_android_activity_created(ANativeActivity *activity);
+
+// How often CogActivity was bound and its natives registered: 1 once an app whose activity is a CogActivity has
+// started, else 0, whatever activities Android makes again.
+uint32_t cog_android_natives_registration_count(void);
+
+// A call into the activity alive: env is the calling thread's, and activity a reference to its Java object, which
+// lasts the call.
+typedef void (*cog_android_activity_fn)(JNIEnv *env, jobject activity, void *payload);
+
+// Calls fn with the activity alive and payload, from any thread, and gives whether it did: not where the activity is
+// no CogActivity, outside an app, or between an onDestroy and the next onCreate. The activity stays alive through the
+// call, since its onDestroy waits for it, so fn must not wait for the UI thread, such as on what it posts there, and
+// must not call this again. An exception fn leaves is logged and cleared.
+bool cog_android_call_activity(cog_android_activity_fn fn, void *payload);
 #endif
 
 #endif // COG_PLATFORM_H

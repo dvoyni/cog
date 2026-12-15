@@ -37,7 +37,7 @@ const sources = [_]Sources{
     .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
     .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
-    .{ .dir = "platform/android", .files = &.{ "log.c", "run.c", "stubs.c" } },
+    .{ .dir = "platform/android", .files = &.{ "activity.c", "log.c", "run.c", "stubs.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
@@ -102,7 +102,7 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_log_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_log_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
@@ -239,6 +239,7 @@ pub fn build(b: *std.Build) !void {
     addVendorChecks(b, options, static, dynamic);
     addZip(b, options, static, dynamic);
     addToolsZips(b);
+    addDex(b);
     webBuild(b, options);
     addExamples(b, options, static, cogtool);
     // Last, since it reaches every compile step the ones above made.
@@ -1175,6 +1176,8 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
         if (bin) |path| lines.append(a, linkLine(b, t, .zig_cc, path, path)) catch @panic("OOM");
     }
     if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
+    // CogActivity's compiled class, which a game's APK holds at its root.
+    if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
     const text = b.addWriteFiles();
     files.appendSlice(a, &.{
         .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu)) },
@@ -1189,6 +1192,9 @@ fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.
     const unzipped = packZip(b, stage.getDirectory(), name, paths.items, step, check);
     // The zip's NOTICES.txt holds wgpu-native's byte for byte.
     if (o.wgpu) |wgpu| check.dependOn(&b.addCheckFile(unzipped.path(b, "NOTICES.txt"), .{ .expected_matches = &.{wgpu.notices} }).step);
+    // Its classes.dex is the committed one, byte for byte, which the listing
+    // above leaves unchecked on a Windows host.
+    if (t.abi.isAndroid()) check.dependOn(&b.addCheckFile(unzipped.path(b, "classes.dex"), .{ .expected_exact = readRoot(b, classes_dex) }).step);
     const runs = runsNatively(b, t);
     for (lines.items) |line| {
         // MSVC's line links in CI's windows-msvc job.
@@ -1384,7 +1390,7 @@ fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8,
         target,
         build_name,
         if (OsDir.web.builds(t)) "" else ", with wgpu-native",
-        if (OsDir.web.builds(t)) "- `cog.js`: the glue `game.wasm` runs with, served beside it.\n" else "",
+        if (OsDir.web.builds(t)) "- `cog.js`: the glue `game.wasm` runs with, served beside it.\n" else if (t.abi.isAndroid()) "- `classes.dex`: cog's activity, `com.dvoyni.cog.CogActivity`, which the game's APK holds at its root and its manifest names.\n" else "",
         if (t.os.tag == .macos) "- `" ++ stubs_dir ++ "/`: the framework stubs, text files listing what `libcog.a` takes from Apple's frameworks.\n" else "",
     }) catch @panic("OOM");
     for (lines) |line| {
@@ -1456,6 +1462,34 @@ const cog_icon = "tools/cogtool/cog-icon.png";
 
 /// The flags cogtool compiles with, held to no warnings.
 const cogtool_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
+
+/// Android's Java class and the dex compiled from it, committed beside it
+/// (architecture.md, Platform code).
+const cog_activity_java = "src/platform/android/CogActivity.java";
+const classes_dex = "src/platform/android/classes.dex";
+
+/// `zig build dex`: rebuilds `classes_dex` from `cog_activity_java` with
+/// `tools/dex/dex.c`, built for the host, which refuses any JDK, `android.jar`
+/// and d8 but the pinned ones, and says what to install where they are
+/// missing (architecture.md, Platform code). It runs each time, since the JDK
+/// it finds is no input the cache sees. CI's Linux job runs it and fails where
+/// the dex differs from the committed one.
+fn addDex(b: *std.Build) void {
+    const step = b.step("dex", "Rebuild Android's classes.dex from CogActivity.java with the pinned JDK, android.jar and d8");
+    const exe = b.addExecutable(.{
+        .name = "dex",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path("tools/dex/dex.c"), .flags = &cogtool_flags });
+    const run = b.addRunArtifact(exe);
+    run.addFileArg(b.path(cog_activity_java));
+    _ = run.addOutputDirectoryArg("classes");
+    const dex = run.addOutputDirectoryArg("dex");
+    run.has_side_effects = true;
+    const update = b.addUpdateSourceFiles();
+    update.addCopyFileToSource(dex.path(b, "classes.dex"), classes_dex);
+    step.dependOn(&update.step);
+}
 
 /// `zig build tools-zip`: packs cogtool, built in ReleaseFast for each
 /// desktop host whatever `-Dtarget` and `-Doptimize` say, into
