@@ -1,8 +1,10 @@
-// The disk file systems on Windows, Linux, macOS and Android: the default mount at the root, the read-only disk over
-// the fixtures beside the test executable, the read-write disk in the user data folder under a temporary home, names in
-// UTF-8 and long paths, names' case, errors, Windows' own refusals and single-thread mode, through cog.h, and a
-// bundle's folder through platform's private header. A plain Android executable, as run through adb shell, has no app,
-// so its user data folder is its own folder; an app's assets are android_assets_tests.c's. The web's disks are no
+// The disk file systems on Windows, Linux, macOS, iOS and Android: the default mount at the root, the read-only disk
+// over the fixtures beside the test executable, the read-write disk in the user data folder under a temporary home,
+// and on iOS in the home iOS gives, names in UTF-8 and long paths, names' case, errors, Windows' own refusals and
+// single-thread mode, through cog.h, and a bundle's folder through platform's private header. A plain executable
+// spawned in the Simulator takes its own folder as the bundle, and the device's data folder as its home. A plain
+// Android executable, as run through adb shell, has no app, so its user data folder is its own folder; an app's assets
+// are android_assets_tests.c's. The web's disks are no
 // folders, and web_disk_tests.c tests them: of these, only the checks of roots and app names run there.
 
 // threads.h's nanosleep, setenv and mkdtemp, which glibc declares under -std=c23 only when asked, before the first
@@ -219,6 +221,17 @@ static void make_fixtures(void) {
 // ---- a temporary home, this process's own, removed as it exits
 
 static char home[path_size];
+
+#if TARGET_OS_IOS
+// The home iOS gave the process, kept as it starts, before use_home points HOME into the temporary one: the app's
+// sandbox, or the Simulator device's data folder for a plain executable spawned there.
+static char given_home[path_size];
+
+[[gnu::constructor]] static void keep_given_home(void) {
+    const char *given = getenv("HOME");
+    snprintf(given_home, sizeof given_home, "%s", given ? given : "");
+}
+#endif
 
 static void remove_home(void) {
     remove_tree(home);
@@ -635,6 +648,36 @@ TEST(a_null_app_name_writes_under_cog_engine) {
 #endif
 }
 
+// The criterion's own app and root, in the home iOS gives: nothing points it into the temporary one. The file is
+// removed, and the folders the write made with it where nothing else is in them.
+TEST(on_ios_a_write_to_game_saves_lands_in_library_application_support_game_saves_of_the_sandbox_or_simulator_device) {
+#if TARGET_OS_IOS
+    begin();
+    CHECK(given_home[0]);
+#if TARGET_OS_SIMULATOR
+    // Inside the simulated device, never in the Mac user's own folders.
+    const char *device = getenv("SIMULATOR_SHARED_RESOURCES_DIRECTORY");
+    CHECK(device && *device);
+    CHECK(strncmp(given_home, device, strlen(device)) == 0);
+#endif
+    set_variable("HOME", given_home);
+    char name[64], game[path_size], saves[path_size], file[path_size], text[64];
+    snprintf(name, sizeof name, "cog-disk-tests-%lu.txt", process_id());
+    snprintf(game, sizeof game, "%s/Library/Application Support/game", given_home);
+    snprintf(saves, sizeof saves, "%s/saves", game);
+    snprintf(file, sizeof file, "%s/%s", saves, name);
+    cog_fs_mount_read_write(keep_rw(cog_fs_rw_create_disk("game", "saves")), "", 0);
+    CHECK_EQ_INT(COG_FILE_READY, settled(cog_file_write(name, (cog_bytes){"saved", 5})));
+    file_text(file, text, sizeof text);
+    remove(file);
+    rmdir(saves);
+    rmdir(game);
+    CHECK_EQ_STR("saved", text);
+#else
+    SKIP("iOS's sandbox only");
+#endif
+}
+
 TEST(on_linux_the_user_data_folder_follows_xdg_data_home_when_it_is_set) {
 #if defined(__linux__) && !defined(__ANDROID__)
     begin();
@@ -663,6 +706,23 @@ TEST(a_root_with_dot_dot_or_a_leading_slash_makes_cog_fs_create_disk_return_0_an
     CHECK_EQ_UINT(0, cog_fs_create_disk("/abs").id);
     EXPECT_ERROR("cog_fs_create_disk: the root is NULL");
     CHECK_EQ_UINT(0, cog_fs_create_disk(nullptr).id);
+}
+
+// Each create refused logs its reason once, in a child, whose whole output is its log.
+TEST_CHILD(creates_disks_with_dot_dot) {
+    CHECK_EQ_UINT(0, cog_fs_create_disk("../up").id);
+    CHECK_EQ_STR("cog_fs_create_disk: \"../up\": the root may not contain \"..\"", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_fs_rw_create_disk("game", "saves/../up").id);
+    CHECK_EQ_STR("cog_fs_rw_create_disk: \"saves/../up\": the root may not contain \"..\"", cog_get_last_error());
+}
+
+TEST(a_root_with_dot_dot_fails_each_create_logging_its_reason_once) {
+    struct test_child child;
+    SPAWN(creates_disks_with_dot_dot, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_fs_create_disk: \"../up\": the root may not contain \"..\"\n"
+                 "ERROR: cog_fs_rw_create_disk: \"saves/../up\": the root may not contain \"..\"\n",
+                 child.output);
 }
 
 TEST(an_app_name_or_root_with_dot_dot_or_a_leading_slash_or_an_app_name_with_a_slash_fails_the_read_write_create) {

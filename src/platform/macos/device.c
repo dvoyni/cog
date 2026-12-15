@@ -1,8 +1,7 @@
 // macOS's answers to platform info and the device calls (api.md, Platform info, Device; architecture.md, Platform info
-// and device; platform.h): the OS version, the model, the CPU and the RAM from sysctl, the RAM available from Mach's
-// VM statistics, the language from CoreFoundation's preferred languages, and keep-awake as IOKit's
-// PreventUserIdleDisplaySleep assertion, as SDL and the Go engine hold it. A Mac does not vibrate. URLs open through
-// AppKit, in url.m.
+// and device; platform.h): beside what iOS reads alike, in apple/device.c, the OS version and the model from sysctl,
+// the RAM available from Mach's VM statistics, and keep-awake as IOKit's PreventUserIdleDisplaySleep assertion, as
+// SDL and the Go engine hold it. A Mac does not vibrate. URLs open through AppKit, in url.m.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -13,41 +12,13 @@
 #include <mach/mach.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/sysctl.h>
 #include <unistd.h>
 
-// A sysctl's string into to, or "" where it cannot be read or does not fit.
-static void read_string(const char *name, char *to, size_t size) {
-    if (sysctlbyname(name, to, &size, nullptr, 0) != 0) to[0] = '\0';
-}
-
-// A sysctl's number, 32 or 64 bits wide, which arm64 stores little-endian, or 0 where it cannot be read.
-static uint64_t read_number(const char *name) {
-    uint64_t value = 0;
-    size_t size = sizeof value;
-    return sysctlbyname(name, &value, &size, nullptr, 0) == 0 ? value : 0;
-}
-
-// The first of the user's preferred languages into to, or "" where there is none.
-static void read_language(char *to, size_t size) {
-    to[0] = '\0';
-    CFArrayRef languages = CFLocaleCopyPreferredLanguages();
-    if (!languages) return;
-    if (CFArrayGetCount(languages) > 0 &&
-        !CFStringGetCString(CFArrayGetValueAtIndex(languages, 0), to, (CFIndex)size, kCFStringEncodingUTF8))
-        to[0] = '\0';
-    CFRelease(languages);
-}
-
 void cog_system_read_info(cog_system_info *info) {
+    cog_apple_read_info(info);
     snprintf(info->os_name, sizeof info->os_name, "macOS");
-    snprintf(info->device_vendor, sizeof info->device_vendor, "Apple");
-    read_string("kern.osproductversion", info->os_version, sizeof info->os_version);
-    read_string("hw.model", info->device_name, sizeof info->device_name);
-    read_string("machdep.cpu.brand_string", info->cpu_name, sizeof info->cpu_name);
-    info->cpu_cores = (uint32_t)read_number("hw.logicalcpu");
-    info->ram_total = read_number("hw.memsize");
-    read_language(info->locale, sizeof info->locale);
+    cog_apple_read_sysctl("kern.osproductversion", info->os_version, sizeof info->os_version);
+    cog_apple_read_sysctl("hw.model", info->device_name, sizeof info->device_name);
 }
 
 // The pages free and inactive, which the system hands out without compressing or swapping others.
