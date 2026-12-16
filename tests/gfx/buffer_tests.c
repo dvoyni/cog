@@ -53,6 +53,7 @@ TEST(a_zero_filled_buffer_is_created_with_no_data_and_buffer_calls_ignore_handle
 }
 
 #include "gfx/gpu.h"
+#include "gfx/lacks.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
 
@@ -190,14 +191,21 @@ static cog_gfx_buffer vertex_and_uniform(uint32_t usage, const float vertices[12
     return cog_gfx_buffer_create(cog_new_resource_id(), usage, COG_BYTES(bytes));
 }
 
+// Every usage takes indirect, which a device may lack: there the buffer of two usages draws alone.
 static void drawing_from_one_buffer(void) {
-    cog_gfx_buffer all = vertex_and_uniform(COG_GFX_BUFFER_ALL, left, green);
+    bool every = makes_indirect_buffers();
+    drawn.count = 0;
+    if (every) {
+        cog_gfx_buffer all = vertex_and_uniform(COG_GFX_BUFFER_ALL, left, green);
+        drawn.draws[drawn.count++] = (typeof(drawn.draws[0])){all, all, 256};
+    }
     cog_gfx_buffer two = vertex_and_uniform(COG_GFX_BUFFER_VERTEX | COG_GFX_BUFFER_UNIFORM, right, blue);
-    drawn.draws[0] = (typeof(drawn.draws[0])){all, all, 256};
-    drawn.draws[1] = (typeof(drawn.draws[1])){two, two, 256};
-    drawn.count = 2;
+    drawn.draws[drawn.count++] = (typeof(drawn.draws[0])){two, two, 256};
     CHECK(settle(two));
-    PROBE(LEFT(GREEN), RIGHT(BLUE));
+    if (every)
+        PROBE(LEFT(GREEN), RIGHT(BLUE));
+    else
+        PROBE(LEFT(MAGENTA), RIGHT(BLUE));
 }
 
 BODY(drawing_from_one_buffer)
@@ -210,7 +218,7 @@ TEST_CHILD(draws_from_one_buffer) {
 TEST(a_buffer_of_every_usage_and_a_vertex_and_uniform_one_each_serve_a_draw_as_its_vertex_and_uniform_buffer) {
     struct test_child child;
     SPAWN(draws_from_one_buffer, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
 
 // ---- an update from a background job

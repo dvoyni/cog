@@ -543,12 +543,19 @@ jobs:
           zig build examples -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
           tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip 2>&1 | tee -a zig-build.log
       # Apple clang links a program with the macOS zips' README lines and runs
-      # it, and clang++ compiles cog.h as C++.
+      # it, links one with the iOS zips' lines, for the device's SDK and the
+      # Simulator's, and clang++ compiles cog.h as C++.
       - name: Apple clang
         if: ${{ !cancelled() }}
         run: |
           for zip in zig-out/cog-*-macos-aarch64-*.zip; do
             tests/build/zip_links.sh "$zip" cc clang
+          done
+          for zip in zig-out/cog-*-ios-aarch64-debug.zip zig-out/cog-*-ios-aarch64-release.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphoneos clang -target arm64-apple-ios15.0"
+          done
+          for zip in zig-out/cog-*-ios-aarch64-simulator-*.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator"
           done
           clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
       - uses: actions/upload-artifact@v7
@@ -559,8 +566,11 @@ jobs:
       # iOS's tests spawned in the Simulator (architecture.md, Testing), in both
       # thread modes, on a device of the job's own: an iPhone of the newest iOS
       # runtime the runner has, any one, as the Simulator's GPU is the Mac's,
-      # booted headless. They come after the zips' upload, so a failing run
-      # leaves the zips and every check before it.
+      # booted headless. Where a spawned process gets no Metal, the runner
+      # runs each test program as a Simulator app instead, saying so, and a
+      # failure there fails the step too. Every skipped test is listed with
+      # its reason. They come after the zips' upload, so a failing run leaves
+      # the zips and every check before it.
       - name: Simulator booted
         if: ${{ !cancelled() }}
         run: |

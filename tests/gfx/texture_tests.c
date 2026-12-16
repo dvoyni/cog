@@ -9,6 +9,7 @@
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "gfx/lacks.h"
 #include "gfx/resources.h"
 #include "probe.h"
 #include "run.h"
@@ -307,17 +308,6 @@ TEST(an_update_with_no_data_is_refused_and_one_to_handle_0_ignored) {
         checks();                                                                                                      \
         return 0;                                                                                                      \
     }
-
-// The child's output once the version's line is past, where a format the runner lacks names itself.
-static const char lacks[] = "the device lacks ";
-
-// Skips a test whose child found the device lacking a compressed format's feature, or checks the child.
-#define CHECK_CHILD_OR_SKIP(child)                                                                                     \
-    do {                                                                                                               \
-        const char *lacking_ = strstr((child)->output, lacks);                                                         \
-        if (lacking_ && (child)->exit_code == 0) SKIP("%.*s", (int)strcspn(lacking_, "\n"), lacking_);                 \
-        check_child(child);                                                                                            \
-    } while (0)
 
 // ---- Every type and uncompressed format, created with data and updated
 

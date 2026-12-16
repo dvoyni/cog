@@ -154,7 +154,7 @@ COG_THREADSAFE cog_rng  cog_rng_seed(uint64_t seed);   // PCG's reference pcg32_
 
 ### Logging
 
-Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop and in a plain Android executable, such as a test run through `adb shell`; on iOS both the console, for `xcrun simctl spawn` and launches with `--console`, and the unified log, for Xcode and Console.app, under the subsystem `com.dvoyni.cog`: the console's line, `COG_LOG_TRACE` and `COG_LOG_DEBUG` as debug entries, `COG_LOG_INFO` and `COG_LOG_WARN` as default ones, `COG_LOG_ERROR` as errors and `COG_LOG_FATAL` as faults, cut past the unified log's limit of about 1 KB, which the console's line is not; in an Android app, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes; and the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written.
+Messages are formatted with `vsnprintf` and written by the platform backend: the console on desktop and in a plain Android executable, such as a test run through `adb shell`; on iOS both the console, for `xcrun simctl spawn` and launches with `--console`, and the unified log, for Xcode and Console.app, under the subsystem `com.dvoyni.cog`: the console's line, `COG_LOG_TRACE` and `COG_LOG_DEBUG` as debug entries, `COG_LOG_INFO` and `COG_LOG_WARN` as default ones, `COG_LOG_ERROR` as errors and `COG_LOG_FATAL` as faults, cut past the unified log's limit of about 1 KB, which the console's line is not; in an Android app, Android's log under the tag `cog`, each level at its priority and a line longer than an entry takes in pieces of at most 4000 bytes; and the browser's console on web, through the method of the message's level: `console.debug` for `COG_LOG_TRACE` and `COG_LOG_DEBUG`, then `console.info`, `console.warn`, and `console.error` for `COG_LOG_ERROR` and `COG_LOG_FATAL`. A replacement callback may be called from any thread. `COG_LOG_FATAL` ends the process with `abort()` once its message is written. On iOS an executable linked by Zig 0.17.1, as `zig build examples` links cog's examples, writes to the console alone: its linker merges `__TEXT,__oslogstring`, where the unified log reads each entry's format, into `__cstring`. One linked by Apple's toolchain, as the zip's README line links a game, writes to both.
 
 ```c
 typedef enum cog_log_level {
@@ -684,7 +684,7 @@ COG_THREADSAFE void cog_file_close(cog_file file);   // releases the results, or
 
 ## gfx
 
-Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. See architecture.md.
+Handle-based GPU layer over `webgpu.h`. Resource functions are thread-safe and queued, and GPU resources created before the window opens read PENDING until it, and with it the device, exists, as does an id holding one; in a windowless run they never become ready. Every create function takes the handle it creates into first: an id's, or one from `cog_new_resource_id` for an unmanaged resource (see core, Resources). Drawing functions are valid only inside the render callback, on the main thread, and go straight into WebGPU's command encoder; elsewhere they do nothing and set the last error. Zero-initialised fields in a desc mean the default. The device has WebGPU's default limits, each held to what the adapter has, so a shader or pipeline past one, such as a ninth storage buffer in a stage, fails, its reason logged. See architecture.md.
 
 ### Handles and formats
 
@@ -728,7 +728,8 @@ typedef enum cog_gfx_buffer_usage {
     COG_GFX_BUFFER_INDIRECT = 16, // draw and dispatch arguments, usually written by compute
 } cog_gfx_buffer_usage;
 
-// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL.
+// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
+// Metal is, fails an INDIRECT buffer, its reason logged, and so an ALL one and a "*.bin" file's.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
 // Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer

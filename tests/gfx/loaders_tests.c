@@ -12,6 +12,7 @@
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
+#include "gfx/lacks.h"
 #include "gfx/served.h"
 #include "probe.h"
 #include "run.h"
@@ -75,7 +76,7 @@ static const char last_mip_wgsl[] = "@group(0) @binding(0) var picture: texture_
                                     "}\n";
 
 // What the render callback draws, over a clear of magenta: the texture's last mip, and the buffer as a green quad's
-// vertices, each once its pipeline is given.
+// vertices, each once its pipeline is given, the quad once its buffer is too.
 static struct {
     cog_gfx_pipeline mip, quad;
     cog_gfx_texture texture;
@@ -89,7 +90,7 @@ static void render(void *, cog_gfx_texture target) {
         cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.texture = drawn.texture});
         cog_gfx_draw(0, 3, 1);
     }
-    if (drawn.quad.id) {
+    if (drawn.quad.id && drawn.vertices.id) {
         cog_gfx_set_pipeline(drawn.quad);
         cog_gfx_set_vertex_buffers(&drawn.vertices, 1);
         cog_gfx_draw(0, 6, 1);
@@ -144,36 +145,47 @@ static void run_offscreen(cog_test_fn body) {
 #define QUARTER(colour) {4, 12, colour}
 #define CLEAR {12, 12, MAGENTA}
 
+// Whether the BIN is got: its buffer is of every usage, indirect among them, which a device may lack; there it is
+// neither got nor drawn, and its quarter shows the clear.
+static bool bin_got;
+
+// The buffer's quarter once its file is ready: green, or the clear where the BIN is not got.
+static probe_point bin_quarter(void) {
+    return bin_got ? (probe_point)QUARTER(GREEN) : (probe_point)QUARTER(MAGENTA);
+}
+
 // ---- each kind loaded, drawing nothing until ready
 
+// The BIN last, left out where it is not got.
 static const char *const loaded[] = {checker_id, quadrants_id, fill_id, lato_id, quarter_id};
 
 static void loading(void) {
+    bin_got = makes_indirect_buffers();
+    uint32_t loaded_count = COUNT(loaded) - !bin_got;
     serve(files, true);
     // Each get gives its id's handle at once.
     cog_gfx_texture checker = cog_gfx_texture_get(checker_id), quadrants = cog_gfx_texture_get(quadrants_id);
     cog_gfx_shader fill = cog_gfx_shader_get(fill_id);
     cog_gfx_font font = cog_gfx_font_get(lato_id);
-    cog_gfx_buffer vertices = cog_gfx_buffer_get(quarter_id);
+    cog_gfx_buffer vertices = bin_got ? cog_gfx_buffer_get(quarter_id) : (cog_gfx_buffer){};
     CHECK_EQ_UINT(cog_resource_id(checker_id).id, checker.id);
     CHECK_EQ_UINT(cog_resource_id(quadrants_id).id, quadrants.id);
     CHECK_EQ_UINT(cog_resource_id(fill_id).id, fill.id);
     CHECK_EQ_UINT(cog_resource_id(lato_id).id, font.id);
-    CHECK_EQ_UINT(cog_resource_id(quarter_id).id, vertices.id);
+    if (bin_got) CHECK_EQ_UINT(cog_resource_id(quarter_id).id, vertices.id);
     // Drawn while their files are held: nothing drawn, nothing logged.
     CHECK(draw(checker, vertices));
     while (!held_count()) CHECK(cog_test_step());
     PROBE(TOP(MAGENTA), QUARTER(MAGENTA), CLEAR);
-    CHECK(settle(loaded, COUNT(loaded)));
-    for (size_t i = 0; i < COUNT(loaded); i++)
-        CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(loaded[i]));
+    CHECK(settle(loaded, loaded_count));
+    for (size_t i = 0; i < loaded_count; i++) CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(loaded[i]));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(fill));
     // The shader's include was read beside it.
     CHECK_EQ_INT(1, reads_of("shaders/common.wgsl"));
     // Images sRGB, with full chains: the last mip is the average, taken in linear space.
     CHECK_EQ_INT(4, cog_gfx_texture_get_size(checker).w);
     CHECK_EQ_INT(16, cog_gfx_texture_get_size(quadrants).w);
-    PROBE(TOP(AVERAGE(1)), QUARTER(GREEN), CLEAR);
+    PROBE(TOP(AVERAGE(1)), bin_quarter(), CLEAR);
     CHECK(draw(quadrants, vertices));
     PROBE(TOP(AVERAGE(4)));
     // An SDF font that lays text out.
@@ -194,7 +206,7 @@ TEST_CHILD(loads_each_kind) {
 TEST(a_png_jpeg_wgsl_ttf_and_bin_got_at_once_draw_nothing_until_ready_then_load_as_texture_shader_font_and_buffer) {
     struct test_child child;
     SPAWN(loads_each_kind, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
 
 // ---- files that fail their ids
@@ -303,27 +315,30 @@ TEST(a_games_loader_for_png_before_the_run_takes_every_png_and_one_for_pixel_ttf
 
 // ---- unloaded to 0, then got again
 
+// The BIN last, left out where it is not got.
 static const char *const reloaded[] = {checker_id, quarter_id};
 
 static void unloading(void) {
+    bin_got = makes_indirect_buffers();
+    uint32_t reloaded_count = COUNT(reloaded) - !bin_got;
     serve(files, false);
     cog_gfx_texture checker = cog_gfx_texture_get(checker_id);
-    cog_gfx_buffer vertices = cog_gfx_buffer_get(quarter_id);
+    cog_gfx_buffer vertices = bin_got ? cog_gfx_buffer_get(quarter_id) : (cog_gfx_buffer){};
     CHECK(draw(checker, vertices));
-    CHECK(settle(reloaded, COUNT(reloaded)));
-    PROBE(TOP(AVERAGE(1)), QUARTER(GREEN), CLEAR);
+    CHECK(settle(reloaded, reloaded_count));
+    PROBE(TOP(AVERAGE(1)), bin_quarter(), CLEAR);
     // The get's hold released: each resource destroyed, its handle drawing nothing, logging nothing.
-    cog_resources_unload(reloaded, COUNT(reloaded));
+    cog_resources_unload(reloaded, reloaded_count);
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_get_resource_state(checker_id));
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_texture_get_state(checker));
     PROBE(TOP(MAGENTA), QUARTER(MAGENTA), CLEAR);
     // Got again: loaded again, into the same handles.
     CHECK_EQ_UINT(checker.id, cog_gfx_texture_get(checker_id).id);
-    CHECK_EQ_UINT(vertices.id, cog_gfx_buffer_get(quarter_id).id);
-    CHECK(settle(reloaded, COUNT(reloaded)));
+    if (bin_got) CHECK_EQ_UINT(vertices.id, cog_gfx_buffer_get(quarter_id).id);
+    CHECK(settle(reloaded, reloaded_count));
     CHECK_EQ_INT(2, reads_of(checker_id));
-    CHECK_EQ_INT(2, reads_of(quarter_id));
-    PROBE(TOP(AVERAGE(1)), QUARTER(GREEN), CLEAR);
+    CHECK_EQ_INT(bin_got ? 2 : 0, reads_of(quarter_id));
+    PROBE(TOP(AVERAGE(1)), bin_quarter(), CLEAR);
     CHECK_EQ_STR("", cog_get_last_error());
 }
 
@@ -336,5 +351,5 @@ TEST_CHILD(unloads_and_gets_again) {
 TEST(an_id_unloaded_to_0_draws_nothing_and_a_get_loads_it_again_into_the_same_handle) {
     struct test_child child;
     SPAWN(unloads_and_gets_again, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }

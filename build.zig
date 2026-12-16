@@ -402,7 +402,8 @@ const TestOptions = struct {
 /// `tests/android/runner.c` runs each on the device adb sees, through `adb
 /// shell`, from a folder under `-Dandroid-test-folder`. For the Simulator,
 /// `tests/ios/runner.c` runs each in the booted device, through `xcrun simctl
-/// spawn`.
+/// spawn`, or as an app the host's cogtool bundles, where a spawned process
+/// gets no Metal.
 fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const step = b.step("test", "Build and run every module's test program");
     const merge = if (tests.kcov) kcovMerge(b, step) else null;
@@ -412,7 +413,7 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.Laz
     const runner: ?DeviceRunner = if (OsDir.android.builds(t))
         .{ .exe = hostRunnerExe(b, "android"), .through = "adb", .folder = tests.android_folder }
     else if (t.os.tag == .ios and t.abi == .simulator)
-        .{ .exe = hostRunnerExe(b, "ios"), .through = "simctl" }
+        .{ .exe = hostRunnerExe(b, "ios"), .through = "simctl", .cogtool = cogtoolExe(b, b.graph.host, .fast) }
     else
         null;
     for (test_programs) |p| {
@@ -492,6 +493,9 @@ const DeviceRunner = struct {
     through: []const u8,
     /// Android's: the device's folder it pushes the test programs into.
     folder: ?[]const u8 = null,
+    /// iOS's: the host's cogtool, which bundles a test program as a
+    /// Simulator app where a spawned process gets no Metal.
+    cogtool: ?*std.Build.Step.Compile = null,
 };
 
 /// A system's test runner, `tests/<os>/runner.c`, built for the host.
@@ -511,6 +515,13 @@ fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunn
     const run = b.addRunArtifact(runner.exe);
     run.setName(b.fmt("run {s} through {s}", .{ exe.name, runner.through }));
     if (runner.folder) |folder| run.addArg(folder);
+    if (runner.cogtool) |cogtool| {
+        run.addArtifactArg(cogtool);
+        // The notices a bundle takes: a test program's are none.
+        const cog = b.addWriteFiles();
+        _ = cog.add("NOTICES.txt", "");
+        run.addDirectoryArg(cog.getDirectory());
+    }
     run.addArtifactArg(exe);
     run.has_side_effects = true;
     return run;

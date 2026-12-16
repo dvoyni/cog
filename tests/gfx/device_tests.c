@@ -42,6 +42,7 @@ TEST_CHILD(begins_a_pass_from_the_update) {
 }
 
 TEST(a_pass_begun_from_the_update_does_nothing_sets_the_last_error_and_is_logged) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(begins_a_pass_from_the_update, &child);
     CHECK_EQ_INT(0, child.exit_code);

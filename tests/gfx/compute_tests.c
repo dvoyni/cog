@@ -8,6 +8,7 @@
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "gfx/lacks.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -212,6 +213,7 @@ static void render_columns(void *, cog_gfx_texture target) {
 }
 
 static void dispatching_indirect(void) {
+    if (!makes_indirect_buffers()) return;
     // 3 by 1 by 1 workgroups at byte 4.
     const uint32_t args[4] = {0, 3, 1, 1};
     columns.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
@@ -233,13 +235,13 @@ TEST_CHILD(dispatches_indirect) {
 TEST(an_indirect_dispatch_runs_the_workgroups_its_buffer_holds_at_an_offset) {
     struct test_child child;
     SPAWN(dispatches_indirect, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
 
 // ---- dispatches refused for what WebGPU would refuse, the frame's later dispatches and draws still showing
 
 static struct {
-    bool tried;
+    bool tried, indirect; // indirect: the device makes indirect buffers, so the refusals of their arguments are tried
     cog_gfx_buffer storage_only, args;
     cog_gfx_texture plain;
     char errors[12][160];
@@ -272,10 +274,12 @@ static void render_refused(void *, cog_gfx_texture target) {
         cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.texture = storage.color});
         cog_gfx_dispatch_indirect(refused.storage_only, 0);
         keep_error(&count);
-        cog_gfx_dispatch_indirect(refused.args, 6);
-        keep_error(&count);
-        cog_gfx_dispatch_indirect(refused.args, 8);
-        keep_error(&count);
+        if (refused.indirect) {
+            cog_gfx_dispatch_indirect(refused.args, 6);
+            keep_error(&count);
+            cog_gfx_dispatch_indirect(refused.args, 8);
+            keep_error(&count);
+        }
         pass_begin(target, false);
         cog_gfx_dispatch(1, 1, 1);
         keep_error(&count);
@@ -290,17 +294,20 @@ static void render_refused(void *, cog_gfx_texture target) {
     probe_read(target);
 }
 
-// What the refused dispatches log, in order.
-static const char *const refusals[] = {
-    "cog_gfx_dispatch: no pipeline is set",
-    "cog_gfx_dispatch: the pipeline is a render one, which draws inside passes",
-    "cog_gfx_dispatch: 65536 by 1 by 1 workgroups is more than the 65535 a dispatch takes along each dimension",
-    "cog_gfx_dispatch: the binding \"color\" at group 0, binding 2 is a texture_storage_2d<rgba8unorm,write>, and the "
-    "texture bound is not created with storage",
-    "cog_gfx_dispatch_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage",
-    "cog_gfx_dispatch_indirect: offset 6 is not a multiple of 4",
-    "cog_gfx_dispatch_indirect: the 12 bytes of arguments at offset 8 run past the buffer's 16",
-    "cog_gfx_dispatch: valid only outside passes: end the pass first",
+// What the refused dispatches log, in order; those of indirect arguments only where the device makes indirect buffers.
+static const struct {
+    const char *error;
+    bool indirect;
+} refusals[] = {
+    {"cog_gfx_dispatch: no pipeline is set"},
+    {"cog_gfx_dispatch: the pipeline is a render one, which draws inside passes"},
+    {"cog_gfx_dispatch: 65536 by 1 by 1 workgroups is more than the 65535 a dispatch takes along each dimension"},
+    {"cog_gfx_dispatch: the binding \"color\" at group 0, binding 2 is a texture_storage_2d<rgba8unorm,write>, and the "
+     "texture bound is not created with storage"},
+    {"cog_gfx_dispatch_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
+    {"cog_gfx_dispatch_indirect: offset 6 is not a multiple of 4", true},
+    {"cog_gfx_dispatch_indirect: the 12 bytes of arguments at offset 8 run past the buffer's 16", true},
+    {"cog_gfx_dispatch: valid only outside passes: end the pass first"},
 };
 
 constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
@@ -308,13 +315,17 @@ constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
 static void refusing(void) {
     const uint32_t args[4] = {1, 1, 1, 1};
     refused.storage_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(args));
-    refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    refused.indirect = makes_indirect_buffers();
+    if (refused.indirect)
+        refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
     refused.plain = cog_gfx_texture_create(cog_new_resource_id(),
                                            &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8, .size = {1, 1}});
     CHECK(make_storage());
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
     CHECK(refused.tried);
-    for (int i = 0; i < refusal_count; i++) CHECK_EQ_STR(refusals[i], refused.errors[i]);
+    int kept = 0;
+    for (int i = 0; i < refusal_count; i++)
+        if (refused.indirect || !refusals[i].indirect) CHECK_EQ_STR(refusals[i].error, refused.errors[kept++]);
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
 }
 
@@ -328,10 +339,14 @@ TEST_CHILD(refuses_dispatches) {
 TEST(dispatches_without_a_compute_pipeline_inside_a_pass_too_large_or_past_their_arguments_do_nothing_and_log_why) {
     struct test_child child;
     SPAWN(refuses_dispatches, &child);
+    char lacking[256];
+    cut_lack(&child, lacking, sizeof lacking);
     CHECK_EQ_INT(0, child.exit_code);
     char expected[2048] = "";
     for (int i = 0; i < refusal_count; i++)
-        snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "ERROR: %s\n", refusals[i]);
+        if (!*lacking || !refusals[i].indirect)
+            snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "ERROR: %s\n", refusals[i].error);
     CHECK_EQ_STR(expected, after_version(&child));
+    if (*lacking) SKIP("%s", lacking);
 }
 
