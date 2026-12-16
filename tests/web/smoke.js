@@ -46,7 +46,10 @@ function serve(folder) {
     }
     let type = contentTypes[path.extname(filePath)] ?? "application/octet-stream";
     if (serving === "octet" && type === "application/wasm") type = "application/octet-stream";
-    response.writeHead(200, { "Content-Type": type }).end(fs.readFileSync(filePath));
+    // Its length too, as a static host sends it: the read-only disk's stat is a HEAD request whose Content-Length is
+    // the size (architecture.md, Files), and Node sends none for a header written before the body is given.
+    const body = fs.readFileSync(filePath);
+    response.writeHead(200, { "Content-Type": type, "Content-Length": body.length }).end(body);
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
@@ -136,11 +139,22 @@ async function load(browser, origin, game,
 // An example, built as a game with the files it ships, run in the browser that has a device: 60 frames with no error
 // logged, and where it opens a window, 60 drawn once its device has come. The browser's own line for a 404, which it
 // writes to the console as an error, is the read-only disk's not found (architecture.md, Files), as when a read falls
-// through the mounts above it, so it is no error of the example's.
+// through the mounts above it, so it is no error of the example's. An example in exampleEnds runs instead until the
+// line that ends its work, however many frames that takes, and logs the errors it means to and no other.
 async function runExample(browser, origin, failures, name) {
   const { context, page, messages } = await load(browser, origin, name, { watchDevices: true });
   const notFound = "Failed to load resource: the server responded with a status of 404 (Not Found)";
   const errors = () => messages.filter((m) => (m.type === "error" || m.type === "pageerror") && m.text !== notFound);
+  const end = exampleEnds[name];
+  if (end) {
+    const ended = () => messages.some((m) => m.type === "pageerror" || end.last(m.text));
+    while (!ended()) await page.clock.runFor(16);
+    const logged = errors().map((m) => m.text);
+    check(failures, JSON.stringify(logged) === JSON.stringify(end.errors),
+      `its end with the errors ${JSON.stringify(end.errors)} alone, not ${JSON.stringify(logged)}`);
+    await context.close();
+    return;
+  }
   await page.clock.runFor(60 * 16);
   if (await page.evaluate(() => adapterRequests > 0)) {
     while (!errors().length && !(await page.evaluate(() => framesDrawn))) await page.clock.runFor(16);
@@ -152,6 +166,21 @@ async function runExample(browser, origin, failures, name) {
   check(failures, errors().length === 0, `no errors, but: ${errors().map((m) => m.text).join(" | ")}`);
   await context.close();
 }
+
+// The examples whose work comes to an end of its own, waiting on fetches in real time rather than on frames, so that
+// 60 frames may end it or not: the line that ends it, and the errors it logs on purpose. files walks its file space,
+// listing, reading and stat'ing, and last refuses a path out of it, which cog logs at the call before the example's
+// own line saying so.
+const exampleEnds = {
+  files: {
+    last: (text) => text.startsWith("INFO: ../outside.txt is refused: "),
+    errors: ['ERROR: cog_file_read: "../outside.txt": paths may not contain ".."'],
+  },
+};
+
+const exampleScenarioName = (name) => name in exampleEnds
+  ? `the ${name} example runs to its end with no error logged but those it means to`
+  : `the ${name} example runs 60 frames with no error logged`;
 
 const texts = (messages, type) => messages.filter((m) => !type || m.type === type).map((m) => m.text);
 const updateLines = (messages) => texts(messages).filter((text) => text.startsWith("INFO: update "));
@@ -514,7 +543,7 @@ async function main() {
     process.exit(2);
   }
   for (const name of examples)
-    scenarios[`the ${name} example runs 60 frames with no error logged`] = (_, origin, failures, _folder, gpuBrowser) =>
+    scenarios[exampleScenarioName(name)] = (_, origin, failures, _folder, gpuBrowser) =>
       runExample(gpuBrowser, origin, failures, name);
   const server = await serve(folder);
   const origin = `http://127.0.0.1:${server.address().port}`;
