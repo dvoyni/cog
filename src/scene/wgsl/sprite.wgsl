@@ -1,4 +1,4 @@
-// cog:wgsl/sprite: CogSprite, the instance data a sprite node's material reads at offset 0, which cog_node_set_sprite
+// cog:wgsl/sprite: CogSprite, the instance data a sprite node's material reads at offset 0, which cog_legacy_node_set_sprite
 // writes (api.md, scene; architecture.md, Scene, Sprites), and its place, colour, UV, 9-slice and wrapping
 // (architecture.md, Graphics (gfx), Atlases). COG_SPRITE_INSTANCE_SIZE, 64, is its size, so a custom sprite material's
 // own fields follow it, and its shader draws the sprite as the built-in one does, through cog_sprite_position,

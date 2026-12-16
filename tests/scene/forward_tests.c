@@ -49,21 +49,21 @@ static void make_colored(void) {
 }
 
 // A node of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.
-static cog_node quad(cog_scene in, float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
-    cog_node node = cog_node_create(in, (cog_node){});
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_node_set_material(node, colored_material);
-    cog_node_set_transform(node, (cog_vec3){x, y, z}, cog_quat_identity(), (cog_vec3){w, h, 1});
+static cog_legacy_node quad(cog_scene in, float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
+    cog_legacy_node node = cog_legacy_node_create(in, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
+    cog_legacy_node_set_material(node, colored_material);
+    cog_legacy_node_set_transform(node, (cog_vec3){x, y, z}, cog_quat_identity(), (cog_vec3){w, h, 1});
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(linear));
-    cog_node_set_layers(node, layers);
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(linear));
+    cog_legacy_node_set_layers(node, layers);
     return node;
 }
 
 // A camera node of in at the origin, looking down -Z, with camera.
-static cog_node camera_of(cog_scene in, cog_camera camera) {
-    cog_node node = cog_node_create(in, (cog_node){});
-    cog_node_set_camera(node, &camera);
+static cog_legacy_node camera_of(cog_scene in, cog_camera camera) {
+    cog_legacy_node node = cog_legacy_node_create(in, (cog_legacy_node){});
+    cog_legacy_node_set_camera(node, &camera);
     return node;
 }
 
@@ -175,14 +175,14 @@ static void passing_per_camera(void) {
     cameraless = cog_scene_create();
     quad(cameraless, 0, 0, -10, 100, 100, red, 1);
     // Made in another order than they draw in.
-    cog_node third = camera_of(scene, (cog_camera){PIXELS, .order = 2, .keep_color = true});
-    cog_node first = camera_of(scene, (cog_camera){PIXELS, .order = -1});
-    cog_node second = camera_of(scene, (cog_camera){PIXELS, .order = 1, .keep_color = true});
+    cog_legacy_node third = camera_of(scene, (cog_camera){PIXELS, .order = 2, .keep_color = true});
+    cog_legacy_node first = camera_of(scene, (cog_camera){PIXELS, .order = -1});
+    cog_legacy_node second = camera_of(scene, (cog_camera){PIXELS, .order = 1, .keep_color = true});
     cog_scene_inspect(true);
     CHECK(cog_test_step());
     const cog_scene_inspected_pass *p = passes_drawn(3);
     if (!p) return;
-    const cog_node expected[] = {first, second, third};
+    const cog_legacy_node expected[] = {first, second, third};
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_STR("color", p[i].name);
         CHECK_EQ_UINT(scene.id, p[i].scene.id);
@@ -215,9 +215,9 @@ static cog_gfx_texture own_depth;
 static void render_own_pipeline(cog_scene drawn, cog_gfx_texture target) {
     cog_scene_prepare(drawn);
     uint32_t count;
-    const cog_node *cameras = cog_scene_get_cameras(drawn, &count);
+    const cog_legacy_node *cameras = cog_scene_get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = cog_node_get_camera(cameras[i]);
+        const cog_camera *camera = cog_legacy_node_get_camera(cameras[i]);
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",

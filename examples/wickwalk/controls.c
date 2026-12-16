@@ -96,18 +96,18 @@ const char *controls_close_message(void) {
 
 // A node at the top level drawing sprite, hidden: each control is placed in window pixels, which the sprites' camera
 // shows one to a unit, and drawn at the zoom as it is fitted.
-static cog_node control_node(const char *sprite) {
-    cog_node node = cog_node_create(game.scene, (cog_node){});
-    cog_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){0, 0});
-    cog_node_set_visible(node, false);
+static cog_legacy_node control_node(const char *sprite) {
+    cog_legacy_node node = cog_legacy_node_create(game.scene, (cog_legacy_node){});
+    cog_legacy_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){0, 0});
+    cog_legacy_node_set_visible(node, false);
     return node;
 }
 
 static void show_touch_controls(bool shown) {
     game.touch.shown = shown;
-    cog_node_set_visible(game.touch.stick, shown);
-    cog_node_set_visible(game.touch.knob, shown);
-    cog_node_set_visible(game.touch.button, shown);
+    cog_legacy_node_set_visible(game.touch.stick, shown);
+    cog_legacy_node_set_visible(game.touch.knob, shown);
+    cog_legacy_node_set_visible(game.touch.button, shown);
 }
 
 void controls_create(void) {
@@ -121,14 +121,14 @@ void controls_create(void) {
 }
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
-static void size_control(cog_node node, const char *sprite, float art_pixels, float scale) {
-    cog_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){art_pixels * scale, art_pixels * scale});
+static void size_control(cog_legacy_node node, const char *sprite, float art_pixels, float scale) {
+    cog_legacy_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){art_pixels * scale, art_pixels * scale});
 }
 
 // Places a control's middle at a window pixel, rounded to a whole one so its art pixels stay crisp.
-static void place_control(cog_node node, cog_vec2 pixel) {
+static void place_control(cog_legacy_node node, cog_vec2 pixel) {
     cog_size window = cog_get_window_size();
-    cog_node_set_position(node, (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y),
+    cog_legacy_node_set_position(node, (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y),
                                            0});
 }
 

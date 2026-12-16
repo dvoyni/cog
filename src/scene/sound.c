@@ -8,9 +8,9 @@
 #include "cog.h"
 
 // The node the listener follows, 0 for none: the main thread's, as node calls are.
-static cog_node listener;
+static cog_legacy_node listener;
 
-void cog_node_set_sound_emitter(cog_node node, cog_voice voice) {
+void cog_legacy_node_set_sound_emitter(cog_legacy_node node, cog_voice voice) {
     if (!voice.id) {
         cog_scene_detach(node, COG_SCENE_EMITTER, __func__);
         return;
@@ -19,23 +19,23 @@ void cog_node_set_sound_emitter(cog_node node, cog_voice voice) {
     if (record) *record = (cog_scene_emitter){.voice = voice};
 }
 
-void cog_node_set_sound_listener(cog_node node, bool is_listener) {
+void cog_legacy_node_set_sound_listener(cog_legacy_node node, bool is_listener) {
     if (!cog_scene_node_usable(node, __func__)) return;
     if (is_listener)
         listener = node;
     else if (listener.id == node.id)
-        listener = (cog_node){};
+        listener = (cog_legacy_node){};
 }
 
 // node's world rotation: its own turned by each of its ancestors'.
-static cog_quat world_rotation(cog_node node) {
+static cog_quat world_rotation(cog_legacy_node node) {
     cog_quat rotation = cog_quat_identity();
-    for (; node.id; node = cog_node_get_parent(node)) rotation = cog_quat_mul(cog_node_get_rotation(node), rotation);
+    for (; node.id; node = cog_legacy_node_get_parent(node)) rotation = cog_quat_mul(cog_legacy_node_get_rotation(node), rotation);
     return rotation;
 }
 
-static cog_vec3 world_position(cog_node node) {
-    cog_mat4 world = cog_node_get_world_transform(node);
+static cog_vec3 world_position(cog_legacy_node node) {
+    cog_mat4 world = cog_legacy_node_get_world_transform(node);
     return (cog_vec3){world.m[12], world.m[13], world.m[14]};
 }
 
@@ -44,7 +44,7 @@ void cog_scene_sounds_follow(cog_scene scene, const char *call) {
     if (!emitters) return;
     // From the last, since dropping one moves the last into its place.
     for (uint32_t i = emitters->count; i-- > 0;) {
-        cog_node node = emitters->nodes[i];
+        cog_legacy_node node = emitters->nodes[i];
         cog_scene_emitter *e = (cog_scene_emitter *)emitters->records + i;
         if (!cog_voice_is_playing(e->voice)) {
             cog_scene_detach(node, COG_SCENE_EMITTER, call);
@@ -57,6 +57,6 @@ void cog_scene_sounds_follow(cog_scene scene, const char *call) {
         e->sent = position;
     }
     // A listener node destroyed leaves the listener where it was.
-    if (cog_node_is_valid(listener) && cog_node_get_scene(listener).id == scene.id)
+    if (cog_legacy_node_is_valid(listener) && cog_legacy_node_get_scene(listener).id == scene.id)
         cog_set_listener(world_position(listener), world_rotation(listener));
 }

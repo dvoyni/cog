@@ -11,7 +11,7 @@
 constexpr float default_intensity = 1, default_range = 10;
 constexpr float default_inner_degrees = 30, default_outer_degrees = 45;
 
-void cog_node_set_light(cog_node node, const cog_light *light) {
+void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light) {
     if (!light) {
         cog_scene_detach(node, COG_SCENE_LIGHT, __func__);
         return;
@@ -20,20 +20,20 @@ void cog_node_set_light(cog_node node, const cog_light *light) {
     if (record) *record = *light;
 }
 
-const cog_light *cog_node_get_light(cog_node node) {
+const cog_light *cog_legacy_node_get_light(cog_legacy_node node) {
     return cog_scene_get_record(node, COG_SCENE_LIGHT, __func__);
 }
 
-const cog_node *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count) {
+const cog_legacy_node *cog_scene_get_visible_lights(cog_scene scene, cog_legacy_node camera_node, uint32_t *count) {
     static const char call[] = "cog_scene_get_visible_lights";
     if (count) *count = 0;
     cog_scene_lights *lights = cog_scene_get_lights(scene, call);
     if (!lights || !camera_node.id) return nullptr;
     if (!cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call)) {
-        if (cog_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
+        if (cog_legacy_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
         return nullptr;
     }
-    if (cog_node_get_scene(camera_node).id != scene.id) {
+    if (cog_legacy_node_get_scene(camera_node).id != scene.id) {
         cog_fail_at_call(call, "camera_node is in another scene");
         return nullptr;
     }
@@ -100,7 +100,7 @@ void cog_scene_lights_collect(cog_scene_lights *l, const cog_scene_table *table,
         // A hidden node, or one under a hidden node, switches its light off.
         if (!cog_scene_node_shown(table->nodes[i])) continue;
         l->nodes[l->count] = table->nodes[i];
-        l->lights[l->count++] = in_world(&records[i], cog_node_get_world_transform(table->nodes[i]));
+        l->lights[l->count++] = in_world(&records[i], cog_legacy_node_get_world_transform(table->nodes[i]));
     }
 }
 
@@ -115,9 +115,9 @@ uint32_t cog_scene_lights_cull(const cog_scene_lights *l, cog_mat4 view_projecti
     return count;
 }
 
-void cog_scene_lights_keep_visible(cog_scene_lights *l, cog_node camera_node, cog_mat4 view_projection) {
+void cog_scene_lights_keep_visible(cog_scene_lights *l, cog_legacy_node camera_node, cog_mat4 view_projection) {
     uint32_t camera = l->camera_count++;
-    cog_node *visible = l->visible + (size_t)camera * l->count;
+    cog_legacy_node *visible = l->visible + (size_t)camera * l->count;
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     uint32_t *indices = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, l->count);

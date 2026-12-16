@@ -45,14 +45,14 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
+    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
-    cog_node sprite = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(sprite, make_sprite(), (cog_vec2){128, 128});
-    cog_node_set_position(sprite, (cog_vec3){0, 80, 0});
-    cog_node text = cog_node_create(scene, (cog_node){});
-    cog_node_set_text(text, cog_gfx_font_get("cog:fonts/default"), "Hello from cog", &(cog_gfx_text_style){.size = 48});
-    cog_node_set_position(text, (cog_vec3){0, -60, 0});
+    cog_legacy_node sprite = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_sprite(sprite, make_sprite(), (cog_vec2){128, 128});
+    cog_legacy_node_set_position(sprite, (cog_vec3){0, 80, 0});
+    cog_legacy_node text = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_text(text, cog_gfx_font_get("cog:fonts/default"), "Hello from cog", &(cog_gfx_text_style){.size = 48});
+    cog_legacy_node_set_position(text, (cog_vec3){0, -60, 0});
 
     cog_on_render(render, nullptr);
     cog_run();

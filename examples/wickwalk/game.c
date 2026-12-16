@@ -45,15 +45,15 @@ static const cog_color WHITE = {255, 255, 255, 255}, HURT_TINT = {255, 90, 90, 2
 static cog_gfx_sprite lantern_dark, lantern_lit;
 
 // A node under the stage drawing sprite at size: {0, 0} for its pixel size.
-static cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size) {
-    cog_node node = cog_node_create(game.scene, game.stage);
-    cog_node_set_sprite(node, sprite, size);
+static cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size) {
+    cog_legacy_node node = cog_legacy_node_create(game.scene, game.stage);
+    cog_legacy_node_set_sprite(node, sprite, size);
     return node;
 }
 
 // Places a thing's node on the whole art pixel nearest its place, so its pixels stay square.
 static void place(const thing *t) {
-    cog_node_set_position(t->node, (cog_vec3){roundf(t->at.x), roundf(t->at.y), 0});
+    cog_legacy_node_set_position(t->node, (cog_vec3){roundf(t->at.x), roundf(t->at.y), 0});
 }
 
 static bool overlap(cog_vec2 a, cog_vec2 a_half, cog_vec2 b, cog_vec2 b_half) {
@@ -104,15 +104,15 @@ static void show_controls_line(void) {
     const char *line = controls_help();
     if (!strcmp(line, game.controls_line)) return;
     snprintf(game.controls_line, sizeof game.controls_line, "%s", line);
-    cog_node_set_text(game.controls, game.font, line, &help_style);
+    cog_legacy_node_set_text(game.controls, game.font, line, &help_style);
 }
 
 // A line of help under the stage at at, in color: laid out once the font has loaded.
-static cog_node help_line(const char *text, cog_vec2 at, cog_color color) {
-    cog_node node = cog_node_create(game.scene, game.stage);
-    cog_node_set_text(node, game.font, text, &help_style);
-    cog_node_set_text_color(node, color);
-    cog_node_set_position(node, (cog_vec3){at.x, at.y, 0});
+static cog_legacy_node help_line(const char *text, cog_vec2 at, cog_color color) {
+    cog_legacy_node node = cog_legacy_node_create(game.scene, game.stage);
+    cog_legacy_node_set_text(node, game.font, text, &help_style);
+    cog_legacy_node_set_text_color(node, color);
+    cog_legacy_node_set_position(node, (cog_vec3){at.x, at.y, 0});
     return node;
 }
 
@@ -129,12 +129,12 @@ static const cog_vec2 level_name_at = {-YARD_WIDTH / 2 + WALL + 4, YARD_HEIGHT /
 const cog_vec2 score_at = {YARD_WIDTH / 2 - WALL - 4, YARD_HEIGHT / 2 - WALL - 2};
 
 // A node of text in the HUD's font under the stage at at, outlined; the text is set later.
-static cog_node hud_text(cog_vec2 at) {
-    cog_node node = cog_node_create(game.scene, game.stage);
-    cog_node_set_text(node, game.hud_font, "", &message_style);
-    cog_node_set_text_color(node, hud_color);
-    cog_node_set_text_outline(node, hud_outline_color, 1.0f / FONT_PIXELS);
-    cog_node_set_position(node, (cog_vec3){at.x, at.y, 0});
+static cog_legacy_node hud_text(cog_vec2 at) {
+    cog_legacy_node node = cog_legacy_node_create(game.scene, game.stage);
+    cog_legacy_node_set_text(node, game.hud_font, "", &message_style);
+    cog_legacy_node_set_text_color(node, hud_color);
+    cog_legacy_node_set_text_outline(node, hud_outline_color, 1.0f / FONT_PIXELS);
+    cog_legacy_node_set_position(node, (cog_vec3){at.x, at.y, 0});
     return node;
 }
 
@@ -142,8 +142,8 @@ static cog_node hud_text(cog_vec2 at) {
 static void show_message(const char *text) {
     if (!strcmp(text, game.message_line)) return;
     snprintf(game.message_line, sizeof game.message_line, "%s", text);
-    cog_node_set_visible(game.message, text[0]);
-    if (text[0]) cog_node_set_text(game.message, game.hud_font, text, &message_style);
+    cog_legacy_node_set_visible(game.message, text[0]);
+    if (text[0]) cog_legacy_node_set_text(game.message, game.hud_font, text, &message_style);
 }
 
 static void show_score(void) {
@@ -151,7 +151,7 @@ static void show_score(void) {
     snprintf(line, sizeof line, "Score %u", (unsigned)game.score);
     if (!strcmp(line, game.score_line)) return;
     memcpy(game.score_line, line, sizeof line);
-    cog_node_set_text(game.score_text, game.hud_font, line, &score_style);
+    cog_legacy_node_set_text(game.score_text, game.hud_font, line, &score_style);
 }
 
 // Until the lamplighter first walks in a yard, the message says how, by the input last used: the keys that walk, by
@@ -171,8 +171,8 @@ static void prompt_walk(void) {
 
 static void end_spark(void) {
     game.spark_left = 0;
-    cog_node_set_visible(game.spark.node, false);
-    cog_node_set_sound_emitter(game.spark.node, (cog_voice){});
+    cog_legacy_node_set_visible(game.spark.node, false);
+    cog_legacy_node_set_sound_emitter(game.spark.node, (cog_voice){});
     cog_voice_stop(game.crackle, 0.05f);
     game.crackle = (cog_voice){};
 }
@@ -185,12 +185,12 @@ static void throw_spark(cog_vec2 target) {
     game.spark.velocity = cog_vec2_scale(toward, SPARK_SPEED);
     game.spark_left = SPARK_LIFE;
     place(&game.spark);
-    cog_node_set_visible(game.spark.node, true);
+    cog_legacy_node_set_visible(game.spark.node, true);
     game.crackle = cog_sound_play(game.sounds.crackle, &(cog_voice_desc){
         .bus = game.effects, .volume = 0.7f, .loop = true, .spatial = true,
-        .position = cog_mat4_transform_point(cog_node_get_world_transform(game.spark.node), (cog_vec3){}),
+        .position = cog_mat4_transform_point(cog_legacy_node_get_world_transform(game.spark.node), (cog_vec3){}),
         .min_distance = 120, .max_distance = 2000});
-    cog_node_set_sound_emitter(game.spark.node, game.crackle);
+    cog_legacy_node_set_sound_emitter(game.spark.node, game.crackle);
 }
 
 // Moves the spark on a step: it fizzles at the walls or when its time is up, and lights the first dark lantern it
@@ -209,7 +209,7 @@ static void fly_spark(void) {
             game.lit[i] = true;
             game.lit_count++;
             game.score += LANTERN_SCORE;
-            cog_node_set_sprite(game.lanterns[i].node, lantern_lit, (cog_vec2){0, 0});
+            cog_legacy_node_set_sprite(game.lanterns[i].node, lantern_lit, (cog_vec2){0, 0});
             play(game.sounds.light, game.lanterns[i].at);
             if (game.lit_count == LANTERNS) {
                 game.cleared = CLEARED_TIME;
@@ -248,13 +248,13 @@ static cog_quat cube_on_corner(void) {
 static void set_stones(void) {
     static const char *const meshes[STONE_SHAPES] = {"cog:meshes/cube", "cog:meshes/sphere"};
     for (int i = 0; i < MOST_STONES; i++) {
-        cog_node node = game.stones[i];
-        cog_node_set_visible(node, i < game.level.stone_count);
+        cog_legacy_node node = game.stones[i];
+        cog_legacy_node_set_visible(node, i < game.level.stone_count);
         if (i >= game.level.stone_count) continue;
         const stone *s = &game.level.stones[i];
-        cog_node_set_mesh(node, cog_mesh_get(meshes[s->shape]));
-        cog_node_set_material(node, game.level.materials[s->shape]);
-        cog_node_set_transform(node, (cog_vec3){s->at.x, s->at.y, 0},
+        cog_legacy_node_set_mesh(node, cog_mesh_get(meshes[s->shape]));
+        cog_legacy_node_set_material(node, game.level.materials[s->shape]);
+        cog_legacy_node_set_transform(node, (cog_vec3){s->at.x, s->at.y, 0},
                                s->shape == STONE_CUBE ? cube_on_corner() : cog_quat_identity(),
                                (cog_vec3){STONE_SIZE, STONE_SIZE, STONE_SIZE});
     }
@@ -277,15 +277,15 @@ static void lay_out_yard(uint32_t n) {
     for (int i = 0; i < LANTERNS; i++) {
         game.lanterns[i].at = game.level.lanterns[i];
         game.lit[i] = false;
-        cog_node_set_sprite(game.lanterns[i].node, lantern_dark, (cog_vec2){0, 0});
-        cog_node_set_visible(game.lanterns[i].node, true);
+        cog_legacy_node_set_sprite(game.lanterns[i].node, lantern_dark, (cog_vec2){0, 0});
+        cog_legacy_node_set_visible(game.lanterns[i].node, true);
         place(&game.lanterns[i]);
     }
     int round = (int)(n - 1) / LEVEL_COUNT;
     game.wisp_count = game.level.wisps + round < MOST_WISPS ? game.level.wisps + round : MOST_WISPS;
     for (int i = 0; i < MOST_WISPS; i++) {
         thing *w = &game.wisps[i];
-        cog_node_set_visible(w->node, i < game.wisp_count);
+        cog_legacy_node_set_visible(w->node, i < game.wisp_count);
         w->at = free_place(&rng, 8, 100);
         float angle = 6.2831853f * cog_rng_float(&rng), speed = game.level.wisp_speed + 4 * (float)round;
         w->velocity = (cog_vec2){speed * cosf(angle), speed * sinf(angle)};
@@ -339,7 +339,7 @@ static void begin_level(void) {
     game.level_index = game.loading_index;
     game.loading_index = -1;
     game.failed_in_a_row = 0;
-    cog_node_set_text(game.level_name, game.hud_font, game.level.name, &level_name_style);
+    cog_legacy_node_set_text(game.level_name, game.hud_font, game.level.name, &level_name_style);
     lay_out_yard(game.yard + 1);
     preload_next();
 }
@@ -414,13 +414,13 @@ static void walk(cog_vec2 way) {
         game.player.at.y = cog_clamp(game.player.at.y, -most.y, most.y);
     }
     if (walking != game.walking) {
-        if (walking) cog_node_play_animation(game.player.node, game.walk, true, 0);
-        else cog_node_stop_animation(game.player.node);
+        if (walking) cog_legacy_node_play_animation(game.player.node, game.walk, true, 0);
+        else cog_legacy_node_stop_animation(game.player.node);
         game.walking = walking;
     }
     if (way.x != 0 && (way.x < 0) != game.facing_left) {
         game.facing_left = way.x < 0;
-        cog_node_set_scale(game.player.node, (cog_vec3){game.facing_left ? -1 : 1, 1, 1});
+        cog_legacy_node_set_scale(game.player.node, (cog_vec3){game.facing_left ? -1 : 1, 1, 1});
     }
     place(&game.player);
 }
@@ -428,18 +428,18 @@ static void walk(cog_vec2 way) {
 // A wisp touching the lamplighter takes a life, tinting it red a while, during which wisps pass through it. The last
 // life lost lays the yard out again.
 static void touch_wisps(void) {
-    if (game.hurt > 0 && --game.hurt == 0) cog_node_set_sprite_color(game.player.node, WHITE);
+    if (game.hurt > 0 && --game.hurt == 0) cog_legacy_node_set_sprite_color(game.player.node, WHITE);
     if (game.hurt > 0 || game.cleared) return;
     for (int i = 0; i < game.wisp_count; i++) {
         if (!overlap(game.player.at, PLAYER_BOX, game.wisps[i].at, WISP_BOX)) continue;
         play(game.sounds.hit, game.player.at);
         controls_feel_hit();
         if (--game.lives == 0) {
-            cog_node_set_sprite_color(game.player.node, WHITE);
+            cog_legacy_node_set_sprite_color(game.player.node, WHITE);
             lay_out_yard(game.yard);
         } else {
             game.hurt = HURT_TIME;
-            cog_node_set_sprite_color(game.player.node, HURT_TINT);
+            cog_legacy_node_set_sprite_color(game.player.node, HURT_TINT);
         }
         return;
     }
@@ -465,13 +465,13 @@ static void fit_view(void) {
     if (fits < 1) fits = 1;
     game.zoom = fits;
     float zoom = (float)fits;
-    cog_node_set_scale(game.stage, (cog_vec3){zoom, zoom, zoom});
+    cog_legacy_node_set_scale(game.stage, (cog_vec3){zoom, zoom, zoom});
     float distance = (float)window.h / 2 / tanf(STONE_FOV / 2);
-    cog_node_set_position(game.stone_camera, (cog_vec3){0, 0, distance});
-    cog_node_set_camera(game.stone_camera, &(cog_camera){
+    cog_legacy_node_set_position(game.stone_camera, (cog_vec3){0, 0, distance});
+    cog_legacy_node_set_camera(game.stone_camera, &(cog_camera){
         .projection = COG_CAMERA_PERSPECTIVE, .fov_y = STONE_FOV, .near_plane = distance / 2, .far_plane = 2 * distance,
         .layers = LAYER_STONES, .order = 1, .keep_color = true});
-    cog_node_set_light(game.lantern_light, &(cog_light){
+    cog_legacy_node_set_light(game.lantern_light, &(cog_light){
         .type = COG_LIGHT_POINT, .color = LANTERN_COLOR, .intensity = LANTERN_INTENSITY * zoom * zoom,
         .range = LANTERN_REACH * zoom, .layers = LAYER_STONES});
 }
@@ -483,7 +483,7 @@ static void draw_hitbox(cog_mat4 stage, cog_vec2 at, cog_vec2 half, cog_color co
 }
 
 static void draw_hitboxes(void) {
-    cog_mat4 stage = cog_node_get_world_transform(game.stage);
+    cog_mat4 stage = cog_legacy_node_get_world_transform(game.stage);
     draw_hitbox(stage, game.player.at, PLAYER_BOX, (cog_color){80, 255, 120, 255});
     for (int i = 0; i < game.wisp_count; i++)
         draw_hitbox(stage, game.wisps[i].at, WISP_BOX, (cog_color){255, 80, 200, 255});
@@ -626,13 +626,13 @@ static void update(void *) {
     walk(c.way);
     if (!game.walked) prompt_walk();
     else show_message("");
-    cog_node_set_position(game.lantern_light, (cog_vec3){game.player.at.x, game.player.at.y, LANTERN_HEIGHT});
+    cog_legacy_node_set_position(game.lantern_light, (cog_vec3){game.player.at.x, game.player.at.y, LANTERN_HEIGHT});
     if (c.act && !game.spark_left)
         throw_spark(c.aimed ? to_yard(c.target) : cog_vec2_add(game.player.at, game.facing));
     fly_spark();
     for (int i = 0; i < game.wisp_count; i++) drift(&game.wisps[i]);
     touch_wisps();
-    for (int i = 0; i < LIVES; i++) cog_node_set_visible(game.life_icons[i], i < game.lives);
+    for (int i = 0; i < LIVES; i++) cog_legacy_node_set_visible(game.life_icons[i], i < game.lives);
     if (game.hitboxes) draw_hitboxes();
 }
 
@@ -677,52 +677,52 @@ void game_start(cog_fs data) {
     game.scene = cog_scene_create();
     cog_scene_set_ambient_light(game.scene, NIGHT_AMBIENT);
     cog_scene_set_debug_layers(game.scene, LAYER_SPRITES);
-    game.floor_camera = cog_node_create(game.scene, (cog_node){});
-    cog_node_set_camera(game.floor_camera, &(cog_camera){
+    game.floor_camera = cog_legacy_node_create(game.scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(game.floor_camera, &(cog_camera){
         .projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_FLOOR, .clear_color = night_color});
-    game.stone_camera = cog_node_create(game.scene, (cog_node){});
-    game.camera = cog_node_create(game.scene, (cog_node){});
-    cog_node_set_camera(game.camera, &(cog_camera){
+    game.stone_camera = cog_legacy_node_create(game.scene, (cog_legacy_node){});
+    game.camera = cog_legacy_node_create(game.scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(game.camera, &(cog_camera){
         .projection = COG_CAMERA_ORTHOGRAPHIC, .layers = LAYER_SPRITES, .order = 2, .keep_color = true});
-    cog_node_set_sound_listener(game.camera, true);
-    game.stage = cog_node_create(game.scene, (cog_node){});
+    cog_legacy_node_set_sound_listener(game.camera, true);
+    game.stage = cog_legacy_node_create(game.scene, (cog_legacy_node){});
 
     // The moon shines down its node's -Z axis, turned toward the lower right and away from the camera.
-    game.moon = cog_node_create(game.scene, (cog_node){});
-    cog_node_set_rotation(game.moon, cog_quat_from_axis_angle((cog_vec3){-1, -1, 0}, acosf(1 / sqrtf(3))));
-    cog_node_set_light(game.moon, &(cog_light){
+    game.moon = cog_legacy_node_create(game.scene, (cog_legacy_node){});
+    cog_legacy_node_set_rotation(game.moon, cog_quat_from_axis_angle((cog_vec3){-1, -1, 0}, acosf(1 / sqrtf(3))));
+    cog_legacy_node_set_light(game.moon, &(cog_light){
         .type = COG_LIGHT_DIRECTIONAL, .color = MOON_COLOR, .intensity = MOON_INTENSITY, .layers = LAYER_STONES});
-    game.lantern_light = cog_node_create(game.scene, game.stage);
+    game.lantern_light = cog_legacy_node_create(game.scene, game.stage);
     for (int i = 0; i < MOST_STONES; i++) {
-        game.stones[i] = cog_node_create(game.scene, game.stage);
-        cog_node_set_layers(game.stones[i], LAYER_STONES);
-        cog_node_set_visible(game.stones[i], false);
+        game.stones[i] = cog_legacy_node_create(game.scene, game.stage);
+        cog_legacy_node_set_layers(game.stones[i], LAYER_STONES);
+        cog_legacy_node_set_visible(game.stones[i], false);
     }
 
     // Nodes at one depth draw in the order they were made: the yard and the help on its walls, then what is in
     // it, the spark, and the text over the floor last.
-    cog_node floor = sprite_node(cog_gfx_sprite_get("art/floor"), (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y});
-    cog_node_set_layers(floor, LAYER_FLOOR);
+    cog_legacy_node floor = sprite_node(cog_gfx_sprite_get("art/floor"), (cog_vec2){2 * INSIDE.x, 2 * INSIDE.y});
+    cog_legacy_node_set_layers(floor, LAYER_FLOOR);
     sprite_node(cog_gfx_sprite_get("art/wall"), (cog_vec2){YARD_WIDTH, YARD_HEIGHT});
     game.goal = help_line(goal_text, goal_at, goal_color);
     game.controls = help_line(controls_text, controls_at, controls_color);
     for (int i = 0; i < LIVES; i++) {
         game.life_icons[i] = sprite_node(cog_gfx_sprite_get("art/life"), (cog_vec2){0, 0});
-        cog_node_set_position(game.life_icons[i], (cog_vec3){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2, 0});
+        cog_legacy_node_set_position(game.life_icons[i], (cog_vec3){-INSIDE.x + 4 + 8 * (float)i, INSIDE.y + WALL / 2, 0});
     }
     // The lanterns and the wisps wait, hidden, for the first level.
     for (int i = 0; i < LANTERNS; i++) {
         game.lanterns[i].node = sprite_node(lantern_dark, (cog_vec2){0, 0});
-        cog_node_set_visible(game.lanterns[i].node, false);
+        cog_legacy_node_set_visible(game.lanterns[i].node, false);
     }
     game.player.node = sprite_node(cog_gfx_sprite_get(WALK_SHEET "#walk/0"), (cog_vec2){0, 0});
     cog_gfx_sprite wisp = cog_gfx_sprite_get("art/wisp");
     for (int i = 0; i < MOST_WISPS; i++) {
         game.wisps[i].node = sprite_node(wisp, (cog_vec2){0, 0});
-        cog_node_set_visible(game.wisps[i].node, false);
+        cog_legacy_node_set_visible(game.wisps[i].node, false);
     }
     game.spark.node = sprite_node(cog_gfx_sprite_get("art/spark"), (cog_vec2){0, 0});
-    cog_node_set_visible(game.spark.node, false);
+    cog_legacy_node_set_visible(game.spark.node, false);
     game.level_name = hud_text(level_name_at);
     game.score_text = hud_text(score_at);
     game.message = hud_text(message_at);

@@ -55,73 +55,73 @@ TEST(an_animation_with_no_data_is_created_into_a_new_resource_id_and_destroyed) 
 
 TEST(a_node_playing_nothing_or_an_animation_on_a_scene_never_rendered_reads_time_0) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(node), 0);
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(node), 0);
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
-    cog_node_play_animation(node, animation, true, 0);
-    cog_node_set_animation_speed(node, 2);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(node), 0);
-    cog_node_stop_animation(node);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(node), 0);
+    cog_legacy_node_play_animation(node, animation, true, 0);
+    cog_legacy_node_set_animation_speed(node, 2);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(node), 0);
+    cog_legacy_node_stop_animation(node);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(node), 0);
     cog_animation_destroy(animation);
     cog_scene_destroy(scene);
 }
 
 TEST(a_fade_or_speed_that_is_not_a_finite_number_of_0_or_more_is_refused_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_node_play_animation: fade_seconds is -1, not a finite number of 0 or more");
-    EXPECT_ERROR("cog_node_play_animation: fade_seconds is nan, not a finite number of 0 or more");
-    EXPECT_ERROR("cog_node_set_animation_speed: speed is inf, not a finite number");
+    EXPECT_ERROR("cog_legacy_node_play_animation: fade_seconds is -1, not a finite number of 0 or more");
+    EXPECT_ERROR("cog_legacy_node_play_animation: fade_seconds is nan, not a finite number of 0 or more");
+    EXPECT_ERROR("cog_legacy_node_set_animation_speed: speed is inf, not a finite number");
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
-    cog_node_play_animation(node, animation, true, -1);
-    CHECK_EQ_STR("cog_node_play_animation: fade_seconds is -1, not a finite number of 0 or more",
+    cog_legacy_node_play_animation(node, animation, true, -1);
+    CHECK_EQ_STR("cog_legacy_node_play_animation: fade_seconds is -1, not a finite number of 0 or more",
                  cog_get_last_error());
-    cog_node_play_animation(node, animation, true, NAN);
-    CHECK_EQ_STR("cog_node_play_animation: fade_seconds is nan, not a finite number of 0 or more",
+    cog_legacy_node_play_animation(node, animation, true, NAN);
+    CHECK_EQ_STR("cog_legacy_node_play_animation: fade_seconds is nan, not a finite number of 0 or more",
                  cog_get_last_error());
-    cog_node_set_animation_speed(node, INFINITY);
-    CHECK_EQ_STR("cog_node_set_animation_speed: speed is inf, not a finite number", cog_get_last_error());
+    cog_legacy_node_set_animation_speed(node, INFINITY);
+    CHECK_EQ_STR("cog_legacy_node_set_animation_speed: speed is inf, not a finite number", cog_get_last_error());
     cog_animation_destroy(animation);
     cog_scene_destroy(scene);
 }
 
 TEST(a_stale_animation_or_node_played_does_nothing_and_is_logged_and_handle_0_is_ignored_silently) {
-    EXPECT_ERROR("cog_node_play_animation: resource 0x");
-    EXPECT_ERROR("cog_node_play_animation: node 0x");
-    EXPECT_ERROR("cog_node_set_animation_speed: node 0x");
-    EXPECT_ERROR("cog_node_stop_animation: node 0x");
-    EXPECT_ERROR("cog_node_get_animation_time: node 0x");
+    EXPECT_ERROR("cog_legacy_node_play_animation: resource 0x");
+    EXPECT_ERROR("cog_legacy_node_play_animation: node 0x");
+    EXPECT_ERROR("cog_legacy_node_set_animation_speed: node 0x");
+    EXPECT_ERROR("cog_legacy_node_stop_animation: node 0x");
+    EXPECT_ERROR("cog_legacy_node_get_animation_time: node 0x");
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_animation stale = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
     cog_animation_destroy(stale);
-    cog_node_play_animation(node, stale, true, 0);
+    cog_legacy_node_play_animation(node, stale, true, 0);
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_node_play_animation: resource 0x%016llx is stale",
+    snprintf(expected, sizeof expected, "cog_legacy_node_play_animation: resource 0x%016llx is stale",
              (unsigned long long)stale.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
     // Nothing was attached: the node plays nothing.
     CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
-    cog_node gone = cog_node_create(scene, (cog_node){});
-    cog_node_destroy(gone);
-    cog_node_play_animation(gone, animation, true, 0);
-    snprintf(expected, sizeof expected, "cog_node_play_animation: node 0x%016llx is stale",
+    cog_legacy_node gone = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_destroy(gone);
+    cog_legacy_node_play_animation(gone, animation, true, 0);
+    snprintf(expected, sizeof expected, "cog_legacy_node_play_animation: node 0x%016llx is stale",
              (unsigned long long)gone.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_node_set_animation_speed(gone, 2);
-    cog_node_stop_animation(gone);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(gone), 0);
+    cog_legacy_node_set_animation_speed(gone, 2);
+    cog_legacy_node_stop_animation(gone);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(gone), 0);
     // Handle 0, the node's or the animation's, logs nothing and leaves the last error as it was.
-    snprintf(expected, sizeof expected, "cog_node_get_animation_time: node 0x%016llx is stale",
+    snprintf(expected, sizeof expected, "cog_legacy_node_get_animation_time: node 0x%016llx is stale",
              (unsigned long long)gone.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_node_play_animation(node, (cog_animation){}, true, 0);
-    cog_node_play_animation((cog_node){}, animation, true, 0);
-    cog_node_set_animation_speed((cog_node){}, 2);
-    cog_node_stop_animation((cog_node){});
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time((cog_node){}), 0);
+    cog_legacy_node_play_animation(node, (cog_animation){}, true, 0);
+    cog_legacy_node_play_animation((cog_legacy_node){}, animation, true, 0);
+    cog_legacy_node_set_animation_speed((cog_legacy_node){}, 2);
+    cog_legacy_node_stop_animation((cog_legacy_node){});
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time((cog_legacy_node){}), 0);
     CHECK_EQ_STR(expected, cog_get_last_error());
     CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
     cog_animation_destroy(animation);
@@ -129,13 +129,13 @@ TEST(a_stale_animation_or_node_played_does_nothing_and_is_logged_and_handle_0_is
 }
 
 TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_logged) {
-    EXPECT_ERROR("cog_node_play_animation: resource 0x");
+    EXPECT_ERROR("cog_legacy_node_play_animation: resource 0x");
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_resource empty = cog_new_resource_id();
-    cog_node_play_animation(node, (cog_animation){empty.id}, true, 0);
+    cog_legacy_node_play_animation(node, (cog_animation){empty.id}, true, 0);
     char expected[96];
-    snprintf(expected, sizeof expected, "cog_node_play_animation: resource 0x%016llx holds no animation",
+    snprintf(expected, sizeof expected, "cog_legacy_node_play_animation: resource 0x%016llx holds no animation",
              (unsigned long long)empty.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
     CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
@@ -144,21 +144,21 @@ TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_lo
 
 // The node calls an item makes from a background job.
 static bool animate_node(void *payload, uint32_t) {
-    cog_node node = *(cog_node *)payload;
-    cog_node_play_animation(node, cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1), true, 0);
-    cog_node_set_animation_speed(node, 2);
-    cog_node_stop_animation(node);
-    cog_node_get_animation_time(node);
+    cog_legacy_node node = *(cog_legacy_node *)payload;
+    cog_legacy_node_play_animation(node, cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1), true, 0);
+    cog_legacy_node_set_animation_speed(node, 2);
+    cog_legacy_node_stop_animation(node);
+    cog_legacy_node_get_animation_time(node);
     return true;
 }
 
 TEST(animation_node_calls_from_a_background_job_do_nothing_and_log_it) {
-    EXPECT_ERROR("cog_node_play_animation: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_node_set_animation_speed: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_node_stop_animation: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_node_get_animation_time: scene and node calls do nothing in a background job");
+    EXPECT_ERROR("cog_legacy_node_play_animation: scene and node calls do nothing in a background job");
+    EXPECT_ERROR("cog_legacy_node_set_animation_speed: scene and node calls do nothing in a background job");
+    EXPECT_ERROR("cog_legacy_node_stop_animation: scene and node calls do nothing in a background job");
+    EXPECT_ERROR("cog_legacy_node_get_animation_time: scene and node calls do nothing in a background job");
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_job job = cog_job_run(animate_node, &node, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
     cog_job_release(job);
@@ -215,10 +215,10 @@ static bool make_animated_scene(cog_material *material) {
 }
 
 // A square at x, y showing its animation's time.
-static cog_node timing_square(float x, float y, cog_material material) {
-    cog_node node = square((cog_node){}, x, y, material);
+static cog_legacy_node timing_square(float x, float y, cog_material material) {
+    cog_legacy_node node = square((cog_legacy_node){}, x, y, material);
     const float time_mode[] = {1, 0, 0, 0};
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(time_mode));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(time_mode));
     return node;
 }
 
@@ -230,7 +230,7 @@ static cog_animation animation_of(const float *color, float duration) {
 #define STEP_TO(node, time)                                                                                            \
     do {                                                                                                               \
         CHECK(cog_test_step());                                                                                        \
-        CHECK_EQ_FLOAT(time, cog_node_get_animation_time(node), 0);                                                    \
+        CHECK_EQ_FLOAT(time, cog_legacy_node_get_animation_time(node), 0);                                                    \
     } while (0)
 
 // ---- the data: each node's animation's, at its data offset
@@ -238,13 +238,13 @@ static cog_animation animation_of(const float *color, float duration) {
 static void reading_the_data(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
-    square((cog_node){}, -200, 0, material);
-    cog_node first = square((cog_node){}, 0, 0, material), second = square((cog_node){}, 200, 0, material);
-    cog_node same = square((cog_node){}, 100, 0, material);
+    square((cog_legacy_node){}, -200, 0, material);
+    cog_legacy_node first = square((cog_legacy_node){}, 0, 0, material), second = square((cog_legacy_node){}, 200, 0, material);
+    cog_legacy_node same = square((cog_legacy_node){}, 100, 0, material);
     cog_animation red_one = animation_of(red, 1), green_one = animation_of(green, 1);
-    cog_node_play_animation(first, red_one, true, 0);
-    cog_node_play_animation(second, green_one, false, 0);
-    cog_node_play_animation(same, red_one, true, 0);
+    cog_legacy_node_play_animation(first, red_one, true, 0);
+    cog_legacy_node_play_animation(second, green_one, false, 0);
+    cog_legacy_node_play_animation(same, red_one, true, 0);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), RED}, {AT(200, 0), GREEN}, {AT(100, 0), RED});
 }
 
@@ -266,20 +266,20 @@ TEST(a_shader_reads_each_nodes_animation_data_at_its_data_offset_and_sees_none_f
 static void timing(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
-    cog_node looping = timing_square(-200, 0, material), held = timing_square(0, 0, material);
-    cog_node_play_animation(looping, animation_of(red, 1), true, 0);
-    cog_node_play_animation(held, animation_of(red, 0.75f), false, 0);
+    cog_legacy_node looping = timing_square(-200, 0, material), held = timing_square(0, 0, material);
+    cog_legacy_node_play_animation(looping, animation_of(red, 1), true, 0);
+    cog_legacy_node_play_animation(held, animation_of(red, 0.75f), false, 0);
     STEP_TO(looping, 0.25f);
-    CHECK_EQ_FLOAT(0.25f, cog_node_get_animation_time(held), 0);
+    CHECK_EQ_FLOAT(0.25f, cog_legacy_node_get_animation_time(held), 0);
     STEP_TO(looping, 0.5f);
     STEP_TO(looping, 0.75f);
-    CHECK_EQ_FLOAT(0.75f, cog_node_get_animation_time(held), 0);
+    CHECK_EQ_FLOAT(0.75f, cog_legacy_node_get_animation_time(held), 0);
     // Looping, it wraps at its duration; not, it holds there.
     STEP_TO(looping, 0);
-    CHECK_EQ_FLOAT(0.75f, cog_node_get_animation_time(held), 0);
+    CHECK_EQ_FLOAT(0.75f, cog_legacy_node_get_animation_time(held), 0);
     // The shader reads the time the render after this step's update sees, a step on.
     PROBE({AT(-200, 0), TIME_GREY(0.25)}, {AT(0, 0), TIME_GREY(0.75)});
-    CHECK_EQ_FLOAT(0.25f, cog_node_get_animation_time(looping), 0);
+    CHECK_EQ_FLOAT(0.25f, cog_legacy_node_get_animation_time(looping), 0);
     // The time scale applies, and 0 stands still.
     cog_scene_set_time_scale(scene, 2);
     STEP_TO(looping, 0.75f);
@@ -307,25 +307,25 @@ TEST(an_animation_time_advances_by_the_frame_time_times_the_time_scale_wraps_whe
 static void changing_speed(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
-    cog_node node = timing_square(0, 0, material);
-    cog_node_play_animation(node, animation_of(red, 4), true, 0);
+    cog_legacy_node node = timing_square(0, 0, material);
+    cog_legacy_node_play_animation(node, animation_of(red, 4), true, 0);
     STEP_TO(node, 0.25f);
     STEP_TO(node, 0.5f);
     // From where it was, at twice the rate; then backwards; then held at 0 speed.
-    cog_node_set_animation_speed(node, 2);
-    CHECK_EQ_FLOAT(0.5f, cog_node_get_animation_time(node), 0);
+    cog_legacy_node_set_animation_speed(node, 2);
+    CHECK_EQ_FLOAT(0.5f, cog_legacy_node_get_animation_time(node), 0);
     STEP_TO(node, 1);
     STEP_TO(node, 1.5f);
     PROBE({AT(0, 0), TIME_GREY(2)});
-    cog_node_set_animation_speed(node, -1);
+    cog_legacy_node_set_animation_speed(node, -1);
     STEP_TO(node, 1.75f);
-    cog_node_set_animation_speed(node, 0);
+    cog_legacy_node_set_animation_speed(node, 0);
     STEP_TO(node, 1.75f);
     PROBE({AT(0, 0), TIME_GREY(1.75)});
     // An animation played next takes the node's speed.
-    cog_node_set_animation_speed(node, 0.5f);
-    cog_node_play_animation(node, animation_of(red, 4), true, 0);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(node), 0);
+    cog_legacy_node_set_animation_speed(node, 0.5f);
+    cog_legacy_node_play_animation(node, animation_of(red, 4), true, 0);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(node), 0);
     STEP_TO(node, 0.125f);
 }
 
@@ -347,27 +347,27 @@ TEST(after_a_speed_change_the_animation_time_continues_from_where_it_was_at_the_
 static void fading(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
-    cog_node faded = square((cog_node){}, -200, 0, material), cut = square((cog_node){}, 0, 0, material);
-    cog_node stopped = square((cog_node){}, 200, 0, material);
+    cog_legacy_node faded = square((cog_legacy_node){}, -200, 0, material), cut = square((cog_legacy_node){}, 0, 0, material);
+    cog_legacy_node stopped = square((cog_legacy_node){}, 200, 0, material);
     cog_animation red_one = animation_of(red, 1), green_one = animation_of(green, 1);
-    cog_node_play_animation(faded, red_one, true, 0);
-    cog_node_play_animation(cut, red_one, true, 0);
-    cog_node_play_animation(stopped, red_one, true, 0);
+    cog_legacy_node_play_animation(faded, red_one, true, 0);
+    cog_legacy_node_play_animation(cut, red_one, true, 0);
+    cog_legacy_node_play_animation(stopped, red_one, true, 0);
     PROBE({AT(-200, 0), RED}, {AT(0, 0), RED}, {AT(200, 0), RED});
     // Over a second from now: a quarter in at the next render, halfway at the one after.
-    cog_node_play_animation(faded, green_one, true, 1);
-    cog_node_play_animation(cut, green_one, true, 0);
-    cog_node_stop_animation(stopped);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(stopped), 0);
+    cog_legacy_node_play_animation(faded, green_one, true, 1);
+    cog_legacy_node_play_animation(cut, green_one, true, 0);
+    cog_legacy_node_stop_animation(stopped);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(stopped), 0);
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(0.25f, cog_node_get_animation_time(faded), 0);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(stopped), 0);
+    CHECK_EQ_FLOAT(0.25f, cog_legacy_node_get_animation_time(faded), 0);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(stopped), 0);
     PROBE({AT(-200, 0), {0, srgb_byte(0.5), srgb_byte(0.5), 255}, 1}, {AT(0, 0), GREEN}, {AT(200, 0), BLUE});
     // Once the fade has ended, the animation shows alone.
     CHECK(cog_test_step());
     PROBE({AT(-200, 0), GREEN});
     // Fading from nothing is a cut.
-    cog_node_play_animation(stopped, green_one, true, 1);
+    cog_legacy_node_play_animation(stopped, green_one, true, 1);
     PROBE({AT(200, 0), GREEN});
 }
 
@@ -400,27 +400,27 @@ static void load_grey(void *, cog_resource res, const char *, cog_bytes, bool) {
 static void creating_elsewhere(void) {
     cog_material material;
     CHECK(make_animated_scene(&material));
-    cog_node from_job = square((cog_node){}, -200, 0, material), managed = square((cog_node){}, 200, 0, material);
+    cog_legacy_node from_job = square((cog_legacy_node){}, -200, 0, material), managed = square((cog_legacy_node){}, 200, 0, material);
     cog_resource res = cog_new_resource_id();
     cog_job job = cog_job_run(create_yellow, &res, 1, COG_JOB_BACKGROUND);
     while (!cog_job_is_done(job)) CHECK(cog_test_step());
     cog_job_release(job);
-    cog_node_play_animation(from_job, (cog_animation){res.id}, true, 0);
+    cog_legacy_node_play_animation(from_job, (cog_animation){res.id}, true, 0);
     // A managed one is played while it loads, and shows once it is READY.
     cog_on_resource_request(managed_id, false, load_grey, nullptr);
     cog_animation grey_one = cog_animation_get(managed_id);
     CHECK_EQ_UINT(cog_resource_id(managed_id).id, grey_one.id);
-    cog_node_play_animation(managed, grey_one, true, 0);
+    cog_legacy_node_play_animation(managed, grey_one, true, 0);
     while (cog_get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(managed_id));
     CHECK_EQ_UINT(grey_one.id, cog_animation_get(managed_id).id);
     PROBE({AT(-200, 0), YELLOW}, {AT(200, 0), {srgb_byte(0.5), srgb_byte(0.5), srgb_byte(0.5), 255}, 1});
-    CHECK(cog_node_get_animation_time(managed) > 0);
+    CHECK(cog_legacy_node_get_animation_time(managed) > 0);
     // Unloading its id destroys it, keeping its handle: the node plays nothing, silently, until it loads again.
     const char *ids[] = {managed_id};
     cog_resources_unload(ids, 1);
     CHECK_EQ_UINT(grey_one.id, cog_resource_id(managed_id).id);
-    CHECK_EQ_FLOAT(0, cog_node_get_animation_time(managed), 0);
+    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(managed), 0);
     PROBE({AT(200, 0), BLUE}, {AT(-200, 0), YELLOW});
     CHECK_EQ_UINT(grey_one.id, cog_animation_get(managed_id).id);
     while (cog_get_resource_state(managed_id) == COG_RESOURCE_PENDING) CHECK(cog_test_step());

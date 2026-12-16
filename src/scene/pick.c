@@ -42,12 +42,12 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     if (!layers || !max) return 0;
     uint32_t count = 0;
     for (uint32_t i = 0; i < meshes->count; i++) {
-        cog_node node = meshes->nodes[i];
+        cog_legacy_node node = meshes->nodes[i];
         cog_mesh mesh = ((const cog_scene_node_mesh *)meshes->records)[i].mesh;
         // A mesh not ready yet, such as one whose id still loads, has no bounds to enter.
         float distance;
         if (!cog_scene_node_drawn(node, layers) || !cog_scene_mesh_ready(mesh, call) ||
-            !enters(ray, cog_scene_box_transform(cog_mesh_get_bounds(mesh), cog_node_get_world_transform(node)),
+            !enters(ray, cog_scene_box_transform(cog_mesh_get_bounds(mesh), cog_legacy_node_get_world_transform(node)),
                     &distance))
             continue;
         // Inserted among the nearest so far, after those as near, so nodes as near keep the table's order; a hit past

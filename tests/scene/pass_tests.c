@@ -74,16 +74,16 @@ static void check_child_logged(struct test_child *child, const char *const *erro
     } while (0)
 
 // The scene's one camera.
-static cog_node camera_node(void) {
+static cog_legacy_node camera_node(void) {
     return cog_scene_get_cameras(scene, nullptr)[0];
 }
 
 // A node drawing the quad with material, 100 by 100, at x, y, z, in the linear colour r, g, b, a as its instance data.
-static cog_node colored(float x, float y, float z, cog_material material, float r, float g, float b, float a) {
-    cog_node node = square((cog_node){}, x, y, material);
-    cog_node_set_position(node, (cog_vec3){x, y, z});
+static cog_legacy_node colored(float x, float y, float z, cog_material material, float r, float g, float b, float a) {
+    cog_legacy_node node = square((cog_legacy_node){}, x, y, material);
+    cog_legacy_node_set_position(node, (cog_vec3){x, y, z});
     const float color[4] = {r, g, b, a};
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(color));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(color));
     return node;
 }
 
@@ -136,9 +136,9 @@ static void drawing_an_outline(void) {
     cog_material d = material_of(&(cog_material_desc){.shader = red});
     // Nearer, a green node and a depth-only one; behind them a wide red one, drawn after them, front to back; and one
     // without vs_outline.
-    cog_node na = colored(-200, 0, -10, a, 0, 0, 0, 0), nb = colored(0, 0, -10, b, 0, 0, 0, 0);
-    cog_node nd = colored(0, 0, -20, d, 0, 0, 0, 0);
-    cog_node_set_scale(nd, (cog_vec3){300, 100, 1});
+    cog_legacy_node na = colored(-200, 0, -10, a, 0, 0, 0, 0), nb = colored(0, 0, -10, b, 0, 0, 0, 0);
+    cog_legacy_node nd = colored(0, 0, -20, d, 0, 0, 0, 0);
+    cog_legacy_node_set_scale(nd, (cog_vec3){300, 100, 1});
     colored(250, 0, -10, c, 0, 0, 0, 0);
     cog_scene_inspect(true);
     CHECK(settle_shader(green) && settle_shader(red) && settle_shader(vertex_only) && settle_shader(other));
@@ -198,9 +198,9 @@ static void drawing_a_shadow(void) {
     cog_gfx_shader shadow = shader_of(GROUP_0 VERTEX("shadow")), color = shader_of(colored_wgsl);
     // Nearer, drawn only by the shadow pass; and a wide one behind it, only by the color pass.
     colored(0, 0, -10, material_of(&(cog_material_desc){.shader = shadow}), 1, 1, 1, 1);
-    cog_node behind =
+    cog_legacy_node behind =
         colored(0, 0, -50, material_of(&(cog_material_desc){.shader = color, .instance_size = 16}), 1, 0, 0, 1);
-    cog_node_set_scale(behind, (cog_vec3){400, 100, 1});
+    cog_legacy_node_set_scale(behind, (cog_vec3){400, 100, 1});
     cog_scene_inspect(true);
     CHECK(settle_shader(shadow) && settle_shader(color));
     PROBE({AT(0, 0), BLUE}, {AT(45, 0), BLUE}, {AT(-150, 0), RED}, {AT(150, 0), RED}, {AT(250, 0), BLUE});
@@ -269,7 +269,7 @@ static void making_pipelines_once(void) {
     const float vertices[] = {0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}};
     asked.mesh = cog_mesh_create(cog_new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
-    cog_node drawn = square((cog_node){}, -200, 0, asked.first);
+    cog_legacy_node drawn = square((cog_legacy_node){}, -200, 0, asked.first);
     cog_scene_inspect(true);
     CHECK(settle_shader(shader));
     PROBE({AT(-200, 0), WHITE});
@@ -384,25 +384,25 @@ static void drawing_with_state(void) {
     // Turned about Y to face away from the camera, a back-facing quad: dropped where it culls back faces.
     cog_quat away = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 3.14159265f);
     colored(-250, 0, 0, culled, 1, 0, 0, 1);
-    cog_node_set_rotation(colored(-150, 0, 0, culled, 1, 0, 0, 1), away);
-    cog_node_set_rotation(colored(-50, 0, 0, plain, 1, 0, 0, 1), away);
+    cog_legacy_node_set_rotation(colored(-150, 0, 0, culled, 1, 0, 0, 1), away);
+    cog_legacy_node_set_rotation(colored(-50, 0, 0, plain, 1, 0, 0, 1), away);
     // Behind a nearer red node, a green one with no depth test draws over it.
     cog_material always = material_of(
         &(cog_material_desc){.shader = shader, .depth_compare = COG_GFX_COMPARE_ALWAYS, .instance_size = 16});
     colored(80, 0, -10, plain, 1, 0, 0, 1);
-    cog_node through = colored(100, 0, -20, always, 0, 1, 0, 1);
+    cog_legacy_node through = colored(100, 0, -20, always, 0, 1, 0, 1);
     // A nearer red node writing no depth lets the farther green one drawn after it show.
     cog_material unwritten =
         material_of(&(cog_material_desc){.shader = shader, .no_depth_write = true, .instance_size = 16});
     cog_material farther = material_of(&(cog_material_desc){.shader = shader, .instance_size = 16});
-    cog_node nearer = colored(230, 0, -10, unwritten, 1, 0, 0, 1);
+    cog_legacy_node nearer = colored(230, 0, -10, unwritten, 1, 0, 0, 1);
     colored(250, 0, -20, farther, 0, 1, 0, 1);
     CHECK(settle_shader(shader));
     PROBE({AT(-250, 0), RED}, {AT(-150, 0), BLUE}, {AT(-50, 0), RED}, {AT(40, 0), RED}, {AT(90, 0), GREEN},
           {AT(140, 0), GREEN}, {AT(190, 0), RED}, {AT(240, 0), GREEN}, {AT(290, 0), GREEN});
     // With the default depth test and writes, the nearer red nodes hide the green ones where they overlap.
-    cog_node_set_material(through, farther);
-    cog_node_set_material(nearer, plain);
+    cog_legacy_node_set_material(through, farther);
+    cog_legacy_node_set_material(nearer, plain);
     PROBE({AT(90, 0), RED}, {AT(140, 0), GREEN}, {AT(240, 0), RED}, {AT(290, 0), GREEN});
 }
 
@@ -471,8 +471,8 @@ static void tinting_by_pass(void) {
                                       "@group(2) @binding(0) var<uniform> pass_tint: vec4f;\n"
                                       "@fragment fn fs_color() -> @location(0) vec4f { return pass_tint; }\n");
     // Two materials, so two draws.
-    square((cog_node){}, -150, 0, material_of(&(cog_material_desc){.shader = shader}));
-    square((cog_node){}, 150, 0, material_of(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK}));
+    square((cog_legacy_node){}, -150, 0, material_of(&(cog_material_desc){.shader = shader}));
+    square((cog_legacy_node){}, 150, 0, material_of(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK}));
     cog_scene_inspect(true);
     CHECK(settle_shader(shader));
     PROBE({AT(-150, 0), YELLOW}, {AT(150, 0), YELLOW}, {AT(0, 0), BLUE});
@@ -508,9 +508,9 @@ static struct {
 static void render_refused(void *, cog_gfx_texture target) {
     if (refused.done) return;
     refused.done = true;
-    cog_node camera = camera_node();
-    cog_node plain = cog_node_create(scene, (cog_node){}), stale = cog_node_create(scene, (cog_node){});
-    cog_node_destroy(stale);
+    cog_legacy_node camera = camera_node();
+    cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){}), stale = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_destroy(stale);
     const cog_scene_pass bad[] = {
         {.name = nullptr, .camera_node = camera},
         {.name = "", .camera_node = camera},

@@ -562,7 +562,7 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call) {
 
 // ---- the attachment
 
-void cog_node_set_mesh(cog_node node, cog_mesh mesh) {
+void cog_legacy_node_set_mesh(cog_legacy_node node, cog_mesh mesh) {
     if (!mesh.id) {
         cog_scene_detach(node, COG_SCENE_MESH, __func__);
         return;
@@ -581,7 +581,7 @@ void cog_node_set_mesh(cog_node node, cog_mesh mesh) {
     record->mesh = mesh;
 }
 
-cog_mesh cog_node_get_mesh(cog_node node) {
+cog_mesh cog_legacy_node_get_mesh(cog_legacy_node node) {
     const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, __func__);
     return record ? record->mesh : (cog_mesh){};
 }

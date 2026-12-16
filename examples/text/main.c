@@ -29,11 +29,11 @@ static cog_gfx_font font;   // cog:fonts/default
 static constexpr cog_vec2 top_left = {-0.5f, 0.5f};
 
 // A text node of text in font, its block's top left at x, y.
-static cog_node text_at(float x, float y, cog_gfx_font in, const char *text, cog_gfx_text_style style) {
-    cog_node node = cog_node_create(scene, (cog_node){});
+static cog_legacy_node text_at(float x, float y, cog_gfx_font in, const char *text, cog_gfx_text_style style) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     style.pivot = top_left;
-    cog_node_set_text(node, in, text, &style);
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
+    cog_legacy_node_set_text(node, in, text, &style);
+    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
     return node;
 }
 
@@ -53,14 +53,14 @@ static void add_sizes_colours_and_outlines(void) {
         {"amber", {255, 185, 40, 255}}, {"violet", {180, 110, 240, 255}},
     };
     for (size_t i = 0; i < sizeof colours / sizeof *colours; i++)
-        cog_node_set_text_color(text_at(-100 + 140 * (float)i, 330, font, colours[i].name, (cog_gfx_text_style){.size = 32}),
+        cog_legacy_node_set_text_color(text_at(-100 + 140 * (float)i, 330, font, colours[i].name, (cog_gfx_text_style){.size = 32}),
                                 colours[i].color);
 
-    cog_node thin = text_at(-100, 280, font, "Outlined", (cog_gfx_text_style){.size = 48});
-    cog_node_set_text_outline(thin, (cog_color){220, 40, 60, 255}, 1.0f / 16);
-    cog_node thick = text_at(160, 280, font, "and tinted", (cog_gfx_text_style){.size = 48});
-    cog_node_set_text_color(thick, (cog_color){255, 220, 120, 255});
-    cog_node_set_text_outline(thick, (cog_color){20, 60, 140, 255}, 1.0f / 8);   // the default font's widest
+    cog_legacy_node thin = text_at(-100, 280, font, "Outlined", (cog_gfx_text_style){.size = 48});
+    cog_legacy_node_set_text_outline(thin, (cog_color){220, 40, 60, 255}, 1.0f / 16);
+    cog_legacy_node thick = text_at(160, 280, font, "and tinted", (cog_gfx_text_style){.size = 48});
+    cog_legacy_node_set_text_color(thick, (cog_color){255, 220, 120, 255});
+    cog_legacy_node_set_text_outline(thick, (cog_color){20, 60, 140, 255}, 1.0f / 8);   // the default font's widest
 }
 
 // One paragraph, wrapped and aligned three ways.
@@ -129,23 +129,23 @@ static void add_wave(void) {
                              (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
     cog_material_set_binding(wave, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp")});
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(node, wave);   // before the text, which then keeps it
-    cog_node_set_text(node, font, "A custom wave material", &(cog_gfx_text_style){.size = 40, .pivot = top_left});
-    cog_node_set_text_color(node, (cog_color){120, 220, 255, 255});
-    cog_node_set_position(node, (cog_vec3){-100, 115, 0});
-    cog_node_set_material_instance_data(node, COG_TEXT_INSTANCE_SIZE, COG_BYTES(fields));
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_material(node, wave);   // before the text, which then keeps it
+    cog_legacy_node_set_text(node, font, "A custom wave material", &(cog_gfx_text_style){.size = 40, .pivot = top_left});
+    cog_legacy_node_set_text_color(node, (cog_color){120, 220, 255, 255});
+    cog_legacy_node_set_position(node, (cog_vec3){-100, 115, 0});
+    cog_legacy_node_set_material_instance_data(node, COG_TEXT_INSTANCE_SIZE, COG_BYTES(fields));
 }
 
 // The counter, rebuilt each second by the update.
-static cog_node counter;
+static cog_legacy_node counter;
 static const cog_gfx_text_style counter_style = {.size = 24, .pivot = top_left};
 static uint64_t updates;
 
 static void count(void) {
     char text[48];
     snprintf(text, sizeof text, "Rebuilt every second: %llu", (unsigned long long)(updates / RATE));
-    cog_node_set_text(counter, font, text, &counter_style);
+    cog_legacy_node_set_text(counter, font, text, &counter_style);
 }
 
 // The caret: a text node of its own, a "|", moved along the line after each character's byte offset in turn.
@@ -153,7 +153,7 @@ static const char caret_line[] = "naïve café, déjà vu";   // é and ï are t
 static const cog_vec2 caret_line_at = {-600, -290};
 static const cog_gfx_text_style caret_style = {.size = 32, .pivot = top_left};
 static const cog_gfx_text_style caret_label_style = {.size = 16, .pivot = top_left};
-static cog_node caret, caret_label;
+static cog_legacy_node caret, caret_label;
 static uint32_t caret_step;   // which place along the line, from 0 before the first character to after the last
 
 static float right_of(cog_gfx_text_glyph glyph) {
@@ -173,10 +173,10 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_node_set_position(caret, (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0});
+    cog_legacy_node_set_position(caret, (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0});
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
-    cog_node_set_text(caret_label, font, label, &caret_label_style);
+    cog_legacy_node_set_text(caret_label, font, label, &caret_label_style);
     return true;
 }
 
@@ -197,7 +197,7 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
+    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
     font = cog_gfx_font_get("cog:fonts/default");
 
@@ -208,9 +208,9 @@ int main(void) {
     counter = text_at(220, -290, font, "", counter_style);
     text_at(caret_line_at.x, caret_line_at.y, font, caret_line, caret_style);
     caret = text_at(caret_line_at.x, caret_line_at.y, font, "|", caret_style);
-    cog_node_set_text_color(caret, (cog_color){255, 200, 0, 255});
+    cog_legacy_node_set_text_color(caret, (cog_color){255, 200, 0, 255});
     caret_label = text_at(-150, -298, font, "", caret_label_style);
-    cog_node_set_text_color(caret_label, (cog_color){170, 170, 190, 255});
+    cog_legacy_node_set_text_color(caret_label, (cog_color){170, 170, 190, 255});
 
     cog_on_update(update, nullptr);
     cog_on_render(render, nullptr);

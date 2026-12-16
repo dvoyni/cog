@@ -148,7 +148,7 @@ TEST(each_step_rendering_a_scene_advances_its_time_by_the_frame_time_times_its_s
 static void preparing_once(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    square((cog_node){}, 0, 0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit}));
+    square((cog_legacy_node){}, 0, 0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit}));
     CHECK(settle_shader(unlit));
     rendering = twice;
     double time = cog_scene_get_time(scene);
@@ -223,17 +223,17 @@ static const char scene_wgsl[] =
 static void reading_the_scene(void) {
     // Two cameras, each a pass: the first draws layer 1 over blue, the second layer 2 over it.
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_node second = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(second, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
+    cog_legacy_node second = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(second, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
                                               .keep_color = true});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), scene_wgsl, nullptr, 0);
     cog_material material = cog_material_create(cog_new_resource_id(),
                                                 &(cog_material_desc){.shader = shader, .instance_size = 16});
     // The time in each pass, and the ambient light in the first.
-    square((cog_node){}, -150, 0, material);
-    cog_node_set_layers(square((cog_node){}, 150, 0, material), 2);
+    square((cog_legacy_node){}, -150, 0, material);
+    cog_legacy_node_set_layers(square((cog_legacy_node){}, 150, 0, material), 2);
     const float ambient_mode[] = {1, 0, 0, 0};
-    cog_node_set_material_instance_data(square((cog_node){}, 0, 0, material), 0, COG_BYTES(ambient_mode));
+    cog_legacy_node_set_material_instance_data(square((cog_legacy_node){}, 0, 0, material), 0, COG_BYTES(ambient_mode));
     // Held at 0 while the shader settles.
     cog_scene_set_time_scale(scene, 0);
     CHECK(settle_shader(shader));
@@ -261,12 +261,12 @@ TEST(a_shader_reads_the_frames_scene_time_in_both_passes_and_the_ambient_light_b
 // ---- a node and its children moved during an update, drawn where they moved to by the next render
 
 // The node the update moves, and where to, once asked.
-static cog_node moved;
+static cog_legacy_node moved;
 static bool move_asked;
 
 static void update(void *) {
     if (!move_asked) return;
-    cog_node_set_position(moved, (cog_vec3){150, 0, 0});
+    cog_legacy_node_set_position(moved, (cog_vec3){150, 0, 0});
     move_asked = false;
 }
 
@@ -275,12 +275,12 @@ static void moving(void) {
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit});
     // 40 pixels across, a child 80 pixels to its right and a grandchild 80 pixels to its left, in the parent's units.
-    moved = square((cog_node){}, -150, 0, material);
-    cog_node_set_scale(moved, (cog_vec3){40, 40, 1});
-    cog_node child = square(moved, 2, 0, material);
-    cog_node_set_scale(child, (cog_vec3){1, 1, 1});
-    cog_node grandchild = square(child, -4, 0, material);
-    cog_node_set_scale(grandchild, (cog_vec3){1, 1, 1});
+    moved = square((cog_legacy_node){}, -150, 0, material);
+    cog_legacy_node_set_scale(moved, (cog_vec3){40, 40, 1});
+    cog_legacy_node child = square(moved, 2, 0, material);
+    cog_legacy_node_set_scale(child, (cog_vec3){1, 1, 1});
+    cog_legacy_node grandchild = square(child, -4, 0, material);
+    cog_legacy_node_set_scale(grandchild, (cog_vec3){1, 1, 1});
     CHECK(settle_shader(unlit));
     PROBE({AT(-150, 0), WHITE}, {AT(-70, 0), WHITE}, {AT(-230, 0), WHITE}, {AT(-110, 0), BLUE}, {AT(150, 0), BLUE});
     move_asked = true;

@@ -1,4 +1,4 @@
-// cog:wgsl/text: the text instance data, which cog_node_set_text writes at offset 0 (api.md, scene; architecture.md,
+// cog:wgsl/text: the text instance data, which cog_legacy_node_set_text writes at offset 0 (api.md, scene; architecture.md,
 // Scene, Text), and the colour of a glyph's sample in a font's SDF, bitmap or pixel rendering. A text shader declares
 // its instances with it:
 //     @group(0) @binding(2) var<storage> instances: array<CogText>;
