@@ -708,6 +708,19 @@ COG_API COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_fon
                                                                      const cog_gfx_text_style *style,
                                                                      cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
 
+// Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
+// cog_gfx_font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
+// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
+// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
+
+COG_API COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                                                              const cog_gfx_text_style *style);
+COG_API COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
+                                                              const cog_gfx_text_style *style);
+COG_API COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
+COG_API COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
+
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
 // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.
