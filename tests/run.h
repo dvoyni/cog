@@ -118,7 +118,9 @@ static inline const char *why_no_window_is_shown(void) {
 // Where the system gave a child's window no frame to draw, since it is occluded, the child prints this instead of
 // failing, and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. On
 // macOS a windowed test's window floats above other applications' windows, so only another floating window covers it,
-// such as another test's, which opens at the same place where test programs run side by side.
+// such as another test's, which opens at the same place, the screen's centre. So there the build runs the test programs
+// whose tests open windows one at a time, and on CI's runner, where nothing else floats, none is occluded; off it, a
+// window may be, by another build's tests or the user's own floating window.
 static const char never_drawn[] = "the window is occluded, so it was never drawn";
 
 #define SPAWN_DRAWN(name, child)                                                                                       \

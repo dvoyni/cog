@@ -331,8 +331,8 @@ TEST(a_sound_still_loading_plays_at_once_logging_nothing_and_starts_in_the_mix_r
 
 // Under cog_run, the default output plays a voice to its end, decoded or streamed, its stream decoded ahead by background
 // job items; on a runner with no output, miniaudio's null backend does, silently. Opening an output may make sound, so
-// this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none. With no time
-// limit: it ends once the voice has.
+// this runs only on GitHub Actions' disposable runner, and not in single-thread mode, which opens none, nor on iOS, where
+// the update's cog_quit does nothing, so cog_run never returns. With no time limit: it ends once the voice has.
 
 static cog_sound on_device;
 static cog_voice device_voice;
@@ -366,6 +366,7 @@ TEST(under_cog_run_the_default_output_plays_a_voice_to_its_end_decoded_or_stream
 #if defined(__wasm__)
     SKIP("the web plays under cog_run on WebAudio, which webaudio_tests.c checks");
 #else
+    SKIP_QUITTING_ON_IOS();
     if (!on_github_actions()) SKIP("opening an audio output runs only on GitHub Actions");
 #endif
 #ifdef COG_SINGLE_THREAD
