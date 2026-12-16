@@ -992,7 +992,8 @@ COG_API void       *cog_entity_write(cog_world world, cog_entity entity, cog_com
 COG_API COG_THREADSAFE cog_command_buffer cog_world_get_command_buffer(cog_world world);   // from the world's pool
 COG_API COG_THREADSAFE void               cog_command_buffer_discard(cog_command_buffer buffer);   // unapplied; its reserved ids come free
 // count entities, each with every component given. values[i]: count values of components[i], packed at its size;
-// NULL, or values NULL, = zeroed. entities: given count real ids at once, alive once drained; may be NULL.
+// NULL, or values NULL, = zeroed. entities: given count real ids at once, alive once drained; may be NULL. Refused,
+// entities {0}, for a component not registered or given twice, or a row of them more than a chunk holds beside its id.
 COG_API void cog_command_buffer_create_entities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
                                                 const void *const *values, uint32_t component_count, cog_entity *entities);
 COG_API void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);   // children become roots

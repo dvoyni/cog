@@ -1,0 +1,138 @@
+// Tables and chunks (architecture.md, ECS, Storage): a world's archetype tables, found by their sorted components
+// through a hash, and the 16 KiB chunks their rows fill.
+
+#include "core/core.h"
+#include "ecs/ecs.h"
+
+#include <string.h>
+
+static uint32_t column_size(uint32_t rows, uint32_t size) {
+    uint32_t bytes = rows * size;
+    return (bytes + ECS_COLUMN_ALIGN - 1) / ECS_COLUMN_ALIGN * ECS_COLUMN_ALIGN;
+}
+
+// The bytes a chunk of rows of these components uses: its header, the ids' column and each component's, each padded
+// to ECS_COLUMN_ALIGN. offsets, when given, gets each component's column's, 0 for a tag.
+static uint32_t layout(const cog_component *components, uint32_t count, uint32_t rows, uint32_t *offsets) {
+    uint32_t used = ECS_CHUNK_HEADER_SIZE + column_size(rows, sizeof(cog_entity));
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t size = ecs_component_size(components[i]);
+        if (offsets) offsets[i] = size ? used : 0;
+        used += column_size(rows, size);
+    }
+    return used;
+}
+
+bool ecs_row_fits(const cog_component *components, uint32_t count) {
+    return layout(components, count, 1, nullptr) <= ECS_CHUNK_SIZE;
+}
+
+static uint32_t chunk_capacity(const cog_component *components, uint32_t count) {
+    // A row's bytes without padding give the most rows; each column's padding then takes a few away.
+    uint32_t row = sizeof(cog_entity);
+    for (uint32_t i = 0; i < count; i++) row += ecs_component_size(components[i]);
+    uint32_t rows = (ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / row;
+    while (layout(components, count, rows, nullptr) > ECS_CHUNK_SIZE) rows--;
+    return rows;
+}
+
+// FNV-1a, an id at a time.
+static uint64_t hash_of(const cog_component *components, uint32_t count) {
+    uint64_t hash = 0xcbf29ce484222325;
+    for (uint32_t i = 0; i < count; i++) hash = (hash ^ components[i]) * 0x100000001b3;
+    return hash;
+}
+
+static void link(ecs_world *world, ecs_table *table) {
+    ecs_table **bucket = &world->buckets[table->hash & (world->bucket_count - 1)];
+    table->next_in_bucket = *bucket;
+    *bucket = table;
+}
+
+static ecs_table *table_make(ecs_world *world, const cog_component *components, uint32_t count, uint64_t hash) {
+    ecs_table *table = cog_alloc_zero(sizeof *table);
+    table->components = cog_alloc(count * sizeof *table->components);
+    memcpy(table->components, components, count * sizeof *components);
+    table->offsets = cog_alloc(count * sizeof *table->offsets);
+    table->component_count = count;
+    table->capacity = chunk_capacity(components, count);
+    table->hash = hash;
+    layout(components, count, table->capacity, table->offsets);
+
+    if (world->table_count == world->table_capacity) {
+        world->table_capacity = world->table_capacity ? world->table_capacity * 2 : 16;
+        world->tables = cog_realloc(world->tables, world->table_capacity * sizeof *world->tables);
+    }
+    world->tables[world->table_count++] = table;
+    // At most one table per bucket on average.
+    if (world->table_count > world->bucket_count) {
+        cog_free(world->buckets);
+        world->bucket_count = world->bucket_count ? world->bucket_count * 2 : 16;
+        world->buckets = cog_alloc_zero(world->bucket_count * sizeof *world->buckets);
+        for (uint32_t i = 0; i < world->table_count; i++) link(world, world->tables[i]);
+    } else {
+        link(world, table);
+    }
+    return table;
+}
+
+ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint32_t count) {
+    uint64_t hash = hash_of(components, count);
+    if (world->bucket_count) {
+        for (ecs_table *table = world->buckets[hash & (world->bucket_count - 1)]; table; table = table->next_in_bucket) {
+            if (table->hash == hash && table->component_count == count &&
+                memcmp(table->components, components, count * sizeof *components) == 0) {
+                return table;
+            }
+        }
+    }
+    return table_make(world, components, count, hash);
+}
+
+static ecs_chunk *chunk_make(ecs_table *table) {
+    void *allocation = cog_alloc(ECS_CHUNK_SIZE + ECS_COLUMN_ALIGN - 1);
+    ecs_chunk *chunk = (ecs_chunk *)(((uintptr_t)allocation + ECS_COLUMN_ALIGN - 1) & ~(uintptr_t)(ECS_COLUMN_ALIGN - 1));
+    *chunk = (ecs_chunk){allocation, 0};
+    if (table->chunk_count == table->chunk_capacity) {
+        table->chunk_capacity = table->chunk_capacity ? table->chunk_capacity * 2 : 4;
+        table->chunks = cog_realloc(table->chunks, table->chunk_capacity * sizeof *table->chunks);
+    }
+    table->chunks[table->chunk_count++] = chunk;
+    return chunk;
+}
+
+void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
+                      const uint8_t *values) {
+    for (uint32_t done = 0; done < count;) {
+        ecs_chunk *chunk = table->chunk_count ? table->chunks[table->chunk_count - 1] : nullptr;
+        if (!chunk || chunk->count == table->capacity) chunk = chunk_make(table);
+        uint32_t rows = table->capacity - chunk->count;
+        if (rows > count - done) rows = count - done;
+
+        memcpy(ecs_chunk_ids(chunk) + chunk->count, entities + done, rows * sizeof *entities);
+        const uint8_t *column_values = values;
+        for (uint32_t i = 0; i < table->component_count; i++) {
+            uint32_t size = ecs_component_size(table->components[i]);
+            memcpy((char *)chunk + table->offsets[i] + chunk->count * size, column_values + done * size, rows * size);
+            column_values += count * size;
+        }
+        for (uint32_t row = 0; row < rows; row++) {
+            ecs_entity_place(world, entities[done + row], table, chunk, chunk->count + row);
+        }
+        chunk->count += rows;
+        done += rows;
+    }
+}
+
+void ecs_tables_destroy(ecs_world *world) {
+    for (uint32_t i = 0; i < world->table_count; i++) {
+        ecs_table *table = world->tables[i];
+        for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) cog_free(table->chunks[chunk]->allocation);
+        cog_free(table->chunks);
+        cog_free(table->components);
+        cog_free(table->offsets);
+        cog_free(table);
+    }
+    cog_free(world->tables);
+    cog_free(world->buckets);
+}
