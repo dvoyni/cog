@@ -1,5 +1,5 @@
 // ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities, components, tables,
-// chunks and queries through (architecture.md, ECS). The pool and versions join it with the tickets that build them.
+// chunks and queries through (architecture.md, ECS). Versions join it with the ticket that builds them.
 
 #ifndef COG_ECS_H
 #define COG_ECS_H
@@ -64,7 +64,12 @@ ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
                       const uint8_t *values);
 
-// Frees every table of world and its chunks.
+// Removes a row of table, filling it with the table's last row, whose entity's record follows it, so rows
+// 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
+// as it is.
+void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint32_t row);
+
+// Frees every table of world and its chunks, the pooled ones too.
 void ecs_tables_destroy(ecs_world *world);
 
 // Command buffers, which command.c defines; ecs_command_buffers_destroy frees world's and retires the handles taken.
@@ -104,6 +109,8 @@ struct ecs_world {
     uint32_t table_count, table_capacity;
     ecs_table **buckets; // tables by hash, chained; a power of two of them, or none
     uint32_t bucket_count;
+    ecs_chunk **pooled; // emptied chunks, which new ones come from before any is allocated
+    uint32_t pooled_count, pooled_capacity;
 
     cog_mutex mutex;
     ecs_command_buffer **buffers; // every buffer the world made, taken, queued or pooled
