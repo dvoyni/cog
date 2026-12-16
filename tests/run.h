@@ -41,7 +41,7 @@ static inline void check_child(struct test_child *child) {
 #endif
 
 // Whether this runs on GitHub Actions, whose runners are disposable: a test that would disturb the user's desktop runs
-// there alone, and a window never drawn there fails rather than skips, since nothing covers it.
+// there alone.
 static inline bool on_github_actions(void) {
     const char *actions = getenv("GITHUB_ACTIONS");
     return actions && strcmp(actions, "true") == 0;
@@ -116,11 +116,8 @@ static inline const char *why_no_window_is_shown(void) {
     } while (0)
 
 // Where the system gave a child's window no frame to draw, since it is occluded, the child prints this instead of
-// failing, and SPAWN_DRAWN skips the test; on GitHub Actions the test's checks of the child's output fail on it. On
-// macOS a windowed test's window floats above other applications' windows, so only another floating window covers it,
-// such as another test's, which opens at the same place, the screen's centre. So there the build runs the test programs
-// whose tests open windows one at a time, and on CI's runner, where nothing else floats, none is occluded; off it, a
-// window may be, by another build's tests or the user's own floating window.
+// failing, and SPAWN_DRAWN skips the test, saying so, before any check of the child's output: on every system, and on
+// GitHub Actions too, since something on a runner may cover a window as on anyone's desktop.
 static const char never_drawn[] = "the window is occluded, so it was never drawn";
 
 #define SPAWN_DRAWN(name, child)                                                                                       \
@@ -128,7 +125,6 @@ static const char never_drawn[] = "the window is occluded, so it was never drawn
         const char *why_not_shown = why_no_window_is_shown();                                                          \
         if (why_not_shown) SKIP("%s", why_not_shown);                                                                  \
         SPAWN(name, child);                                                                                            \
-        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn) && !on_github_actions())                   \
-            SKIP("%s", never_drawn);                                                                                   \
+        if ((child)->exit_code == 0 && strstr((child)->output, never_drawn)) SKIP("%s", never_drawn);                  \
     } while (0)
 

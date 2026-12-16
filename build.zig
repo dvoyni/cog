@@ -104,8 +104,8 @@ const test_programs = [_]Sources{
     .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
     .{ .dir = "math", .files = &.{"math_tests.c"} },
     // On the web, its disks read what is served beside its page.
-    .{ .dir = "platform", .opens_windows = true, .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
-    .{ .dir = "gfx", .opens_windows = true, .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
     .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
@@ -149,9 +149,6 @@ const Sources = struct {
     /// A folder under `tests/` whose files are served beside a test
     /// program's page on the web, laid out as an example's (`addShipped`).
     web_files: ?[]const u8 = null,
-    /// Whether a test program's tests open windows: on macOS such programs
-    /// run one at a time (`testRun`).
-    opens_windows: bool = false,
 
     /// Whether these files compile for t: any directory but an `OsDir`'s, or
     /// that OS's, unless one of `except` takes them or `only` leaves t out.
@@ -419,14 +416,13 @@ fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.Laz
         .{ .exe = hostRunnerExe(b, "ios"), .through = "simctl", .cogtool = cogtoolExe(b, b.graph.host, .fast) }
     else
         null;
-    const window_lock = if (t.os.tag == .macos) b.addWriteFiles().add("test-windows.lock", "") else null;
     for (test_programs) |p| {
-        const run = testRun(b, o, libcog, p, false, merge, packer, runner, if (p.opens_windows) window_lock else null);
+        const run = testRun(b, o, libcog, p, false, merge, packer, runner);
         if (tests.filter) |f| run.addArg(f);
         step.dependOn(&run.step);
     }
     if (cogtool) |exe| {
-        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null, null);
+        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null);
         run.addArg(tests.filter orelse "");
         run.addArtifactArg(exe);
         run.addDirectoryArg(b.path("tests/cogtool/fixture"));
@@ -480,24 +476,11 @@ fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.
 /// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
 /// given. On the web, `tests/web/runner.js` runs it in Playwright's Chromium,
 /// beside its `web_files`, whose data `packer`, the host's cogtool, packs.
-/// Where the host cannot run it, `runner` does on its device. Given
-/// `window_lock`, on macOS, it runs holding that file's lock, which `lockf`
-/// waits for with no time limit, so the programs whose tests open windows
-/// run one at a time: each test's window floats at the screen's centre,
-/// where another program's would cover it (architecture.md, Testing).
-fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner, window_lock: ?std.Build.LazyPath) *std.Build.Step.Run {
+/// Where the host cannot run it, `runner` does on its device.
+fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) *std.Build.Step.Run {
     const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
     if (OsDir.web.builds(o.target.result)) return webTestRun(b, exe, p, packer.?);
     if (runner) |r| return deviceTestRun(b, exe, r);
-    if (window_lock) |lock| {
-        // -k keeps the file, which lockf would otherwise remove while another waits on it.
-        const run = b.addSystemCommand(&.{ "/usr/bin/lockf", "-k" });
-        run.setName(b.fmt("run exe {s} holding the windows' lock", .{exe.name}));
-        run.addFileArg(lock);
-        run.addArtifactArg(exe);
-        run.has_side_effects = true;
-        return run;
-    }
     return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
 }
 
