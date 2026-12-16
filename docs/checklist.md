@@ -15,6 +15,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [The web: Chrome on macOS](#the-web-chrome-on-macos)
 - [The web: Firefox on macOS](#the-web-firefox-on-macos)
 - [The web: Safari on macOS](#the-web-safari-on-macos)
+- [The web on Linux, without WebGPU](#the-web-on-linux-without-webgpu)
 - [The web: Chrome on Android](#the-web-chrome-on-android)
 - [The web: Safari on iOS](#the-web-safari-on-ios)
 - [The iPhone](#the-iphone)
@@ -1036,6 +1037,46 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 **Device loss**
 
 - [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web on Linux, without WebGPU
+
+On the owner's Linux box, in its X11 desktop session, where neither browser gives cog WebGPU: Firefox on Linux does not turn it on, and Chrome on Linux turns it on only for the GPUs it enables itself, as Targets says, which the box's is not. These items check the page's message, in both ways a browser can lack WebGPU; the web's other items run in the browsers that have it. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. See what each browser gives: in Firefox's console, `navigator.gpu` is `undefined`; in Chrome's, `await navigator.gpu.requestAdapter()` is `null`, and `chrome://gpu` lists no adapter of the box's GPU under Dawn Info but those it blocklists or offers in compatibility mode alone.
+
+**The message without WebGPU**
+
+- [ ] In Firefox, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser has no WebGPU.
+- [ ] In Chrome, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser offers no WebGPU adapter.
 
 ## The web: Chrome on Android
 
