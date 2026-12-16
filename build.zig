@@ -612,8 +612,19 @@ fn kcovMerge(b: *std.Build, step: *std.Build.Step) *std.Build.Step.Run {
 
 /// Runs `exe` under kcov on the files under the build root, adding its
 /// report to `merge`. Like any test run, it runs every time, from a clean report.
+///
+/// `--skip-solibs` keeps kcov to `exe`'s own code, which holds all of cog it
+/// runs, linked statically, and off the shared libraries it and its children
+/// load. kcov keeps one table of breakpoints for every process it traces, and
+/// with ASLR off, as kcov runs them, a library one child loads lies where
+/// another process has other code: the lines of libcog.so, which the game
+/// cogtool's tests bundle loads, fell in test-cogtool's libc, one of them
+/// where kcov reads the first stop of the child its posix_spawn clones. kcov
+/// took that stop for a hit of its breakpoint and wrote libcog.so's byte
+/// there, into the libc the child shares with test-cogtool until it execs, so
+/// test-cogtool's next posix_spawn crashed with SIGSEGV.
 fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run) *std.Build.Step.Run {
-    const run = b.addSystemCommand(&.{ "kcov", "--clean" });
+    const run = b.addSystemCommand(&.{ "kcov", "--clean", "--skip-solibs" });
     run.has_side_effects = true;
     run.addPrefixedDirectoryArg("--include-path=", b.path("."));
     merge.addDirectoryArg(run.addOutputDirectoryArg(exe.name));
