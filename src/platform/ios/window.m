@@ -7,7 +7,9 @@
 // its touch methods to touches.c's translation, which makes its points pixels at the view's scale.
 //
 // The view controller supports the orientations the game locked the window to, within those the bundle's Info.plist
-// lists, which UIApplication gives; a lock changed while the window is open asks UIKit to turn the scene to them.
+// lists, which UIApplication gives; a lock changed while the window is open asks UIKit to turn the scene to them. iOS 15
+// turns it only to the device's orientation, which is unknown until the device moves and may be one the lock leaves
+// out, so there the view moves to a new view controller, which UIKit shows at once in an orientation it supports.
 //
 // The window has focus while UIKit's scene is active, so an incoming call's banner, Control Center or the app switcher,
 // which leave the scene in the foreground but inactive, take it.
@@ -24,6 +26,9 @@
 #include <string.h>
 
 static UIWindow *window;
+
+// The window's one view, which hosts the CAMetalLayer and moves from view controller to view controller.
+static UIView *view;
 
 // Whether the scene is active: read as the window opens, then as the scene delegate hears it change.
 static bool active;
@@ -93,7 +98,6 @@ void cog_ios_report_display(UIScreen *screen) {
 }
 
 static void report(void) {
-    UIView *view = window.rootViewController.view;
     double scale = view.contentScaleFactor;
     CGSize points = view.bounds.size;
     cog_size size = to_pixels(CGSizeMake(points.width * scale, points.height * scale));
@@ -162,18 +166,18 @@ static void hand_touches(UIView *view, NSSet<UITouch *> *touches, cog_ios_touch_
 
 @implementation CogViewController
 
-- (void)loadView {
-    CogView *view = [CogView new];
-    // A view takes one finger at a time unless told otherwise.
-    view.multipleTouchEnabled = YES;
-    self.view = view;
-}
-
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
     return supported;
 }
 
 @end
+
+// A new view controller for the window, holding its view, which no other may hold.
+static UIViewController *holding_view(void) {
+    CogViewController *controller = [CogViewController new];
+    controller.view = view;
+    return controller;
+}
 
 // The orientations for_window supports for the orientation the game locked it to.
 static UIInterfaceOrientationMask orientations_for(UIWindow *for_window, cog_orientation orientation) {
@@ -195,7 +199,9 @@ static void turn_to_supported(void) {
                                                                      error.localizedDescription.UTF8String);
                                                     }];
     } else {
-        [UIViewController attemptRotationToDeviceOrientation];
+        // A view has one view controller at most, so the old one lets it go first.
+        window.rootViewController.view = nil;
+        window.rootViewController = holding_view();
     }
 }
 
@@ -203,10 +209,12 @@ const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *
     UIWindow *made = [[UIWindow alloc] initWithWindowScene:scene];
     if (!made) return "UIKit made no UIWindow";
     supported = orientations_for(made, changes->orientation);
-    made.rootViewController = [CogViewController new];
-    UIView *view = made.rootViewController.view;
+    view = [CogView new];
+    // A view takes one finger at a time unless told otherwise.
+    view.multipleTouchEnabled = YES;
     // A view backed by a CAMetalLayer draws at scale 1 unless told the screen's.
     view.contentScaleFactor = scene.screen.nativeScale;
+    made.rootViewController = holding_view();
     active = scene.activationState == UISceneActivationStateForegroundActive;
     [made makeKeyAndVisible];
     // Reported from here on, once shown: UIKit lays the view out first in the scene's orientation, which a lock may
@@ -226,7 +234,7 @@ void cog_ios_apply_window_changes(const cog_window_changes *changes) {
 }
 
 void *cog_ios_metal_layer(void) {
-    return (__bridge void *)window.rootViewController.view.layer;
+    return (__bridge void *)view.layer;
 }
 
 void cog_ios_window_focus(bool focused) {
