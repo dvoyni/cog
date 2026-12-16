@@ -998,12 +998,14 @@ COG_API void cog_command_buffer_create_entities(cog_command_buffer buffer, uint3
                                                 const void *const *values, uint32_t component_count, cog_entity *entities);
 COG_API void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);   // children become roots
 COG_API void cog_command_buffer_destroy_nodes(cog_command_buffer buffer, const cog_entity *nodes, uint32_t count);   // with their subtrees, children first
-// values: count values packed at the component's size; NULL = zeroed
+// values: count values packed at the component's size; NULL = zeroed. Adding a component an entity has sets it;
+// removing or setting one it lacks does nothing. An addition making a row more than a chunk holds beside its id
+// is left undone, failing the drain.
 COG_API void cog_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
 COG_API void cog_command_buffer_remove(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component);
 COG_API void cog_command_buffer_set(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
 COG_API COG_THREADSAFE void cog_world_submit(cog_world world, cog_command_buffer buffer);   // queues it for the next drain
-COG_API uint32_t            cog_world_drain_buffers(cog_world world);   // applies every queued buffer; the number of commands dropped
+COG_API uint32_t            cog_world_drain_buffers(cog_world world);   // applies every queued buffer; the number of commands dropped, one per entity
 
 // The tree's roots, in order; {0} if none
 COG_API cog_entity cog_world_first_root(cog_world world);
