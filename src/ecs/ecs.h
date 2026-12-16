@@ -1,5 +1,5 @@
-// ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities and components through
-// (architecture.md, ECS). Tables, chunks and versions join it with the tickets that build them.
+// ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities, components, tables and
+// chunks through (architecture.md, ECS). The pool and versions join it with the tickets that build them.
 
 #ifndef COG_ECS_H
 #define COG_ECS_H
@@ -22,9 +22,55 @@ constexpr uint32_t ECS_BUILTIN_COUNT = COG_TEXT_DATA;
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
-// Tables and chunks, which storage defines.
+// Tables and chunks (architecture.md, ECS, Storage). A table holds every entity of exactly one set of components, its
+// rows split into chunks. A chunk is a block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned: this header, then
+// the entity ids' column at ECS_CHUNK_HEADER_SIZE, then each component's column at its table's offset. A table's
+// capacity and offsets are the same in each of its chunks. Rows 0..count-1 of a chunk are live, and every chunk of a
+// table but its last is full.
 typedef struct ecs_table ecs_table;
-typedef struct ecs_chunk ecs_chunk;
+
+typedef struct ecs_chunk {
+    void *allocation; // what was allocated, the block aligned within it
+    uint32_t count;
+} ecs_chunk;
+
+static_assert(sizeof(ecs_chunk) <= ECS_CHUNK_HEADER_SIZE, "a chunk's header fits before its ids");
+
+struct ecs_table {
+    cog_component *components; // ascending
+    uint32_t *offsets;         // each component's column from its chunk's start, in components' order; 0 for a tag
+    uint32_t component_count;
+    uint32_t capacity;         // rows per chunk
+    ecs_chunk **chunks;
+    uint32_t chunk_count, chunk_capacity;
+    uint64_t hash;             // of components
+    ecs_table *next_in_bucket; // in its world's hash
+};
+
+static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
+    return (cog_entity *)((char *)chunk + ECS_CHUNK_HEADER_SIZE);
+}
+
+// Whether a row of these components fits a chunk beside its id.
+bool ecs_row_fits(const cog_component *components, uint32_t count);
+
+typedef struct ecs_world ecs_world;
+
+// The table of exactly these components, ascending, made on first use; one row must fit in its chunks.
+ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint32_t count);
+
+// Places count reserved entities in rows appended to table, filling its last chunk and then new ones. values: each of
+// the table's components' count values, in the table's order, back to back at the component's size.
+void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
+                      const uint8_t *values);
+
+// Frees every table of world and its chunks.
+void ecs_tables_destroy(ecs_world *world);
+
+// Command buffers, which command.c defines; ecs_command_buffers_destroy frees world's and retires the handles taken.
+typedef struct ecs_command_buffer ecs_command_buffer;
+
+void ecs_command_buffers_destroy(ecs_world *world);
 
 // The paged index (architecture.md, ECS, Storage): an entity's index maps to its record, ECS_PAGE_RECORDS to a page,
 // so finding it is one load and a compare. Index 0 is never given, so {0} is no entity. A record's generation is its
@@ -39,12 +85,25 @@ typedef struct ecs_record {
     ecs_chunk *chunk;
 } ecs_record;
 
-typedef struct ecs_world {
+// A world. Its mutex guards taking, discarding and submitting command buffers, reserving ids and draining, which may
+// run on several threads; nothing else in it is guarded.
+struct ecs_world {
     ecs_record **pages;
     uint32_t page_count;
     uint32_t next_index; // the first index never given
     uint32_t free;       // the first free index, or 0 for none
-} ecs_world;
+
+    ecs_table **tables; // in the order made
+    uint32_t table_count, table_capacity;
+    ecs_table **buckets; // tables by hash, chained; a power of two of them, or none
+    uint32_t bucket_count;
+
+    cog_mutex mutex;
+    ecs_command_buffer **buffers; // every buffer the world made, taken, queued or pooled
+    uint32_t buffer_count;
+    ecs_command_buffer *pool;                       // the buffers free to take
+    ecs_command_buffer *queue_first, *queue_last;   // the buffers submitted, in order
+};
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
 ecs_world *ecs_world_get(cog_world world, const char *call);

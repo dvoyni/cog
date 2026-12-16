@@ -145,9 +145,16 @@ static void counting_free(void *, void *ptr) {
 
 TEST_CHILD(destroys_a_full_world) {
     cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
-    // What lasts for the process: a registered component, and the world handles' table, made by the first world.
-    cog_component_register("allocated", 16);
-    cog_world_destroy(cog_world_create());
+    // What lasts for the process: a registered component, the handles' tables of worlds and command buffers, made by
+    // the first of each, and the thread's arena, which recording sorts in.
+    cog_component allocated = cog_component_register("allocated", 16);
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    cog_arena_alloc(arena, 1, 1);
+    cog_arena_reset_to(arena, mark);
+    cog_world first_world = cog_world_create();
+    cog_world_get_command_buffer(first_world);
+    cog_world_destroy(first_world);
     int before = live;
 
     cog_world world = cog_world_create();
@@ -156,6 +163,16 @@ TEST_CHILD(destroys_a_full_world) {
     for (uint32_t i = 0; i < 2 * ECS_PAGE_RECORDS; i++) make_alive(stored);
     ecs_entity_free(stored, first);
     ecs_entity_reserve(stored); // reserved, never placed
+    // Tables of several chunks, a buffer drained into the pool, one queued and one taken.
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 2000, &allocated, nullptr, 1, nullptr);
+    cog_command_buffer_create_entities(buffer, 10, nullptr, nullptr, 0, nullptr);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, &allocated, nullptr, 1, nullptr);
+    cog_world_submit(world, buffer);
+    cog_command_buffer_create_entities(cog_world_get_command_buffer(world), 1, &allocated, nullptr, 1, nullptr);
     CHECK(live > before + 3);
     cog_world_destroy(world);
     CHECK_EQ_INT(before, live);
