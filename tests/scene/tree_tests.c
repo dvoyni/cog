@@ -11,104 +11,104 @@
 #include <string.h>
 
 // Checks that parent's children, walked through first children and next siblings, are expected's count nodes, in order.
-static void check_children(cog_node parent, const cog_node *expected, int count) {
-    cog_node child = cog_node_get_first_child(parent);
+static void check_children(cog_legacy_node parent, const cog_legacy_node *expected, int count) {
+    cog_legacy_node child = cog_legacy_node_get_first_child(parent);
     for (int i = 0; i < count; i++) {
         CHECK_EQ_UINT(expected[i].id, child.id);
-        CHECK_EQ_UINT(parent.id, cog_node_get_parent(child).id);
-        child = cog_node_get_next_sibling(child);
+        CHECK_EQ_UINT(parent.id, cog_legacy_node_get_parent(child).id);
+        child = cog_legacy_node_get_next_sibling(child);
     }
     CHECK_EQ_UINT(0, child.id);
 }
 
 #define CHILDREN(parent, ...)                                                                                          \
-    check_children(parent, (cog_node[]){__VA_ARGS__}, sizeof (cog_node[]){__VA_ARGS__} / sizeof(cog_node))
+    check_children(parent, (cog_legacy_node[]){__VA_ARGS__}, sizeof (cog_legacy_node[]){__VA_ARGS__} / sizeof(cog_legacy_node))
 
 TEST(walking_from_the_root_gives_creation_order_after_moves_and_slot_reuse) {
     cog_scene scene = cog_scene_create();
-    cog_node root = cog_scene_get_root(scene);
-    CHECK_EQ_UINT(0, cog_node_get_parent(root).id);
-    CHECK_EQ_UINT(0, cog_node_get_first_child(root).id);
-    CHECK_EQ_UINT(0, cog_node_get_next_sibling(root).id);
-    cog_node a = cog_node_create(scene, (cog_node){});
-    cog_node b = cog_node_create(scene, (cog_node){});
-    cog_node c = cog_node_create(scene, root);
-    cog_node x = cog_node_create(scene, a);
+    cog_legacy_node root = cog_scene_get_root(scene);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_parent(root).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_first_child(root).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_next_sibling(root).id);
+    cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node b = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node c = cog_legacy_node_create(scene, root);
+    cog_legacy_node x = cog_legacy_node_create(scene, a);
     CHILDREN(root, a, b, c);
     CHILDREN(a, x);
-    cog_node_destroy(b);
-    cog_node d = cog_node_create(scene, (cog_node){});
+    cog_legacy_node_destroy(b);
+    cog_legacy_node d = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT((uint32_t)b.id, (uint32_t)d.id); // d takes b's slot, below c's and x's
     CHILDREN(root, a, c, d);
-    cog_node_set_parent(d, a);
+    cog_legacy_node_set_parent(d, a);
     CHILDREN(a, x, d);
-    cog_node_set_parent(c, a);
+    cog_legacy_node_set_parent(c, a);
     CHILDREN(a, c, x, d);
     CHILDREN(root, a);
-    cog_node_set_parent(c, (cog_node){});
+    cog_legacy_node_set_parent(c, (cog_legacy_node){});
     CHILDREN(root, a, c);
     CHILDREN(a, x, d);
-    cog_node_set_parent(d, root);
+    cog_legacy_node_set_parent(d, root);
     CHILDREN(root, a, c, d);
     cog_scene_destroy(scene);
 }
 
 TEST(set_parent_moves_a_node_with_its_subtree_and_keeps_its_local_transform) {
     cog_scene scene = cog_scene_create();
-    cog_node root = cog_scene_get_root(scene);
-    cog_node target = cog_node_create(scene, (cog_node){});
-    cog_node moved = cog_node_create(scene, (cog_node){});
-    cog_node child = cog_node_create(scene, moved);
-    cog_node grandchild = cog_node_create(scene, child);
-    cog_node_set_transform(target, (cog_vec3){10, 0, 0}, cog_quat_identity(), (cog_vec3){1, 1, 1});
-    cog_node_set_transform(moved, (cog_vec3){0, 5, 0}, cog_quat_identity(), (cog_vec3){1, 1, 1});
-    cog_node_set_parent(moved, target);
-    CHECK_EQ_UINT(target.id, cog_node_get_parent(moved).id);
+    cog_legacy_node root = cog_scene_get_root(scene);
+    cog_legacy_node target = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node moved = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node child = cog_legacy_node_create(scene, moved);
+    cog_legacy_node grandchild = cog_legacy_node_create(scene, child);
+    cog_legacy_node_set_transform(target, (cog_vec3){10, 0, 0}, cog_quat_identity(), (cog_vec3){1, 1, 1});
+    cog_legacy_node_set_transform(moved, (cog_vec3){0, 5, 0}, cog_quat_identity(), (cog_vec3){1, 1, 1});
+    cog_legacy_node_set_parent(moved, target);
+    CHECK_EQ_UINT(target.id, cog_legacy_node_get_parent(moved).id);
     CHILDREN(root, target);
     CHILDREN(target, moved);
     CHILDREN(moved, child);
     CHILDREN(child, grandchild);
-    cog_mat4 world = cog_node_get_world_transform(grandchild);
+    cog_mat4 world = cog_legacy_node_get_world_transform(grandchild);
     CHECK_EQ_FLOAT(10, world.m[12], 1e-6);
     CHECK_EQ_FLOAT(5, world.m[13], 1e-6);
-    cog_node_set_parent(moved, (cog_node){});
-    CHECK_EQ_UINT(root.id, cog_node_get_parent(moved).id);
+    cog_legacy_node_set_parent(moved, (cog_legacy_node){});
+    CHECK_EQ_UINT(root.id, cog_legacy_node_get_parent(moved).id);
     CHILDREN(root, target, moved);
     CHILDREN(target);
     CHILDREN(moved, child);
-    cog_node_set_parent(moved, root); // already there
+    cog_legacy_node_set_parent(moved, root); // already there
     CHILDREN(root, target, moved);
     cog_scene_destroy(scene);
 }
 
 TEST(destroying_a_node_makes_its_subtree_stale_silently_and_its_parents_children_skip_it) {
     cog_scene scene = cog_scene_create();
-    cog_node parent = cog_node_create(scene, (cog_node){});
-    cog_node before = cog_node_create(scene, parent);
-    cog_node doomed = cog_node_create(scene, parent);
-    cog_node after = cog_node_create(scene, parent);
-    cog_node subtree[4] = {doomed, cog_node_create(scene, doomed)};
-    subtree[2] = cog_node_create(scene, subtree[1]);
-    subtree[3] = cog_node_create(scene, doomed);
-    cog_node_destroy(doomed);
-    for (int i = 0; i < 4; i++) CHECK(!cog_node_is_valid(subtree[i]));
+    cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node before = cog_legacy_node_create(scene, parent);
+    cog_legacy_node doomed = cog_legacy_node_create(scene, parent);
+    cog_legacy_node after = cog_legacy_node_create(scene, parent);
+    cog_legacy_node subtree[4] = {doomed, cog_legacy_node_create(scene, doomed)};
+    subtree[2] = cog_legacy_node_create(scene, subtree[1]);
+    subtree[3] = cog_legacy_node_create(scene, doomed);
+    cog_legacy_node_destroy(doomed);
+    for (int i = 0; i < 4; i++) CHECK(!cog_legacy_node_is_valid(subtree[i]));
     CHILDREN(parent, before, after);
-    CHECK(cog_node_is_valid(before) && cog_node_is_valid(after));
-    cog_node_destroy(before);
+    CHECK(cog_legacy_node_is_valid(before) && cog_legacy_node_is_valid(after));
+    cog_legacy_node_destroy(before);
     CHILDREN(parent, after);
-    cog_node_destroy(after);
+    cog_legacy_node_destroy(after);
     CHILDREN(parent);
     cog_scene_destroy(scene);
 }
 
 TEST(destroying_a_scene_makes_every_node_of_it_stale_silently) {
     cog_scene scene = cog_scene_create();
-    cog_node nodes[5] = {cog_scene_get_root(scene), cog_node_create(scene, (cog_node){})};
-    nodes[2] = cog_node_create(scene, nodes[1]);
-    nodes[3] = cog_node_create(scene, nodes[2]);
-    nodes[4] = cog_node_create(scene, (cog_node){});
+    cog_legacy_node nodes[5] = {cog_scene_get_root(scene), cog_legacy_node_create(scene, (cog_legacy_node){})};
+    nodes[2] = cog_legacy_node_create(scene, nodes[1]);
+    nodes[3] = cog_legacy_node_create(scene, nodes[2]);
+    nodes[4] = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_scene_destroy(scene);
-    for (int i = 0; i < 5; i++) CHECK(!cog_node_is_valid(nodes[i]));
+    for (int i = 0; i < 5; i++) CHECK(!cog_legacy_node_is_valid(nodes[i]));
 }
 
 // Checks that every kind's table of scene holds count records, none of them of a node that is no longer valid.
@@ -118,7 +118,7 @@ static void check_tables(cog_scene scene, uint32_t count) {
         CHECK(table);
         CHECK_EQ_UINT(count, table->count);
         for (uint32_t i = 0; i < table->count; i++) {
-            CHECK(cog_node_is_valid(table->nodes[i]));
+            CHECK(cog_legacy_node_is_valid(table->nodes[i]));
             CHECK(cog_scene_get_record(table->nodes[i], kind, "test"));
         }
     }
@@ -126,16 +126,16 @@ static void check_tables(cog_scene scene, uint32_t count) {
 
 TEST(destroying_a_subtree_removes_every_record_its_nodes_carry_from_every_kinds_table) {
     cog_scene scene = cog_scene_create();
-    cog_node kept_before = cog_node_create(scene, (cog_node){});
-    cog_node doomed = cog_node_create(scene, (cog_node){});
-    cog_node child = cog_node_create(scene, doomed);
-    cog_node grandchild = cog_node_create(scene, child);
-    cog_node kept_after = cog_node_create(scene, (cog_node){});
-    cog_node carriers[] = {kept_before, doomed, grandchild, kept_after};
+    cog_legacy_node kept_before = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node doomed = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node child = cog_legacy_node_create(scene, doomed);
+    cog_legacy_node grandchild = cog_legacy_node_create(scene, child);
+    cog_legacy_node kept_after = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node carriers[] = {kept_before, doomed, grandchild, kept_after};
     for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++)
         for (int i = 0; i < 4; i++) CHECK(cog_scene_attach(carriers[i], kind, "test"));
     check_tables(scene, 4);
-    cog_node_destroy(doomed);
+    cog_legacy_node_destroy(doomed);
     check_tables(scene, 2);
     for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) {
         CHECK(cog_scene_get_record(kept_before, kind, "test"));
@@ -146,36 +146,36 @@ TEST(destroying_a_subtree_removes_every_record_its_nodes_carry_from_every_kinds_
 
 TEST(moving_the_root_or_a_node_under_its_own_subtree_or_another_scene_does_nothing_and_logs_it) {
     cog_scene scene = cog_scene_create(), other = cog_scene_create();
-    cog_node root = cog_scene_get_root(scene);
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node child = cog_node_create(scene, node);
-    cog_node grandchild = cog_node_create(scene, child);
-    cog_node elsewhere = cog_node_create(other, (cog_node){});
+    cog_legacy_node root = cog_scene_get_root(scene);
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node child = cog_legacy_node_create(scene, node);
+    cog_legacy_node grandchild = cog_legacy_node_create(scene, child);
+    cog_legacy_node elsewhere = cog_legacy_node_create(other, (cog_legacy_node){});
 
     EXPECT_ERROR("root, which cannot be moved");
-    cog_node_set_parent(root, node);
-    CHECK(strstr(cog_get_last_error(), "cog_node_set_parent: node 0x"));
+    cog_legacy_node_set_parent(root, node);
+    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_parent: node 0x"));
     CHECK(strstr(cog_get_last_error(), "root, which cannot be moved"));
-    CHECK_EQ_UINT(0, cog_node_get_parent(root).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_parent(root).id);
 
     EXPECT_ERROR("or under it");
-    cog_node_set_parent(node, node);
-    CHECK(strstr(cog_get_last_error(), "cog_node_set_parent: parent 0x"));
-    cog_node_set_parent(node, grandchild);
+    cog_legacy_node_set_parent(node, node);
+    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_parent: parent 0x"));
+    cog_legacy_node_set_parent(node, grandchild);
     CHECK(strstr(cog_get_last_error(), "or under it"));
     CHILDREN(root, node);
     CHILDREN(node, child);
     CHILDREN(child, grandchild);
 
     EXPECT_ERROR("is in another scene");
-    cog_node_set_parent(node, elsewhere);
-    CHECK(strstr(cog_get_last_error(), "cog_node_set_parent: parent 0x"));
+    cog_legacy_node_set_parent(node, elsewhere);
+    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_parent: parent 0x"));
     CHECK(strstr(cog_get_last_error(), "is in another scene"));
-    CHECK_EQ_UINT(root.id, cog_node_get_parent(node).id);
+    CHECK_EQ_UINT(root.id, cog_legacy_node_get_parent(node).id);
     CHILDREN(cog_scene_get_root(other), elsewhere);
 
-    CHECK_EQ_UINT(0, cog_node_create(other, node).id);
-    CHECK(strstr(cog_get_last_error(), "cog_node_create: parent 0x"));
+    CHECK_EQ_UINT(0, cog_legacy_node_create(other, node).id);
+    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_create: parent 0x"));
     CHILDREN(cog_scene_get_root(other), elsewhere);
     cog_scene_destroy(scene);
     cog_scene_destroy(other);
@@ -185,43 +185,43 @@ TEST(moving_the_root_or_a_node_under_its_own_subtree_or_another_scene_does_nothi
 
 TEST(a_hidden_node_hides_its_whole_subtree_from_drawing_while_its_children_keep_their_own_flag) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node child = cog_node_create(scene, node);
-    cog_node grandchild = cog_node_create(scene, child);
-    cog_node sibling = cog_node_create(scene, (cog_node){});
-    CHECK(cog_node_is_visible(node));
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node child = cog_legacy_node_create(scene, node);
+    cog_legacy_node grandchild = cog_legacy_node_create(scene, child);
+    cog_legacy_node sibling = cog_legacy_node_create(scene, (cog_legacy_node){});
+    CHECK(cog_legacy_node_is_visible(node));
     CHECK(cog_scene_node_drawn(grandchild, 1));
-    cog_node_set_visible(node, false);
-    CHECK(!cog_node_is_visible(node));
-    CHECK(cog_node_is_visible(child));
-    CHECK(cog_node_is_visible(grandchild));
+    cog_legacy_node_set_visible(node, false);
+    CHECK(!cog_legacy_node_is_visible(node));
+    CHECK(cog_legacy_node_is_visible(child));
+    CHECK(cog_legacy_node_is_visible(grandchild));
     CHECK(!cog_scene_node_drawn(node, 1));
     CHECK(!cog_scene_node_drawn(child, 1));
     CHECK(!cog_scene_node_drawn(grandchild, 1));
     CHECK(cog_scene_node_drawn(sibling, 1));
-    cog_node_set_visible(node, true);
+    cog_legacy_node_set_visible(node, true);
     CHECK(cog_scene_node_drawn(node, 1));
     CHECK(cog_scene_node_drawn(child, 1));
     CHECK(cog_scene_node_drawn(grandchild, 1));
-    cog_node_set_visible(cog_scene_get_root(scene), false);
+    cog_legacy_node_set_visible(cog_scene_get_root(scene), false);
     CHECK(!cog_scene_node_drawn(sibling, 1));
     cog_scene_destroy(scene);
 }
 
 TEST(layers_default_to_1_and_a_node_sharing_no_bit_with_the_view_is_not_drawn) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    CHECK_EQ_UINT(1, cog_node_get_layers(node));
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    CHECK_EQ_UINT(1, cog_legacy_node_get_layers(node));
     CHECK(cog_scene_node_drawn(node, 1));
     CHECK(cog_scene_node_drawn(node, 0)); // 0 means 1
     CHECK(!cog_scene_node_drawn(node, 2));
-    cog_node_set_layers(node, 0x80000004u);
-    CHECK_EQ_UINT(0x80000004u, cog_node_get_layers(node));
+    cog_legacy_node_set_layers(node, 0x80000004u);
+    CHECK_EQ_UINT(0x80000004u, cog_legacy_node_get_layers(node));
     CHECK(!cog_scene_node_drawn(node, 0));
     CHECK(!cog_scene_node_drawn(node, 3));
     CHECK(cog_scene_node_drawn(node, 4));
     CHECK(cog_scene_node_drawn(node, 0x80000000u));
-    cog_node_set_layers(node, 0);
+    cog_legacy_node_set_layers(node, 0);
     CHECK(!cog_scene_node_drawn(node, UINT32_MAX));
     cog_scene_destroy(scene);
     CHECK(!cog_scene_node_drawn(node, 1));
@@ -229,18 +229,18 @@ TEST(layers_default_to_1_and_a_node_sharing_no_bit_with_the_view_is_not_drawn) {
 
 TEST(user_data_keeps_all_64_bits_and_reads_0_by_default) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node other = cog_node_create(scene, (cog_node){});
-    CHECK_EQ_UINT(0, cog_node_get_user_data(node));
-    cog_node_set_user_data(node, 0xfedcba9876543210u);
-    CHECK_EQ_UINT(0xfedcba9876543210u, cog_node_get_user_data(node));
-    CHECK_EQ_UINT(0, cog_node_get_user_data(other));
-    cog_node_destroy(node);
-    cog_node reused = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node other = cog_legacy_node_create(scene, (cog_legacy_node){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(node));
+    cog_legacy_node_set_user_data(node, 0xfedcba9876543210u);
+    CHECK_EQ_UINT(0xfedcba9876543210u, cog_legacy_node_get_user_data(node));
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(other));
+    cog_legacy_node_destroy(node);
+    cog_legacy_node reused = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT((uint32_t)node.id, (uint32_t)reused.id);
-    CHECK_EQ_UINT(0, cog_node_get_user_data(reused));
-    CHECK(cog_node_is_visible(reused));
-    CHECK_EQ_UINT(1, cog_node_get_layers(reused));
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(reused));
+    CHECK(cog_legacy_node_is_visible(reused));
+    CHECK_EQ_UINT(1, cog_legacy_node_get_layers(reused));
     cog_scene_destroy(scene);
 }
 
@@ -265,63 +265,63 @@ static void remember(void *, cog_log_level level, const char *message) {
 
 TEST(the_tree_visibility_layers_and_user_data_calls_given_a_stale_node_do_nothing_return_0_and_log_it) {
     cog_scene scene = cog_scene_create();
-    cog_node stale = cog_node_create(scene, (cog_node){});
-    cog_node child = cog_node_create(scene, stale);
-    cog_node live = cog_node_create(scene, (cog_node){});
-    cog_node_destroy(stale);
+    cog_legacy_node stale = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node child = cog_legacy_node_create(scene, stale);
+    cog_legacy_node live = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_destroy(stale);
     cog_on_log(remember, nullptr);
     logged_count = 0;
-    cog_node_set_parent(stale, live);
-    CHECK_LOGGED("cog_node_set_parent");
-    cog_node_set_parent(live, child); // stale too, and a message of its own: a repeat within a second is not logged
-    CHECK_LOGGED("cog_node_set_parent");
-    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_node_get_parent(live).id);
-    CHECK_EQ_UINT(0, cog_node_get_parent(stale).id);
-    CHECK_LOGGED("cog_node_get_parent");
-    CHECK_EQ_UINT(0, cog_node_get_first_child(stale).id);
-    CHECK_LOGGED("cog_node_get_first_child");
-    CHECK_EQ_UINT(0, cog_node_get_next_sibling(stale).id);
-    CHECK_LOGGED("cog_node_get_next_sibling");
-    cog_node_set_visible(stale, false);
-    CHECK_LOGGED("cog_node_set_visible");
-    CHECK(!cog_node_is_visible(stale));
-    CHECK_LOGGED("cog_node_is_visible");
-    cog_node_set_layers(stale, 2);
-    CHECK_LOGGED("cog_node_set_layers");
-    CHECK_EQ_UINT(0, cog_node_get_layers(stale));
-    CHECK_LOGGED("cog_node_get_layers");
-    cog_node_set_user_data(stale, 7);
-    CHECK_LOGGED("cog_node_set_user_data");
-    CHECK_EQ_UINT(0, cog_node_get_user_data(stale));
-    CHECK_LOGGED("cog_node_get_user_data");
-    CHECK(!cog_node_is_valid(child));
+    cog_legacy_node_set_parent(stale, live);
+    CHECK_LOGGED("cog_legacy_node_set_parent");
+    cog_legacy_node_set_parent(live, child); // stale too, and a message of its own: a repeat within a second is not logged
+    CHECK_LOGGED("cog_legacy_node_set_parent");
+    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_legacy_node_get_parent(live).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_parent(stale).id);
+    CHECK_LOGGED("cog_legacy_node_get_parent");
+    CHECK_EQ_UINT(0, cog_legacy_node_get_first_child(stale).id);
+    CHECK_LOGGED("cog_legacy_node_get_first_child");
+    CHECK_EQ_UINT(0, cog_legacy_node_get_next_sibling(stale).id);
+    CHECK_LOGGED("cog_legacy_node_get_next_sibling");
+    cog_legacy_node_set_visible(stale, false);
+    CHECK_LOGGED("cog_legacy_node_set_visible");
+    CHECK(!cog_legacy_node_is_visible(stale));
+    CHECK_LOGGED("cog_legacy_node_is_visible");
+    cog_legacy_node_set_layers(stale, 2);
+    CHECK_LOGGED("cog_legacy_node_set_layers");
+    CHECK_EQ_UINT(0, cog_legacy_node_get_layers(stale));
+    CHECK_LOGGED("cog_legacy_node_get_layers");
+    cog_legacy_node_set_user_data(stale, 7);
+    CHECK_LOGGED("cog_legacy_node_set_user_data");
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(stale));
+    CHECK_LOGGED("cog_legacy_node_get_user_data");
+    CHECK(!cog_legacy_node_is_valid(child));
     CHECK_EQ_INT(0, logged_count);
     cog_scene_destroy(scene);
 }
 
 TEST(the_tree_visibility_layers_and_user_data_calls_ignore_node_0_silently) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node nothing = {};
-    cog_node_set_parent(nothing, node);
-    cog_node_set_parent(node, nothing); // {0} as a parent means the root
-    CHECK_EQ_UINT(0, cog_node_get_parent(nothing).id);
-    CHECK_EQ_UINT(0, cog_node_get_first_child(nothing).id);
-    CHECK_EQ_UINT(0, cog_node_get_next_sibling(nothing).id);
-    cog_node_set_visible(nothing, false);
-    CHECK(!cog_node_is_visible(nothing));
-    cog_node_set_layers(nothing, 2);
-    CHECK_EQ_UINT(0, cog_node_get_layers(nothing));
-    cog_node_set_user_data(nothing, 7);
-    CHECK_EQ_UINT(0, cog_node_get_user_data(nothing));
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node nothing = {};
+    cog_legacy_node_set_parent(nothing, node);
+    cog_legacy_node_set_parent(node, nothing); // {0} as a parent means the root
+    CHECK_EQ_UINT(0, cog_legacy_node_get_parent(nothing).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_first_child(nothing).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_next_sibling(nothing).id);
+    cog_legacy_node_set_visible(nothing, false);
+    CHECK(!cog_legacy_node_is_visible(nothing));
+    cog_legacy_node_set_layers(nothing, 2);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_layers(nothing));
+    cog_legacy_node_set_user_data(nothing, 7);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(nothing));
     CHECK(!cog_scene_node_drawn(nothing, 1));
-    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_node_get_parent(node).id);
+    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_legacy_node_get_parent(node).id);
     cog_scene_destroy(scene);
 }
 
 typedef struct in_background {
-    cog_node node, parent;
-    cog_node got_parent, first_child, next_sibling;
+    cog_legacy_node node, parent;
+    cog_legacy_node got_parent, first_child, next_sibling;
     bool visible;
     uint32_t layers;
     uint64_t user_data;
@@ -329,25 +329,25 @@ typedef struct in_background {
 
 static bool call_everything(void *payload, uint32_t) {
     in_background *b = payload;
-    cog_node_set_parent(b->node, b->parent);
-    cog_node_set_visible(b->node, false);
-    cog_node_set_layers(b->node, 2);
-    cog_node_set_user_data(b->node, 7);
-    b->got_parent = cog_node_get_parent(b->node);
-    b->first_child = cog_node_get_first_child(b->parent);
-    b->next_sibling = cog_node_get_next_sibling(b->parent);
-    b->visible = cog_node_is_visible(b->node);
-    b->layers = cog_node_get_layers(b->node);
-    b->user_data = cog_node_get_user_data(b->node);
+    cog_legacy_node_set_parent(b->node, b->parent);
+    cog_legacy_node_set_visible(b->node, false);
+    cog_legacy_node_set_layers(b->node, 2);
+    cog_legacy_node_set_user_data(b->node, 7);
+    b->got_parent = cog_legacy_node_get_parent(b->node);
+    b->first_child = cog_legacy_node_get_first_child(b->parent);
+    b->next_sibling = cog_legacy_node_get_next_sibling(b->parent);
+    b->visible = cog_legacy_node_is_visible(b->node);
+    b->layers = cog_legacy_node_get_layers(b->node);
+    b->user_data = cog_legacy_node_get_user_data(b->node);
     return true;
 }
 
 TEST(the_tree_visibility_layers_and_user_data_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_scene scene = cog_scene_create();
-    cog_node parent = cog_node_create(scene, (cog_node){});
+    cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
     in_background b = {
         .parent = parent,
-        .node = cog_node_create(scene, (cog_node){}),
+        .node = cog_legacy_node_create(scene, (cog_legacy_node){}),
         .visible = true,
         .layers = 9,
         .user_data = 9,
@@ -365,10 +365,10 @@ TEST(the_tree_visibility_layers_and_user_data_calls_from_a_background_job_do_not
     CHECK(!b.visible);
     CHECK_EQ_UINT(0, b.layers);
     CHECK_EQ_UINT(0, b.user_data);
-    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_node_get_parent(b.node).id);
+    CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_legacy_node_get_parent(b.node).id);
     CHILDREN(cog_scene_get_root(scene), b.parent, b.node);
-    CHECK(cog_node_is_visible(b.node));
-    CHECK_EQ_UINT(1, cog_node_get_layers(b.node));
-    CHECK_EQ_UINT(0, cog_node_get_user_data(b.node));
+    CHECK(cog_legacy_node_is_visible(b.node));
+    CHECK_EQ_UINT(1, cog_legacy_node_get_layers(b.node));
+    CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(b.node));
     cog_scene_destroy(scene);
 }

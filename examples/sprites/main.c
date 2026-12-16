@@ -281,13 +281,13 @@ typedef struct dissolve_fields {
 
 // ---- the scene
 
-static cog_node stage;   // scaled by the zoom; everything else is under it
+static cog_legacy_node stage;   // scaled by the zoom; everything else is under it
 static int zoom;
 
 // Something walking along X and turning at either end of its way: its node, its place in art pixels, and its direction,
 // 1 walking right and -1 left.
 typedef struct walker {
-    cog_node node;
+    cog_legacy_node node;
     float x, y, direction;
 } walker;
 
@@ -299,7 +299,7 @@ static struct {
 } crowd[CROWD];
 
 enum { DISSOLVING = 4 };
-static cog_node dissolving[DISSOLVING];
+static cog_legacy_node dissolving[DISSOLVING];
 
 static cog_animation run;
 // The runner runs on the ground strip's top, turning short of its ends.
@@ -309,17 +309,17 @@ static uint32_t runner_frame;   // the frame shown at the last update
 static float seconds;           // the updates' time
 
 // A sprite node under stage at x, y, drawing sprite at size ({0, 0} its pixel size), under material unless {0}.
-static cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y, cog_material material) {
-    cog_node node = cog_node_create(cog_node_get_scene(stage), stage);
-    if (material.id) cog_node_set_material(node, material);   // before the sprite, so the sprite keeps it
-    cog_node_set_sprite(node, sprite, size);
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
+static cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y, cog_material material) {
+    cog_legacy_node node = cog_legacy_node_create(cog_legacy_node_get_scene(stage), stage);
+    if (material.id) cog_legacy_node_set_material(node, material);   // before the sprite, so the sprite keeps it
+    cog_legacy_node_set_sprite(node, sprite, size);
+    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
     return node;
 }
 
 // Faces a walker the way it walks, mirrored by a negative scale walking left.
 static void face(const walker *w) {
-    cog_node_set_scale(w->node, (cog_vec3){w->direction, 1, 1});
+    cog_legacy_node_set_scale(w->node, (cog_vec3){w->direction, 1, 1});
 }
 
 // Moves a walker on by pixels, turning it where it passes turn either side of the middle, and places its node on a whole
@@ -331,7 +331,7 @@ static void walk(walker *w, float pixels, float turn) {
         w->direction = -w->direction;
         face(w);
     }
-    cog_node_set_position(w->node, (cog_vec3){roundf(w->x), w->y, 0});
+    cog_legacy_node_set_position(w->node, (cog_vec3){roundf(w->x), w->y, 0});
 }
 
 static void update(void *) {
@@ -344,7 +344,7 @@ static void update(void *) {
     if (fits < 1) fits = 1;
     if (fits != zoom) {
         zoom = fits;
-        cog_node_set_scale(stage, (cog_vec3){(float)zoom, (float)zoom, 1});
+        cog_legacy_node_set_scale(stage, (cog_vec3){(float)zoom, (float)zoom, 1});
     }
 
     // The crowd walks, turning at the sides, placed on whole art pixels.
@@ -354,16 +354,16 @@ static void update(void *) {
     for (int i = 0; i < DISSOLVING; i++) {
         float wave = 0.5f - 0.5f * cosf(seconds * (0.9f + 0.25f * (float)i) + (float)i);
         dissolve_fields fields = {1.2f * wave - 0.15f, {}};
-        cog_node_set_material_instance_data(dissolving[i], COG_SPRITE_INSTANCE_SIZE, COG_BYTES(fields));
+        cog_legacy_node_set_material_instance_data(dissolving[i], COG_SPRITE_INSTANCE_SIZE, COG_BYTES(fields));
     }
 
     // The runner's speed eases between 0.4 and 1.6 every 8 seconds; its legs and its pace keep together.
     float speed = 1 + 0.6f * sinf(6.2831853f * seconds / 8);
-    cog_node_set_animation_speed(runner.node, speed);
+    cog_legacy_node_set_animation_speed(runner.node, speed);
     walk(&runner, 70 * speed * step, RUNNER_TURN);
 
     // Footfalls, from the frame shown at this update's time into the cycle: 0 until the run cycle is ready.
-    float time = cog_node_get_animation_time(runner.node);
+    float time = cog_legacy_node_get_animation_time(runner.node);
     uint32_t frame = cog_animation_get_flipbook_frame(run, time);
     if (frame != runner_frame && (frame == FOOT_DOWN_A || frame == FOOT_DOWN_B))
         cog_log(COG_LOG_INFO, "run cycle: foot down, frame %u at %.3f s into the cycle, speed %.2f", frame, time, speed);
@@ -385,9 +385,9 @@ int main(void) {
 
     // One unit is one screen pixel, the origin at the window's centre, +Y up; the stage scales art pixels by the zoom.
     cog_scene scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
+    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}});
-    stage = cog_node_create(scene, (cog_node){});
+    stage = cog_legacy_node_create(scene, (cog_legacy_node){});
 
     // Nodes at one depth draw in the order they were made, and a run of one material is one draw: so the crowd, the
     // panels, the ground and the runner, all of the atlas's sprite material, come first and draw as one, and the
@@ -402,7 +402,7 @@ int main(void) {
         w->direction = cog_rng_range(&rng, 0, 1) ? 1 : -1;
         crowd[i].speed = (float)cog_rng_range(&rng, 10, 36);
         w->node = sprite_node(critter, (cog_vec2){0, 0}, w->x, w->y, (cog_material){});
-        cog_node_set_sprite_color(w->node, tints[i % (sizeof tints / sizeof tints[0])]);
+        cog_legacy_node_set_sprite_color(w->node, tints[i % (sizeof tints / sizeof tints[0])]);
         face(w);
     }
 
@@ -412,7 +412,7 @@ int main(void) {
 
     // The runner stands on the ground strip's top, showing its first frame once placed, then the run cycle once ready.
     runner.node = sprite_node(standing, (cog_vec2){0, 0}, runner.x, runner.y, (cog_material){});
-    cog_node_play_animation(runner.node, run, true, 0);
+    cog_legacy_node_play_animation(runner.node, run, true, 0);
 
     // The dissolve binds the atlas itself, as a custom sprite material does.
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
@@ -424,10 +424,10 @@ int main(void) {
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
     for (int i = 0; i < DISSOLVING - 1; i++) {
         dissolving[i] = sprite_node(critter, (cog_vec2){0, 0}, 80 + 32 * (float)i, -10, dissolve);
-        cog_node_set_sprite_color(dissolving[i], tints[i + 2]);
+        cog_legacy_node_set_sprite_color(dissolving[i], tints[i + 2]);
     }
     dissolving[DISSOLVING - 1] = sprite_node(standing, (cog_vec2){0, 0}, 176, -20, dissolve);
-    cog_node_play_animation(dissolving[DISSOLVING - 1], run, true, 0);
+    cog_legacy_node_play_animation(dissolving[DISSOLVING - 1], run, true, 0);
 
     cog_on_update(update, nullptr);
     cog_run();

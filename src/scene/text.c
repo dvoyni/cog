@@ -1,4 +1,4 @@
-// Text nodes (api.md, scene; architecture.md, Scene, Text): cog_node_set_text keeps the text, font and style asked for
+// Text nodes (api.md, scene; architecture.md, Scene, Text): cog_legacy_node_set_text keeps the text, font and style asked for
 // with the node's mesh record, and lays them out by cog_gfx_font_layout_text, centred on the node by its pivot, once
 // the font is ready: at once, or, for a font whose id still loads, by the first prepare that finds it ready. Laying
 // out asks for each glyph, which starts rasterizing those not asked for before; the layout's vertices wait until every
@@ -102,7 +102,7 @@ void cog_scene_text_release(cog_scene_node_mesh *record) {
 
 // Writes node's CogText for the font drawn: its colour, and its outline clamped to the font's max_outline, which only
 // an SDF font has.
-static void write_text(cog_node node, const cog_scene_text *t) {
+static void write_text(cog_legacy_node node, const cog_scene_text *t) {
     cog_gfx_font_face how = cog_gfx_font_get_face(t->drawn);
     float max_outline = how.rendering == COG_GFX_FONT_SDF && how.raster_size ? how.spread / how.raster_size : 0;
     cog_color c = t->color, o = t->outline_color;
@@ -113,12 +113,12 @@ static void write_text(cog_node node, const cog_scene_text *t) {
         .max_outline = max_outline,
         .rendering = how.rendering,
     };
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(data));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(data));
 }
 
 // Draws node's waiting layout once none of its glyphs is still rasterizing: its vertices become its glyph mesh, made
 // or updated, or none for a text drawing nothing, with the font's text material unless node has a custom one.
-static void draw_if_whole(cog_node node, cog_scene_node_mesh *record, const char *call) {
+static void draw_if_whole(cog_legacy_node node, cog_scene_node_mesh *record, const char *call) {
     cog_scene_text *t = record->text;
     // The glyphs rasterized, and those that failed, dropped up to the first still pending.
     uint32_t done = 0;
@@ -146,16 +146,16 @@ static void draw_if_whole(cog_node node, cog_scene_node_mesh *record, const char
     // Embedded, so loaded for good.
     static cog_gfx_shader shader;
     if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
-    cog_material material = cog_node_get_material(node);
+    cog_material material = cog_legacy_node_get_material(node);
     if (!material.id || cog_scene_material_kept(material))
-        cog_node_set_material(node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
+        cog_legacy_node_set_material(node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
                                                              COG_TEXT_INSTANCE_SIZE, call));
     write_text(node, t);
 }
 
 // Lays out the text node's text, its font ready, keeping its vertices until its glyphs are rasterized, and draws it
 // if they are.
-static void lay_out(cog_node node, cog_scene_node_mesh *record, const char *call) {
+static void lay_out(cog_legacy_node node, cog_scene_node_mesh *record, const char *call) {
     cog_scene_text *t = record->text;
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
@@ -225,8 +225,8 @@ void cog_scene_text_lose(const cog_scene_table *meshes) {
     }
 }
 
-void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
-    static const char call[] = "cog_node_set_text";
+void cog_legacy_node_set_text(cog_legacy_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
+    static const char call[] = "cog_legacy_node_set_text";
     if (!font.id || !cog_scene_node_usable(node, call)) return;
     if (!text || !style) {
         cog_fail_at_call(call, "%s is NULL", !text ? "text" : "style");
@@ -258,7 +258,7 @@ void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const
 }
 
 // node's text, NULL for 0 silently, and, failing call, for a node that cannot be used or has no text.
-static cog_scene_text *text_of(cog_node node, const char *call) {
+static cog_scene_text *text_of(cog_legacy_node node, const char *call) {
     if (!cog_scene_node_usable(node, call)) return nullptr;
     const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
     if (record && record->text) return record->text;
@@ -266,14 +266,14 @@ static cog_scene_text *text_of(cog_node node, const char *call) {
     return nullptr;
 }
 
-void cog_node_set_text_color(cog_node node, cog_color color) {
+void cog_legacy_node_set_text_color(cog_legacy_node node, cog_color color) {
     cog_scene_text *t = text_of(node, __func__);
     if (!t) return;
     t->color = color;
     write_text(node, t);
 }
 
-void cog_node_set_text_outline(cog_node node, cog_color color, float width) {
+void cog_legacy_node_set_text_outline(cog_legacy_node node, cog_color color, float width) {
     cog_scene_text *t = text_of(node, __func__);
     if (!t) return;
     t->outline_color = color;

@@ -93,7 +93,7 @@ enum { LAYER_SPRITES = 1, LAYER_FLOOR = 2, LAYER_STONES = 4 };
 
 // Something in the yard: its node, its place in art pixels and its velocity in art pixels a second.
 typedef struct thing {
-    cog_node node;
+    cog_legacy_node node;
     cog_vec2 at, velocity;
 } thing;
 
@@ -136,7 +136,7 @@ typedef struct touch_controls {
     float radius;               // in window pixels
     bool stick_held, button_held;
     uint64_t stick_finger, button_finger;   // the ids of the fingers holding them
-    cog_node stick, knob, button;
+    cog_legacy_node stick, knob, button;
 } touch_controls;
 
 // Creates the touch controls' nodes, hidden until the first touch but on phones.
@@ -152,8 +152,8 @@ void controls_feel_hit(void);
 
 typedef struct game_state {
     cog_scene scene;
-    cog_node camera, stage;   // the stage is scaled by the zoom; everything in the yard is under it
-    cog_node floor_camera, stone_camera;
+    cog_legacy_node camera, stage;   // the stage is scaled by the zoom; everything in the yard is under it
+    cog_legacy_node floor_camera, stone_camera;
     int zoom;
     cog_size fitted_size;     // the window's size the cameras and the stage were last fitted to
     uint32_t yard;            // which yard, from 1: each cleared moves on to the next level
@@ -167,8 +167,8 @@ typedef struct game_state {
     bool resources_loading;   // as the last progress event gave it
     float resources_progress;
 
-    cog_node stones[MOST_STONES];
-    cog_node moon, lantern_light;
+    cog_legacy_node stones[MOST_STONES];
+    cog_legacy_node moon, lantern_light;
 
     thing player;
     bool walking, facing_left;
@@ -186,16 +186,16 @@ typedef struct game_state {
     int spark_left;           // updates before it fizzles; 0 while none flies
     cog_voice crackle;
 
-    cog_node life_icons[LIVES];
+    cog_legacy_node life_icons[LIVES];
     bool hitboxes;            // H draws every hitbox
 
-    cog_gfx_font font;        // HELP_FONT
-    cog_node goal, controls;  // the help's two lines
+    cog_gfx_font font;               // HELP_FONT
+    cog_legacy_node goal, controls;  // the help's two lines
 
     cog_gfx_font hud_font;    // HUD_FONT
     uint32_t score;           // 10 a lantern lit
     bool walked;              // since the yard was laid out; until then the message prompts the keys that walk
-    cog_node level_name, score_text, message;
+    cog_legacy_node level_name, score_text, message;
     char score_line[32], message_line[96];   // what score_text and message show; message_line is empty while hidden
 
     cog_bus effects, music_bus;

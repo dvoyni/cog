@@ -80,19 +80,19 @@ TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
 
 TEST(a_nodes_mesh_and_material_read_back_what_was_set_and_0_removes_them) {
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
-    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     cog_material material = {cog_new_resource_id().id};
-    cog_node_set_mesh(node, quad);
-    cog_node_set_material(node, material);
-    CHECK_EQ_UINT(quad.id, cog_node_get_mesh(node).id);
-    CHECK_EQ_UINT(material.id, cog_node_get_material(node).id);
-    cog_node_set_mesh(node, (cog_mesh){});
-    cog_node_set_material(node, (cog_material){});
-    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
-    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    cog_legacy_node_set_mesh(node, quad);
+    cog_legacy_node_set_material(node, material);
+    CHECK_EQ_UINT(quad.id, cog_legacy_node_get_mesh(node).id);
+    CHECK_EQ_UINT(material.id, cog_legacy_node_get_material(node).id);
+    cog_legacy_node_set_mesh(node, (cog_mesh){});
+    cog_legacy_node_set_material(node, (cog_material){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
     CHECK(!cog_scene_get_record(node, COG_SCENE_MESH, "test"));
     CHECK(!cog_scene_get_record(node, COG_SCENE_MATERIAL, "test"));
     cog_scene_destroy(scene);
@@ -171,11 +171,11 @@ TEST(a_scene_shader_of_the_games_created_before_any_scene_call_compiles_and_shar
 
 static void drawing_a_quad(void) {
     cog_material unlit = make_scene();
-    cog_node node = square((cog_node){}, 0, 0, unlit);
+    cog_legacy_node node = square((cog_legacy_node){}, 0, 0, unlit);
     CHECK(settle());
     PROBE({AT(0, 0), WHITE}, {AT(49, 0), WHITE}, {AT(0, -49), WHITE}, {AT(60, 0), BLUE}, {AT(0, 60), BLUE},
           {AT(-60, 0), BLUE}, {AT(200, 0), BLUE});
-    cog_node_set_position(node, (cog_vec3){200, 0, 0});
+    cog_legacy_node_set_position(node, (cog_vec3){200, 0, 0});
     PROBE({AT(200, 0), WHITE}, {AT(249, 0), WHITE}, {AT(260, 0), BLUE}, {AT(0, 0), BLUE}, {AT(140, 0), BLUE});
 }
 
@@ -209,16 +209,16 @@ static void skipping_what_is_not_there(void) {
     mount_held();
     cog_material unlit = make_scene();
     // A material and no mesh.
-    cog_node bare = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(bare, unlit);
-    cog_node_set_scale(bare, (cog_vec3){100, 100, 1});
+    cog_legacy_node bare = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_material(bare, unlit);
+    cog_legacy_node_set_scale(bare, (cog_vec3){100, 100, 1});
     // A mesh whose id still loads, at the right.
-    cog_node loading = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(loading, cog_mesh_get(held_mesh));
-    cog_node_set_material(loading, unlit);
-    cog_node_set_transform(loading, (cog_vec3){150, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
+    cog_legacy_node loading = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(loading, cog_mesh_get(held_mesh));
+    cog_legacy_node_set_material(loading, unlit);
+    cog_legacy_node_set_transform(loading, (cog_vec3){150, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
     // A quad at the left shows the material draws.
-    square((cog_node){}, -150, 0, unlit);
+    square((cog_legacy_node){}, -150, 0, unlit);
     CHECK(settle());
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), BLUE});
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_get_resource_state(held_mesh));
@@ -250,10 +250,10 @@ static const uint32_t square_indices[] = {0, 1, 2, 0, 2, 3};
 
 // A node drawing mesh, 100 by 100, at x, with material.
 static void place(cog_mesh mesh, float x, cog_material material) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(node, mesh);
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(node, mesh);
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
 }
 
 static void drawing_indexed(void) {
@@ -285,21 +285,21 @@ TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an
 
 static void hiding_a_subtree(void) {
     cog_material unlit = make_scene();
-    cog_node top = square((cog_node){}, -150, 0, unlit);
+    cog_legacy_node top = square((cog_legacy_node){}, -150, 0, unlit);
     // Children of a 100 by 100 node, placed in its units.
-    cog_node child = square(top, 1.5f, 0, unlit), grandchild = square(child, 1.5f, 0, unlit);
-    cog_node_set_scale(child, (cog_vec3){1, 1, 1});
-    cog_node_set_scale(grandchild, (cog_vec3){1, 1, 1});
+    cog_legacy_node child = square(top, 1.5f, 0, unlit), grandchild = square(child, 1.5f, 0, unlit);
+    cog_legacy_node_set_scale(child, (cog_vec3){1, 1, 1});
+    cog_legacy_node_set_scale(grandchild, (cog_vec3){1, 1, 1});
     CHECK(settle());
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
-    cog_node_set_visible(top, false);
-    CHECK(cog_node_is_visible(child));
-    CHECK(cog_node_is_visible(grandchild));
+    cog_legacy_node_set_visible(top, false);
+    CHECK(cog_legacy_node_is_visible(child));
+    CHECK(cog_legacy_node_is_visible(grandchild));
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), BLUE}, {AT(150, 0), BLUE});
-    cog_node_set_visible(child, false);
-    cog_node_set_visible(top, true);
+    cog_legacy_node_set_visible(child, false);
+    cog_legacy_node_set_visible(top, true);
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), BLUE});
-    cog_node_set_visible(child, true);
+    cog_legacy_node_set_visible(child, true);
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
 }
 
@@ -320,19 +320,19 @@ TEST(a_hidden_nodes_whole_subtree_is_not_drawn_while_its_children_read_visible_a
 
 static void leaving_out_layers(void) {
     cog_material unlit = make_scene();
-    cog_node first = square((cog_node){}, -150, 0, unlit), second = square((cog_node){}, 0, 0, unlit),
-             both = square((cog_node){}, 150, 0, unlit);
-    cog_node_set_layers(second, 2);
-    cog_node_set_layers(both, 3);
+    cog_legacy_node first = square((cog_legacy_node){}, -150, 0, unlit), second = square((cog_legacy_node){}, 0, 0, unlit),
+             both = square((cog_legacy_node){}, 150, 0, unlit);
+    cog_legacy_node_set_layers(second, 2);
+    cog_legacy_node_set_layers(both, 3);
     CHECK(settle());
     // The camera's layers 0 mean 1.
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
-    CHECK_EQ_UINT(1, cog_node_get_layers(first));
+    CHECK_EQ_UINT(1, cog_legacy_node_get_layers(first));
     uint32_t count;
-    cog_node camera = cog_scene_get_cameras(scene, &count)[0];
-    cog_camera desc = *cog_node_get_camera(camera);
+    cog_legacy_node camera = cog_scene_get_cameras(scene, &count)[0];
+    cog_camera desc = *cog_legacy_node_get_camera(camera);
     desc.layers = 2;
-    cog_node_set_camera(camera, &desc);
+    cog_legacy_node_set_camera(camera, &desc);
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
 }
 

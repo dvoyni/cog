@@ -90,8 +90,8 @@ static struct {
     uint64_t computed; // world transforms computed so far
 } pool = {.first_free = none};
 
-static cog_node handle_of(uint32_t slot) {
-    return (cog_node){(uint64_t)pool.nodes[slot].counter << 32 | slot};
+static cog_legacy_node handle_of(uint32_t slot) {
+    return (cog_legacy_node){(uint64_t)pool.nodes[slot].counter << 32 | slot};
 }
 
 // False, failing call, on a background job's item.
@@ -102,14 +102,14 @@ static bool usable(const char *call) {
 }
 
 // The live node id names, or NULL, silently.
-static node *live(cog_node id) {
+static node *live(cog_legacy_node id) {
     uint32_t slot = (uint32_t)id.id, counter = (uint32_t)(id.id >> 32);
     if (slot >= pool.count || !pool.nodes[slot].scene || pool.nodes[slot].counter != counter) return nullptr;
     return &pool.nodes[slot];
 }
 
 // The live node id names, or NULL: silently for 0, failing call otherwise.
-static node *find(cog_node id, const char *call) {
+static node *find(cog_legacy_node id, const char *call) {
     if (!id.id || !usable(call)) return nullptr;
     node *n = live(id);
     if (!n) cog_handle_fail_stale(&nodes_named, id.id, call);
@@ -306,31 +306,31 @@ void cog_scene_destroy(cog_scene id) {
     cog_free(s);
 }
 
-cog_node cog_scene_get_root(cog_scene id) {
+cog_legacy_node cog_scene_get_root(cog_scene id) {
     scene *s = find_scene(id, __func__);
-    return s ? handle_of(s->root) : (cog_node){};
+    return s ? handle_of(s->root) : (cog_legacy_node){};
 }
 
 // Nodes.
 
-cog_node cog_node_create(cog_scene id, cog_node parent) {
+cog_legacy_node cog_legacy_node_create(cog_scene id, cog_legacy_node parent) {
     scene *s = find_scene(id, __func__);
-    if (!s) return (cog_node){};
+    if (!s) return (cog_legacy_node){};
     uint32_t parent_slot = s->root;
     if (parent.id) {
         node *p = find(parent, __func__);
-        if (!p) return (cog_node){};
+        if (!p) return (cog_legacy_node){};
         if (p->scene != s) {
             cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is in another scene than scene 0x%016" PRIx64,
                              parent.id, id.id);
-            return (cog_node){};
+            return (cog_legacy_node){};
         }
         parent_slot = (uint32_t)parent.id;
     }
     return handle_of(new_node(s, parent_slot));
 }
 
-void cog_node_destroy(cog_node id) {
+void cog_legacy_node_destroy(cog_legacy_node id) {
     node *n = find(id, __func__);
     if (!n) return;
     if (n->parent == none) {
@@ -342,15 +342,15 @@ void cog_node_destroy(cog_node id) {
     free_subtree(slot, false);
 }
 
-bool cog_node_is_valid(cog_node id) {
+bool cog_legacy_node_is_valid(cog_legacy_node id) {
     return id.id && usable(__func__) && live(id);
 }
 
-bool cog_scene_node_usable(cog_node id, const char *call) {
+bool cog_scene_node_usable(cog_legacy_node id, const char *call) {
     return find(id, call);
 }
 
-cog_scene cog_node_get_scene(cog_node id) {
+cog_scene cog_legacy_node_get_scene(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->scene->handle : (cog_scene){};
 }
@@ -358,11 +358,11 @@ cog_scene cog_node_get_scene(cog_node id) {
 // Tree.
 
 // slot's handle, or 0 for none.
-static cog_node handle_or_0(uint32_t slot) {
-    return slot != none ? handle_of(slot) : (cog_node){};
+static cog_legacy_node handle_or_0(uint32_t slot) {
+    return slot != none ? handle_of(slot) : (cog_legacy_node){};
 }
 
-void cog_node_set_parent(cog_node id, cog_node parent_id) {
+void cog_legacy_node_set_parent(cog_legacy_node id, cog_legacy_node parent_id) {
     node *n = find(id, __func__);
     if (!n) return;
     if (n->parent == none) {
@@ -392,61 +392,61 @@ void cog_node_set_parent(cog_node id, cog_node parent_id) {
     mark(slot);
 }
 
-cog_node cog_node_get_parent(cog_node id) {
+cog_legacy_node cog_legacy_node_get_parent(cog_legacy_node id) {
     node *n = find(id, __func__);
-    return n ? handle_or_0(n->parent) : (cog_node){};
+    return n ? handle_or_0(n->parent) : (cog_legacy_node){};
 }
 
-cog_node cog_node_get_first_child(cog_node id) {
+cog_legacy_node cog_legacy_node_get_first_child(cog_legacy_node id) {
     node *n = find(id, __func__);
-    return n ? handle_or_0(n->first_child) : (cog_node){};
+    return n ? handle_or_0(n->first_child) : (cog_legacy_node){};
 }
 
-cog_node cog_node_get_next_sibling(cog_node id) {
+cog_legacy_node cog_legacy_node_get_next_sibling(cog_legacy_node id) {
     node *n = find(id, __func__);
-    return n ? handle_or_0(n->next_sibling) : (cog_node){};
+    return n ? handle_or_0(n->next_sibling) : (cog_legacy_node){};
 }
 
 // Visibility, layers and user data.
 
-void cog_node_set_visible(cog_node id, bool visible) {
+void cog_legacy_node_set_visible(cog_legacy_node id, bool visible) {
     node *n = find(id, __func__);
     if (n) n->visible = visible;
 }
 
-bool cog_node_is_visible(cog_node id) {
+bool cog_legacy_node_is_visible(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n && n->visible;
 }
 
-void cog_node_set_layers(cog_node id, uint32_t mask) {
+void cog_legacy_node_set_layers(cog_legacy_node id, uint32_t mask) {
     node *n = find(id, __func__);
     if (n) n->layers = mask;
 }
 
-uint32_t cog_node_get_layers(cog_node id) {
+uint32_t cog_legacy_node_get_layers(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->layers : 0;
 }
 
-void cog_node_set_user_data(cog_node id, uint64_t value) {
+void cog_legacy_node_set_user_data(cog_legacy_node id, uint64_t value) {
     node *n = find(id, __func__);
     if (n) n->user_data = value;
 }
 
-uint64_t cog_node_get_user_data(cog_node id) {
+uint64_t cog_legacy_node_get_user_data(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->user_data : 0;
 }
 
-bool cog_scene_node_shown(cog_node id) {
+bool cog_scene_node_shown(cog_legacy_node id) {
     if (!live(id)) return false;
     for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent)
         if (!pool.nodes[slot].visible) return false;
     return true;
 }
 
-bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
+bool cog_scene_node_drawn(cog_legacy_node id, uint32_t layers) {
     node *n = live(id);
     return n && n->layers & (layers ? layers : 1) && cog_scene_node_shown(id);
 }
@@ -454,13 +454,13 @@ bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
 // Transforms.
 
 // The node id names, as find gives it, with its subtree marked for the local transform the caller sets.
-static node *moving(cog_node id, const char *call) {
+static node *moving(cog_legacy_node id, const char *call) {
     node *n = find(id, call);
     if (n) mark((uint32_t)id.id);
     return n;
 }
 
-void cog_node_set_transform(cog_node id, cog_vec3 position, cog_quat rotation, cog_vec3 scale) {
+void cog_legacy_node_set_transform(cog_legacy_node id, cog_vec3 position, cog_quat rotation, cog_vec3 scale) {
     node *n = moving(id, __func__);
     if (!n) return;
     n->position = position;
@@ -468,37 +468,37 @@ void cog_node_set_transform(cog_node id, cog_vec3 position, cog_quat rotation, c
     n->scale = scale;
 }
 
-void cog_node_set_position(cog_node id, cog_vec3 position) {
+void cog_legacy_node_set_position(cog_legacy_node id, cog_vec3 position) {
     node *n = moving(id, __func__);
     if (n) n->position = position;
 }
 
-void cog_node_set_rotation(cog_node id, cog_quat rotation) {
+void cog_legacy_node_set_rotation(cog_legacy_node id, cog_quat rotation) {
     node *n = moving(id, __func__);
     if (n) n->rotation = rotation;
 }
 
-void cog_node_set_scale(cog_node id, cog_vec3 scale) {
+void cog_legacy_node_set_scale(cog_legacy_node id, cog_vec3 scale) {
     node *n = moving(id, __func__);
     if (n) n->scale = scale;
 }
 
-cog_vec3 cog_node_get_position(cog_node id) {
+cog_vec3 cog_legacy_node_get_position(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->position : (cog_vec3){};
 }
 
-cog_quat cog_node_get_rotation(cog_node id) {
+cog_quat cog_legacy_node_get_rotation(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->rotation : (cog_quat){};
 }
 
-cog_vec3 cog_node_get_scale(cog_node id) {
+cog_vec3 cog_legacy_node_get_scale(cog_legacy_node id) {
     node *n = find(id, __func__);
     return n ? n->scale : (cog_vec3){};
 }
 
-cog_mat4 cog_node_get_world_transform(cog_node id) {
+cog_mat4 cog_legacy_node_get_world_transform(cog_legacy_node id) {
     return find(id, __func__) ? world_of((uint32_t)id.id) : (cog_mat4){};
 }
 
@@ -508,7 +508,7 @@ uint64_t cog_scene_world_transforms_computed(void) {
 
 // Attachments.
 
-void *cog_scene_attach(cog_node id, cog_scene_kind kind, const char *call) {
+void *cog_scene_attach(cog_legacy_node id, cog_scene_kind kind, const char *call) {
     node *n = find(id, call);
     if (!n) return nullptr;
     void *record = record_of(n, kind);
@@ -526,11 +526,11 @@ void *cog_scene_attach(cog_node id, cog_scene_kind kind, const char *call) {
     return memset(record_at(table, kind, index), 0, record_sizes[kind]);
 }
 
-void cog_scene_detach(cog_node id, cog_scene_kind kind, const char *call) {
+void cog_scene_detach(cog_legacy_node id, cog_scene_kind kind, const char *call) {
     if (find(id, call)) detach((uint32_t)id.id, kind);
 }
 
-void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
+void *cog_scene_get_record(cog_legacy_node id, cog_scene_kind kind, const char *call) {
     node *n = find(id, call);
     return n ? record_of(n, kind) : nullptr;
 }
@@ -561,7 +561,7 @@ const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, co
 // Material instance data: kept whole, as written, and cut to the material's instance_size where render packs it, so a
 // material set after the writes still finds them.
 
-void cog_node_set_material_instance_data(cog_node id, uint32_t offset, cog_bytes data) {
+void cog_legacy_node_set_material_instance_data(cog_legacy_node id, uint32_t offset, cog_bytes data) {
     node *n = find(id, __func__);
     if (!n || !data.size) return;
     if (!data.ptr) {
@@ -581,7 +581,7 @@ void cog_node_set_material_instance_data(cog_node id, uint32_t offset, cog_bytes
     memcpy(n->instance + offset, data.ptr, data.size);
 }
 
-cog_bytes cog_scene_node_instance_data(cog_node id) {
+cog_bytes cog_scene_node_instance_data(cog_legacy_node id) {
     node *n = live(id);
     return n ? (cog_bytes){n->instance, n->instance_size} : (cog_bytes){};
 }

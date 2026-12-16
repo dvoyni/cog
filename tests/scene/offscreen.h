@@ -42,16 +42,16 @@ static inline void render_scene(void *, cog_gfx_texture target) {
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
     scene = cog_scene_create();
-    cog_node camera = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear});
+    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear});
 }
 
 // A node under parent drawing the quad, 100 by 100, at x, y, with material.
-static inline cog_node square(cog_node parent, float x, float y, cog_material material) {
-    cog_node node = cog_node_create(scene, parent);
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
+static inline cog_legacy_node square(cog_legacy_node parent, float x, float y, cog_material material) {
+    cog_legacy_node node = cog_legacy_node_create(scene, parent);
+    cog_legacy_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
     return node;
 }
 
@@ -129,10 +129,10 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
 }
 
 // A sprite node drawing sprite at size, {0, 0} its pixel size, at x, y.
-static inline cog_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(node, sprite, size);
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
+static inline cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_sprite(node, sprite, size);
+    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
     return node;
 }
 
@@ -164,7 +164,7 @@ static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
 }
 
 // Whether node was drawn by the last frame, as the inspection hook saw it.
-[[maybe_unused]] static bool was_drawn(cog_node node) {
+[[maybe_unused]] static bool was_drawn(cog_legacy_node node) {
     uint32_t count;
     const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
     for (uint32_t p = 0; p < count; p++)
