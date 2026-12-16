@@ -1,13 +1,12 @@
-// Text nodes (api.md, scene; architecture.md, Scene, Text): cog_node_set_text keeps the text, font and style asked for
-// with the node's mesh record, and lays them out by cog_gfx_font_layout_text, centred on the node by its pivot, once
-// the font is ready: at once, or, for a font whose id still loads, by the first prepare that finds it ready. Laying
-// out asks for each glyph, which starts rasterizing those not asked for before; the layout's vertices wait until every
-// glyph is rasterized, fallbacks' included, and then become the node's glyph mesh, which the node owns, with the text
+// Text nodes (api.md, scene; architecture.md, Scene, Text): cog_node_set_text keeps the font asked for with the node's
+// mesh record, and a cog_gfx_text of its own laid out by it, which gfx lays out once the font is ready and makes whole
+// once every glyph is rasterized, fallbacks' included; the same font updates it, and another takes a text of its own.
+// Each whole layout becomes the node's glyph mesh, centred on the node by its pivot, which the node owns, with the text
 // material of the font, unless the node has a custom material, and CogText at offset 0 of its instance data. So a
 // text appears whole, and a change shows what was drawn before until the new text is whole. The mesh is built once
-// per change of text, font or style, made the first time and updated after, and goes with the node, or once the node
-// is given another mesh. A device loss takes the glyph mesh: the node is laid out again, and draws nothing until the
-// glyphs its font rasterizes again are all back, when its mesh is made again in the same handle.
+// per whole layout, made the first time and updated after, and goes with the node, or once the node is given another
+// mesh. A device loss takes the glyph mesh: the node draws nothing until the glyphs its font rasterizes again are all
+// back, when its mesh is made again in the same handle.
 //
 // Scene keeps one text material per font, cog_scene_atlas_material's for the font's atlas: "cog:shaders/text", alpha
 // blending, the atlas's texture and a sampler of its filter, which is nearest for a pixel font.
@@ -43,16 +42,13 @@ static const cog_mesh_layout glyph_layout = {
     .formats = {[0] = COG_GFX_VERTEX_FLOAT32X3, [2] = COG_GFX_VERTEX_FLOAT32X2, [7] = COG_GFX_VERTEX_UINT32}};
 
 struct cog_scene_text {
-    // What was asked for, and whether it is laid out: not while its font's id still loads.
+    // What was asked for: the font, and the text of its own laid out by it, unmanaged.
     cog_gfx_font font;
-    char *text;
-    cog_gfx_text_style style;
-    bool laid_out;
-    // The layout waiting for its glyphs, NULL vertices for none: its vertices, and the glyphs not rasterized yet.
-    glyph_vertex *vertices;
-    uint32_t vertex_count;
-    cog_gfx_sprite *glyphs;
-    uint32_t glyph_count;
+    cog_gfx_text text;
+    // The generation of the text's layout its mesh was built from, 0 for none or after a loss, and whether it is
+    // settled: its mesh built from the text's last whole layout, with none other to come.
+    uint64_t built;
+    bool settled;
     // The font of the mesh drawn, 0 before the first; and the colour and outline asked for.
     cog_gfx_font drawn;
     cog_color color, outline_color;
@@ -65,37 +61,24 @@ static uint64_t meshes_built;
 // tables. The update's and the render callback's, never at once.
 static uint32_t unsettled;
 
-static bool settled(const cog_scene_text *t) {
-    return t->laid_out && !t->vertices;
-}
-
-// Counts t as it is now, settled or not, where it was settled before or not.
-static void recount(bool before, const cog_scene_text *t) {
-    if (before && !settled(t)) unsettled++;
-    else if (!before && settled(t)) unsettled--;
+// Marks t settled or not, counting it.
+static void settle(cog_scene_text *t, bool settled) {
+    if (t->settled && !settled) unsettled++;
+    else if (!t->settled && settled) unsettled--;
+    t->settled = settled;
 }
 
 uint64_t cog_scene_text_meshes_built(void) {
     return meshes_built;
 }
 
-// Drops the layout waiting for its glyphs, if any.
-static void drop_waiting(cog_scene_text *t) {
-    cog_free(t->vertices);
-    cog_free(t->glyphs);
-    t->vertices = nullptr;
-    t->glyphs = nullptr;
-    t->vertex_count = t->glyph_count = 0;
-}
-
 void cog_scene_text_release(cog_scene_node_mesh *record) {
     cog_scene_text *t = record->text;
     if (!t) return;
-    if (!settled(t)) unsettled--;
+    settle(t, true);
     cog_mesh_destroy(record->mesh);
     record->mesh = (cog_mesh){};
-    drop_waiting(t);
-    cog_free(t->text);
+    cog_gfx_text_destroy(t->text);
     cog_free(t);
     record->text = nullptr;
 }
@@ -116,59 +99,19 @@ static void write_text(cog_node node, const cog_scene_text *t) {
     cog_node_set_material_instance_data(node, 0, COG_BYTES(data));
 }
 
-// Draws node's waiting layout once none of its glyphs is still rasterizing: its vertices become its glyph mesh, made
-// or updated, or none for a text drawing nothing, with the font's text material unless node has a custom one.
-static void draw_if_whole(cog_node node, cog_scene_node_mesh *record, const char *call) {
-    cog_scene_text *t = record->text;
-    // The glyphs rasterized, and those that failed, dropped up to the first still pending.
-    uint32_t done = 0;
-    for (cog_resource_state state; done < t->glyph_count; done++)
-        if (cog_resource_object(t->glyphs[done].id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
-            state == COG_RESOURCE_PENDING)
-            break;
-    t->glyph_count -= done;
-    memmove(t->glyphs, t->glyphs + done, t->glyph_count * sizeof *t->glyphs);
-    if (t->glyph_count) return;
-    cog_bytes vertices = {t->vertices, (size_t)t->vertex_count * sizeof *t->vertices};
-    if (!t->vertex_count) {
-        cog_mesh_destroy(record->mesh);
-        record->mesh = (cog_mesh){};
-    } else if (record->mesh.id && !cog_scene_mesh_lost(record->mesh)) {
-        cog_mesh_update(record->mesh, vertices, (cog_bytes){});
-    } else {
-        // One lost with the device is made again in its handle.
-        cog_resource res = record->mesh.id ? (cog_resource){record->mesh.id} : cog_new_resource_id();
-        record->mesh = cog_mesh_create(res, glyph_layout, vertices, (cog_bytes){});
-    }
-    meshes_built++;
-    drop_waiting(t);
-    t->drawn = t->font;
-    // Embedded, so loaded for good.
-    static cog_gfx_shader shader;
-    if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
-    cog_material material = cog_node_get_material(node);
-    if (!material.id || cog_scene_material_kept(material))
-        cog_node_set_material(node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
-                                                             COG_TEXT_INSTANCE_SIZE, call));
-    write_text(node, t);
-}
-
-// Lays out the text node's text, its font ready, keeping its vertices until its glyphs are rasterized, and draws it
-// if they are.
-static void lay_out(cog_node node, cog_scene_node_mesh *record, const char *call) {
+// Builds node's glyph mesh from layout, whole: made or updated, or none for a text drawing nothing, with the font's
+// text material unless node has a custom one.
+static void build(cog_node node, cog_scene_node_mesh *record, const cog_gfx_text_layout *layout, const char *call) {
     cog_scene_text *t = record->text;
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
-    uint32_t max = (uint32_t)strlen(t->text);
-    cog_gfx_text_glyph *glyphs = COG_ARENA_ALLOC_ARRAY(arena, cog_gfx_text_glyph, max ? max : 1);
-    uint32_t count = cog_gfx_font_layout_text(t->font, t->text, &t->style, glyphs, max);
-    t->vertices = cog_alloc((count ? count : 1) * 6 * sizeof *t->vertices);
-    t->glyphs = cog_alloc((count ? count : 1) * sizeof *t->glyphs);
-    for (uint32_t i = 0; i < count; i++) {
-        if (!glyphs[i].sprite.id) continue;
-        t->glyphs[t->glyph_count++] = glyphs[i].sprite;
-        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(glyphs[i].sprite);
-        cog_rect r = glyphs[i].rect, uv = info.uv;
+    glyph_vertex *vertices = COG_ARENA_ALLOC_ARRAY(arena, glyph_vertex, layout->count ? layout->count * 6 : 1);
+    uint32_t vertex_count = 0;
+    for (uint32_t i = 0; i < layout->count; i++) {
+        const cog_gfx_text_glyph *glyph = &layout->glyphs[i];
+        if (!glyph->sprite.id) continue;
+        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(glyph->sprite);
+        cog_rect r = glyph->rect, uv = info.uv;
         // Counter-clockwise seen from +Z; the rect's +Y is up and the UV's down.
         float left = r.x, right = r.x + r.w, bottom = r.y, top = r.y + r.h;
         float u0 = uv.x, u1 = uv.x + uv.w, v_top = uv.y, v_bottom = uv.y + uv.h;
@@ -179,11 +122,59 @@ static void lay_out(cog_node node, cog_scene_node_mesh *record, const char *call
             {{left, top, 0}, {u0, v_top}, info.layer},
         };
         static const uint8_t triangles[] = {0, 1, 2, 0, 2, 3};
-        for (int j = 0; j < 6; j++) t->vertices[t->vertex_count++] = corners[triangles[j]];
+        for (int j = 0; j < 6; j++) vertices[vertex_count++] = corners[triangles[j]];
+    }
+    cog_bytes bytes = {vertices, (size_t)vertex_count * sizeof *vertices};
+    if (!vertex_count) {
+        cog_mesh_destroy(record->mesh);
+        record->mesh = (cog_mesh){};
+    } else if (record->mesh.id && !cog_scene_mesh_lost(record->mesh)) {
+        cog_mesh_update(record->mesh, bytes, (cog_bytes){});
+    } else {
+        // One lost with the device is made again in its handle.
+        cog_resource res = record->mesh.id ? (cog_resource){record->mesh.id} : cog_new_resource_id();
+        record->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
     }
     cog_arena_reset_to(arena, start);
-    t->laid_out = true;
-    draw_if_whole(node, record, call);
+    meshes_built++;
+    t->built = layout->generation;
+    t->drawn = layout->font;
+    // Embedded, so loaded for good.
+    static cog_gfx_shader shader;
+    if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
+    cog_material material = cog_node_get_material(node);
+    if (!material.id || cog_scene_material_kept(material))
+        cog_node_set_material(node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
+                                                             COG_TEXT_INSTANCE_SIZE, call));
+    write_text(node, t);
+}
+
+void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call) {
+    for (uint32_t i = 0; unsettled && i < meshes->count; i++) {
+        cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
+        cog_scene_text *t = record->text;
+        if (!t || t->settled) continue;
+        // A text whose font failed or went draws what it drew before, and lays out nothing more.
+        bool settled;
+        const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(t->text, call, &settled);
+        if (layout && layout->generation != t->built) {
+            uint32_t from = 0;
+            if (cog_gfx_text_layout_pending(layout, &from)) settled = false;
+            else build(meshes->nodes[i], record, layout, call);
+        }
+        cog_gfx_text_layout_drop(layout);
+        settle(t, settled);
+    }
+}
+
+void cog_scene_text_lose(const cog_scene_table *meshes) {
+    for (uint32_t i = 0; i < meshes->count; i++) {
+        cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
+        cog_scene_text *t = record->text;
+        if (!t || !cog_scene_mesh_lost(record->mesh)) continue;
+        t->built = 0;
+        settle(t, false);
+    }
 }
 
 // font's state: READY to lay out with, PENDING while its id still loads, and FAILED for one that failed, and for a
@@ -194,37 +185,6 @@ static cog_resource_state font_state(cog_gfx_font font, const char *call) {
     return state;
 }
 
-void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call) {
-    for (uint32_t i = 0; unsettled && i < meshes->count; i++) {
-        cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
-        cog_scene_text *t = record->text;
-        if (!t || settled(t)) continue;
-        // A font gone, which fails call once, failed, or whose id holds another type lays out nothing more, and the
-        // glyphs waited for, its atlas's, are gone with it.
-        cog_resource_state state = font_state(t->font, call);
-        if (state == COG_RESOURCE_FAILED) {
-            drop_waiting(t);
-            t->laid_out = true;
-        } else if (state == COG_RESOURCE_READY) {
-            if (t->vertices) draw_if_whole(meshes->nodes[i], record, call);
-            else lay_out(meshes->nodes[i], record, call);
-        }
-        if (settled(t)) unsettled--;
-    }
-}
-
-void cog_scene_text_lose(const cog_scene_table *meshes) {
-    for (uint32_t i = 0; i < meshes->count; i++) {
-        cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
-        cog_scene_text *t = record->text;
-        if (!t || !cog_scene_mesh_lost(record->mesh)) continue;
-        bool before = settled(t);
-        drop_waiting(t);
-        t->laid_out = false;
-        recount(before, t);
-    }
-}
-
 void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
     static const char call[] = "cog_node_set_text";
     if (!font.id || !cog_scene_node_usable(node, call)) return;
@@ -233,28 +193,27 @@ void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const
         return;
     }
     // A stale or failed font changes nothing; one whose id still loads is laid out once it is ready.
-    cog_resource_state state = font_state(font, call);
-    if (state == COG_RESOURCE_FAILED) return;
+    if (font_state(font, call) == COG_RESOURCE_FAILED) return;
     cog_scene_node_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, call);
     cog_scene_text *t = record->text;
-    bool before = !t || settled(t);
     if (!t) {
         // A mesh of the game's is not the node's to destroy.
         record->mesh = (cog_mesh){};
         t = record->text = cog_alloc_zero(sizeof *t);
+        t->settled = true;
         t->color = (cog_color){255, 255, 255, 255};
-    } else if (t->font.id == font.id && !strcmp(t->text, text) && !memcmp(&t->style, style, sizeof *style)) {
-        return;
     }
-    size_t length = strlen(text) + 1;
-    cog_free(t->text);
-    t->text = memcpy(cog_alloc(length), text, length);
-    t->font = font;
-    t->style = *style;
-    t->laid_out = false;
-    drop_waiting(t);
-    if (state == COG_RESOURCE_READY) lay_out(node, record, call);
-    recount(before, t);
+    // The same font lays out the text again, which the same text and style leave as it is; another font takes a text
+    // of its own, the mesh drawn kept until its layout is whole.
+    if (t->text.id && t->font.id == font.id) {
+        cog_gfx_text_update(t->text, text, style);
+    } else {
+        cog_gfx_text_destroy(t->text);
+        t->text = cog_gfx_text_create(cog_new_resource_id(), font, text, style);
+        t->font = font;
+        t->built = 0;
+    }
+    settle(t, false);
 }
 
 // node's text, NULL for 0 silently, and, failing call, for a node that cannot be used or has no text.
