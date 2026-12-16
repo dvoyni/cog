@@ -1,10 +1,11 @@
 # Release checklist
 
-What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there. An item that fails gets an issue of its own, and is ticked once fixed and run again.
+What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there; [macOS, notarized](#macos-notarized) is copied only once the owner has a paid Apple Developer Program membership, which it needs. An item that fails gets an issue of its own, and is ticked once fixed and run again.
 
 Each section opens with how to run it, then its items, each saying what to do and what should be seen. The examples' items come from the comment each example's `main.c` opens with, and the release game's, wickwalk's, from its controls. The commands run in a fresh clone of the release candidate's commit, `<commit>`, with Zig 0.17.1 first on `PATH`; its CI run, `<run id>`, has passed every job, which `gh run list --repo dvoyni/cog --workflow ci.yml --commit <commit>` shows, and its zips are that run's artifacts: `zips-linux` for Windows, Linux, Android and the web, `zips-macos` for macOS and iOS. The examples' folders, which `zig build examples` writes into `zig-out/examples/`, give each bundle its files, and the host's `cogtool`, which `zig build` puts in `zig-out/bin`, makes the bundles.
 
 - [macOS](#macos)
+- [macOS, notarized](#macos-notarized)
 - [Windows](#windows)
 - [Linux under WSLg, on X11](#linux-under-wslg-on-x11)
 - [Linux under WSLg, on Wayland](#linux-under-wslg-on-wayland)
@@ -48,17 +49,7 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
    done
    ```
 
-3. The release game once more, signed with the owner's Developer ID and notarized; the credentials are stored once, under a profile name:
-
-   ```sh
-   xcrun notarytool store-credentials cog-notary --apple-id <Apple ID> --team-id <team id>
-   zig-out/bin/cogtool bundle macos --out bundles/macos-notarized --cog zips/macos --name wickwalk \
-     --id com.dvoyni.cog.wickwalk --version 0.1.0 --sign "Developer ID Application: <name> (<team id>)" \
-     --notarize cog-notary --files stage/wickwalk zig-out/examples/wickwalk/wickwalk
-   ditto -c -k --keepParent bundles/macos-notarized/wickwalk.app wickwalk-notarized.zip
-   ```
-
-4. Start each one from Finder for its icon, and from Terminal for its log: `bundles/macos/<name>.app/Contents/MacOS/<name>`. Have at hand: the French (AZERTY) input source and the Japanese (Romaji) one, added in System Settings > Keyboard > Input Sources; a five-button mouse and a trackpad; each pad the owner has among Xbox, PlayStation and Switch Pro; and wired headphones.
+3. Start each one from Finder for its icon, and from Terminal for its log: `bundles/macos/<name>.app/Contents/MacOS/<name>`. Have at hand: the French (AZERTY) input source and the Japanese (Romaji) one, added in System Settings > Keyboard > Input Sources; a five-button mouse and a trackpad; each pad the owner has among Xbox, PlayStation and Switch Pro; and wired headphones.
 
 **Each example and the release game running**
 
@@ -119,11 +110,30 @@ On the owner's Mac. The log is Terminal's, where each bundle's executable is run
 - [ ] In wickwalk, click the window's green button: it goes fullscreen in a Space of its own once the animation ends; move the pointer to the top of the screen and click the green button again: the window comes back.
 - [ ] With the lifecycle example running, run `sudo memory_pressure -S -l warn` in another Terminal: `low memory: a game frees its caches here` shows and is logged once, at the next update.
 - [ ] With a second display at another scale, if there is one, drag wickwalk's window onto it: the art refits and the text stays crisp.
-- [ ] Download `wickwalk-notarized.zip` through a browser, as another user would get it, and open the `.app` it unpacks to: it starts with no Gatekeeper warning, and `spctl --assess --type execute --verbose` on it prints `accepted` and `source=Notarized Developer ID`.
 
 **Device loss**
 
 - [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error.
+
+## macOS, notarized
+
+On the owner's Mac: the release game once more, signed with the owner's Developer ID and notarized by Apple. It needs a paid Apple Developer Program membership, for a Developer ID Application certificate and Apple's notary service, so it runs once the owner has one ([#1673](https://github.com/dvoyni/cog/issues/1673)); until then a release goes out without it.
+
+1. The macOS section's steps 1 and 2, which make the clone, the host's `cogtool`, the macOS zip unpacked in `zips/macos` and the release game's files in `stage/wickwalk`. Where they ran on this commit, go on at step 2, in that clone.
+
+2. The release game signed with the owner's Developer ID and notarized; the credentials are stored once, under a profile name:
+
+   ```sh
+   xcrun notarytool store-credentials cog-notary --apple-id <Apple ID> --team-id <team id>
+   zig-out/bin/cogtool bundle macos --out bundles/macos-notarized --cog zips/macos --name wickwalk \
+     --id com.dvoyni.cog.wickwalk --version 0.1.0 --sign "Developer ID Application: <name> (<team id>)" \
+     --notarize cog-notary --files stage/wickwalk zig-out/examples/wickwalk/wickwalk
+   ditto -c -k --keepParent bundles/macos-notarized/wickwalk.app wickwalk-notarized.zip
+   ```
+
+**Opening after a download**
+
+- [ ] Download `wickwalk-notarized.zip` through a browser, as another user would get it, and open the `.app` it unpacks to: it starts with no Gatekeeper warning, and `spctl --assess --type execute --verbose` on it prints `accepted` and `source=Notarized Developer ID`.
 
 ## Windows
 
