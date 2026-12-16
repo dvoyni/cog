@@ -34,10 +34,10 @@ static inline void cut_lack(struct test_child *child, char *line, size_t size) {
         if (*lacking_) SKIP("%s", lacking_);                                                                           \
     } while (0)
 
-// Whether the device makes buffers of indirect usage, which wgpu makes only where the adapter has its
-// INDIRECT_EXECUTION downlevel flag, as the iOS Simulator's Metal has not; where it lacks it, the child prints so. The
-// web's device answers later, so there this reads true, as every browser's WebGPU has indirect buffers.
-static inline bool makes_indirect_buffers(void) {
+// Whether the device makes buffers of indirect usage, asked of it here rather than of gfx: wgpu makes them only where
+// the adapter has its INDIRECT_EXECUTION downlevel flag, as the iOS Simulator's Metal has not. The web's device answers
+// later, so there this reads true, as every browser's WebGPU has indirect buffers.
+static inline bool device_makes_indirect_buffers(void) {
     WGPUDevice device = cog_gfx_device();
     cog_gfx_answer *answer = cog_gfx_answer_create();
     wgpuDevicePushErrorScope(device, WGPUErrorFilter_Validation);
@@ -46,6 +46,12 @@ static inline bool makes_indirect_buffers(void) {
     cog_gfx_answer_pop_scopes(answer, device, 1);
     bool lacking = cog_gfx_answered(answer) && answer->message && strstr(answer->message, "INDIRECT_EXECUTION");
     cog_gfx_answer_release(answer);
-    if (lacking) printf("%sthe INDIRECT_EXECUTION downlevel flag, which wgpu makes indirect buffers with\n", lacks);
     return !lacking;
+}
+
+// device_makes_indirect_buffers, the child printing so where the device lacks them.
+static inline bool makes_indirect_buffers(void) {
+    bool makes = device_makes_indirect_buffers();
+    if (!makes) printf("%sthe INDIRECT_EXECUTION downlevel flag, which wgpu makes indirect buffers with\n", lacks);
+    return makes;
 }

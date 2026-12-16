@@ -25,6 +25,7 @@ cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes
     }
     cog_gfx_object *buffer = cog_gfx_object_new(COG_GFX_KIND_BUFFER, data.ptr, data.size);
     buffer->usage = usage ? usage : every_usage;
+    buffer->all_usages = !usage;
     return (cog_gfx_buffer){cog_gfx_put(res, &cog_gfx_buffer_resource, buffer, __func__)};
 }
 

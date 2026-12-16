@@ -146,6 +146,7 @@ COG_JS("wgpuDeviceCreateBuffer")
 WGPUBuffer cog_js_device_create_buffer(WGPUDevice device, const WGPUBufferDescriptor *descriptor);
 COG_JS("wgpuBufferDestroy") void cog_js_buffer_destroy(WGPUBuffer buffer);
 COG_JS("wgpuBufferGetSize") uint64_t cog_js_buffer_get_size(WGPUBuffer buffer);
+COG_JS("wgpuBufferGetUsage") WGPUBufferUsage cog_js_buffer_get_usage(WGPUBuffer buffer);
 COG_JS("wgpuBufferGetMapState") WGPUBufferMapState cog_js_buffer_get_map_state(WGPUBuffer buffer);
 COG_JS("wgpuBufferMapAsync")
 uint32_t cog_js_buffer_map_async(WGPUBuffer buffer, WGPUMapMode mode, size_t offset, size_t size,
@@ -184,6 +185,10 @@ void wgpuBufferDestroy(WGPUBuffer buffer) {
 
 uint64_t wgpuBufferGetSize(WGPUBuffer buffer) {
     return cog_js_buffer_get_size(buffer);
+}
+
+WGPUBufferUsage wgpuBufferGetUsage(WGPUBuffer buffer) {
+    return cog_js_buffer_get_usage(buffer);
 }
 
 WGPUBufferMapState wgpuBufferGetMapState(WGPUBuffer buffer) {

@@ -106,7 +106,12 @@ static uint64_t buffer_size(const cog_gfx_object *object) {
     return (object->size + 3) & ~(uint64_t)3;
 }
 
+// A buffer of every usage leaves INDIRECT out where the device makes no indirect buffers, and so its draws and
+// dispatches refuse it there as one without it.
 static void make_buffer(cog_gfx_object *object) {
+    if (object->all_usages)
+        object->usage = cog_gfx_makes_indirect_buffers() ? object->usage | COG_GFX_BUFFER_INDIRECT
+                                                         : object->usage & ~COG_GFX_BUFFER_INDIRECT;
     WGPUBufferDescriptor descriptor = {
         .usage = buffer_usage(object->usage),
         .size = buffer_size(object),
