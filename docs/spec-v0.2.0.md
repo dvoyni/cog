@@ -183,7 +183,7 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - **Queries:**
     - `cog_query`; `cog_query_create(world, terms, count)` and `cog_query_destroy`;
     - terms of a component and flags, `COG_TERM_OPTIONAL`, `COG_TERM_WITHOUT`, `COG_TERM_READONLY`, `COG_TERM_CHANGED` and `COG_TERM_REMOVED`;
-    - `cog_query_chunks(query, &count)`, returning `const cog_chunk *`;
+    - `cog_query_chunks(query, &count)`, returning `cog_chunk *`, since the game sets each chunk's `unchanged`;
     - `cog_chunk { void *base; uint32_t count; const uint32_t *offsets; uint8_t unchanged; }`, the ids' offset first, then each term's;
     - `COG_NO_COLUMN`, and the inline `cog_chunk_column(chunk, term)`.
   - **One entity:** `cog_entity_read` and `cog_entity_write`.
