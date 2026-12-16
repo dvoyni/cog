@@ -554,21 +554,19 @@ static void count_wait_errors(void *, cog_log_level level, const char *message) 
     run_a_job();
 }
 
-TEST(waiting_on_a_job_whose_item_returned_false_logs_once_sets_the_last_error_and_returns_once_done) {
-    // In single-thread mode such a wait returns with the job unfinished, tested below.
+TEST(waiting_on_a_job_whose_items_return_false_returns_once_done_logging_no_error_but_the_waits) {
+    // In single-thread mode such a wait returns with the job unfinished, tested below. The wait logs only if it finds
+    // an item's false return before the job is done, and the workers may finish it first, so its log goes unchecked.
     NEED_WORKERS();
 #if !defined(__wasm__)
     memset(&again, 0, sizeof again);
-    wait_errors = 0;
     other_errors = 0;
     cog_on_log(count_wait_errors, nullptr);
     cog_job job = cog_job_run(true_on_fourth_call, nullptr, again_items, COG_JOB_HIGH);
     cog_job_wait(job);
     CHECK(cog_job_is_done(job));
     CHECK_EQ_UINT(again_items, cog_job_get_progress(job));
-    CHECK_EQ_UINT(1, wait_errors);
     CHECK_EQ_UINT(0, other_errors);
-    CHECK(strstr(cog_get_last_error(), "cog_job_wait: job 0x") == cog_get_last_error());
 #endif
 }
 
