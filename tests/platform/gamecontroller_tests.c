@@ -1,10 +1,12 @@
 // Gamepads on macOS and iOS through the GameController framework: controllers made with
 // +[GCController controllerWithExtendedGamepad], whose elements the tests set, handed to the connect and disconnect
-// paths, and a real pad's name where one is connected (architecture.md, Input and Testing; platform.h). Each engine
-// test runs its body in a child, since the input state and cog_test_run are the process's.
+// paths, on iOS a pad gone while the app was in the background, and a real pad's name where one is connected
+// (architecture.md, Input and Testing; platform.h). Each engine test runs its body in a child, since the input state
+// and cog_test_run are the process's.
 //
 // No pad is connected to CI's runners or the owner's Mac: Xbox, PlayStation and Switch Pro pads are checked by hand
-// through docs/checklist.md.
+// through docs/checklist.md. The iOS Simulator lists a pad of its own, "Gamepad", which the framework finds only after
+// it is first asked for its controllers, and tells of at a later turn of the main queue.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -243,6 +245,78 @@ TEST(a_rumble_on_a_controller_without_haptics_does_nothing_and_logs_nothing) {
     SPAWN(rumbles_without_haptics, &child);
     check_child(&child);
 }
+
+#if TARGET_OS_IOS
+
+// A pad gone while the app was in the background, which iOS does not tell then: a made controller, which the framework
+// does not list, as it lists no pad gone, connected once the gamepads have started, then the app suspended and its
+// scene back. The framework tells of the Simulator's own pad, and of any connected to the Mac, at some later turn of
+// the main queue, and a pad it tells of takes the lowest free slot: so made controllers first fill every free slot,
+// the last, in the highest, being the one gone, and the others leave before the trip. Its slot's events alone are
+// heard.
+
+static void *made[COG_GAMEPAD_COUNT];
+static uint32_t made_count, away_slot;
+
+static void hear_away_connection(void *, uint32_t slot, bool connected) {
+    if (slot == away_slot) hear_connection(nullptr, slot, connected);
+}
+
+static void hear_suspend(void *) {
+    append("suspend;");
+}
+
+static void hear_resume(void *) {
+    append("resume;");
+}
+
+static int body_returning(void *) {
+    cog_on_gamepad_connect(hear_away_connection, nullptr);
+    cog_on_app_suspend(hear_suspend, nullptr);
+    cog_on_app_resume(hear_resume, nullptr);
+    cog_apple_gamepads_start();
+    while (true) {
+        void *controller = cog_apple_make_gamepad();
+        uint32_t slot = cog_apple_gamepad_connect(controller);
+        if (slot == COG_GAMEPAD_COUNT) {
+            cog_apple_free_gamepad(controller);
+            break;
+        }
+        made[made_count++] = controller;
+        away_slot = slot;
+    }
+    for (uint32_t i = 0; i + 1 < made_count; i++) cog_apple_gamepad_disconnect(made[i]);
+    cog_test_step();
+    append("|");
+    cog_test_app_suspend();
+    cog_test_step();
+    append("|");
+    // The scene back, the loop still suspended: the disconnection waits for the resume.
+    cog_apple_post_scene_return();
+    cog_test_step();
+    append("|");
+    cog_test_app_resume();
+    cog_test_step();
+    append(cog_is_gamepad_connected(away_slot) ? "still connected" : "freed");
+    cog_apple_gamepads_stop();
+    for (uint32_t i = 0; i < made_count; i++) cog_apple_free_gamepad(made[i]);
+    return 0;
+}
+
+TEST_CHILD(returns_from_the_background) {
+    RUN_OFFSCREEN(update_nothing, body_returning);
+    char expected[128];
+    snprintf(expected, sizeof expected, "connect %u; | suspend; | | resume; disconnect %u; freed", away_slot, away_slot);
+    CHECK_EQ_STR(expected, seen);
+}
+
+TEST(on_ios_a_pad_gone_while_in_the_background_reads_disconnected_with_its_event_at_the_first_update_after_resume) {
+    struct test_child child;
+    SPAWN(returns_from_the_background, &child);
+    check_child(&child);
+}
+
+#endif
 
 // A real pad's name: the vendor name of the first controller present, which takes slot 0 as cog_run's start would.
 

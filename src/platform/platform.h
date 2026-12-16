@@ -499,7 +499,9 @@ void cog_apple_read_info(cog_system_info *info);
 // GCController *, as a void * for C.
 
 // Connects the controllers present, and those the framework tells of from then on, as cog_run starts. Stop leaves
-// them, freeing their slots, as it ends.
+// them, freeing their slots, as it ends; on iOS, whose cog_run never returns, they are followed for the app's life. iOS
+// tells of none that comes or goes while the app is in the background, so from start on, as the scene comes back, the
+// controllers the framework no longer lists are disconnected and those it lists connected.
 void cog_apple_gamepads_start(void);
 void cog_apple_gamepads_stop(void);
 
@@ -521,6 +523,11 @@ void cog_apple_set_gamepad_element(void *controller, const char *element, float 
 // the main run loop once without waiting; and a controller's vendorName, "" for none, cut to fit size.
 void *cog_apple_present_gamepad(void);
 void cog_apple_gamepad_vendor(void *controller, char *vendor, size_t size);
+#if TARGET_OS_IOS
+// Posts UISceneWillEnterForegroundNotification, as UIKit does as the scene comes back from the background, then serves
+// the main queue until its observers have run.
+void cog_apple_post_scene_return(void);
+#endif
 #endif
 
 #if defined(__linux__) && !defined(__ANDROID__)
