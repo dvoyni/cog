@@ -113,9 +113,7 @@ static void read_presses(NSSet<UIPress *> *presses, bool down) {
 // The text view, made inside the window's view as text input first turns on; the window never closes on iOS.
 static CogTextView *text_view;
 
-void cog_ios_apply_text_input(const cog_window_changes *changes) {
-    if (!changes->text_input_set) return;
-    on = changes->text_input;
+void cog_ios_take_keys(void) {
     CogView *view = cog_ios_view();
     if (on && !text_view) {
         text_view = [CogTextView new];
@@ -123,6 +121,12 @@ void cog_ios_apply_text_input(const cog_window_changes *changes) {
         [view addSubview:text_view];
     }
     UIResponder *responder = on ? text_view : view;
-    // Asked on again, as the game's field is tapped once more, it shows the keyboard the user hid.
     if (!responder.isFirstResponder) [responder becomeFirstResponder];
+}
+
+void cog_ios_apply_text_input(const cog_window_changes *changes) {
+    if (!changes->text_input_set) return;
+    on = changes->text_input;
+    // Asked on again, as the game's field is tapped once more, it shows the keyboard the user hid.
+    cog_ios_take_keys();
 }

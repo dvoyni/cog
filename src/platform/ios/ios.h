@@ -24,8 +24,16 @@ void cog_ios_run_frame(void);
 #import <UIKit/UIKit.h>
 
 // Makes the window over the whole of scene, its root view controller's view hosting a CAMetalLayer at the screen's
-// native scale, shows it and reports its state: NULL, or why it could not.
-const char *cog_ios_open_window(UIWindowScene *scene);
+// native scale and supporting the orientation changes asked, shows it and reports its state and its screen's: NULL, or
+// why it could not.
+const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *changes);
+
+// The open window's changes asked since it opened: text input's, and the orientation, which turns the scene where it
+// shows another.
+void cog_ios_apply_window_changes(const cog_window_changes *changes);
+
+// Reports the display, screen, as it now is: as the loop starts, and as the scene turns.
+void cog_ios_report_display(UIScreen *screen);
 
 // The window's view, window.m's, hosting the CAMetalLayer and taking touches; keyboard.m has it take keys.
 @interface CogView : UIView
@@ -44,6 +52,10 @@ void cog_ios_window_focus(bool focused);
 // becomes the first responder, showing the on-screen keyboard where no hardware keyboard is attached; off, the window's
 // view does, hiding it. Either takes the keys. As the window opens, it is applied as asked, off where it was not.
 void cog_ios_apply_text_input(const cog_window_changes *changes);
+
+// Makes the responder text input asks for the first responder again, the text view while it is on and the window's
+// view while off, as after the view moved to a new view controller, which took the first responder from it.
+void cog_ios_take_keys(void);
 
 #endif
 
