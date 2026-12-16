@@ -28,7 +28,7 @@
 static UIWindow *window;
 
 // The window's one view, which hosts the CAMetalLayer and moves from view controller to view controller.
-static UIView *view;
+static CogView *view;
 
 // Whether the scene is active: read as the window opens, then as the scene delegate hears it change.
 static bool active;
@@ -124,9 +124,6 @@ static void hand_touches(UIView *view, NSSet<UITouch *> *touches, cog_ios_touch_
 }
 
 // The root view controller's view, backed by a CAMetalLayer.
-@interface CogView : UIView
-@end
-
 @implementation CogView
 
 + (Class)layerClass {
@@ -202,6 +199,8 @@ static void turn_to_supported(void) {
         // A view has one view controller at most, so the old one lets it go first.
         window.rootViewController.view = nil;
         window.rootViewController = holding_view();
+        // Out of the window for a moment, the view lost the first responder, or the text view inside it did.
+        cog_ios_take_keys();
     }
 }
 
@@ -225,12 +224,17 @@ const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *
 }
 
 void cog_ios_apply_window_changes(const cog_window_changes *changes) {
+    cog_ios_apply_text_input(changes);
     if (!changes->orientation_set) return;
     UIInterfaceOrientationMask asked = orientations_for(window, changes->orientation);
     // The scene already shows one of the orientations supported.
     if (asked == supported) return;
     supported = asked;
     turn_to_supported();
+}
+
+CogView *cog_ios_view(void) {
+    return view;
 }
 
 void *cog_ios_metal_layer(void) {

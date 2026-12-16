@@ -125,6 +125,8 @@ static cog_size reported_pixels(void) {
 static const char *open_test_window(const cog_window_changes *changes) {
     const char *reason = cog_ios_open_window(scene, changes);
     if (reason) return reason;
+    // Off until asked, so the window's view takes the keys from the start.
+    cog_ios_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = changes->text_input});
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_ios_metal_layer(), .pixels = reported_pixels});
     return nullptr;
