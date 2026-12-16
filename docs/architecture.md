@@ -990,9 +990,9 @@ CI:
 
 Before each release:
 
-- The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and Linux, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once Shipping can sign one.
+- The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and Linux, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once the owner tests on one, after v0.1.0, which is released without it.
 - The checklist runs the web in Chrome, Edge and Firefox on Windows, in Chrome, Firefox and Safari on macOS, in Chrome on Android and in Safari on iOS, and the page's message without WebGPU in Firefox and Chrome on Linux.
-- `docs/checklist.md` lists what tests cannot judge. Its exact items are written with the release game, and each release copies it into its issue and ticks it there, per platform, but for its notarized macOS section, which needs a paid Apple Developer Program membership, for a Developer ID and Apple's notary service, and is copied only once the owner has one. It covers:
+- `docs/checklist.md` lists what tests cannot judge. Its exact items are written with the release game, and each release copies it into its issue and ticks it there, per platform, but for its notarized macOS section, which needs a paid Apple Developer Program membership, for a Developer ID and Apple's notary service, and is copied only once the owner has one, and its iPhone section, which runs after v0.1.0, once the owner tests on an iPhone. Safari on the iPhone runs in v0.1.0's. It covers:
   - each example and the release game running;
   - every input the platform has, on-screen keyboards and gamepads included;
   - sound heard without clicks, and following an unplugged headset;
@@ -1008,7 +1008,7 @@ Before each release:
 
 Where the design is headed, by release. Everything above is v0.1.0 unless placed later here.
 
-- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, the full test suite runs natively, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, and a real iPhone and Android phone.
+- **v0.1.0**: core, math, platform, gfx and audio as designed; scene with nodes, cameras, lights, meshes, materials and the forward pipeline without shadows; sprites, flipbooks and text from atlases and fonts; debug drawing. It is released once all six platforms pass: CI builds every zip and runs its tests, the full test suite runs natively, and the examples and the release game run through a written checklist on native hardware: macOS, Windows, Linux under X11 and Wayland, the web in the supported browsers, Safari on a real iPhone among them, and a real Android phone. The iPhone's own runs, its test apps and its checklist section, follow v0.1.0, as notarization does, once the owner tests on an iPhone.
 - **v0.2.0**:
   - UI as a separate layout library, embeddable into cog through an interface, so it stays fast and efficient and can be used without the engine. Its text fields bring an IME's composition drawn in the game and candidates placed beside the field.
   - Localization, also as a separate library behind an interface: string tables, plural rules, and right-to-left text with complex shaping for fonts.

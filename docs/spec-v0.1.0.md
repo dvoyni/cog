@@ -33,7 +33,7 @@ cog v0.1.0, as the two docs describe it.
 - **`cogtool`**, which writes and lists packs, and bundles a built game for each platform.
 - **`cog_test.h`**, which drives the engine one frame at a time for cog's own tests and a game's.
 - **Proof:** one example per area, and one small game.
-- **The release:** v0.1.0 ships once all six platforms pass CI, the full suite runs natively, and a checklist runs on the owner's hardware, real phones included.
+- **The release:** v0.1.0 ships once all six platforms pass CI, the full suite runs natively, and a checklist runs on the owner's hardware, real phones included: the Android phone, and Safari on the iPhone. The iPhone's own runs follow v0.1.0.
 
 ## User Stories
 
@@ -301,7 +301,7 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
 - **CI** runs the jobs in Testing's table on every push. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on the Linux job and goes to Codecov.
 - **Before each release:**
   - the full suite runs natively on the owner's Mac, Windows box and Linux box, and on the Android phone through `adb shell`;
-  - the iPhone runs a test app;
+  - the iPhone runs a test app, once the owner tests on one, after v0.1.0, which is released without it;
   - `docs/checklist.md` runs per platform.
 - **Prior art** in the Go engine on `main` at `6986f91c`:
   - render's `rendertest` harness, for pixel tests;
@@ -337,6 +337,6 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
   - Its WGSL preprocessor is carried over, adapted to the asynchronous file system.
   - Its `cogship` is the model for `cogtool bundle`.
   - Its host code on each system shows the mechanisms [Per-system choices](https://github.com/dvoyni/cog/issues/1442) names.
-- **Real hardware:** the owner has a Mac, a Windows box, a Linux box, an iPhone and an Android phone, connected when needed. Runs on the phones wait for Shipping's signed bundles.
+- **Real hardware:** the owner has a Mac, a Windows box, a Linux box, an iPhone and an Android phone, connected when needed. Runs on the phones wait for Shipping's signed bundles. The iPhone's runs, its test apps and its section of `docs/checklist.md`, follow v0.1.0, as notarization does, once the owner tests on an iPhone; Safari on the iPhone stays in v0.1.0's checklist, and the Simulator in its CI.
 - **The release:** `v0.1.0` is merged into `main`, where the C engine replaces the Go engine, and the branch is deleted; then the tag `v0.1.0` is made on `main`, so a branch and a tag never share the name.
 - **Order of taking tickets:** where a ticket of cog's own and one for the `wgpu-native` fork are both unblocked, cog's is taken first.

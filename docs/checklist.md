@@ -1,6 +1,6 @@
 # Release checklist
 
-What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there; [macOS, notarized](#macos-notarized) is copied only once the owner has a paid Apple Developer Program membership, which it needs. An item that fails gets an issue of its own, and is ticked once fixed and run again.
+What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there; [macOS, notarized](#macos-notarized) is copied only once the owner has a paid Apple Developer Program membership, which it needs, and [The iPhone](#the-iphone) runs outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), and is copied only once it runs, when the owner tests on an iPhone. An item that fails gets an issue of its own, and is ticked once fixed and run again.
 
 Each section opens with how to run it, then its items, each saying what to do and what should be seen. The examples' items come from the comment each example's `main.c` opens with, and the release game's, wickwalk's, from its controls. The commands run in a fresh clone of the release candidate's commit, `<commit>`, with Zig 0.17.1 first on `PATH`; its CI run, `<run id>`, has passed every job, which `gh run list --repo dvoyni/cog --workflow ci.yml --commit <commit>` shows, and its zips are that run's artifacts: `zips-linux` for Windows, Linux, Android and the web, `zips-macos` for macOS and iOS. The examples' folders, which `zig build examples` writes into `zig-out/examples/`, give each bundle its files, and the host's `cogtool`, which `zig build` puts in `zig-out/bin`, makes the bundles.
 
@@ -18,7 +18,7 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [The web on Linux, without WebGPU](#the-web-on-linux-without-webgpu)
 - [The web: Chrome on Android](#the-web-chrome-on-android)
 - [The web: Safari on iOS](#the-web-safari-on-ios)
-- [The iPhone](#the-iphone)
+- [The iPhone](#the-iphone), outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), until the owner tests on an iPhone
 - [The Android phone](#the-android-phone)
 
 ## macOS
@@ -1282,6 +1282,8 @@ On a desktop host, with an HTTPS host to copy the bundles to. The log is the bro
 - [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
 
 ## The iPhone
+
+It runs outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), once the owner tests on an iPhone ([#1652](https://github.com/dvoyni/cog/issues/1652)); until then a release goes out without it. Safari on the iPhone stays in the gate, in [The web: Safari on iOS](#the-web-safari-on-ios).
 
 On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Apple ID's provisioning profile minted once by Xcode for one bundle id, `<id>`. Every app reuses that id and profile, so each installs over the last. The log is the terminal's where `xcrun devicectl` launches the app.
 
