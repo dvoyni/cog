@@ -73,6 +73,7 @@ static ecs_table *table_make(ecs_world *world, const cog_component *components, 
     } else {
         link(world, table);
     }
+    ecs_queries_match(world, table);
     return table;
 }
 

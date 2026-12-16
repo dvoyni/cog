@@ -21,6 +21,7 @@ void cog_world_destroy(cog_world handle) {
     ecs_world *world = cog_handle_retire(&worlds, handle.id, "cog_world_destroy");
     if (!world) return;
     ecs_command_buffers_destroy(world);
+    ecs_queries_destroy(world);
     ecs_tables_destroy(world);
     for (uint32_t i = 0; i < world->page_count; i++) cog_free(world->pages[i]);
     cog_free(world->pages);
