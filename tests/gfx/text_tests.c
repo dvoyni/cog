@@ -1,13 +1,17 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): kerning and letter spacing, lines broken at line
 // breaks and at spaces within max_width, aligned within the block, spaced by line_height and placed by the pivot, a
 // pixel font's glyphs on whole design pixels throughout, and each glyph's sprite, place and byte offset; through gfx.h
-// with no adapter, and through cog_test.h, the same from a job as from the update, right after the font's create. The
-// test fonts are vendor/test_fonts/'s: Lato kerns.
+// with no adapter, and through cog_test.h, the same from a job as from the update, right after the font's create. Texts
+// as resources: refused and ignored with no adapter; through cog_test.h, ready once their glyphs are uploaded, laid out
+// as cog_gfx_font_layout_text lays them out, kept until an update is whole, waiting for a font id still loading, and
+// created and updated from a background job. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "gfx/resources.h"
+#include "gfx/served.h"
 #include "run.h"
 #include "test.h"
 
@@ -447,5 +451,239 @@ TEST_CHILD(lays_out_from_a_job_and_the_update) {
 TEST(a_job_lays_text_out_as_the_update_does_right_after_the_fonts_create) {
     struct test_child child;
     SPAWN(lays_out_from_a_job_and_the_update, &child);
+    check_child(&child);
+}
+
+// ---- texts as resources, with no adapter
+
+TEST(a_text_refuses_a_null_string_or_style_and_a_stale_font_and_ignores_font_and_text_0_silently) {
+    EXPECT_ERROR("cog_gfx_text_create: string is NULL");
+    EXPECT_ERROR("cog_gfx_text_create: style is NULL");
+    EXPECT_ERROR("cog_gfx_text_update: string is NULL");
+    EXPECT_ERROR("is stale");
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), (cog_gfx_font){}, "A", &size_32).id);
+    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), font, nullptr, &size_32).id);
+    CHECK_EQ_STR("cog_gfx_text_create: string is NULL", cog_get_last_error());
+    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), font, "A", nullptr).id);
+    CHECK_EQ_STR("cog_gfx_text_create: style is NULL", cog_get_last_error());
+    cog_gfx_font stale = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_font_destroy(stale);
+    CHECK_EQ_UINT(0, cog_gfx_text_create(cog_new_resource_id(), stale, "A", &size_32).id);
+    CHECK(strstr(cog_get_last_error(), "cog_gfx_text_create: ") && strstr(cog_get_last_error(), "is stale"));
+    // Text 0 is ignored silently.
+    cog_gfx_text_update((cog_gfx_text){}, "A", &size_32);
+    cog_gfx_text_destroy((cog_gfx_text){});
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_text_get_state((cog_gfx_text){}));
+    // Created, it reads PENDING with no layout until the main thread lays it out, and refuses a NULL string.
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, "A", &size_32);
+    CHECK(text.id != 0);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
+    bool settled;
+    CHECK(!cog_gfx_text_hold_layout(text, "test", &settled));
+    CHECK(!settled);
+    cog_gfx_text_update(text, nullptr, &size_32);
+    CHECK_EQ_STR("cog_gfx_text_update: string is NULL", cog_get_last_error());
+    cog_gfx_text_destroy(text);
+    // Destroyed, it is stale.
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_text_get_state(text));
+    CHECK(strstr(cog_get_last_error(), "cog_gfx_text_get_state: ") && strstr(cog_get_last_error(), "is stale"));
+    cog_gfx_font_destroy(font);
+}
+
+// ---- texts as resources, through cog_test.h
+
+static const unsigned char noto_sans_sc_for_texts[] = {
+#embed "../../vendor/test_fonts/NotoSansSC-Subset.otf"
+};
+
+// Whether every glyph of layout drawing one reads READY.
+static bool glyphs_ready(const cog_gfx_text_layout *layout) {
+    for (uint32_t i = 0; i < layout->count; i++) {
+        cog_gfx_sprite sprite = layout->glyphs[i].sprite;
+        if (sprite.id && cog_gfx_sprite_get_state(sprite) != COG_RESOURCE_READY) return false;
+    }
+    return true;
+}
+
+// Checks text's whole layout, held, against cog_gfx_font_layout_text's for font, string and style: the same glyphs,
+// in the same places, of the generation given.
+static void check_layout(cog_gfx_text text, cog_gfx_font font, const char *string, const cog_gfx_text_style *style,
+                         uint64_t generation) {
+    bool settled;
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, "test", &settled);
+    CHECK(layout != nullptr);
+    cog_gfx_text_glyph expected[64];
+    uint32_t count = LAY(font, string, style, expected);
+    bool same = layout->count == count && layout->font.id == font.id && layout->generation == generation &&
+                !memcmp(layout->glyphs, expected, count * sizeof *expected);
+    cog_gfx_text_layout_drop(layout);
+    CHECK(same);
+    CHECK(count > 0);
+}
+
+// The text laid out first, and the update after, which needs glyphs of its own: the CJK ones from the fallback.
+static const char first[] = "Kerned AV", second[] = "VA \xE6\x97\xA5\xE6\x9C\xAC wrapped";
+static const cog_gfx_text_style first_style = {.size = 24},
+                                second_style = {.size = 20, .max_width = 80, .align = COG_GFX_TEXT_ALIGN_RIGHT};
+
+static void check_ready_and_updated(void) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_font cjk = FONT(noto_sans_sc_for_texts, COG_GFX_FONT_SDF);
+    cog_gfx_font_set_fallback(font, cjk);
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, first, &first_style);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
+    // READY once every glyph is uploaded, and never before.
+    while (cog_gfx_text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_text_get_state(text));
+    bool settled;
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, "test", &settled);
+    CHECK(layout && settled && glyphs_ready(layout));
+    cog_gfx_text_layout_drop(layout);
+    check_layout(text, font, first, &first_style, 1);
+
+    // Updated, it keeps the layout before, READY, until the new one is whole, its glyphs every one uploaded.
+    cog_gfx_text_update(text, second, &second_style);
+    for (settled = false; !settled;) {
+        layout = cog_gfx_text_hold_layout(text, "test", &settled);
+        CHECK(layout != nullptr);
+        bool kept = layout->generation == 1 && !settled, whole = layout->generation == 2 && glyphs_ready(layout);
+        cog_gfx_text_layout_drop(layout);
+        CHECK(kept || whole);
+        CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_text_get_state(text));
+        if (!settled) CHECK(cog_test_step());
+    }
+    check_layout(text, font, second, &second_style, 2);
+    // The same string and style again lay out nothing more.
+    cog_gfx_text_update(text, second, &second_style);
+    layout = cog_gfx_text_hold_layout(text, "test", &settled);
+    CHECK(layout && settled && layout->generation == 2);
+    cog_gfx_text_layout_drop(layout);
+    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    check_layout(text, font, second, &second_style, 2);
+    cog_gfx_text_destroy(text);
+    cog_gfx_font_destroy(font);
+    cog_gfx_font_destroy(cjk);
+}
+
+static int body_ready_and_updated(void *) {
+    check_ready_and_updated();
+    return 0;
+}
+
+TEST_CHILD(texts_ready_and_update) {
+    CHECK_EQ_INT(0,
+                 cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_ready_and_updated, nullptr));
+}
+
+TEST(a_text_reads_ready_once_its_glyphs_are_uploaded_laid_out_as_layout_text_lays_it_out_and_keeps_it_until_an_update_is_whole) {
+    struct test_child child;
+    SPAWN(texts_ready_and_update, &child);
+    check_child(&child);
+}
+
+static void check_font_loading(void) {
+    serve(FILES(BINARY("fonts/lato.ttf", lato)), true);
+    cog_gfx_font font = cog_gfx_font_get("fonts/lato.ttf");
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_font_get_state(font));
+    cog_gfx_text text = cog_gfx_text_create(cog_new_resource_id(), font, first, &first_style);
+    CHECK(text.id != 0);
+    // Pending, with no error, while the font's file is held.
+    while (!held_count()) CHECK(cog_test_step());
+    for (int i = 0; i < 4; i++) {
+        CHECK(cog_test_step());
+        CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(text));
+    }
+    answer_held();
+    while (cog_gfx_text_get_state(text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_font_get_state(font));
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_text_get_state(text));
+    check_layout(text, font, first, &first_style, 1);
+    cog_gfx_text_destroy(text);
+}
+
+static int body_font_loading(void *) {
+    check_font_loading();
+    return 0;
+}
+
+TEST_CHILD(texts_wait_for_their_font) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_font_loading, nullptr));
+}
+
+TEST(a_text_over_a_font_id_still_loading_is_no_error_and_reads_ready_after_it_loads) {
+    struct test_child child;
+    SPAWN(texts_wait_for_their_font, &child);
+    check_child(&child);
+}
+
+// What a background job's items asked of a text, and whether they ran as background items.
+static struct {
+    cog_gfx_font font;
+    cog_gfx_text text;
+    bool in_background;
+} asked;
+
+static bool create_in_background(void *, uint32_t) {
+    asked.in_background = cog_job_in_background_item();
+    asked.text = cog_gfx_text_create(cog_new_resource_id(), asked.font, first, &first_style);
+    return true;
+}
+
+static bool update_in_background(void *, uint32_t) {
+    asked.in_background = cog_job_in_background_item();
+    cog_gfx_text_update(asked.text, second, &second_style);
+    return true;
+}
+
+// Whether text's whole layout is of the generation given, and whether it is settled.
+static bool held_generation(cog_gfx_text text, uint64_t generation, bool *settled) {
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, "test", settled);
+    bool same = layout ? layout->generation == generation : generation == 0;
+    cog_gfx_text_layout_drop(layout);
+    return same;
+}
+
+static void check_from_a_job(void) {
+    asked.font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_font cjk = FONT(noto_sans_sc_for_texts, COG_GFX_FONT_SDF);
+    cog_gfx_font_set_fallback(asked.font, cjk);
+    // Created from a job, it waits for the main thread, which lays it out at the next step.
+    run_job(create_in_background, nullptr, 1);
+    CHECK(asked.in_background && asked.text.id);
+    bool settled;
+    CHECK(held_generation(asked.text, 0, &settled));
+    CHECK(!settled);
+    CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_text_get_state(asked.text));
+    while (cog_gfx_text_get_state(asked.text) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    check_layout(asked.text, asked.font, first, &first_style, 1);
+    // Updated from a job, it keeps its layout until the main thread has laid out the new one and made it whole.
+    asked.in_background = false;
+    run_job(update_in_background, nullptr, 1);
+    CHECK(asked.in_background);
+    CHECK(held_generation(asked.text, 1, &settled));
+    CHECK(!settled);
+    while (!settled) {
+        CHECK(cog_test_step());
+        held_generation(asked.text, 2, &settled);
+    }
+    check_layout(asked.text, asked.font, second, &second_style, 2);
+    cog_gfx_text_destroy(asked.text);
+    cog_gfx_font_destroy(asked.font);
+    cog_gfx_font_destroy(cjk);
+}
+
+static int body_from_a_job(void *) {
+    check_from_a_job();
+    return 0;
+}
+
+TEST_CHILD(texts_from_a_job) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_from_a_job, nullptr));
+}
+
+TEST(a_text_created_and_updated_from_a_background_job_is_laid_out_on_the_main_thread) {
+    struct test_child child;
+    SPAWN(texts_from_a_job, &child);
     check_child(&child);
 }
