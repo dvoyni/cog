@@ -17,10 +17,11 @@ struct ecs_command_buffer {
     ecs_command_buffer *next;  // in the pool or the queue
 };
 
-enum { COMMAND_CREATE = 1 };
+enum { COMMAND_CREATE = 1, COMMAND_DESTROY };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
-// it reserved; then each component's count values in the components' order, back to back at its size.
+// it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
+// its ids.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
@@ -189,7 +190,29 @@ void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     cog_arena_reset_to(arena, mark);
 }
 
+void cog_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
+    static const char call[] = "cog_command_buffer_destroy_entities";
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer || !count) return;
+    if (!entities) {
+        cog_fail_at_call(call, "entities is NULL for %u entities", count);
+        return;
+    }
+    command *recorded = command_append(buffer, COMMAND_DESTROY, count, 0, 0);
+    memcpy(command_entities(recorded), entities, count * sizeof *entities);
+}
+
 // ---- draining
+
+// Destroys each entity still alive: its row is filled by its table's last, and its id goes stale.
+static void destroy(ecs_world *world, const cog_entity *entities, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        ecs_record *record = ecs_entity_record(world, entities[i]);
+        if (!record || !record->table) continue;
+        ecs_table_remove(world, record->table, record->chunk, record->row);
+        ecs_entity_free(world, entities[i]);
+    }
+}
 
 static void apply(ecs_world *world, ecs_command_buffer *buffer) {
     for (size_t at = 0; at < buffer->size;) {
@@ -200,6 +223,9 @@ static void apply(ecs_world *world, ecs_command_buffer *buffer) {
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
             break;
         }
+        case COMMAND_DESTROY:
+            destroy(world, command_entities(recorded), recorded->count);
+            break;
         }
         at += recorded->size;
     }

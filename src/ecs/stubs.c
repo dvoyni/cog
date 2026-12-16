@@ -4,11 +4,7 @@
 #include "core/core.h"
 #include "cog.h"
 
-// Worlds
-void cog_world_shrink(cog_world) {}
-
 // Command buffers
-void cog_command_buffer_destroy_entities(cog_command_buffer, const cog_entity *, uint32_t) {}
 void cog_command_buffer_destroy_nodes(cog_command_buffer, const cog_entity *, uint32_t) {}
 void cog_command_buffer_add(cog_command_buffer, const cog_entity *, uint32_t, cog_component, const void *) {}
 void cog_command_buffer_remove(cog_command_buffer, const cog_entity *, uint32_t, cog_component) {}

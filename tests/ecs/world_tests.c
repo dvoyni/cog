@@ -164,12 +164,16 @@ TEST_CHILD(destroys_a_full_world) {
     for (uint32_t i = 0; i < 2 * ECS_PAGE_RECORDS; i++) make_alive(stored);
     ecs_entity_free(stored, first);
     ecs_entity_reserve(stored); // reserved, never placed
-    // Tables of several chunks, a buffer drained into the pool, one queued and one taken.
+    // Tables of several chunks, one emptied into the chunk pool, a buffer drained into the buffer pool, one queued
+    // and one taken.
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_entity emptied[10];
     cog_command_buffer_create_entities(buffer, 2000, &allocated, nullptr, 1, nullptr);
-    cog_command_buffer_create_entities(buffer, 10, nullptr, nullptr, 0, nullptr);
+    cog_command_buffer_create_entities(buffer, 10, nullptr, nullptr, 0, emptied);
+    cog_command_buffer_destroy_entities(buffer, emptied, 10);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
+    CHECK_EQ_UINT(1, stored->pooled_count);
     buffer = cog_world_get_command_buffer(world);
     cog_command_buffer_create_entities(buffer, 1, &allocated, nullptr, 1, nullptr);
     cog_world_submit(world, buffer);
@@ -187,6 +191,33 @@ TEST_CHILD(destroys_a_full_world) {
     CHECK(live > before + 3);
     cog_world_destroy(world);
     CHECK_EQ_INT(before, live);
+}
+
+TEST_CHILD(shrinks_a_world) {
+    cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
+    cog_component shrunk = cog_component_register("shrunk", 16);
+    cog_world world = cog_world_create();
+    // A table of three chunks, emptied, beside one kept.
+    cog_entity entities[2000];
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 2000, &shrunk, nullptr, 1, entities);
+    cog_command_buffer_create_entities(buffer, 10, nullptr, nullptr, 0, nullptr);
+    cog_command_buffer_destroy_entities(buffer, entities, 2000);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    CHECK_EQ_UINT(3, ecs_world_get(world, "test")->pooled_count);
+    int before = live;
+    cog_world_shrink(world);
+    // The three chunks, the pool's array, and the table: itself, its components, offsets and chunk array.
+    CHECK_EQ_INT(before - 8, live);
+    cog_world_destroy(world);
+}
+
+TEST(shrinking_frees_what_emptied_tables_and_the_pool_held) {
+    struct test_child child;
+    SPAWN(shrinks_a_world, &child);
+    CHECK_EQ_STR("", child.output);
+    CHECK_EQ_INT(0, child.exit_code);
 }
 
 TEST(destroying_a_world_frees_everything_it_allocated) {
