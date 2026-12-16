@@ -174,7 +174,7 @@ static void binding_before_ready(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), four_wgsl, nullptr, 0);
     cog_material material = material_of(shader);
-    square((cog_node){}, 0, 0, material);
+    square((cog_legacy_node){}, 0, 0, material);
     // Yellow times red is red, and blue added makes magenta.
     const float blue[4] = {0, 0, 1, 0};
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
@@ -213,7 +213,7 @@ static void binding_undeclared(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
     cog_material material = material_of(shader);
-    square((cog_node){}, 0, 0, material);
+    square((cog_legacy_node){}, 0, 0, material);
     cog_material_set_binding(material, "missing", (cog_gfx_bind){.data = COG_BYTES(green)});
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
     // Not at the call: the shader is not ready yet.
@@ -257,12 +257,12 @@ static void making_in_a_job(void) {
     while (!cog_job_is_done(job)) CHECK(cog_test_step());
     cog_job_release(job);
     CHECK(made_in_job.id != 0);
-    square((cog_node){}, -150, 0, made_in_job);
+    square((cog_legacy_node){}, -150, 0, made_in_job);
     // A shader the device refuses.
     cog_gfx_shader broken = cog_gfx_shader_create(
         cog_new_resource_id(), VERTEX "@fragment fn fs_color() -> @location(0) vec4f { return nothing; }\n", nullptr, 0);
     cog_material failing = material_of(broken);
-    square((cog_node){}, 150, 0, failing);
+    square((cog_legacy_node){}, 150, 0, failing);
     CHECK(settle_shader(shader));
     while (cog_gfx_shader_get_state(broken) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_FAILED, cog_gfx_shader_get_state(broken));
@@ -296,7 +296,7 @@ static void binding_a_loading_texture(void) {
     cog_material material = material_of(shader);
     cog_material_set_binding(material, "color_texture", (cog_gfx_bind){.texture = cog_gfx_texture_get("held/green.tex")});
     cog_material_set_binding(material, "color_sampler", (cog_gfx_bind){.sampler = nearest()});
-    square((cog_node){}, 0, 0, material);
+    square((cog_legacy_node){}, 0, 0, material);
     CHECK(settle_shader(shader));
     PROBE({AT(0, 0), BLUE});
     CHECK(release_read());
@@ -337,7 +337,7 @@ static void managing(void) {
     static const char *const white = "materials/white.mat";
     cog_material material = cog_material_get(white);
     CHECK(material.id != 0);
-    square((cog_node){}, -150, 0, material);
+    square((cog_legacy_node){}, -150, 0, material);
     // Then a render asks for the quad's variant of unlit, which the next draws through once it is ready.
     CHECK(settle_id(white) && cog_test_step() && settle_variants());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(white));
@@ -351,7 +351,7 @@ static void managing(void) {
     // A binding set while the id loads is held, then applied once the loader has made the material.
     cog_material tinted = cog_material_get("held/tinted.mat");
     cog_material_set_binding(tinted, "tint", (cog_gfx_bind){.data = COG_BYTES(green)});
-    square((cog_node){}, 150, 0, tinted);
+    square((cog_legacy_node){}, 150, 0, tinted);
     PROBE({AT(150, 0), BLUE});
     CHECK(release_read());
     CHECK(settle_id("held/tinted.mat"));
@@ -383,15 +383,15 @@ static void drawing_by_default(void) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), tint_wgsl, nullptr, 0);
     cog_material material = material_of(shader);
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
-    cog_node node = square((cog_node){}, 0, 0, (cog_material){});
-    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    cog_legacy_node node = square((cog_legacy_node){}, 0, 0, (cog_material){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/lit")));
     CHECK(settle_shader(shader));
     PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
-    cog_node_set_material(node, material);
+    cog_legacy_node_set_material(node, material);
     PROBE({AT(0, 0), RED});
-    cog_node_set_material(node, (cog_material){});
-    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    cog_legacy_node_set_material(node, (cog_material){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
     PROBE({AT(0, 0), WHITE});
 }
 

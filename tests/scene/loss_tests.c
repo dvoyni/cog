@@ -28,9 +28,9 @@ static void keeping_what_scene_holds(void) {
     cog_gfx_texture texture = {cog_new_resource_id().id};
     cog_scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(node, material);
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(tint));
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(tint));
     CHECK(settle_shader(sprite));
 
     // The embedded shader is lost with the device, and requested again: at the next step natively, once the new device
@@ -41,7 +41,7 @@ static void keeping_what_scene_holds(void) {
     CHECK(settle_shader(sprite));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(sprite));
 
-    CHECK_EQ_UINT(material.id, cog_node_get_material(node).id);
+    CHECK_EQ_UINT(material.id, cog_legacy_node_get_material(node).id);
     CHECK_EQ_UINT(texture.id, cog_scene_material_binding(material, "atlas_texture", "test").texture.id);
     cog_bytes data = cog_scene_node_instance_data(node);
     CHECK_EQ_UINT(sizeof tint, data.size);
@@ -125,16 +125,16 @@ constexpr uint32_t drawn_nodes = 10;
 
 // The text node, its text and style, the tinted sprite's node, and the custom material's node and the fields its
 // instance data holds.
-static cog_node text_node, tinted, custom;
+static cog_legacy_node text_node, tinted, custom;
 static const char text[] = "Hi";
 static const cog_gfx_text_style text_style = {.size = 40};
 static const float custom_fields[4] = {0.25f, 0.5f, 1, 1};
 
 // A quad node under the root drawing at x, y, side pixels a side, in layers, with material.
-static cog_node quad(float x, float y, float side, uint32_t layers, cog_material material) {
-    cog_node node = square((cog_node){}, x, y, material);
-    cog_node_set_scale(node, (cog_vec3){side, side, 1});
-    cog_node_set_layers(node, layers);
+static cog_legacy_node quad(float x, float y, float side, uint32_t layers, cog_material material) {
+    cog_legacy_node node = square((cog_legacy_node){}, x, y, material);
+    cog_legacy_node_set_scale(node, (cog_vec3){side, side, 1});
+    cog_legacy_node_set_layers(node, layers);
     return node;
 }
 
@@ -151,25 +151,25 @@ static cog_material unlit(float r, float g, float b, cog_gfx_texture texture) {
 // Builds the scene: the forward pipeline's main camera clearing to blue, a directional light, and every kind of node.
 static void build_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_node light = cog_node_create(scene, (cog_node){});
-    cog_node_set_light(light, &(cog_light){.type = COG_LIGHT_DIRECTIONAL});
+    cog_legacy_node light = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_light(light, &(cog_light){.type = COG_LIGHT_DIRECTIONAL});
     cog_quat turned = cog_quat_from_axis_angle(cog_vec3_normalize((cog_vec3){1, 1, 0}), 0.6f);
     // A cube under the default material, and a sphere under a lit material of the game's.
-    cog_node cube = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
-    cog_node_set_transform(cube, (cog_vec3){-260, 40, 0}, turned, (cog_vec3){60, 60, 60});
+    cog_legacy_node cube = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
+    cog_legacy_node_set_transform(cube, (cog_vec3){-260, 40, 0}, turned, (cog_vec3){60, 60, 60});
     cog_material lit = cog_material_create(cog_new_resource_id(),
                                            &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")});
-    cog_node sphere = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(sphere, cog_mesh_get("cog:meshes/sphere"));
-    cog_node_set_material(sphere, lit);
-    cog_node_set_transform(sphere, (cog_vec3){-180, 40, 0}, cog_quat_identity(), (cog_vec3){60, 60, 60});
+    cog_legacy_node sphere = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(sphere, cog_mesh_get("cog:meshes/sphere"));
+    cog_legacy_node_set_material(sphere, lit);
+    cog_legacy_node_set_transform(sphere, (cog_vec3){-180, 40, 0}, cog_quat_identity(), (cog_vec3){60, 60, 60});
     // An unlit green quad.
     quad(-100, 40, 60, 1, unlit(0, 1, 0, (cog_gfx_texture){}));
     // A camera rendering a yellow quad into the mirror, before the main camera, which shows the mirror on a quad.
     cog_gfx_texture mirror = cog_gfx_texture_get("loss/mirror");
-    cog_node second = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(second, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC,
+    cog_legacy_node second = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(second, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC,
                                               .target = mirror,
                                               .layers = 2,
                                               .order = -1,
@@ -181,17 +181,17 @@ static void build_scene(void) {
         cog_new_resource_id(),
         &(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"), .instance_size = 16});
     custom = quad(60, 40, 60, 1, colored);
-    cog_node_set_material_instance_data(custom, 0, COG_BYTES(custom_fields));
+    cog_legacy_node_set_material_instance_data(custom, 0, COG_BYTES(custom_fields));
     // Sprites from two atlases, the white one tinted magenta.
     tinted = sprite_node(cog_gfx_sprite_get("loss/linear#white"), (cog_vec2){40, 40}, 140, 40);
-    cog_node_set_sprite_color(tinted, (cog_color){255, 0, 255, 255});
+    cog_legacy_node_set_sprite_color(tinted, (cog_color){255, 0, 255, 255});
     sprite_node(cog_gfx_sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
     sprite_node(cog_gfx_sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
     // A yellow text.
-    text_node = cog_node_create(scene, (cog_node){});
-    cog_node_set_position(text_node, (cog_vec3){-200, -50, 0});
-    cog_node_set_text(text_node, cog_gfx_font_get("cog:fonts/default"), text, &text_style);
-    cog_node_set_text_color(text_node, (cog_color){255, 255, 0, 255});
+    text_node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_position(text_node, (cog_vec3){-200, -50, 0});
+    cog_legacy_node_set_text(text_node, cog_gfx_font_get("cog:fonts/default"), text, &text_style);
+    cog_legacy_node_set_text_color(text_node, (cog_color){255, 255, 0, 255});
     // Debug lines and texts, staying.
     cog_scene_debug_line(scene, (cog_vec3){100, -80, 0}, (cog_vec3){300, -30, 0}, (cog_color){255, 255, 255, 255},
                          1e6f);
@@ -219,7 +219,7 @@ static bool pending(void) {
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
-    return !cog_scene_mesh_ready(cog_node_get_mesh(text_node), "test");
+    return !cog_scene_mesh_ready(cog_legacy_node_get_mesh(text_node), "test");
 }
 
 // Steps until nothing is pending, checking at each frame that the text node, if drawn, had every glyph ready: it never
@@ -278,7 +278,7 @@ static bool same_pixels(const uint8_t *before, const uint8_t *after) {
 }
 
 // Whether node's instance data reads as data.
-static bool instance_data_is(cog_node node, cog_bytes data) {
+static bool instance_data_is(cog_legacy_node node, cog_bytes data) {
     cog_bytes held = cog_scene_node_instance_data(node);
     return held.size == data.size && !memcmp(held.ptr, data.ptr, data.size);
 }

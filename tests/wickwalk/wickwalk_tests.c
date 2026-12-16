@@ -457,7 +457,7 @@ static void walk_frames(void) {
     cog_test_key_down(COG_KEY_D);
     for (int steps = 0; steps < RATE; steps++) {
         CHECK(cog_test_step());
-        float time = cog_node_get_animation_time(game.player.node);
+        float time = cog_legacy_node_get_animation_time(game.player.node);
         uint32_t frame = cog_animation_get_flipbook_frame(game.walk, time);
         CHECK_EQ_UINT(frame_in_table(time), frame);
         seen[frame] = true;
@@ -482,9 +482,9 @@ TEST(the_walk_shows_the_frame_its_frame_table_names_at_each_time_and_plays_every
 // until a touch.
 static void hide_touch_controls(void) {
     game.touch.shown = false;
-    cog_node_set_visible(game.touch.stick, false);
-    cog_node_set_visible(game.touch.knob, false);
-    cog_node_set_visible(game.touch.button, false);
+    cog_legacy_node_set_visible(game.touch.stick, false);
+    cog_legacy_node_set_visible(game.touch.knob, false);
+    cog_legacy_node_set_visible(game.touch.button, false);
 }
 
 static void resizes(void) {
@@ -690,7 +690,7 @@ static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_
 
 // Hides the wisps, so that none drifts over a pixel a test compares from step to step.
 static void hide_wisps(void) {
-    for (int i = 0; i < MOST_WISPS; i++) cog_node_set_visible(game.wisps[i].node, false);
+    for (int i = 0; i < MOST_WISPS; i++) cog_legacy_node_set_visible(game.wisps[i].node, false);
 }
 
 // The target's bytes at the yard's place at, read at the next render.
@@ -713,11 +713,11 @@ static void unloads(void) {
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
-    cog_node cube = cog_node_create(game.scene, game.stage);
-    cog_node_set_layers(cube, LAYER_STONES);
-    cog_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
-    cog_node_set_material(cube, granite);
-    cog_node_set_transform(cube, (cog_vec3){empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
+    cog_legacy_node cube = cog_legacy_node_create(game.scene, game.stage);
+    cog_legacy_node_set_layers(cube, LAYER_STONES);
+    cog_legacy_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
+    cog_legacy_node_set_material(cube, granite);
+    cog_legacy_node_set_transform(cube, (cog_vec3){empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
                            (cog_vec3){STONE_SIZE, STONE_SIZE, STONE_SIZE});
     if (!read_at(empty_cell, drawn)) return;
     CHECK(memcmp(floor, drawn, 4) != 0);
@@ -878,11 +878,11 @@ static void lit_cube(void) {
     CHECK(farthest >= 0);
     // Its faces the perspective camera sees, by where their middles appear: the one the moon lights most, and the
     // one it lights least.
-    cog_mat4 cube = cog_node_get_world_transform(game.stones[farthest]);
-    cog_mat4 moon = cog_node_get_world_transform(game.moon);
+    cog_mat4 cube = cog_legacy_node_get_world_transform(game.stones[farthest]);
+    cog_mat4 moon = cog_legacy_node_get_world_transform(game.moon);
     cog_vec3 toward_moon = cog_vec3_normalize(cog_vec3_sub(cog_mat4_transform_point(moon, (cog_vec3){}),
                                                            cog_mat4_transform_point(moon, (cog_vec3){0, 0, -1})));
-    cog_vec3 eye = cog_mat4_transform_point(cog_node_get_world_transform(game.stone_camera), (cog_vec3){});
+    cog_vec3 eye = cog_mat4_transform_point(cog_legacy_node_get_world_transform(game.stone_camera), (cog_vec3){});
     static const cog_vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     cog_vec2 lit = {}, far = {};
     float most = -2, least = 2;
@@ -891,7 +891,7 @@ static void lit_cube(void) {
         cog_vec3 normal = cog_vec3_normalize(cog_vec3_sub(middle, cog_mat4_transform_point(cube, (cog_vec3){})));
         if (cog_vec3_dot(normal, cog_vec3_sub(eye, middle)) <= 0) continue;
         cog_vec2 pixel;
-        CHECK(cog_node_get_camera_target_pixel(game.stone_camera, middle, &pixel));
+        CHECK(cog_legacy_node_get_camera_target_pixel(game.stone_camera, middle, &pixel));
         float light = cog_vec3_dot(normal, toward_moon);
         if (light > most) most = light, lit = pixel;
         if (light < least) least = light, far = pixel;

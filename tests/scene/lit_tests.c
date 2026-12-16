@@ -178,9 +178,9 @@ static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, 
 
 // A node carrying light l, at position, turned by rotation; and l as the shader reads it.
 static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_transform(node, position, rotation, (cog_vec3){1, 1, 1});
-    cog_node_set_light(node, l);
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_transform(node, position, rotation, (cog_vec3){1, 1, 1});
+    cog_legacy_node_set_light(node, l);
     return (light){
         .type = l->type,
         .position = of(position),
@@ -197,17 +197,17 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
     scene = cog_scene_create();
-    cog_node camera = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers,
+    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers,
                                               .clear_color = {0, 0, 255, 255}});
     cog_scene_set_ambient_light(scene, ambient);
 }
 
 // A square of the built-in quad, size across, at x, y, in layers, with material.
-static cog_node square_of(float x, float y, float size, uint32_t layers, cog_material material) {
-    cog_node node = square((cog_node){}, x, y, material);
-    cog_node_set_scale(node, (cog_vec3){size, size, 1});
-    cog_node_set_layers(node, layers);
+static cog_legacy_node square_of(float x, float y, float size, uint32_t layers, cog_material material) {
+    cog_legacy_node node = square((cog_legacy_node){}, x, y, material);
+    cog_legacy_node_set_scale(node, (cog_vec3){size, size, 1});
+    cog_legacy_node_set_layers(node, layers);
     return node;
 }
 
@@ -250,9 +250,9 @@ static void under_a_directional_light(void) {
         float x = -240.0f + 160 * (float)i;
         cog_material material = lit(base, (cog_vec3){}, metallic[i], roughness[i]);
         square_of(x, 50, 80, 1, material);
-        cog_node turned_square = square((cog_node){}, x, -50, material);
-        cog_node_set_layers(turned_square, 2);
-        cog_node_set_transform(turned_square, (cog_vec3){x, -50, 0}, grazing, (cog_vec3){240, 80, 1});
+        cog_legacy_node turned_square = square((cog_legacy_node){}, x, -50, material);
+        cog_legacy_node_set_layers(turned_square, 2);
+        cog_legacy_node_set_transform(turned_square, (cog_vec3){x, -50, 0}, grazing, (cog_vec3){240, 80, 1});
         surface s = {{}, mapped_normal(flat_texel), of(base), metallic[i], roughness[i]};
         points[i * 2] = expect((int32_t)x, 50, shade(s, 1, (d3){}, &facing_sun, 1));
         s.normal = turned(grazing, s.normal);
@@ -412,7 +412,7 @@ static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
 
 // A node of a mesh, 80 by 80, at x, with material: a square from -1 to 1 in XY facing +Z, of layout, its vertices
 // given each corner's position, normal and UV from the top left.
-static cog_node square_mesh(float x, cog_mesh_layout layout, cog_material material) {
+static cog_legacy_node square_mesh(float x, cog_mesh_layout layout, cog_material material) {
     static const float corner_x[4] = {-1, 1, 1, -1}, corner_y[4] = {-1, -1, 1, 1};
     static const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
     float vertices[4 * 8];
@@ -433,10 +433,10 @@ static cog_node square_mesh(float x, cog_mesh_layout layout, cog_material materi
     }
     cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
                                     COG_BYTES(indices));
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(node, mesh);
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){40, 40, 1});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(node, mesh);
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){40, 40, 1});
     return node;
 }
 
@@ -510,8 +510,8 @@ TEST(base_color_metallic_roughness_and_normal_textures_shade_as_gltf_defines_and
 static void by_default(void) {
     make_scene(1, (cog_vec3){});
     const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
-    cog_node node = square_of(0, 0, 100, 1, (cog_material){});
-    CHECK_EQ_UINT(0, cog_node_get_material(node).id);
+    cog_legacy_node node = square_of(0, 0, 100, 1, (cog_material){});
+    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
     CHECK(settle_lit());
     PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
@@ -567,7 +567,7 @@ static void customizing(void) {
     cog_gfx_shader custom = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material custom_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
-    cog_node_set_layers(square_mesh(100, layout, custom_material), 2);
+    cog_legacy_node_set_layers(square_mesh(100, layout, custom_material), 2);
     probe_point points[10];
     int n = 0;
     for (int32_t dx = -30; dx <= 30; dx += 15) {

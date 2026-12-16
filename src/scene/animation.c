@@ -273,7 +273,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
 // The attachment.
 
 // node's record, made playing nothing at speed 1 if it had none; NULL if node cannot be used.
-static cog_scene_animations *record_of(cog_node node, const char *call) {
+static cog_scene_animations *record_of(cog_legacy_node node, const char *call) {
     if (!cog_scene_node_usable(node, call)) return nullptr;
     cog_scene_animations *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
     if (record) return record;
@@ -283,8 +283,8 @@ static cog_scene_animations *record_of(cog_node node, const char *call) {
 }
 
 // node's scene's time, which its animations play by.
-static double now(cog_node node) {
-    return cog_scene_get_time(cog_node_get_scene(node));
+static double now(cog_legacy_node node) {
+    return cog_scene_get_time(cog_legacy_node_get_scene(node));
 }
 
 // The seconds into playing at time, unwrapped.
@@ -292,8 +292,8 @@ static double into(const cog_scene_playing *playing, double time) {
     return time * playing->speed - playing->start;
 }
 
-void cog_node_play_animation(cog_node node, cog_animation id, bool loop, float fade_seconds) {
-    static const char call[] = "cog_node_play_animation";
+void cog_legacy_node_play_animation(cog_legacy_node node, cog_animation id, bool loop, float fade_seconds) {
+    static const char call[] = "cog_legacy_node_play_animation";
     if (!id.id || !cog_scene_node_usable(node, call)) return;
     if (!(fade_seconds >= 0) || !isfinite(fade_seconds)) {
         cog_fail_at_call(call, "fade_seconds is %g, not a finite number of 0 or more", (double)fade_seconds);
@@ -317,8 +317,8 @@ void cog_node_play_animation(cog_node node, cog_animation id, bool loop, float f
     record->current = (cog_scene_playing){id, time * speed, speed, loop};
 }
 
-void cog_node_set_animation_speed(cog_node node, float speed) {
-    static const char call[] = "cog_node_set_animation_speed";
+void cog_legacy_node_set_animation_speed(cog_legacy_node node, float speed) {
+    static const char call[] = "cog_legacy_node_set_animation_speed";
     if (!cog_scene_node_usable(node, call)) return;
     if (!isfinite(speed)) {
         cog_fail_at_call(call, "speed is %g, not a finite number", (double)speed);
@@ -331,20 +331,20 @@ void cog_node_set_animation_speed(cog_node node, float speed) {
     record->current.speed = speed;
 }
 
-void cog_node_stop_animation(cog_node node) {
-    static const char call[] = "cog_node_stop_animation";
+void cog_legacy_node_stop_animation(cog_legacy_node node) {
+    static const char call[] = "cog_legacy_node_stop_animation";
     if (!cog_scene_node_usable(node, call)) return;
     cog_scene_animations *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
     if (record) *record = (cog_scene_animations){.current.speed = record->current.speed};
 }
 
 // The animation node plays, while it is READY, and its record in *record; NULL otherwise.
-static const animation *playing_now(cog_node node, const cog_scene_animations **record, const char *call) {
+static const animation *playing_now(cog_legacy_node node, const cog_scene_animations **record, const char *call) {
     *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
     return *record && (*record)->current.animation.id ? ready((*record)->current.animation, call) : nullptr;
 }
 
-const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_node node, uint32_t *count, const char *call) {
+const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_legacy_node node, uint32_t *count, const char *call) {
     const cog_scene_animations *record;
     const animation *a = playing_now(node, &record, call);
     *count = a ? a->frames : 0;
@@ -359,8 +359,8 @@ static double wrapped(const cog_scene_playing *playing, double time, float durat
     return t - duration * floor(t / duration);
 }
 
-float cog_node_get_animation_time(cog_node node) {
-    static const char call[] = "cog_node_get_animation_time";
+float cog_legacy_node_get_animation_time(cog_legacy_node node) {
+    static const char call[] = "cog_legacy_node_get_animation_time";
     if (!cog_scene_node_usable(node, call)) return 0;
     const cog_scene_animations *record;
     const animation *a = playing_now(node, &record, call);
@@ -395,7 +395,7 @@ static cog_scene_gpu_animation pack(const cog_scene_playing *playing, cog_scene_
     };
 }
 
-cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call) {
+cog_scene_gpu_animations cog_scene_node_animations(cog_legacy_node node, cog_scene_animation_data *data, const char *call) {
     const cog_scene_animations *record = cog_scene_get_record(node, COG_SCENE_ANIMATION, call);
     if (!record) return (cog_scene_gpu_animations){};
     cog_scene_gpu_animations gpu = {pack(&record->current, data, call), pack(&record->previous, data, call)};

@@ -95,10 +95,10 @@ static void make_colored(void) {
         cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader, .instance_size = 16});
 }
 
-static cog_node camera_node;
+static cog_legacy_node camera_node;
 
 static void set_camera_layers(uint32_t layers) {
-    cog_node_set_camera(camera_node, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC,
+    cog_legacy_node_set_camera(camera_node, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC,
                                                    .layers = layers,
                                                    .clear_color = {0, 0, 0, 255}});
 }
@@ -106,18 +106,18 @@ static void set_camera_layers(uint32_t layers) {
 // The scene, its camera seeing layers.
 static void make_debug_scene(uint32_t layers) {
     scene = cog_scene_create();
-    camera_node = cog_node_create(scene, (cog_node){});
+    camera_node = cog_legacy_node_create(scene, (cog_legacy_node){});
     set_camera_layers(layers);
 }
 
 // A node of the scene drawing mesh in color, a colour of whole channels, scaled by size, at position.
-static cog_node colored(const char *mesh, cog_vec3 position, cog_vec3 size, cog_color color) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(node, cog_mesh_get(mesh));
-    cog_node_set_material(node, colored_material);
-    cog_node_set_transform(node, position, cog_quat_identity(), size);
+static cog_legacy_node colored(const char *mesh, cog_vec3 position, cog_vec3 size, cog_color color) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(node, cog_mesh_get(mesh));
+    cog_legacy_node_set_material(node, colored_material);
+    cog_legacy_node_set_transform(node, position, cog_quat_identity(), size);
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(linear));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(linear));
     return node;
 }
 

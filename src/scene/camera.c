@@ -12,7 +12,7 @@
 constexpr float default_fov_y_degrees = 60, default_near = 0.1f, default_far = 1000.0f;
 constexpr float default_ortho_near = -1000.0f, default_ortho_far = 1000.0f;
 
-void cog_node_set_camera(cog_node node, const cog_camera *camera) {
+void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera) {
     if (!camera) {
         cog_scene_detach(node, COG_SCENE_CAMERA, __func__);
         return;
@@ -21,7 +21,7 @@ void cog_node_set_camera(cog_node node, const cog_camera *camera) {
     if (record) record->camera = *camera;
 }
 
-const cog_camera *cog_node_get_camera(cog_node node) {
+const cog_camera *cog_legacy_node_get_camera(cog_legacy_node node) {
     const cog_scene_camera *record = cog_scene_get_record(node, COG_SCENE_CAMERA, __func__);
     return record ? &record->camera : nullptr;
 }
@@ -45,19 +45,19 @@ void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *t
         for (; at > 0 && records[order[at - 1]].camera.order > records[i].camera.order; at--) order[at] = order[at - 1];
         order[at] = i;
     }
-    cog_node *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_node, table->count);
+    cog_legacy_node *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, table->count);
     for (uint32_t i = 0; i < table->count; i++) sorted[i] = table->nodes[order[i]];
     size_t size = table->count * sizeof *sorted;
     if (cameras->count != table->count || (size && memcmp(cameras->nodes, sorted, size))) {
         if (!cameras->arena) cameras->arena = cog_arena_create(1024);
-        void *nodes = size ? cog_arena_alloc(cameras->arena, size, alignof(cog_node)) : nullptr;
+        void *nodes = size ? cog_arena_alloc(cameras->arena, size, alignof(cog_legacy_node)) : nullptr;
         cameras->nodes = size ? memcpy(nodes, sorted, size) : nullptr;
         cameras->count = table->count;
     }
     cog_arena_reset_to(arena, start);
 }
 
-const cog_node *cog_scene_get_cameras(cog_scene scene, uint32_t *count) {
+const cog_legacy_node *cog_scene_get_cameras(cog_scene scene, uint32_t *count) {
     const cog_scene_table *table = cog_scene_get_table(scene, COG_SCENE_CAMERA, __func__);
     cog_scene_cameras *cameras = table ? cog_scene_get_camera_list(scene, __func__) : nullptr;
     if (cameras) cog_scene_cameras_sort(cameras, table, false);
@@ -90,17 +90,17 @@ cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, floa
 // camera_node's viewport in the target of its last render, its projection over that viewport, and its world
 // transform: false for 0 silently, for a stale node or one without a camera failing call, and
 // before its first render or while its viewport there has no size.
-static bool rendered_view(cog_node camera_node, const char *call, cog_rect *viewport, cog_mat4 *projection,
+static bool rendered_view(cog_legacy_node camera_node, const char *call, cog_rect *viewport, cog_mat4 *projection,
                           cog_mat4 *world) {
     const cog_scene_camera *record = cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call);
     if (!record) {
-        if (cog_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
+        if (cog_legacy_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
         return false;
     }
     *viewport = cog_scene_camera_viewport(&record->camera, record->rendered);
     if (viewport->w <= 0 || viewport->h <= 0) return false;
     *projection = cog_scene_camera_projection(&record->camera, viewport->w, viewport->h);
-    *world = cog_node_get_world_transform(camera_node);
+    *world = cog_legacy_node_get_world_transform(camera_node);
     return true;
 }
 
@@ -123,7 +123,7 @@ static cog_vec3 unproject(cog_mat4 inverse, float x, float y, float depth) {
     return (cog_vec3){p.x / p.w, p.y / p.w, p.z / p.w};
 }
 
-bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray) {
+bool cog_legacy_node_get_camera_ray(cog_legacy_node camera_node, cog_vec2 target_pixel, cog_ray *ray) {
     if (ray) *ray = (cog_ray){};
     cog_rect viewport;
     cog_mat4 projection, world;
@@ -140,7 +140,7 @@ bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ra
     return holds(viewport, target_pixel);
 }
 
-bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position, cog_vec2 *pixel) {
+bool cog_legacy_node_get_camera_target_pixel(cog_legacy_node camera_node, cog_vec3 world_position, cog_vec2 *pixel) {
     if (pixel) *pixel = (cog_vec2){};
     cog_rect viewport;
     cog_mat4 projection, world;

@@ -521,7 +521,7 @@ bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, co
 
 // The attachment.
 
-void cog_node_set_material(cog_node node, cog_material material) {
+void cog_legacy_node_set_material(cog_legacy_node node, cog_material material) {
     if (!material.id) {
         cog_scene_detach(node, COG_SCENE_MATERIAL, __func__);
         return;
@@ -530,7 +530,7 @@ void cog_node_set_material(cog_node node, cog_material material) {
     if (record) *record = material;
 }
 
-cog_material cog_node_get_material(cog_node node) {
+cog_material cog_legacy_node_get_material(cog_legacy_node node) {
     const cog_material *record = cog_scene_get_record(node, COG_SCENE_MATERIAL, __func__);
     return record ? *record : (cog_material){};
 }

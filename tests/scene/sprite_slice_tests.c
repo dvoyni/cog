@@ -169,14 +169,14 @@ static void batching(void) {
     cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_LINEAR, 0);
     cog_gfx_sprite last = white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP, .nine_slice = {4, 4, 4, 4}});
     cog_vec2 size = {40, 40};
-    cog_node plain = sprite_node(white(atlas, (cog_gfx_sprite_desc){}), size, -150, 0),
+    cog_legacy_node plain = sprite_node(white(atlas, (cog_gfx_sprite_desc){}), size, -150, 0),
              sliced = sprite_node(white(atlas, (cog_gfx_sprite_desc){.nine_slice = {4, 4, 4, 4}}), size, -50, 0),
              wrapped = sprite_node(white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP}), size, 50, 0),
              both = sprite_node(last, size, 150, 0);
-    cog_node_set_sprite_color(plain, (cog_color){255, 0, 0, 255});
-    cog_node_set_sprite_color(sliced, (cog_color){0, 255, 0, 255});
-    cog_node_set_sprite_color(wrapped, (cog_color){255, 255, 0, 255});
-    cog_node_set_sprite_color(both, (cog_color){0, 255, 255, 255});
+    cog_legacy_node_set_sprite_color(plain, (cog_color){255, 0, 0, 255});
+    cog_legacy_node_set_sprite_color(sliced, (cog_color){0, 255, 0, 255});
+    cog_legacy_node_set_sprite_color(wrapped, (cog_color){255, 255, 0, 255});
+    cog_legacy_node_set_sprite_color(both, (cog_color){0, 255, 255, 255});
     cog_scene_inspect(true);
     CHECK(settle_sprite(last));
     PROBE({AT(-150, 0), RED}, {AT(-169, 19), RED}, {AT(-50, 0), GREEN}, {AT(-69, 19), GREEN}, {AT(50, 0), YELLOW},
@@ -185,7 +185,7 @@ static void batching(void) {
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(cog_node_get_material(plain).id, pass->draws[0].material.id);
+    CHECK_EQ_UINT(cog_legacy_node_get_material(plain).id, pass->draws[0].material.id);
 }
 
 BODY(batching)
@@ -238,16 +238,16 @@ static void dissolving(void) {
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
     // The frame 48 by 48 from -124 to -76, its left quarter dissolved; the quadrants 24 by 24 from 88 to 112, top at
     // 13, the left half dissolved.
-    cog_node a = cog_node_create(scene, (cog_node){}), b = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(a, dissolve);
-    cog_node_set_material(b, dissolve);
-    cog_node_set_sprite(a, sliced, (cog_vec2){48, 48});
-    cog_node_set_sprite(b, wrapped, (cog_vec2){24, 24});
-    cog_node_set_position(a, (cog_vec3){-100, 0, 0});
-    cog_node_set_position(b, (cog_vec3){100, 1, 0});
+    cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){}), b = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_material(a, dissolve);
+    cog_legacy_node_set_material(b, dissolve);
+    cog_legacy_node_set_sprite(a, sliced, (cog_vec2){48, 48});
+    cog_legacy_node_set_sprite(b, wrapped, (cog_vec2){24, 24});
+    cog_legacy_node_set_position(a, (cog_vec3){-100, 0, 0});
+    cog_legacy_node_set_position(b, (cog_vec3){100, 1, 0});
     const float quarter = 0.25f, half = 0.5f;
-    cog_node_set_material_instance_data(a, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(quarter));
-    cog_node_set_material_instance_data(b, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(half));
+    cog_legacy_node_set_material_instance_data(a, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(quarter));
+    cog_legacy_node_set_material_instance_data(b, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(half));
     cog_scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.

@@ -36,7 +36,7 @@ static const cog_vec2 ORBIT_RADII = {80, 300};   // pixels: near beside the list
 static cog_scene scene;
 static cog_bus music, effects;
 static cog_sound blip;
-static cog_node orbiter, caption;
+static cog_legacy_node orbiter, caption;
 static cog_rng rng;
 static uint32_t step;   // updates since the start
 
@@ -106,7 +106,7 @@ static cog_vec3 orbit_position(float turns) {
 }
 
 static void say(const char *text) {
-    cog_node_set_text(caption, cog_gfx_font_get("cog:fonts/default"), text, &(cog_gfx_text_style){.size = 28});
+    cog_legacy_node_set_text(caption, cog_gfx_font_get("cog:fonts/default"), text, &(cog_gfx_text_style){.size = 28});
 }
 
 // One step of the script, at a fixed sixtieth of a second, so it keeps time however fast the frames come.
@@ -127,7 +127,7 @@ static void update(void *) {
             .bus = effects, .volume = 0.5f, .pitch = pitches[cog_rng_range(&rng, 0, last)],
             .pan = cog_lerp(-0.8f, 0.8f, cog_rng_float(&rng))});
     }
-    cog_node_set_position(orbiter, orbit_position((float)(at % ORBIT) / ORBIT));
+    cog_legacy_node_set_position(orbiter, orbit_position((float)(at % ORBIT) / ORBIT));
 }
 
 // Rendering the scene moves the hum after its node, and the listener after the camera.
@@ -145,32 +145,32 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera is the listener.
     scene = cog_scene_create();
-    cog_node camera = cog_node_create(scene, (cog_node){});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
-    cog_node_set_sound_listener(camera, true);
+    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
+    cog_legacy_node_set_sound_listener(camera, true);
 
     cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_LINEAR});
     cog_gfx_sprite dot = make_disc(atlas, (cog_color){90, 90, 120, 255});
     for (uint32_t i = 0; i < PATH_DOTS; i++) {
-        cog_node node = cog_node_create(scene, (cog_node){});
-        cog_node_set_sprite(node, dot, (cog_vec2){8, 8});
-        cog_node_set_position(node, orbit_position((float)i / PATH_DOTS));
+        cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+        cog_legacy_node_set_sprite(node, dot, (cog_vec2){8, 8});
+        cog_legacy_node_set_position(node, orbit_position((float)i / PATH_DOTS));
     }
-    cog_node listener = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(listener, make_disc(atlas, (cog_color){80, 160, 255, 255}), (cog_vec2){40, 40});
-    orbiter = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(orbiter, make_disc(atlas, (cog_color){255, 150, 40, 255}), (cog_vec2){32, 32});
-    cog_node_set_position(orbiter, orbit_position(0));
-    caption = cog_node_create(scene, (cog_node){});
-    cog_node_set_position(caption, (cog_vec3){0, -330, 0});
+    cog_legacy_node listener = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_sprite(listener, make_disc(atlas, (cog_color){80, 160, 255, 255}), (cog_vec2){40, 40});
+    orbiter = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_sprite(orbiter, make_disc(atlas, (cog_color){255, 150, 40, 255}), (cog_vec2){32, 32});
+    cog_legacy_node_set_position(orbiter, orbit_position(0));
+    caption = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_position(caption, (cog_vec3){0, -330, 0});
 
     // The loops start at once: each voice starts once its sound is ready. Falloff is clamped from 60 pixels out.
     cog_sound_play(make_sound(4 * CHORD_FRAMES, true, music_sample),
                    &(cog_voice_desc){.bus = music, .volume = 0.5f, .loop = true});
     cog_voice hum = cog_sound_play(make_sound(RATE / 2, false, hum_sample), &(cog_voice_desc){
         .loop = true, .spatial = true, .position = orbit_position(0), .min_distance = 60, .max_distance = 2000});
-    cog_node_set_sound_emitter(orbiter, hum);
+    cog_legacy_node_set_sound_emitter(orbiter, hum);
 
     cog_on_update(update, nullptr);
     cog_on_render(render, nullptr);

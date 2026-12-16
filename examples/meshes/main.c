@@ -21,7 +21,7 @@
 // Updates per second; each moves the scene on by one step of 1/RATE seconds.
 enum { RATE = 60 };
 
-static cog_node cube, pyramid, circling_light, marker;
+static cog_legacy_node cube, pyramid, circling_light, marker;
 static float seconds;   // the updates' time
 
 // The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its CogLitMaterial: a vec4f, a vec3f
@@ -68,11 +68,11 @@ static cog_mesh make_pyramid(void) {
 }
 
 // A node of scene drawing mesh with material, at position, scaled uniformly by scale.
-static cog_node mesh_node(cog_scene scene, cog_mesh mesh, cog_material material, cog_vec3 position, float scale) {
-    cog_node node = cog_node_create(scene, (cog_node){0});
-    cog_node_set_mesh(node, mesh);
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, position, cog_quat_identity(), (cog_vec3){scale, scale, scale});
+static cog_legacy_node mesh_node(cog_scene scene, cog_mesh mesh, cog_material material, cog_vec3 position, float scale) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_mesh(node, mesh);
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_transform(node, position, cog_quat_identity(), (cog_vec3){scale, scale, scale});
     return node;
 }
 
@@ -86,10 +86,10 @@ static void update(void *payload) {
     (void)payload;
     seconds += 1.0f / RATE;
     cog_vec3 position = circling_position(seconds);
-    cog_node_set_position(circling_light, position);
-    cog_node_set_position(marker, position);
-    cog_node_set_rotation(cube, cog_quat_from_euler(cog_deg_to_rad(20), 0.6f * seconds, 0));
-    cog_node_set_rotation(pyramid, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, -0.4f * seconds));
+    cog_legacy_node_set_position(circling_light, position);
+    cog_legacy_node_set_position(marker, position);
+    cog_legacy_node_set_rotation(cube, cog_quat_from_euler(cog_deg_to_rad(20), 0.6f * seconds, 0));
+    cog_legacy_node_set_rotation(pyramid, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, -0.4f * seconds));
 }
 
 int main(void) {
@@ -101,16 +101,16 @@ int main(void) {
 
     // Above and in front of the scene, looking down on it by 22 degrees. Layer 2 holds the sphere the directional and
     // spot lights leave out, so the camera draws layers 1 and 2.
-    cog_node camera = cog_node_create(scene, (cog_node){0});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50),
+    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50),
                                               .layers = 1 | 2, .clear_color = {14, 16, 24, 255}});
-    cog_node_set_transform(camera, (cog_vec3){0, 4, 8.5f},
+    cog_legacy_node_set_transform(camera, (cog_vec3){0, 4, 8.5f},
                            cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), (cog_vec3){1, 1, 1});
 
     // The ground: the plane, 1 by 1 facing +Y, stretched to 40 by 30, past the camera's view.
     cog_material concrete = lit((cog_vec3){0.35f, 0.35f, 0.38f}, 0, 0.85f, (cog_vec3){0});
-    cog_node ground = mesh_node(scene, cog_mesh_get("cog:meshes/plane"), concrete, (cog_vec3){0, 0, -5}, 1);
-    cog_node_set_scale(ground, (cog_vec3){40, 1, 30});
+    cog_legacy_node ground = mesh_node(scene, cog_mesh_get("cog:meshes/plane"), concrete, (cog_vec3){0, 0, -5}, 1);
+    cog_legacy_node_set_scale(ground, (cog_vec3){40, 1, 30});
 
     // The back row: spheres of diameter 1.4 resting on the ground, from dielectric to metal, glossy to rough.
     static const struct {
@@ -134,28 +134,28 @@ int main(void) {
     cube = mesh_node(scene, cog_mesh_get("cog:meshes/cube"), teal, (cog_vec3){-3, 0.8f, 1.5f}, 1.1f);
     pyramid = mesh_node(scene, make_pyramid(), lit((cog_vec3){0.85f, 0.45f, 0.25f}, 0, 0.55f, (cog_vec3){0}),
                         (cog_vec3){0, 0, 1.5f}, 1.6f);
-    cog_node left_out = mesh_node(scene, sphere, lit((cog_vec3){0.90f, 0.90f, 0.90f}, 0, 0.50f, (cog_vec3){0}),
+    cog_legacy_node left_out = mesh_node(scene, sphere, lit((cog_vec3){0.90f, 0.90f, 0.90f}, 0, 0.50f, (cog_vec3){0}),
                                   (cog_vec3){3, 0.7f, 1.5f}, 1.4f);
-    cog_node_set_layers(left_out, 2);
+    cog_legacy_node_set_layers(left_out, 2);
 
     // The lights. The directional light shines down its -Z axis: tilted 50 degrees down and turned 35 to come from
     // the front left. Like the spot light, it lights layer 1 alone, its default.
-    cog_node sun = cog_node_create(scene, (cog_node){0});
-    cog_node_set_rotation(sun, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0));
-    cog_node_set_light(sun, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 0.96f, 0.88f}, .intensity = 2.2f});
+    cog_legacy_node sun = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_rotation(sun, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0));
+    cog_legacy_node_set_light(sun, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .color = {1, 0.96f, 0.88f}, .intensity = 2.2f});
 
-    cog_node spot = cog_node_create(scene, (cog_node){0});
-    cog_node_set_transform(spot, (cog_vec3){0, 4, 1.5f}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0},
+    cog_legacy_node spot = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_transform(spot, (cog_vec3){0, 4, 1.5f}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0},
                                                                                    cog_deg_to_rad(-90)),
                            (cog_vec3){1, 1, 1});
-    cog_node_set_light(spot, &(cog_light){.type = COG_LIGHT_SPOT, .color = {1, 0.8f, 0.55f}, .intensity = 30,
+    cog_legacy_node_set_light(spot, &(cog_light){.type = COG_LIGHT_SPOT, .color = {1, 0.8f, 0.55f}, .intensity = 30,
                                           .range = 8, .inner_angle = cog_deg_to_rad(18),
                                           .outer_angle = cog_deg_to_rad(28)});
 
     // The circling light lights both layers; its marker, a small sphere that only glows, travels with it.
-    circling_light = cog_node_create(scene, (cog_node){0});
-    cog_node_set_position(circling_light, circling_position(0));
-    cog_node_set_light(circling_light, &(cog_light){.type = COG_LIGHT_POINT, .color = {0.45f, 0.65f, 1},
+    circling_light = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_position(circling_light, circling_position(0));
+    cog_legacy_node_set_light(circling_light, &(cog_light){.type = COG_LIGHT_POINT, .color = {0.45f, 0.65f, 1},
                                                     .intensity = 18, .range = 9, .layers = 1 | 2});
     marker = mesh_node(scene, sphere, lit((cog_vec3){0}, 0, 1, (cog_vec3){0.6f, 0.8f, 1}), circling_position(0),
                        0.25f);
