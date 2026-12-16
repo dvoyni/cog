@@ -1,5 +1,5 @@
-// ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities, components, tables and
-// chunks through (architecture.md, ECS). The pool and versions join it with the tickets that build them.
+// ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities, components, tables,
+// chunks and queries through (architecture.md, ECS). The pool and versions join it with the tickets that build them.
 
 #ifndef COG_ECS_H
 #define COG_ECS_H
@@ -72,6 +72,13 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 
 void ecs_command_buffers_destroy(ecs_world *world);
 
+// Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
+// ecs_queries_destroy frees world's and makes their handles stale.
+typedef struct ecs_query ecs_query;
+
+void ecs_queries_match(ecs_world *world, ecs_table *table);
+void ecs_queries_destroy(ecs_world *world);
+
 // The paged index (architecture.md, ECS, Storage): an entity's index maps to its record, ECS_PAGE_RECORDS to a page,
 // so finding it is one load and a compare. Index 0 is never given, so {0} is no entity. A record's generation is its
 // entity's while the index is reserved or alive, and 0 while it is free, which no entity has. An entity is alive once
@@ -103,6 +110,9 @@ struct ecs_world {
     uint32_t buffer_count;
     ecs_command_buffer *pool;                       // the buffers free to take
     ecs_command_buffer *queue_first, *queue_last;   // the buffers submitted, in order
+
+    ecs_query **queries; // in no order
+    uint32_t query_count, query_capacity;
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.

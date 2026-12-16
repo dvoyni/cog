@@ -145,8 +145,8 @@ static void counting_free(void *, void *ptr) {
 
 TEST_CHILD(destroys_a_full_world) {
     cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
-    // What lasts for the process: a registered component, the handles' tables of worlds and command buffers, made by
-    // the first of each, and the thread's arena, which recording sorts in.
+    // What lasts for the process: a registered component, the handles' tables of worlds, command buffers and queries,
+    // made by the first of each, and the thread's arena, which recording sorts in.
     cog_component allocated = cog_component_register("allocated", 16);
     cog_arena *arena = cog_get_thread_arena();
     size_t mark = cog_arena_mark(arena);
@@ -154,6 +154,7 @@ TEST_CHILD(destroys_a_full_world) {
     cog_arena_reset_to(arena, mark);
     cog_world first_world = cog_world_create();
     cog_world_get_command_buffer(first_world);
+    cog_query_create(first_world, nullptr, 0);
     cog_world_destroy(first_world);
     int before = live;
 
@@ -173,6 +174,16 @@ TEST_CHILD(destroys_a_full_world) {
     cog_command_buffer_create_entities(buffer, 1, &allocated, nullptr, 1, nullptr);
     cog_world_submit(world, buffer);
     cog_command_buffer_create_entities(cog_world_get_command_buffer(world), 1, &allocated, nullptr, 1, nullptr);
+    // Queries: one walked, one destroyed, and one made before a table it matches.
+    cog_query walked = cog_query_create(world, (cog_term[]){{allocated, 0}}, 1);
+    uint32_t chunk_count;
+    cog_query_chunks(walked, &chunk_count);
+    cog_query_destroy(cog_query_create(world, (cog_term[]){{allocated, COG_TERM_WITHOUT}}, 1));
+    cog_query_create(world, nullptr, 0);
+    buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM}, nullptr, 1, nullptr);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
     CHECK(live > before + 3);
     cog_world_destroy(world);
     CHECK_EQ_INT(before, live);
