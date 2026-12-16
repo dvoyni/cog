@@ -1,0 +1,9 @@
+# What libcog.a takes from IOKit (architecture.md, Build: Cross-compiled).
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _IOPMAssertionCreateWithName, _IOPMAssertionRelease, _IOPMCopyAssertionsByProcess ]
+...

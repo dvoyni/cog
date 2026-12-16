@@ -1,0 +1,7 @@
+# Wickwalk's second level. A setting a line: its name, a space and its value (levels.c).
+name The Mossy Court
+map levels/court.map
+wisps 4
+speed 28
+cube materials/jade
+sphere materials/moss

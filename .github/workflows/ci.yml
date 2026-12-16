@@ -1,0 +1,672 @@
+# cog's CI (architecture.md, Testing): one job per system, each building what
+# it tests and running the harness. setup-zig installs build.zig.zon's
+# minimum_zig_version, the one Zig build.zig accepts. Linux and macOS build
+# the zips between them and upload them, Linux the tools zips too; a v* tag
+# publishes them as a release once every job has passed.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+# bash's pipefail, which GitHub sets, fails a step whose zig build fails
+# although tee does not. Each step appends to zig-build.log, which a failing
+# job keeps as an artifact.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
+      # Testing): uinput and the event nodes it makes open read-write for the
+      # runner's user, the nodes through a udev rule as udev makes them.
+      - name: uinput
+        run: |
+          sudo modprobe uinput
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
+          sudo udevadm control --reload-rules
+          sudo chmod 0666 /dev/uinput
+      # check-vendor and check-web read the libraries with llvm-nm, which reads
+      # wasm too; zip and check-zip pack and unpack with zip and unzip. The
+      # X11 tests run under Xvfb, at 24 bits and never resetting as its last
+      # client leaves, on lavapipe's Vulkan, and under openbox where they
+      # need a window manager, which xprop waits for; the keys' tests post
+      # keys through libXtst, and their labels come through xkbcommon-x11;
+      # Adwaita is the cursor theme whose cursors they read.
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 llvm mesa-vulkan-drivers openbox unzip x11-utils xvfb zip
+      # cogtool's Android bundles, in the tests and test-apk below, take the
+      # newest build-tools of 35 or later and platform 35's android.jar from the
+      # runner's SDK, and run apksigner and keytool on its JDK.
+      - name: Android SDK
+        run: (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
+      # run-minimal runs the example's program as copied into its folder, and
+      # Zig's build runner, which starts each child by fork, may fork another
+      # while it writes that copy: the child holds the copy open for writing
+      # until it execs, and starting the program then fails with FileBusy
+      # (ETXTBSY). So it runs in a build of its own after the examples are
+      # built, whose cached copy nothing writes.
+      - name: Debug
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor check-web examples 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal 2>&1 | tee -a zig-build.log
+      - name: ReleaseFast
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Single-thread
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - name: ReleaseSmall
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # Minimising needs a window manager: the whole suite again under
+      # openbox, in both thread modes.
+      - name: Openbox
+        if: ${{ !cancelled() }}
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dsingle-thread 2>&1 | tee -a zig-build.log
+      # The whole suite in both thread modes under Xvfb and a Wayland
+      # compositor: under weston, which lacks fifo-v1, for the last resort,
+      # with its output at scale 1 and at scale 2, and under mutter from GNOME
+      # 48, which offers it, so every window but the X11 tests' is Wayland's
+      # there, from a container, the runner's own being older.
+      # Neither offers xdg-decoration, so libdecor decorates the window, with
+      # its Cairo plugin: GTK's, which Ubuntu recommends, logs criticals under
+      # a compositor without a seat, as headless weston is.
+      - name: Wayland
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
+          for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
+            for mode in -Dsingle-thread=false -Dsingle-thread; do
+              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test $mode 2>&1 | tee -a zig-build.log
+            done
+          done
+      # The web's smoke run and the test programs (architecture.md, Testing)
+      # in Playwright's Chromium, under Xvfb, where runner.js runs it headed,
+      # in the web's debug and release modes. Playwright and its Chromium,
+      # with the system libraries Chromium needs, go into the runner's
+      # temporary folder, where smoke.js and runner.js find them.
+      - name: Web
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ runner.temp }}/web/node_modules
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web" --no-save --no-fund --no-audit playwright@1.66.0
+          "$RUNNER_TEMP/web/node_modules/.bin/playwright" install --with-deps chromium
+          for optimize in Debug ReleaseSmall; do
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test-web -Doptimize=$optimize 2>&1 | tee -a zig-build.log
+            xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dtarget=wasm32-wasi -Doptimize=$optimize 2>&1 | tee -a zig-build.log
+          done
+      # The runner's NDK, which build.zig finds through ANDROID_NDK_HOME,
+      # builds the Android zips.
+      - name: Zips
+        if: ${{ !cancelled() }}
+        run: |
+          for target in x86_64-linux-gnu aarch64-linux-gnu x86_64-windows-gnu aarch64-windows-gnu aarch64-linux-android x86_64-linux-android wasm32-wasi; do
+            release=ReleaseFast
+            if [ "$target" = wasm32-wasi ]; then release=ReleaseSmall; fi
+            for optimize in Debug "$release"; do
+              zig build zip check-zip check-headers check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+            done
+          done
+      # An example linked by zig cc from each web zip with its README's line,
+      # outside cog's build, runs in Playwright's Chromium under Xvfb, as the
+      # Web step installed it (architecture.md, Testing).
+      - name: Web zips
+        if: ${{ !cancelled() }}
+        env:
+          NODE_PATH: ${{ runner.temp }}/web/node_modules
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/web/browsers
+        run: |
+          for zip in zig-out/cog-*-web-wasm32-*.zip; do
+            GAME=examples/debug/main.c RUN="node $PWD/tests/web/zip_game.js" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/zip_links.sh "$zip" cc "zig cc -target wasm32-wasi" 2>&1 | tee -a zig-build.log
+          done
+      # Android's offscreen tests on an x86_64 API 34 emulator with KVM
+      # (architecture.md, Testing), through adb shell, in both thread modes,
+      # then every example's APK installed and started there:
+      # the Debug run links the libcog.a the zip above published. KVM opens to
+      # the runner's user through a udev rule, as udev makes its node. The
+      # action runs each line of its script with sh, which has no pipefail.
+      - name: KVM
+        if: ${{ !cancelled() }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-cog-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android
+        if: ${{ !cancelled() }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
+            bash -o pipefail -c 'zig build test -Dtarget=x86_64-linux-android -Dsingle-thread 2>&1 | tee -a zig-build.log'
+            bash -o pipefail -c 'zig build test-apk -Dtarget=x86_64-linux-android 2>&1 | tee -a zig-build.log'
+      # cogtool for every desktop host, each in a tools zip of its own, which
+      # the upload below takes beside the target zips (architecture.md, Libraries).
+      - name: Tools zips
+        if: ${{ !cancelled() }}
+        run: zig build tools-zip check-tools-zip 2>&1 | tee -a zig-build.log
+      # Android's classes.dex, rebuilt from CogActivity.java with the JDK, the
+      # build-tools and the platform tools/dex/dex.c pins, must be the committed
+      # one (architecture.md, Platform code). It comes after the emulator's
+      # step, whose SDK tools run on the runner's own JDK, since setup-java's
+      # JAVA_HOME holds for every step after it.
+      - uses: actions/setup-java@v5
+        if: ${{ !cancelled() }}
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Dex
+        if: ${{ !cancelled() }}
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-35" >/dev/null
+          zig build dex 2>&1 | tee -a zig-build.log
+          git diff --exit-code -- src/platform/android/classes.dex
+      # The zips link without Zig (architecture.md, Testing): gcc links a
+      # program with each Linux zip's README lines and runs it, arm64's
+      # through a cross gcc under QEMU, and g++ compiles cog.h as C++.
+      - name: gcc
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          for zip in zig-out/cog-*-linux-x86_64-*.zip; do
+            tests/build/zip_links.sh "$zip" cc gcc
+          done
+          for zip in zig-out/cog-*-linux-aarch64-*.zip; do
+            RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu" tests/build/zip_links.sh "$zip" cc aarch64-linux-gnu-gcc
+          done
+          g++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips-linux
+          path: zig-out/*.zip
+          if-no-files-found: error
+      # Coverage (architecture.md, Testing), kept to a run that is still passing.
+      - name: Coverage
+        run: sudo apt-get install -y kcov && xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dkcov 2>&1 | tee -a zig-build.log
+      - uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: zig-out/kcov/kcov-merged/cobertura.xml
+          disable_search: true
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      # The gamepad tests make virtual pads through /dev/uinput (architecture.md,
+      # Testing): uinput and the event nodes it makes open read-write for the
+      # runner's user, the nodes through a udev rule as udev makes them.
+      - name: uinput
+        run: |
+          sudo modprobe uinput
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", MODE="0666"' | sudo tee /etc/udev/rules.d/99-cog-uinput.rules
+          sudo udevadm control --reload-rules
+          sudo chmod 0666 /dev/uinput
+      # The X11 tests run as on the Linux job.
+      - run: sudo apt-get update && sudo apt-get install -y adwaita-icon-theme dbus-daemon desktop-file-utils libvulkan1 libxkbcommon-x11-0 libxtst6 mesa-vulkan-drivers openbox x11-utils xvfb
+      # run-minimal runs in a build of its own, as on the Linux job.
+      - name: Debug
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor examples 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build run-minimal 2>&1 | tee -a zig-build.log
+      - name: ReleaseFast
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build install test check-headers check-wgpu check-vendor -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Single-thread
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - name: ReleaseSmall
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # Minimising needs a window manager: the whole suite again under
+      # openbox, in both thread modes.
+      - name: Openbox
+        if: ${{ !cancelled() }}
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test 2>&1 | tee -a zig-build.log
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' tests/build/with_openbox.sh zig build test -Dsingle-thread 2>&1 | tee -a zig-build.log
+      # The suite runs under the Wayland compositors as on the Linux job.
+      - name: Wayland
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y --no-install-recommends weston libdecor-0-0 libdecor-0-plugin-1-cairo
+          for compositor in tests/build/with_weston.sh "tests/build/with_weston.sh --scale=2" tests/build/with_mutter.sh; do
+            for mode in -Dsingle-thread=false -Dsingle-thread; do
+              xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' $compositor zig build test $mode 2>&1 | tee -a zig-build.log
+            done
+          done
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-linux-arm64
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  # check-vendor needs an nm, so it checks the Windows libraries on the Linux
+  # job, which builds their zips.
+  windows:
+    runs-on: windows-latest
+    # Each test step has a time limit of its own, so that a test waiting forever fails its step and the steps after
+    # it still run, the last saying what it waited in.
+    timeout-minutes: 45
+    env:
+      COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - name: Trace folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
+      # The hosted agent's console covers the real-input tests' window, which Windows does not raise over it, and
+      # takes the foreground back as each test's process ends: it is minimised, the agent left running. It shows in
+      # conhost's own window on windows-11-arm, which Windows gives the console's process, and in Windows Terminal's
+      # on windows-latest, over the screen's centre, where the test window opens, its pseudoconsole's window owned by
+      # the terminal's. windows-arm64 runs this step too.
+      - &minimise-agent-console
+        name: Minimise the hosted agent's console
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ConsoleWindows {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint command);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+              [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+              public static uint ProcessIdOf(IntPtr window) {
+                  uint processId;
+                  GetWindowThreadProcessId(window, out processId);
+                  return processId;
+              }
+              // The shown top-level windows of the consoles of the process processId: conhost's own, of class
+              // ConsoleWindowClass, or the terminal's that owns its pseudoconsole's, of class PseudoConsoleWindow.
+              public static List<IntPtr> ShownOf(uint processId) {
+                  var shown = new List<IntPtr>();
+                  foreach (string className in new[] { "ConsoleWindowClass", "PseudoConsoleWindow" }) {
+                      for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, className, null); window != IntPtr.Zero;
+                           window = FindWindowEx(IntPtr.Zero, window, className, null)) {
+                          if (ProcessIdOf(window) != processId) continue;
+                          const uint gwOwner = 4;
+                          IntPtr shownWindow = className == "PseudoConsoleWindow" ? GetWindow(window, gwOwner) : window;
+                          if (shownWindow != IntPtr.Zero && IsWindowVisible(shownWindow)) shown.Add(shownWindow);
+                      }
+                  }
+                  return shown;
+              }
+              public static void Minimize(IntPtr window) {
+                  const int swMinimize = 6;
+                  ShowWindowAsync(window, swMinimize);
+              }
+          }
+          '@
+          foreach ($agent in Get-Process hosted-compute-agent -ErrorAction SilentlyContinue) {
+            foreach ($window in [ConsoleWindows]::ShownOf($agent.Id)) {
+              $shownBy = (Get-Process -Id ([ConsoleWindows]::ProcessIdOf($window)) -ErrorAction SilentlyContinue).ProcessName
+              [ConsoleWindows]::Minimize($window)
+              for ($waited = 0; -not [ConsoleWindows]::IsIconic($window) -and $waited -lt 10; $waited++) { Start-Sleep -Seconds 1 }
+              $state = if ([ConsoleWindows]::IsIconic($window)) { 'minimised' } else { 'still shown' }
+              Write-Host "hosted-compute-agent.exe's console, process $($agent.Id), shown by $shownBy.exe: $state"
+            }
+          }
+      - name: Debug
+        timeout-minutes: 12
+        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
+      - name: ReleaseFast
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build install test check-headers check-wgpu -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Single-thread
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - name: ReleaseSmall
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # A test step stopped at its time limit leaves a trace file for each test program it stopped, naming the test
+      # it was in (architecture.md, Testing), and the windows shown then say what may have kept a real-input test
+      # waiting for its input.
+      - name: What a stopped step was running
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem $env:COG_TEST_TRACE -File | ForEach-Object { Write-Host "$($_.BaseName) was running $(Get-Content $_.FullName)" }
+          Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object { Write-Host "Shown: $($_.ProcessName).exe, process $($_.Id), titled '$($_.MainWindowTitle)'" }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-windows
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  # The same as Windows, on Windows' arm64 build, whose wgpu-native is our
+  # fork's aarch64-pc-windows-gnullvm build (architecture.md, Targets).
+  windows-arm64:
+    runs-on: windows-11-arm
+    # Each test step has a time limit of its own, so that a test waiting forever fails its step and the steps after
+    # it still run, the last saying what it waited in.
+    timeout-minutes: 45
+    env:
+      COG_TEST_TRACE: ${{ github.workspace }}/cog-test-trace
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - name: Trace folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force $env:COG_TEST_TRACE | Out-Null
+      # The image opens a full-screen, topmost Microsoft account sign-in window as the session starts, and Start and
+      # Search open a moment after it goes: each covers the real-input tests' window and keeps the foreground. Each
+      # shown window's host is stopped by its own process ID; Windows restarts Start's and Search's with them closed.
+      - name: Close the sign-in window, Start and Search
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ShownWindows {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+              static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("dwmapi.dll")]
+              static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+              // The top-level windows of class className, or titled title, null for any, that are visible and not
+              // cloaked, as closed shell surfaces are. FindWindowEx, unlike EnumWindows, also finds a Store app's
+              // windows, such as CoreWindows.
+              static List<IntPtr> Shown(string className, string title) {
+                  var shown = new List<IntPtr>();
+                  for (IntPtr window = FindWindowEx(IntPtr.Zero, IntPtr.Zero, className, title); window != IntPtr.Zero;
+                       window = FindWindowEx(IntPtr.Zero, window, className, title)) {
+                      const int dwmwaCloaked = 14;
+                      int cloaked;
+                      if (DwmGetWindowAttribute(window, dwmwaCloaked, out cloaked, sizeof(int)) != 0) cloaked = 0;
+                      if (IsWindowVisible(window) && cloaked == 0) shown.Add(window);
+                  }
+                  return shown;
+              }
+              static uint ProcessIdOf(IntPtr window) {
+                  uint processId;
+                  GetWindowThreadProcessId(window, out processId);
+                  return processId;
+              }
+              // The processes of the shown top-level windows titled title.
+              public static List<uint> ProcessIdsOfTitle(string title) {
+                  return Shown(null, title).ConvertAll(ProcessIdOf);
+              }
+          }
+          '@
+          # Whether a shown window titled title had its host, of processName, stopped.
+          function Stop-HostOfShownWindow([string]$title, [string]$processName) {
+            $stopped = $false
+            foreach ($processId in [ShownWindows]::ProcessIdsOfTitle($title) | Sort-Object -Unique) {
+              $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+              if ($process -and $process.ProcessName -eq $processName) {
+                Write-Host "Stopping $processName.exe, process $processId, whose window titled $title is shown"
+                Stop-Process -Id $processId -Force
+                Wait-Process -Id $processId -ErrorAction SilentlyContinue
+                $stopped = $true
+              } elseif ($process) {
+                Write-Host "A shown window titled $title belongs to $($process.ProcessName).exe, process ${processId}: left open"
+              }
+            }
+            return $stopped
+          }
+          Stop-HostOfShownWindow 'Microsoft account' 'WWAHost' | Out-Null
+          # Start and Search show a moment after the sign-in window goes, so they are watched for a minute, and until
+          # ten seconds have passed with neither shown since one was stopped.
+          $quietSince = $null
+          for ($watched = 0; $watched -lt 60; $watched += 2) {
+            $stoppedStart = Stop-HostOfShownWindow 'Start' 'StartMenuExperienceHost'
+            $stoppedSearch = Stop-HostOfShownWindow 'Search' 'SearchHost'
+            if ($stoppedStart -or $stoppedSearch) { $quietSince = $watched }
+            elseif ($null -ne $quietSince -and $watched - $quietSince -ge 10) { break }
+            Start-Sleep -Seconds 2
+          }
+      - *minimise-agent-console
+      - name: Debug
+        timeout-minutes: 12
+        run: zig build install test check-headers check-wgpu examples run-minimal 2>&1 | tee -a zig-build.log
+      - name: ReleaseFast
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build install test check-headers check-wgpu -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      - name: Single-thread
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build test check-headers check-wgpu -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - name: ReleaseSmall
+        timeout-minutes: 12
+        if: ${{ !cancelled() }}
+        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # check-tools-zip runs the arm64 cogtool from its tools zip. Git Bash
+      # lacks zip and unzip, and the Linux job checks the zips' listings.
+      - name: Tools zips
+        if: ${{ !cancelled() }}
+        run: |
+          choco install zip unzip --no-progress -y
+          zig build check-tools-zip 2>&1 | tee -a zig-build.log
+      # A test step stopped at its time limit leaves a trace file for each test program it stopped, naming the test
+      # it was in (architecture.md, Testing), and the windows shown then say what may have kept a real-input test
+      # waiting for its input.
+      - name: What a stopped step was running
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem $env:COG_TEST_TRACE -File | ForEach-Object { Write-Host "$($_.BaseName) was running $(Get-Content $_.FullName)" }
+          Get-Process | Where-Object MainWindowHandle -ne 0 | ForEach-Object { Write-Host "Shown: $($_.ProcessName).exe, process $($_.Id), titled '$($_.MainWindowTitle)'" }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-windows-arm64
+          path: zig-build.log
+          if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      # A window never drawn fails on CI (tests/run.h), so nothing may cover
+      # the test windows: the display stays awake for the whole job, held by
+      # caffeinate until the last step stops it, with display sleep and the
+      # screensaver turned off where the runner allows.
+      - name: Display awake
+        run: |
+          sudo pmset -a displaysleep 0 sleep 0 || echo "pmset refused: display sleep left as it is"
+          defaults -currentHost write com.apple.screensaver idleTime -int 0
+          nohup caffeinate -dimsu > /dev/null 2>&1 &
+          echo "CAFFEINATE_PID=$!" >> "$GITHUB_ENV"
+      - name: Debug
+        run: zig build install test check-headers check-wgpu check-vendor examples run-minimal run-files 2>&1 | tee -a zig-build.log
+      - name: ReleaseFast
+        if: ${{ !cancelled() }}
+        run: zig build install test check-headers check-wgpu check-vendor run-files -Doptimize=ReleaseFast 2>&1 | tee -a zig-build.log
+      # Every example builds in both thread modes, and the files example,
+      # which opens no window, runs to its end in each.
+      - name: Single-thread
+        if: ${{ !cancelled() }}
+        run: zig build test check-headers check-wgpu examples run-files -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - name: ReleaseSmall
+        if: ${{ !cancelled() }}
+        run: zig build test -Doptimize=ReleaseSmall 2>&1 | tee -a zig-build.log
+      # check-headers runs its programs, which dyld refuses for iOS and the
+      # Simulator outside an app or simctl, so the macOS steps above check them.
+      - name: Zips
+        if: ${{ !cancelled() }}
+        run: |
+          for target in aarch64-macos aarch64-ios aarch64-ios-simulator; do
+            for optimize in Debug ReleaseFast; do
+              zig build zip check-zip check-vendor examples -Dtarget="$target" -Doptimize="$optimize" 2>&1 | tee -a zig-build.log
+            done
+          done
+      # The minimal example, built for the Simulator and bundled by the host's
+      # cogtool, which the Debug step installed, starts in a Simulator device
+      # of the script's own, booted with no window, and logs cog's start line.
+      - name: Simulator app
+        if: ${{ !cancelled() }}
+        run: |
+          zig build examples -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
+          tests/build/simulator_app.sh zig-out/bin/cogtool zig-out/examples/minimal zig-out/cog-*-ios-aarch64-simulator-debug.zip 2>&1 | tee -a zig-build.log
+      # Apple clang links a program with the macOS zips' README lines and runs
+      # it, links one with the iOS zips' lines, for the device's SDK and the
+      # Simulator's, and clang++ compiles cog.h as C++.
+      - name: Apple clang
+        if: ${{ !cancelled() }}
+        run: |
+          for zip in zig-out/cog-*-macos-aarch64-*.zip; do
+            tests/build/zip_links.sh "$zip" cc clang
+          done
+          for zip in zig-out/cog-*-ios-aarch64-debug.zip zig-out/cog-*-ios-aarch64-release.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphoneos clang -target arm64-apple-ios15.0"
+          done
+          for zip in zig-out/cog-*-ios-aarch64-simulator-*.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" cc "xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator"
+          done
+          clang++ -std=c++11 -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only tests/headers/cxx.cpp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zips-macos
+          path: zig-out/*.zip
+          if-no-files-found: error
+      # iOS's tests spawned in the Simulator (architecture.md, Testing), in both
+      # thread modes, on a device of the job's own: an iPhone of the newest iOS
+      # runtime the runner has, any one, as the Simulator's GPU is the Mac's,
+      # booted headless. Where a spawned process gets no Metal, the runner
+      # runs each test program as a Simulator app instead, saying so, and a
+      # failure there fails the step too. Every skipped test is listed with
+      # its reason. They come after the zips' upload, so a failing run leaves
+      # the zips and every check before it.
+      - name: Simulator booted
+        if: ${{ !cancelled() }}
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last')
+          iphone=$(jq -r '[.supportedDeviceTypes[] | select(.productFamily == "iPhone")] | last | .identifier' <<< "$runtime")
+          udid=$(xcrun simctl create cog-tests "$iphone" "$(jq -r .identifier <<< "$runtime")")
+          xcrun simctl bootstatus "$udid" -b
+      - name: Simulator
+        if: ${{ !cancelled() }}
+        run: zig build test -Dtarget=aarch64-ios-simulator 2>&1 | tee -a zig-build.log
+      - name: Simulator single-thread
+        if: ${{ !cancelled() }}
+        run: zig build test -Dtarget=aarch64-ios-simulator -Dsingle-thread 2>&1 | tee -a zig-build.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-macos
+          path: zig-build.log
+          if-no-files-found: ignore
+      - name: Display sleep allowed again
+        if: ${{ always() && env.CAFFEINATE_PID != '' }}
+        run: kill "$CAFFEINATE_PID"
+
+  # The published macOS zips link on Linux with zig cc and no SDK: against
+  # libcog.dylib, and against libcog.a with the framework stubs
+  # (architecture.md, Build).
+  macos-from-linux:
+    needs: macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips-macos
+          path: zips
+      - run: |
+          for zip in zips/cog-*-macos-aarch64-*.zip; do
+            RUN=none tests/build/zip_links.sh "$zip" "zig cc"
+          done
+
+  # MSVC links the published Windows zips' cog.dll through its import library
+  # and runs the program with the DLL beside it, and compiles cog.h as C++:
+  # x86_64's on windows-latest, and arm64's with MSVC's arm64 tools on
+  # windows-11-arm. zig cc, a MinGW-ABI toolchain, links them with the
+  # README's cc lines, against libcog.a and the DLL, and runs them there too:
+  # the Linux job's check-zip links them but cannot run them.
+  # Git Bash leaves cl's /options unconverted, and lacks unzip.
+  windows-msvc:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            zip_target: windows-x86_64
+            msvc_arch: x64
+          - runner: windows-11-arm
+            zip_target: windows-aarch64
+            msvc_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      MSYS2_ARG_CONV_EXCL: '*'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips-linux
+          path: zips
+      - run: choco install unzip --no-progress -y
+      - run: |
+          for zip in zips/cog-*-${{ matrix.zip_target }}-*.zip; do
+            tests/build/zip_links.sh "$zip" cl
+            tests/build/zip_links.sh "$zip" cc "zig cc"
+          done
+          cl /nologo /std:c++14 /W4 /WX /EHsc /Iinclude /Zs tests/headers/cxx.cpp
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, linux-arm64, windows, windows-arm64, macos, macos-from-linux, windows-msvc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: zips-*
+          path: zips
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes zips/*.zip
+        env:
+          GH_TOKEN: ${{ github.token }}

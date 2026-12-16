@@ -1,0 +1,566 @@
+// Culling, sorting by blend and instanced batching (api.md, scene; architecture.md, Scene, Materials, Instancing and
+// Render pipelines), read through scene's inspection hook (spec-v0.1.0.md, Testing Decisions) and at probe pixels: the
+// world bounds of boxes under transforms and the frustum's reach, in this process; then, each in a child stepping an
+// offscreen cog_test_run, a thousand nodes as one draw, culling to the frustum, nodes left out, the order by blend and
+// depth, draws per mesh and material, stale and loading meshes and materials, and blended sprites in tree order.
+
+#include "core/core.h"
+#include "gfx/gfx.h"
+#include "scene/scene.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// ---- world bounds and the frustum, with no device
+
+TEST(a_box_under_a_rotation_scale_and_translation_is_bounded_by_its_eight_corners) {
+    cog_box box = {{-1, -2, -3}, {1, 2, 3}};
+    // A quarter turn about Z takes X onto Y; then scale 2 on each axis, and a move.
+    cog_mat4 m = cog_mat4_trs((cog_vec3){10, 20, 30}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 2),
+                              (cog_vec3){2, 2, 2});
+    cog_box world = cog_scene_box_transform(box, m);
+    CHECK_EQ_FLOAT(10 - 4, world.min.x, 1e-4f);
+    CHECK_EQ_FLOAT(10 + 4, world.max.x, 1e-4f);
+    CHECK_EQ_FLOAT(20 - 2, world.min.y, 1e-4f);
+    CHECK_EQ_FLOAT(20 + 2, world.max.y, 1e-4f);
+    CHECK_EQ_FLOAT(30 - 6, world.min.z, 1e-4f);
+    CHECK_EQ_FLOAT(30 + 6, world.max.z, 1e-4f);
+    // An eighth turn widens it to the rotated corners' reach.
+    world = cog_scene_box_transform((cog_box){{-1, -1, 0}, {1, 1, 0}},
+                                    cog_mat4_from_quat(cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 4)));
+    CHECK_EQ_FLOAT(-sqrtf(2), world.min.x, 1e-5f);
+    CHECK_EQ_FLOAT(sqrtf(2), world.max.y, 1e-5f);
+}
+
+TEST(a_box_inside_or_crossing_a_frustums_plane_reaches_it_and_one_wholly_outside_does_not) {
+    // Looking down -Z from the origin, 100 wide and high, from 1 to 100 away.
+    cog_scene_frustum f = cog_scene_frustum_of(cog_mat4_ortho(-50, 50, -50, 50, 1, 100));
+    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -20}, {10, 10, -10}}));
+    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{40, -10, -20}, {60, 10, -10}}));
+    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{51, -10, -20}, {60, 10, -10}}));
+    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, 0}, {10, 10, 0.5f}}));
+    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -101}, {10, 10, -99}}));
+    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -120}, {10, 10, -101}}));
+    // A perspective frustum's slanted sides.
+    f = cog_scene_frustum_of(cog_mat4_perspective(3.14159265f / 2, 1, 1, 100));
+    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{9, -1, -10}, {11, 1, -10}}));
+    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{11, -1, -10}, {13, 1, -10}}));
+    CHECK(cog_scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 2));
+    CHECK(!cog_scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 1));
+}
+
+TEST(the_inspection_hook_holds_nothing_while_off) {
+    cog_scene_inspect(false);
+    uint32_t count = 7;
+    cog_scene_inspection(&count);
+    CHECK_EQ_UINT(0, count);
+}
+
+#include "gfx/resources.h"
+#include "offscreen.h"
+
+// The only pass the last frame drew, failing the test with none or several.
+static const cog_scene_inspected_pass *only_pass(void) {
+    return passes_drawn(1);
+}
+
+// A draw as a test expects it: its material, and its instances' nodes in order.
+typedef struct expected_draw {
+    cog_material material;
+    uint32_t count;
+    cog_node nodes[4];
+} expected_draw;
+
+// Checks the only pass's draws against the count expected, and that it culled none.
+static void check_draws(const expected_draw *expected, uint32_t count) {
+    const cog_scene_inspected_pass *pass = only_pass();
+    if (!pass) return;
+    CHECK_EQ_UINT(count, pass->draw_count);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_scene_inspected_draw *draw = &pass->draws[i];
+        CHECK_EQ_UINT(expected[i].material.id, draw->material.id);
+        CHECK_EQ_UINT(expected[i].count, draw->instance_count);
+        for (uint32_t j = 0; j < expected[i].count; j++) CHECK_EQ_UINT(expected[i].nodes[j].id, draw->nodes[j].id);
+    }
+    CHECK_EQ_UINT(0, pass->culled_count);
+}
+
+#define CHECK_DRAWS(...)                                                                                               \
+    do {                                                                                                               \
+        const expected_draw expected[] = {__VA_ARGS__};                                                                \
+        check_draws(expected, sizeof expected / sizeof *expected);                                                     \
+    } while (0)
+
+// An unlit material, opaque, or blending with blend.
+static cog_material unlit(cog_gfx_blend blend) {
+    return cog_material_create(cog_new_resource_id(),
+                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+}
+
+// Steps until the unlit shader is ready, then once more, so its materials are too.
+static bool settle_unlit(void) {
+    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+}
+
+// ---- a thousand nodes sharing a mesh and a material: one draw, each instance at its place with its own colour
+
+// The grid of a thousand: 40 columns of 16 pixels by 25 rows of 8, filling the target from its top left.
+constexpr int columns = 40, rows = 25;
+
+// The linear colour of the cell in column and row.
+static void cell_color(int column, int row, float color[4]) {
+    color[0] = column / (float)(columns - 1);
+    color[1] = row / (float)(rows - 1);
+    color[2] = 0.5f;
+    color[3] = 1;
+}
+
+// The centre of the cell in column and row, in world units.
+#define CELL_X(column) (-target_width / 2 + 8 + 16 * (column))
+#define CELL_Y(row) (target_height / 2 - 4 - 8 * (row))
+
+// The cell's colour as the target stores it, in BGRA order, within one step of rounding.
+#define CELL(column, row)                                                                                              \
+    {AT(CELL_X(column), CELL_Y(row)),                                                                                  \
+     {srgb_byte(0.5), srgb_byte((row) / (double)(rows - 1)), srgb_byte((column) / (double)(columns - 1)), 255},        \
+     1}
+
+static void drawing_a_thousand(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    cog_material material =
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_size = 16});
+    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
+    static cog_node nodes[columns * rows];
+    for (int row = 0; row < rows; row++) {
+        for (int column = 0; column < columns; column++) {
+            cog_node node = nodes[row * columns + column] = cog_node_create(scene, (cog_node){});
+            cog_node_set_mesh(node, quad);
+            cog_node_set_material(node, material);
+            cog_node_set_transform(node, (cog_vec3){CELL_X(column), CELL_Y(row), 0}, cog_quat_identity(),
+                                   (cog_vec3){16, 8, 1});
+            float color[4];
+            cell_color(column, row, color);
+            cog_node_set_material_instance_data(node, 0, COG_BYTES(color));
+        }
+    }
+    cog_scene_inspect(true);
+    CHECK(settle_shader(shader));
+    PROBE(CELL(0, 0), CELL(39, 24), CELL(17, 9), CELL(5, 20), CELL(30, 3));
+    const cog_scene_inspected_pass *pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_STR("color", pass->name);
+    CHECK_EQ_UINT(scene.id, pass->scene.id);
+    uint32_t count;
+    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].id, pass->camera_node.id);
+    CHECK_EQ_UINT(1, pass->layers);
+    CHECK_EQ_UINT(0, pass->binding_count);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(0, pass->culled_count);
+    const cog_scene_inspected_draw *draw = &pass->draws[0];
+    CHECK_EQ_UINT(quad.id, draw->mesh.id);
+    CHECK_EQ_UINT(material.id, draw->material.id);
+    CHECK_EQ_UINT(columns * rows, draw->instance_count);
+    // All at one depth: in tree order.
+    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, draw->nodes[i].id);
+}
+
+BODY(drawing_a_thousand)
+
+TEST_CHILD(batch_draws_a_thousand) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_thousand);
+}
+
+TEST(a_thousand_nodes_sharing_a_mesh_and_a_material_are_one_draw_each_at_its_place_with_its_own_instance_data) {
+    struct test_child child;
+    SPAWN(batch_draws_a_thousand, &child);
+    check_child(&child);
+}
+
+// ---- culled to the frustum, the next frame after a move in or out
+
+// Whether node is among the count nodes of list.
+static bool listed(cog_node node, const cog_node *list, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        if (list[i].id == node.id) return true;
+    return false;
+}
+
+static void culling(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE);
+    cog_node inside = square((cog_node){}, -150, 0, material), outside = square((cog_node){}, 1000, 0, material);
+    // Half in at the right edge, and past the far plane.
+    cog_node crossing = square((cog_node){}, target_width / 2, 0, material);
+    cog_node deep = square((cog_node){}, 0, 0, material);
+    cog_node_set_position(deep, (cog_vec3){0, 0, -2000});
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-150, 0), WHITE}, {AT(target_width / 2 - 10, 0), WHITE}, {AT(0, 0), BLUE});
+    const cog_scene_inspected_pass *pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_UINT(2, pass->culled_count);
+    CHECK_EQ_UINT(outside.id, pass->culled[0].id);
+    CHECK_EQ_UINT(deep.id, pass->culled[1].id);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(2, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(inside.id, pass->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(crossing.id, pass->draws[0].nodes[1].id);
+    // Moved in and out in an update: so drawn and culled the next frame.
+    cog_node_set_position(outside, (cog_vec3){0, 0, 0});
+    cog_node_set_position(inside, (cog_vec3){-1000, 0, 0});
+    CHECK(cog_test_step());
+    pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_UINT(2, pass->culled_count);
+    CHECK(listed(inside, pass->culled, 2));
+    CHECK(listed(deep, pass->culled, 2));
+    CHECK_EQ_UINT(2, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(outside.id, pass->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(crossing.id, pass->draws[0].nodes[1].id);
+    PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE});
+    // A perspective camera 500 above the plane sees 923 to each side at its distance: one node crosses that edge,
+    // one lies past it, and one is behind the camera.
+    uint32_t count;
+    cog_node camera = cog_scene_get_cameras(scene, &count)[0];
+    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
+    cog_node_set_position(camera, (cog_vec3){0, 0, 500});
+    cog_node_set_position(inside, (cog_vec3){900, 0, 0});
+    cog_node_set_position(outside, (cog_vec3){1100, 0, 0});
+    cog_node_set_position(crossing, (cog_vec3){0, 0, 600});
+    cog_node_set_position(deep, (cog_vec3){0, 0, 0});
+    CHECK(cog_test_step());
+    pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_UINT(2, pass->culled_count);
+    CHECK(listed(outside, pass->culled, 2));
+    CHECK(listed(crossing, pass->culled, 2));
+    CHECK_EQ_UINT(2, pass->draws[0].instance_count);
+    // At one depth: in tree order.
+    CHECK_EQ_UINT(inside.id, pass->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(deep.id, pass->draws[0].nodes[1].id);
+}
+
+BODY(culling)
+
+TEST_CHILD(batch_culls) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_culling);
+}
+
+TEST(nodes_whose_world_bounds_lie_outside_the_frustum_are_culled_one_crossing_its_edge_is_drawn_and_a_move_counts_next_frame) {
+    struct test_child child;
+    SPAWN(batch_culls, &child);
+    check_child(&child);
+}
+
+// ---- hidden nodes, nodes outside the view's layers and nodes without a mesh are in no draw
+
+static void leaving_out(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE);
+    cog_node drawn = square((cog_node){}, -200, 0, material);
+    cog_node hidden = square((cog_node){}, -100, 0, material);
+    cog_node_set_visible(hidden, false);
+    square(hidden, 1, 0, material);
+    cog_node_set_layers(square((cog_node){}, 100, 0, material), 2);
+    cog_node bare = cog_node_create(scene, (cog_node){});
+    cog_node_set_material(bare, material);
+    cog_node_set_scale(bare, (cog_vec3){100, 100, 1});
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-200, 0), WHITE}, {AT(-100, 0), BLUE}, {AT(0, 0), BLUE}, {AT(100, 0), BLUE});
+    CHECK_DRAWS({material, 1, {drawn}});
+}
+
+BODY(leaving_out)
+
+TEST_CHILD(leaves_out) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_leaving_out);
+}
+
+TEST(hidden_nodes_their_children_nodes_outside_the_views_layers_and_nodes_without_a_mesh_are_in_no_draw) {
+    struct test_child child;
+    SPAWN(leaves_out, &child);
+    check_child(&child);
+}
+
+// ---- opaque draws first, nearest first; then the others farthest first, their instances back to front
+
+// A square of material at depth z.
+static cog_node at_depth(cog_material material, float z) {
+    cog_node node = square((cog_node){}, 0, 0, material);
+    cog_node_set_position(node, (cog_vec3){0, 0, z});
+    return node;
+}
+
+static void sorting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material a = unlit(COG_GFX_BLEND_NONE), b = unlit(COG_GFX_BLEND_NONE), c = unlit(COG_GFX_BLEND_NONE);
+    cog_material d = unlit(COG_GFX_BLEND_ALPHA), e = unlit(COG_GFX_BLEND_ADD), f = unlit(COG_GFX_BLEND_ALPHA);
+    // The camera at the origin looks down -Z: the lower z, the farther.
+    cog_node a_far = at_depth(a, -30), f_near = at_depth(f, -5), b_mid = at_depth(b, -10), d_mid = at_depth(d, -10);
+    cog_node f_far = at_depth(f, -25), c_mid = at_depth(c, -20), e_far = at_depth(e, -30), f_mid = at_depth(f, -15);
+    cog_node a_near = at_depth(a, -1);
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    CHECK(cog_test_step());
+    CHECK_DRAWS({a, 2, {a_near, a_far}}, {b, 1, {b_mid}}, {c, 1, {c_mid}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
+                {d, 1, {d_mid}}, {f, 1, {f_near}});
+    // Moving a's near node back puts a's draw after c's.
+    cog_node_set_position(a_near, (cog_vec3){0, 0, -40});
+    CHECK(cog_test_step());
+    CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
+                {d, 1, {d_mid}}, {f, 1, {f_near}});
+}
+
+BODY(sorting)
+
+TEST_CHILD(sorts) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_sorting);
+}
+
+TEST(opaque_draws_come_first_nearest_first_then_the_others_farthest_first_with_their_instances_back_to_front) {
+    struct test_child child;
+    SPAWN(sorts, &child);
+    check_child(&child);
+}
+
+// ---- different meshes or materials make separate draws; a node given another material moves the next frame
+
+// A square of side 1 in the XY plane, centred: two triangles of positions.
+static const float square_positions[] = {
+    -0.5f, -0.5f, 0, 0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, -0.5f, 0, 0.5f, 0.5f, 0, -0.5f, 0.5f, 0,
+};
+
+// A mesh of the square, into res.
+static cog_mesh square_mesh(cog_resource res) {
+    return cog_mesh_create(res, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, COG_BYTES(square_positions),
+                           (cog_bytes){});
+}
+
+static void separating(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material first = unlit(COG_GFX_BLEND_NONE), second = unlit(COG_GFX_BLEND_NONE);
+    cog_mesh own = square_mesh(cog_new_resource_id());
+    cog_node a = square((cog_node){}, -240, 0, first), b = square((cog_node){}, -80, 0, first),
+             c = square((cog_node){}, 80, 0, second), d = square((cog_node){}, 240, 0, first);
+    cog_node_set_mesh(d, own);
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
+    // At one depth: draws in the tree order of their first nodes.
+    CHECK_DRAWS({first, 2, {a, b}}, {second, 1, {c}}, {first, 1, {d}});
+    const cog_scene_inspected_pass *pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
+    CHECK_EQ_UINT(own.id, pass->draws[2].mesh.id);
+    cog_node_set_material(b, second);
+    CHECK(cog_test_step());
+    CHECK_DRAWS({first, 1, {a}}, {second, 2, {b, c}}, {first, 1, {d}});
+    PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
+}
+
+BODY(separating)
+
+TEST_CHILD(separates) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_separating);
+}
+
+TEST(different_meshes_or_materials_make_separate_draws_and_a_node_given_another_material_moves_to_its_draw_next_frame) {
+    struct test_child child;
+    SPAWN(separates, &child);
+    check_child(&child);
+}
+
+// ---- a destroyed mesh or material: nothing drawn, the stale handle logged
+
+static cog_node good, stale_node;
+static uint64_t stale_handle;
+
+static void drawing_a_destroyed_mesh(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE);
+    good = square((cog_node){}, -150, 0, material);
+    cog_mesh mesh = square_mesh(cog_new_resource_id());
+    stale_node = square((cog_node){}, 150, 0, material);
+    cog_node_set_mesh(stale_node, mesh);
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
+    cog_mesh_destroy(mesh);
+    stale_handle = mesh.id;
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), BLUE});
+    CHECK_DRAWS({material, 1, {good}});
+}
+
+BODY(drawing_a_destroyed_mesh)
+
+TEST_CHILD(draws_a_destroyed_mesh) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_destroyed_mesh);
+    printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
+}
+
+static void drawing_a_destroyed_material(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE), doomed = unlit(COG_GFX_BLEND_NONE);
+    good = square((cog_node){}, -150, 0, material);
+    stale_node = square((cog_node){}, 150, 0, doomed);
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
+    cog_material_destroy(doomed);
+    stale_handle = doomed.id;
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), BLUE});
+    CHECK_DRAWS({material, 1, {good}});
+}
+
+BODY(drawing_a_destroyed_material)
+
+TEST_CHILD(draws_a_destroyed_material) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_a_destroyed_material);
+    printf("stale 0x%016llx\n", (unsigned long long)stale_handle);
+}
+
+// Checks child exited cleanly having logged its stale handle, which it printed last.
+static void check_stale_logged(struct test_child *child) {
+    CHECK_EQ_INT(0, child->exit_code);
+    const char *printed = strstr(child->output, "stale 0x");
+    CHECK(printed);
+    char expected[64];
+    snprintf(expected, sizeof expected, "resource %.18s is stale", printed + 6);
+    CHECK(strstr(child->output, expected));
+}
+
+TEST(a_node_whose_unmanaged_mesh_was_destroyed_draws_nothing_and_the_stale_handle_is_logged) {
+    struct test_child child;
+    SPAWN(draws_a_destroyed_mesh, &child);
+    check_stale_logged(&child);
+}
+
+TEST(a_node_whose_unmanaged_material_was_destroyed_draws_nothing_and_the_stale_handle_is_logged) {
+    struct test_child child;
+    SPAWN(draws_a_destroyed_material, &child);
+    check_stale_logged(&child);
+}
+
+// ---- a mesh or material still loading, or unloaded with its id: in no draw, nothing logged
+
+static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
+    square_mesh(res);
+}
+
+static void load_material(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
+}
+
+static void drawing_what_loads(void) {
+    mount_held();
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE);
+    cog_node drawn = square((cog_node){}, -200, 0, material);
+    cog_node loading = square((cog_node){}, 0, 0, material);
+    cog_node_set_mesh(loading, cog_mesh_get("held/square.mesh"));
+    static const char *const managed = "materials/white.mat";
+    cog_material white = cog_material_get(managed);
+    cog_node unloaded = square((cog_node){}, 200, 0, white);
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    CHECK(settle_id(managed));
+    PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
+    CHECK_DRAWS({material, 1, {drawn}}, {white, 1, {unloaded}});
+    cog_resources_unload(&managed, 1);
+    PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
+    CHECK_DRAWS({material, 1, {drawn}});
+    // Loaded at last, the mesh draws with no call from the game.
+    CHECK(release_read());
+    CHECK(settle_id("held/square.mesh"));
+    PROBE({AT(-200, 0), WHITE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
+    CHECK_DRAWS({material, 1, {drawn}}, {material, 1, {loading}});
+}
+
+BODY(drawing_what_loads)
+
+TEST_CHILD(draws_what_loads) {
+    cog_on_resource_request("held/*.mesh", true, load_mesh, nullptr);
+    cog_on_resource_request("materials/*.mat", false, load_material, nullptr);
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_what_loads);
+}
+
+TEST(a_node_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id_is_in_no_draw_and_logs_nothing) {
+    struct test_child child;
+    SPAWN(draws_what_loads, &child);
+    check_child(&child);
+}
+
+// ---- blended sprites at one z: tree order, depth first, one draw per run of a material
+
+// A 4 by 4 sprite of one colour, as the atlas's RGBA pixels take it, inserted into atlas.
+static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
+    uint8_t pixels[4 * 4][4];
+    for (int i = 0; i < 16; i++) memcpy(pixels[i], (uint8_t[]){r, g, b, 255}, 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+}
+
+static cog_gfx_atlas make_atlas(void) {
+    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                             .filter = COG_GFX_FILTER_NEAREST,
+                                                                             .page_size = 64});
+}
+
+// A sprite node under parent drawing sprite 40 by 40, at x.
+static cog_node sprite_at(cog_node parent, cog_gfx_sprite sprite, float x) {
+    cog_node node = cog_node_create(scene, parent);
+    cog_node_set_sprite(node, sprite, (cog_vec2){40, 40});
+    cog_node_set_position(node, (cog_vec3){x, 0, 0});
+    return node;
+}
+
+static void drawing_sprites_in_order(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas first = make_atlas(), second = make_atlas();
+    cog_gfx_sprite red = solid(first, 255, 0, 0), blue = solid(first, 0, 0, 255);
+    cog_gfx_sprite green = solid(second, 0, 255, 0), yellow = solid(second, 255, 255, 0);
+    // Each 40 wide, overlapping its neighbours: the first atlas's, the second's, the second's, the first's twice and
+    // the second's, in tree order, the yellow one a child of the first, made last.
+    cog_node s1 = sprite_at((cog_node){}, red, -40);
+    cog_node s2 = sprite_at((cog_node){}, green, -20);
+    cog_node s3 = sprite_at((cog_node){}, blue, 0);
+    cog_node s4 = sprite_at((cog_node){}, red, 20);
+    cog_node s5 = sprite_at((cog_node){}, green, 40);
+    cog_node child = sprite_at(s1, yellow, 10);
+    cog_scene_inspect(true);
+    while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    // Each later one covers the earlier where they overlap.
+    PROBE({AT(-55, 0), RED}, {AT(-45, 0), YELLOW}, {AT(-35, 0), GREEN}, {AT(-15, 0), BLUE}, {AT(5, 0), RED},
+          {AT(25, 0), GREEN}, {AT(55, 0), GREEN});
+    cog_material a = cog_node_get_material(s1), b = cog_node_get_material(s2);
+    CHECK(a.id != b.id);
+    CHECK_DRAWS({a, 1, {s1}}, {b, 2, {child, s2}}, {a, 2, {s3, s4}}, {b, 1, {s5}});
+}
+
+BODY(drawing_sprites_in_order)
+
+TEST_CHILD(draws_sprites_in_order) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_sprites_in_order);
+}
+
+TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of_a_material) {
+    struct test_child child;
+    SPAWN(draws_sprites_in_order, &child);
+    check_child(&child);
+}

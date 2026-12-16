@@ -1,0 +1,1499 @@
+# Release checklist
+
+What tests cannot judge, ticked by hand on real hardware before each release ([Testing in architecture.md](architecture.md#testing)). Each section is one place the release runs: a system, or a browser on a system, as Targets names them. For each release its sections are copied whole into the release's issue, each a task list, and ticked there; [macOS, notarized](#macos-notarized) is copied only once the owner has a paid Apple Developer Program membership, which it needs, and [The iPhone](#the-iphone) runs outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), and is copied only once it runs, when the owner tests on an iPhone. An item that fails gets an issue of its own, and is ticked once fixed and run again.
+
+Each section opens with how to run it, then its items, each saying what to do and what should be seen. The examples' items come from the comment each example's `main.c` opens with, and the release game's, wickwalk's, from its controls. The commands run in a fresh clone of the release candidate's commit, `<commit>`, with Zig 0.17.1 first on `PATH`; its CI run, `<run id>`, has passed every job, which `gh run list --repo dvoyni/cog --workflow ci.yml --commit <commit>` shows, and its zips are that run's artifacts: `zips-linux` for Windows, Linux, Android and the web, `zips-macos` for macOS and iOS. The examples' folders, which `zig build examples` writes into `zig-out/examples/`, give each bundle its files, and the host's `cogtool`, which `zig build` puts in `zig-out/bin`, makes the bundles.
+
+- [macOS](#macos)
+- [macOS, notarized](#macos-notarized)
+- [Windows](#windows)
+- [Linux, on X11](#linux-on-x11)
+- [Linux, on Wayland](#linux-on-wayland)
+- [The web: Chrome on Windows](#the-web-chrome-on-windows)
+- [The web: Edge on Windows](#the-web-edge-on-windows)
+- [The web: Firefox on Windows](#the-web-firefox-on-windows)
+- [The web: Chrome on macOS](#the-web-chrome-on-macos)
+- [The web: Firefox on macOS](#the-web-firefox-on-macos)
+- [The web: Safari on macOS](#the-web-safari-on-macos)
+- [The web on Linux, without WebGPU](#the-web-on-linux-without-webgpu)
+- [The web: Chrome on Android](#the-web-chrome-on-android)
+- [The web: Safari on iOS](#the-web-safari-on-ios)
+- [The iPhone](#the-iphone), outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), until the owner tests on an iPhone
+- [The Android phone](#the-android-phone)
+
+## macOS
+
+On the owner's Mac. The log is Terminal's, where each bundle's executable is run.
+
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+2. Every example and the release game as an ad hoc signed `.app`, with `cogtool bundle macos`. The examples take the triple, so they are built for macOS 13 and every Apple-silicon Mac, as [Targets in architecture.md](architecture.md#targets) names them, not for this Mac's own version and chip, as the host's target would build them; `cogtool` runs only here, so it is the host's:
+
+   ```sh
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=aarch64-macos -Doptimize=ReleaseFast
+   gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
+   unzip -q zips/cog-0.1.0-macos-aarch64-release.zip -d zips/macos
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle macos --out bundles/macos --cog zips/macos --name $name \
+       --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/$name
+   done
+   ```
+
+3. Start each one from Finder for its icon, and from Terminal for its log: `bundles/macos/<name>.app/Contents/MacOS/<name>`. Have at hand: the French (AZERTY) input source and the Japanese (Romaji) one, added in System Settings > Keyboard > Input Sources; a five-button mouse and a trackpad; each pad the owner has among Xbox, PlayStation and Switch Pro; and wired headphones.
+
+**Each example and the release game running**
+
+- [ ] Open each `.app` in `bundles/macos` from Finder: each starts, and the Dock shows it by its name with cog's icon.
+- [ ] Run `bundles/macos/minimal.app/Contents/MacOS/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/macos/files.app/Contents/MacOS/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
+- [ ] Run `bundles/macos/slice.app/Contents/MacOS/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
+- [ ] Run `bundles/macos/sprites.app/Contents/MacOS/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. Its log reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Run `bundles/macos/text.app/Contents/MacOS/text`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Run `bundles/macos/meshes.app/Contents/MacOS/meshes`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Run `bundles/macos/debug.app/Contents/MacOS/debug`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, run `bundles/macos/sound.app/Contents/MacOS/sound` and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. Its log holds no error.
+- [ ] Run `bundles/macos/lifecycle.app/Contents/MacOS/lifecycle` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Its log has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Run `bundles/macos/wickwalk.app/Contents/MacOS/wickwalk`: a window titled "Wickwalk" shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Run `zig build run-<name> -Dsingle-thread` for each example, wickwalk included: each shows and behaves as its item above says, but plays no sound, since native single-thread mode opens no audio output, and its log holds no error.
+
+**Input**
+
+- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with the input menu in the menu bar: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
+- [ ] In the input example, with text input on, type `nihon` through the Japanese (Romaji) input source, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches. On a trackpad, two-finger scrolling gives fractions of a notch.
+- [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W, a mouse button and a pad's button, then switch to another application: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
+- [ ] Connect an Xbox pad with the input example open, which macOS reads once the window is open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `A: save  X: don't  B: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, which macOS reads once the window is open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `Cross: save  Square: don't  Circle: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, which macOS reads once the window is open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `B: save  Y: don't  A: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the Mac's speakers and goes on from where it was, with no click, and its log holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back. Do the same with AirPods, if there are some, taking them out of your ears: the sound moves to the Mac's speakers.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Run `bundles/macos/files.app/Contents/MacOS/files`: its log reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Closing, minimising and fullscreen**
+
+- [ ] In wickwalk, click the window's close button: `Save before quitting?` and `Y: save  N: don't  Esc: play on` show and the game holds. Press Esc: it plays on. Click the window's close button and press Y: it saves and quits. Start it again: it begins at the level and the score its saved yard began with.
+- [ ] In wickwalk, click the window's close button and press N: it quits without saving. In a new run, click the window's close button twice: the second quits.
+- [ ] In the lifecycle example, click the window's close button: `close requested: close again to save and quit` shows and it keeps running. Click the window's close button again: `closed again: saved, quitting` shows and it ends.
+- [ ] In the lifecycle example, minimise it with its yellow button, wait five seconds and restore it: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
+- [ ] In the lifecycle example, switch to another application and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
+- [ ] In wickwalk, press Option-Return: the game fills the screen, its art refitted; press it again: the window comes back at its size. Do the same with F11, with Fn where the top row is media keys.
+- [ ] In wickwalk, switch to another application: the game pauses.
+- [ ] In wickwalk, click the window's green button: it goes fullscreen in a Space of its own once the animation ends; move the pointer to the top of the screen and click the green button again: the window comes back.
+- [ ] With the lifecycle example running, run `sudo memory_pressure -S -l warn` in another Terminal: `low memory: a game frees its caches here` shows and is logged once, at the next update.
+- [ ] With a second display at another scale, if there is one, drag wickwalk's window onto it: the art refits and the text stays crisp.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error.
+
+## macOS, notarized
+
+On the owner's Mac: the release game once more, signed with the owner's Developer ID and notarized by Apple. It needs a paid Apple Developer Program membership, for a Developer ID Application certificate and Apple's notary service, so it runs once the owner has one ([#1673](https://github.com/dvoyni/cog/issues/1673)); until then a release goes out without it.
+
+1. The macOS section's steps 1 and 2, which make the clone, the host's `cogtool`, the macOS zip unpacked in `zips/macos` and the release game's files in `stage/wickwalk`. Where they ran on this commit, go on at step 2, in that clone.
+
+2. The release game signed with the owner's Developer ID and notarized; the credentials are stored once, under a profile name:
+
+   ```sh
+   xcrun notarytool store-credentials cog-notary --apple-id <Apple ID> --team-id <team id>
+   zig-out/bin/cogtool bundle macos --out bundles/macos-notarized --cog zips/macos --name wickwalk \
+     --id com.dvoyni.cog.wickwalk --version 0.1.0 --sign "Developer ID Application: <name> (<team id>)" \
+     --notarize cog-notary --files stage/wickwalk zig-out/examples/wickwalk/wickwalk
+   ditto -c -k --keepParent bundles/macos-notarized/wickwalk.app wickwalk-notarized.zip
+   ```
+
+**Opening after a download**
+
+- [ ] Download `wickwalk-notarized.zip` through a browser, as another user would get it, and open the `.app` it unpacks to: it starts with no Gatekeeper warning, and `spctl --assess --type execute --verbose` on it prints `accepted` and `source=Notarized Developer ID`.
+
+## Windows
+
+On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe is run; an exe opened from Explorer shows it in a console window of its own.
+
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+2. Every example and the release game as a folder, with `cogtool bundle windows`. Each exe's icon and version are resources, so `--resources` writes them first, `zig cc` links them into the exe from the zip, and the exe is bundled:
+
+   ```sh
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Doptimize=ReleaseFast
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-windows-x86_64-release.zip zips/windows"
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.exe
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
+       --version 0.1.0 --resources build/$name
+     zig cc -target x86_64-windows-gnu -O2 -std=c23 -Izips/windows/include examples/$name/*.c \
+       build/$name/resources.rc zips/windows/lib/libcog.a -lws2_32 -luserenv -lunwind -ladvapi32 \
+       -lole32 -lshell32 -luser32 -limm32 -o build/$name/$name.exe
+     zig-out/bin/cogtool bundle windows --out bundles/windows/$name --cog zips/windows --name $name \
+       --version 0.1.0 --files stage/$name build/$name/$name.exe
+   done
+   ```
+
+3. Have at hand: the French (AZERTY) keyboard and Microsoft IME for Japanese, added in Settings > Time & language > Language & region; a five-button mouse; an Xbox pad and a PlayStation or Switch Pro pad; and wired headphones.
+
+**Each example and the release game running**
+
+- [ ] Open each folder in `bundles\windows` in Explorer: each exe shows cog's icon, and its Properties > Details show its name and version 0.1.0. Double-click it: it starts, with cog's icon on the taskbar.
+- [ ] Run `bundles/windows/minimal/minimal.exe`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/windows/files/files.exe`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
+- [ ] Run `bundles/windows/slice/slice.exe`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
+- [ ] Run `bundles/windows/sprites/sprites.exe`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. Its log reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Run `bundles/windows/text/text.exe`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Run `bundles/windows/meshes/meshes.exe`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Run `bundles/windows/debug/debug.exe`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, run `bundles/windows/sound/sound.exe` and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. Its log holds no error.
+- [ ] Run `bundles/windows/lifecycle/lifecycle.exe` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Its log has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Run `bundles/windows/wickwalk/wickwalk.exe`: a window titled "Wickwalk" shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Run `zig build run-<name> -Dsingle-thread` for each example, wickwalk included: each shows and behaves as its item above says, but plays no sound, since native single-thread mode opens no audio output, and its log holds no error.
+
+**Input**
+
+- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with Win+Space: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
+- [ ] In the input example, with text input on, type `nihon` through Microsoft IME in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W, a mouse button and a pad's button, then switch to another application: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
+- [ ] If the box has a touch screen: in the input example, put fingers down: each is listed with its id and position, and the first drives the mouse.
+- [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `A: save  X: don't  B: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `Cross: save  Square: don't  Circle: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad. Open the close prompt: it reads `B: save  Y: don't  A: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the box's speakers and goes on from where it was, with no click, and its log holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Run `bundles/windows/files/files.exe`: its log reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Closing, minimising and fullscreen**
+
+- [ ] In wickwalk, click the window's close button: `Save before quitting?` and `Y: save  N: don't  Esc: play on` show and the game holds. Press Esc: it plays on. Click the window's close button and press Y: it saves and quits. Start it again: it begins at the level and the score its saved yard began with.
+- [ ] In wickwalk, click the window's close button and press N: it quits without saving. In a new run, click the window's close button twice: the second quits.
+- [ ] In the lifecycle example, click the window's close button: `close requested: close again to save and quit` shows and it keeps running. Click the window's close button again: `closed again: saved, quitting` shows and it ends.
+- [ ] In the lifecycle example, minimise it with its title bar's button, wait five seconds and restore it: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
+- [ ] In the lifecycle example, switch to another application and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
+- [ ] In wickwalk, press F11: the game fills the screen, its art refitted; press it again: the window comes back at its size. Do the same with Alt+Enter.
+- [ ] In wickwalk, switch to another application: the game pauses.
+- [ ] With a second display at another scale, if there is one, drag wickwalk's window onto it: the window keeps its size on screen, the art refits and the text stays crisp; the lifecycle example logs `resized to <w> by <h>` as it crosses.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error. On Windows the loading screen shows for a single update.
+
+## Linux, on X11
+
+On the owner's Linux box, natively, in its X11 desktop session, in a clone such as `~/cog-release`. The log is the shell's, where each program is run.
+
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus. The tests that post keys, move the pointer or make devices through uinput would act on the machine's own input, so they run on GitHub Actions' disposable runners alone and skip here, as their lines say:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+2. Every example and the release game as a folder, with `cogtool bundle linux`, and the release game's `.desktop` entry and icons installed for the user:
+
+   ```sh
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Doptimize=ReleaseFast
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle linux --out bundles/linux/$name --cog zips/linux --name $name \
+       --files stage/$name zig-out/examples/$name/$name
+   done
+   mkdir -p ~/.local/share/applications ~/.local/share/icons
+   cp bundles/linux/wickwalk/wickwalk.desktop ~/.local/share/applications/
+   cp -R bundles/linux/wickwalk/icons/hicolor ~/.local/share/icons/
+   ```
+
+3. Make every run X11's, and check it: with `WAYLAND_DISPLAY` unset, `WAYLAND_DEBUG` prints nothing:
+
+   ```sh
+   unset WAYLAND_DISPLAY
+   WAYLAND_DEBUG=client bundles/linux/slice/slice 2>wayland.log    # close its window
+   grep -c wl_ wayland.log                       # 0
+   ```
+
+4. Have at hand: the pads, plugged in by USB or paired over Bluetooth, each readable by the user as `/dev/input/event<n>`, as the desktop's udev rules open a pad's node to the user at the seat; IBus running in the session with a Japanese engine, Mozc from `ibus-mozc`, which IBus lists once restarted; and wired headphones on the box:
+
+   ```sh
+   for node in /dev/input/event*; do [ -r "$node" ] && echo "$node: $(cat /sys/class/input/${node##*/}/device/name)"; done
+                                                   # the nodes open to the user, each pad's among them
+   ibus restart && ibus engine mozc-jp
+   ```
+
+**Each example and the release game running**
+
+- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
+- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
+- [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
+- [ ] Run `bundles/linux/sprites/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. Its log reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Run `bundles/linux/text/text`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Run `bundles/linux/meshes/meshes`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Run `bundles/linux/debug/debug`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, run `bundles/linux/sound/sound` and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. Its log holds no error.
+- [ ] Run `bundles/linux/lifecycle/lifecycle` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Its log has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Run `bundles/linux/wickwalk/wickwalk`: a window titled "Wickwalk" shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Run `zig build run-<name> -Dsingle-thread` for each example, wickwalk included: each shows and behaves as its item above says, but plays no sound, since native single-thread mode opens no audio output, and its log holds no error.
+
+**Input**
+
+- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with `setxkbmap fr` (and back with `setxkbmap us`): the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
+- [ ] In the input example, with text input on, type `nihon` through IBus's Mozc engine in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W, a mouse button and a pad's button, then switch to another application: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
+- [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `A: save  X: don't  B: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `Cross: save  Square: don't  Circle: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `B: save  Y: don't  A: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones from the box: the sound moves to the box's speakers and goes on from where it was, with no click, and its log holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Run `bundles/linux/files/files`: its log reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Closing, minimising and fullscreen**
+
+- [ ] In wickwalk, click the window's close button: `Save before quitting?` and `Y: save  N: don't  Esc: play on` show and the game holds. Press Esc: it plays on. Click the window's close button and press Y: it saves and quits. Start it again: it begins at the level and the score its saved yard began with.
+- [ ] In wickwalk, click the window's close button and press N: it quits without saving. In a new run, click the window's close button twice: the second quits.
+- [ ] In the lifecycle example, click the window's close button: `close requested: close again to save and quit` shows and it keeps running. Click the window's close button again: `closed again: saved, quitting` shows and it ends.
+- [ ] In the lifecycle example, minimise it from its title bar, wait five seconds and restore it: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
+- [ ] In the lifecycle example, switch to another application and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
+- [ ] In wickwalk, press F11: the game fills the screen, its art refitted; press it again: the window comes back at its size. Do the same with Alt+Enter.
+- [ ] In wickwalk, switch to another application: the game pauses.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error.
+
+## Linux, on Wayland
+
+On the owner's Linux box, natively, in a mutter nested in its X11 desktop session, in a clone such as `~/cog-release`. Each program runs as that mutter's client, in its window, and what an item switches to is another window in it, such as a second example's started beside the first. The log is the shell's, where each program is run.
+
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus. The tests that post keys, move the pointer or make devices through uinput would act on the machine's own input, so they run on GitHub Actions' disposable runners alone and skip here, as their lines say. The X11 section's steps 1 and 2 are the same, so where they ran on this commit, go on at step 3:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+2. Every example and the release game as a folder, with `cogtool bundle linux`, and the release game's `.desktop` entry and icons installed for the user:
+
+   ```sh
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Doptimize=ReleaseFast
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-linux-x86_64-release.zip -d zips/linux
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle linux --out bundles/linux/$name --cog zips/linux --name $name \
+       --files stage/$name zig-out/examples/$name/$name
+   done
+   mkdir -p ~/.local/share/applications ~/.local/share/icons
+   cp bundles/linux/wickwalk/wickwalk.desktop ~/.local/share/applications/
+   cp -R bundles/linux/wickwalk/icons/hicolor ~/.local/share/icons/
+   ```
+
+3. Start a mutter nested in the X11 session, on a session bus of its own and with no X server of its own, its window its screen, and see what it offers:
+
+   ```sh
+   MUTTER_DEBUG_DUMMY_MODE_SPECS=1920x1200 dbus-run-session -- mutter --nested --wayland --no-x11 --wayland-display=cog-nested &
+   export WAYLAND_DISPLAY=cog-nested
+   wayland-info | grep -E 'wp_fifo_manager_v1|zxdg_decoration_manager_v1|zwp_text_input_manager_v3|zwp_pointer_constraints_v1'
+   ```
+
+4. The suite once more, in both thread modes, the Wayland tests running on the nested mutter beside the X11 ones, none skipped for want of a GPU, focus or a compositor; the one that needs `fifo-v1` or decorations, which mutter before GNOME 48 lacks, skips saying so:
+
+   ```sh
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+5. Make every run Wayland's, and check it. cog takes Wayland where the compositor offers xdg-shell and `fifo-v1`; where it does not, as mutter before GNOME 48 does not, it would take X11, so unset `DISPLAY` too, and cog takes Wayland anyway, paced by frame callbacks, logging why once. `WAYLAND_DEBUG` prints the Wayland traffic:
+
+   ```sh
+   unset DISPLAY                                 # where wp_fifo_manager_v1 is not listed
+   WAYLAND_DEBUG=client bundles/linux/slice/slice 2>wayland.log    # close its window
+   grep -c xdg_toplevel wayland.log              # more than 0
+   ```
+
+6. Have at hand: the pads, plugged in by USB or paired over Bluetooth, each readable by the user as `/dev/input/event<n>`, as the desktop's udev rules open a pad's node to the user at the seat; IBus running in the session with a Japanese engine, Mozc from `ibus-mozc`, which IBus lists once restarted; and wired headphones on the box:
+
+   ```sh
+   for node in /dev/input/event*; do [ -r "$node" ] && echo "$node: $(cat /sys/class/input/${node##*/}/device/name)"; done
+                                                   # the nodes open to the user, each pad's among them
+   ibus restart && ibus engine mozc-jp
+   ```
+
+**Each example and the release game running**
+
+- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
+- [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
+- [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
+- [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
+- [ ] Run `bundles/linux/sprites/sprites`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. Its log reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Run `bundles/linux/text/text`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Run `bundles/linux/meshes/meshes`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Run `bundles/linux/debug/debug`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, run `bundles/linux/sound/sound` and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. Its log holds no error.
+- [ ] Run `bundles/linux/lifecycle/lifecycle` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Its log has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Run `bundles/linux/wickwalk/wickwalk`: a window titled "Wickwalk" shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Run `zig build run-<name> -Dsingle-thread` for each example, wickwalk included: each shows and behaves as its item above says, but plays no sound, since native single-thread mode opens no audio output, and its log holds no error.
+
+**Input**
+
+- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with `setxkbmap fr` in a shell of the X11 session, whose keymap the nested mutter follows (and back with `setxkbmap us`, or the desktop's own layouts): the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
+- [ ] In the input example, with text input on, type `nihon` through IBus's Mozc engine in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] Where `wayland-info` lists `zwp_text_input_manager_v3`, its input method is on and IBus is not running: in the input example, with text input on, type through it: what it commits joins the line, as through IBus.
+- [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`. Where `wayland-info` lists no `zwp_pointer_constraints_v1`, the click locks nothing and the line stays `cursor free: click to lock it`, with no error logged.
+- [ ] In the input example, hold W, a mouse button and a pad's button, then click another window in the nested mutter: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
+- [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `A: save  X: don't  B: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `Cross: save  Square: don't  Circle: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `B: save  Y: don't  A: play on`. Disconnect the pad mid-yard: the game pauses.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones from the box: the sound moves to the box's speakers and goes on from where it was, with no click, and its log holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Run `bundles/linux/files/files`: its log reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Closing, minimising and fullscreen**
+
+- [ ] In wickwalk, click the window's close button: `Save before quitting?` and `Y: save  N: don't  Esc: play on` show and the game holds. Press Esc: it plays on. Click the window's close button and press Y: it saves and quits. Start it again: it begins at the level and the score its saved yard began with.
+- [ ] In wickwalk, click the window's close button and press N: it quits without saving. In a new run, click the window's close button twice: the second quits.
+- [ ] In the lifecycle example, click the window's close button: `close requested: close again to save and quit` shows and it keeps running. Click the window's close button again: `closed again: saved, quitting` shows and it ends.
+- [ ] In the lifecycle example, minimise it from its title bar, wait five seconds and restore it with Alt+Escape over the nested mutter's window, which cycles its windows: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
+- [ ] In the lifecycle example, click another window in the nested mutter and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
+- [ ] In wickwalk, press F11: the game fills the screen, its art refitted; press it again: the window comes back at its size. Do the same with Alt+Enter.
+- [ ] In wickwalk, click another window in the nested mutter: the game pauses.
+- [ ] Every window, wickwalk's included, has a title bar with its title and close, minimise and maximise buttons, drawn by the compositor through `xdg-decoration` or by libdecor's frame.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error.
+
+## The web: Chrome on Windows
+
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   py -3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Chrome, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with Win+Space: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels, as the browser gives the layout.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through Microsoft IME in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web: Edge on Windows
+
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   py -3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Edge, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with Win+Space: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels, as the browser gives the layout.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through Microsoft IME in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web: Firefox on Windows
+
+On the owner's Windows box, in Git Bash. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   powershell -NoProfile -Command "Expand-Archive -Force zips/cog-0.1.0-web-wasm32-release.zip zips/web"
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   py -3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Firefox, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] With WebGPU turned off, `dom.webgpu.enabled` set to false in `about:config`, open wickwalk: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why. Turn WebGPU back on.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with Win+Space: the prompt still reads W A S D, US labels, since Firefox gives no layout, and the keys at those places, Z Q S D on AZERTY, move the marker.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through Microsoft IME in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web: Chrome on macOS
+
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Chrome, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with the input menu in the menu bar: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels, as the browser gives the layout.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through the Japanese (Romaji) input source, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches, and a trackpad's two-finger scroll gives fractions of one.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web: Firefox on macOS
+
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Firefox, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] With WebGPU turned off, `dom.webgpu.enabled` set to false in `about:config`, open wickwalk: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why. Turn WebGPU back on.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with the input menu in the menu bar: the prompt still reads W A S D, US labels, since Firefox gives no layout, and the keys at those places, Z Q S D on AZERTY, move the marker.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through the Japanese (Romaji) input source, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches, and a trackpad's two-finger scroll gives fractions of one.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web: Safari on macOS
+
+On the owner's Mac. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Open `http://localhost:8080/` in Safari, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first click on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, click the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] With WebGPU turned off, Develop > Feature Flags > WebGPU unticked, open wickwalk: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why. Turn WebGPU back on.
+
+**Input**
+
+- [ ] Click the input example's page, then on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with the input menu in the menu bar: the prompt still reads W A S D, US labels, since Safari gives no layout, and the keys at those places, Z Q S D on AZERTY, move the marker.
+- [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held, and the page does not scroll or move focus. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off.
+- [ ] In the input example, with text input on, type `nihon` through the Japanese (Romaji) input source, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and the committed characters join it at once, at the composition's end, each drawn as the default font's missing-glyph box.
+- [ ] In the input example, move the mouse over the canvas: its position follows. Press each of the five buttons: each one's count rises once a press, and the back and forward buttons leave the page where it is. Turn the wheel a notch at a time: the total moves by whole notches, and a trackpad's two-finger scroll gives fractions of one.
+- [ ] In the input example, press a mouse button and drag out of the browser's window: the position keeps following the pointer outside it until the button is let go.
+- [ ] In the input example, click: the browser locks the pointer at that click, the cursor hides and the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`; moving the mouse turns the pointer. Press Escape: the browser lets it go, and the line reads `cursor free: click to lock it`.
+- [ ] In the input example, hold W and a mouse button, then switch to another tab and back: the line reads `focus lost: every key, button and finger held was released`, then `focus gained`.
+- [ ] In wickwalk, press Alt+Enter, then click: the canvas goes fullscreen at that click; press Alt+Enter and click again: it leaves. Go fullscreen again and press Escape: the browser leaves fullscreen; press Alt+Enter and click: it goes fullscreen again, since the game read the browser's leaving.
+- [ ] In wickwalk, walk with W A S D, then with the arrows: the lamplighter walks with both, and the prompt goes. In headphones, left-click near a lantern: a spark flies to the cursor crackling, the crackle moving from side to side with it, and the first dark lantern it reaches lights with a chime as the score rises by 10.
+- [ ] In wickwalk, press Esc, then Esc again; then P, then Esc: each first press holds the yard still under `Paused` and `Esc: play on`, and Esc plays on.
+- [ ] In wickwalk, press H: every hitbox is drawn; press H again: they go.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any click, listen: nothing plays. Click the page: the script's sound starts at that click.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the machine's speakers and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first click or key, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**A hidden tab**
+
+- [ ] In the sound example, switch to another tab for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another tab and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another tab and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web on Linux, without WebGPU
+
+On the owner's Linux box, in its X11 desktop session, where neither browser gives cog WebGPU: Firefox on Linux does not turn it on, and Chrome on Linux turns it on only for the GPUs it enables itself, as Targets says, which the box's is not. These items check the page's message, in both ways a browser can lack WebGPU; the web's other items run in the browsers that have it. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. See what each browser gives: in Firefox's console, `navigator.gpu` is `undefined`; in Chrome's, `await navigator.gpu.requestAdapter()` is `null`, and `chrome://gpu` lists no adapter of the box's GPU under Dawn Info but those it blocklists or offers in compatibility mode alone.
+
+**The message without WebGPU**
+
+- [ ] In Firefox, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser has no WebGPU.
+- [ ] In Chrome, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser offers no WebGPU adapter.
+
+## The web: Chrome on Android
+
+On a desktop host with `adb`, the Android phone attached by USB with USB debugging on. The log is the browser's console, in its developer tools, which `chrome://inspect` on the desktop's Chrome opens for the phone's tab. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. Make the phone's localhost the desktop's, then open `http://localhost:8080/` in Chrome on the phone, and each example from it:
+
+   ```sh
+   adb reverse tcp:8080 tcp:8080
+   ```
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `http://localhost:8080/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `http://localhost:8080/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `http://localhost:8080/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first tap on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `http://localhost:8080/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `http://localhost:8080/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `http://localhost:8080/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `http://localhost:8080/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `http://localhost:8080/sound/`, tap the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `http://localhost:8080/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `http://localhost:8080/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Touch the page in wickwalk: the stick shows in its lower left and the button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+
+**Input**
+
+- [ ] In the input example, put one, two and then five fingers down and move them: each is listed with its id and position while down, and the page neither scrolls nor zooms.
+- [ ] In the input example, tap the text lines under `Text`: the on-screen keyboard comes up and the prompt reads `text input on: type, Backspace deletes, Enter or a tap here stops`. The page does not zoom in on it. Type a word on it: its letters join the line after `> ` as they are typed, and the keyboard's delete key takes the last one off. Tap the lines again: the keyboard goes, and the prompt reads `text input off: Enter or a tap here turns it on`.
+- [ ] In the input example, with the on-screen keyboard up, tap one of its suggestions: the word joins the line once. Switch the keyboard to Japanese (Romaji) and type `nihon`, then pick a conversion: nothing joins the line while it composes, and the committed characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone.
+- [ ] In wickwalk, hold the stick with one thumb and tap the button with the other: the lamplighter walks the way the stick points and throws a spark the way it last walked, both at once.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any tap, listen: nothing plays. Tap the page: the script's sound starts at that tap.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the phone's speaker and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `http://localhost:8080/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Going to the background and back**
+
+- [ ] In the sound example, switch to another app for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another app and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another app and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Rotation and the safe area**
+
+- [ ] Rotate the phone with wickwalk open: the canvas fills the page in each orientation, the art refits, and the stick and the button stay in the lower corners.
+- [ ] Rotate the phone with the lifecycle example open: `resized to <w> by <h>` is logged for each turn, and the `devices lost` count goes on, so the page did not reload.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, put three fingers down at once: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+**Frame pacing**
+
+- [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate, with no hitch or stutter.
+- [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
+
+## The web: Safari on iOS
+
+On a desktop host, with an HTTPS host to copy the bundles to. The log is the browser's console, in its developer tools, which the Mac's Safari opens for the iPhone's tab under Develop > <iPhone>, with Web Inspector on in the iPhone's Settings > Apps > Safari > Advanced. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Copy the folder to an HTTPS host that sends no COOP or COEP headers, since WebGPU needs a secure context, such as a GitHub Pages site of the owner's own, which serves its repository's default branch:
+
+   ```sh
+   git clone https://github.com/<owner>/<pages repository>.git pages
+   mkdir -p pages/cog-0.1.0 && cp -R bundles/web/. pages/cog-0.1.0/
+   git -C pages add -A && git -C pages commit -m "cog 0.1.0 checklist" && git -C pages push
+   ```
+
+3. On the iPhone, open `https://<owner>.github.io/<pages repository>/cog-0.1.0/` in Safari, and each example from it.
+
+**Each example and the release game running**
+
+- [ ] Open each example and the release game from the index: each tab shows cog's favicon and is titled by the window title its game sets, such as "cog: the thin slice" for slice and "Wickwalk" for wickwalk, or by its name for minimal and files, which open no window; the console logs `cog 0.1.0` and no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/minimal/`: the console logs `cog 0.1.0` and no error, and the page shows no failure message.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/files/`, and read the console: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Reload the page: the run number is one more, kept in the browser's IndexedDB.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/slice/`: the tab is titled "cog: the thin slice", a sprite and a line of text show, and a short tone is heard once at the first tap on the page, since the browser holds sound back until then. The console holds no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/sprites/`: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The console reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Resize the browser's window with the sprites example open, smaller and larger: the art is redrawn at the largest whole-number zoom that fits, its pixels square at every size.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/text/`: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/meshes/`: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/debug/`: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, open `https://<owner>.github.io/<pages repository>/cog-0.1.0/sound/`, tap the page once to let sound start, and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The console holds no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/lifecycle/` and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The console has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/wickwalk/`: the tab is titled "Wickwalk", and the page shows the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. Until the lamplighter first walks, a prompt in the middle names the walking keys as the layout labels them, and the bottom wall reads `WASD/arrows: walk  Click: throw spark  H: hitboxes  F11/Alt+Enter: fullscreen`.
+- [ ] Touch the page in wickwalk: the stick shows in its lower left and the button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+
+**Input**
+
+- [ ] In the input example, put one, two and then five fingers down and move them: each is listed with its id and position while down, and the page neither scrolls nor zooms.
+- [ ] In the input example, tap the text lines under `Text`: the on-screen keyboard comes up and the prompt reads `text input on: type, Backspace deletes, Enter or a tap here stops`. The page does not zoom in on it. Type a word on it: its letters join the line after `> ` as they are typed, and the keyboard's delete key takes the last one off. Tap the lines again: the keyboard goes, and the prompt reads `text input off: Enter or a tap here turns it on`.
+- [ ] In the input example, with the on-screen keyboard up, tap one of its suggestions: the word joins the line once. Switch the keyboard to Japanese (Romaji) and type `nihon`, then pick a conversion: nothing joins the line while it composes, and the committed characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone.
+- [ ] In wickwalk, hold the stick with one thumb and tap the button with the other: the lamplighter walks the way the stick points and throws a spark the way it last walked, both at once.
+- [ ] Connect an Xbox pad with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open, pressing one of its buttons once, since a browser shows a pad only once it has been used: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad where the browser gives it a `vibrationActuator`, which `navigator.getGamepads()` in the console shows; elsewhere nothing rumbles and no error is logged. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Open the sound example and, before any tap, listen: nothing plays. Tap the page: the script's sound starts at that tap.
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones, or take AirPods out: the sound moves to the phone's speaker and goes on from where it was, with no click, and the console holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded and the page has had its first tap, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In Safari, wickwalk's music, an Ogg Vorbis file, is heard, decoded in `game.wasm` as every streamed sound is on the web, and the console holds no error.
+- [ ] In wickwalk, walk into a wisp: it thuds, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Open `https://<owner>.github.io/<pages repository>/cog-0.1.0/files/`: the console reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Going to the background and back**
+
+- [ ] In the sound example, switch to another app for ten seconds, then back: nothing plays while it is hidden, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, switch to another app and back: the console has `suspended: saved`, then `resumed`.
+- [ ] In wickwalk, switch to another app and back: the game shows `Paused`. Then reload the page: it begins at the level and the score the saved yard began with.
+
+**Rotation and the safe area**
+
+- [ ] Rotate the phone with wickwalk open: the canvas fills the page in each orientation, the art refits, and the stick and the button stay in the lower corners.
+- [ ] Rotate the phone with the lifecycle example open: `resized to <w> by <h>` is logged for each turn, and the `devices lost` count goes on, so the page did not reload.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, put three fingers down at once: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+**Frame pacing**
+
+- [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate, with no hitch or stutter.
+- [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
+
+## The iPhone
+
+It runs outside v0.1.0's release gate, under [#1672](https://github.com/dvoyni/cog/issues/1672), once the owner tests on an iPhone ([#1652](https://github.com/dvoyni/cog/issues/1652)); until then a release goes out without it. Safari on the iPhone stays in the gate, in [The web: Safari on iOS](#the-web-safari-on-ios).
+
+On the owner's Mac, with the iPhone attached, Developer Mode on, and a free Apple ID's provisioning profile minted once by Xcode for one bundle id, `<id>`. Every app reuses that id and profile, so each installs over the last. The log is the terminal's where `xcrun devicectl` launches the app.
+
+1. The suite as test apps: each module's test program, bundled with the profile, installed and run on the iPhone, each passing with no test skipped for want of a GPU. `zig build test -Dtarget=aarch64-ios` builds each program, `test-<module>`, and then fails, since the Mac cannot run them; the loop bundles each:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   gh run download <run id> --repo dvoyni/cog --name zips-macos --dir zips
+   unzip -q zips/cog-0.1.0-ios-aarch64-release.zip -d zips/ios
+   zig build test -Dtarget=aarch64-ios
+   for program in $(find .zig-cache/o -name 'test-*' -type f -perm -u+x); do
+     zig-out/bin/cogtool bundle ios --out bundles/ios-tests --cog zips/ios --name $(basename $program) \
+       --id <id> --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" $program
+     xcrun devicectl device install app --device <device> bundles/ios-tests/$(basename $program).app
+     xcrun devicectl device process launch --console --terminate-existing --device <device> <id>
+   done
+   ```
+
+2. Every example and the release game as an app, with `cogtool bundle ios`, `<profile>` being the profile's file under `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` and `<device>` the iPhone's identifier from `xcrun devicectl list devices`:
+
+   ```sh
+   zig build examples -Dtarget=aarch64-ios -Doptimize=ReleaseFast
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle ios --out bundles/ios --cog zips/ios --name $name --id <id> \
+       --version 0.1.0 --profile <profile> --sign "Apple Development: <name> (<team id>)" \
+       --files stage/$name zig-out/examples/$name/$name
+   done
+   ```
+
+3. Install and launch each in turn, its log in the terminal:
+
+   ```sh
+   xcrun devicectl device install app --device <device> bundles/ios/<name>.app
+   xcrun devicectl device process launch --console --terminate-existing --device <device> <id>
+   ```
+
+4. Have at hand: a pad among Xbox, PlayStation and Switch Pro, paired over Bluetooth; a Bluetooth keyboard, if there is one; and wired headphones or AirPods.
+
+**Each example and the release game running**
+
+- [ ] Each app, as it installs over the last, shows on the home screen by its name with cog's icon.
+- [ ] Launch minimal (step 3): the terminal shows `cog 0.1.0` and no error, and the app stays open with nothing drawn, since an iOS app cannot quit itself.
+- [ ] Launch files (step 3), and read the terminal: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
+- [ ] Launch slice (step 3): a sprite and a line of text show, and a short tone is heard once as it starts. The terminal holds no error.
+- [ ] Launch sprites (step 3): a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. The terminal reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Rotate the phone with the sprites example open: the art is redrawn at the largest whole-number zoom that fits the new shape, its pixels square.
+- [ ] Launch text (step 3): the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Launch meshes (step 3): a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Launch debug (step 3): red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, launch sound (step 3) and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. The terminal holds no error.
+- [ ] Launch lifecycle (step 3) and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. The terminal has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Launch wickwalk (step 3): it plays in landscape, the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. A stick shows in the lower left of the safe area and a button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+
+**Input**
+
+- [ ] In the input example, put one, two and then five fingers down and move them: each is listed with its id and position while down, and lifting each takes it off the list.
+- [ ] In the input example, tap the text lines under `Text`: the on-screen keyboard comes up and the prompt reads `text input on: type, Backspace deletes, Enter or a tap here stops`. Type a word on it: its letters join the line after `> ` as they are typed, and the keyboard's delete key takes the last one off. Tap the lines again: the keyboard goes, and the prompt reads `text input off: Enter or a tap here turns it on`.
+- [ ] In the input example, with the on-screen keyboard up: it shows no suggestions or autocorrection for cog's text field, and a word typed whole, accented letters included, such as `café` with é from a held e, joins the line once. Switch the keyboard to Japanese (Romaji) and type `nihon`, then pick a conversion: nothing joins the line while it composes, and the committed characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone.
+- [ ] With a Bluetooth keyboard connected, if there is one: in the input example, hold W A S D: the marker moves, and each key held is listed by its label.
+- [ ] In wickwalk, hold the stick with one thumb and tap the button with the other: the lamplighter walks the way the stick points and throws a spark the way it last walked, both at once.
+- [ ] In wickwalk, throw sparks at a lantern until it lights: each spark crackles as it flies, the lantern lights with a chime and the score rises by 10.
+- [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones, or take the AirPods out: the sound moves to the phone's speaker and goes on from where it was, with no click, and the terminal holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the phone vibrates, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Launch files (step 3): the terminal reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+
+**Going to the background and back**
+
+- [ ] In the sound example, go to the home screen for ten seconds and come back: nothing plays while it is away, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, go to the home screen and come back: the terminal has `suspended: saved`, then `resumed`, and the screen shows everything as it was.
+- [ ] In wickwalk, go to the home screen and come back: the game shows `Paused` and `Tap to play on`, and a tap plays on. Go home again, then close the app from the app switcher and start it: it begins at the level and the score the saved yard began with.
+
+**Rotation and the safe area**
+
+- [ ] Rotate the phone with wickwalk open, to portrait and to each landscape: it stays in landscape, following the game's lock, and turns to whichever landscape the phone is held in.
+- [ ] In each landscape, wickwalk's stick and button sit inside the safe area, clear of the notch or Dynamic Island and the home indicator, and the yard is not cut by them.
+- [ ] Rotate the phone with the lifecycle example open: `resized to <w> by <h>` is logged for each turn, and the `devices lost` count goes on.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, put three fingers down at once: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The terminal holds no error.
+- [ ] With a hardware keyboard connected, if there is one, press F9 in wickwalk: the same happens.
+
+**Frame pacing**
+
+- [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate, 120 Hz on a ProMotion screen, with no hitch or stutter.
+- [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.
+
+## The Android phone
+
+On a desktop host with the NDK, the Android SDK with its build-tools, a JDK and `adb`, the Android phone attached by USB with USB debugging on, as `adb devices` lists it. `<NDK>` is the NDK's folder. The log is logcat's.
+
+1. The offscreen suite through `adb shell`, built for arm64, in both thread modes, passing with no test skipped for want of a GPU:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build test -Dtarget=aarch64-linux-android -Dndk=<NDK>
+   zig build test -Dtarget=aarch64-linux-android -Dndk=<NDK> -Dsingle-thread
+   ```
+
+2. Every example and the release game as an APK, with `cogtool bundle android`, signed with the debug key:
+
+   ```sh
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=aarch64-linux-android -Doptimize=ReleaseFast -Dndk=<NDK>
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-android-aarch64-release.zip -d zips/android
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/lib$name.so
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle android --out bundles/android --cog zips/android --name $name \
+       --id com.dvoyni.cog.$name --version 0.1.0 --files stage/$name zig-out/examples/$name/lib$name.so
+   done
+   ```
+
+3. Install each, start it from the launcher, or with `am start`, and read its log:
+
+   ```sh
+   adb install -r bundles/android/<name>.apk
+   adb shell am start -n com.dvoyni.cog.<name>/com.dvoyni.cog.CogActivity
+   adb logcat --pid=$(adb shell pidof com.dvoyni.cog.<name>)
+   ```
+
+4. Have at hand: a pad among Xbox, PlayStation and Switch Pro, paired over Bluetooth; and wired headphones.
+
+**Each example and the release game running**
+
+- [ ] Each APK installs, and the launcher shows it by its name with cog's icon.
+- [ ] Start minimal from the launcher: the app closes at once, back to the launcher, and logcat shows `cog 0.1.0` and no error.
+- [ ] Start files from the launcher, and read logcat: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Start it again: the run number is one more.
+- [ ] Start slice from the launcher: a sprite and a line of text show, and a short tone is heard once as it starts. Logcat holds no error.
+- [ ] Start sprites from the launcher: a crowd of 40 critters walks across the top, each tinted its own colour, mirrored to face the way it walks and turning at the sides, its pixels square and sharp. A 9-slice panel at the left, stretched wide and tall, keeps its rounded corners, light rivets and gold frame at their pixel size in both. A grass and dirt tile repeats along the ground strip with no seam. At the right, three critters and a runner crumble away pixel by pixel behind a glowing orange edge and come back, each at its own pace.
+- [ ] In the sprites example, watch the runner on the ground strip for 16 seconds: it plays its run cycle standing on its feet in every frame, its legs and its pace easing from slow to fast and back every 8 seconds, and it turns at the strip's ends. Logcat reads `run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>` for frames 0 and 4 alone, and holds no error.
+- [ ] Rotate the phone with the sprites example open: the art is redrawn at the largest whole-number zoom that fits the new shape, its pixels square.
+- [ ] Start text from the launcher: the default font at 12 to 64 pixels per em, sharp at each size, in five colours and with two outlines; one paragraph three times, wrapped and aligned left, centre and right; a counter changing every second, never half drawn; the same line in a bitmap font and in a pixel font; a line waving in a custom material; and a caret stepping through a line twice a second, its byte offset written beside it.
+- [ ] Start meshes from the launcher: a ground plane, spheres, a cube and a pyramid under a camera looking down. A back row of spheres runs from glossy and matte plastic to gold and copper; the teal cube and the terracotta pyramid turn; a blue light circles the meshes beside its marker, its highlights moving over them; a warm spot light shines down on the pyramid; a marker glows on its own; and the sphere at the front right, lit only by the circling light and the ambient colour, reads darker than the rest.
+- [ ] Start debug from the launcher: red, green and blue axes at the origin; each mesh's bounds as a white wireframe box; a cyan wireframe sphere circling the meshes; each mesh's name over it, facing the camera; the scene time and a legend at the top left. A yellow ray sweeps across the meshes from a marked origin at the left, its hits marked by small spheres that trail it for two seconds, the nearest red and the others orange, the ground never hit. A ring of twelve posts rises and falls in turn, each with a sphere on top, and a magenta line passes behind the meshes, its hidden parts faint.
+- [ ] In headphones, start sound from the launcher and listen through two loops of its 8-second script: four chords (C, A minor, F, G), two seconds each, with no gap or click where the loop starts again; four short blips a second, each at its own pitch and from its own side; at 2 s the music fading to half over a second, and at 6 s back to full; just after 4 s the blips held for half a second, the two held sounding together as they resume. The line at the bottom names each step as it comes. Nothing clicks.
+- [ ] In headphones, follow the sound example's orange disc circling the blue one: a buzzing hum circles your head with it once every four seconds, loud and fully in one ear as the disc passes beside the blue one, quiet and centred as it swings far above or below. Logcat holds no error.
+- [ ] Start lifecycle from the launcher and watch for 30 seconds: every five seconds the device is lost, the `devices lost` count at the bottom rises, and everything on screen comes back as it was: the managed texture with its yellow band, the unmanaged texture, the two gem sprites, the ring sprite and every line of text. Logcat has `device lost and made again: loss <n>` for each, and no error.
+- [ ] Start wickwalk from the launcher: it plays in landscape, the yard named "The Lantern Yard" at one top corner of the floor and `Score 0` at the other, the lamplighter, five dark lanterns, drifting wisps and standing stones lit by the moon. A stick shows in the lower left of the safe area and a button in its lower right, and the bottom wall reads `Left stick: walk  Right button: throw spark`.
+
+**Input**
+
+- [ ] In the input example, put one, two and then five fingers down and move them: each is listed with its id and position while down, and lifting each takes it off the list.
+- [ ] In the input example, tap the text lines under `Text`: the on-screen keyboard comes up and the prompt reads `text input on: type, Backspace deletes, Enter or a tap here stops`. Type a word on it: its letters join the line after `> ` as they are typed, and the keyboard's delete key takes the last one off. Tap the lines again: the keyboard goes, and the prompt reads `text input off: Enter or a tap here turns it on`.
+- [ ] In the input example, with the on-screen keyboard up, tap one of its suggestions: the word joins the line once. Switch the keyboard to Japanese (Romaji) and type `nihon`, then pick a conversion: nothing joins the line while it composes, and the committed characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone.
+- [ ] In the lifecycle example, press Back: `close requested: close again to save and quit` shows and it keeps running; Back again: `closed again: saved, quitting`, and the app ends.
+- [ ] In wickwalk, press Back: `Save before quitting?` and `Tap left: save  right: play on` show; tap the right: it plays on. Back again, tap the left: it saves and quits.
+- [ ] In wickwalk, hold the stick with one thumb and tap the button with the other: the lamplighter walks the way the stick points and throws a spark the way it last walked, both at once.
+- [ ] In wickwalk, throw sparks at a lantern until it lights: each spark crackles as it flies, the lantern lights with a chime and the score rises by 10.
+- [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a PlayStation pad (DualShock 4 or DualSense), play wickwalk: the bottom wall reads `Stick/D-pad: walk  Cross: throw spark  Options: pause`; the left stick and the D-pad walk; Cross throws the way the lamplighter faces; Options pauses, under `Options: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+- [ ] Connect a Switch Pro Controller with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (B) rumbles the pad. Disconnect it: `<slot> disconnected`.
+- [ ] With a Switch Pro Controller, play wickwalk: the bottom wall reads `Stick/D-pad: walk  B: throw spark  +: pause`; the left stick and the D-pad walk; B throws the way the lamplighter faces; + pauses, under `+: play on`, and plays on. A wisp's hit rumbles the pad. Disconnect the pad mid-yard: the game pauses.
+
+**Sound**
+
+- [ ] Play the sound example in headphones and, mid-loop, unplug the headphones: the sound moves to the phone's speaker and goes on from where it was, with no click, and logcat holds no error. Plug them back in and choose them again as the output if the system does not: the sound moves back.
+- [ ] In wickwalk, listen: the music, an Ogg Vorbis loop streamed from data.pack, starts once it has loaded, loops with no gap, and plays on through every level's load, the effects over it; nothing clicks.
+- [ ] In wickwalk, walk into a wisp: it thuds, the phone vibrates, the lamplighter is tinted red for about a second, during which wisps pass through it, and one of the flames on the wall at the top left goes out. Lose the last flame: the yard is laid out again.
+
+**Loading from a pack**
+
+- [ ] In wickwalk, light all five lanterns: the last rings an arpeggio and the next yard, "The Mossy Court", comes in, named at the floor's corner, then "The Verdigris Walk", then "The Lantern Yard" again with more wisps. Each level, its map and its stones' materials are read from data.pack, so each yard coming in is a load from the pack, under a loading screen counting `Loading <n>%` where it was not ready in time.
+- [ ] Start files from the launcher: logcat reads `hello.txt reads "Hello from data.pack."`, a file data.pack alone holds, and `levels/2.txt reads "Level 2, patched."`, the packed file overridden by the loose patch/ folder mounted above it.
+- [ ] Run `unzip -l bundles/android/wickwalk.apk`: it lists `assets/data.pack`, the APK's assets being where the levels above were read from.
+
+**Going to the background and back**
+
+- [ ] In the sound example, go to the home screen for ten seconds and come back: nothing plays while it is away, and the script goes on from the step it was at, as the line at the bottom shows, with no jump in time.
+- [ ] In the lifecycle example, go to the home screen and come back: logcat has `suspended: saved`, then `resumed`, and the screen shows everything as it was.
+- [ ] In wickwalk, go to the home screen and come back: the game shows `Paused` and `Tap to play on`, and a tap plays on. Go home again, then close the app from the app switcher and start it: it begins at the level and the score the saved yard began with.
+
+**Rotation and the safe area**
+
+- [ ] Rotate the phone with wickwalk open, to portrait and to each landscape: it stays in landscape, following the game's lock, and turns to whichever landscape the phone is held in.
+- [ ] In each landscape, wickwalk's stick and button sit inside the safe area, clear of the cutout and the gesture bar, and the yard is not cut by them.
+- [ ] Rotate the phone with the lifecycle example open: `resized to <w> by <h>` is logged for each turn, the `devices lost` count goes on, and the app never restarts.
+
+**Device loss**
+
+- [ ] In wickwalk, mid-yard, put three fingers down at once: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Logcat holds no error.
+- [ ] With a hardware keyboard connected, if there is one, press F9 in wickwalk: the same happens.
+
+**Frame pacing**
+
+- [ ] Watch the sprites example for 30 seconds: the critters and the runner move evenly at the display's rate with no hitch or stutter.
+- [ ] Play wickwalk for a minute: the lamplighter and the wisps move evenly, with no hitch or stutter, also while a level loads.

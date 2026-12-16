@@ -1,0 +1,401 @@
+// cogtool's own header: its commands, which main.c calls, what they share, and what they take from the system's file,
+// posix.c or windows.c. cogtool's tests include it.
+//
+// Paths and names are UTF-8 everywhere; on Windows the system's file converts them to and from the wide API's.
+
+#pragma once
+
+#include <stdint.h>
+#include <stdio.h>
+
+// Prints "cogtool: " and the message as one line on stderr, removes the pack or the folder being written, if any, and
+// exits with 1.
+[[noreturn, gnu::format(printf, 1, 2)]] void fail(const char *format, ...);
+
+// Makes fail remove the folder at path, with everything in it, until called again; NULL for none.
+void remove_on_failure(const char *path);
+
+// malloc and realloc, failing when out of memory.
+void *allocate(size_t size);
+void *reallocate(void *block, size_t size);
+
+// items, of item_size bytes each and room for *capacity, with room for count + 1, growing *capacity.
+void *grow(void *items, size_t *capacity, size_t count, size_t item_size);
+
+// base, then "/" unless it is empty or ends in a separator, then name, from allocate.
+char *join(const char *base, const char *name);
+
+// ---- the commands, in cogtool.c and bundle.c
+
+// cogtool pack <folder> <out.pack>, cogtool list <pack>, and cogtool bundle with the arguments after "bundle".
+int pack_command(const char *folder, const char *out_path);
+int list_command(const char *path);
+int bundle_command(int argc, char **args);
+
+// ---- files, in cogtool.c
+
+// A file under a folder.
+typedef struct found_file {
+    char *path;   // relative to the folder, with forward slashes
+    const char *source; // where it is read from
+    uint64_t size;
+} found_file;
+
+// Every file under folder, recursively, its path relative to it with forward slashes, sorted by its bytes, leaving out
+// every name that starts with a dot, folders' too, as a pack does. Fails naming a path cog's reader refuses, or an
+// entry that is neither a file nor a folder.
+found_file *find_files(const char *folder, size_t *count);
+
+// Writes the size bytes to out, written at out_path; fails naming it.
+void put_bytes(FILE *out, const char *out_path, const void *bytes, size_t size);
+
+// Copies f's bytes to out, written at out_path, failing where f cannot be read or no longer has its size.
+void copy_file_into(FILE *out, const char *out_path, const found_file *f);
+
+// Makes the folder at path, and each above it, where missing; fails naming the one it cannot make.
+void make_folders(const char *path);
+
+// Writes the size bytes at path, replacing what is there; fails naming it.
+void write_whole(const char *path, const void *bytes, size_t size);
+
+// The whole file at path, from allocate, its size in *size; fails naming it where it cannot be read.
+uint8_t *read_whole(const char *path, size_t *size);
+
+// The little-endian 32-bit number at at.
+uint32_t read_le32(const uint8_t *at);
+
+// The last part of path, after its last separator.
+const char *base_name(const char *path);
+
+// ---- ELF files, in cogtool.c
+
+// What an ELF file's headers hold, from <elf.h>.
+enum : uint16_t { elf_type_executable = 2, elf_type_shared = 3, elf_machine_x86_64 = 62, elf_machine_aarch64 = 183 };
+
+// What cogtool reads of an ELF file.
+typedef struct elf_file {
+    uint16_t type, machine;
+    bool interpreter;          // a segment names one, as an executable's does
+    bool position_independent; // its dynamic section's flags say it is a position-independent executable
+    bool needs_libcog;         // its dynamic section needs libcog.so
+    bool origin;               // its rpath or runpath holds $ORIGIN
+} elf_file;
+
+// Reads the ELF file at path into *elf; NULL, else why it cannot: it is no ELF, a 32-bit or big-endian one, or its
+// headers are cut short.
+const char *read_elf(const char *path, elf_file *elf);
+
+// ---- icons, in icons.c
+
+// A square image, 8-bit RGBA, unpremultiplied.
+typedef struct image {
+    int size;      // its width and height, in pixels
+    uint8_t *rgba; // size * size pixels, row by row, from allocate
+} image;
+
+// A PNG icons are made from.
+typedef struct icon_source {
+    const char *name; // its path, or cog's own icon
+    image image;
+} icon_source;
+
+typedef struct icons {
+    icon_source *sources; // smallest first
+    size_t count;
+    int *warned; // the sizes warned of, each once
+    size_t warned_count, warned_capacity;
+} icons;
+
+// The name of cog's own icon, embedded in cogtool, which icons_read takes when given no PNG.
+extern const char cog_icon_name[];
+
+// Reads the square PNGs at paths, or cog's own icon when count is 0. Fails naming --icon and the file that cannot be
+// read, is not a PNG or is not square, or both files of one size.
+icons icons_read(const char *const *paths, size_t count);
+
+// The size px icon: the PNG of that size, pixel for pixel; else one scaled down from the next larger with Catmull-Rom,
+// in linear light with premultiplied alpha; else one scaled up from the largest, with a warning on stderr, once per
+// size, naming the size and the file.
+image icons_make(icons *icons, int size);
+
+// image as a PNG, from allocate, its size in *png_size.
+uint8_t *png_encode(image image, size_t *png_size);
+
+// ---- bundles, in bundle.c
+
+// A platform cogtool bundles for (architecture.md, Shipping).
+typedef struct platform platform;
+
+// What cogtool bundle is given, checked.
+typedef struct bundle {
+    const platform *platform;
+    const char *out, *cog, *name, *id, *version, *category, *files; // id, version and files NULL when not given
+    const char *sign, *notarize, *resources, *profile; // a platform's own flags, NULL when not given
+    bool simulator;                                    // iOS's --simulator
+    // Android's own flags, NULL when not given: the orientation, the target SDK and the release key, its passwords
+    // each in apksigner's env:<variable> or file:<path> form.
+    const char *orientation, *target_sdk, *keystore, *key_alias, *keystore_password, *key_password;
+    const char **permissions; // each --permission, in order
+    size_t permission_count;
+    const char **binaries;
+    size_t binary_count; // 0 only for bundle windows given --resources
+    const char *library; // the dynamic libcog the binary loads, which the bundle ships, from --cog; NULL for none
+    icons icons;
+    found_file *shipped; // the files at the read-only disk root, as shipped_files gives them
+    size_t shipped_count;
+} bundle;
+
+// Reads cogtool bundle's arguments, those after "bundle", and checks every input before anything is written: the
+// first bad one fails, naming the flag or the file.
+bundle bundle_read(int argc, char **args);
+
+// NULL where id is two or more dot-joined words, each an ASCII letter followed by ASCII letters and digits; else what
+// it lacks.
+const char *id_problem(const char *id);
+
+// The files a bundle ships at its read-only disk root: every file under files, as find_files gives them, none where
+// files is NULL, then the cog zip's NOTICES.txt, from the folder cog. Fails naming both files where files holds a
+// NOTICES.txt of its own, and cog where it holds none.
+found_file *shipped_files(const char *files, const char *cog, size_t *count);
+
+// The file at source, to be copied to path, with its size; fails naming source where it cannot be read.
+found_file file_at(const char *source, const char *path);
+
+// Copies each file to its path under root, making folders where missing.
+void copy_files(const found_file *files, size_t count, const char *root);
+
+// Fails where a file the bundle ships from the files folder is in the place of path, which it writes: at path, in a
+// folder path needs, or beneath path as a folder.
+void check_place(const bundle *b, const char *path);
+
+// The outermost of path and the folders above it that are missing, which making path makes, from allocate; NULL
+// where path is there.
+char *find_outermost_missing(const char *path);
+
+// Copies the binary into folder, under its own name, and b->library beside it as library_name, where there is one,
+// making both executable.
+void copy_executable_and_library(const bundle *b, const char *folder, const char *library_name);
+
+// ---- macOS, in macos.c
+
+// Checks what bundle macos alone takes: --notarize only with --sign, and both only on a Mac; the binary an arm64
+// Mach-O executable, and the cog zip's lib/libcog.dylib, as b->library, where it loads libcog.dylib; and no
+// AppIcon.icns at the top of the files, in the icon's place.
+void macos_check(bundle *b);
+
+// Writes <name>.app into b->out, replacing one there, and signs it on a Mac (architecture.md, Shipping: macOS).
+void macos_write(bundle *b);
+
+// ---- Windows and Linux, in folder.c
+
+// Checks what bundle windows alone takes: --version's leading numbers each 65535 at most; the binary, where given, a
+// PE executable for x86_64 or arm64, and the cog zip's lib/cog.dll, as b->library, where it imports cog.dll; and no
+// file of the files in the place of either.
+void windows_check(bundle *b);
+
+// Writes icon.ico and resources.rc into --resources' folder where given, and the folder into b->out where there is a
+// binary (architecture.md, Shipping: Windows).
+void windows_write(bundle *b);
+
+// Checks what bundle linux alone takes: the binary an ELF executable for x86_64 or arm64, and the cog zip's
+// lib/libcog.so, as b->library, where it loads libcog.so, with an rpath of $ORIGIN; and no file of the files in the
+// place of what the bundle writes.
+void linux_check(bundle *b);
+
+// Writes the folder into b->out, with the .desktop entry and the hicolor icons (architecture.md, Shipping: Linux).
+void linux_write(bundle *b);
+
+// ---- Android, in android.c
+
+// The programs and the file an APK is made with, from the Android SDK and a JDK.
+typedef struct android_tools {
+    char *aapt2, *zipalign, *apksigner_jar; // apksigner.jar, which java runs, from the newest build-tools
+    char *android_jar;                  // the platform's of the target SDK
+    char *java, *keytool;               // the JDK's
+} android_tools;
+
+// Finds the tools: the SDK where ANDROID_HOME, then ANDROID_SDK_ROOT, names it, and the JDK where JAVA_HOME names it,
+// else java and keytool on PATH. NULL, else what is missing and what installs it.
+const char *android_find_tools(android_tools *tools);
+
+// Checks what bundle android alone takes: each binary a shared library for arm64-v8a or x86_64, one for each ABI, all
+// named lib<name>.so alike, and the cog zip's lib/libcog.so, of that ABI, where one loads libcog.so; the cog zip's
+// classes.dex; and the SDK's tools and a JDK.
+void android_check(bundle *b);
+
+// Writes <name>.apk into b->out, signed with the debug key, made where missing (architecture.md, Shipping: Android).
+void android_write(bundle *b);
+
+// ---- the web, in web.c
+
+// Checks what bundle web alone takes: the binary a wasm module exporting _initialize, as a reactor does, and the
+// cog zip's cog.js.
+void web_check(bundle *b);
+
+// Writes the page, cog.js, game.wasm, the favicon, the files and the notices into b->out (architecture.md, Shipping:
+// Web).
+void web_write(bundle *b);
+
+// ---- iOS, in ios.c
+
+// Checks what bundle ios alone takes: --profile and --sign together, and neither with --simulator; --orientation's
+// value; the binary an arm64 Mach-O executable for iOS devices, or for the Simulator with --simulator, loading no
+// libcog.dylib; and no file of the files in the place of what the bundle writes. Then, on a Mac alone, Xcode's actool,
+// and the profile, read and checked against --id and --sign's identity.
+void ios_check(bundle *b);
+
+// Writes <name>.app into b->out, replacing one there, signed with --profile and --sign where given (architecture.md,
+// Shipping: iOS).
+void ios_write(bundle *b);
+
+// What cogtool reads of a provisioning profile: the plist inside it, as plutil reads it.
+typedef struct ios_profile {
+    // Its entitlements' application-identifier: the team's prefix, a dot, then the app's id, or a prefix of ids ending
+    // in a * wildcard.
+    const char *app_id;
+    const char *expiration;    // its ExpirationDate, in UTC, such as 2027-12-15T10:00:00Z
+    const char **certificates; // the base64 of each of its DeveloperCertificates
+    size_t certificate_count;
+} ios_profile;
+
+// NULL where the profile lets the identity whose certificate's SHA-1 hash is certificate, 40 hex digits, sign the app
+// id at now, a time in expiration's form; else why it cannot: it has expired, its app id does not match id, or it
+// holds no certificate of that hash.
+const char *ios_profile_problem(const ios_profile *profile, const char *id, const char *certificate, const char *now);
+
+// Finds the code-signing identity codesign takes for identity in listing, which security find-identity -p codesigning
+// prints, as codesign does (man codesign, Signing identities): given 40 hex digits, the one whose certificate's SHA-1
+// hash they are; else the one named identity, else the one whose name holds it. Its hash goes into hash, in upper-case
+// hex; NULL, else why none is taken: none matches, or several do.
+const char *ios_find_identity(const char *listing, const char *identity, char hash[41]);
+
+// A provisioning profile's plist: the content of the CMS signed data (RFC 5652) in the size bytes at profile, in BER,
+// as Apple encodes them, or in DER. From allocate, its size in *plist_size; NULL where profile holds none.
+uint8_t *ios_profile_plist(const uint8_t *profile, size_t size, size_t *plist_size);
+
+#if defined(__APPLE__)
+// Reads the provisioning profile at path, its plist written at decoded for plutil, which reads it. Fails naming
+// --profile and path where it holds no plist, or the plist lacks a key. Unlike security cms -D, which imports the
+// certificates it finds into the user's keychain, it touches no keychain.
+ios_profile ios_profile_read(const char *path, const char *decoded);
+#endif
+
+// ---- what macOS and iOS share, in apple.c
+
+// The platforms a Mach-O's build version names, from <mach-o/loader.h>.
+enum : uint32_t {
+    apple_platform_none = 0,
+    apple_platform_macos = 1,
+    apple_platform_ios = 2,
+    apple_platform_ios_simulator = 7,
+};
+
+// What cogtool reads of an arm64 Mach-O executable.
+typedef struct apple_executable {
+    uint32_t platform; // the one its build version or minimum version names, apple_platform_none where none does
+    bool loads_libcog; // a load command loads a library named libcog.dylib
+} apple_executable;
+
+// Reads the arm64 Mach-O executable at path into *executable; NULL, else why it is not one. Fails naming path where it
+// cannot be read.
+const char *apple_read_executable(const char *path, apple_executable *executable);
+
+// The platform's name, such as "the iOS Simulator", for messages.
+const char *apple_platform_name(uint32_t platform);
+
+// An Info.plist being written: a dict of keys and their values, nested dicts and arrays among them.
+typedef struct plist {
+    char *text; // from allocate
+    size_t length, capacity;
+    int depth; // of the dicts and arrays open
+} plist;
+
+// A plist whose top dict is open.
+plist plist_begin(void);
+
+// Adds a string, a bool or an integer, keyed in a dict; key is NULL in an array.
+void plist_string(plist *p, const char *key, const char *value);
+void plist_bool(plist *p, const char *key, bool value);
+void plist_integer(plist *p, const char *key, int value);
+
+// Opens a value of kind "dict" or "array", keyed as plist_string's are, and closes the last opened.
+void plist_open(plist *p, const char *key, const char *kind);
+void plist_close(plist *p, const char *kind);
+
+// Closes the top dict, writes the plist at path, failing naming it, and frees it.
+void plist_write(plist *p, const char *path);
+
+#if defined(__APPLE__)
+// Signs the code or the bundle at path with codesign: ad hoc where identity is NULL; else with that identity and,
+// for iOS, the entitlements in the plist at the path entitlements, or, where it is NULL, for macOS, the hardened
+// runtime and a secure timestamp.
+void apple_sign(const char *path, const char *identity, const char *entitlements);
+#endif
+
+// ---- the system's file
+
+// Readies stdout and stderr to write UTF-8 bytes as they are, and gives the command line's arguments in UTF-8,
+// their count in *argc.
+char **system_start(int *argc, char **argv);
+
+typedef enum entry_kind { entry_file, entry_folder, entry_other, entry_missing } entry_kind;
+
+// One entry of a folder. A link is what it points to.
+typedef struct entry {
+    char *name; // from allocate
+    entry_kind kind;
+    uint64_t size; // a file's
+} entry;
+
+// The entries of folder whose names start with no dot, in no order, their count in *count; fails naming the folder
+// or the entry it cannot read.
+entry *system_list(const char *folder, size_t *count);
+
+// What is at path, following links; entry_missing with system_error() saying why where it cannot be found.
+entry_kind system_kind(const char *path);
+
+// Makes the folder at path, whose parent is there; false with system_error() saying why, unless it is there already.
+bool system_make_folder(const char *path);
+
+// fopen with the path in UTF-8; NULL with system_error() saying why.
+FILE *system_open(const char *path, const char *mode);
+
+// The size of an open file in *size; false with system_error() saying why.
+bool system_size(FILE *file, uint64_t *size);
+
+// Moves the file at from to to, replacing what is there; false with system_error() saying why.
+bool system_replace(const char *from, const char *to);
+
+// Removes the file at path, if it can.
+void system_remove(const char *path);
+
+// Removes the file or the folder at path, with everything in it, links themselves and not what they point to; false
+// with system_error() saying why.
+bool system_remove_tree(const char *path);
+
+// Makes the file at path executable where the system marks it so; false with system_error() saying why.
+bool system_make_executable(const char *path);
+
+// Runs the program at argv[0], with its arguments up to a NULL, its output going to cogtool's, and waits for it;
+// fails naming the command unless it exits with 0.
+void system_run(const char *const *argv);
+
+// Runs the program as system_run does, but with its input and output going nowhere: whether it exits with 0. Fails
+// only where it cannot be run.
+bool system_run_quietly(const char *const *argv);
+
+#if defined(__APPLE__)
+// Runs the program as system_run_quietly does, but with what it writes to stdout in *output, NUL-terminated, from
+// allocate: whether it exits with 0. Fails only where it cannot be run.
+bool system_run_reading(const char *const *argv, char **output);
+#endif
+
+// The path of the program named name in a folder PATH names, with Windows' .exe after it there, from allocate; NULL
+// where none holds it.
+char *system_find_program(const char *name);
+
+// The user's home folder: HOME, or USERPROFILE on Windows; NULL where it names none.
+const char *system_home(void);
+
+// Why the last system call failed, as the system says it.
+const char *system_error(void);

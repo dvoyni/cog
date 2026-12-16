@@ -1,0 +1,248 @@
+// Wickwalk, cog's release game: a lamplighter lights the lanterns of a walled yard at night while shadow wisps drift
+// about it. What its files share, and what its tests read: the yard's measures, its levels, the game's state, and the
+// calls that set it up. main.c runs it with cog_run; its tests, in cog's tests/wickwalk/, with cog_test_run instead.
+
+#pragma once
+
+#include <cog.h>
+
+// Updates per second; each moves the game on by one step of 1/RATE seconds.
+enum { RATE = 60 };
+
+// The yard in art pixels, its walls included, +Y up, the origin at its centre. The camera shows all of it at the largest
+// whole zoom that fits the window, so every art pixel is a square of screen pixels.
+enum { YARD_WIDTH = 320, YARD_HEIGHT = 180, WALL = 8 };
+
+// The lamplighter walks this many art pixels a second, in any of eight directions.
+constexpr float WALK_SPEED = 90;
+
+enum { LIVES = 3, LANTERNS = 5, MOST_WISPS = 8 };
+
+// The lamplighter's walk: a sheet whose loader draws its frames into sub-ids and makes the flipbook of them into the
+// sheet's own id, each frame shown for its duration in seconds.
+#define WALK_SHEET "art/lamplighter.sheet"
+enum { WALK_FRAMES = 4 };
+extern const float walk_durations[WALK_FRAMES];
+
+// Colours tests look for: the lamplighter's cloak, in the middle of every frame of the walk; the yard wall's outermost
+// pixels; and the night outside the yard, which the camera clears to.
+extern const cog_color cloak_color, wall_outline_color, night_color;
+
+// The help the walls show, each line a text node under the stage, so it is drawn in art pixels at the zoom: what to do
+// along the top wall, right of the lives, and the controls along the bottom one. Its font is a pixel font read from
+// data.pack, whose em is FONT_PIXELS design pixels: drawn at that size in art pixels, each of its pixels is one art
+// pixel, crisp at every zoom.
+#define HELP_FONT "fonts/Micro5-Regular.ttf"
+enum { FONT_PIXELS = 11 };
+
+// The same font as a distance field, made from the same file by the same loader into a sub-id, so it takes an
+// outline: the level's name and the score at the floor's top corners, and the message in its middle, in art pixels at
+// HUD_SIZE, each design pixel two art pixels, in hud_color outlined in hud_outline_color.
+#define HUD_FONT HELP_FONT "#distance-field"
+enum { HUD_SIZE = 2 * FONT_PIXELS };
+extern const cog_color hud_color, hud_outline_color;
+extern const cog_gfx_text_style score_style;   // its block hangs from its node at its top right
+extern const cog_vec2 score_at;                // where the score's node is, in art pixels
+extern const char goal_text[], controls_text[];
+extern const cog_color goal_color, controls_color;
+extern const cog_gfx_text_style help_style;   // each line's block hangs from its node at the middle of its top edge
+extern const cog_vec2 goal_at, controls_at;   // where the lines' nodes are, in art pixels
+
+// The levels, played in this order and round again, each an id that levels.c's loader makes from data.pack: a level
+// file of settings, which names the level's map, read with cog_resource_read, and its stones' materials, which load
+// with it as its dependencies. The level is CPU data holding a level, below.
+enum { LEVEL_COUNT = 3 };
+extern const char *const level_ids[LEVEL_COUNT];
+
+// A map is MAP_ROWS lines of MAP_COLUMNS cells, each MAP_CELL art pixels square, laid over the yard's floor around its
+// centre: '.' is floor, 'L' a lantern, 'C' a cube stone and 'O' a sphere stone.
+enum { MAP_COLUMNS = 19, MAP_ROWS = 10, MAP_CELL = 16, MOST_STONES = 8 };
+
+// The yard's standing stones: built-in meshes lit by the moon and the lamplighter's lantern, drawn by a perspective
+// camera between the floor and the sprites. Each shape has its level's material, a cog:shaders/lit material by name.
+typedef enum stone_shape { STONE_CUBE, STONE_SPHERE, STONE_SHAPES } stone_shape;
+enum { STONE_SIZE = 12 };   // a cube's side and a sphere's diameter, in art pixels
+
+typedef struct stone {
+    stone_shape shape;
+    cog_vec2 at;
+} stone;
+
+typedef struct level {
+    char name[32];
+    int wisps;                               // in its first round; each round after adds one
+    float wisp_speed;                        // art pixels a second, in its first round; each round after adds 4
+    cog_vec2 lanterns[LANTERNS];             // in the map's order, row by row
+    stone stones[MOST_STONES];
+    int stone_count;
+    cog_material materials[STONE_SHAPES];    // its dependencies, by shape
+} level;
+
+// The camera layers: the floor, drawn first by an orthographic camera; the stones, by the perspective one; and the
+// sprites and text over them, by the last, orthographic again.
+enum { LAYER_SPRITES = 1, LAYER_FLOOR = 2, LAYER_STONES = 4 };
+
+// The music: a streamed Ogg Vorbis loop from data.pack, on a bus of its own.
+#define MUSIC "music/night-rounds.ogg"
+
+// Progress: saved to SAVE_PATH as the app suspends and when a quit is asked to save, and read as the game starts.
+// The folder it goes to, in the user's data folder, is named after APP_NAME, which must never change, or players lose
+// their saves. It holds the level, the yard and the score as the yard began, so a new run lays that yard out again.
+#define APP_NAME "wickwalk"
+#define SAVE_PATH "saves/progress.txt"
+
+// Something in the yard: its node, its place in art pixels and its velocity in art pixels a second.
+typedef struct thing {
+    cog_node node;
+    cog_vec2 at, velocity;
+} thing;
+
+// controls.c: what the player asks of an update, from the keys and the mouse, any gamepad and the touch controls.
+//
+// - Keys and mouse: WASD or the arrows walk and a left click throws a spark at the cursor; Esc or P pause, and Esc or
+//   P again play on; at the close prompt, Y or Enter saves and quits, N quits and Esc plays on.
+// - A gamepad, of the standard layout: the left stick or the D-pad walks, south throws a spark the way the lamplighter
+//   faces, and start pauses and plays on; at the close prompt, south saves and quits, west quits and east plays on.
+// - Touch: a stick in the safe area's lower left corner walks while a finger drags it, and a button in its lower right
+//   throws a spark the way the lamplighter faces, each read by its finger's id, so both work at once. Paused, a tap
+//   plays on; at the close prompt, a tap on the left half saves and quits, and one on the right half plays on.
+// - F9, or three fingers down at once, loses the GPU device, as cog_test_lose_device does, to check the game survives.
+typedef enum input_method { INPUT_KEYS, INPUT_GAMEPAD, INPUT_TOUCH } input_method;
+
+typedef struct controls {
+    cog_vec2 way;          // the way to walk, a unit vector, or {0, 0} to stand
+    bool act;              // throw a spark
+    bool aimed;            // with act, from a click: at target, a window pixel; else the way the lamplighter faces
+    cog_vec2 target;
+    bool pause;            // pause, or play on while paused
+    bool save, quit, back; // at the close prompt: save and quit, quit without saving, or play on
+    bool lose_device;
+} controls;
+
+// The touch controls, each a disc of CONTROL_PIXELS art pixels drawn at CONTROL_SCALE times the zoom, so they stay
+// crisp, CONTROL_MARGIN of the same pixels inside the safe area. A finger going down within CONTROL_REACH times a
+// control's radius of its middle takes it. button_color fills the button's middle.
+enum { CONTROL_PIXELS = 16, CONTROL_SCALE = 2, CONTROL_MARGIN = 4, LOSS_FINGERS = 3 };
+constexpr float CONTROL_REACH = 1.5f, STICK_DEAD_ZONE = 0.25f;
+#define LOSS_KEY COG_KEY_F9
+extern const cog_color button_color;
+
+typedef struct touch_controls {
+    bool shown;                 // since the first touch, and from the start on phones
+    cog_rect fitted_area;       // the safe area they were last placed in
+    cog_size fitted_size;
+    int fitted_zoom;
+    cog_vec2 stick_at, button_at;   // their middles, in window pixels
+    float radius;               // in window pixels
+    bool stick_held, button_held;
+    uint64_t stick_finger, button_finger;   // the ids of the fingers holding them
+    cog_node stick, knob, button;
+} touch_controls;
+
+// Creates the touch controls' nodes, hidden until the first touch but on phones.
+void controls_create(void);
+// Reads what the player asks of this update, placing the touch controls in the window's safe area first.
+controls controls_read(void);
+// The line of help naming the controls of the input last used, and the close prompt's and the pause menu's messages.
+const char *controls_help(void);
+const char *controls_pause_message(void);
+const char *controls_close_message(void);
+// A hit felt: the gamepads rumble and the phone vibrates.
+void controls_feel_hit(void);
+
+typedef struct game_state {
+    cog_scene scene;
+    cog_node camera, stage;   // the stage is scaled by the zoom; everything in the yard is under it
+    cog_node floor_camera, stone_camera;
+    int zoom;
+    cog_size fitted_size;     // the window's size the cameras and the stage were last fitted to
+    uint32_t yard;            // which yard, from 1: each cleared moves on to the next level
+
+    // The level played, an index into level_ids, -1 before the first is ready, and its data.
+    int level_index;
+    level level;
+    int loading_index;        // the level loading, -1 while none
+    int failure_notice_left;  // updates left showing that a level failed, before the next one loads
+    int failed_in_a_row;      // levels failed since one was ready
+    bool resources_loading;   // as the last progress event gave it
+    float resources_progress;
+
+    cog_node stones[MOST_STONES];
+    cog_node moon, lantern_light;
+
+    thing player;
+    bool walking, facing_left;
+    int lives, hurt;          // hurt: the updates left during which a hit tints the player and wisps pass through
+    cog_animation walk;
+
+    thing lanterns[LANTERNS];
+    bool lit[LANTERNS];
+    int lit_count, cleared;   // cleared: the updates left before the next yard, once every lantern is lit
+
+    thing wisps[MOST_WISPS];
+    int wisp_count;
+
+    thing spark;              // thrown at the cursor; its crackle follows it
+    int spark_left;           // updates before it fizzles; 0 while none flies
+    cog_voice crackle;
+
+    cog_node life_icons[LIVES];
+    bool hitboxes;            // H draws every hitbox
+
+    cog_gfx_font font;        // HELP_FONT
+    cog_node goal, controls;  // the help's two lines
+
+    cog_gfx_font hud_font;    // HUD_FONT
+    uint32_t score;           // 10 a lantern lit
+    bool walked;              // since the yard was laid out; until then the message prompts the keys that walk
+    cog_node level_name, score_text, message;
+    char score_line[32], message_line[96];   // what score_text and message show; message_line is empty while hidden
+
+    cog_bus effects, music_bus;
+    cog_sound music;
+    cog_voice music_voice;    // 0 until the music is ready and plays
+    struct {
+        cog_sound hit, light, clear, crackle;
+    } sounds;
+
+    // The level after the one played, loaded ahead while it is played, which a low memory warning unloads; -1 while
+    // none is.
+    int preloaded_index;
+    cog_fs_rw saves;          // the user data folder's, mounted at "saves"
+    cog_file save_read;       // the save's read as the game starts, 0 once it is done
+    uint32_t yard_score;      // the score as the yard began, which a save keeps
+
+    // What holds the yard still: the pause menu, the close prompt, and the reload after a device loss, which the
+    // loading screen covers until the progress event says loading is done.
+    bool paused, closing, recovering;
+    uint32_t reload_progress_events;   // the progress events heard during reloads after a device loss
+    input_method input;       // the input last used, whose controls the help and the messages name
+    int gamepad;              // the gamepad last used, whose name picks the prompts' button names
+    cog_vec2 facing;          // the way the lamplighter last walked, a unit vector, which a spark not aimed flies
+    touch_controls touch;
+    char controls_line[96];   // what the controls' line of help shows
+} game_state;
+
+extern game_state game;
+
+// Sets everything up as main() does before cog_run: mounts data, the file system holding the game's data, at the root
+// over the disk, and sets up the window, the loaders, the effects, the music, the scene and the update, and starts
+// loading the first level.
+void game_start(cog_fs data);
+
+// Starts loading level_ids[index], under the loading screen; the update lays it out once it is ready, unloading the
+// level before it, or shows that it failed and goes on to the next.
+void level_load(int index);
+
+// levels.c: registers the loaders of the levels and of their stones' materials.
+void levels_register(void);
+
+// art.c: registers the loaders that draw the game's sprites into the atlas.
+void art_register(cog_gfx_atlas atlas);
+
+// sounds.c: the effects, made in code and decoded up front.
+cog_sound sound_hit(void);
+cog_sound sound_light(void);
+cog_sound sound_clear(void);
+cog_sound sound_crackle(void);   // loops without a seam
+cog_sound music_get(void);       // MUSIC, streamed by a loader of its own, which it registers

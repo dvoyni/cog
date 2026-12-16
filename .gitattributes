@@ -1,0 +1,10 @@
+# Text checks out with LF on every system, Windows included, where git's
+# core.autocrlf would otherwise write CRLF: check-headers compares
+# tests/headers/api.diff byte for byte, and the scripts run under bash.
+* text=auto eol=lf
+*.ttf binary
+# cogtool's fixture is packed byte for byte, its CRLF line included, and its
+# pack's checksum is the same on every system.
+tests/cogtool/fixture/** binary
+# Android's committed dex, which CI compares byte for byte with the one it rebuilds.
+*.dex binary

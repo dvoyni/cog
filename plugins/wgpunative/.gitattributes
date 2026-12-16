@@ -1,4 +1,0 @@
-# The redist tree holds wgpu-native's release files and its licence, laid
-# beside a shipped game byte for byte from any checkout.
-redist/** -text
-redist/*/lib/** binary

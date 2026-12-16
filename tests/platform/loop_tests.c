@@ -1,0 +1,477 @@
+// The main loop: cog_run windowless, and frames driven through platform's private header with a fake clock and
+// surface (api.md, Main loop; architecture.md, Main loop and Threading). The loop runs once per process, so each test
+// runs its body in a child.
+
+#include "core/core.h"
+#include "platform/platform.h"
+#include "cog.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+// What the callbacks saw, in order: U for an update, R for a render, Q for queued work, as one string.
+static char seen[256];
+static size_t seen_length;
+
+static void see(char what) {
+    if (seen_length < sizeof seen - 1) seen[seen_length++] = what;
+}
+
+static uint64_t updates, renders, acquires, presents;
+static uint64_t rendered_state; // the updates run when the last render ran
+static uint32_t update_thread, render_thread;
+
+static void count_update(void *) {
+    updates++;
+    update_thread = cog_job_get_thread_index();
+    see('U');
+}
+
+static void count_render(void *, cog_gfx_texture target) {
+    renders++;
+    rendered_state = updates;
+    render_thread = cog_job_get_thread_index();
+    if (target.id == 7) see('R');
+}
+
+// The fake clock and surface.
+
+static double now;
+
+static double fake_clock(void) {
+    return now;
+}
+
+static cog_gfx_texture fake_acquire(void) {
+    acquires++;
+    return (cog_gfx_texture){7};
+}
+
+static void fake_present(void) {
+    presents++;
+}
+
+static void use_fakes(void) {
+    cog_hooks = (cog_loop_hooks){.clock = fake_clock, .acquire = fake_acquire, .present = fake_present};
+    cog_on_update(count_update, nullptr);
+    cog_on_render(count_render, nullptr);
+}
+
+// Runs frames, each waited for, time moving by dt after each.
+static void run_frames(int frames, double dt) {
+    for (int i = 0; i < frames; i++) {
+        cog_loop_frame();
+        cog_loop_wait_for_update();
+        now += dt;
+    }
+}
+
+static void check_child(struct test_child *child) {
+    // The first line is the version's; anything after it is a failure's.
+    const char *rest = strchr(child->output, '\n');
+    CHECK_EQ_STR("", rest ? rest + 1 : child->output);
+    CHECK_EQ_INT(0, child->exit_code);
+}
+
+// cog_run windowless.
+
+static void quit_on_the_third_update(void *) {
+    if (++updates == 3) cog_quit();
+    update_thread = cog_job_get_thread_index();
+}
+
+TEST_CHILD(runs_windowless_until_quit) {
+    cog_on_update(quit_on_the_third_update, nullptr);
+    cog_on_render(count_render, nullptr);
+    cog_run();
+    CHECK(updates >= 3);
+    CHECK_EQ_UINT(0, renders);
+    if (cog_job_get_worker_count() > 0)
+        CHECK(update_thread >= 1);
+    else
+        CHECK_EQ_UINT(0, update_thread);
+}
+
+TEST(cog_run_windowless_updates_on_a_worker_renders_nothing_and_returns_after_cog_quit) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+#endif
+    struct test_child child;
+    SPAWN(runs_windowless_until_quit, &child);
+    check_child(&child);
+}
+
+static bool quit_after_three_updates(void *, uint32_t) {
+    if (__atomic_load_n(&updates, __ATOMIC_SEQ_CST) < 3) return false;
+    cog_quit();
+    return true;
+}
+
+static void count_update_atomically(void *) {
+    __atomic_fetch_add(&updates, 1, __ATOMIC_SEQ_CST);
+}
+
+TEST_CHILD(quits_from_a_background_job) {
+    cog_on_update(count_update_atomically, nullptr);
+    cog_job_release(cog_job_run(quit_after_three_updates, nullptr, 1, COG_JOB_BACKGROUND));
+    cog_run();
+    CHECK(updates >= 3);
+}
+
+TEST(cog_quit_from_a_background_job_ends_cog_run_whose_first_line_is_the_version) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+#endif
+    struct test_child child;
+    SPAWN(quits_from_a_background_job, &child);
+    int version = cog_get_version();
+    char first[64];
+    snprintf(first, sizeof first, "INFO: cog %d.%d.%d\n", version / 1000000, version / 1000 % 1000, version % 1000);
+    CHECK_EQ_INT(0, strncmp(first, child.output, strlen(first)));
+    check_child(&child);
+}
+
+// Frames with the fake clock.
+
+TEST_CHILD(runs_the_update_after_render) {
+    use_fakes();
+    cog_loop_start();
+    run_frames(3, 1.0 / 60);
+    CHECK_EQ_STR("RURURU", seen);
+    CHECK_EQ_UINT(0, render_thread);
+#ifdef COG_SINGLE_THREAD
+    CHECK_EQ_UINT(0, update_thread);
+#else
+    if (cog_job_get_worker_count() > 0) CHECK(update_thread >= 1);
+#endif
+}
+
+TEST(update_runs_on_a_worker_or_in_single_thread_mode_on_the_main_thread_after_render) {
+    struct test_child child;
+    SPAWN(runs_the_update_after_render, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(renders_twice_per_update_at_30) {
+    use_fakes();
+    cog_set_update_rate(30, 0);
+    cog_loop_start();
+    run_frames(7, 1.0 / 60);
+    CHECK_EQ_STR("RURRURRURRU", seen);
+    CHECK_EQ_UINT(7, presents);
+}
+
+TEST(at_rate_30_and_frames_1_60_s_apart_render_runs_twice_per_update) {
+    struct test_child child;
+    SPAWN(renders_twice_per_update_at_30, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(updates_twice_per_frame_at_120) {
+    use_fakes();
+    cog_set_update_rate(120, 0);
+    cog_loop_start();
+    run_frames(3, 1.0 / 60);
+    CHECK_EQ_STR("RURUURUU", seen);
+    // The second of each frame's two updates.
+    CHECK_EQ_UINT(3, rendered_state);
+}
+
+TEST(at_rate_120_two_updates_run_per_frame_and_render_sees_the_second) {
+    struct test_child child;
+    SPAWN(updates_twice_per_frame_at_120, &child);
+    check_child(&child);
+}
+
+static void overrun_once(void *) {
+    if (updates++ == 0) now += 3.0 / 60;
+    see('U');
+}
+
+TEST_CHILD(catches_up_an_overrun) {
+    use_fakes();
+    cog_on_update(overrun_once, nullptr);
+    cog_loop_start();
+    // The first update takes three steps, so the frame after it, three steps on, owes three.
+    cog_loop_frame();
+    cog_loop_wait_for_update();
+    run_frames(2, 1.0 / 60);
+    CHECK_EQ_STR("RURUUURU", seen);
+}
+
+TEST(an_update_that_overruns_by_three_steps_is_followed_by_three_back_to_back) {
+    struct test_child child;
+    SPAWN(catches_up_an_overrun, &child);
+    check_child(&child);
+}
+
+// Runs a frame, stalls two seconds, and runs two frames: the updates each ran in seen.
+static void stall(void) {
+    use_fakes();
+    cog_loop_start();
+    run_frames(1, 2);
+    run_frames(2, 1.0 / 60);
+}
+
+TEST_CHILD(drops_lag_beyond_the_default) {
+    stall();
+    CHECK_EQ_STR("RURUUUUUUUUUUUUUUURU", seen);
+}
+
+TEST_CHILD(drops_lag_beyond_half_a_second) {
+    cog_set_update_rate(60, 0.5);
+    stall();
+    CHECK_EQ_STR("RURUUUUUUUUUUUUUUUUUUUUUUUUUUUUUURU", seen);
+}
+
+TEST(a_two_second_stall_runs_only_the_updates_within_max_lag) {
+    struct test_child child;
+    SPAWN(drops_lag_beyond_the_default, &child);
+    check_child(&child);
+    SPAWN(drops_lag_beyond_half_a_second, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(refuses_negative_rates) {
+    use_fakes();
+    cog_set_update_rate(30, 0);
+    cog_set_update_rate(-1, 0);
+    CHECK_EQ_STR("cog_set_update_rate: rate is -1, not 0 or more", cog_get_last_error());
+    cog_set_update_rate(60, -0.5f);
+    CHECK_EQ_STR("cog_set_update_rate: max_lag is -0.5, not 0 or more", cog_get_last_error());
+    cog_loop_start();
+    run_frames(4, 1.0 / 60);
+    CHECK_EQ_STR("RURRUR", seen);
+}
+
+TEST(a_negative_rate_or_lag_does_nothing_and_fails_the_call) {
+    struct test_child child;
+    SPAWN(refuses_negative_rates, &child);
+    CHECK(strstr(child.output, "ERROR: cog_set_update_rate: rate is -1, not 0 or more\n"));
+    CHECK(strstr(child.output, "ERROR: cog_set_update_rate: max_lag is -0.5, not 0 or more\n"));
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(takes_the_defaults_for_0) {
+    use_fakes();
+    cog_set_update_rate(30, 0.5);
+    cog_set_update_rate(0, 0);
+    stall();
+    CHECK_EQ_STR("RURUUUUUUUUUUUUUUURU", seen);
+}
+
+TEST(rate_and_lag_0_give_60_and_a_quarter_second) {
+    struct test_child child;
+    SPAWN(takes_the_defaults_for_0, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(changes_rate_between_frames) {
+    use_fakes();
+    cog_loop_start();
+    run_frames(2, 1.0 / 60);
+    cog_set_update_rate(30, 0);
+    run_frames(4, 1.0 / 60);
+    CHECK_EQ_STR("RURURURRUR", seen);
+}
+
+TEST(a_new_rate_counts_its_steps_from_the_next_update_due) {
+    struct test_child child;
+    SPAWN(changes_rate_between_frames, &child);
+    check_child(&child);
+}
+
+static uint32_t held;
+
+static void hold_update(void *) {
+    updates++;
+    see('U');
+    while (__atomic_load_n(&held, __ATOMIC_SEQ_CST)) cog_wait(&held, 1);
+}
+
+TEST_CHILD(skips_render_while_an_update_runs) {
+    use_fakes();
+    cog_on_update(hold_update, nullptr);
+    __atomic_store_n(&held, 1, __ATOMIC_SEQ_CST);
+    cog_loop_start();
+    cog_loop_frame();
+    now += 1.0 / 60;
+    cog_loop_frame();
+    CHECK_EQ_UINT(1, acquires);
+    CHECK_EQ_UINT(1, presents);
+    CHECK_EQ_UINT(1, renders);
+    __atomic_store_n(&held, 0, __ATOMIC_SEQ_CST);
+    cog_wake_all(&held);
+    cog_loop_wait_for_update();
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("RURU", seen);
+}
+
+TEST(a_frame_that_finds_an_update_running_skips_render_and_present) {
+#ifdef COG_SINGLE_THREAD
+    SKIP("in single-thread mode the update runs inline, never during a frame");
+#else
+    if (cog_job_get_worker_count() == 0) SKIP("one core: the update runs inline, never during a frame");
+    struct test_child child;
+    SPAWN(skips_render_while_an_update_runs, &child);
+    check_child(&child);
+#endif
+}
+
+static void other_update(void *) {
+    see('O');
+}
+
+static bool set_other_update(void *, uint32_t) {
+    cog_on_update(other_update, nullptr);
+    return true;
+}
+
+TEST_CHILD(follows_the_update_callback) {
+    use_fakes();
+    cog_loop_start();
+    run_frames(1, 1.0 / 60);
+    cog_on_update(nullptr, nullptr);
+    run_frames(2, 1.0 / 60);
+    cog_job job = cog_job_run(set_other_update, nullptr, 1, COG_JOB_HIGH);
+    cog_job_wait(job);
+    cog_job_release(job);
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("RURRRO", seen);
+}
+
+TEST(a_null_update_stops_updates_and_one_set_from_another_thread_is_called_next) {
+    struct test_child child;
+    SPAWN(follows_the_update_callback, &child);
+    check_child(&child);
+}
+
+static uint32_t left_items;
+static cog_job left;
+
+static bool count_left_item(void *, uint32_t) {
+    __atomic_fetch_add(&left_items, 1, __ATOMIC_SEQ_CST);
+    return true;
+}
+
+static void leave_high_items(void *) {
+    left = cog_job_run(count_left_item, nullptr, 4, COG_JOB_HIGH);
+}
+
+TEST_CHILD(runs_the_high_items_the_update_left) {
+    use_fakes();
+    cog_on_update(leave_high_items, nullptr);
+    cog_loop_start();
+    cog_loop_frame();
+#ifndef COG_SINGLE_THREAD
+    // Workers run them whenever; without workers, they ran before the frame returned.
+    cog_loop_wait_for_update();
+    cog_job_wait(left);
+#endif
+    CHECK_EQ_UINT(4, left_items);
+    cog_job_release(left);
+}
+
+TEST(the_high_priority_items_an_update_left_run_right_after_it) {
+    struct test_child child;
+    SPAWN(runs_the_high_items_the_update_left, &child);
+    check_child(&child);
+}
+
+// Work queued in main() before the loop.
+
+typedef struct note {
+    char what;
+} note;
+
+static void apply_note(void *data) {
+    see(((note *)data)->what);
+}
+
+static uint32_t background_items;
+
+static bool count_background_item(void *, uint32_t) {
+    __atomic_fetch_add(&background_items, 1, __ATOMIC_SEQ_CST);
+    return true;
+}
+
+TEST_CHILD(applies_work_queued_before_the_loop) {
+    use_fakes();
+    note first = {'Q'}, second = {'q'};
+    cog_loop_queue(apply_note, &first, sizeof first);
+    cog_loop_queue(apply_note, &second, sizeof second);
+    // The queue holds a copy.
+    first.what = 'X';
+    cog_job job = cog_job_run(count_background_item, nullptr, 8, COG_JOB_BACKGROUND);
+    cog_loop_start();
+    run_frames(1, 1.0 / 60);
+    CHECK_EQ_STR("QqRU", seen);
+    // Frames until the job is done, however many that takes, slept between.
+    uint32_t never = 0;
+    while (!cog_job_is_done(job)) {
+        run_frames(1, 1.0 / 60);
+        cog_wait_for(&never, 0, 1);
+    }
+    CHECK_EQ_UINT(8, background_items);
+    cog_job_release(job);
+}
+
+TEST(work_queued_before_the_loop_is_applied_before_the_first_update_and_render_and_a_background_job_runs) {
+    struct test_child child;
+    SPAWN(applies_work_queued_before_the_loop, &child);
+    check_child(&child);
+}
+
+// Resource progress: P while loading, D once done.
+
+static void see_progress(void *, bool loading, float) {
+    see(loading ? 'P' : 'D');
+}
+
+static cog_resource_request *_Atomic held_work;
+
+static void create_and_hold(void *, cog_resource res, const char *, cog_bytes, bool) {
+    cog_data_create(res, (cog_bytes){"x", 1});
+    held_work = cog_resource_work_hold();
+}
+
+TEST_CHILD(delivers_resource_progress) {
+    use_fakes();
+    cog_on_resource_progress(see_progress, nullptr);
+    const char *id = "held";
+    cog_on_resource_request(id, false, create_and_hold, nullptr);
+    cog_resources_load(&id, 1);
+    cog_loop_start();
+    run_frames(1, 1.0 / 60);
+    uint32_t never = 0;
+    while (!held_work) cog_wait_for(&never, 0, 1);
+    cog_resource_work_done(held_work);
+    run_frames(3, 1.0 / 60);
+    CHECK_EQ_STR("RPURDURURU", seen);
+    CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(id));
+}
+
+TEST(resource_progress_reaches_each_update_before_its_callback_while_loading_then_once_with_loading_false) {
+    struct test_child child;
+    SPAWN(delivers_resource_progress, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(stops_after_quit) {
+    use_fakes();
+    cog_loop_start();
+    run_frames(1, 1.0 / 60);
+    cog_quit();
+    CHECK(!cog_loop_frame());
+    CHECK_EQ_STR("RU", seen);
+}
+
+TEST(a_frame_after_cog_quit_runs_nothing) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so frames go on");
+#endif
+    struct test_child child;
+    SPAWN(stops_after_quit, &child);
+    check_child(&child);
+}

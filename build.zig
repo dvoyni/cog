@@ -1,0 +1,2388 @@
+const std = @import("std");
+const builtin = @import("builtin");
+
+/// The one Zig cog builds with. build.zig.zon's minimum is only advice, so
+/// any other version stops here (architecture.md, Build).
+const zig_version: std.SemanticVersion = .{ .major = 0, .minor = 17, .patch = 1 };
+
+comptime {
+    if (builtin.zig_version.order(zig_version) != .eq)
+        @compileError(std.fmt.comptimePrint(
+            "cog builds with Zig {f}, found {f}",
+            .{ zig_version, builtin.zig_version },
+        ));
+}
+
+/// cog's C sources, by directory under `src/`. A directory named after an
+/// `OsDir` compiles only for that OS or group; any other, for every target.
+const sources = [_]Sources{
+    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c", "stubs.c" } },
+    .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/apple", .files = &.{"wait.c"} },
+    .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
+    .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
+    .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
+    // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
+    // Android the APK's assets too.
+    .{ .dir = "platform/native", .files = &.{"disk.c"} },
+    .{ .dir = "platform/posix", .files = &.{"disk.c"} },
+    // The keys of evdev codes, which Linux's keys and Android's scan codes are, and /proc's fields.
+    .{ .dir = "platform/posix", .files = &.{ "evdev_keys.c", "proc.c" }, .only = &.{ .linux, .android } },
+    .{ .dir = "platform/apple", .files = &.{ "device.c", "disk.c", "gamepads.m", "keys.c" } },
+    .{ .dir = "platform/linux", .files = &.{ "dbus.c", "device.c", "disk.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    .{ .dir = "platform/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
+    .{ .dir = "platform/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
+    .{ .dir = "platform/native", .files = &.{"sleep.c"} },
+    // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it.
+    .{ .dir = "platform/native", .files = &.{"gamepad_mappings.c"}, .only = &gamepad_database_systems },
+    .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
+    .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
+    .{ .dir = "platform/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx/native", .files = &.{"device.c"} },
+    .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
+    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "stubs.c", "voice.c" } },
+    .{ .dir = "audio/android", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/ios", .files = &.{"session.m"} },
+    .{ .dir = "audio/linux", .files = &.{"system.c"} },
+    .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
+    .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
+    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
+};
+
+/// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
+const gamepad_database_systems = [_]OsDir{ .windows, .linux };
+
+/// The include directories of cog's own sources.
+const include_dirs = [_][]const u8{ "include", "src" };
+
+/// The files under `src/` that each compile one vendored C library with
+/// internal linkage (architecture.md, Libraries), and the vendor/ folders
+/// they include.
+const vendor_sources = [_]Sources{
+    .{ .dir = "audio", .files = &.{"miniaudio.c"}, .except = &.{.ios} },
+    // miniaudio's iOS build must compile as Objective-C (architecture.md, Platform code).
+    .{ .dir = "audio/ios", .files = &.{"miniaudio.m"} },
+    .{ .dir = "gfx", .files = &.{"stb_truetype.c"} },
+    .{ .dir = "gfx/native", .files = &.{"stb_image.c"} },
+    // The Wayland protocols' code, under names of cog's own rather than internal, since the window's several files
+    // call it (wayland.h).
+    .{ .dir = "platform/linux", .files = &.{"wayland_protocols.c"} },
+};
+const vendor_include_dirs = [_][]const u8{ "vendor/miniaudio", "vendor/stb", "vendor/webgpu" };
+
+/// wayland-scanner's private code in `vendor/wayland/protocols/`, one file per protocol.
+const wayland_protocols = [_][]const u8{
+    "wayland-protocol.c",
+    "xdg-shell-protocol.c",
+    "xdg-decoration-unstable-v1-protocol.c",
+    "fifo-v1-protocol.c",
+    "text-input-unstable-v3-protocol.c",
+    "cursor-shape-v1-protocol.c",
+    "tablet-v2-protocol.c",
+    "relative-pointer-unstable-v1-protocol.c",
+    "pointer-constraints-unstable-v1-protocol.c",
+    "fractional-scale-v1-protocol.c",
+    "viewporter-protocol.c",
+    "idle-inhibit-unstable-v1-protocol.c",
+};
+
+/// The vendor/ folders of Linux's X11, xkbcommon, Wayland and libdecor headers, and of the Wayland protocols' code.
+const linux_include_dirs = [_][]const u8{ "vendor/x11/include", "vendor/xkbcommon/include", "vendor/wayland/include", "vendor/libdecor/include", "vendor/wayland/protocols" };
+
+/// The flags every cog source compiles with. Symbols are hidden unless
+/// `COG_API` marks them, so the dynamic library exports cog's API only.
+/// Objective-C files compile with ARC; C ignores the flag.
+const c_flags = [_][]const u8{ "-std=c23", "-fvisibility=hidden", "-fobjc-arc" };
+
+/// Each module's test program, by directory under `tests/`, and the release
+/// game's, built with its files under `examples/`. Every program is built
+/// with the harness's `tests/test.c`, which holds its main (architecture.md,
+/// Testing).
+const test_programs = [_]Sources{
+    .{ .dir = "harness", .files = &.{ "harness_tests.c", "web_tests.c" } },
+    .{ .dir = "core", .files = &.{ "arena_tests.c", "error_tests.c", "handle_tests.c", "job_tests.c", "log_tests.c", "log_ndebug_tests.c", "memory_tests.c", "random_tests.c", "read_tests.c", "resource_tests.c", "sync_tests.c", "time_tests.c" } },
+    .{ .dir = "math", .files = &.{"math_tests.c"} },
+    // On the web, its disks read what is served beside its page.
+    .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
+    // Its web tests play voices with no input, which needs the autoplay rule relaxed.
+    .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
+    .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" } },
+};
+
+/// cogtool's test program, built only for a desktop host, with cogtool's own
+/// files but its main.
+const cogtool_tests: Sources = .{ .dir = "cogtool", .files = &.{ "android_tests.c", "bundle_tests.c", "cogtool_tests.c", "folder_tests.c", "ios_tests.c", "macos_tests.c", "scratch.c", "web_tests.c" } };
+
+/// The desktop hosts cogtool is built for (architecture.md, Targets).
+const tool_hosts = [_]std.Target.Query{
+    .{ .cpu_arch = .aarch64, .os_tag = .macos },
+    .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
+    .{ .cpu_arch = .aarch64, .os_tag = .windows, .abi = .gnu },
+    .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu },
+    .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .gnu },
+};
+
+/// Whether `t` is one of the desktop hosts cogtool is built for.
+fn isToolHost(t: std.Target) bool {
+    if (OsDir.android.builds(t)) return false;
+    for (tool_hosts) |q| if (q.cpu_arch == t.cpu.arch and q.os_tag == t.os.tag) return true;
+    return false;
+}
+
+const Sources = struct {
+    dir: []const u8,
+    files: []const []const u8,
+    /// The OSes or groups whose own directories compile these files instead.
+    except: []const OsDir = &.{},
+    /// The OSes or groups alone that compile these files, of those their
+    /// directory compiles for; empty for all of them.
+    only: []const OsDir = &.{},
+    /// A test program's game: the files under `examples/<dir>/` it is
+    /// built with, all but the game's `main.c`, compiled as an example is.
+    game: []const []const u8 = &.{},
+    /// Options added to Chromium's command line for a test program on the
+    /// web, such as `--autoplay-policy=no-user-gesture-required`.
+    chromium_args: []const []const u8 = &.{},
+    /// A folder under `tests/` whose files are served beside a test
+    /// program's page on the web, laid out as an example's (`addShipped`).
+    web_files: ?[]const u8 = null,
+
+    /// Whether these files compile for t: any directory but an `OsDir`'s, or
+    /// that OS's, unless one of `except` takes them or `only` leaves t out.
+    fn buildsFor(s: Sources, t: std.Target) bool {
+        if (std.meta.stringToEnum(OsDir, std.fs.path.basename(s.dir))) |os_dir|
+            if (!os_dir.builds(t)) return false;
+        for (s.except) |os_dir| if (os_dir.builds(t)) return false;
+        return OsDir.anyBuilds(s.only, t);
+    }
+};
+
+/// The directories that hold a module's code for one OS, or for several
+/// (architecture.md, Repository).
+const OsDir = enum {
+    windows,
+    linux,
+    macos,
+    ios,
+    android,
+    web,
+    /// Linux, Android, macOS and iOS.
+    posix,
+    /// macOS and iOS.
+    apple,
+    /// Every target but the web.
+    native,
+
+    fn builds(dir: OsDir, t: std.Target) bool {
+        const os = t.os.tag;
+        return switch (dir) {
+            .windows => os == .windows,
+            .linux => os == .linux and !t.abi.isAndroid(),
+            .macos => os == .macos,
+            .ios => os == .ios,
+            .android => t.abi.isAndroid(),
+            .web => t.cpu.arch.isWasm(),
+            .posix => os == .linux or os == .macos or os == .ios,
+            .apple => os == .macos or os == .ios,
+            .native => !t.cpu.arch.isWasm(),
+        };
+    }
+
+    /// Whether any of `dirs` builds for t, or `dirs` is empty.
+    fn anyBuilds(dirs: []const OsDir, t: std.Target) bool {
+        for (dirs) |dir| if (dir.builds(t)) return true;
+        return dirs.len == 0;
+    }
+};
+
+pub fn build(b: *std.Build) !void {
+    // Every option is declared here, before wgpuNative's lazy dependency: on a
+    // cold cache that ends the first configure to fetch wgpu-native, and Zig
+    // rejects as invalid an option passed that is not declared by then.
+    const target = b.resolveTargetQuery(withOldestOs(b.standardTargetOptionsQueryOnly(.{})));
+    const optimize = b.standardOptimizeOption(.{});
+    const single_thread = b.option(bool, "single-thread", "Build cog in single-thread mode, as the web always is") orelse false;
+    const update_api_diff = b.option(bool, "update-api-diff", "check-headers: write tests/headers/api.diff instead of checking it") orelse false;
+    const ndk_path = b.option([]const u8, "ndk", "Android's NDK, whose sysroot the Android targets build against");
+    const sdk_path = b.option([]const u8, "sdk", "Apple's SDK to build macOS or iOS against, instead of the one xcrun finds");
+    const tests: TestOptions = .{
+        .filter = b.option([]const u8, "test-filter", "Run only the tests whose names contain this text"),
+        .kcov = b.option(bool, "kcov", "test: run each program under kcov, merging their coverage into zig-out/kcov/") orelse false,
+        .android_folder = b.option([]const u8, "android-test-folder", "test on Android: the device's folder the test programs are pushed into, /data/local/tmp/cog when left out") orelse "/data/local/tmp/cog",
+    };
+    const t = target.result;
+
+    const options: Options = .{
+        .target = target,
+        .optimize = optimize,
+        .single_thread = single_thread or OsDir.web.builds(t),
+        .ndk = androidNdk(b, t, ndk_path),
+        .wgpu = try wgpuNative(b, t),
+        .apple_sdk = appleSdk(b, t, sdk_path),
+    };
+
+    // libcog.a on every target: Zig's cog.lib on Windows is the DLL's import library's name.
+    const static = staticLibcog(b, options, cogLibrary(b, options, .static));
+    b.getInstallStep().dependOn(&b.addInstallLibFile(static, "libcog.a").step);
+
+    // iOS takes a dynamic library only as a signed framework, and the web
+    // links nothing dynamically, so only these get one. Android's OS is Linux.
+    const dynamic = switch (t.os.tag) {
+        .windows, .linux, .macos => cogLibrary(b, options, .dynamic),
+        else => null,
+    };
+    if (dynamic) |lib| b.installArtifact(lib);
+    // cogtool, on a desktop host.
+    const cogtool = if (isToolHost(t)) cogtoolExe(b, target, optimize) else null;
+    if (cogtool) |exe| b.installArtifact(exe);
+
+    addTests(b, options, tests, static, dynamic, cogtool);
+    wgpuCheck(b, options, static, dynamic);
+    addHeaderChecks(b, options, static, dynamic, update_api_diff);
+    addVendorChecks(b, options, static, dynamic);
+    addZip(b, options, static, dynamic);
+    addToolsZips(b);
+    addDex(b);
+    webBuild(b, options);
+    addExamples(b, options, static, cogtool);
+    // Last, since it reaches every compile step the ones above made.
+    if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
+}
+
+const Options = struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+    single_thread: bool,
+    /// Android's NDK; null on every other target.
+    ndk: ?Ndk,
+    /// wgpu-native's release build for the target; null on the web.
+    wgpu: ?Wgpu,
+    /// Apple's SDK on macOS and iOS; null elsewhere.
+    apple_sdk: ?AppleSdk,
+};
+
+/// The query with the oldest OS version in architecture.md's Targets filled
+/// in where the triple gives none, since Zig's defaults are newer.
+fn withOldestOs(query: std.Target.Query) std.Target.Query {
+    var q = query;
+    switch (q.os_tag orelse return q) {
+        // Without an ABI Zig takes musl, which has no version to fill.
+        .linux => if (q.abi) |abi| {
+            if (abi.isGnu() and q.glibc_version == null) q.glibc_version = .{ .major = 2, .minor = 28, .patch = 0 };
+            if (abi.isAndroid() and q.android_api_level == null) q.android_api_level = 29;
+        },
+        .windows => if (q.os_version_min == null) {
+            q.os_version_min = .{ .windows = .win10 };
+        },
+        .macos => if (q.os_version_min == null) {
+            q.os_version_min = .{ .semver = .{ .major = 13, .minor = 0, .patch = 0 } };
+        },
+        .ios => if (q.os_version_min == null) {
+            q.os_version_min = .{ .semver = .{ .major = 15, .minor = 0, .patch = 0 } };
+        },
+        else => {},
+    }
+    return q;
+}
+
+/// What an Android target takes from the NDK: its sysroot alone.
+const Ndk = struct {
+    /// Zig's libc file for the target's API level.
+    libc_file: std.Build.LazyPath,
+    /// The API level's start files and stub libraries, libandroid's among them.
+    lib_dir: []const u8,
+
+    /// The libc file's name, which `zig cc` takes through `ZIG_LIBC`.
+    const libc_name = "libc.txt";
+    /// The page size every LOAD segment is aligned to.
+    const page_size = 16 * 1024;
+};
+
+/// Finds the NDK for an Android target through `option`, `-Dndk`, then
+/// `ANDROID_NDK_HOME`, then `ANDROID_NDK_ROOT`, and writes Zig's libc file for
+/// its sysroot (architecture.md, SDKs). Without one the build stops here,
+/// before anything compiles.
+fn androidNdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?Ndk {
+    if (!t.abi.isAndroid()) return null;
+    const root = option orelse env: {
+        // Zig's configure cache does not track the environment.
+        b.graph.poisonCache();
+        const env = &b.graph.environ_map;
+        break :env env.get("ANDROID_NDK_HOME") orelse env.get("ANDROID_NDK_ROOT");
+    } orelse std.process.fatal(
+        "Android targets need Android's NDK: install one and set ANDROID_NDK_HOME, or pass -Dndk=<path to the NDK>",
+        .{},
+    );
+    // The NDK ships one host folder for macOS, Intel and Apple silicon alike.
+    const host = switch (b.graph.host.result.os.tag) {
+        .macos => "darwin-x86_64",
+        .linux => "linux-x86_64",
+        .windows => "windows-x86_64",
+        else => |os| std.process.fatal("Android's NDK has no sysroot for a {t} host", .{os}),
+    };
+    const sysroot = b.pathJoin(&.{ root, "toolchains", "llvm", "prebuilt", host, "sysroot" });
+    const triple = std.zig.target.linuxTriple(b.allocator, &t) catch @panic("OOM");
+    const api = t.os.version_range.linux.android;
+    const lib_dir = b.pathJoin(&.{ sysroot, "usr", "lib", triple, b.fmt("{d}", .{api}) });
+    std.Io.Dir.cwd().access(b.graph.io, lib_dir, .{}) catch
+        std.process.fatal("the NDK at {s} has no sysroot for {s} at API {d}: {s} is missing", .{ root, triple, api, lib_dir });
+    // Zig has no Android libc of its own, and `zig libc` cannot write this
+    // file; Zig 0.17 wants cc_dir, which on Android is crt_dir.
+    const libc: std.zig.LibCInstallation = .{
+        .include_dir = b.pathJoin(&.{ sysroot, "usr", "include" }),
+        .sys_include_dir = b.pathJoin(&.{ sysroot, "usr", "include", triple }),
+        .crt_dir = lib_dir,
+        .cc_dir = lib_dir,
+    };
+    var file: std.Io.Writer.Allocating = .init(b.allocator);
+    libc.render(&file.writer) catch @panic("OOM");
+    return .{ .libc_file = b.addWriteFiles().add(Ndk.libc_name, file.written()), .lib_dir = lib_dir };
+}
+
+/// Builds `compile` against the NDK's sysroot on Android. Android loads
+/// position-independent code only, an executable links dynamically, as the
+/// sysroot's start files expect, and every LOAD segment is aligned to 16 KB
+/// pages, which Google Play requires.
+fn useNdk(o: Options, compile: *std.Build.Step.Compile) void {
+    const ndk = o.ndk orelse return;
+    compile.setLibCFile(ndk.libc_file);
+    compile.root_module.addLibraryPath(.{ .cwd_relative = ndk.lib_dir });
+    compile.root_module.pic = true;
+    if (compile.kind == .exe) compile.linkage = .dynamic;
+    compile.link_z_max_page_size = Ndk.page_size;
+}
+
+/// What `useNdk` does, for a `zig cc` command linking an executable.
+fn ndkCc(o: Options, cc: *std.Build.Step.Run) void {
+    const ndk = o.ndk orelse return;
+    // zig cc takes the libc file only through the environment, relative
+    // here to the folder the build writes it in.
+    cc.setCwd(ndk.libc_file.dirname());
+    cc.setEnvironmentVariable("ZIG_LIBC", Ndk.libc_name);
+    cc.addArgs(&.{ "-fPIC", "-dynamic", "-L", ndk.lib_dir, cc.step.owner.fmt("-Wl,-z,max-page-size={d}", .{Ndk.page_size}) });
+}
+
+/// `zig cc` as a game's toolchain, linking for the target: with Apple's SDK
+/// on Apple targets and the NDK's sysroot on Android.
+fn targetCc(b: *std.Build, o: Options) *std.Build.Step.Run {
+    const cc = if (o.apple_sdk) |sdk| sdk.zigCc(b) else b.addSystemCommand(&.{ b.graph.zig_exe, "cc" });
+    if (!o.target.query.isNative()) cc.addArgs(&.{ "-target", o.target.result.zigTriple(b.allocator) catch @panic("OOM") });
+    ndkCc(o, cc);
+    return cc;
+}
+
+/// A test or check program for the target, built from `mod`.
+fn targetExe(b: *std.Build, o: Options, name: []const u8, mod: *std.Build.Module) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{ .name = name, .root_module = mod });
+    useNdk(o, exe);
+    return exe;
+}
+
+/// `zig build test`'s options, which `build` declares.
+const TestOptions = struct {
+    /// `-Dtest-filter`: the text the names of the tests run contain; null runs them all.
+    filter: ?[]const u8,
+    /// `-Dkcov`.
+    kcov: bool,
+    /// `-Dandroid-test-folder`.
+    android_folder: []const u8,
+};
+
+/// `zig build test`: builds each module's test program against the static
+/// library and runs it, passing `-Dtest-filter` on as its first argument.
+/// cogtool's runs on a desktop host only, given `cogtool` built for it, the
+/// fixture folder and cog's own icon after the filter, then the game its
+/// bundles are made of, linked statically and against `dynamic`, then
+/// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
+/// into `zig-out/kcov/` (architecture.md, Testing). On the web,
+/// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
+/// `tests/android/runner.c` runs each on the device adb sees, through `adb
+/// shell`, from a folder under `-Dandroid-test-folder`. For the Simulator,
+/// `tests/ios/runner.c` runs each in the booted device, through `xcrun simctl
+/// spawn`, or as an app the host's cogtool bundles, where a spawned process
+/// gets no Metal.
+fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
+    const step = b.step("test", "Build and run every module's test program");
+    const merge = if (tests.kcov) kcovMerge(b, step) else null;
+    const t = o.target.result;
+    // The web's served files pack their data with the host's cogtool.
+    const packer = if (OsDir.web.builds(t)) cogtoolExe(b, b.graph.host, .fast) else null;
+    const runner: ?DeviceRunner = if (OsDir.android.builds(t))
+        .{ .exe = hostRunnerExe(b, "android"), .through = "adb", .folder = tests.android_folder }
+    else if (t.os.tag == .ios and t.abi == .simulator)
+        .{ .exe = hostRunnerExe(b, "ios"), .through = "simctl", .cogtool = cogtoolExe(b, b.graph.host, .fast) }
+    else
+        null;
+    for (test_programs) |p| {
+        const run = testRun(b, o, libcog, p, false, merge, packer, runner);
+        if (tests.filter) |f| run.addArg(f);
+        step.dependOn(&run.step);
+    }
+    if (cogtool) |exe| {
+        const run = testRun(b, o, libcog, cogtool_tests, true, merge, null, null);
+        run.addArg(tests.filter orelse "");
+        run.addArtifactArg(exe);
+        run.addDirectoryArg(b.path("tests/cogtool/fixture"));
+        run.addFileArg(b.path(cog_icon));
+        // On Windows, the exe links the resources the host's cogtool writes for it.
+        const resources = if (o.target.result.os.tag == .windows)
+            bundledGameResources(b, if (o.target.query.isNative()) exe else cogtoolExe(b, b.graph.host, .fast))
+        else
+            null;
+        run.addArtifactArg(bundledGame(b, o, .{ .static = libcog }, resources));
+        run.addArtifactArg(bundledGame(b, o, .{ .dynamic = dynamic.? }, resources));
+        run.addArtifactArg(dynamic.?);
+        step.dependOn(&run.step);
+    }
+}
+
+/// The resources `cogtool bundle windows --resources` writes for the game
+/// cogtool's tests bundle, run by `cogtool`, the host's: the folder holding
+/// `icon.ico` and `resources.rc`, named "Tom & Jerry" at version 1.2.3-beta,
+/// with cog's own icon (architecture.md, Shipping: Windows).
+fn bundledGameResources(b: *std.Build, cogtool: *std.Build.Step.Compile) std.Build.LazyPath {
+    const cog = b.addWriteFiles();
+    _ = cog.add("NOTICES.txt", "");
+    const run = b.addRunArtifact(cogtool);
+    run.addArgs(&.{ "bundle", "windows", "--out" });
+    // Given --resources and no exe, it writes nothing there.
+    _ = run.addOutputDirectoryArg("out");
+    run.addArg("--cog");
+    run.addDirectoryArg(cog.getDirectory());
+    run.addArgs(&.{ "--name", "Tom & Jerry", "--version", "1.2.3-beta", "--resources" });
+    return run.addOutputDirectoryArg("resources");
+}
+
+/// The game cogtool's tests bundle, `tests/cogtool/bundled.c`, linked as a
+/// game links (architecture.md, Repository), statically or against the
+/// dynamic library, which it finds beside it: on macOS and Linux by the rpath
+/// of their zips' link lines. On Windows it links `resources`, the folder
+/// `bundledGameResources` gives.
+fn bundledGame(b: *std.Build, o: Options, link: GameLink, resources: ?std.Build.LazyPath) *std.Build.Step.Compile {
+    const mod = gameModule(b, o, b.path("tests/cogtool/bundled.c"), &example_flags, link);
+    if (link == .dynamic) switch (o.target.result.os.tag) {
+        .macos => mod.addRPathSpecial("@executable_path"),
+        .linux => mod.addRPathSpecial("$ORIGIN"),
+        else => {},
+    };
+    if (resources) |folder| mod.addWin32ResourceFile(.{ .file = folder.path(b, "resources.rc") });
+    return targetExe(b, o, b.fmt("bundled-{t}", .{link}), mod);
+}
+
+/// The run of the test program `p`, built against the static library, and
+/// with cogtool's own files where `with_cogtool`, under kcov when `merge` is
+/// given. On the web, `tests/web/runner.js` runs it in Playwright's Chromium,
+/// beside its `web_files`, whose data `packer`, the host's cogtool, packs.
+/// Where the host cannot run it, `runner` does on its device.
+fn testRun(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources, with_cogtool: bool, merge: ?*std.Build.Step.Run, packer: ?*std.Build.Step.Compile, runner: ?DeviceRunner) *std.Build.Step.Run {
+    const exe = testExe(b, o, libcog, b.fmt("test-{s}", .{p.dir}), p, with_cogtool);
+    if (OsDir.web.builds(o.target.result)) return webTestRun(b, exe, p, packer.?);
+    if (runner) |r| return deviceTestRun(b, exe, r);
+    return if (merge) |m| kcovRun(b, exe, m) else b.addRunArtifact(exe);
+}
+
+/// The host's program that runs a test program built for a device the host
+/// cannot run it on: Android's, on the device adb sees, or iOS's, in the
+/// booted Simulator.
+const DeviceRunner = struct {
+    exe: *std.Build.Step.Compile,
+    /// The system tool it runs the program through, which names the step.
+    through: []const u8,
+    /// Android's: the device's folder it pushes the test programs into.
+    folder: ?[]const u8 = null,
+    /// iOS's: the host's cogtool, which bundles a test program as a
+    /// Simulator app where a spawned process gets no Metal.
+    cogtool: ?*std.Build.Step.Compile = null,
+};
+
+/// A system's test runner, `tests/<os>/runner.c`, built for the host.
+fn hostRunnerExe(b: *std.Build, os: []const u8) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = b.fmt("{s}-test-runner", .{os}),
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path(b.fmt("tests/{s}/runner.c", .{os})), .flags = &c_flags });
+    return exe;
+}
+
+/// The run of a test program, `exe`, by `runner` on its device, which fails
+/// saying what to start, attach or boot where there is none (architecture.md,
+/// Testing). The arguments added after it are the program's.
+fn deviceTestRun(b: *std.Build, exe: *std.Build.Step.Compile, runner: DeviceRunner) *std.Build.Step.Run {
+    const run = b.addRunArtifact(runner.exe);
+    run.setName(b.fmt("run {s} through {s}", .{ exe.name, runner.through }));
+    if (runner.folder) |folder| run.addArg(folder);
+    if (runner.cogtool) |cogtool| {
+        run.addArtifactArg(cogtool);
+        // The notices a bundle takes: a test program's are none.
+        const cog = b.addWriteFiles();
+        _ = cog.add("NOTICES.txt", "");
+        run.addDirectoryArg(cog.getDirectory());
+    }
+    run.addArtifactArg(exe);
+    run.has_side_effects = true;
+    return run;
+}
+
+/// The test program `p`, named `name`, built against the static library,
+/// with cogtool's own files where `with_cogtool`; on the web, a reactor, as a
+/// game is.
+fn testExe(b: *std.Build, o: Options, libcog: std.Build.LazyPath, name: []const u8, p: Sources, with_cogtool: bool) *std.Build.Step.Compile {
+    const mod = testModule(b, o, libcog, p);
+    // Its tests include cogtool's own header.
+    if (with_cogtool) {
+        mod.addIncludePath(b.path("tools/cogtool"));
+        addCogtool(b, mod, o.target.result, false);
+    }
+    const exe = targetExe(b, o, name, mod);
+    if (OsDir.web.builds(o.target.result)) exe.wasi_exec_model = .reactor;
+    return exe;
+}
+
+/// The module of the test program `p`, built with the harness's
+/// `tests/test.c` against the static library. A web one, which runs as a
+/// game does, takes a game's debug options (architecture.md, Build).
+fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources) *std.Build.Module {
+    const web = OsDir.web.builds(o.target.result);
+    const mod = b.createModule(.{
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        .sanitize_c = if (web and o.optimize == .debug) .trap else null,
+        .stack_protector = if (web) false else null,
+    });
+    // Unit tests may include their module's private header, gfx's GPU one with the webgpu.h headers, and Linux's
+    // X11 one with the vendored X11 headers.
+    for (include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addIncludePath(b.path("vendor/webgpu"));
+    if (OsDir.linux.builds(o.target.result)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    mod.addIncludePath(b.path("tests"));
+    if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
+    mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
+    mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
+    if (p.game.len > 0) {
+        mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("examples/{s}", .{p.dir})), .files = p.game, .flags = &example_flags });
+    }
+    // libcog.a with wgpu-native's members, which a Compile artifact lacks.
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    return mod;
+}
+
+/// The run of a web test program, `exe`, `p`'s, by `tests/web/runner.js` in
+/// Playwright's Chromium (architecture.md, Testing), from a folder with
+/// cog.js, the harness's page and `p`'s `web_files`, whose data `packer`, the
+/// host's cogtool, packs. The arguments added after it are the program's.
+fn webTestRun(b: *std.Build, exe: *std.Build.Step.Compile, p: Sources, packer: *std.Build.Step.Compile) *std.Build.Step.Run {
+    const folder = b.addWriteFiles();
+    addHarnessFiles(b, folder, "", exe, cogJs(b, "src"));
+    if (p.web_files) |files| addShipped(b, folder, b.fmt("tests/{s}", .{files}), "", packer);
+    const run = b.addSystemCommand(&.{"node"});
+    run.addFileArg(b.path("tests/web/runner.js"));
+    run.addArg(b.fmt("--name={s}", .{p.dir}));
+    for (p.chromium_args) |arg| run.addArg(b.fmt("--chromium-arg={s}", .{arg}));
+    run.addDirectoryArg(folder.getDirectory());
+    run.has_side_effects = true;
+    return run;
+}
+
+/// A web test program's folder, written into `files` under `name`: `exe` as
+/// game.wasm, `cog_js`, and the harness's page, `tests/web/harness.html`
+/// and its `harness.js`.
+fn addHarnessFiles(b: *std.Build, files: *std.Build.Step.WriteFile, name: []const u8, exe: *std.Build.Step.Compile, cog_js: std.Build.LazyPath) void {
+    _ = files.addCopyFile(exe.getEmittedBin(), b.pathJoin(&.{ name, "game.wasm" }));
+    _ = files.addCopyFile(cog_js, b.pathJoin(&.{ name, "cog.js" }));
+    _ = files.addCopyFile(b.path("tests/web/harness.html"), b.pathJoin(&.{ name, "harness.html" }));
+    _ = files.addCopyFile(b.path("tests/web/harness.js"), b.pathJoin(&.{ name, "harness.js" }));
+}
+
+/// The kcov run merging the reports of those `kcovRun` adds to it, installed
+/// into `zig-out/kcov/` by `step`.
+fn kcovMerge(b: *std.Build, step: *std.Build.Step) *std.Build.Step.Run {
+    const merge = b.addSystemCommand(&.{ "kcov", "--merge" });
+    merge.has_side_effects = true;
+    const merged = merge.addOutputDirectoryArg("kcov");
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = merged, .install_dir = .prefix, .install_subdir = "kcov" }).step);
+    return merge;
+}
+
+/// Runs `exe` under kcov on the files under the build root, adding its
+/// report to `merge`. Like any test run, it runs every time, from a clean report.
+///
+/// `--skip-solibs` keeps kcov to `exe`'s own code, which holds all of cog it
+/// runs, linked statically, and off the shared libraries it and its children
+/// load. kcov keeps one table of breakpoints for every process it traces, and
+/// with ASLR off, as kcov runs them, a library one child loads lies where
+/// another process has other code: the lines of libcog.so, which the game
+/// cogtool's tests bundle loads, fell in test-cogtool's libc, one of them
+/// where kcov reads the first stop of the child its posix_spawn clones. kcov
+/// took that stop for a hit of its breakpoint and wrote libcog.so's byte
+/// there, into the libc the child shares with test-cogtool until it execs, so
+/// test-cogtool's next posix_spawn crashed with SIGSEGV.
+fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ "kcov", "--clean", "--skip-solibs" });
+    run.has_side_effects = true;
+    run.addPrefixedDirectoryArg("--include-path=", b.path("."));
+    merge.addDirectoryArg(run.addOutputDirectoryArg(exe.name));
+    run.addArtifactArg(exe);
+    return run;
+}
+
+/// cog's sources for the target, as one kind of library.
+fn cogLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode) *std.Build.Step.Compile {
+    const t = o.target.result;
+    const debug = o.optimize == .debug;
+    const mod = b.createModule(.{
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        .strip = !debug,
+        // Trapping checks need no runtime in a library another toolchain links.
+        .sanitize_c = if (debug) .trap else null,
+        // The web's stack protector would import WASI for its guard's random value.
+        .stack_protector = if (OsDir.web.builds(t)) false else null,
+        // A game may link libcog.a into a shared library of its own.
+        .pic = if (OsDir.web.builds(t)) null else true,
+    });
+    for (include_dirs ++ vendor_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
+    if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+    if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
+    // cog.h's COG_API exports what it marks while cog's dynamic library builds.
+    if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
+    for (sources ++ vendor_sources) |s| {
+        if (!s.buildsFor(t)) continue;
+        mod.addCSourceFiles(.{ .root = b.path(b.fmt("src/{s}", .{s.dir})), .files = s.files, .flags = &c_flags });
+    }
+    // The web's checks the layout cog.js reads webgpu.h at against the compiler's.
+    if (OsDir.web.builds(t)) mod.addCSourceFile(.{ .file = makeWebgpuLayoutCheck(b), .flags = &c_flags });
+    const lib = b.addLibrary(.{ .name = "cog", .linkage = linkage, .root_module = mod });
+    useNdk(o, lib);
+    if (linkage == .dynamic) if (o.wgpu) |wgpu| {
+        mod.addObjectFile(wgpu.library);
+        linkWgpuNeeds(mod, t);
+        // The dynamic library exports cog's API only: a version script on
+        // Linux and Android, where it exports the entry point NativeActivity
+        // calls too; on Windows, COG_API's dllexport alone. Zig's Mach-O
+        // linker ignores export lists, harmless under two-level namespaces.
+        if (t.os.tag == .linux)
+            lib.setVersionScript(b.addWriteFiles().add("cog.map", if (t.abi.isAndroid())
+                "{ global: cog_*; ANativeActivity_onCreate; local: *; };\n"
+            else
+                "{ global: cog_*; local: *; };\n"));
+    };
+    return lib;
+}
+
+/// libcog.a: cog's own archive with wgpu-native's members appended, since
+/// linkers skip an archive nested in another.
+fn staticLibcog(b: *std.Build, o: Options, cog: *std.Build.Step.Compile) std.Build.LazyPath {
+    const wgpu = o.wgpu orelse return cog.getEmittedBin();
+    const format = if (o.target.result.os.tag.isDarwin()) "--format=darwin" else "--format=gnu";
+    // `L` adds an archive's members rather than the archive itself.
+    const ar = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", format, "qcL" });
+    const libcog = ar.addOutputFileArg("libcog.a");
+    ar.addFileArg(cog.getEmittedBin());
+    ar.addFileArg(wgpu.library);
+    return libcog;
+}
+
+/// The system frameworks and libraries wgpu-native needs in what links it,
+/// and on Apple those of miniaudio, which links them rather than loading them
+/// at run time, of platform's gamepads, GameController and CoreHaptics, and of
+/// its AppKit, IOKit, CoreGraphics and Carbon code on macOS and its UIKit code
+/// on iOS, and on Windows
+/// those of its Win32 window code, IMM32's imm32 for text input among them,
+/// and of platform's device calls, the registry's advapi32, COM's ole32 and
+/// ShellExecuteW's shell32, and on Android platform's libandroid and liblog,
+/// which come with the NDK's sysroot.
+const WgpuNeeds = struct {
+    frameworks: []const []const u8 = &.{},
+    libs: []const []const u8 = &.{},
+};
+
+fn wgpuNeeds(t: std.Target) WgpuNeeds {
+    return switch (t.os.tag) {
+        .macos => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AppKit", "CoreVideo", "IOKit", "CoreGraphics", "Carbon", "GameController", "CoreHaptics" } },
+        // miniaudio's iOS build takes its audio session from AVFoundation.
+        .ios => .{ .frameworks = &.{ "Metal", "QuartzCore", "Foundation", "CoreAudio", "AudioToolbox", "AVFoundation", "UIKit", "GameController", "CoreHaptics" } },
+        // Zig builds LLVM's libunwind and links it statically. On glibc it
+        // stands in for libgcc_s's unwinder, the name gcc and clang know, and
+        // glibc before 2.34 keeps libpthread and libdl apart from libc.
+        .linux => .{ .libs = if (t.abi.isAndroid()) &.{ "android", "log", "unwind" } else &.{ "gcc_s", "pthread", "dl" } },
+        .windows => .{ .libs = &.{ "ws2_32", "userenv", "unwind", "advapi32", "ole32", "shell32", "user32", "imm32" } },
+        else => .{},
+    };
+}
+
+/// Links wgpu-native's needs into what links it.
+fn linkWgpuNeeds(mod: *std.Build.Module, t: std.Target) void {
+    const needs = wgpuNeeds(t);
+    for (needs.frameworks) |f| mod.linkFramework(f, .{});
+    // Zig's libc and MinGW provide these, so pkg-config, which a runner may
+    // list on PATH without having it, is never asked.
+    for (needs.libs) |l| mod.linkSystemLibrary(l, .{ .use_pkg_config = .no });
+}
+
+/// Apple's SDK for a macOS or iOS target. With a target given, Zig looks for
+/// none itself, so the build passes its paths to everything it compiles for
+/// the target (architecture.md, Build).
+const AppleSdk = struct {
+    path: []const u8,
+    /// Zig's libc file for iOS, for which Zig ships no libc; null on macOS.
+    libc_file: ?std.Build.LazyPath,
+
+    fn sub(sdk: AppleSdk, b: *std.Build, dir: []const u8) std.Build.LazyPath {
+        return .{ .cwd_relative = b.pathJoin(&.{ sdk.path, dir }) };
+    }
+
+    /// Gives every compile step for `t` the SDK: its frameworks and libraries
+    /// to link, framework headers as system headers, UIKit's SubFrameworks,
+    /// and after Zig's own libc headers the SDK's, which AppKit's umbrella
+    /// header reaches beyond them.
+    fn useInCompiles(sdk: AppleSdk, b: *std.Build, t: std.Target) void {
+        var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
+        for (b.top_level_steps.values()) |tls| sdk.useInStep(b, t, &tls.step, &seen);
+    }
+
+    fn useInStep(sdk: AppleSdk, b: *std.Build, t: std.Target, step: *std.Build.Step, seen: *std.AutoHashMapUnmanaged(*std.Build.Step, void)) void {
+        if ((seen.fetchPut(b.allocator, step, {}) catch @panic("OOM")) != null) return;
+        for (step.dependencies.items) |dep| sdk.useInStep(b, t, dep, seen);
+        const compile = step.cast(std.Build.Step.Compile) orelse return;
+        const mod = compile.root_module;
+        const mt = (mod.resolved_target orelse return).result;
+        if (mt.os.tag != t.os.tag or mt.abi != t.abi) return;
+        const frameworks = sdk.sub(b, "System/Library/Frameworks");
+        mod.addFrameworkPath(frameworks);
+        mod.addSystemFrameworkPath(frameworks);
+        mod.addSystemFrameworkPath(sdk.sub(b, "System/Library/SubFrameworks"));
+        mod.addLibraryPath(sdk.sub(b, "usr/lib"));
+        mod.addAfterIncludePath(sdk.sub(b, "usr/include"));
+        compile.setLibCFile(sdk.libc_file);
+    }
+
+    /// `zig cc`, a game's toolchain, linking against the SDK: iOS's libc
+    /// file comes through `ZIG_LIBC`, as zig cc takes no flag for it.
+    fn zigCc(sdk: AppleSdk, b: *std.Build) *std.Build.Step.Run {
+        const cc = std.Build.Step.Run.create(b, "zig cc");
+        if (sdk.libc_file) |libc| {
+            cc.addArg("env");
+            cc.addPrefixedFileArg("ZIG_LIBC=", libc);
+        }
+        cc.addArgs(&.{ b.graph.zig_exe, "cc" });
+        cc.addPrefixedDirectoryArg("-F", sdk.sub(b, "System/Library/Frameworks"));
+        cc.addPrefixedDirectoryArg("-L", sdk.sub(b, "usr/lib"));
+        return cc;
+    }
+};
+
+/// The SDK `option`, `-Dsdk`, names, else the one `xcrun` finds for the
+/// target, on macOS and iOS; null elsewhere. With neither, an Apple target
+/// stops here.
+fn appleSdk(b: *std.Build, t: std.Target, option: ?[]const u8) ?AppleSdk {
+    const name = switch (t.os.tag) {
+        .macos => "macosx",
+        .ios => if (t.abi == .simulator) "iphonesimulator" else "iphoneos",
+        else => return null,
+    };
+    const path = option orelse xcrun: {
+        // xcrun's answer follows the selected Xcode, which the configure
+        // cache cannot track, so configuring runs again on every build.
+        b.graph.poisonCache();
+        var code: u8 = undefined;
+        const out = b.runAllowFail(&.{ "xcrun", "--sdk", name, "--show-sdk-path" }, &code, .ignore) catch
+            std.process.fatal("Apple targets need Apple's SDK, and xcrun found no {s} SDK: install Xcode, or pass -Dsdk=<path>", .{name});
+        break :xcrun std.mem.trimEnd(u8, out, "\n");
+    };
+    // Zig's own libc file format, as `zig libc -target aarch64-ios` writes it.
+    const libc_file = if (t.os.tag != .ios) null else b.addWriteFiles().add("libc.txt", b.fmt(
+        \\include_dir={0s}/usr/include
+        \\sys_include_dir={0s}/usr/include
+        \\cc_dir=
+        \\crt_dir={0s}/usr/lib
+        \\msvc_lib_dir=
+        \\kernel32_lib_dir=
+        \\darwin_sdk_dir={0s}
+        \\
+    , .{path}));
+    return .{ .path = path, .libc_file = libc_file };
+}
+
+/// `zig build check-wgpu`: a C program linked against libcog.a and the
+/// system libraries alone gets the pinned wgpu-native, and the dynamic
+/// library, where there is one, hides wgpu-native's symbols.
+fn wgpuCheck(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile) void {
+    if (o.wgpu == null) return;
+    const step = b.step("check-wgpu", "Check that libcog carries wgpu-native, and the dynamic one hides it");
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("tests/build/wgpu.c"), .flags = &c_flags });
+    mod.addObjectFile(static);
+    linkWgpuNeeds(mod, o.target.result);
+    const run = b.addRunArtifact(targetExe(b, o, "check-wgpu", mod));
+    // libcog.dylib exports wgpu-native's symbols, which the docs accept.
+    if (dynamic) |lib| if (!o.target.result.os.tag.isDarwin()) run.addArtifactArg(lib);
+    run.expectExitCode(0);
+    step.dependOn(&run.step);
+}
+
+/// wgpu-native for a native target, from our fork's release zip for it.
+const Wgpu = struct {
+    /// Its static library.
+    library: std.Build.LazyPath,
+    /// The zip's NOTICES.txt: wgpu-native's licences, webgpu.h's and those of
+    /// the Rust crates in the target's library, which cog's NOTICES.txt
+    /// carries last (architecture.md, Shipping).
+    notices: []const u8,
+};
+
+/// wgpu-native's release build for the target, fetched from its zip on first
+/// use. Debug cog takes it too. The web needs none: cog.js stands in. A zip
+/// without NOTICES.txt stops the build, so that no zip of cog ships without
+/// its notices.
+fn wgpuNative(b: *std.Build, t: std.Target) !?Wgpu {
+    if (OsDir.web.builds(t)) return null;
+    const zip = wgpuZip(t) orelse
+        std.process.fatal("wgpu-native has no release zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
+    const dep = try b.dependencyLazy(zip, .{});
+    const io = b.graph.io;
+    var root = dep.builder.root.openDir(io, ".", .{}) catch |err| std.process.fatal("{s}: {t}", .{ zip, err });
+    defer root.close(io);
+    const zip_notices = root.readFileAlloc(io, "NOTICES.txt", b.allocator, .unlimited) catch |err| {
+        const url = dependencyUrl(zip);
+        const release = std.fs.path.basenamePosix(std.fs.path.dirnamePosix(url).?);
+        std.process.fatal("wgpu-native {s}: {s} has no NOTICES.txt ({t}), the notices cog's NOTICES.txt needs: {s}", .{ release, std.fs.path.basenamePosix(url), err, url });
+    };
+    b.dependOnFileContents(dep.path("NOTICES.txt"));
+    return .{ .library = dep.path("lib/libwgpu_native.a"), .notices = zip_notices };
+}
+
+/// The URL build.zig.zon fetches the dependency `name` from.
+fn dependencyUrl(name: []const u8) []const u8 {
+    const dependencies = @import("build.zig.zon").dependencies;
+    inline for (@typeInfo(@TypeOf(dependencies)).@"struct".field_names) |field|
+        if (std.mem.eql(u8, field, name)) return @field(dependencies, field).url;
+    unreachable;
+}
+
+/// The build.zig.zon name of the target's wgpu-native zip. Each matches its
+/// target exactly: CPU, OS and, on Windows, the GNU ABI.
+fn wgpuZip(t: std.Target) ?[]const u8 {
+    const arch = t.cpu.arch;
+    return switch (t.os.tag) {
+        .windows => if (t.abi != .gnu) null else switch (arch) {
+            .aarch64 => "wgpu_windows_aarch64",
+            .x86_64 => "wgpu_windows_x86_64",
+            else => null,
+        },
+        .linux => if (t.abi.isAndroid()) switch (arch) {
+            .aarch64 => "wgpu_android_aarch64",
+            .x86_64 => "wgpu_android_x86_64",
+            else => null,
+        } else switch (arch) {
+            .aarch64 => "wgpu_linux_aarch64",
+            .x86_64 => "wgpu_linux_x86_64",
+            else => null,
+        },
+        .macos => if (arch == .aarch64) "wgpu_macos_aarch64" else null,
+        .ios => if (arch != .aarch64) null else if (t.abi == .simulator) "wgpu_ios_aarch64_simulator" else "wgpu_ios_aarch64",
+        else => null,
+    };
+}
+
+/// `zig build check-headers`: the public headers against api.md, compiled as C11, alone and as C++, math's
+/// bodies as C++, and against the libraries, which must export exactly their functions, as stubs returning zero
+/// values while they are stubs.
+fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, update_api_diff: bool) void {
+    const step = b.step("check-headers", "Check the public headers against api.md, C11, C++ and the libraries");
+    const api_check = apiCheck(b);
+
+    // api.md's code blocks and the headers differ only as tests/headers/api.diff records.
+    const diff = b.addRunArtifact(api_check);
+    diff.addArg("diff");
+    diff.addFileArg(b.path("docs/api.md"));
+    diff.addDirectoryArg(b.path("include"));
+    diff.addFileArg(b.path("tests/headers/api.diff"));
+    if (update_api_diff) diff.addArg("--update");
+    step.dependOn(&diff.step);
+
+    // The headers compile as a C11 game's, alone for math, and as a C++ game's, math alone with every body called.
+    const strict = [_][]const u8{ "-Wall", "-Wextra", "-Wpedantic", "-Werror" };
+    step.dependOn(&headerProgram(b, o, "c11", b.path("tests/headers/c11.c"), &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(&headerProgram(b, o, "math_alone", b.path("tests/headers/math_alone.c"), &(.{"-std=c11"} ++ strict), .none).step);
+    step.dependOn(&headerProgram(b, o, "cxx", b.path("tests/headers/cxx.cpp"), &(.{"-std=c++11"} ++ strict), .{ .static = static }).step);
+    step.dependOn(&headerProgram(b, o, "math_cxx", b.path("tests/headers/math_cxx.cpp"), &(.{"-std=c++11"} ++ strict), .none).step);
+
+    // Every function's address links against each library, and every stub returns its zero value.
+    const calls = b.addRunArtifact(api_check);
+    calls.addArg("calls");
+    calls.addDirectoryArg(b.path("include"));
+    const calls_c = calls.addOutputFileArg("calls.c");
+    // An OS directory's stubs.c holds what that system still stubs where another implements it.
+    for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result))
+        calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
+    for (public_headers) |h| calls.addFileInput(b.path(h));
+    step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
+    const lib = dynamic orelse return;
+    step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
+
+    // The dynamic library exports exactly the headers' functions, and on
+    // Android the entry point NativeActivity calls. Windows' DLL exports are
+    // left to its CI job.
+    const nm_args: []const []const u8 = switch (o.target.result.os.tag) {
+        .macos => &.{ "nm", "-gU" },
+        // Android, whose OS is Linux, too.
+        .linux => &.{ "nm", "-D", "--defined-only" },
+        else => return,
+    };
+    const nm = b.addSystemCommand(nm_args);
+    nm.addArtifactArg(lib);
+    const exports = b.addRunArtifact(api_check);
+    exports.addArg("exports");
+    exports.addFileArg(nm.captureStdOut(.{}));
+    exports.addDirectoryArg(b.path("include"));
+    if (o.target.result.abi.isAndroid()) exports.addArgs(&.{ "--entry", "ANativeActivity_onCreate" });
+    // Zig's Mach-O linker ignores export lists, so libcog.dylib exports wgpu-native's symbols too.
+    if (o.target.result.os.tag == .macos) if (o.wgpu) |wgpu| {
+        exports.addArg("--macho");
+        const wgpu_nm = b.addSystemCommand(&.{ "nm", "-gU" });
+        wgpu_nm.addFileArg(wgpu.library);
+        // nm says on stderr when a member has no symbols at all.
+        _ = wgpu_nm.captureStdErr(.{});
+        exports.addFileArg(wgpu_nm.captureStdOut(.{}));
+    };
+    step.dependOn(&exports.step);
+}
+
+const public_headers = [_][]const u8{ "include/cog.h", "include/cog_math.h", "include/cog_test.h" };
+
+/// tests/headers/api_check.c, built for the host.
+fn apiCheck(b: *std.Build) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = "api_check",
+        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = .Debug, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path("tests/headers/api_check.c"), .flags = &.{"-std=c23"} });
+    return exe;
+}
+
+/// The cog library a program built as a game links, if any.
+const GameLink = union(enum) {
+    none,
+    /// libcog.a, with wgpu-native's members.
+    static: std.Build.LazyPath,
+    dynamic: *std.Build.Step.Compile,
+};
+
+/// The module of a program built from `file` as a game builds, with the public
+/// headers alone, linked against a cog library if one is given.
+fn gameModule(b: *std.Build, o: Options, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Module {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFile(.{ .file = file, .flags = flags });
+    switch (link) {
+        .none => {},
+        .static => |a| {
+            mod.addObjectFile(a);
+            linkWgpuNeeds(mod, o.target.result);
+        },
+        .dynamic => |l| mod.linkLibrary(l),
+    }
+    return mod;
+}
+
+/// Builds a check program against the headers, linked against a cog library if one is given, and runs it on the
+/// host, where it must succeed and print nothing.
+fn headerProgram(b: *std.Build, o: Options, name: []const u8, file: std.Build.LazyPath, flags: []const []const u8, link: GameLink) *std.Build.Step.Run {
+    const run = b.addRunArtifact(targetExe(b, o, name, gameModule(b, o, file, flags, link)));
+    run.expectExitCode(0);
+    run.expectStdOutEqual("");
+    run.expectStdErrEqual("");
+    run.skip_foreign_checks = true;
+    return run;
+}
+
+/// `zig build check-vendor`: the vendored C libraries leave no global symbol
+/// in cog's libraries for `-Dtarget`, a program with its own copies links
+/// against all of `libcog.a`, SDL_GameControllerDB is in Windows' and Linux's
+/// `libcog.a` and in no other system's library, on Linux neither that program
+/// nor the dynamic library needs an X11, xkbcommon, Wayland or D-Bus library, and the
+/// Linux headers and Wayland protocols compile for both Linux CPUs. Needs
+/// llvm-nm or binutils' nm.
+fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile) void {
+    const step = b.step("check-vendor", "Check the vendored libraries' linkage, the Linux headers, and that Linux binaries need no X11, Wayland or D-Bus library");
+    const t = o.target.result;
+
+    const checker = b.addExecutable(.{
+        .name = "vendor-symbols",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/symbols.c"), .flags = &c_flags });
+    const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
+
+    // The libraries build() installs: libcog.a with wgpu-native's members, and the dynamic one.
+    const globals = [_][]const u8{ "--extern-only", "--defined-only" };
+    addSymbolCheck(b, step, checker, nm, static, &globals, &.{});
+    // A stripped ELF library keeps its exports only in the dynamic table.
+    if (dynamic) |lib| addSymbolCheck(b, step, checker, nm, lib.getEmittedBin(), if (t.ofmt == .elf) &(globals ++ .{"--dynamic"}) else &globals, &.{});
+
+    // The vendored libraries allocate through cog's allocator, so their
+    // members in libcog.a call no malloc, calloc, realloc or free.
+    var members: std.ArrayList([]const u8) = .empty;
+    members.append(b.allocator, "allocations") catch @panic("OOM");
+    for (vendor_sources) |s| for (s.files) |f| members.append(b.allocator, std.fs.path.stem(f)) catch @panic("OOM");
+    addSymbolCheck(b, step, checker, nm, static, &.{"--undefined-only"}, members.items);
+
+    // SDL_GameControllerDB is in Windows' and Linux's libcog.a, and in no
+    // other library. Their dynamic one may drop it while no backend calls it.
+    const database = b.addExecutable(.{
+        .name = "vendor-database",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    database.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/database.c"), .flags = &c_flags });
+    const embeds = OsDir.anyBuilds(&gamepad_database_systems, t);
+    addDatabaseCheck(b, step, database, static, embeds);
+    if (!embeds) if (dynamic) |lib| addDatabaseCheck(b, step, database, lib.getEmittedBin(), false);
+
+    // The game's own copies compile apart, so an edit to cog only relinks them.
+    const game = b.addObject(.{
+        .name = "clash",
+        .root_module = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true }),
+    });
+    for (vendor_include_dirs) |dir| game.root_module.addIncludePath(b.path(dir));
+    // Its miniaudio compiles as Objective-C on iOS, as cog's does.
+    game.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/clash.c"), .language = if (t.os.tag == .ios) .objective_c else null });
+    useNdk(o, game);
+
+    // The game's toolchain is zig cc here.
+    const clash = targetCc(b, o);
+    clash.addFileArg(game.getEmittedBin());
+    // wgpu-native's Windows archive repeats its raw-dylib import members, so it
+    // cannot be forced in whole even alone: there only cog's own part of
+    // libcog.a is, which holds the vendored code.
+    const whole = if (t.os.tag == .windows) cogLibrary(b, o, .static).getEmittedBin() else static;
+    if (t.os.tag.isDarwin()) {
+        clash.addPrefixedFileArg("-Wl,-force_load,", whole);
+    } else {
+        clash.addArg("-Wl,--whole-archive");
+        clash.addFileArg(whole);
+        clash.addArg("-Wl,--no-whole-archive");
+    }
+    // There cog's part calls into wgpu-native, taken from its archive as usual.
+    if (t.os.tag == .windows) if (o.wgpu) |wgpu| clash.addFileArg(wgpu.library);
+    // All of libcog.a brings all of wgpu-native, and so its system libraries.
+    const needs = wgpuNeeds(t);
+    for (needs.frameworks) |f| clash.addArgs(&.{ "-framework", f });
+    for (needs.libs) |l| clash.addArg(b.fmt("-l{s}", .{l}));
+    clash.addArg("-o");
+    const clash_program = clash.addOutputFileArg("clash");
+    step.dependOn(&clash.step);
+
+    // Linux's binaries need glibc's libraries alone, as `readelf -d` would list them, since cog loads the rest at run
+    // time: both the dynamic library and a program linked against all of libcog.a (tests/vendor/needed.c).
+    if (OsDir.linux.builds(t)) {
+        const needed = b.addExecutable(.{
+            .name = "vendor-needed",
+            .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+        });
+        needed.root_module.addCSourceFile(.{ .file = b.path("tests/vendor/needed.c"), .flags = &c_flags });
+        const check = b.addRunArtifact(needed);
+        if (dynamic) |lib| check.addFileArg(lib.getEmittedBin());
+        check.addFileArg(clash_program);
+        step.dependOn(&check.step);
+    }
+
+    for ([_]std.Target.Cpu.Arch{ .x86_64, .aarch64 }) |arch| {
+        const mod = b.createModule(.{
+            .target = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .linux, .abi = .gnu }),
+            .link_libc = true,
+        });
+        for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
+        mod.addCSourceFile(.{ .file = b.path("tests/vendor/linux_headers.c"), .flags = &c_flags });
+        mod.addCSourceFiles(.{ .root = b.path("vendor/wayland/protocols"), .files = &wayland_protocols, .flags = &c_flags });
+        const lib = b.addLibrary(.{ .name = b.fmt("vendor-linux-{t}", .{arch}), .root_module = mod });
+        step.dependOn(&lib.step);
+    }
+}
+
+/// Runs `checker` on `lib`, failing `step` unless `lib` holds
+/// SDL_GameControllerDB exactly when `held` (tests/vendor/database.c).
+fn addDatabaseCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, lib: std.Build.LazyPath, held: bool) void {
+    const check = b.addRunArtifact(checker);
+    check.addArg(if (held) "held" else "absent");
+    check.addFileArg(b.path("vendor/gamecontrollerdb/gamecontrollerdb.txt"));
+    check.addFileArg(lib);
+    step.dependOn(&check.step);
+}
+
+/// Runs `checker` with `checker_args` and nm's output for `lib` with
+/// `nm_args`, failing `step` where it fails (tests/vendor/symbols.c).
+fn addSymbolCheck(b: *std.Build, step: *std.Build.Step, checker: *std.Build.Step.Compile, nm: std.Build.LazyPath, lib: std.Build.LazyPath, nm_args: []const []const u8, checker_args: []const []const u8) void {
+    const list = b.addRunFile(nm);
+    list.addArgs(nm_args);
+    list.addFileArg(lib);
+    // nm says on stderr when a library has no such symbols at all.
+    _ = list.captureStdErr(.{});
+    const check = b.addRunArtifact(checker);
+    check.addArgs(checker_args);
+    check.addFileArg(list.captureStdOut(.{}));
+    step.dependOn(&check.step);
+}
+
+/// NOTICES.txt's third-party part (architecture.md, Shipping): the licence
+/// of each piece cog's libraries compile or embed, and where it is in them.
+/// A change that compiles or embeds another adds it here. wgpu-native's,
+/// webgpu.h's included, come last, from its own zip (`Wgpu.notices`).
+const notices = [_]Notice{
+    .{ .name = "miniaudio", .files = &.{"vendor/miniaudio/LICENSE"} },
+    // stb_vorbis comes with miniaudio, stb_truetype and stb_image with gfx.
+    .{ .name = "stb", .files = &.{"vendor/stb/LICENSE"} },
+    .{ .name = "JetBrains Mono, the default font", .files = &.{"vendor/jetbrains_mono/OFL.txt"} },
+    .{ .name = "SDL_GameControllerDB, the gamepad mappings", .files = &.{"vendor/gamecontrollerdb/LICENSE"}, .only = &gamepad_database_systems },
+};
+
+/// The third-party notices inside cogtool, beside cog's licence, which also
+/// covers cog's own icon: the stb libraries its icons are made with.
+const tool_notices = [_]Notice{
+    .{ .name = "stb_image and stb_image_write", .files = &.{"vendor/stb/LICENSE"} },
+    .{ .name = "stb_image_resize2", .files = &.{"vendor/stb_image_resize2/LICENSE"} },
+};
+
+const Notice = struct {
+    name: []const u8,
+    files: []const []const u8,
+    /// The OSes or groups whose libraries alone hold it; empty for every one.
+    only: []const OsDir = &.{},
+};
+
+/// `zig build zip`: packs `-Dtarget` and `-Doptimize` into
+/// `cog-<version>-<target>-<debug|release>.zip` in the install prefix
+/// (architecture.md, Libraries). `zig build check-zip` checks the zip holds
+/// exactly what it should, and that a C program links against it with
+/// `zig cc` and each of its README's lines, and runs where the host can.
+/// Needs the host's zip and unzip.
+fn addZip(b: *std.Build, o: Options, static: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile) void {
+    const step = b.step("zip", "Pack the headers, libraries, NOTICES.txt and README for -Dtarget and -Doptimize");
+    const check = b.step("check-zip", "Check the zip's contents, and link and run a program with its README's lines");
+    const t = o.target.result;
+    const failure: ?[]const u8 = failure: {
+        // The host's own target is its OS version and CPU, not the oldest and the baseline.
+        if (o.target.query.isNative()) break :failure "a zip needs -Dtarget, such as -Dtarget=aarch64-macos";
+        const target = zipTarget(b, t) orelse break :failure b.fmt("cog publishes no zip for {t}-{t}-{t}", .{ t.cpu.arch, t.os.tag, t.abi });
+        if (o.optimize != .debug and o.optimize != releaseMode(t))
+            break :failure b.fmt("{s}'s zips are Debug and {t}, not {t}", .{ target, releaseMode(t), o.optimize });
+        break :failure null;
+    };
+    if (failure) |message| {
+        const fail = b.addFail(message);
+        step.dependOn(&fail.step);
+        check.dependOn(&fail.step);
+        return;
+    }
+    const target = zipTarget(b, t).?;
+    const build_name = if (o.optimize == .debug) "debug" else "release";
+    const version = cogVersion(b);
+    const name = b.fmt("cog-{s}-{s}-{s}.zip", .{ version, target, build_name });
+
+    // The zip's files, by their paths in it.
+    const a = b.allocator;
+    var files: std.ArrayList(struct { path: []const u8, source: std.Build.LazyPath }) = .empty;
+    for (public_headers) |h| files.append(a, .{ .path = h, .source = b.path(h) }) catch @panic("OOM");
+    files.append(a, .{ .path = "lib/libcog.a", .source = static }) catch @panic("OOM");
+    var lines: std.ArrayList(LinkLine) = .empty;
+    lines.append(a, linkLine(b, t, .cc, "lib/libcog.a", null)) catch @panic("OOM");
+    const bin = if (dynamic) |lib| b.fmt("lib/{s}", .{lib.out_filename}) else null;
+    if (dynamic) |lib| {
+        const path = bin.?;
+        files.append(a, .{ .path = path, .source = lib.getEmittedBin() }) catch @panic("OOM");
+        if (t.os.tag == .windows) {
+            // A DLL links through its import library, MSVC's only way in,
+            // since libcog.a has the GNU ABI (architecture.md, Build).
+            const implib = "lib/cog.lib";
+            files.append(a, .{ .path = implib, .source = lib.getEmittedImplib() }) catch @panic("OOM");
+            lines.append(a, linkLine(b, t, .cc, implib, path)) catch @panic("OOM");
+            lines.append(a, linkLine(b, t, .cl, implib, path)) catch @panic("OOM");
+        } else lines.append(a, linkLine(b, t, .cc, path, path)) catch @panic("OOM");
+    }
+    // A game links for macOS on any host with zig cc: against the dylib alone,
+    // or against libcog.a with our framework stubs, one for each framework its
+    // line names, listing what libcog.a takes from it (architecture.md, Build).
+    if (t.os.tag == .macos) {
+        for (wgpuNeeds(t).frameworks) |f| files.append(a, .{
+            .path = b.fmt("{0s}/{1s}.framework/{1s}.tbd", .{ stubs_dir, f }),
+            .source = b.path(b.fmt("stubs/macos/{0s}.framework/{0s}.tbd", .{f})),
+        }) catch @panic("OOM");
+        lines.append(a, linkLine(b, t, .zig_cc, "lib/libcog.a", null)) catch @panic("OOM");
+        if (bin) |path| lines.append(a, linkLine(b, t, .zig_cc, path, path)) catch @panic("OOM");
+    }
+    if (OsDir.web.builds(t)) files.append(a, .{ .path = "cog.js", .source = cogJs(b, "src") }) catch @panic("OOM");
+    // CogActivity's compiled class, which a game's APK holds at its root.
+    if (t.abi.isAndroid()) files.append(a, .{ .path = "classes.dex", .source = b.path(classes_dex) }) catch @panic("OOM");
+    const text = b.addWriteFiles();
+    files.appendSlice(a, &.{
+        .{ .path = "NOTICES.txt", .source = text.add("NOTICES.txt", noticesText(b, &notices, t, o.wgpu)) },
+        .{ .path = "README.md", .source = text.add("README.md", readme(b, t, version, target, build_name, lines.items)) },
+    }) catch @panic("OOM");
+    const stage = b.addWriteFiles();
+    var paths: std.ArrayList([]const u8) = .empty;
+    for (files.items) |f| {
+        _ = stage.addCopyFile(f.source, f.path);
+        paths.append(a, f.path) catch @panic("OOM");
+    }
+    const unzipped = packZip(b, stage.getDirectory(), name, paths.items, step, check);
+    // The zip's NOTICES.txt holds wgpu-native's byte for byte.
+    if (o.wgpu) |wgpu| check.dependOn(&b.addCheckFile(unzipped.path(b, "NOTICES.txt"), .{ .expected_matches = &.{wgpu.notices} }).step);
+    // Its classes.dex is the committed one, byte for byte, which the listing
+    // above leaves unchecked on a Windows host.
+    if (t.abi.isAndroid()) check.dependOn(&b.addCheckFile(unzipped.path(b, "classes.dex"), .{ .expected_exact = readRoot(b, classes_dex) }).step);
+    const runs = runsNatively(b, t);
+    for (lines.items) |line| {
+        // MSVC's line links in CI's windows-msvc job.
+        if (line.toolchain == .cl) continue;
+        // The stubs' line again, with every member of libcog.a forced in, so
+        // that a symbol the stubs lack fails here whichever member needs it.
+        const static_stubs = line.toolchain == .zig_cc and line.beside == null;
+        const wholes: []const bool = if (static_stubs) &.{ false, true } else &.{false};
+        for (wholes) |whole| {
+            const link = zipLink(b, o, line, unzipped, whole);
+            if (!runs) {
+                check.dependOn(&link.cc.step);
+                continue;
+            }
+            // A dynamically linked game ships with its library beside it.
+            const folder = b.addWriteFiles();
+            const game = folder.addCopyFile(link.program, line.output);
+            if (line.beside) |lib| _ = folder.addCopyFile(unzipped.path(b, lib), std.fs.path.basename(lib));
+            const run = std.Build.Step.Run.create(b, b.fmt("run zip-{t}-{s}{s}", .{
+                line.toolchain,
+                if (line.beside == null) "static" else "dynamic",
+                if (whole) "-whole" else "",
+            }));
+            run.addFileArg(game);
+            run.expectExitCode(0);
+            run.expectStdOutEqual("");
+            run.expectStdErrEqual("");
+            check.dependOn(&run.step);
+        }
+    }
+}
+
+/// Packs `paths` from the folder `stage` into the zip `name`, which `step`
+/// installs into the prefix, with only the listed files, without directory
+/// entries or extra attributes. `check` checks it holds exactly those, except
+/// on a Windows host, whose unzip ends its lines in CRLF; CI's Linux job checks
+/// the same zips. Gives the folder it unzips into.
+fn packZip(b: *std.Build, stage: std.Build.LazyPath, name: []const u8, paths: []const []const u8, step: *std.Build.Step, check: *std.Build.Step) std.Build.LazyPath {
+    const pack = b.addSystemCommand(&.{ "zip", "-q", "-X", "-D" });
+    pack.setCwd(stage);
+    const zip = pack.addOutputFileArg(name);
+    pack.addArgs(paths);
+    step.dependOn(&b.addInstallFile(zip, name).step);
+
+    if (b.graph.host.result.os.tag != .windows) {
+        const listing = b.addSystemCommand(&.{ "unzip", "-Z1" });
+        listing.addFileArg(zip);
+        listing.expectStdOutEqual(b.fmt("{s}\n", .{std.mem.join(b.allocator, "\n", paths) catch @panic("OOM")}));
+        check.dependOn(&listing.step);
+    }
+
+    // Overwriting without asking: Windows' unzip finds its files there already.
+    const unzip = b.addSystemCommand(&.{ "unzip", "-q", "-o" });
+    unzip.addFileArg(zip);
+    unzip.addArg("-d");
+    return unzip.addOutputDirectoryArg("zip");
+}
+
+/// Whether the host this builds on runs `t`'s programs itself.
+fn runsNatively(b: *std.Build, t: std.Target) bool {
+    return std.zig.system.getExternalExecutor(b.graph.io, &t, .{
+        .host_cpu_arch = b.graph.host.result.cpu.arch,
+        .host_os_tag = b.graph.host.result.os.tag,
+        .link_mode = .dynamic,
+        .link_libc = true,
+    }) == .native;
+}
+
+/// Where the macOS zip holds the framework stubs.
+const stubs_dir = "stubs";
+
+/// Links tests/build/zip.c against the unzipped zip with `line`, as a game
+/// does: its own `cc` is `zig cc` for the target, and `zig cc` stays as the
+/// line has it, without Apple's SDK. `whole` forces in all of libcog.a.
+fn zipLink(b: *std.Build, o: Options, line: LinkLine, unzipped: std.Build.LazyPath, whole: bool) struct { cc: *std.Build.Step.Run, program: std.Build.LazyPath } {
+    const cc = switch (line.toolchain) {
+        .cc => targetCc(b, o),
+        .zig_cc => zig_cc: {
+            const run = std.Build.Step.Run.create(b, "zig cc");
+            run.addArgs(&.{ b.graph.zig_exe, "cc" });
+            break :zig_cc run;
+        },
+        .cl => unreachable,
+    };
+    // The program reaches wgpu-native through libcog.a, so that its
+    // system libraries are needed.
+    if (line.beside == null) cc.addArg("-DCHECK_WGPU");
+    for (line.args) |arg| {
+        if (std.mem.eql(u8, arg, game_c))
+            cc.addFileArg(b.path("tests/build/zip.c"))
+        else if (std.mem.startsWith(u8, arg, "-I") or std.mem.startsWith(u8, arg, "-F"))
+            cc.addPrefixedDirectoryArg(arg[0..2], unzipped.path(b, arg[2..]))
+        else if (std.mem.startsWith(u8, arg, "lib/"))
+            cc.addPrefixedFileArg(if (whole) "-Wl,-force_load," else "", unzipped.path(b, arg))
+        else
+            cc.addArg(arg);
+    }
+    cc.addArg("-o");
+    return .{ .cc = cc, .program = cc.addOutputFileArg(line.output) };
+}
+
+/// The game's source in a README's line.
+const game_c = "game.c";
+
+/// The toolchains a README's lines name.
+const Toolchain = enum {
+    /// The game's own C compiler: gcc, clang, Apple clang or zig cc.
+    cc,
+    /// `zig cc` linking for macOS from any host, without Apple's SDK.
+    zig_cc,
+    /// MSVC, against the DLL's import library.
+    cl,
+
+    /// The command the line starts with.
+    fn command(toolchain: Toolchain) []const u8 {
+        return switch (toolchain) {
+            .cc => "cc",
+            .zig_cc => "zig cc",
+            .cl => "cl",
+        };
+    }
+};
+
+/// A README's line, linking a game against one of the zip's libraries.
+const LinkLine = struct {
+    toolchain: Toolchain,
+    /// The dynamic library the game ships beside it, by its path in the zip;
+    /// null for the static line.
+    beside: ?[]const u8,
+    /// What follows the command, up to the output: flags, `game.c`,
+    /// `-Iinclude`, `-Fstubs` and the library by their paths in the zip.
+    args: []const []const u8,
+    /// What it writes.
+    output: []const u8,
+};
+
+/// The line linking `game.c` against `library` for `t` with `toolchain`, the
+/// static one unless the game ships the dynamic library `beside` it: the
+/// library, then for the static one wgpu-native's and miniaudio's needs, then
+/// libm on Linux and Android, where cog_math.h calls it.
+fn linkLine(b: *std.Build, t: std.Target, toolchain: Toolchain, library: []const u8, beside: ?[]const u8) LinkLine {
+    const static = beside == null;
+    var args: std.ArrayList([]const u8) = .empty;
+    const a = b.allocator;
+    // cog.h is C11, which MSVC takes only when asked.
+    if (toolchain == .cl) return .{
+        .toolchain = toolchain,
+        .beside = beside,
+        .args = b.dupeStrings(&.{ "/std:c11", "/Iinclude", game_c, library }),
+        .output = "game.exe",
+    };
+    const web = OsDir.web.builds(t);
+    // A web game is a reactor, and its debug build may import nothing from
+    // WASI either (architecture.md, Build).
+    if (web) args.appendSlice(a, &.{ "-mexec-model=reactor", "-fsanitize-trap=undefined", "-fno-stack-protector" }) catch @panic("OOM");
+    // An Android game is a shared library, its LOAD segments aligned to the
+    // pages Google Play requires.
+    if (t.abi.isAndroid()) args.appendSlice(a, &.{ "-shared", "-fPIC", b.fmt("-Wl,-z,max-page-size={d}", .{Ndk.page_size}) }) catch @panic("OOM");
+    if (toolchain == .zig_cc) args.appendSlice(a, &.{ "-target", b.fmt("{t}-macos", .{t.cpu.arch}) }) catch @panic("OOM");
+    args.appendSlice(a, &.{ "-Iinclude", game_c, library }) catch @panic("OOM");
+    if (static) {
+        if (toolchain == .zig_cc) args.append(a, "-F" ++ stubs_dir) catch @panic("OOM");
+        const needs = wgpuNeeds(t);
+        for (needs.frameworks) |f| args.appendSlice(a, &.{ "-framework", f }) catch @panic("OOM");
+        for (needs.libs) |l| args.append(a, b.fmt("-l{s}", .{l})) catch @panic("OOM");
+    }
+    if (t.os.tag == .linux) args.append(a, "-lm") catch @panic("OOM");
+    // A dynamically linked game finds its library beside it.
+    if (!static) switch (t.os.tag) {
+        .macos => args.append(a, "-Wl,-rpath,@executable_path") catch @panic("OOM"),
+        .linux => if (!t.abi.isAndroid()) args.append(a, "-Wl,-rpath,$ORIGIN") catch @panic("OOM"),
+        else => {},
+    };
+    const output = if (web) "game.wasm" else if (t.abi.isAndroid()) "libgame.so" else if (t.os.tag == .windows) "game.exe" else "game";
+    return .{ .toolchain = toolchain, .beside = beside, .args = args.items, .output = output };
+}
+
+/// Each zip's README: what it holds, and its lines.
+fn readme(b: *std.Build, t: std.Target, version: []const u8, target: []const u8, build_name: []const u8, lines: []const LinkLine) []const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    const a = b.allocator;
+    text.print(a,
+        \\# cog {s} for {s}, {s} build
+        \\
+        \\- `include/`: `cog.h`, `cog_math.h` and `cog_test.h`.
+        \\- `lib/`: the libraries, each holding cog and its vendored libraries{s}.
+        \\- `NOTICES.txt`: the licences of everything inside them, which a game ships beside its files.
+        \\{s}{s}
+        \\A game links one library with its own toolchain, adding the system libraries and frameworks below.
+        \\
+    , .{
+        version,
+        target,
+        build_name,
+        if (OsDir.web.builds(t)) "" else ", with wgpu-native",
+        if (OsDir.web.builds(t)) "- `cog.js`: the glue `game.wasm` runs with, served beside it.\n" else if (t.abi.isAndroid()) "- `classes.dex`: cog's activity, `com.dvoyni.cog.CogActivity`, which the game's APK holds at its root and its manifest names.\n" else "",
+        if (t.os.tag == .macos) "- `" ++ stubs_dir ++ "/`: the framework stubs, text files listing what `libcog.a` takes from Apple's frameworks.\n" else "",
+    }) catch @panic("OOM");
+    for (lines) |line| {
+        switch (line.toolchain) {
+            // libcog.so cannot link an Android game's main, so it finds it at run
+            // time in the game's library (architecture.md, Entry points).
+            .cc => if (line.beside) |lib|
+                text.print(a, "\n## Dynamic linking\n\nThe game ships with `{s}` beside it.{s}\n\n", .{
+                    std.fs.path.basename(lib),
+                    if (t.abi.isAndroid()) " Its library exports `main`, which `libcog.so` finds there at run time." else "",
+                }) catch @panic("OOM")
+            else
+                text.appendSlice(a, "\n## Static linking\n\n") catch @panic("OOM"),
+            .zig_cc => if (line.beside == null) text.appendSlice(a,
+                \\
+                \\## Linking from another host
+                \\
+                \\Without a Mac, `zig cc` links the game against either library with no SDK, `libcog.a` with the framework stubs.
+                \\
+                \\
+            ) catch @panic("OOM"),
+            .cl => text.appendSlice(a,
+                \\
+                \\## MSVC
+                \\
+                \\MSVC links the DLL through its import library: `libcog.a` has the GNU ABI, for MinGW-ABI toolchains only.
+                \\
+                \\
+            ) catch @panic("OOM"),
+        }
+        text.print(a, "    {s}", .{line.toolchain.command()}) catch @panic("OOM");
+        for (line.args) |arg| {
+            const quote = if (std.mem.indexOfScalar(u8, arg, '$') != null) "'" else "";
+            text.print(a, " {s}{s}{s}", .{ quote, arg, quote }) catch @panic("OOM");
+        }
+        if (line.toolchain == .cl)
+            text.print(a, " /Fe{s}\n", .{line.output}) catch @panic("OOM")
+        else
+            text.print(a, " -o {s}\n", .{line.output}) catch @panic("OOM");
+    }
+    return text.items;
+}
+
+/// cogtool for `target`, a command-line program in C that links libc alone.
+fn cogtoolExe(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.Optimize) *std.Build.Step.Compile {
+    const mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true, .strip = optimize != .debug });
+    addCogtool(b, mod, target.result, true);
+    return b.addExecutable(.{ .name = "cogtool", .root_module = mod });
+}
+
+/// Adds cogtool's files for `t` to `mod`, its main.c only `with_main`.
+fn addCogtool(b: *std.Build, mod: *std.Build.Module, t: std.Target, with_main: bool) void {
+    // The pack format's path rules, shared with platform's reader, and the
+    // stb libraries its icons are made with (icons.c).
+    mod.addIncludePath(b.path("src"));
+    mod.addIncludePath(b.path("vendor/stb"));
+    mod.addIncludePath(b.path("vendor/stb_image_resize2"));
+    // Its commands, and the system's own file.
+    const system = if (OsDir.windows.builds(t)) "windows.c" else "posix.c";
+    mod.addCSourceFiles(.{ .root = b.path("tools/cogtool"), .files = &.{ "android.c", "apple.c", "bundle.c", "cogtool.c", "folder.c", "icons.c", "ios.c", "macos.c", "web.c", system }, .flags = &cogtool_flags });
+    if (with_main) mod.addCSourceFile(.{ .file = b.path("tools/cogtool/main.c"), .flags = &cogtool_flags });
+    // CommandLineToArgvW, which gives the arguments in UTF-16.
+    if (OsDir.windows.builds(t)) mod.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
+}
+
+/// cog's own icon, which cogtool embeds for bundles given none
+/// (architecture.md, Repository).
+const cog_icon = "tools/cogtool/cog-icon.png";
+
+/// The flags cogtool compiles with, held to no warnings.
+const cogtool_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
+
+/// Android's Java class and the dex compiled from it, committed beside it
+/// (architecture.md, Platform code).
+const cog_activity_java = "src/platform/android/CogActivity.java";
+const classes_dex = "src/platform/android/classes.dex";
+
+/// `zig build dex`: rebuilds `classes_dex` from `cog_activity_java` with
+/// `tools/dex/dex.c`, built for the host, which refuses any JDK, `android.jar`
+/// and d8 but the pinned ones, and says what to install where they are
+/// missing (architecture.md, Platform code). It runs each time, since the JDK
+/// it finds is no input the cache sees. CI's Linux job runs it and fails where
+/// the dex differs from the committed one.
+fn addDex(b: *std.Build) void {
+    const step = b.step("dex", "Rebuild Android's classes.dex from CogActivity.java with the pinned JDK, android.jar and d8");
+    const exe = b.addExecutable(.{
+        .name = "dex",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    exe.root_module.addCSourceFile(.{ .file = b.path("tools/dex/dex.c"), .flags = &cogtool_flags });
+    const run = b.addRunArtifact(exe);
+    run.addFileArg(b.path(cog_activity_java));
+    _ = run.addOutputDirectoryArg("classes");
+    const dex = run.addOutputDirectoryArg("dex");
+    run.has_side_effects = true;
+    const update = b.addUpdateSourceFiles();
+    update.addCopyFileToSource(dex.path(b, "classes.dex"), classes_dex);
+    step.dependOn(&update.step);
+}
+
+/// `zig build tools-zip`: packs cogtool, built in ReleaseFast for each
+/// desktop host whatever `-Dtarget` and `-Doptimize` say, into
+/// `cog-tools-<version>-<host>.zip` in the install prefix, beside
+/// NOTICES.txt: cog's licence and the stb notices (architecture.md,
+/// Libraries). `zig build
+/// check-tools-zip` checks each zip holds exactly those, its program built for
+/// its host's OS and CPU, and runs the one for the host this builds on.
+/// Needs the host's zip and unzip.
+fn addToolsZips(b: *std.Build) void {
+    const step = b.step("tools-zip", "Pack cogtool for each desktop host into its tools zip");
+    const check = b.step("check-tools-zip", "Check each tools zip's contents and its program's host, and run the host's own");
+    const version = cogVersion(b);
+    const checker = b.addExecutable(.{
+        .name = "check-tools",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/tools.c"), .flags = &c_flags });
+    for (tool_hosts) |query| {
+        const target = b.resolveTargetQuery(withOldestOs(query));
+        const notices_txt = b.addWriteFiles().add("NOTICES.txt", noticesText(b, &tool_notices, target.result, null));
+        const host = targetName(b, target.result);
+        const exe = cogtoolExe(b, target, .fast);
+        const program = exe.out_filename;
+        const stage = b.addWriteFiles();
+        _ = stage.addCopyFile(exe.getEmittedBin(), program);
+        _ = stage.addCopyFile(notices_txt, "NOTICES.txt");
+        const name = b.fmt("cog-tools-{s}-{s}.zip", .{ version, host });
+        const unzipped = packZip(b, stage.getDirectory(), name, &.{ program, "NOTICES.txt" }, step, check);
+
+        const kind = b.addRunArtifact(checker);
+        kind.addFileArg(unzipped.path(b, program));
+        kind.addArg(host);
+        kind.expectExitCode(0);
+        check.dependOn(&kind.step);
+
+        // The host's own runs: with no arguments it prints its usage and exits with 2.
+        if (runsNatively(b, target.result)) {
+            const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{name}));
+            run.addFileArg(unzipped.path(b, program));
+            run.expectExitCode(2);
+            run.expectStdErrMatch("cogtool: usage: ");
+            check.dependOn(&run.step);
+        }
+    }
+}
+
+/// The line between NOTICES.txt's parts.
+const notice_rule = "------------------------------------------------------------------------";
+
+/// NOTICES.txt for `t`: cog's licence, then each of `list` that `t`'s
+/// builds hold, then `wgpu`'s notices as its zip has them, where given.
+fn noticesText(b: *std.Build, list: []const Notice, t: std.Target, wgpu: ?Wgpu) []const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    const a = b.allocator;
+    text.appendSlice(a, readRoot(b, "LICENSE")) catch @panic("OOM");
+    for (list) |n| {
+        if (!OsDir.anyBuilds(n.only, t)) continue;
+        for (n.files) |f| text.print(a, "\n{s}\n\n{s} ({s}):\n\n{s}", .{ notice_rule, n.name, std.fs.path.basename(f), readRoot(b, f) }) catch @panic("OOM");
+    }
+    if (wgpu) |w| text.print(a, "\n{s}\n\n{s}", .{ notice_rule, w.notices }) catch @panic("OOM");
+    return text.items;
+}
+
+/// The name of `t` in its zips' names; null for a target cog publishes none for.
+fn zipTarget(b: *std.Build, t: std.Target) ?[]const u8 {
+    if (wgpuZip(t) == null and !OsDir.web.builds(t)) return null;
+    if (t.os.tag == .linux and !t.abi.isAndroid() and t.abi != .gnu) return null;
+    return targetName(b, t);
+}
+
+/// The name of `t` in cog's zips, the tools zips' too: its OS and CPU, as
+/// wgpu-native's release zips name theirs.
+fn targetName(b: *std.Build, t: std.Target) []const u8 {
+    if (t.cpu.arch == .wasm32 and t.os.tag == .wasi) return "web-wasm32";
+    const os = if (t.abi.isAndroid()) "android" else @tagName(t.os.tag);
+    return b.fmt("{s}-{t}{s}", .{ os, t.cpu.arch, if (t.abi == .simulator) "-simulator" else "" });
+}
+
+/// The release mode of `t`'s libraries: ReleaseSmall on the web, where
+/// download size counts, and ReleaseFast elsewhere (architecture.md, Libraries).
+fn releaseMode(t: std.Target) std.builtin.Optimize {
+    return if (OsDir.web.builds(t)) .small else .fast;
+}
+
+/// cog's version, as cog.h's `COG_VERSION_*` give it.
+fn cogVersion(b: *std.Build) []const u8 {
+    const header = readRoot(b, "include/cog.h");
+    var parts: [3][]const u8 = undefined;
+    inline for (.{ "MAJOR", "MINOR", "PATCH" }, &parts) |part, *number| {
+        const define = "#define COG_VERSION_" ++ part ++ " ";
+        const at = std.mem.indexOf(u8, header, define) orelse
+            std.process.fatal("include/cog.h defines no COG_VERSION_{s}", .{part});
+        const rest = header[at + define.len ..];
+        number.* = std.mem.trim(u8, rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len], " ");
+    }
+    return b.fmt("{s}.{s}.{s}", .{ parts[0], parts[1], parts[2] });
+}
+
+/// A file of the repository's, read while configuring, which Zig repeats
+/// when it changes.
+fn readRoot(b: *std.Build, path: []const u8) []const u8 {
+    const io = b.graph.io;
+    b.dependOnFileContents(b.path(path));
+    var dir = b.root.openDir(io, std.fs.path.dirname(path) orelse ".", .{}) catch |err|
+        std.process.fatal("{s}: {t}", .{ path, err });
+    defer dir.close(io);
+    return dir.readFileAlloc(io, std.fs.path.basename(path), b.allocator, .unlimited) catch |err|
+        std.process.fatal("{s}: {t}", .{ path, err });
+}
+
+/// The web target (architecture.md, Build): cog.js installed beside libcog.a,
+/// `zig build check-web` and `zig build test-web`.
+fn webBuild(b: *std.Build, o: Options) void {
+    if (OsDir.web.builds(o.target.result))
+        b.getInstallStep().dependOn(&b.addInstallLibFile(cogJs(b, "src"), "cog.js").step);
+    const checker = b.addExecutable(.{
+        .name = "check-web",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/web.c"), .flags = &c_flags });
+    addWebChecks(b, checker);
+    addWebTests(b, o.optimize, checker);
+}
+
+/// `zig build test-web`, the web's smoke run (architecture.md, Testing), for
+/// wasm32-wasi at `-Doptimize` whatever `-Dtarget` says: each game in
+/// `tests/web/` and each example, built as a game links game.wasm and
+/// checked to import nothing from WASI, goes into a folder of its own with
+/// cog.js and the test page, and an example's with the files it ships
+/// (`addShipped`), installed as `zig-out/web-tests/<name>/`, and
+/// each test program in `tests/web/programs/`, built as `zig build test`
+/// builds them, into `zig-out/web-tests/program-<name>/` with the harness's
+/// page, and the minimal example and the `window` game bundled by the host's
+/// `cogtool bundle web` into `zig-out/web-tests/bundle-<name>/`; then
+/// `tests/web/smoke.js` runs the games, the examples, named to it, and the
+/// bundles in Playwright's Chromium, and the programs through
+/// `tests/web/runner.js`. Needs node, and
+/// Playwright where smoke.js says it finds it.
+fn addWebTests(b: *std.Build, optimize: std.builtin.Optimize, checker: *std.Build.Step.Compile) void {
+    const step = b.step("test-web", "Run the web's smoke run in Playwright's Chromium (needs node and Playwright)");
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
+    const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
+    const cog_js = cogJs(b, "src");
+    const folders = b.addWriteFiles();
+
+    const Game = struct { name: []const u8, root: []const u8, files: []const []const u8, example: bool = false };
+    var games: std.ArrayList(Game) = .empty;
+    for (cFiles(b, "tests/web")) |file|
+        games.append(b.allocator, .{ .name = file[0 .. file.len - 2], .root = "tests/web", .files = b.dupeStrings(&.{file}) }) catch @panic("OOM");
+    const examples = exampleNames(b);
+    for (examples) |name| {
+        const root = b.fmt("examples/{s}", .{name});
+        games.append(b.allocator, .{ .name = name, .root = root, .files = cFiles(b, root), .example = true }) catch @panic("OOM");
+    }
+
+    // The web cog zip's folder, which the bundles take as --cog.
+    const cog_zip = b.addWriteFiles();
+    _ = cog_zip.addCopyFile(cog_js, "cog.js");
+    _ = cog_zip.add("NOTICES.txt", noticesText(b, &notices, target.result, null));
+    const cogtool = cogtoolExe(b, b.graph.host, .fast);
+    for (games.items) |game| {
+        const compile = b.addExecutable(.{ .name = game.name, .root_module = exampleModule(b, o, libcog, game.root, game.files) });
+        compile.wasi_exec_model = .reactor;
+        const imports = b.addRunArtifact(checker);
+        imports.addArg("imports");
+        imports.addFileArg(compile.getEmittedBin());
+        step.dependOn(&imports.step);
+        _ = folders.addCopyFile(compile.getEmittedBin(), b.fmt("{s}/game.wasm", .{game.name}));
+        _ = folders.addCopyFile(cog_js, b.fmt("{s}/cog.js", .{game.name}));
+        _ = folders.addCopyFile(b.path("tests/web/index.html"), b.fmt("{s}/index.html", .{game.name}));
+        if (game.example) addShipped(b, folders, game.root, game.name, cogtool);
+        // The minimal example and the game asking for a window, bundled
+        // with cogtool's fixture folder as their files.
+        if (std.mem.eql(u8, game.name, "minimal") or std.mem.eql(u8, game.name, "window")) {
+            const folder = b.fmt("bundle-{s}", .{game.name});
+            const bundle = b.addRunArtifact(cogtool);
+            bundle.addArgs(&.{ "bundle", "web", "--out" });
+            const out = bundle.addOutputDirectoryArg(folder);
+            bundle.addArg("--cog");
+            bundle.addDirectoryArg(cog_zip.getDirectory());
+            bundle.addArgs(&.{ "--name", b.fmt("cog's {s} & co", .{game.name}), "--files" });
+            // A copy, whose path changes with what it holds (exampleFolder).
+            bundle.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path("tests/cogtool/fixture"), "", .{}));
+            bundle.addFileArg(compile.getEmittedBin());
+            _ = folders.addCopyDirectory(out, folder, .{});
+        }
+    }
+    for (cFiles(b, "tests/web/programs")) |file| {
+        const name = file[0 .. file.len - 2];
+        const program: Sources = .{ .dir = "web/programs", .files = b.dupeStrings(&.{file}) };
+        const exe = testExe(b, o, libcog, b.fmt("program-{s}", .{name}), program, false);
+        addHarnessFiles(b, folders, b.fmt("program-{s}", .{name}), exe, cog_js);
+    }
+    const install = b.addInstallDirectory(.{ .source_dir = folders.getDirectory(), .install_dir = .prefix, .install_subdir = "web-tests" });
+    step.dependOn(&install.step);
+
+    const smoke = b.addSystemCommand(&.{"node"});
+    smoke.addFileArg(b.path("tests/web/smoke.js"));
+    smoke.addDirectoryArg(folders.getDirectory());
+    smoke.addArgs(examples);
+    smoke.has_side_effects = true;
+    step.dependOn(&smoke.step);
+}
+
+/// cog.js: each module's scripts, `<root>/<module>/web/*.js`, joined in the
+/// modules' order and by name within one, with no bundler (architecture.md,
+/// Repository), after the layout of the webgpu.h structs and enums they name,
+/// if any (`makeWebgpuLayout`). They are read while configuring, which Zig
+/// repeats when a script is added, removed or changed, so a new script needs
+/// no change here.
+fn cogJs(b: *std.Build, root: []const u8) std.Build.LazyPath {
+    var js: std.ArrayList(u8) = .empty;
+    js.appendSlice(b.allocator, "// cog.js, joined by cog's build from each module's src/<module>/web/*.js.\n") catch @panic("OOM");
+    const scripts = readCogJsScripts(b, root);
+    const layout = makeWebgpuLayout(b, scripts);
+    if (layout.js.len > 0) js.print(b.allocator, "\n// {s}, generated from it\n{s}", .{ webgpu_header, layout.js }) catch @panic("OOM");
+    for (scripts) |script|
+        js.print(b.allocator, "\n// {s}\n{s}{s}", .{ script.path, script.text, if (std.mem.endsWith(u8, script.text, "\n")) "" else "\n" }) catch @panic("OOM");
+    return b.addWriteFiles().add("cog.js", js.items);
+}
+
+/// One of cog.js's scripts: its path from the build root, and its text.
+const CogJsScript = struct { path: []const u8, text: []const u8 };
+
+/// Each module's scripts, `<root>/<module>/web/*.js`, in the modules' order
+/// and by name within one, read while configuring.
+fn readCogJsScripts(b: *std.Build, root: []const u8) []const CogJsScript {
+    const io = b.graph.io;
+    var scripts: std.ArrayList(CogJsScript) = .empty;
+    // Zig tracks only paths that exist, so the nearest one that does notices a
+    // module's directory or its web/ being made.
+    b.dependOnDirectoryContents(b.path(root));
+    // `sources` names each module once at its top level.
+    for (sources) |s| if (std.mem.indexOfScalar(u8, s.dir, '/') == null) {
+        const module = b.fmt("{s}/{s}", .{ root, s.dir });
+        const web = b.fmt("{s}/web", .{module});
+        var dir = b.root.openDir(io, web, .{ .iterate = true }) catch |err| switch (err) {
+            error.FileNotFound => {
+                if (b.root.access(io, module, .{})) b.dependOnDirectoryContents(b.path(module)) else |_| {}
+                continue;
+            },
+            else => std.process.fatal("{s}: {t}", .{ web, err }),
+        };
+        defer dir.close(io);
+        b.dependOnDirectoryContents(b.path(web));
+
+        var names: std.ArrayList([]const u8) = .empty;
+        var it = dir.iterate();
+        while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ web, err })) |entry|
+            if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".js"))
+                names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+        std.mem.sort([]const u8, names.items, {}, lessThan);
+
+        for (names.items) |name| {
+            const file = b.fmt("{s}/{s}", .{ web, name });
+            b.dependOnFileContents(b.path(file));
+            const text = dir.readFileAlloc(io, name, b.allocator, .unlimited) catch |err|
+                std.process.fatal("{s}: {t}", .{ file, err });
+            scripts.append(b.allocator, .{ .path = file, .text = text }) catch @panic("OOM");
+        }
+    };
+    return scripts.items;
+}
+
+/// The header cog.js implements part of on the web, used by every target.
+const webgpu_header = "vendor/webgpu/webgpu.h";
+
+/// The layout cog.js reads webgpu.h's structs at and the values it maps its
+/// enums by (architecture.md, Repository), generated from `webgpu_header` while
+/// configuring for the structs and enums `scripts` name, so nothing is typed
+/// by hand: each struct laid_fields out as clang lays it out on wasm32, and the
+/// structs nested in one by value with it.
+const WebgpuLayout = struct {
+    /// `wgpuStructs`, each struct's size and its fields' offsets and types, a
+    /// scalar's named as `u32` or `ptr`, a nested struct's by its name; and
+    /// `wgpuEnums`, each enum's values by their WebGPU strings. Empty when
+    /// the scripts name none.
+    js: []const u8,
+    /// C asserting each of them against the compiler's own, which the web's
+    /// libraries compile, so a layout that differs fails their build.
+    c: []const u8,
+};
+
+fn makeWebgpuLayout(b: *std.Build, scripts: []const CogJsScript) WebgpuLayout {
+    const a = b.allocator;
+    var names_in_scripts: std.StringHashMapUnmanaged(void) = .empty;
+    for (scripts) |script| {
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, script.text, i, "WGPU")) |at| {
+            var end = at + 4;
+            while (end < script.text.len and (std.ascii.isAlphanumeric(script.text[end]) or script.text[end] == '_')) end += 1;
+            if (end > at + 4 and std.ascii.isUpper(script.text[at + 4])) names_in_scripts.put(a, script.text[at..end], {}) catch @panic("OOM");
+            i = end;
+        }
+    }
+    if (names_in_scripts.count() == 0) return .{ .js = "", .c = "" };
+
+    const header = WebgpuHeader.parse(a, readRoot(b, webgpu_header));
+
+    // The structs named, and those nested in them by value, which reading their fields needs.
+    var structs: std.StringHashMapUnmanaged(void) = .empty;
+    var structs_to_read: std.ArrayList([]const u8) = .empty;
+    var names = names_in_scripts.keyIterator();
+    while (names.next()) |name| if (header.structs.contains(name.*)) structs_to_read.append(a, name.*) catch @panic("OOM");
+    while (structs_to_read.pop()) |name| {
+        if ((structs.fetchPut(a, name, {}) catch @panic("OOM")) != null) continue;
+        for (header.structs.get(name).?) |field|
+            if (!field.pointer and header.structs.contains(field.type_name)) structs_to_read.append(a, field.type_name) catch @panic("OOM");
+    }
+
+    var js: std.ArrayList(u8) = .empty;
+    var c: std.ArrayList(u8) = .empty;
+    c.print(a, "// The layout cog.js reads " ++ webgpu_header ++ "'s structs at and the values it maps its enums by,\n" ++
+        "// generated by cog's build, each asserted against the compiler's on wasm32.\n\n" ++
+        "#include \"webgpu.h\"\n\n#include <stddef.h>\n", .{}) catch @panic("OOM");
+    js.appendSlice(a, "const wgpuStructs = {\n") catch @panic("OOM");
+    for (header.structs.keys()) |name| if (structs.contains(name)) {
+        const layout = header.structLayout(a, name);
+        js.print(a, "  {s}: {{ size: {d}, fields: {{", .{ name, layout.size }) catch @panic("OOM");
+        c.print(a, "\nstatic_assert(sizeof({s}) == {d});\n", .{ name, layout.size }) catch @panic("OOM");
+        for (layout.fields, 0..) |field, i| {
+            js.print(a, "{s} {s}: [{d}, \"{s}\"]", .{ if (i == 0) "" else ",", field.name, field.offset, field.type }) catch @panic("OOM");
+            c.print(a, "static_assert(offsetof({s}, {s}) == {d});\n", .{ name, field.name, field.offset }) catch @panic("OOM");
+        }
+        js.appendSlice(a, " } },\n") catch @panic("OOM");
+    };
+    js.appendSlice(a, "};\nconst wgpuEnums = {\n") catch @panic("OOM");
+    for (header.enums.keys(), header.enums.values()) |name, entries| if (names_in_scripts.contains(name)) {
+        js.print(a, "  {s}: {{", .{name}) catch @panic("OOM");
+        c.print(a, "\n", .{}) catch @panic("OOM");
+        // Undefined is the absence of a value, which WebGPU leaves out.
+        var first = true;
+        for (entries) |entry| if (!std.mem.eql(u8, entry.name, "Undefined")) {
+            js.print(a, "{s} \"{s}\": {d}", .{ if (first) "" else ",", makeWebgpuString(a, entry.name), entry.value }) catch @panic("OOM");
+            c.print(a, "static_assert({s}_{s} == {d});\n", .{ name, entry.name, entry.value }) catch @panic("OOM");
+            first = false;
+        };
+        js.appendSlice(a, " },\n") catch @panic("OOM");
+    };
+    js.appendSlice(a, "};\n") catch @panic("OOM");
+    return .{ .js = js.items, .c = c.items };
+}
+
+/// The C checking the layout cog.js reads webgpu.h at, for the web's
+/// libraries to compile (`WebgpuLayout`).
+fn makeWebgpuLayoutCheck(b: *std.Build) std.Build.LazyPath {
+    return b.addWriteFiles().add("webgpu_layout.c", makeWebgpuLayout(b, readCogJsScripts(b, "src")).c);
+}
+
+/// What `makeWebgpuLayout` reads of webgpu.h: its enums and structs in the
+/// header's order, and its other typedefs.
+const WebgpuHeader = struct {
+    /// Each typedef's name: the type it names, or "*" for a handle or a
+    /// function pointer.
+    aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// Each enum's entries, their names without the enum's and its `_`.
+    enums: std.StringArrayHashMapUnmanaged([]const Entry) = .empty,
+    structs: std.StringArrayHashMapUnmanaged([]const Field) = .empty,
+
+    const Entry = struct { name: []const u8, value: u32 };
+    const Field = struct { name: []const u8, type_name: []const u8, pointer: bool };
+
+    /// A struct as laid_fields out on wasm32: its size and alignment, and each
+    /// field's offset and type, as `wgpuStructs` names them.
+    const Layout = struct { size: u32, alignment: u32, fields: []const LaidField };
+    const LaidField = struct { name: []const u8, offset: u32, type: []const u8 };
+
+    fn parse(a: std.mem.Allocator, text: []const u8) WebgpuHeader {
+        var header: WebgpuHeader = .{};
+        var lines = std.mem.splitScalar(u8, stripComments(a, text), '\n');
+        while (lines.next()) |raw| {
+            const line = std.mem.trim(u8, raw, " \t\r");
+            const is_enum = std.mem.startsWith(u8, line, "typedef enum ");
+            if ((is_enum or std.mem.startsWith(u8, line, "typedef struct ")) and std.mem.endsWith(u8, line, "{")) {
+                const name = std.mem.trim(u8, line[if (is_enum) "typedef enum ".len else "typedef struct ".len .. line.len - 1], " ");
+                var entries: std.ArrayList(Entry) = .empty;
+                var fields: std.ArrayList(Field) = .empty;
+                while (lines.next()) |body_raw| {
+                    const body = std.mem.trim(u8, body_raw, " \t\r");
+                    if (std.mem.startsWith(u8, body, "}")) break;
+                    if (body.len == 0) continue;
+                    if (is_enum) {
+                        const equals = std.mem.indexOfScalar(u8, body, '=') orelse std.process.fatal("{s}: no value in {s}", .{ webgpu_header, body });
+                        const entry = std.mem.trim(u8, body[0..equals], " ");
+                        if (!std.mem.startsWith(u8, entry, name) or entry.len <= name.len + 1 or entry[name.len] != '_')
+                            std.process.fatal("{s}: {s} in enum {s}", .{ webgpu_header, entry, name });
+                        if (std.mem.eql(u8, entry[name.len + 1 ..], "Force32")) continue;
+                        const value = std.fmt.parseInt(u32, std.mem.trim(u8, body[equals + 1 ..], " ,"), 0) catch
+                            std.process.fatal("{s}: the value of {s}", .{ webgpu_header, entry });
+                        entries.append(a, .{ .name = entry[name.len + 1 ..], .value = value }) catch @panic("OOM");
+                    } else fields.append(a, parseField(body)) catch @panic("OOM");
+                }
+                if (is_enum)
+                    header.enums.put(a, name, entries.items) catch @panic("OOM")
+                else
+                    header.structs.put(a, name, fields.items) catch @panic("OOM");
+            } else if (std.mem.startsWith(u8, line, "typedef ")) {
+                if (!std.mem.endsWith(u8, line, ";")) std.process.fatal("{s}: a typedef past its line: {s}", .{ webgpu_header, line });
+                if (std.mem.indexOf(u8, line, "(*")) |at| {
+                    const name_end = std.mem.indexOfScalarPos(u8, line, at, ')') orelse std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+                    header.aliases.put(a, line[at + 2 .. name_end], "*") catch @panic("OOM");
+                    continue;
+                }
+                var tokens: std.ArrayList([]const u8) = .empty;
+                var it = std.mem.tokenizeAny(u8, line["typedef ".len .. line.len - 1], " \t");
+                // Attributes are webgpu.h's macros, such as WGPU_OBJECT_ATTRIBUTE.
+                while (it.next()) |token| if (!std.mem.startsWith(u8, token, "WGPU_")) tokens.append(a, token) catch @panic("OOM");
+                if (tokens.items.len < 2) std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+                const target = if (std.mem.indexOfScalar(u8, line, '*') != null) "*" else tokens.items[tokens.items.len - 2];
+                header.aliases.put(a, tokens.items[tokens.items.len - 1], target) catch @panic("OOM");
+            }
+        }
+        return header;
+    }
+
+    /// A field's line, such as `WGPU_NULLABLE WGPULimits const * requiredLimits;`.
+    fn parseField(line: []const u8) Field {
+        if (std.mem.indexOfScalar(u8, line, '[') != null) std.process.fatal("{s}: an array field: {s}", .{ webgpu_header, line });
+        var words: [2][]const u8 = undefined;
+        var count: usize = 0;
+        var it = std.mem.tokenizeAny(u8, line, " \t*;");
+        while (it.next()) |token| {
+            if (std.mem.eql(u8, token, "const") or std.mem.eql(u8, token, "struct") or std.mem.startsWith(u8, token, "WGPU_")) continue;
+            if (count == words.len) std.process.fatal("{s}: a field of more than one type word: {s}", .{ webgpu_header, line });
+            words[count] = token;
+            count += 1;
+        }
+        if (count != 2) std.process.fatal("{s}: {s}", .{ webgpu_header, line });
+        return .{ .type_name = words[0], .name = words[1], .pointer = std.mem.indexOfScalar(u8, line, '*') != null };
+    }
+
+    const WasmType = struct { size: u32, alignment: u32, type: []const u8 };
+
+    /// What clang makes of a field's type on wasm32, where pointers and size_t
+    /// take 4 bytes and enums a uint32_t's.
+    fn wasmType(header: WebgpuHeader, a: std.mem.Allocator, type_name: []const u8, pointer: bool) WasmType {
+        if (pointer) return .{ .size = 4, .alignment = 4, .type = "ptr" };
+        const scalars = [_]struct { []const u8, WasmType }{
+            .{ "char", .{ .size = 1, .alignment = 1, .type = "i8" } },
+            .{ "uint8_t", .{ .size = 1, .alignment = 1, .type = "u8" } },
+            .{ "uint16_t", .{ .size = 2, .alignment = 2, .type = "u16" } },
+            .{ "int32_t", .{ .size = 4, .alignment = 4, .type = "i32" } },
+            .{ "uint32_t", .{ .size = 4, .alignment = 4, .type = "u32" } },
+            .{ "size_t", .{ .size = 4, .alignment = 4, .type = "u32" } },
+            .{ "float", .{ .size = 4, .alignment = 4, .type = "f32" } },
+            .{ "uint64_t", .{ .size = 8, .alignment = 8, .type = "u64" } },
+            .{ "double", .{ .size = 8, .alignment = 8, .type = "f64" } },
+        };
+        for (scalars) |scalar| if (std.mem.eql(u8, scalar[0], type_name)) return scalar[1];
+        if (header.enums.contains(type_name)) return .{ .size = 4, .alignment = 4, .type = "u32" };
+        if (header.aliases.get(type_name)) |target| return header.wasmType(a, target, std.mem.eql(u8, target, "*"));
+        if (header.structs.contains(type_name)) {
+            const layout = header.structLayout(a, type_name);
+            return .{ .size = layout.size, .alignment = layout.alignment, .type = type_name };
+        }
+        std.process.fatal("{s}: no wasm32 layout for {s}", .{ webgpu_header, type_name });
+    }
+
+    fn structLayout(header: WebgpuHeader, a: std.mem.Allocator, name: []const u8) Layout {
+        const fields = header.structs.get(name).?;
+        const laid_fields = a.alloc(LaidField, fields.len) catch @panic("OOM");
+        var offset: u32 = 0;
+        var alignment: u32 = 1;
+        for (fields, laid_fields) |field, *out| {
+            const wasm = header.wasmType(a, field.type_name, field.pointer);
+            offset = std.mem.alignForward(u32, offset, wasm.alignment);
+            out.* = .{ .name = field.name, .offset = offset, .type = wasm.type };
+            offset += wasm.size;
+            alignment = @max(alignment, wasm.alignment);
+        }
+        return .{ .size = std.mem.alignForward(u32, offset, alignment), .alignment = alignment, .fields = laid_fields };
+    }
+};
+
+/// C's text without its comments, each line kept where it ends.
+fn stripComments(a: std.mem.Allocator, text: []const u8) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < text.len) {
+        if (std.mem.startsWith(u8, text[i..], "/*")) {
+            const end = std.mem.indexOfPos(u8, text, i + 2, "*/") orelse text.len;
+            for (text[i..end]) |char| if (char == '\n') out.append(a, '\n') catch @panic("OOM");
+            i = end + 2;
+        } else if (std.mem.startsWith(u8, text[i..], "//")) {
+            i = std.mem.indexOfScalarPos(u8, text, i, '\n') orelse text.len;
+        } else {
+            out.append(a, text[i]) catch @panic("OOM");
+            i += 1;
+        }
+    }
+    return out.items;
+}
+
+/// The WebGPU string of an enum entry's name, such as "rgba8unorm-srgb" for
+/// RGBA8UnormSrgb: its words in lower case, joined by `-`. A word starts at an
+/// `_`, which is dropped; at a capital after a lower-case letter; at a capital
+/// that a lower-case letter follows, after a capital (`2DArray`), or after a
+/// digit, unless it starts a texture format's component type (`Src1Alpha`,
+/// but `Depth24Plus` and `RGBA8Unorm`); at a capital after a size such as
+/// `4x4`; and at a digit after a lower-case letter that starts a dimension
+/// such as `3D` (`Sliced3D`). A compressed texture format's family, BC1 to
+/// BC7 and BC6H, ETC2, EAC or ASTC, is a word of its own at the start.
+fn makeWebgpuString(a: std.mem.Allocator, entry: []const u8) []const u8 {
+    const component_types = [_][]const u8{ "Unorm", "Snorm", "Uint", "Sint", "Float", "Ufloat", "Plus" };
+    var out: std.ArrayList(u8) = .empty;
+    var start: usize = 0;
+    for ([_][]const u8{ "ETC2", "EAC", "ASTC" }) |family| {
+        if (std.mem.startsWith(u8, entry, family) and entry.len > family.len) start = family.len;
+    }
+    if (start == 0 and std.mem.startsWith(u8, entry, "BC") and entry.len > 2 and std.ascii.isDigit(entry[2])) {
+        start = 2;
+        while (start < entry.len and std.ascii.isDigit(entry[start])) start += 1;
+        if (start < entry.len and entry[start] == 'H') start += 1;
+        if (start == entry.len) start = 0;
+    }
+    for (entry[0..start]) |char| out.append(a, std.ascii.toLower(char)) catch @panic("OOM");
+    var word_start = start;
+    for (entry[start..], start..) |char, i| {
+        if (char == '_') {
+            word_start = i + 1;
+            out.append(a, '-') catch @panic("OOM");
+            continue;
+        }
+        const previous: u8 = if (i > start) entry[i - 1] else 0;
+        const following: u8 = if (i + 1 < entry.len) entry[i + 1] else 0;
+        const splits = if (previous == 0 or previous == '_') i == start and start > 0 else if (std.ascii.isUpper(char)) split: {
+            if (std.ascii.isLower(previous)) break :split true;
+            if (std.ascii.isUpper(previous)) break :split std.ascii.isLower(following);
+            // After a digit: a size such as 4x4 ends here, or a word such as Alpha starts that is no component type.
+            if (endsWithSize(entry[word_start..i])) break :split true;
+            var end = i + 1;
+            while (end < entry.len and std.ascii.isLower(entry[end])) end += 1;
+            if (end == i + 1) break :split false;
+            for (component_types) |component| if (std.mem.eql(u8, entry[i..end], component)) break :split false;
+            break :split true;
+        } else if (std.ascii.isDigit(char) and std.ascii.isLower(previous)) split: {
+            var end = i;
+            while (end < entry.len and std.ascii.isDigit(entry[end])) end += 1;
+            break :split end < entry.len and entry[end] == 'D' and (end + 1 == entry.len or std.ascii.isUpper(entry[end + 1]));
+        } else false;
+        if (splits) {
+            out.append(a, '-') catch @panic("OOM");
+            word_start = i;
+        }
+        out.append(a, std.ascii.toLower(char)) catch @panic("OOM");
+    }
+    return out.items;
+}
+
+/// Whether word ends with a size, digits, `x` and digits.
+fn endsWithSize(word: []const u8) bool {
+    var i = word.len;
+    while (i > 0 and std.ascii.isDigit(word[i - 1])) i -= 1;
+    return i < word.len and i >= 2 and word[i - 1] == 'x' and std.ascii.isDigit(word[i - 2]);
+}
+
+fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// `zig build check-web`, for wasm32-wasi in Debug and ReleaseSmall whatever
+/// `-Dtarget` and `-Doptimize` say: a reactor linked from libcog.a as a game
+/// links game.wasm imports nothing from WASI, libcog.a leaves out the vendored
+/// code the browser stands in for, and cog.js joins a test tree's scripts in
+/// order. Needs llvm-nm or an nm that reads wasm.
+fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
+    const step = b.step("check-web", "Check the web's libcog.a for WASI imports and left-out code, and cog.js's join");
+    const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
+
+    // The table of every function in cog.h and cog_test.h. With no stubs to
+    // call, its main is empty, so the reactor's own code imports nothing.
+    const calls = b.addRunArtifact(apiCheck(b));
+    calls.addArg("calls");
+    calls.addDirectoryArg(b.path("include"));
+    const calls_c = calls.addOutputFileArg("calls.c");
+    for (public_headers) |h| calls.addFileInput(b.path(h));
+
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
+        const o: Options = .{ .target = target, .optimize = optimize, .single_thread = true, .ndk = null, .wgpu = null, .apple_sdk = null };
+        const libcog = staticLibcog(b, o, cogLibrary(b, o, .static));
+
+        // The game's toolchain is zig cc, with the flags a game's debug build needs.
+        const cc = b.addSystemCommand(&.{ b.graph.zig_exe, "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", "-std=c23" });
+        cc.addArgs(if (optimize == .debug) &.{ "-O0", "-fsanitize-trap=undefined", "-fno-stack-protector" } else &.{"-Os"});
+        cc.addPrefixedDirectoryArg("-I", b.path("include"));
+        cc.addFileArg(b.path("tests/build/web_reactor.c"));
+        cc.addFileArg(calls_c);
+        cc.addFileArg(libcog);
+        cc.addArg("-o");
+        const imports = b.addRunArtifact(checker);
+        imports.addArg("imports");
+        imports.addFileArg(cc.addOutputFileArg(b.fmt("reactor-{t}.wasm", .{optimize})));
+        step.dependOn(&imports.step);
+
+        // Members and symbols, local ones included: vendored code links
+        // internally. Only Debug's unstripped library keeps local names; both
+        // modes compile the vendored code with the same switches.
+        const members = b.addSystemCommand(&.{ b.graph.zig_exe, "ar", "t" });
+        members.addFileArg(libcog);
+        const symbols = b.addRunFile(nm);
+        symbols.addArg("--defined-only");
+        symbols.addFileArg(libcog);
+        // nm says on stderr when a member has no symbols at all.
+        _ = symbols.captureStdErr(.{});
+        const left_out = b.addRunArtifact(checker);
+        left_out.addArg("left-out");
+        left_out.addFileArg(members.captureStdOut(.{}));
+        left_out.addFileArg(symbols.captureStdOut(.{}));
+        step.dependOn(&left_out.step);
+    }
+
+    // tests/build/cogjs/src: two scripts in core, joined by name; gfx's with no
+    // final newline and a .txt beside it; platform, audio and scene with none.
+    const joined = b.addCheckFile(cogJs(b, "tests/build/cogjs/src"), .{ .expected_exact =
+        \\// cog.js, joined by cog's build from each module's src/<module>/web/*.js.
+        \\
+        \\// tests/build/cogjs/src/core/web/a.js
+        \\const a = 1;
+        \\
+        \\// tests/build/cogjs/src/core/web/b.js
+        \\const b = a + 1;
+        \\
+        \\// tests/build/cogjs/src/gfx/web/gfx.js
+        \\const gfx = b + 1;
+        \\
+    });
+    step.dependOn(&joined.step);
+}
+
+/// The flags an example compiles with: a game's, held to no warnings.
+const example_flags = [_][]const u8{ "-std=c23", "-Wall", "-Wextra", "-Werror" };
+
+/// `zig build examples` and `zig build run-<name>`: each folder under
+/// `examples/` is an example of its name, made of its C files and built for
+/// `-Dtarget` as a game links (architecture.md, Repository), into
+/// `zig-out/examples/<name>/` with the files it ships (`exampleFolder`).
+/// Folders are read while configuring, which Zig repeats when one is added or
+/// its files change, so a new example needs no change here.
+fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?*std.Build.Step.Compile) void {
+    const t = o.target.result;
+    const web = OsDir.web.builds(t);
+    const step = b.step("examples", "Build every example for -Dtarget into zig-out/examples");
+    const dest: std.Build.InstallDir = .{ .custom = "examples" };
+    const cog_js = if (web) cogJs(b, "src") else null;
+    // The host's cogtool packs the examples' data: the build's own when it is for the host.
+    const packer = (if (o.target.query.isNative()) cogtool else null) orelse cogtoolExe(b, b.graph.host, .fast);
+    var libraries: std.ArrayList(*std.Build.Step.Compile) = .empty;
+
+    for (exampleNames(b)) |name| {
+        const path = b.fmt("examples/{s}", .{name});
+        const files = cFiles(b, path);
+
+        const mod = exampleModule(b, o, libcog, path, files);
+
+        // What a game ships (architecture.md, Libraries): a shared library on
+        // Android, a reactor module beside cog.js on the web, else an executable.
+        const compile = if (t.abi.isAndroid())
+            b.addLibrary(.{ .name = name, .linkage = .dynamic, .root_module = mod })
+        else
+            b.addExecutable(.{ .name = name, .root_module = mod });
+        useNdk(o, compile);
+        if (web) compile.wasi_exec_model = .reactor;
+        const folder = exampleFolder(b, path, compile, cog_js, packer);
+        step.dependOn(&b.addInstallDirectory(.{ .source_dir = folder, .install_dir = dest, .install_subdir = name }).step);
+        libraries.append(b.allocator, compile) catch @panic("OOM");
+
+        const run_step = b.step(b.fmt("run-{s}", .{name}), b.fmt("Build the {s} example for the host and run it", .{name}));
+        if (compile.kind == .exe and !web) {
+            run_step.dependOn(&exampleRun(b, compile, folder).step);
+        } else {
+            run_step.dependOn(&b.addFail(b.fmt("run-{s} runs the example on the host: leave out -Dtarget", .{name})).step);
+        }
+    }
+    addApkTest(b, t, libraries.items, packer);
+}
+
+/// The examples: the folders under `examples/` with C files, by name, read
+/// while configuring, which Zig repeats when one is added or its files change.
+fn exampleNames(b: *std.Build) []const []const u8 {
+    const io = b.graph.io;
+    var dir = b.root.openDir(io, "examples", .{ .iterate = true }) catch |err| switch (err) {
+        // cog as another package's dependency comes without its examples.
+        error.FileNotFound => return &.{},
+        else => std.process.fatal("examples: {t}", .{err}),
+    };
+    defer dir.close(io);
+    b.dependOnDirectoryContents(b.path("examples"));
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("examples: {t}", .{err})) |entry| {
+        if (entry.kind != .directory) continue;
+        if (cFiles(b, b.fmt("examples/{s}", .{entry.name})).len == 0) continue;
+        names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    }
+    std.mem.sort([]const u8, names.items, {}, lessThan);
+    return names.items;
+}
+
+/// `zig build test-apk` for an Android target: each example's library in
+/// `libraries`, named as its example, bundled as an APK,
+/// `com.dvoyni.cog.test.<name>`, by `cogtool`, the host's, with the files the
+/// example ships (`addShipped`), cog's launcher icons and the `VIBRATE`
+/// permission, locked to landscape and signed with a release key the JDK's
+/// `keytool` makes in the build's cache, its password passed through the
+/// environment, and with the home folder in the cache too, so no key of the
+/// user's is touched; then `tests/android/runner.c` takes the APKs in turn on
+/// the device adb sees: installs one, starts it, waits for cog's start line in
+/// logcat, stops it, fails on any error it logged but those the runner
+/// declares for its example, and uninstalls it (architecture.md, Testing).
+fn addApkTest(b: *std.Build, t: std.Target, libraries: []const *std.Build.Step.Compile, cogtool: *std.Build.Step.Compile) void {
+    const step = b.step("test-apk", "Bundle each example as an APK, then install and start each on the device adb sees");
+    if (!t.abi.isAndroid()) {
+        step.dependOn(&b.addFail("test-apk installs an APK: give an Android -Dtarget, such as x86_64-linux-android").step);
+        return;
+    }
+    const cog = b.addWriteFiles();
+    _ = cog.add("NOTICES.txt", "");
+    _ = cog.addCopyFile(b.path("src/platform/android/classes.dex"), "classes.dex");
+    const password_variable = "COG_TEST_APK_KEYSTORE_PASSWORD";
+    const password = "test-apk-release";
+    const keytool = b.addSystemCommand(&.{ jdkProgram(b, "keytool"), "-genkeypair", "-storetype", "PKCS12", "-storepass:env", password_variable, "-alias", "release", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10950", "-dname", "CN=cog test-apk,O=cog,C=US", "-keystore" });
+    keytool.setName("make test-apk's release key with keytool");
+    keytool.setEnvironmentVariable(password_variable, password);
+    const keystore = keytool.addOutputFileArg("release.p12");
+    const run = b.addRunArtifact(hostRunnerExe(b, "android"));
+    run.setName("install and start the examples' APKs through adb");
+    run.addArg("--apk");
+    for (libraries) |library| {
+        const name = library.name;
+        const files = b.addWriteFiles();
+        addShipped(b, files, b.fmt("examples/{s}", .{name}), "", cogtool);
+        const package = b.fmt("com.dvoyni.cog.test.{s}", .{name});
+        const bundle = b.addRunArtifact(cogtool);
+        bundle.setName(b.fmt("bundle {s}.apk", .{name}));
+        bundle.setCwd(.cache_root);
+        bundle.setEnvironmentVariable("HOME", "test-apk-home");
+        // Windows' home.
+        bundle.setEnvironmentVariable("USERPROFILE", "test-apk-home");
+        bundle.addArgs(&.{ "bundle", "android", "--out" });
+        const out = bundle.addOutputDirectoryArg("apk");
+        bundle.addArg("--cog");
+        bundle.addDirectoryArg(cog.getDirectory());
+        bundle.addArg("--files");
+        bundle.addDirectoryArg(files.getDirectory());
+        bundle.addArgs(&.{ "--name", name, "--id", package, "--version", cogVersion(b), "--orientation", "landscape", "--permission", "android.permission.VIBRATE", "--keystore" });
+        bundle.addFileArg(keystore);
+        bundle.addArgs(&.{ "--key-alias", "release", "--keystore-password", "env:" ++ password_variable });
+        bundle.setEnvironmentVariable(password_variable, password);
+        bundle.addArtifactArg(library);
+        run.addFileArg(out.path(b, b.fmt("{s}.apk", .{name})));
+        run.addArg(package);
+    }
+    run.has_side_effects = true;
+    step.dependOn(&run.step);
+}
+
+/// The JDK's program named `name`: in `JAVA_HOME`'s `bin` where it names
+/// one, else the one on `PATH`, as `cogtool bundle android` finds them.
+fn jdkProgram(b: *std.Build, name: []const u8) []const u8 {
+    // Zig's configure cache does not track the environment.
+    b.graph.poisonCache();
+    const jdk = b.graph.environ_map.get("JAVA_HOME") orelse return name;
+    if (jdk.len == 0) return name;
+    const suffix = if (b.graph.host.result.os.tag == .windows) ".exe" else "";
+    return b.pathJoin(&.{ jdk, "bin", b.fmt("{s}{s}", .{ name, suffix }) });
+}
+
+/// The module of a game built as the examples are, of `files` under `root`
+/// for `o`'s target, with the public headers alone, so a private one fails to
+/// build, and held to no warnings, linking `libcog` as a game links it.
+fn exampleModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, root: []const u8, files: []const []const u8) *std.Build.Module {
+    const web = OsDir.web.builds(o.target.result);
+    const mod = b.createModule(.{
+        .target = o.target,
+        .optimize = o.optimize,
+        .link_libc = true,
+        // A web game's debug build must import nothing from WASI, as
+        // cogLibrary's (architecture.md, Build).
+        .sanitize_c = if (web and o.optimize == .debug) .trap else null,
+        .stack_protector = if (web) false else null,
+    });
+    mod.addIncludePath(b.path("include"));
+    mod.addCSourceFiles(.{ .root = b.path(root), .files = files, .flags = &example_flags });
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    return mod;
+}
+
+/// The folder an example ships as, which a bundle's `--files` would take with
+/// its program (architecture.md, Shipping): its program, what `addShipped`
+/// adds from the example's folder, and cog.js on the web. Its program finds
+/// the rest beside it, where the read-only disk root is when not bundled
+/// (architecture.md, Files).
+fn exampleFolder(b: *std.Build, path: []const u8, compile: *std.Build.Step.Compile, cog_js: ?std.Build.LazyPath, packer: *std.Build.Step.Compile) std.Build.LazyPath {
+    const out = b.addWriteFiles();
+    _ = out.addCopyFile(compile.getEmittedBin(), compile.out_filename);
+    if (cog_js) |js| _ = out.addCopyFile(js, "cog.js");
+    addShipped(b, out, path, "", packer);
+    return out.getDirectory();
+}
+
+/// Adds to `out`, in its folder `subfolder`, the files shipped from the folder
+/// `path`: its `files/` as they are, and its `data/` packed into `data.pack`
+/// by `packer`, the host's cogtool.
+fn addShipped(b: *std.Build, out: *std.Build.Step.WriteFile, path: []const u8, subfolder: []const u8, packer: *std.Build.Step.Compile) void {
+    const io = b.graph.io;
+    const files = b.fmt("{s}/files", .{path});
+    if (b.root.access(io, files, .{})) {
+        _ = out.addCopyDirectory(b.path(files), subfolder, .{});
+    } else |_| {}
+    const data = b.fmt("{s}/data", .{path});
+    if (b.root.access(io, data, .{})) {
+        const pack = b.addRunArtifact(packer);
+        pack.addArg("pack");
+        // A copy, whose path changes with what it holds: the folder's own, as
+        // an argument, would leave the pack as it was when a file changes.
+        pack.addDirectoryArg(b.addWriteFiles().addCopyDirectory(b.path(data), "", .{}));
+        _ = out.addCopyFile(pack.addOutputFileArg("data.pack"), b.pathJoin(&.{ subfolder, "data.pack" }));
+    } else |_| {}
+}
+
+/// Runs an example's program from its folder, which every run repeats. Its
+/// saves go to a home of the build's own in its cache, `examples-home`, kept
+/// from run to run, never to the user's.
+fn exampleRun(b: *std.Build, compile: *std.Build.Step.Compile, folder: std.Build.LazyPath) *std.Build.Step.Run {
+    const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{compile.name}));
+    run.addFileArg(folder.path(b, compile.out_filename));
+    run.setCwd(.cache_root);
+    run.setEnvironmentVariable("HOME", "examples-home");
+    // Windows' user data folder.
+    run.setEnvironmentVariable("APPDATA", "examples-home");
+    // Linux's user data folder, else under HOME.
+    run.removeEnvironmentVariable("XDG_DATA_HOME");
+    return run;
+}
+
+/// The C files in `path`, by name, which configuring watches for new ones.
+fn cFiles(b: *std.Build, path: []const u8) []const []const u8 {
+    const io = b.graph.io;
+    b.dependOnDirectoryContents(b.path(path));
+    var dir = b.root.openDir(io, path, .{ .iterate = true }) catch |err| std.process.fatal("{s}: {t}", .{ path, err });
+    defer dir.close(io);
+    var files: std.ArrayList([]const u8) = .empty;
+    var it = dir.iterate();
+    while (it.next(io) catch |err| std.process.fatal("{s}: {t}", .{ path, err })) |entry|
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".c"))
+            files.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
+    std.mem.sort([]const u8, files.items, {}, lessThan);
+    return files.items;
+}

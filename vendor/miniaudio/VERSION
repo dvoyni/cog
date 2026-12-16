@@ -1,0 +1,3 @@
+miniaudio 0.11.26, with its MP3 and WAV decoders
+https://github.com/mackron/miniaudio commit 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6
+Changed by vendor/vendor.sh: ma_atomic_global_lock is static, since MA_API static leaves it global.

@@ -1,0 +1,104 @@
+@@
++// cog.h: the Cog API, transcribed from docs/api.md in its order; a change here changes api.md in the same commit.
++#ifndef COG_H
++#define COG_H
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++// Exports a function from cog's dynamic library, which builds with COG_EXPORTS; nothing in a game.
++#if defined(COG_EXPORTS) && defined(_WIN32)
++#define COG_API __declspec(dllexport)
++#elif defined(COG_EXPORTS)
++#define COG_API __attribute__((visibility("default")))
++#else
++#define COG_API
++#endif
+@@
++#ifndef __cplusplus
+@@
++#else
++#define COG_BYTES(x) (cog_bytes{ &(x), sizeof(x) })
++#endif
+@@
+-typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
++// typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
+@@
++#ifndef __cplusplus
+@@
++#else
++#define COG_ARENA_ALLOC(arena, type) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type), alignof(type))))
++#define COG_ARENA_ALLOC_ARRAY(arena, type, n) (static_cast<type *>(cog_arena_alloc((arena), sizeof(type) * (n), alignof(type))))
++#endif
+@@
+-#define COG_ASSERT(cond) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
++#ifndef NDEBUG
++#define COG_ASSERT(cond) ((cond) ? (void)0 : cog_log(COG_LOG_FATAL, "assertion failed: %s at %s:%d", #cond, __FILE__, __LINE__)) // unless NDEBUG: logs the failed condition, file and line at COG_LOG_FATAL; with NDEBUG: nothing
++#else
++#define COG_ASSERT(cond) ((void)0)
++#endif
+@@
++// cog_math.h: cog's vectors, quaternions and matrices, which cog.h includes. It compiles alone.
++// Transcribed from docs/api.md, math; a change here changes api.md in the same commit.
++#ifndef COG_MATH_H
++#define COG_MATH_H
++#include <math.h>
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++#ifndef COG_THREADSAFE // as cog.h defines it, for when this header is included alone
++#define COG_THREADSAFE
++#endif
+@@
++// Bodies
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_MATH_H
++typedef struct cog_gfx_texture cog_gfx_texture; // declared under gfx
+@@
+-COG_KEY_A, /* ... */ COG_KEY_Z,
+-COG_KEY_0, /* ... */ COG_KEY_9,
+-COG_KEY_F1, /* ... */ COG_KEY_F12,
++COG_KEY_A, COG_KEY_B, COG_KEY_C, COG_KEY_D, COG_KEY_E, COG_KEY_F, COG_KEY_G, COG_KEY_H, COG_KEY_I, COG_KEY_J,
++COG_KEY_K, COG_KEY_L, COG_KEY_M, COG_KEY_N, COG_KEY_O, COG_KEY_P, COG_KEY_Q, COG_KEY_R, COG_KEY_S, COG_KEY_T,
++COG_KEY_U, COG_KEY_V, COG_KEY_W, COG_KEY_X, COG_KEY_Y, COG_KEY_Z,
++COG_KEY_0, COG_KEY_1, COG_KEY_2, COG_KEY_3, COG_KEY_4, COG_KEY_5, COG_KEY_6, COG_KEY_7, COG_KEY_8, COG_KEY_9,
++COG_KEY_F1, COG_KEY_F2, COG_KEY_F3, COG_KEY_F4, COG_KEY_F5, COG_KEY_F6, COG_KEY_F7, COG_KEY_F8, COG_KEY_F9,
++COG_KEY_F10, COG_KEY_F11, COG_KEY_F12,
+@@
+-COG_KEY_KP_0, /* ... */ COG_KEY_KP_9,
++COG_KEY_KP_0, COG_KEY_KP_1, COG_KEY_KP_2, COG_KEY_KP_3, COG_KEY_KP_4, COG_KEY_KP_5, COG_KEY_KP_6, COG_KEY_KP_7,
++COG_KEY_KP_8, COG_KEY_KP_9,
+@@
++#ifndef __cplusplus
+@@
++#else
++#define COG_GFX_SET_GROUP(group, ...) \
++do { \
++const cog_gfx_bind cog_gfx_set_group_binds_[] = { __VA_ARGS__ }; \
++cog_gfx_set_group((group), cog_gfx_set_group_binds_, \
++sizeof(cog_gfx_set_group_binds_) / sizeof(cog_gfx_bind)); \
++} while (0)
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_H
++// cog_test.h: drives the engine one frame at a time, in place of cog_run's loop. Transcribed from docs/api.md, Tests;
++// a change here changes api.md in the same commit.
++#ifndef COG_TEST_H
++#define COG_TEST_H
++#include "cog.h"
++#ifdef __cplusplus
++extern "C" {
++#endif
+@@
++#ifdef __cplusplus
++}
++#endif
++#endif // COG_TEST_H

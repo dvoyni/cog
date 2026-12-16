@@ -1,0 +1,460 @@
+// Checks cog's public headers against api.md and against the libraries, for `zig build check-headers`.
+//
+//   api_check diff <api.md> <include dir> <expected diff> [--update]
+//       Diffs api.md's code blocks against cog.h (with cog_math.h where it is included, less the bodies of its
+//       inline functions) and cog_test.h, ignoring COG_API, math's `static inline`, whitespace and blank lines.
+//       Fails unless the diff is the expected one; --update writes it instead.
+//   api_check calls <include dir> <output .c> <stubs.c>...
+//       Writes a program that takes the address of every function in cog.h and cog_test.h, calls every function
+//       the stub files still define with zero arguments, and fails unless each returns its zero value.
+//   api_check exports <symbols> <include dir> [--macho <wgpu-native's symbols>] [--entry <symbol>]...
+//       Fails unless the symbols, one per line as nm prints them, are exactly cog.h's and cog_test.h's functions,
+//       and each --entry symbol, which the system's loader calls, such as Android's ANativeActivity_onCreate.
+//       --macho strips Mach-O's leading underscore and passes the two symbols the linker defines in every dylib, and
+//       those wgpu-native's archive defines, as nm prints them: Zig's Mach-O linker ignores export lists.
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char **items;
+    size_t count, capacity;
+} list;
+
+static void push(list *l, char *s) {
+    if (l->count == l->capacity) {
+        l->capacity = l->capacity ? l->capacity * 2 : 256;
+        l->items = realloc(l->items, l->capacity * sizeof *l->items);
+    }
+    l->items[l->count++] = s;
+}
+
+// A growing string.
+typedef struct {
+    char *text;
+    size_t length, capacity;
+} buffer;
+
+static void append(buffer *b, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int n = vsnprintf(nullptr, 0, fmt, args);
+    va_end(args);
+    if (b->length + (size_t)n + 1 > b->capacity) {
+        b->capacity = (b->length + (size_t)n + 1) * 2;
+        b->text = realloc(b->text, b->capacity);
+    }
+    va_start(args, fmt);
+    vsnprintf(b->text + b->length, (size_t)n + 1, fmt, args);
+    va_end(args);
+    b->length += (size_t)n;
+}
+
+static bool contains(const list *l, const char *s) {
+    for (size_t i = 0; i < l->count; i++)
+        if (strcmp(l->items[i], s) == 0) return true;
+    return false;
+}
+
+static char *read_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "api_check: cannot read %s\n", path);
+        exit(2);
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *text = malloc((size_t)size + 1);
+    text[fread(text, 1, (size_t)size, f)] = 0;
+    fclose(f);
+    return text;
+}
+
+static char *path_join(const char *dir, const char *name) {
+    char *p = malloc(strlen(dir) + strlen(name) + 2);
+    sprintf(p, "%s/%s", dir, name);
+    return p;
+}
+
+static char *dup_range(const char *s, size_t n) {
+    char *d = malloc(n + 1);
+    memcpy(d, s, n);
+    d[n] = 0;
+    return d;
+}
+
+// The text's lines, split in place.
+static list lines_of(char *text) {
+    list l = {};
+    for (char *s = text; *s;) {
+        char *end = strchr(s, '\n');
+        if (end) *end = 0;
+        size_t n = strlen(s);
+        if (n && s[n - 1] == '\r') s[n - 1] = 0;
+        push(&l, s);
+        if (!end) break;
+        s = end + 1;
+    }
+    return l;
+}
+
+// The line with whitespace runs collapsed to one space and trimmed.
+static char *collapse(const char *s) {
+    char *d = malloc(strlen(s) + 1), *o = d;
+    for (; *s; s++) {
+        if (isspace((unsigned char)*s)) {
+            if (o != d && o[-1] != ' ') *o++ = ' ';
+        } else {
+            *o++ = *s;
+        }
+    }
+    while (o != d && o[-1] == ' ') o--;
+    *o = 0;
+    return d;
+}
+
+static bool is_ident(char c) { return isalnum((unsigned char)c) || c == '_'; }
+
+// The start of the identifier that ends at end.
+static char *ident_start(char *begin, char *end) {
+    while (end != begin && is_ident(end[-1])) end--;
+    return end;
+}
+
+static bool starts_with(const char *s, const char *prefix) { return strncmp(s, prefix, strlen(prefix)) == 0; }
+
+static bool ends_with(const char *s, const char *suffix) {
+    size_t n = strlen(s), m = strlen(suffix);
+    return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+// ---- diff
+
+static void api_lines(const char *api_path, list *out) {
+    list lines = lines_of(read_file(api_path));
+    bool in_block = false;
+    for (size_t i = 0; i < lines.count; i++) {
+        const char *l = lines.items[i];
+        if (!in_block) {
+            in_block = strcmp(l, "```c") == 0;
+        } else if (starts_with(l, "```")) {
+            in_block = false;
+        } else {
+            char *c = collapse(l);
+            if (*c) push(out, c);
+        }
+    }
+}
+
+static void header_lines(const char *include_dir, const char *name, list *out) {
+    list lines = lines_of(read_file(path_join(include_dir, name)));
+    for (size_t i = 0; i < lines.count; i++) {
+        char *c = collapse(lines.items[i]);
+        if (strcmp(c, "#include \"cog_math.h\"") == 0) {
+            header_lines(include_dir, "cog_math.h", out);
+            continue;
+        }
+        if (starts_with(c, "COG_API ")) c += strlen("COG_API ");
+        if (starts_with(c, "static inline ")) {
+            if (ends_with(c, "{")) {   // an inline function's body, which api.md leaves out
+                while (i + 1 < lines.count && strcmp(lines.items[i], "}") != 0) i++;
+                continue;
+            }
+            c += strlen("static inline ");
+        }
+        if (*c) push(out, c);
+    }
+}
+
+static char *diff(const list *a, const list *b) {
+    size_t n = a->count, m = b->count, w = m + 1;
+    unsigned *lcs = calloc((n + 1) * w, sizeof *lcs);   // lcs[i * w + j]: of a[i..] and b[j..]
+    for (size_t i = n; i-- > 0;)
+        for (size_t j = m; j-- > 0;)
+            lcs[i * w + j] = strcmp(a->items[i], b->items[j]) == 0
+                                 ? lcs[(i + 1) * w + j + 1] + 1
+                                 : (lcs[(i + 1) * w + j] > lcs[i * w + j + 1] ? lcs[(i + 1) * w + j] : lcs[i * w + j + 1]);
+    buffer out = {};
+    append(&out, "");
+    size_t i = 0, j = 0;
+    bool in_hunk = false;
+    while (i < n || j < m) {
+        if (i < n && j < m && strcmp(a->items[i], b->items[j]) == 0) {
+            i++, j++;
+            in_hunk = false;
+            continue;
+        }
+        if (!in_hunk) append(&out, "@@\n");
+        in_hunk = true;
+        if (j == m || (i < n && lcs[(i + 1) * w + j] >= lcs[i * w + j + 1]))
+            append(&out, "-%s\n", a->items[i++]);
+        else
+            append(&out, "+%s\n", b->items[j++]);
+    }
+    free(lcs);
+    return out.text;
+}
+
+static int run_diff(int argc, char **argv) {
+    if (argc < 5) return 2;
+    list api = {}, headers = {};
+    api_lines(argv[2], &api);
+    header_lines(argv[3], "cog.h", &headers);
+    header_lines(argv[3], "cog_test.h", &headers);
+    char *actual = diff(&api, &headers);
+    if (argc > 5 && strcmp(argv[5], "--update") == 0) {
+        FILE *f = fopen(argv[4], "wb");
+        fputs(actual, f);
+        fclose(f);
+        return 0;
+    }
+    if (strcmp(actual, read_file(argv[4])) == 0) return 0;
+    fprintf(stderr,
+            "api.md and the headers differ other than %s says; change both together, or run\n"
+            "zig build check-headers -Dupdate-api-diff for a difference that belongs in the headers only.\n"
+            "The difference now:\n%s",
+            argv[4], actual);
+    return 1;
+}
+
+// ---- functions
+
+typedef struct {
+    char *ret;      // return type
+    char *name;
+    list params;    // parameter types, "..." for a variadic function's rest
+} function;
+
+typedef struct {
+    function *items;
+    size_t count;
+    list names;
+} functions;
+
+static char *trim(char *s) {
+    while (isspace((unsigned char)*s)) s++;
+    char *e = s + strlen(s);
+    while (e != s && isspace((unsigned char)e[-1])) e--;
+    *e = 0;
+    return s;
+}
+
+// The text with // comments and preprocessor lines blanked out.
+static void strip_comments(char *s) {
+    bool line_start = true, in_string = false;
+    for (; *s; s++) {
+        if (in_string) {
+            if (*s == '\\' && s[1]) s++;
+            else if (*s == '"') in_string = false;
+        } else if (*s == '"') {
+            in_string = true;
+        } else if ((s[0] == '/' && s[1] == '/') || (line_start && *s == '#')) {
+            for (bool cont = false; *s && (*s != '\n' || cont); s++) {
+                cont = *s == '\\' || (cont && *s == '\r');
+                *s = ' ';
+            }
+            if (!*s) break;
+        }
+        if (*s == '\n') line_start = true;
+        else if (!isspace((unsigned char)*s)) line_start = false;
+    }
+}
+
+// A function declaration, from after its COG_API to before its ';'.
+static function parse_declaration(char *decl) {
+    char *open = strchr(decl, '('), *close = strrchr(decl, ')');
+    *open = 0, *close = 0;
+    char *name = ident_start(decl, open);
+    function f = {.name = strdup(name)};
+    *name = 0;
+    f.ret = trim(decl);
+    if (starts_with(f.ret, "COG_THREADSAFE")) f.ret = trim(f.ret + strlen("COG_THREADSAFE"));
+    char *params = trim(open + 1);
+    if (strcmp(params, "void") == 0) return f;
+    for (char *p = strtok(params, ","); p; p = strtok(nullptr, ",")) {
+        p = trim(p);
+        if (strcmp(p, "...") != 0) {   // drop the parameter's name
+            *ident_start(p, p + strlen(p)) = 0;
+            p = trim(p);
+        }
+        push(&f.params, p);
+    }
+    return f;
+}
+
+// The functions a header declares at file scope, every one of which must carry COG_API.
+static void parse_functions(const char *path, functions *fs) {
+    char *text = read_file(path);
+    strip_comments(text);
+    int depth = 0;
+    char *start = text;   // of the current file-scope statement
+    for (char *s = text; *s; s++) {
+        if (depth == 0 && starts_with(s, "extern \"C\"")) {   // C++'s linkage block, which nests nothing
+            s = strchr(s, '{');
+            start = s + 1;
+        } else if (*s == '{') {
+            depth++;
+        } else if (*s == '}') {
+            if (depth == 0) start = s + 1;   // the end of the linkage block
+            else depth--;
+        } else if (*s == ';' && depth == 0) {
+            char *statement = collapse(dup_range(start, (size_t)(s - start)));
+            start = s + 1;
+            if (!strchr(statement, '(') || starts_with(statement, "typedef")) continue;
+            if (!starts_with(statement, "COG_API ")) {
+                fprintf(stderr, "%s declares a function without COG_API: %s\n", path, statement);
+                exit(1);
+            }
+            fs->items = realloc(fs->items, (fs->count + 1) * sizeof *fs->items);
+            fs->items[fs->count] = parse_declaration(statement + strlen("COG_API "));
+            push(&fs->names, fs->items[fs->count++].name);
+        }
+    }
+}
+
+static functions api_functions(const char *include_dir) {
+    functions fs = {};
+    parse_functions(path_join(include_dir, "cog.h"), &fs);
+    parse_functions(path_join(include_dir, "cog_test.h"), &fs);
+    return fs;
+}
+
+// The names of the functions a stub file defines: one per line that starts with neither space, '#', '/' nor '}'.
+static void stub_names(const char *path, list *names) {
+    list lines = lines_of(read_file(path));
+    for (size_t i = 0; i < lines.count; i++) {
+        char *l = lines.items[i];
+        if (!*l || isspace((unsigned char)*l) || *l == '#' || *l == '/' || *l == '}') continue;
+        char *open = strchr(l, '(');
+        if (!open) continue;
+        char *name = ident_start(l, open);
+        push(names, dup_range(name, (size_t)(open - name)));
+    }
+}
+
+static int run_calls(int argc, char **argv) {
+    if (argc < 4) return 2;
+    functions fs = api_functions(argv[2]);
+    list stubs = {};
+    for (int i = 4; i < argc; i++) stub_names(argv[i], &stubs);
+    FILE *out = fopen(argv[3], "wb");
+    fputs("// Written by api_check calls: every function of cog.h and cog_test.h, linked, and every stub called.\n\n"
+          "#include <stdio.h>\n#include <string.h>\n\n#include \"cog_test.h\"\n\n"
+          "typedef void (*any_fn)(void);\n\n"
+          "// Linking this, which has external linkage so it stays, links every function.\n"
+          "any_fn const functions[] = {\n",
+          out);
+    for (size_t i = 0; i < fs.count; i++) fprintf(out, "    (any_fn)%s,\n", fs.items[i].name);
+    fputs("};\n\n"
+          "static int failures;\n\n"
+          "static void check_zero(const char *name, const void *value, size_t size) {\n"
+          "    static const unsigned char zero[4096];\n"
+          "    if (memcmp(value, zero, size) != 0) {\n"
+          "        fprintf(stderr, \"%s: the stub returned a non-zero value\\n\", name);\n"
+          "        failures++;\n"
+          "    }\n"
+          "}\n\n"
+          "static void check_empty(const char *name, const char *value) {\n"
+          "    if (!value || *value) {\n"
+          "        fprintf(stderr, \"%s: the stub returned a string other than \\\"\\\"\\n\", name);\n"
+          "        failures++;\n"
+          "    }\n"
+          "}\n\n"
+          "int main(void) {\n",
+          out);
+    for (size_t i = 0; i < fs.count; i++) {
+        function *f = &fs.items[i];
+        if (!contains(&stubs, f->name)) continue;
+        buffer call = {};
+        append(&call, "%s(", f->name);
+        bool first = true;
+        for (size_t p = 0; p < f->params.count; p++) {
+            if (strcmp(f->params.items[p], "...") == 0) continue;
+            append(&call, "%s(%s){}", first ? "" : ", ", f->params.items[p]);
+            first = false;
+        }
+        append(&call, ")");
+        if (strcmp(f->ret, "void") == 0)
+            fprintf(out, "    %s;\n", call.text);
+        else if (strcmp(f->ret, "const char *") == 0)
+            fprintf(out, "    check_empty(\"%s\", %s);\n", f->name, call.text);
+        else
+            fprintf(out, "    { typeof(%s) r = %s; check_zero(\"%s\", &r, sizeof r); }\n", call.text, call.text, f->name);
+        free(call.text);
+    }
+    fputs("    return failures != 0;\n}\n", out);
+    fclose(out);
+    for (size_t i = 0; i < stubs.count; i++) {
+        if (!contains(&fs.names, stubs.items[i])) {
+            fprintf(stderr, "%s is stubbed but neither cog.h nor cog_test.h declares it\n", stubs.items[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// ---- exports
+
+// wgpu-native's tens of thousands of symbols are searched sorted, rather than through contains.
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+// The symbols nm printed, one per line after its address and type; a Mach-O one without its leading underscore. An
+// archive's member headers, ending in ':', are left out.
+static list symbols_of(const char *path, bool macho) {
+    list symbols = {}, lines = lines_of(read_file(path));
+    for (size_t i = 0; i < lines.count; i++) {
+        char *l = trim(lines.items[i]);
+        if (!*l || ends_with(l, ":")) continue;
+        char *symbol = strrchr(l, ' ');
+        symbol = symbol ? symbol + 1 : l;
+        if (macho && *symbol == '_') symbol++;
+        push(&symbols, symbol);
+    }
+    return symbols;
+}
+
+static int run_exports(int argc, char **argv) {
+    if (argc < 4) return 2;
+    functions fs = api_functions(argv[3]);
+    list declared = fs.names, exported = {};
+    const char *wgpu_symbols = nullptr;
+    for (int i = 4; i < argc; i += 2) {
+        if (i + 1 == argc) return 2;
+        if (strcmp(argv[i], "--macho") == 0) wgpu_symbols = argv[i + 1];
+        else if (strcmp(argv[i], "--entry") == 0) push(&declared, argv[i + 1]);
+        else return 2;
+    }
+    bool macho = wgpu_symbols != nullptr;
+    list linked = symbols_of(argv[2], macho), wgpu = macho ? symbols_of(wgpu_symbols, true) : (list){};
+    if (wgpu.count) qsort(wgpu.items, wgpu.count, sizeof *wgpu.items, compare_names);
+    for (size_t i = 0; i < linked.count; i++) {
+        char *symbol = linked.items[i];
+        if (macho && (strcmp(symbol, "_mh_dylib_header") == 0 || strcmp(symbol, "__dso_handle") == 0)) continue;
+        if (wgpu.count && bsearch(&symbol, wgpu.items, wgpu.count, sizeof *wgpu.items, compare_names)) continue;
+        push(&exported, symbol);
+    }
+    int failures = 0;
+    for (size_t i = 0; i < declared.count; i++)
+        if (!contains(&exported, declared.items[i]))
+            fprintf(stderr, "not exported: %s\n", declared.items[i]), failures++;
+    for (size_t i = 0; i < exported.count; i++)
+        if (!contains(&declared, exported.items[i]))
+            fprintf(stderr, "exported but not in cog.h, cog_test.h or the entry points: %s\n", exported.items[i]),
+                failures++;
+    return failures != 0;
+}
+
+int main(int argc, char **argv) {
+    int result = 2;
+    if (argc > 1 && strcmp(argv[1], "diff") == 0) result = run_diff(argc, argv);
+    else if (argc > 1 && strcmp(argv[1], "calls") == 0) result = run_calls(argc, argv);
+    else if (argc > 1 && strcmp(argv[1], "exports") == 0) result = run_exports(argc, argv);
+    if (result == 2) fprintf(stderr, "usage: see the top of api_check.c\n");
+    return result;
+}

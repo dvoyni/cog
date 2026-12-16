@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<!-- The web's smoke run's page: a game.wasm beside it, run on its canvas by cog.js, which gameStarted settles with. -->
+<html>
+<head><meta charset="utf-8"><title>cog smoke run</title><link rel="icon" href="data:,"></head>
+<body>
+<canvas width="320" height="240"></canvas>
+<script type="module">
+  import { run } from "./cog.js";
+  window.gameStarted = run({ canvas: document.querySelector("canvas"), wasmUrl: "game.wasm" });
+</script>
+</body>
+</html>

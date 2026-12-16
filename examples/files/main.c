@@ -1,0 +1,201 @@
+// The files and packs example: it opens no window, walks cog's one file space, logs what it finds and quits.
+//
+// - Three read-only mounts at the root: the disk where the files ship, which cog mounts at priority 0 by itself;
+//   data.pack, the example's data/ folder packed at build time, at priority 10, loaded on first use from the disk
+//   beneath it; and the loose patch/ folder at priority 20, overriding one packed file.
+// - The root listed from all three merged, the patched file and a packed one read, their exact sizes from stats, and
+//   a missing optional file told apart from a failure.
+// - data.pack read into memory, mounted at dlc/, then unmounted and destroyed.
+// - The save folder mounted read-write at saves/, holding a run counter read, incremented and written back.
+// - A path with .. refused, with the reason cog gives.
+//
+// Every operation is asynchronous, so the walk runs in a background job item that returns false while a file is
+// pending, and picks up where it left off when called again.
+
+#include <cog.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Names the save folder, so a shipped game never changes it.
+#define APP_NAME "cog-example-files"
+
+typedef struct example {
+    int stage;            // the walk's next stage
+    cog_file file;        // the operation the stage before started; 0 when none is pending
+    uint64_t read_size;   // the size of the file read last, which its stat must give
+    cog_file dlc_file;    // data.pack's bytes, which must outlive the file system made of them
+    cog_fs dlc;
+    unsigned runs;        // this run's count
+    bool failed;
+} example;
+
+static example walk_state;
+
+// Logs a failed operation, which makes the example exit with 1.
+static void fail(example *ex, const char *what, const char *path, cog_file_state state) {
+    cog_log(COG_LOG_ERROR, "%s %s: %s", what, path, state == COG_FILE_NOT_FOUND ? "not found" : "failed");
+    ex->failed = true;
+}
+
+static void log_listing(example *ex, const char *path, cog_file_state state) {
+    if (state != COG_FILE_READY) {
+        fail(ex, "listing", path, state);
+        return;
+    }
+    uint32_t count = 0;
+    const cog_fs_entry *entries = cog_file_get_entries(ex->file, &count);
+    cog_log(COG_LOG_INFO, "the root lists %u entries, from the disk, data.pack, patch/ and the saves/ mount merged:", count);
+    for (uint32_t i = 0; i < count; i++) {
+        if (entries[i].is_directory) cog_log(COG_LOG_INFO, "  %s/", entries[i].name);
+        else cog_log(COG_LOG_INFO, "  %s, %llu bytes", entries[i].name, (unsigned long long)entries[i].size);
+    }
+}
+
+static void log_text(example *ex, const char *path, cog_file_state state) {
+    if (state != COG_FILE_READY) {
+        fail(ex, "reading", path, state);
+        return;
+    }
+    cog_bytes data = cog_file_get_data(ex->file);
+    ex->read_size = data.size;
+    // The text without its line break.
+    int length = (int)data.size;
+    if (length > 0 && ((const char *)data.ptr)[length - 1] == '\n') length--;
+    cog_log(COG_LOG_INFO, "%s reads \"%.*s\"", path, length, (const char *)data.ptr);
+}
+
+static void log_size(example *ex, const char *path, cog_file_state state) {
+    if (state != COG_FILE_READY) {
+        fail(ex, "stat of", path, state);
+        return;
+    }
+    uint64_t size = cog_file_get_info(ex->file).size;
+    cog_log(COG_LOG_INFO, "%s is %llu bytes, as read", path, (unsigned long long)size);
+    if (size != ex->read_size) {
+        cog_log(COG_LOG_ERROR, "the stat of %s gives %llu bytes, the read %llu", path, (unsigned long long)size,
+                (unsigned long long)ex->read_size);
+        ex->failed = true;
+    }
+}
+
+// Each stage takes the result of the operation the one before started, then starts its own.
+static bool walk(void *payload, uint32_t index) {
+    (void)index;
+    example *ex = payload;
+    for (;;) {
+        cog_file_state state = ex->file.id ? cog_file_poll(ex->file) : COG_FILE_READY;
+        if (state == COG_FILE_PENDING) return false;
+        switch (ex->stage++) {
+        case 0:
+            ex->file = cog_file_list("");
+            continue;
+        case 1:
+            log_listing(ex, "", state);
+            cog_file_close(ex->file);
+            // patch/ has its own copy, which wins.
+            ex->file = cog_file_read("levels/2.txt");
+            continue;
+        case 2:
+            log_text(ex, "levels/2.txt", state);
+            cog_file_close(ex->file);
+            ex->file = cog_file_stat("levels/2.txt");
+            continue;
+        case 3:
+            log_size(ex, "levels/2.txt", state);
+            cog_file_close(ex->file);
+            ex->file = cog_file_read("hello.txt");
+            continue;
+        case 4:
+            log_text(ex, "hello.txt", state);
+            cog_file_close(ex->file);
+            ex->file = cog_file_stat("hello.txt");
+            continue;
+        case 5:
+            log_size(ex, "hello.txt", state);
+            cog_file_close(ex->file);
+            // An optional file: absent is not a failure.
+            ex->file = cog_file_read("settings.txt");
+            continue;
+        case 6:
+            if (state == COG_FILE_NOT_FOUND) cog_log(COG_LOG_INFO, "settings.txt is not there: the defaults stand");
+            else if (state == COG_FILE_READY) cog_log(COG_LOG_INFO, "settings.txt is there");
+            else fail(ex, "reading", "settings.txt", state);
+            cog_file_close(ex->file);
+            ex->file = cog_file_read("data.pack");
+            continue;
+        case 7:
+            // A pack the game holds in memory, such as one it downloaded, mounted over everything at dlc/. Its bytes
+            // stay valid until the file system is destroyed, so the read stays open until then.
+            if (state != COG_FILE_READY) {
+                fail(ex, "reading", "data.pack", state);
+                cog_file_close(ex->file);
+            } else {
+                ex->dlc_file = ex->file;
+                ex->dlc = cog_fs_create_memory(cog_file_get_data(ex->dlc_file));
+                cog_fs_mount_read_only(ex->dlc, "dlc/", 30);
+            }
+            // The pack's own copy: patch/ covers levels/2.txt at the root only.
+            ex->file = cog_file_read("dlc/levels/2.txt");
+            continue;
+        case 8:
+            log_text(ex, "dlc/levels/2.txt", state);
+            cog_file_close(ex->file);
+            if (ex->dlc.id) {
+                cog_fs_unmount(ex->dlc);
+                cog_fs_destroy(ex->dlc);
+                cog_file_close(ex->dlc_file);
+                cog_log(COG_LOG_INFO, "dlc/ is unmounted and destroyed");
+            }
+            ex->file = cog_file_read("saves/runs.txt");
+            continue;
+        case 9:
+            // The first run finds no counter.
+            if (state == COG_FILE_READY) {
+                cog_bytes data = cog_file_get_data(ex->file);
+                char count[16] = {0};
+                memcpy(count, data.ptr, data.size < sizeof count - 1 ? data.size : sizeof count - 1);
+                ex->runs = (unsigned)strtoul(count, NULL, 10);
+            } else if (state != COG_FILE_NOT_FOUND) {
+                fail(ex, "reading", "saves/runs.txt", state);
+            }
+            cog_file_close(ex->file);
+            ex->runs++;
+            char text[16];
+            int length = snprintf(text, sizeof text, "%u\n", ex->runs);
+            // The write copies its data at the call.
+            ex->file = cog_file_write("saves/runs.txt", (cog_bytes){text, (size_t)length});
+            continue;
+        case 10:
+            if (state == COG_FILE_READY) cog_log(COG_LOG_INFO, "this is run %u, counted in saves/runs.txt", ex->runs);
+            else fail(ex, "writing", "saves/runs.txt", state);
+            cog_file_close(ex->file);
+            // No path reaches outside the file space: cog refuses it at the call, logging why.
+            cog_file outside = cog_file_read("../outside.txt");
+            if (outside.id == 0) {
+                cog_log(COG_LOG_INFO, "../outside.txt is refused: %s", cog_get_last_error());
+            } else {
+                cog_log(COG_LOG_ERROR, "../outside.txt was not refused");
+                ex->failed = true;
+                cog_file_close(outside);
+            }
+            cog_quit();
+            return true;
+        }
+    }
+}
+
+int main(void) {
+    // data.pack, over the disk; it loads on its first operation, read from the disk beneath it.
+    cog_fs_mount_read_only(cog_fs_create_pack("data.pack"), "", 10);
+    // patch/, beside the executable, over the pack.
+    cog_fs_mount_read_only(cog_fs_create_disk("patch"), "", 20);
+    // The app's folder in the user's data folder, made on the first write.
+    cog_fs_mount_read_write(cog_fs_rw_create_disk(APP_NAME, ""), "saves/", 0);
+
+    // Released at once, since nothing asks about it: it runs to the end, and quits.
+    cog_job_release(cog_job_run(walk, &walk_state, 1, COG_JOB_BACKGROUND));
+    cog_run();
+    return walk_state.failed ? 1 : 0;
+}

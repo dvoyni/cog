@@ -1,0 +1,64 @@
+.{
+    .name = .cog,
+    .version = "0.1.0",
+    .fingerprint = 0x84632ff88a98f467, // Changing this has security and trust implications.
+    // Advice only: build.zig stops any Zig but 0.17.1.
+    .minimum_zig_version = "0.17.1",
+    // wgpu-native's release build for each native target, all from one
+    // release of our fork; build.zig fetches only its target's own.
+    .dependencies = .{
+        .wgpu_windows_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-windows-x86_64-gnu-release.zip",
+            .hash = "N-V-__8AAMuYHAOrhravg2caotl83sKq6aKxLaUv7nqrGdZB",
+            .lazy = true,
+        },
+        .wgpu_windows_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-windows-aarch64-gnullvm-release.zip",
+            .hash = "N-V-__8AAGi6uQP0gfIX9plrYDVRB8g-mWnhoWIFMRUP6P0C",
+            .lazy = true,
+        },
+        .wgpu_linux_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-linux-x86_64-release.zip",
+            .hash = "N-V-__8AALN5sQOrwI-bdaPfYbOS57hnsMw8ln6j0QUMJrT5",
+            .lazy = true,
+        },
+        .wgpu_linux_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-linux-aarch64-release.zip",
+            .hash = "N-V-__8AACSkrgOvyxNjS1Crjtr6UlsZsoENmtKovzFOFYbM",
+            .lazy = true,
+        },
+        .wgpu_macos_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-macos-aarch64-release.zip",
+            .hash = "N-V-__8AAHDHfgIhP4o-VdqUL8CCSdjN5vcfVVbeLczeveRw",
+            .lazy = true,
+        },
+        .wgpu_ios_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-ios-aarch64-release.zip",
+            .hash = "N-V-__8AAMU_ewIWtbOHUFF-3Fs7JbJu58CT_XlT_aaqbBus",
+            .lazy = true,
+        },
+        .wgpu_ios_aarch64_simulator = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-ios-aarch64-simulator-release.zip",
+            .hash = "N-V-__8AALF1egIHfSNRZH1DqEcnIfTZa5DdOSAz6KNn7SNC",
+            .lazy = true,
+        },
+        .wgpu_android_aarch64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-android-aarch64-release.zip",
+            .hash = "N-V-__8AADxM3QN2UoE8nEdojgrjQfsASalrmOesuDMvl_fh",
+            .lazy = true,
+        },
+        .wgpu_android_x86_64 = .{
+            .url = "https://github.com/dvoyni/wgpu-native/releases/download/v29.0.1.1-cog.4/wgpu-android-x86_64-release.zip",
+            .hash = "N-V-__8AAEcX3QOzQ6QaGJPTeVasI1qoyQty-KtRvK0gG4z0",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "include",
+        "LICENSE",
+        "src",
+        "vendor",
+    },
+}

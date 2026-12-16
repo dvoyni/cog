@@ -1,0 +1,12 @@
+# What CI's Linux job never runs, left out of its coverage (architecture.md, Testing):
+# the vendored code, the tests, the examples and the other systems' per-OS directories.
+ignore:
+  - "vendor"
+  - "tests"
+  - "examples"
+  - "src/**/windows/**"
+  - "src/**/macos/**"
+  - "src/**/ios/**"
+  - "src/**/android/**"
+  - "src/**/web/**"
+  - "src/**/apple/**"

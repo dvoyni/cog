@@ -1,0 +1,278 @@
+// 9-slice and wrapped sprites, and custom sprite materials (api.md, scene and Resources; architecture.md, Scene,
+// Sprites, and Graphics (gfx), Atlases), each in a child stepping an offscreen cog_test_run and read back at probe
+// pixels: a 9-slice sprite at four times its pixel size keeping its corners, one smaller than its borders shrinking
+// them, and one that also wraps repeating its middle; a wrapped sprite repeating three times, its seams reading its
+// own edges with linear filtering and with mips; plain, 9-slice and wrapped sprites of one atlas in one draw; and a
+// dissolve material including cog:wgsl/sprite drawing both kinds in one draw.
+
+#include "scene/scene.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "probe.h"
+#include "run.h"
+#include "test.h"
+
+#include <string.h>
+
+#include "offscreen.h"
+
+// Colours as the target reads them, in BGRA order, beside offscreen.h's.
+#define GREY {128, 128, 128, 255}
+#define ORANGE {0, 128, 255, 255}
+#define NAVY {96, 0, 0, 255}
+
+// The clear colour, which NAVY reads.
+static const cog_color navy = {0, 0, 96, 255};
+
+// An atlas of RGBA8_SRGB pages of 64 pixels, sampled with filter, with mips levels.
+static cog_gfx_atlas make_atlas(cog_gfx_filter filter, uint32_t mips) {
+    return cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                             .filter = filter,
+                                                                             .page_size = 64,
+                                                                             .mips = mips});
+}
+
+// A 12 by 12 frame of nine 4 by 4 slices, inserted into atlas with flags and borders of 4: red, green and blue along
+// its top, yellow, its centre and cyan across its middle, and black, grey and orange along its bottom. Its centre's
+// left two columns are white and its right two magenta, so a stretched centre reads white then magenta, and a
+// repeated one alternates them.
+static cog_gfx_sprite frame(cog_gfx_atlas atlas, uint32_t flags) {
+    static const uint8_t slices[3][3][4] = {{{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}},
+                                            {{255, 255, 0, 255}, {/* the centre's, below */}, {0, 255, 255, 255}},
+                                            {{0, 0, 0, 255}, {128, 128, 128, 255}, {255, 128, 0, 255}}};
+    static const uint8_t white[4] = {255, 255, 255, 255}, magenta[4] = {255, 0, 255, 255};
+    uint8_t pixels[12][12][4];
+    for (int y = 0; y < 12; y++)
+        for (int x = 0; x < 12; x++)
+            memcpy(pixels[y][x], y / 4 == 1 && x / 4 == 1 ? (x < 6 ? white : magenta) : slices[y / 4][x / 4], 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12},
+                                &(cog_gfx_sprite_desc){.flags = flags, .nine_slice = {4, 4, 4, 4}});
+}
+
+// An 8 by 8 sprite of four 4 by 4 quadrants, red at its top left, green at its top right, blue at its bottom left and
+// yellow at its bottom right, inserted into atlas with flags.
+static cog_gfx_sprite quadrants(cog_gfx_atlas atlas, uint32_t flags) {
+    static const uint8_t colors[4][4] = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}, {255, 255, 0, 255}};
+    uint8_t pixels[8][8][4];
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) memcpy(pixels[y][x], colors[(y >= 4) * 2 + (x >= 4)], 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                &(cog_gfx_sprite_desc){.flags = flags});
+}
+
+// ---- 9-slice: corners at their pixel size, shrunk below the borders, and a middle that repeats when it wraps
+
+static void slicing(void) {
+    make_scene_clearing_to(navy);
+    cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_NEAREST, 0);
+    cog_gfx_sprite sliced = frame(atlas, 0), tiled = frame(atlas, COG_GFX_SPRITE_WRAP);
+    // 48 by 48 about the origin: its corners 4 pixels in from each edge, its middle from -20 to 20.
+    sprite_node(sliced, (cog_vec2){48, 48}, 0, 0);
+    // 4 wide, less than its borders' 8: each 2 wide, with no centre; from -102 to -98.
+    sprite_node(sliced, (cog_vec2){4, 48}, -100, 0);
+    // 28 by 28 from 136 to 164: its centre's 4 columns repeated 5 times at their pixel size between its corners.
+    sprite_node(tiled, (cog_vec2){28, 28}, 150, 0);
+    CHECK(settle_sprite(tiled));
+    // AT(x, y) reads the pixel whose centre is at x + 0.5, y - 0.5.
+    PROBE({AT(-24, 24), RED}, {AT(-21, 21), RED}, {AT(-20, 21), GREEN}, {AT(19, 21), GREEN}, {AT(20, 21), BLUE},
+          {AT(23, 21), BLUE}, {AT(-21, 20), YELLOW}, {AT(-21, -19), YELLOW}, {AT(20, 20), CYAN}, {AT(20, -19), CYAN},
+          {AT(-21, -20), BLACK}, {AT(-24, -23), BLACK}, {AT(-20, -20), GREY, 1}, {AT(19, -23), GREY, 1},
+          {AT(20, -20), ORANGE, 1}, {AT(23, -23), ORANGE, 1},
+          // The centre stretched four times: its white half to the middle, then magenta.
+          {AT(-20, 20), WHITE}, {AT(-1, -19), WHITE}, {AT(0, 20), MAGENTA}, {AT(19, -19), MAGENTA},
+          {AT(24, 0), NAVY}, {AT(0, 25), NAVY}, {AT(-25, 0), NAVY}, {AT(0, -24), NAVY},
+          // Shrunk: half of each border across, red, yellow and black on the left, blue, cyan and orange on the right.
+          {AT(-102, 23), RED}, {AT(-101, 0), YELLOW}, {AT(-101, -23), BLACK}, {AT(-100, 23), BLUE},
+          {AT(-99, 0), CYAN}, {AT(-100, -23), ORANGE, 1}, {AT(-103, 0), NAVY}, {AT(-98, 0), NAVY},
+          // Wrapped: corners and borders kept, the centre alternating white and magenta every 2 pixels.
+          {AT(136, 14), RED}, {AT(163, 14), BLUE}, {AT(136, -13), BLACK}, {AT(163, -13), ORANGE, 1},
+          {AT(139, 0), YELLOW}, {AT(140, 0), WHITE}, {AT(141, 0), WHITE}, {AT(142, 0), MAGENTA},
+          {AT(144, 0), WHITE}, {AT(150, 0), MAGENTA}, {AT(156, 0), WHITE}, {AT(159, 0), MAGENTA},
+          {AT(160, 0), CYAN}, {AT(150, 11), GREEN}, {AT(150, 10), MAGENTA}, {AT(150, 14), GREEN},
+          {AT(150, -13), GREY, 1}, {AT(164, 0), NAVY});
+}
+
+BODY(slicing)
+
+TEST_CHILD(slices) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_slicing);
+}
+
+TEST(a_9_slice_sprite_keeps_corners_at_four_times_its_size_shrinks_them_below_its_borders_and_repeats_its_middle_wrapped) {
+    struct test_child child;
+    SPAWN(slices, &child);
+    check_child(&child);
+}
+
+// ---- wrapped: three repeats whose seams read the sprite's own edges, with linear filtering and with mips
+
+// Probes the 24 by 24 quadrants node of wrapping() whose left edge is at x and top at 13: its 3 by 3 repeats, a
+// pixel each side of its seams reading the edges there, its top halves red then green, the left halves of its rows
+// blue then red. A 2 by 2 quad of pixels at the seams straddles them, as x is odd. Each repeat's pixel sits on a
+// texel's centre beside a texel of another colour, which an adapter's filter may reach by a step of its sub-texel
+// precision, so each reads within that step of its colour.
+#define PROBE_REPEATS(x, within)                                                                                       \
+    PROBE({AT((x) + 3, 11), RED, within}, {AT((x) + 11, 11), RED, within}, {AT((x) + 19, 11), RED, within},            \
+          {AT((x) + 3, 3), RED, within}, {AT((x) + 3, -5), RED, within}, {AT((x) + 23, -10), YELLOW, within},          \
+          {AT((x) + 7, 11), GREEN, within}, {AT((x) + 8, 11), RED, within}, {AT((x) + 15, 11), GREEN, within},         \
+          {AT((x) + 16, 11), RED, within}, {AT((x) + 1, 6), BLUE, within}, {AT((x) + 1, 5), RED, within},              \
+          {AT((x) + 1, -2), BLUE, within}, {AT((x) + 1, -3), RED, within}, {AT((x) + 15, -2), YELLOW, within},         \
+          {AT((x) + 16, -3), RED, within}, {AT((x) + 24, 11), NAVY}, {AT((x) + 1, 14), NAVY})
+
+static void wrapping(void) {
+    make_scene_clearing_to(navy);
+    cog_gfx_sprite linear = quadrants(make_atlas(COG_GFX_FILTER_LINEAR, 0), COG_GFX_SPRITE_WRAP),
+                   mipped = quadrants(make_atlas(COG_GFX_FILTER_LINEAR, 3), COG_GFX_SPRITE_WRAP);
+    // Three times their pixel size, their texels on the target's pixels: left edges at -111 and 49.
+    sprite_node(linear, (cog_vec2){24, 24}, -99, 1);
+    sprite_node(mipped, (cog_vec2){24, 24}, 61, 1);
+    // Half a pixel to the right, so a pixel at a seam samples on it: left edges at -211.5 and 148.5.
+    sprite_node(linear, (cog_vec2){24, 24}, -199.5f, 1);
+    sprite_node(mipped, (cog_vec2){24, 24}, 160.5f, 1);
+    CHECK(settle_sprite(mipped) && settle_sprite(linear));
+    // A step of 8-bit sub-texel precision, D3D12's least, 1/256 of a neighbour in linear space: WARP reads 13 of green
+    // in red beside a seam, where the sRGB curve is steepest.
+    uint8_t sub_texel_step = srgb_byte(1.0 / 256);
+    PROBE_REPEATS(-111, sub_texel_step);
+    PROBE_REPEATS(49, sub_texel_step);
+    // On a seam, the padding filled from the opposite edge gives half of each edge, in linear space.
+    uint8_t half = srgb_byte(0.5);
+    PROBE({AT(-205, 11), GREEN}, {AT(-204, 11), {0, half, half, 255}, 2}, {AT(-203, 11), RED},
+          {AT(155, 11), GREEN}, {AT(156, 11), {0, half, half, 255}, 2}, {AT(157, 11), RED});
+}
+
+BODY(wrapping)
+
+TEST_CHILD(wraps) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_wrapping);
+}
+
+TEST(a_wrapped_sprite_at_three_times_its_size_repeats_three_times_its_seams_reading_its_edges_linear_and_with_mips) {
+    struct test_child child;
+    SPAWN(wraps, &child);
+    check_child(&child);
+}
+
+// ---- plain, 9-slice and wrapped sprites of one atlas, tinted differently: one draw
+
+// A 12 by 12 white sprite, inserted into atlas with desc.
+static cog_gfx_sprite white(cog_gfx_atlas atlas, cog_gfx_sprite_desc desc) {
+    uint8_t pixels[12 * 12][4];
+    memset(pixels, 255, sizeof pixels);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){12, 12}, &desc);
+}
+
+static void batching(void) {
+    make_scene_clearing_to(navy);
+    cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_LINEAR, 0);
+    cog_gfx_sprite last = white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP, .nine_slice = {4, 4, 4, 4}});
+    cog_vec2 size = {40, 40};
+    cog_node plain = sprite_node(white(atlas, (cog_gfx_sprite_desc){}), size, -150, 0),
+             sliced = sprite_node(white(atlas, (cog_gfx_sprite_desc){.nine_slice = {4, 4, 4, 4}}), size, -50, 0),
+             wrapped = sprite_node(white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP}), size, 50, 0),
+             both = sprite_node(last, size, 150, 0);
+    cog_node_set_sprite_color(plain, (cog_color){255, 0, 0, 255});
+    cog_node_set_sprite_color(sliced, (cog_color){0, 255, 0, 255});
+    cog_node_set_sprite_color(wrapped, (cog_color){255, 255, 0, 255});
+    cog_node_set_sprite_color(both, (cog_color){0, 255, 255, 255});
+    cog_scene_inspect(true);
+    CHECK(settle_sprite(last));
+    PROBE({AT(-150, 0), RED}, {AT(-169, 19), RED}, {AT(-50, 0), GREEN}, {AT(-69, 19), GREEN}, {AT(50, 0), YELLOW},
+          {AT(31, 19), YELLOW}, {AT(150, 0), CYAN}, {AT(131, 19), CYAN}, {AT(100, 0), NAVY});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(4, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(cog_node_get_material(plain).id, pass->draws[0].material.id);
+}
+
+BODY(batching)
+
+TEST_CHILD(batches) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_batching);
+}
+
+TEST(plain_9_slice_and_wrapped_sprites_of_one_atlas_tinted_differently_are_one_draw) {
+    struct test_child child;
+    SPAWN(batches, &child);
+    check_child(&child);
+}
+
+// ---- a dissolve material including cog:wgsl/sprite: slices and repeats intact, its own field applied, one draw
+
+// Draws each node's sprite as cog:shaders/sprite does, dissolving the part of its quad left of its own threshold.
+static const char dissolve_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "#include cog:wgsl/sprite\n"
+    "struct Dissolve { sprite: CogSprite, threshold: f32 }\n"
+    "@group(0) @binding(2) var<storage> instances: array<Dissolve>;\n"
+    "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
+    "@group(1) @binding(1) var atlas_sampler: sampler;\n"
+    "struct F { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f) -> F {\n"
+    "    let at = cog_sprite_position(instances[i].sprite, p);\n"
+    "    return F(scene.projection * scene.view * nodes[i].world * vec4f(at, 1.0), uv, i);\n"
+    "}\n"
+    "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
+    "    let d = instances[f.i];\n"
+    "    let color = cog_sprite_sample(d.sprite, f.uv, atlas_texture, atlas_sampler) * cog_sprite_color(d.sprite);\n"
+    "    if f.uv.x < d.threshold { discard; }\n"
+    "    return color;\n"
+    "}\n";
+
+static void dissolving(void) {
+    make_scene_clearing_to(navy);
+    cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_NEAREST, 0);
+    cog_gfx_sprite sliced = frame(atlas, 0), wrapped = quadrants(atlas, COG_GFX_SPRITE_WRAP);
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0);
+    cog_material_desc desc = {.shader = shader,
+                              .blend = COG_GFX_BLEND_ALPHA,
+                              .no_depth_write = true,
+                              .instance_size = COG_SPRITE_INSTANCE_SIZE + 16};
+    cog_material dissolve = cog_material_create(cog_new_resource_id(), &desc);
+    cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
+    cog_material_set_binding(dissolve, "atlas_sampler",
+                             (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
+    // The frame 48 by 48 from -124 to -76, its left quarter dissolved; the quadrants 24 by 24 from 88 to 112, top at
+    // 13, the left half dissolved.
+    cog_node a = cog_node_create(scene, (cog_node){}), b = cog_node_create(scene, (cog_node){});
+    cog_node_set_material(a, dissolve);
+    cog_node_set_material(b, dissolve);
+    cog_node_set_sprite(a, sliced, (cog_vec2){48, 48});
+    cog_node_set_sprite(b, wrapped, (cog_vec2){24, 24});
+    cog_node_set_position(a, (cog_vec3){-100, 0, 0});
+    cog_node_set_position(b, (cog_vec3){100, 1, 0});
+    const float quarter = 0.25f, half = 0.5f;
+    cog_node_set_material_instance_data(a, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(quarter));
+    cog_node_set_material_instance_data(b, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(half));
+    cog_scene_inspect(true);
+    CHECK(settle_sprite(wrapped) && settle_shader(shader));
+    // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
+    PROBE({AT(-124, 23), NAVY}, {AT(-113, 0), NAVY}, {AT(-112, 0), WHITE}, {AT(-101, 0), WHITE},
+          {AT(-100, 0), MAGENTA}, {AT(-81, 0), MAGENTA}, {AT(-81, 21), GREEN}, {AT(-80, 21), BLUE},
+          {AT(-80, 0), CYAN}, {AT(-80, -20), ORANGE, 1}, {AT(-81, -20), GREY, 1},
+          // The quadrants: gone up to 12 pixels in, then its second repeat's right half and its third whole.
+          {AT(99, 11), NAVY}, {AT(100, 11), GREEN}, {AT(103, 11), GREEN}, {AT(104, 11), RED}, {AT(108, 11), GREEN},
+          {AT(104, -10), BLUE}, {AT(111, -10), YELLOW}, {AT(112, 0), NAVY});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(dissolve.id, pass->draws[0].material.id);
+    CHECK_EQ_UINT(2, pass->draws[0].instance_count);
+}
+
+BODY(dissolving)
+
+TEST_CHILD(dissolves) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_dissolving);
+}
+
+TEST(a_dissolve_material_including_the_sprite_wgsl_keeps_slices_and_repeats_applies_its_own_field_and_is_one_draw) {
+    struct test_child child;
+    SPAWN(dissolves, &child);
+    check_child(&child);
+}

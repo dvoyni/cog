@@ -1,0 +1,4 @@
+webgpu.h and wgpu.h from wgpu-native v29.0.1.1-cog.4, the fork's release, taken from wgpu-macos-aarch64-release.zip
+https://github.com/dvoyni/wgpu-native/releases/tag/v29.0.1.1-cog.4
+https://github.com/dvoyni/wgpu-native commit cf995f6fe08fdb8c99e0d55d2b9af78d4f0cf3e7: wgpu.h, LICENSE.MIT and LICENSE.APACHE
+https://github.com/webgpu-native/webgpu-headers commit 673658bc2bd70ec39fc55ebe6bb0173cf6d0a603: webgpu.h and LICENSE.webgpu-headers

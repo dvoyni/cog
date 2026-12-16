@@ -1,0 +1,273 @@
+// core's private header: what core offers the other modules. Every cog source includes it, so it checks the build's promises too.
+
+#ifndef COG_CORE_H
+#define COG_CORE_H
+
+// What build.zig promises every cog source, checked where they compile.
+
+static_assert(__STDC_VERSION__ >= 202311L, "cog's sources are C23");
+
+#if defined(__wasm__) && !defined(COG_SINGLE_THREAD)
+#error "the web build is always single-threaded"
+#endif
+
+#include <stdint.h>
+
+// Errors (architecture.md, Errors). Each distinct message is logged at COG_LOG_ERROR at most once a second by core's
+// clock; the repeats in between are counted, and its next log carries "(repeated N times)".
+//
+// cog_fail_at_call reports a call that fails at the call: the message, "<call>: <fmt's text>", names what the call
+// was given, and becomes the calling thread's last error, every time. cog_fail_later reports a failure found later,
+// whose message starts with the id or path; it sets no last error, since no call failed.
+
+[[gnu::format(printf, 2, 3)]] void cog_fail_at_call(const char *call, const char *fmt, ...);
+[[gnu::format(printf, 1, 2)]] void cog_fail_later(const char *fmt, ...);
+
+// The engine failing, when it cannot start or go on, as without a GPU device or a window: logs fmt's text at
+// COG_LOG_ERROR, then exits the process with code 1, on Android without its static destructors. On the web, where a
+// page cannot exit, cog.js stops the frames and shows the page's failure message in the canvas's place, and a trap ends
+// what was running.
+[[noreturn, gnu::format(printf, 1, 2)]] void cog_fail_engine(const char *fmt, ...);
+
+// What both do with their formatted message, at now, in seconds on core's clock, which tests give.
+void cog_report_error(const char *message, bool at_call, double now);
+
+// Forgets when each message was last logged and its repeats, so each is logged at its next failure: for the test
+// harness, between tests.
+void cog_forget_logged_errors(void);
+
+// Parking threads on a 32-bit word, for the mutex and idle workers: a futex on Linux and Android, WaitOnAddress on
+// Windows, a table of condition variables keyed by address on Apple. The web has no threads to park: there a wait
+// returns at once and a wake does nothing.
+//
+// cog_wait parks the calling thread while *address holds expected. It may also return for no reason, so the caller
+// reads the word again. cog_wait_for parks the same way for at most about milliseconds; Windows' timer may stretch
+// it to its tick, some 16 ms. cog_wake_one and cog_wake_all wake one, or every, thread parked on address.
+
+void cog_wait(volatile uint32_t *address, uint32_t expected);
+void cog_wait_for(volatile uint32_t *address, uint32_t expected, uint32_t milliseconds);
+void cog_wake_one(volatile uint32_t *address);
+void cog_wake_all(volatile uint32_t *address);
+
+// Threads, for the job system's workers (architecture.md, Threading), native only. cog_cpu_count gives the CPU cores
+// the system has online, at least 1. cog_thread_start starts a thread running fn(arg) that is never joined, false if
+// it could not start.
+
+uint32_t cog_cpu_count(void);
+bool cog_thread_start(void (*fn)(void *arg), void *arg);
+
+// Jobs (architecture.md, Main loop and Jobs), for the main loop, which calls them on the main thread. Where there are
+// no workers, in single-thread mode or on one core, cog_job_run_high_items runs the high-priority items the update
+// left, right after it; each that returns false is called again at the next call. cog_job_run_background is a frame's
+// background step: where there are no workers, it runs background items while less than the background budget has
+// passed since it began, by clock, so an item it starts within the budget finishes past it, and each that returns
+// false is called again in the next frame. With workers, which run both, both do nothing.
+
+void cog_job_run_high_items(void);
+void cog_job_run_background(double (*clock)(void));
+
+// Whether the calling thread is running an item of a background job, or of a job started inside such an item, whatever
+// its priority: work a background job started. An item of a job started elsewhere, such as the update's, run by a
+// thread waiting inside a background item, is not.
+bool cog_job_in_background_item(void);
+
+// Handles (api.md, Handles; architecture.md, Resources and Errors). A table holds one type's handles, each a 64-bit id
+// never reused, from any thread at once. An id is its slot's index in bits 0 to 31, its table's tag in bits 32 to 39,
+// and its slot's counter in bits 40 to 63, so the tag, never 0, keeps every id non-zero and the ids of two tables
+// apart. A slot's counter grows each time its handle retires; a slot whose counter is at its end retires with it.
+//
+// A handle is live from cog_handle_make until cog_handle_retire, and stale after. A live handle may hold no object:
+// one made before its object, or whose object was put away without retiring it. A call given that empty handle does
+// nothing and logs nothing; one given a stale handle does nothing and fails the call, "<call>: <name> <id> is stale",
+// unless the table is silent. Handle 0 is ignored silently, as free ignores NULL. A NULL call fails nothing, for a
+// caller that holds a lock a log sink may need: it reports the stale handle with cog_handle_fail_stale once it lets go.
+//
+// A table starts zeroed, but for its name and silence; it is never freed.
+
+#include "cog.h"
+
+typedef struct cog_handle_slot cog_handle_slot;
+
+typedef struct cog_handles {
+    const char *name;       // the type's name in messages, such as "job"
+    bool silent;            // stale uses log nothing, for objects that end by themselves, such as voices
+    uint32_t first_counter; // the counter each new slot starts at: 0, or near its end in tests
+    // The table's own.
+    cog_mutex mutex;
+    uint32_t tag; // 0 until the first handle is made
+    cog_handle_slot *slots;
+    uint32_t count, capacity;
+    uint32_t free; // the first free slot's index plus 1, or 0 for none
+} cog_handles;
+
+// The largest counter a slot reaches.
+constexpr uint32_t cog_handle_last_counter = (1u << 24) - 1;
+
+// A new live handle holding object, which may be NULL.
+uint64_t cog_handle_make(cog_handles *handles, void *object);
+
+// The object id holds: NULL for 0, an empty handle and a stale one, failing call for a stale one. *failed, when
+// given, says whether id is 0 or stale, for state functions, which read failed for them.
+void *cog_handle_get(cog_handles *handles, uint64_t id, const char *call, bool *failed);
+
+// Puts object, or NULL for none, into the live handle id. False for 0, silently, and for a stale handle, failing call.
+bool cog_handle_put(cog_handles *handles, uint64_t id, void *object, const char *call);
+
+// Retires id for good, and gives the object it held. NULL for 0, silently, and for a stale handle, failing call.
+void *cog_handle_retire(cog_handles *handles, uint64_t id, const char *call);
+
+// Fails call for the stale handle id, unless the table is silent or call is NULL, which fails nothing.
+void cog_handle_fail_stale(const cog_handles *handles, uint64_t id, const char *call);
+
+// Resources (api.md, Resources; architecture.md, Resources), for the modules' gets and creates. Every resource sits in
+// one handle of core's table, which its create was given. An id's handle, its sub-ids' included, is reserved on its
+// first use and kept for the life of the process; a sub-id, "<id>#<label>", belongs to the id before its first '#', and
+// loads, unloads, fails and reads its state with it. A handle from cog_new_resource_id holds an unmanaged resource.
+//
+// Loading an id neither loaded nor in flight starts a request: the patterns are matched once, then the loader runs once
+// as a background job item, on its thread as the request's work. A loader registered with read_file is given the
+// file at the id's path, read through the file space by a background job item that returns false while the file is
+// pending, and closed once the loader returns; a file not found, failed or at no valid path fails the id instead,
+// logged as "\"<id>\": ...", with no loader called. A cog_resource_read is such an item too, holding the request's
+// work open until its callback has returned, which runs as the request's work. Unloading the id closes its pending
+// reads, calling nothing. The built-in loaders, registered before the game's first registration, are the "*" loader,
+// making CPU data, and "*.ogg", "*.mp3" and "*.wav", making sounds. The request's work is done once the loader and all
+// the work held open on it have returned. The id is then READY once every resource created under it is, or FAILED if
+// it was failed, nothing was created under it or one of its resources failed, even after. Unloading the id to 0, or
+// its failing, destroys every resource under it, and its handles hold nothing until it loads again; unloading also
+// drops its request: a loader not yet started is never called, and the creates of its running work are dropped.
+//
+// Inside a request's work, every get or load of an id makes it a dependency of the request's id, once, whether it was
+// loaded already or not: the dependency holds one reference for its dependent until the dependent is unloaded, and an
+// unload of it inside the work ends it. The work never waits for a dependency: creates that take one wait for it in
+// their modules. A get, load or unload of a sub-id of the request's own id changes nothing, since it loads, unloads and
+// fails with its id. A dependency on the id itself, or on an id depending on it, would close a cycle: it fails the id
+// that asked for it, logged with the cycle, and holds nothing. The work of a request dropped, or whose id failed, holds
+// nothing.
+//
+// Reloading a loaded id starts a request again, its patterns matched again, whose loader gets reload true: the id
+// reads PENDING and counts in flight again until its work is done and nothing under it is pending. Its work holds
+// nothing, and its unloads release nothing. Its creates go into the handles its resources are in: one into a handle
+// whose resource a module marked lost puts the new one in its place, one into a live resource's keeps it and drops the
+// new one, and one into a handle holding nothing puts it as a first load does. A create into a handle holding another
+// type fails the id, as does the work ending with a handle of the id not created into again, each logged as
+// "\"<id>\": ..." naming the handle's id. Until a reload's create into a handle has landed, the handle reads
+// reloading, so its module holds its updates to the resource and applies them after the create, in order.
+
+// A module's type of resource, such as a texture: its name in messages, and how one is destroyed. destroy runs on the
+// thread that unloads, fails or destroys the resource, or whose create was refused or dropped, with no lock of core's
+// held; it may defer the work, such as to the main thread.
+typedef struct cog_resource_type {
+    const char *name;
+    void (*destroy)(void *object);
+} cog_resource_type;
+
+// Core's get, which every module's get wraps: the id's handle at once, starting its id's request and holding it as one
+// cog_resources_load would when it is not loaded. 0 for a NULL id and, when type is given, for an id whose handle
+// holds a resource of another type, failing call. ready, when given, gets the object the handle holds once its id is
+// READY, and while it reloads, once that object is READY; NULL otherwise.
+cog_resource cog_resource_get(const char *id, const cog_resource_type *type, const char *call, void **ready);
+
+// What a create does once it has made object, a resource of type that starts in state, PENDING or READY: puts it into
+// res, and gives what the create returns, res's handle or 0. Inside a request's work, res must be its id's handle or a
+// sub-id's, holding nothing, or as the Resources section says in a reload; outside any, a handle from
+// cog_new_resource_id holding nothing or a lost resource; for any other the create is refused, giving 0 and failing
+// call. A stale handle is refused the same way, handle 0 silently. Into a request's id that was unloaded or failed
+// since, the create is dropped silently, giving res's handle. Refused or dropped, object is destroyed before this
+// returns.
+uint64_t cog_resource_put(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+                          const char *call);
+
+// cog_resource_put for a resource that is part of another, such as an atlas's texture, which its owner destroys with
+// itself, so it never outlives it: res is a handle from cog_new_resource_id, refused as cog_resource_put refuses one
+// outside any request's work, whatever request's work the calling thread runs.
+uint64_t cog_resource_put_part(cog_resource res, const cog_resource_type *type, void *object, cog_resource_state state,
+                               const char *call);
+
+// Whether handle is an id's or a sub-id's, managed: false for one from cog_new_resource_id, for 0 and for a stale one.
+bool cog_resource_managed(uint64_t handle);
+
+// The id whose handle, or sub-id's, handle is, as cog_resource_id was given it: valid for the life of the process,
+// since an id keeps its handle. NULL for a handle from cog_new_resource_id, for 0 and for a stale one.
+const char *cog_resource_id_of(uint64_t handle);
+
+// A pending resource turned ready, or failed for the reason fmt gives. A managed one failing fails its id, logged
+// once as "\"<id>\": <type>: <reason>", which destroys every resource of the id, object included, before this
+// returns; an unmanaged one is logged as "<type> <handle>: <reason>" and kept, reading failed. Each does nothing
+// unless handle still holds object.
+void cog_resource_ready(uint64_t handle, const void *object);
+[[gnu::format(printf, 3, 4)]] void cog_resource_failed(uint64_t handle, const void *object, const char *fmt, ...);
+
+// The object of type that handle holds, and its state when state is given. NULL and FAILED for 0 silently, and for a
+// stale handle or one holding another type, failing call. A handle holding nothing gives NULL silently, PENDING while
+// its id loads and FAILED otherwise. The object stays until its type's destroy is called with it. reloading, when
+// given, says whether handle's id is reloading and its reload has not created into handle yet: the module holds its
+// updates to the resource until that create has landed, and applies them after its data, in order.
+void *cog_resource_object(uint64_t handle, const cog_resource_type *type, const char *call, cog_resource_state *state,
+                          bool *reloading);
+
+// cog_resource_object for a call that refuses a handle reading FAILED, as playing a failed sound is refused: why gets
+// the reason for the call to fail with, logged once the caller's locks are let go, or "" where the read logged it
+// already, for a stale handle or one holding another type, and for 0 and a handle not reading FAILED. An id's handle
+// reads "\"<id>\" is not loaded", "\"<id>\" holds no <type>" when its id is READY without creating into it, and
+// "\"<id>\" failed" otherwise; an unmanaged one "<type> 0x<handle> failed", or "resource 0x<handle> holds no <type>"
+// while it holds nothing.
+constexpr size_t cog_resource_why_size = 256;
+void *cog_resource_object_why(uint64_t handle, const cog_resource_type *type, const char *call,
+                              cog_resource_state *state, char why[cog_resource_why_size]);
+
+// The game's destroy of what handle holds, which must be of type: an unmanaged resource is destroyed, and its handle
+// retired, so it is stale after; destroying an id's resource is refused, failing call. 0 and a handle of an id holding
+// nothing do nothing silently; a stale handle fails call.
+void cog_resource_destroy(uint64_t handle, const cog_resource_type *type, const char *call);
+
+// A module's resource whose contents are gone, such as a GPU object after device loss: it reads PENDING, and the next
+// create into its handle, its id's reload's or the game's for an unmanaged one, puts the new resource in its place.
+// Does nothing unless handle still holds object, not failed nor lost already.
+void cog_resource_lost(uint64_t handle, const void *object);
+
+// Inside the work of handle's id's reload, the object of type that handle holds while the reload has not created into
+// it yet, as cog_resource_object's reloading says, with whether it is lost in *lost: NULL otherwise, silently, for any
+// handle, and at once outside any reload's work. A module whose objects keep what a loss leaves, such as an atlas's
+// sprite its place, keeps it with cog_resource_keep.
+void *cog_resource_awaited(uint64_t handle, const cog_resource_type *type, bool *lost);
+
+// A create that keeps object, which handle holds, in place of a new one: inside the work of handle's id's reload, not
+// yet created into handle, it counts as that create, and a lost object is no longer lost, reading PENDING until its
+// module makes it ready or fails it. False, doing nothing, otherwise, as for an object handle no longer holds.
+bool cog_resource_keep(uint64_t handle, const void *object);
+
+// An unmanaged resource its module makes again in place, such as a font's glyph after device loss: it reads PENDING
+// until the module makes it ready or fails it. Does nothing unless handle holds object, unmanaged, not failed nor lost.
+void cog_resource_pending(uint64_t handle, const void *object);
+
+// Requests the id of id, or of its sub-id, again: its loader runs again with reload true, as this section's opening
+// says. An id not loaded, or failed, is not requested. An id whose loader has not started yet needs
+// no reload; one whose work is running is requested again once it ends.
+void cog_resource_reload(const char *id);
+
+// Requests again, as cog_resource_reload does, every loaded id holding a resource marked lost, its sub-ids' included.
+void cog_resource_reload_lost(void);
+
+// Delivers cog_on_resource_progress's event, once at the start of each update, on its thread, before the update
+// callback: while ids are in flight, the ids landed, ready, failed or unloaded, over those that went in flight since
+// loading began; then once with loading false and 1; with nothing loaded since, nothing.
+void cog_resource_deliver_progress(void);
+
+// A request whose work stays open after its loader returns, such as a read the loader started.
+typedef struct cog_resource_request cog_resource_request;
+
+// Holds open the request whose work the calling thread runs, so the id is not done until cog_resource_work_done is
+// called with what it gave; NULL outside any request's work.
+cog_resource_request *cog_resource_work_hold(void);
+void cog_resource_work_done(cog_resource_request *request);
+
+// Loads id, an embedded "cog:" one, for good, with fn as its loader, which no pattern matched or registered replaces:
+// its request runs at once on the calling thread, so what fn creates is in the id's handles when this returns, and
+// its reloads call fn again. Gets, loads and unloads of it change nothing. Embedding an id again does nothing.
+void cog_resource_embed(const char *id, cog_resource_loader_fn fn, void *payload);
+
+// The built-in "*" loader, data.c's: the file's bytes as CPU data.
+void cog_data_load(void *payload, cog_resource res, const char *id, cog_bytes file, bool reload);
+
+#endif // COG_CORE_H
