@@ -701,6 +701,19 @@ typedef enum cog_ios_touch_phase {
 // Reads a touch of phase, at points in the view, which scale, the view's points to pixels, turns into window pixels:
 // one beginning goes down there, one moving moves there, and one ending or cancelled moves there and lifts.
 void cog_ios_read_touch(cog_ios_touch_phase phase, uint64_t id, cog_vec2 points, float scale);
+
+// ---- iOS's window (architecture.md, Window): platform/ios/window.m's
+
+// The safe area of a window size pixels across, at scale pixels per point, that the view's safe-area insets, in
+// points, leave: each inset turned to whole pixels, so the island or the notch, the rounded corners and the home
+// indicator lie outside it.
+cog_rect cog_ios_safe_area(cog_size size, float scale, cog_insets insets);
+
+// The orientations the view controller tells UIKit it supports, as a UIInterfaceOrientationMask, for orientation
+// within bundle, those the bundle's Info.plist lists: both landscape sides for landscape, portrait for portrait, and
+// for any the bundle's own. Where orientation shares none with bundle, on which UIKit would throw, the bundle's, with
+// an error naming both.
+uint32_t cog_ios_supported_orientations(cog_orientation orientation, uint32_t bundle);
 #endif
 
 #if defined(__wasm__)

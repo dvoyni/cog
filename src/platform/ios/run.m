@@ -91,9 +91,13 @@ static void stop_timer(void) {
     timer = nullptr;
 }
 
-// The display link, paused when it starts in the background, as when the suspending frame opens the window.
+// The display link: each frame the screen shows, at its maximum rate, as SDL asks, so on ProMotion iPhones above 60 Hz
+// once the bundle's Info.plist sets CADisableMinimumFrameDurationOnPhone; paused when it starts in the background, as
+// when the suspending frame opens the window.
 static void start_display_link(void) {
     display_link = [CADisplayLink displayLinkWithTarget:[CogFrameTarget new] selector:@selector(tick:)];
+    float maximum = (float)scene.screen.maximumFramesPerSecond;
+    display_link.preferredFrameRateRange = CAFrameRateRangeMake(maximum, maximum, maximum);
     display_link.paused = in_background;
     [display_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
@@ -111,10 +115,6 @@ void cog_ios_run_frame(void) {
     CFRunLoopTimerSetNextFireDate(timer, CFAbsoluteTimeGetCurrent() + fmax(wait, 0));
 }
 
-// The changes asked of the open window: title, size, minimum size and resizability do nothing more on iOS, where the
-// window is the scene's whole screen.
-static void apply_window_changes(const cog_window_changes *) {}
-
 // The surface's size: the window's, as reported last.
 static cog_size reported_pixels(void) {
     return cog_window_reported()->size;
@@ -122,8 +122,8 @@ static cog_size reported_pixels(void) {
 
 // cog_test_run's window, whose steps the test paces, with gfx's device and surface unless a test put its own surface in
 // place: NULL, or why it could not.
-static const char *open_test_window(const cog_window_changes *) {
-    const char *reason = cog_ios_open_window(scene);
+static const char *open_test_window(const cog_window_changes *changes) {
+    const char *reason = cog_ios_open_window(scene, changes);
     if (reason) return reason;
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_ios_metal_layer(), .pixels = reported_pixels});
@@ -141,7 +141,7 @@ static const char *open_window(const cog_window_changes *changes) {
 
 // Step 1: the window opened if a setter asked for it.
 static void begin_frame(void) {
-    cog_window_begin_frame(open_window, apply_window_changes);
+    cog_window_begin_frame(open_window, cog_ios_apply_window_changes);
 }
 
 // Hands UIKit what waits in the main run loop, as SDL's UIKit main does between its frames: the sources ready run, one
@@ -155,7 +155,7 @@ static void begin_test_frame(void) {
     @autoreleasepool {
         pump_run_loop();
     }
-    cog_window_begin_frame(open_test_window, apply_window_changes);
+    cog_window_begin_frame(open_test_window, cog_ios_apply_window_changes);
 }
 
 // The hooks of the window and its surface, but those a test put in place, with begin as the frames' step 1.
@@ -204,7 +204,7 @@ static int run_body(cog_test_fn body, void *payload) {
 // main thread once UIKit shows it, then the process ended with the body's exit code, as UIKit never gives it back.
 static void run_windowed_test(void) {
     cog_loop_start();
-    cog_window_begin_frame(open_test_window, apply_window_changes);
+    cog_window_begin_frame(open_test_window, cog_ios_apply_window_changes);
     wait_until_shown();
     exit(run_body(windowed_test.body, windowed_test.payload));
 }
@@ -273,6 +273,7 @@ void cog_ios_enter_foreground(void) {
         });
         return;
     }
+    cog_ios_report_display(scene.screen);
     cog_loop_start();
     cog_apple_gamepads_start();
     start_timer();
@@ -292,6 +293,14 @@ void cog_ios_enter_foreground(void) {
 
 - (void)sceneWillEnterForeground:(UIScene *)returning {
     if (returning == scene) cog_ios_enter_foreground();
+}
+
+// The scene turned, or its screen changed, with the window or without it.
+- (void)windowScene:(UIWindowScene *)turned
+    didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace
+        interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation
+             traitCollection:(UITraitCollection *)previousTraitCollection {
+    if (turned == scene) cog_ios_report_display(scene.screen);
 }
 
 @end
