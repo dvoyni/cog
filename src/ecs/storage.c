@@ -176,7 +176,10 @@ void cog_world_shrink(cog_world handle) {
     for (uint32_t i = 0; i < world->table_count; i++) {
         ecs_table *table = world->tables[i];
         if (table->chunk_count) world->tables[kept++] = table;
-        else table_free(table);
+        else {
+            ecs_queries_forget(world, table);
+            table_free(table);
+        }
     }
     if (kept == world->table_count) return;
     world->table_count = kept;

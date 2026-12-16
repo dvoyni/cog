@@ -78,10 +78,12 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 void ecs_command_buffers_destroy(ecs_world *world);
 
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
-// ecs_queries_destroy frees world's and makes their handles stale.
+// ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
+// makes their handles stale.
 typedef struct ecs_query ecs_query;
 
 void ecs_queries_match(ecs_world *world, ecs_table *table);
+void ecs_queries_forget(ecs_world *world, ecs_table *table);
 void ecs_queries_destroy(ecs_world *world);
 
 // The paged index (architecture.md, ECS, Storage): an entity's index maps to its record, ECS_PAGE_RECORDS to a page,

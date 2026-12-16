@@ -58,6 +58,20 @@ void ecs_queries_match(ecs_world *world, ecs_table *table) {
     for (uint32_t i = 0; i < world->query_count; i++) match(world->queries[i], table);
 }
 
+void ecs_queries_forget(ecs_world *world, ecs_table *table) {
+    for (uint32_t i = 0; i < world->query_count; i++) {
+        ecs_query *query = world->queries[i];
+        size_t stride = query->term_count + 1;
+        for (uint32_t at = 0; at < query->table_count; at++) {
+            if (query->tables[at] != table) continue;
+            uint32_t last = --query->table_count;
+            query->tables[at] = query->tables[last];
+            memcpy(query->offsets + at * stride, query->offsets + last * stride, stride * sizeof *query->offsets);
+            break;
+        }
+    }
+}
+
 cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32_t count) {
     static const char call[] = "cog_query_create";
     ecs_world *world = ecs_world_get(world_handle, call);

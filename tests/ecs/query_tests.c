@@ -260,3 +260,34 @@ TEST(a_query_without_terms_hands_out_every_chunk) {
     cog_query_destroy(query);
     cog_world_destroy(world);
 }
+
+TEST(shrinking_frees_an_emptied_table_from_the_queries_that_matched_it) {
+    register_components();
+    cog_world world = cog_world_create();
+    create(world, 10, (cog_component[]){mass_component}, 1, nullptr);
+    cog_entity emptied[20];
+    create(world, 20, (cog_component[]){mass_component, velocity_component}, 2, emptied);
+    cog_query query = cog_query_create(world, (cog_term[]){{mass_component, 0}, {velocity_component, COG_TERM_OPTIONAL}}, 2);
+    uint32_t chunk_count;
+    cog_query_chunks(query, &chunk_count);
+    CHECK_EQ_UINT(2, chunk_count);
+
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_destroy_entities(buffer, emptied, 20);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    cog_world_shrink(world);
+    CHECK_EQ_UINT(1, ecs_world_get(world, "test")->table_count);
+    cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
+    CHECK_EQ_UINT(1, chunk_count);
+    CHECK_EQ_UINT(10, chunks[0].count);
+    CHECK_EQ_UINT(COG_NO_COLUMN, chunks[0].offsets[2]);
+
+    // The set made again is a new table, matched once.
+    create(world, 3, (cog_component[]){mass_component, velocity_component}, 2, nullptr);
+    chunks = cog_query_chunks(query, &chunk_count);
+    CHECK_EQ_UINT(2, chunk_count);
+    CHECK_EQ_UINT(13, rows_of(chunks, chunk_count));
+    cog_query_destroy(query);
+    cog_world_destroy(world);
+}
