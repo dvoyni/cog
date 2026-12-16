@@ -29,6 +29,12 @@ uint32_t ecs_component_size(cog_component component);
 // table but its last is full.
 typedef struct ecs_table ecs_table;
 
+// Where adding or removing one component leads from a table: NULL until first used.
+typedef struct ecs_edge {
+    cog_component component;
+    ecs_table *add, *remove;
+} ecs_edge;
+
 typedef struct ecs_chunk {
     void *allocation; // what was allocated, the block aligned within it
     uint32_t count;
@@ -45,6 +51,8 @@ struct ecs_table {
     uint32_t chunk_count, chunk_capacity;
     uint64_t hash;             // of components
     ecs_table *next_in_bucket; // in its world's hash
+    ecs_edge *edges;           // in the order first used
+    uint32_t edge_count, edge_capacity;
 };
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
@@ -68,6 +76,19 @@ void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const 
 // 0..count-1 of each chunk stay live. A last chunk emptied goes to world's pool. The removed entity's record is left
 // as it is.
 void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint32_t row);
+
+// The table of table's components with component added, or removed, through table's edges, made on first use.
+// Adding one table has, or removing one it lacks, gives table; NULL where the row added to would not fit a chunk.
+ecs_table *ecs_table_with(ecs_world *world, ecs_table *table, cog_component component);
+ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component component);
+
+// Moves an alive entity's row to target, a memcpy per component both tables have, and fills the place it leaves with
+// its old table's last row. value, given, is for a component target has and the table it left lacks, at its size;
+// NULL is zeroed.
+void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value);
+
+// The column of table's component in chunk, NULL where table lacks it or it is a tag.
+void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component);
 
 // Frees every table of world and its chunks, the pooled ones too.
 void ecs_tables_destroy(ecs_world *world);
