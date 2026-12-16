@@ -516,7 +516,7 @@ Worlds and entities:
 
 - A world holds entities and their components, and nothing else: scene is an object over a world (see Scene). A game may have several, such as the game's world and the UI's; each is separate, and an entity id stored in another world's component is only an id, never followed.
 - `cog_world_create` makes one and `cog_world_destroy` frees everything it holds; its queries and command buffers go stale, and the scene over it is destroyed with it.
-- An entity is an id: a 32-bit index plus a 32-bit generation, like pool ids. A destroyed entity's id is stale, so calls with it do nothing, and an index reused later carries a new generation. `cog_entity_is_alive` tells; an id a command buffer reserved reads false until a drain applies its creation.
+- An entity is an id: a 32-bit index plus a 32-bit generation, like pool ids. A destroyed entity's id is stale, so calls with it do nothing, and an index reused later carries a new generation. Generations come from one counter for the whole process, so an id never matches an entity of another world. `cog_entity_is_alive` tells; an id a command buffer reserved reads false until a drain applies its creation.
 - An entity id held in a component may be dead: nothing clears it. Whoever reads it checks it.
 
 Components:

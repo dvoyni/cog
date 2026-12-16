@@ -243,6 +243,11 @@ static char *trim(char *s) {
     return s;
 }
 
+static char *skip_space(char *s) {
+    while (isspace((unsigned char)*s)) s++;
+    return s;
+}
+
 // The text with // comments and preprocessor lines blanked out.
 static void strip_comments(char *s) {
     bool line_start = true, in_string = false;
@@ -286,7 +291,7 @@ static function parse_declaration(char *decl) {
     return f;
 }
 
-// The functions a header declares at file scope, every one of which must carry COG_API.
+// The functions a header declares at file scope, every one of which but an inline one must carry COG_API.
 static void parse_functions(const char *path, functions *fs) {
     char *text = read_file(path);
     strip_comments(text);
@@ -300,11 +305,13 @@ static void parse_functions(const char *path, functions *fs) {
             depth++;
         } else if (*s == '}') {
             if (depth == 0) start = s + 1;   // the end of the linkage block
-            else depth--;
+            else if (--depth == 0 && starts_with(skip_space(start), "static inline ")) start = s + 1;   // an inline body
         } else if (*s == ';' && depth == 0) {
             char *statement = collapse(dup_range(start, (size_t)(s - start)));
             start = s + 1;
-            if (!strchr(statement, '(') || starts_with(statement, "typedef")) continue;
+            // An inline function is the header's own, never exported or stubbed.
+            if (!strchr(statement, '(') || starts_with(statement, "typedef") || starts_with(statement, "static inline "))
+                continue;
             if (!starts_with(statement, "COG_API ")) {
                 fprintf(stderr, "%s declares a function without COG_API: %s\n", path, statement);
                 exit(1);
