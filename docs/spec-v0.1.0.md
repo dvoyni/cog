@@ -300,7 +300,7 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
   - audio is checked from the rendered mix, including the silent run on miniaudio's null backend.
 - **CI** runs the jobs in Testing's table on every push. A `v*` tag publishes the zips only once every job passes. Coverage comes from kcov on the Linux job and goes to Codecov.
 - **Before each release:**
-  - the full suite runs natively on the owner's Mac, Windows box and WSL, and on the Android phone through `adb shell`;
+  - the full suite runs natively on the owner's Mac, Windows box and Linux box, and on the Android phone through `adb shell`;
   - the iPhone runs a test app;
   - `docs/checklist.md` runs per platform.
 - **Prior art** in the Go engine on `main` at `6986f91c`:
@@ -337,6 +337,6 @@ As [Testing](architecture.md#testing) and api.md's [Tests](api.md#tests), decide
   - Its WGSL preprocessor is carried over, adapted to the asynchronous file system.
   - Its `cogship` is the model for `cogtool bundle`.
   - Its host code on each system shows the mechanisms [Per-system choices](https://github.com/dvoyni/cog/issues/1442) names.
-- **Real hardware:** the owner has a Mac, a Windows box with WSLg, an iPhone and an Android phone, connected when needed. Runs on the phones wait for Shipping's signed bundles.
+- **Real hardware:** the owner has a Mac, a Windows box, a Linux box, an iPhone and an Android phone, connected when needed. Runs on the phones wait for Shipping's signed bundles.
 - **The release:** `v0.1.0` is merged into `main`, where the C engine replaces the Go engine, and the branch is deleted; then the tag `v0.1.0` is made on `main`, so a branch and a tag never share the name.
 - **Order of taking tickets:** where a ticket of cog's own and one for the `wgpu-native` fork are both unblocked, cog's is taken first.

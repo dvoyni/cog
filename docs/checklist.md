@@ -7,14 +7,15 @@ Each section opens with how to run it, then its items, each saying what to do an
 - [macOS](#macos)
 - [macOS, notarized](#macos-notarized)
 - [Windows](#windows)
-- [Linux under WSLg, on X11](#linux-under-wslg-on-x11)
-- [Linux under WSLg, on Wayland](#linux-under-wslg-on-wayland)
+- [Linux, on X11](#linux-on-x11)
+- [Linux, on Wayland](#linux-on-wayland)
 - [The web: Chrome on Windows](#the-web-chrome-on-windows)
 - [The web: Edge on Windows](#the-web-edge-on-windows)
 - [The web: Firefox on Windows](#the-web-firefox-on-windows)
 - [The web: Chrome on macOS](#the-web-chrome-on-macos)
 - [The web: Firefox on macOS](#the-web-firefox-on-macos)
 - [The web: Safari on macOS](#the-web-safari-on-macos)
+- [The web on Linux, without WebGPU](#the-web-on-linux-without-webgpu)
 - [The web: Chrome on Android](#the-web-chrome-on-android)
 - [The web: Safari on iOS](#the-web-safari-on-ios)
 - [The iPhone](#the-iphone)
@@ -234,11 +235,11 @@ On the owner's Windows box, in Git Bash. The log is Git Bash's, where each exe i
 
 - [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error. On Windows the loading screen shows for a single update.
 
-## Linux under WSLg, on X11
+## Linux, on X11
 
-In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as under `~/cog-release`, not under `/mnt/c`. The log is the shell's, where each program is run.
+On the owner's Linux box, natively, in its X11 desktop session, in a clone such as `~/cog-release`. The log is the shell's, where each program is run.
 
-1. The suite, natively in WSL, in both thread modes, with no test skipped for want of a GPU or focus:
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus. The tests that post keys, move the pointer or make devices through uinput would act on the machine's own input, so they run on GitHub Actions' disposable runners alone and skip here, as their lines say:
 
    ```sh
    git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
@@ -266,7 +267,7 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
    cp -R bundles/linux/wickwalk/icons/hicolor ~/.local/share/icons/
    ```
 
-3. Make every run X11's, through XWayland, and check it: with `WAYLAND_DISPLAY` unset, `WAYLAND_DEBUG` prints nothing:
+3. Make every run X11's, and check it: with `WAYLAND_DISPLAY` unset, `WAYLAND_DEBUG` prints nothing:
 
    ```sh
    unset WAYLAND_DISPLAY
@@ -274,19 +275,17 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
    grep -c wl_ wayland.log                       # 0
    ```
 
-4. Have at hand: a pad attached to WSL through `usbipd-win`, from an administrator's PowerShell on Windows, where WSL's kernel has its drivers, and readable by the user as `/dev/input/event<n>`; IBus with a Japanese engine, started in the session; and wired headphones on the box:
+4. Have at hand: the pads, plugged in by USB or paired over Bluetooth, each readable by the user as `/dev/input/event<n>`, as the desktop's udev rules open a pad's node to the user at the seat; IBus running in the session with a Japanese engine, Mozc from `ibus-mozc`, which IBus lists once restarted; and wired headphones on the box:
 
    ```sh
-   usbipd list                                     # Windows: the pad's bus id
-   usbipd bind --busid <bus id>
-   usbipd attach --wsl --busid <bus id>
-   ls -l /dev/input/event*                         # WSL: the pad's device, readable by the user
-   ibus-daemon --daemonize --xim --replace && ibus engine anthy
+   for node in /dev/input/event*; do [ -r "$node" ] && echo "$node: $(cat /sys/class/input/${node##*/}/device/name)"; done
+                                                   # the nodes open to the user, each pad's among them
+   ibus restart && ibus engine mozc-jp
    ```
 
 **Each example and the release game running**
 
-- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and Windows' Start menu lists `wickwalk` with cog's icon in the distro's folder, as WSLg makes it from the entry.
+- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
 - [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
@@ -306,7 +305,7 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
 
 - [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with `setxkbmap fr` (and back with `setxkbmap us`): the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
 - [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
-- [ ] In the input example, with text input on, type `nihon` through IBus's Anthy engine, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] In the input example, with text input on, type `nihon` through IBus's Mozc engine in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
 - [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches.
 - [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`.
 - [ ] In the input example, hold W, a mouse button and a pad's button, then switch to another application: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
@@ -345,11 +344,11 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
 
 - [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. Its log holds no error.
 
-## Linux under WSLg, on Wayland
+## Linux, on Wayland
 
-In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as under `~/cog-release`, not under `/mnt/c`. The log is the shell's, where each program is run.
+On the owner's Linux box, natively, in a mutter nested in its X11 desktop session, in a clone such as `~/cog-release`. Each program runs as that mutter's client, in its window, and what an item switches to is another window in it, such as a second example's started beside the first. The log is the shell's, where each program is run.
 
-1. The suite, natively in WSL, in both thread modes, with no test skipped for want of a GPU or focus; the X11 section's steps 1 and 2 are the same, so where they ran on this commit, go on at step 3:
+1. The suite, natively, in both thread modes, with no test skipped for want of a GPU or focus. The tests that post keys, move the pointer or make devices through uinput would act on the machine's own input, so they run on GitHub Actions' disposable runners alone and skip here, as their lines say. The X11 section's steps 1 and 2 are the same, so where they ran on this commit, go on at step 3:
 
    ```sh
    git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
@@ -377,28 +376,40 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
    cp -R bundles/linux/wickwalk/icons/hicolor ~/.local/share/icons/
    ```
 
-3. Make every run Wayland's, and check it. cog takes Wayland where the compositor offers xdg-shell and `fifo-v1`; where WSLg's does not, it would take X11, so unset `DISPLAY` too, and cog takes Wayland anyway, paced by frame callbacks, logging why once. `WAYLAND_DEBUG` prints the Wayland traffic:
+3. Start a mutter nested in the X11 session, on a session bus of its own and with no X server of its own, its window its screen, and see what it offers:
 
    ```sh
+   MUTTER_DEBUG_DUMMY_MODE_SPECS=1920x1200 dbus-run-session -- mutter --nested --wayland --no-x11 --wayland-display=cog-nested &
+   export WAYLAND_DISPLAY=cog-nested
    wayland-info | grep -E 'wp_fifo_manager_v1|zxdg_decoration_manager_v1|zwp_text_input_manager_v3|zwp_pointer_constraints_v1'
+   ```
+
+4. The suite once more, in both thread modes, the Wayland tests running on the nested mutter beside the X11 ones, none skipped for want of a GPU, focus or a compositor; the one that needs `fifo-v1` or decorations, which mutter before GNOME 48 lacks, skips saying so:
+
+   ```sh
+   zig build test
+   zig build test -Dsingle-thread
+   ```
+
+5. Make every run Wayland's, and check it. cog takes Wayland where the compositor offers xdg-shell and `fifo-v1`; where it does not, as mutter before GNOME 48 does not, it would take X11, so unset `DISPLAY` too, and cog takes Wayland anyway, paced by frame callbacks, logging why once. `WAYLAND_DEBUG` prints the Wayland traffic:
+
+   ```sh
    unset DISPLAY                                 # where wp_fifo_manager_v1 is not listed
    WAYLAND_DEBUG=client bundles/linux/slice/slice 2>wayland.log    # close its window
    grep -c xdg_toplevel wayland.log              # more than 0
    ```
 
-4. Have at hand: a pad attached to WSL through `usbipd-win`, from an administrator's PowerShell on Windows, where WSL's kernel has its drivers, and readable by the user as `/dev/input/event<n>`; IBus with a Japanese engine, started in the session; and wired headphones on the box:
+6. Have at hand: the pads, plugged in by USB or paired over Bluetooth, each readable by the user as `/dev/input/event<n>`, as the desktop's udev rules open a pad's node to the user at the seat; IBus running in the session with a Japanese engine, Mozc from `ibus-mozc`, which IBus lists once restarted; and wired headphones on the box:
 
    ```sh
-   usbipd list                                     # Windows: the pad's bus id
-   usbipd bind --busid <bus id>
-   usbipd attach --wsl --busid <bus id>
-   ls -l /dev/input/event*                         # WSL: the pad's device, readable by the user
-   ibus-daemon --daemonize --xim --replace && ibus engine anthy
+   for node in /dev/input/event*; do [ -r "$node" ] && echo "$node: $(cat /sys/class/input/${node##*/}/device/name)"; done
+                                                   # the nodes open to the user, each pad's among them
+   ibus restart && ibus engine mozc-jp
    ```
 
 **Each example and the release game running**
 
-- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and Windows' Start menu lists `wickwalk` with cog's icon in the distro's folder, as WSLg makes it from the entry.
+- [ ] Check the release game's entry: `desktop-file-validate ~/.local/share/applications/wickwalk.desktop` prints nothing, and the desktop's application menu lists `wickwalk` with cog's icon, as the desktop makes it from the entry.
 - [ ] Run `bundles/linux/minimal/minimal`: it logs `cog 0.1.0`, opens no window and ends at once, and `echo $?` then prints `0`.
 - [ ] Run `bundles/linux/files/files`, and read its log: the root's entries, from the disk, data.pack, patch/ and saves/ merged; `levels/2.txt reads "Level 2, patched."` and `hello.txt reads "Hello from data.pack."`, each followed by its size, "as read"; `settings.txt is not there: the defaults stand`; `dlc/ is unmounted and destroyed`; `this is run <n>, counted in saves/runs.txt`; and `../outside.txt is refused:` with the reason. The one error is the line cog logs as it refuses that path, `cog_file_read: "../outside.txt": paths may not contain ".."`, as it logs every refused call. Run it again: the run number is one more.
 - [ ] Run `bundles/linux/slice/slice`: a window titled "cog: the thin slice" shows a sprite and a line of text, and a short tone is heard once as it starts. Close the window: it ends, and its log holds no error.
@@ -416,13 +427,13 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
 
 **Input**
 
-- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) by selecting it in Windows with Win+Space, then `wsl --shutdown` from Windows and a new WSL shell, since WSLg's compositor takes Windows' layout as it starts: the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
+- [ ] Open the input example on a US layout: the prompt names W A S D, holding those keys moves the marker, and each key held is listed by its label. Tap a key as fast as you can: both its press and its release count. Switch to French (AZERTY) with `setxkbmap fr` in a shell of the X11 session, whose keymap the nested mutter follows (and back with `setxkbmap us`, or the desktop's own layouts): the prompt reads Z Q S D, those keys, at the same places, move the marker, and the keys held are listed by their AZERTY labels.
 - [ ] In the input example, press Enter and type a line: it appears after `> `, Backspace deletes and repeats while held. On AZERTY, press the dead key ^, right of P, then E: `ê` appears, one character. Press Enter: text input turns off and the marker moves again.
-- [ ] In the input example, with text input on, type `nihon` through IBus's Anthy engine, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
-- [ ] Where `wayland-info` lists `zwp_text_input_manager_v3` and its input method is on: in the input example, with text input on, type through it: what it commits joins the line, as through IBus.
+- [ ] In the input example, with text input on, type `nihon` through IBus's Mozc engine in Hiragana mode, press Space to convert, and commit the conversion: nothing joins the line while the candidates show, and once committed its characters join it at once, each drawn as the default font's missing-glyph box, since the font draws Latin-1 alone. Cancel a second composition: nothing joins the line.
+- [ ] Where `wayland-info` lists `zwp_text_input_manager_v3`, its input method is on and IBus is not running: in the input example, with text input on, type through it: what it commits joins the line, as through IBus.
 - [ ] In the input example, move the mouse over the window: its position follows. Press each of its five buttons: each one's count rises once a press. Turn the wheel a notch at a time: the total moves by whole notches.
 - [ ] In the input example, click: the cursor hides and holds still, the line reads `cursor locked: move the mouse to turn the pointer, Escape unlocks it`, and moving the mouse turns the pointer. Press Escape: the cursor shows again, and the line reads `cursor free: click to lock it`. Where `wayland-info` lists no `zwp_pointer_constraints_v1`, the click locks nothing and the line stays `cursor free: click to lock it`, with no error logged.
-- [ ] In the input example, hold W, a mouse button and a pad's button, then switch to another application: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
+- [ ] In the input example, hold W, a mouse button and a pad's button, then click another window in the nested mutter: the line reads `focus lost: every key, button and finger held was released`, nothing is listed as held, and a cursor lock is let go. Switch back: `focus gained`.
 - [ ] Connect an Xbox pad with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (A) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
 - [ ] With an Xbox pad, play wickwalk: the bottom wall reads `Stick/D-pad: walk  A: throw spark  Menu: pause`; the left stick and the D-pad walk; A throws the way the lamplighter faces; Menu pauses, under `Menu: play on`, and plays on. A wisp's hit rumbles the pad, where its driver has force feedback. Open the close prompt: it reads `A: save  X: don't  B: play on`. Disconnect the pad mid-yard: the game pauses.
 - [ ] Connect a PlayStation pad (DualShock 4 or DualSense) with the input example open: it fills a slot with the pad's name, its sticks and triggers move their numbers, its face buttons show by position, south, east, west and north, the last event reads `<slot> connected: <name>`, and south (Cross) rumbles the pad, where its driver has force feedback. Disconnect it: `<slot> disconnected`.
@@ -449,10 +460,10 @@ In WSL on the owner's Windows box, in a clone in WSL's own filesystem, such as u
 - [ ] In wickwalk, click the window's close button: `Save before quitting?` and `Y: save  N: don't  Esc: play on` show and the game holds. Press Esc: it plays on. Click the window's close button and press Y: it saves and quits. Start it again: it begins at the level and the score its saved yard began with.
 - [ ] In wickwalk, click the window's close button and press N: it quits without saving. In a new run, click the window's close button twice: the second quits.
 - [ ] In the lifecycle example, click the window's close button: `close requested: close again to save and quit` shows and it keeps running. Click the window's close button again: `closed again: saved, quitting` shows and it ends.
-- [ ] In the lifecycle example, minimise it from its title bar, wait five seconds and restore it: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
-- [ ] In the lifecycle example, switch to another application and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
+- [ ] In the lifecycle example, minimise it from its title bar, wait five seconds and restore it with Alt+Escape over the nested mutter's window, which cycles its windows: `minimized` is logged while it is minimised, from an update, and `restored` once it is back.
+- [ ] In the lifecycle example, click another window in the nested mutter and back, then resize the window: `focus lost`, `focus gained` and `resized to <w> by <h>` show and are logged.
 - [ ] In wickwalk, press F11: the game fills the screen, its art refitted; press it again: the window comes back at its size. Do the same with Alt+Enter.
-- [ ] In wickwalk, switch to another application: the game pauses.
+- [ ] In wickwalk, click another window in the nested mutter: the game pauses.
 - [ ] Every window, wickwalk's included, has a title bar with its title and close, minimise and maximise buttons, drawn by the compositor through `xdg-decoration` or by libdecor's frame.
 
 **Device loss**
@@ -1026,6 +1037,46 @@ On the owner's Mac. The log is the browser's console, in its developer tools. Th
 **Device loss**
 
 - [ ] In wickwalk, mid-yard, press F9: the GPU device is lost and the game carries on, its loading screen shown while everything reloads, then the yard as it was, every sprite, stone, line of text and help line redrawn, the music playing on. The console holds no error.
+
+## The web on Linux, without WebGPU
+
+On the owner's Linux box, in its X11 desktop session, where neither browser gives cog WebGPU: Firefox on Linux does not turn it on, and Chrome on Linux turns it on only for the GPUs it enables itself, as Targets says, which the box's is not. These items check the page's message, in both ways a browser can lack WebGPU; the web's other items run in the browsers that have it. The log is the browser's console, in its developer tools. The browser's own console line for a 404, which it may log for each file a read finds missing, is the read-only disk's not found, no error of the example's.
+
+1. Every example and the release game as a web folder, with `cogtool bundle web`, and a page linking them:
+
+   ```sh
+   git clone https://github.com/dvoyni/cog.git cog-release && cd cog-release && git checkout <commit>
+   zig version                                   # 0.17.1
+   zig build -Doptimize=ReleaseFast
+   zig build examples -Dtarget=wasm32-wasi -Doptimize=ReleaseSmall
+   gh run download <run id> --repo dvoyni/cog --name zips-linux --dir zips
+   unzip -q zips/cog-0.1.0-web-wasm32-release.zip -d zips/web
+   mkdir -p stage && for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     rm -rf stage/$name && cp -R zig-out/examples/$name stage/$name && rm -f stage/$name/$name.wasm stage/$name/cog.js
+   done
+   for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+     zig-out/bin/cogtool bundle web --out bundles/web/$name --cog zips/web --name $name \
+       --files stage/$name zig-out/examples/$name/$name.wasm
+   done
+   { echo '<!doctype html><title>cog 0.1.0</title><ul>'
+     for name in debug files input lifecycle meshes minimal slice sound sprites text wickwalk; do
+       echo "<li><a href=\"$name/\">$name</a></li>"
+     done
+     echo '</ul>'; } > bundles/web/index.html
+   ```
+
+2. Serve it on localhost, a secure context, with no COOP or COEP headers:
+
+   ```sh
+   python3 -m http.server 8080 --bind 127.0.0.1 --directory bundles/web
+   ```
+
+3. See what each browser gives: in Firefox's console, `navigator.gpu` is `undefined`; in Chrome's, `await navigator.gpu.requestAdapter()` is `null`, and `chrome://gpu` lists no adapter of the box's GPU under Dawn Info but those it blocklists or offers in compatibility mode alone.
+
+**The message without WebGPU**
+
+- [ ] In Firefox, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser has no WebGPU.
+- [ ] In Chrome, open `http://localhost:8080/wickwalk/`: the page shows its message, saying the browser lacks WebGPU, in the canvas's place, and the console says why: the browser offers no WebGPU adapter.
 
 ## The web: Chrome on Android
 
