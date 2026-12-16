@@ -486,10 +486,11 @@ uint32_t cog_gfx_mip_layers(const cog_gfx_texture_shape *shape, uint32_t mip);
 typedef struct cog_gfx_object {
     cog_gfx_kind kind;
     union {
-        uint32_t usage; // a buffer's cog_gfx_buffer_usage flags, never ALL
+        uint32_t usage; // a buffer's cog_gfx_buffer_usage flags, never ALL; the main thread's once put
         cog_gfx_texture_shape texture;
         cog_gfx_sampler_desc sampler;
     };
+    bool all_usages;  // a buffer created with COG_GFX_BUFFER_ALL, made without INDIRECT where the device lacks it
     const void *data; // the contents, copied, until made: NULL for none, a buffer's zero-filled
     size_t size;      // data's bytes; a buffer's size even without data
     // The main thread's, once made.

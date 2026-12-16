@@ -1,8 +1,10 @@
 // Buffers (api.md, Buffers; architecture.md, Graphics, Resources, and Errors): updates refused for their range and
 // handle 0 ignored, in this process; then, each in a child stepping an offscreen cog_test_run, a zero-filled uniform
-// buffer drawing black, buffers of every usage and of two serving one draw as its vertex and uniform buffer, updates
-// from a background job and inside the render callback, gets that load on first use, destroys right after a draw and
-// before any render, and updates to a buffer still loading or reloading held until its loader's data.
+// buffer drawing black, buffers of every usage and of two serving one draw as its vertex and uniform buffer, one of
+// every usage serving a draw as its vertex, index, uniform and storage buffer, with INDIRECT where the device makes
+// indirect buffers alone, and where it does not, an INDIRECT one failing and indirect draws refusing one of every
+// usage, updates from a background job and inside the render callback, gets that load on first use, destroys right
+// after a draw and before any render, and updates to a buffer still loading or reloading held until its loader's data.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -191,21 +193,14 @@ static cog_gfx_buffer vertex_and_uniform(uint32_t usage, const float vertices[12
     return cog_gfx_buffer_create(cog_new_resource_id(), usage, COG_BYTES(bytes));
 }
 
-// Every usage takes indirect, which a device may lack: there the buffer of two usages draws alone.
 static void drawing_from_one_buffer(void) {
-    bool every = makes_indirect_buffers();
-    drawn.count = 0;
-    if (every) {
-        cog_gfx_buffer all = vertex_and_uniform(COG_GFX_BUFFER_ALL, left, green);
-        drawn.draws[drawn.count++] = (typeof(drawn.draws[0])){all, all, 256};
-    }
+    cog_gfx_buffer all = vertex_and_uniform(COG_GFX_BUFFER_ALL, left, green);
     cog_gfx_buffer two = vertex_and_uniform(COG_GFX_BUFFER_VERTEX | COG_GFX_BUFFER_UNIFORM, right, blue);
-    drawn.draws[drawn.count++] = (typeof(drawn.draws[0])){two, two, 256};
+    drawn.draws[0] = (typeof(drawn.draws[0])){all, all, 256};
+    drawn.draws[1] = (typeof(drawn.draws[1])){two, two, 256};
+    drawn.count = 2;
     CHECK(settle(two));
-    if (every)
-        PROBE(LEFT(GREEN), RIGHT(BLUE));
-    else
-        PROBE(LEFT(MAGENTA), RIGHT(BLUE));
+    PROBE(LEFT(GREEN), RIGHT(BLUE));
 }
 
 BODY(drawing_from_one_buffer)
@@ -218,7 +213,146 @@ TEST_CHILD(draws_from_one_buffer) {
 TEST(a_buffer_of_every_usage_and_a_vertex_and_uniform_one_each_serve_a_draw_as_its_vertex_and_uniform_buffer) {
     struct test_child child;
     SPAWN(draws_from_one_buffer, &child);
-    CHECK_CHILD_OR_SKIP(&child);
+    check_child(&child);
+}
+
+// ---- one buffer of every usage the device has, as a draw's vertex, index, uniform and storage buffer
+
+// A quad's position from a vertex buffer, coloured by the sum of a uniform binding's colour and a storage binding's,
+// opaque.
+static const char summed_wgsl[] = "struct Colour { value: vec4f }\n"
+                                  "@group(0) @binding(0) var<uniform> given: Colour;\n"
+                                  "@group(0) @binding(1) var<storage, read> stored: Colour;\n"
+                                  "@vertex fn vs(@location(0) position: vec2f) -> @builtin(position) vec4f {\n"
+                                  "    return vec4f(position, 0, 1);\n"
+                                  "}\n"
+                                  "@fragment fn fs() -> @location(0) vec4f {\n"
+                                  "    return vec4f(given.value.rgb + stored.value.rgb, 1);\n"
+                                  "}\n";
+
+// The target's corners, and the two triangles over them.
+static const float corners[] = {-1, 1, 1, 1, -1, -1, 1, -1};
+static const uint16_t corner_indices[] = {0, 1, 2, 2, 1, 3};
+
+// Green and blue summed, as the target reads it.
+#define CYAN {255, 255, 0, 255}
+
+// What the render callback draws: the quad over the whole target from the buffer of every usage, indexed, and once
+// asked, an indirect draw from it too.
+static struct {
+    cog_gfx_pipeline pipeline;
+    cog_gfx_buffer all;
+    bool indirect;
+} summed;
+
+static void render_summed(void *, cog_gfx_texture target) {
+    cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
+    cog_gfx_set_pipeline(summed.pipeline);
+    cog_gfx_set_vertex_buffers(&summed.all, 1);
+    cog_gfx_set_index_buffer(summed.all, COG_GFX_INDEX_U16);
+    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = summed.all, .offset = 256, .size = 16});
+    cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = summed.all, .offset = 512, .size = 16});
+    cog_gfx_draw_indexed(16, 6, 1);
+    if (summed.indirect) {
+        summed.indirect = false;
+        cog_gfx_draw_indexed_indirect(summed.all, 0);
+    }
+    cog_gfx_pass_end();
+    probe_read(target);
+}
+
+// A buffer of every usage holding the corners from 0, their indices from 32, so from index 16, green at 256 and blue
+// at 512, each where a binding may start; made, and its pipeline with it: whether both are ready, false if the engine
+// quits first.
+static bool settle_summed(void) {
+    uint8_t bytes[512 + 16] = {};
+    memcpy(bytes, corners, sizeof corners);
+    memcpy(bytes + 32, corner_indices, sizeof corner_indices);
+    memcpy(bytes + 256, green, 16);
+    memcpy(bytes + 512, blue, 16);
+    summed.all = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_ALL, COG_BYTES(bytes));
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), summed_wgsl, nullptr, 0);
+    summed.pipeline = cog_gfx_pipeline_create(
+        cog_new_resource_id(),
+        &(cog_gfx_pipeline_desc){.shader = shader,
+                                 .vertex = "vs",
+                                 .fragment = "fs",
+                                 .buffers[0] = {.stride = 8, .attributes = {{0, COG_GFX_VERTEX_FLOAT32X2, 0}}},
+                                 .color[0] = COG_GFX_FORMAT_BGRA8_SRGB});
+    while (cog_gfx_pipeline_get_state(summed.pipeline) == COG_RESOURCE_PENDING ||
+           state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING)
+        if (!cog_test_step()) return false;
+    return cog_gfx_pipeline_get_state(summed.pipeline) == COG_RESOURCE_READY &&
+           state_of(summed.all.id, &cog_gfx_buffer_resource) == COG_RESOURCE_READY;
+}
+
+// The buffer serves the draw on every device; INDIRECT is among its GPU buffer's usages, and gfx's record of them,
+// where the device makes indirect buffers alone.
+static void serving_every_usage(void) {
+    CHECK(settle_summed());
+    PROBE(LEFT(CYAN), RIGHT(CYAN));
+    const cog_gfx_object *buffer =
+        cog_resource_object(summed.all.id, &cog_gfx_buffer_resource, "test", nullptr, nullptr);
+    bool indirect = device_makes_indirect_buffers();
+    CHECK_EQ_INT(indirect, (wgpuBufferGetUsage(buffer->gpu) & WGPUBufferUsage_Indirect) != 0);
+    CHECK_EQ_INT(indirect, (buffer->usage & COG_GFX_BUFFER_INDIRECT) != 0);
+}
+
+BODY(serving_every_usage)
+
+TEST_CHILD(serves_every_usage_from_one_buffer) {
+    cog_on_render(render_summed, nullptr);
+    run_offscreen(body_serving_every_usage);
+}
+
+TEST(a_buffer_of_every_usage_serves_a_draw_as_vertex_index_uniform_and_storage_buffer_with_indirect_if_the_device_has) {
+    struct test_child child;
+    SPAWN(serves_every_usage_from_one_buffer, &child);
+    check_child(&child);
+}
+
+// ---- an indirect buffer, and an indirect draw from one of every usage, where the device lacks indirect buffers
+
+// What the child prints where the device makes indirect buffers, as it then refuses neither.
+static const char makes_indirect[] = "the device makes indirect buffers\n";
+
+// The indirect buffer fails, and the indirect draw from the buffer of every usage is refused, while its indexed draw
+// goes on: the test reads what they log.
+static void refusing_indirect(void) {
+    if (device_makes_indirect_buffers()) {
+        printf("%s", makes_indirect);
+        return;
+    }
+    const uint32_t args[5] = {6, 1, 16, 0, 0};
+    cog_gfx_buffer indirect = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    CHECK(settle_summed());
+    while (state_of(indirect.id, &cog_gfx_buffer_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_RESOURCE_FAILED, state_of(indirect.id, &cog_gfx_buffer_resource));
+    summed.indirect = true;
+    PROBE(LEFT(CYAN), RIGHT(CYAN));
+}
+
+BODY(refusing_indirect)
+
+TEST_CHILD(refuses_indirect_without_indirect_buffers) {
+    cog_on_render(render_summed, nullptr);
+    run_offscreen(body_refusing_indirect);
+}
+
+TEST(an_indirect_buffer_fails_and_one_of_every_usage_draws_but_not_indirectly_where_the_device_lacks_indirect_buffers) {
+    struct test_child child;
+    SPAWN(refuses_indirect_without_indirect_buffers, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    const char *output = after_version(&child);
+    if (strcmp(output, makes_indirect) == 0) SKIP("the device makes indirect buffers, so it refuses neither");
+    // The indirect buffer's failure, logged with its handle and the device's reason, then the draw's refusal.
+    static const char failed[] = "ERROR: buffer 0x",
+                      refused[] = "ERROR: cog_gfx_draw_indexed_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT "
+                                  "usage\n";
+    size_t length = strlen(output);
+    CHECK(strncmp(output, failed, strlen(failed)) == 0);
+    CHECK(strstr(output, "INDIRECT_EXECUTION") != nullptr);
+    CHECK(length > strlen(refused) && strcmp(output + length - strlen(refused), refused) == 0);
 }
 
 // ---- an update from a background job

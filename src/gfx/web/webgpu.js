@@ -404,6 +404,7 @@ cogImports.wgpuDeviceCreateBuffer = (device, descriptor) => {
 
 cogImports.wgpuBufferDestroy = (buffer) => objectOf(buffer).destroy();
 cogImports.wgpuBufferGetSize = (buffer) => BigInt(objectOf(buffer).size);
+cogImports.wgpuBufferGetUsage = (buffer) => BigInt(objectOf(buffer).usage);
 cogImports.wgpuBufferGetMapState = (buffer) => enumValue("WGPUBufferMapState", objectOf(buffer).mapState);
 
 // For webgpu.c: a handle's references, so it frees the copies of a buffer's mapped ranges before its last release.

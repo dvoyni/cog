@@ -15,6 +15,11 @@
 WGPUDevice cog_gfx_device(void);
 WGPUQueue cog_gfx_queue(void);
 
+// Whether the device makes buffers of INDIRECT usage, which wgpu makes only where the adapter has its
+// INDIRECT_EXECUTION downlevel flag, as the iOS Simulator's Metal has not: natively asked as each device is made, the
+// one made after a loss included; on the web always, as every browser's WebGPU has indirect buffers.
+bool cog_gfx_makes_indirect_buffers(void);
+
 // Catches the device's errors from here to cog_gfx_caught or cog_gfx_object_caught, which ends the catch. Natively the
 // device answers at once: cog_gfx_caught is false, with the first error's message in why, if an error came. On the
 // web the answer comes in a later frame, from wgpuInstanceProcessEvents: cog_gfx_caught is true, and an error that

@@ -147,6 +147,24 @@ bool cog_gfx_is_format_supported(cog_gfx_format format) {
            __atomic_load_n(&supported_formats, __ATOMIC_ACQUIRE) & ((uint64_t)1 << format);
 }
 
+// Whether the device makes indirect buffers, asked as it is made. The main thread's.
+static bool indirect_buffers;
+
+// Keeps whether the device just made makes a buffer of INDIRECT usage, by making one inside the error scopes:
+// wgpu-native refuses it where the adapter lacks the INDIRECT_EXECUTION downlevel flag, which its webgpu.h and wgpu.h
+// give no way to ask.
+static void keep_indirect_buffers(void) {
+    cog_gfx_catch_errors();
+    wgpuBufferRelease(
+        wgpuDeviceCreateBuffer(gpu.device, &(WGPUBufferDescriptor){.usage = WGPUBufferUsage_Indirect, .size = 16}));
+    char why[cog_gfx_why_size];
+    indirect_buffers = cog_gfx_caught(why);
+}
+
+bool cog_gfx_makes_indirect_buffers(void) {
+    return indirect_buffers;
+}
+
 // The device's loss, called once: counted unless the instance's end cancelled its callback, or its creation failed.
 static void device_lost(WGPUDevice const *, WGPUDeviceLostReason reason, WGPUStringView, void *, void *) {
     if (reason == WGPUDeviceLostReason_CallbackCancelled || reason == WGPUDeviceLostReason_FailedCreation) return;
@@ -318,6 +336,7 @@ static void make_device(WGPUSurface compatible) {
     if (!(gpu.adapter = adapter.given)) cannot_go_on("no GPU adapter", adapter.why);
     answer device = request_device(gpu.adapter);
     if (!(gpu.device = device.given)) cannot_go_on("no GPU device", device.why);
+    keep_indirect_buffers();
     keep_adapter_info(gpu.adapter);
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
     cog_gfx_upload_waiting();
@@ -564,6 +583,7 @@ static void replace_device(void) {
         if ((gpu.adapter = adapter.given)) device = request_device(gpu.adapter);
     }
     if (!(gpu.device = device.given)) cannot_go_on("the lost GPU device cannot be made again", device.why);
+    keep_indirect_buffers();
     gpu.queue = wgpuDeviceGetQueue(gpu.device);
     gpu.config.device = gpu.device;
     gpu.reconfigure = true;

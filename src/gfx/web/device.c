@@ -311,6 +311,10 @@ WGPUQueue cog_gfx_queue(void) {
     return gpu.queue;
 }
 
+bool cog_gfx_makes_indirect_buffers(void) {
+    return true;
+}
+
 // ---- Frames
 
 // Destroys the device for a loss cog_test_lose_device asked for, if there is one, then delivers the answers that came

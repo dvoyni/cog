@@ -511,14 +511,15 @@ COG_API COG_THREADSAFE cog_gfx_format cog_gfx_get_screen_format(void);          
 COG_API COG_THREADSAFE void cog_on_gfx_lost(cog_event_fn fn, void *payload);
 
 typedef enum cog_gfx_buffer_usage {
-    COG_GFX_BUFFER_ALL = 0,       // every usage below
+    COG_GFX_BUFFER_ALL = 0,       // every usage below the device has
     COG_GFX_BUFFER_VERTEX = 1, COG_GFX_BUFFER_INDEX = 2, COG_GFX_BUFFER_UNIFORM = 4,
     COG_GFX_BUFFER_STORAGE = 8,   // read-only or, in compute, read-write; decided by the WGSL declaration
     COG_GFX_BUFFER_INDIRECT = 16, // draw and dispatch arguments, usually written by compute
 } cog_gfx_buffer_usage;
 
 // usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
-// Metal is, fails an INDIRECT buffer, its reason logged, and so an ALL one and a "*.bin" file's.
+// Metal is, fails an INDIRECT buffer, its reason logged, and makes an ALL one, as a "*.bin" file's, without INDIRECT,
+// silently: indirect draws and dispatches refuse it there. The web's device has indirect execution.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_API COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
 // Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer
