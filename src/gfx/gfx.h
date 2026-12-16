@@ -964,6 +964,33 @@ uint32_t cog_gfx_next_codepoint(const char **text);
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;
 
+// Texts (api.md, Fonts; architecture.md, Graphics, Fonts), text.c's: a font, a string and a style, laid out by
+// cog_gfx_font_layout_text on the main thread, at step 2 of the next frame after its create or update, or at once
+// inside the render callback, or at step 2 of the first frame after its font's id has loaded. Its layout waits there
+// until none of its glyphs is pending, and then becomes whole: the layout the text draws, which its first turns READY.
+// One whole layout replaces the one before, so an update keeps the layout before until the new one is whole. A font
+// that failed, or went, fails the text, logged.
+extern const cog_resource_type cog_gfx_text_resource;
+
+// A text's whole layout, which never changes once whole.
+typedef struct cog_gfx_text_layout {
+    cog_gfx_font font;            // the text's font, which laid it out
+    uint64_t generation;          // 1 for the text's first whole layout, and one more for each after
+    uint32_t refs;                // its text's and each cog_gfx_text_hold_layout's, atomically
+    uint32_t count;
+    cog_gfx_text_glyph glyphs[];  // as cog_gfx_font_layout_text gives them
+} cog_gfx_text_layout;
+
+// The whole layout text draws, held until cog_gfx_text_layout_drop: NULL before its first, and for 0, a failed text
+// silently and a stale one, failing call. *settled says whether no other is to come for what it was last asked for:
+// its whole layout is of the string and style last given, or it failed. From any thread; NULL is dropped silently.
+const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled);
+void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout);
+
+// Whether a glyph of layout from *from on is pending, as until it is uploaded, or again after a device loss until its
+// font has rasterized it again; *from moves past the glyphs before it that are not, a failed one drawn as none.
+bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from);
+
 // The device's, all the main thread's. Whether it has been made; whether the render callback runs; and making and
 // releasing an object's GPU object: false with the device's reason in why when it refused it.
 constexpr size_t cog_gfx_why_size = 512;

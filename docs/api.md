@@ -880,7 +880,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -938,6 +938,19 @@ COG_THREADSAFE cog_vec2             cog_gfx_font_measure_text(cog_gfx_font font,
 COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                              const cog_gfx_text_style *style,
                                                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+// Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
+// cog_gfx_font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
+// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
+// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
+
+COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                                                      const cog_gfx_text_style *style);
+COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
+                                                      const cog_gfx_text_style *style);
+COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
+COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
 ```
 
 ### Shaders
