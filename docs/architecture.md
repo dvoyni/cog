@@ -986,7 +986,7 @@ CI:
 
 Before each release:
 
-- The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and WSL, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once Shipping can sign one.
+- The full suite runs natively on the owner's machines, where nothing skips for want of a GPU or focus: `zig build test` on macOS, Windows and Linux, the offscreen tests on an Android phone through `adb shell`, and a test app on an iPhone once Shipping can sign one.
 - The checklist runs the web in Chrome, Edge and Firefox on Windows, in Chrome, Firefox and Safari on macOS, in Chrome on Android and in Safari on iOS.
 - `docs/checklist.md` lists what tests cannot judge. Its exact items are written with the release game, and each release copies it into its issue and ticks it there, per platform, but for its notarized macOS section, which needs a paid Apple Developer Program membership, for a Developer ID and Apple's notary service, and is copied only once the owner has one. It covers:
   - each example and the release game running;
