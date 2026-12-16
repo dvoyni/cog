@@ -44,7 +44,7 @@ static struct {
     {"ball", "cog:meshes/sphere", {0.3f, 0.3f, 0.9f}, {1.5f, 0.5f, -4}, {1, 1, 1}},
 };
 enum { MESHES = sizeof meshes / sizeof meshes[0] };
-static cog_node mesh_nodes[MESHES];   // made in main
+static cog_legacy_node mesh_nodes[MESHES];   // made in main
 
 // The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its struct: a vec4f, a vec3f with the
 // f32 after it in its last 4 bytes, one more f32, and padding to a multiple of 16 bytes.
@@ -65,11 +65,11 @@ static cog_material lit(cog_vec3 base_color) {
 }
 
 // A node of the scene drawing mesh with material, at position, scaled by scale.
-static cog_node mesh_node(const char *mesh, cog_vec3 color, cog_vec3 position, cog_vec3 scale) {
-    cog_node node = cog_node_create(scene, (cog_node){0});
-    cog_node_set_mesh(node, cog_mesh_get(mesh));
-    cog_node_set_material(node, lit(color));
-    cog_node_set_transform(node, position, cog_quat_identity(), scale);
+static cog_legacy_node mesh_node(const char *mesh, cog_vec3 color, cog_vec3 position, cog_vec3 scale) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_mesh(node, cog_mesh_get(mesh));
+    cog_legacy_node_set_material(node, lit(color));
+    cog_legacy_node_set_transform(node, position, cog_quat_identity(), scale);
     return node;
 }
 
@@ -104,9 +104,9 @@ static void update(void *payload) {
     // Each mesh's bounds under its node's world transform, and its label above them, its top left at the box's top
     // left front corner raised a little.
     for (int i = 0; i < MESHES; i++) {
-        cog_node node = mesh_nodes[i];
-        cog_box bounds = cog_mesh_get_bounds(cog_node_get_mesh(node));
-        cog_mat4 world = cog_node_get_world_transform(node);
+        cog_legacy_node node = mesh_nodes[i];
+        cog_box bounds = cog_mesh_get_bounds(cog_legacy_node_get_mesh(node));
+        cog_mat4 world = cog_legacy_node_get_world_transform(node);
         cog_scene_debug_box(scene, bounds, world, WHITE, 0);
         cog_vec3 corner = cog_mat4_transform_point(world, (cog_vec3){bounds.min.x, bounds.max.y, bounds.max.z});
         cog_scene_debug_text(scene, cog_vec3_add(corner, (cog_vec3){0, 0.6f, 0}), meshes[i].name, WHITE, 0);
@@ -157,22 +157,22 @@ int main(void) {
     cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
 
     // Above and in front of the meshes, looking down on them by 22 degrees; it draws the ground's layer too.
-    cog_node camera = cog_node_create(scene, (cog_node){0});
-    cog_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50),
+    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50),
                                               .layers = PICKED | GROUND, .clear_color = {14, 16, 24, 255}});
-    cog_node_set_transform(camera, (cog_vec3){0, 4, 9},
+    cog_legacy_node_set_transform(camera, (cog_vec3){0, 4, 9},
                            cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), (cog_vec3){1, 1, 1});
 
     // A directional light slanting from the front left, lighting both layers.
-    cog_node sun = cog_node_create(scene, (cog_node){0});
-    cog_node_set_rotation(sun, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0));
-    cog_node_set_light(sun, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND});
+    cog_legacy_node sun = cog_legacy_node_create(scene, (cog_legacy_node){0});
+    cog_legacy_node_set_rotation(sun, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0));
+    cog_legacy_node_set_light(sun, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND});
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
     // are not lost in it.
-    cog_node ground = mesh_node("cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f}, (cog_vec3){0, -0.02f, -5},
+    cog_legacy_node ground = mesh_node("cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f}, (cog_vec3){0, -0.02f, -5},
                                 (cog_vec3){40, 1, 30});
-    cog_node_set_layers(ground, GROUND);
+    cog_legacy_node_set_layers(ground, GROUND);
 
     for (int i = 0; i < MESHES; i++)
         mesh_nodes[i] = mesh_node(meshes[i].mesh, meshes[i].color, meshes[i].position, meshes[i].scale);

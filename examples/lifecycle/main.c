@@ -41,7 +41,7 @@ static const cog_color background = {20, 22, 34, 255}, yellow = {250, 210, 40, 2
 
 static cog_scene scene;
 static cog_gfx_font font;
-static cog_node status, last_event;
+static cog_legacy_node status, last_event;
 static const cog_gfx_text_style status_style = {.size = 28};
 
 static unsigned losses, updates, closes;
@@ -129,13 +129,13 @@ static cog_gfx_texture create_unmanaged_texture(void) {
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
     cog_log(COG_LOG_INFO, "%s", text);
-    cog_node_set_text(last_event, font, text, &status_style);
+    cog_legacy_node_set_text(last_event, font, text, &status_style);
 }
 
 static void show_status(void) {
     char text[64];
     snprintf(text, sizeof text, "devices lost: %u", losses);
-    cog_node_set_text(status, font, text, &status_style);
+    cog_legacy_node_set_text(status, font, text, &status_style);
 }
 
 // The save: the count of losses and of seconds run. The write copies its data, and goes on after its file is closed;
@@ -200,31 +200,31 @@ static void update(void *) {
 // ---- the scene
 
 // A text node at (x, y), centred there.
-static cog_node text_at(float x, float y, const char *text, float size) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_text(node, font, text, &(cog_gfx_text_style){.size = size});
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
+static cog_legacy_node text_at(float x, float y, const char *text, float size) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_text(node, font, text, &(cog_gfx_text_style){.size = size});
+    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
     return node;
 }
 
 // A node at x of the row, its label under it.
-static cog_node item(float x, const char *label) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_position(node, (cog_vec3){x, 40, 0});
+static cog_legacy_node item(float x, const char *label) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_position(node, (cog_vec3){x, 40, 0});
     text_at(x, 40 - SHOWN / 2.0f - 24, label, 20);
     return node;
 }
 
 // A quad showing texture, unlit and sampled nearest.
-static void show_texture(cog_node node, cog_gfx_texture texture) {
+static void show_texture(cog_legacy_node node, cog_gfx_texture texture) {
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_get("cog:shaders/unlit")});
     cog_material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = texture});
     cog_material_set_binding(material, "material_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_node_set_material(node, material);
-    cog_node_set_scale(node, (cog_vec3){SHOWN, SHOWN, 1});
+    cog_legacy_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_scale(node, (cog_vec3){SHOWN, SHOWN, 1});
 }
 
 int main(void) {
@@ -235,7 +235,7 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
+    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background});
 
     atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
@@ -252,19 +252,19 @@ int main(void) {
     unmanaged_res = cog_new_resource_id();
     show_texture(item(-240, "unmanaged texture"), create_unmanaged_texture());
 
-    cog_node_set_sprite(item(0, "managed sprite"), cog_gfx_sprite_get("gen/gems/ruby"), (cog_vec2){SHOWN, SHOWN});
-    cog_node_set_sprite(item(240, "managed sprite"), cog_gfx_sprite_get("gen/gems/emerald"),
+    cog_legacy_node_set_sprite(item(0, "managed sprite"), cog_gfx_sprite_get("gen/gems/ruby"), (cog_vec2){SHOWN, SHOWN});
+    cog_legacy_node_set_sprite(item(240, "managed sprite"), cog_gfx_sprite_get("gen/gems/emerald"),
                         (cog_vec2){SHOWN, SHOWN});
 
     disc(ring, (cog_color){235, 235, 245, 255}, SIZE / 4.0f);
     unmanaged_sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(ring), (cog_size){SIZE, SIZE},
                                             nullptr);   // copied
-    cog_node_set_sprite(item(480, "unmanaged sprite"), unmanaged_sprite, (cog_vec2){SHOWN, SHOWN});
+    cog_legacy_node_set_sprite(item(480, "unmanaged sprite"), unmanaged_sprite, (cog_vec2){SHOWN, SHOWN});
 
     text_at(0, 260, "the device is lost every 5 seconds; close the window twice to quit", 24);
     status = text_at(0, -180, "", status_style.size);
     show_status();
-    cog_node_set_text_color(status, yellow);
+    cog_legacy_node_set_text_color(status, yellow);
     last_event = text_at(0, -240, "", status_style.size);
     note("started");
 

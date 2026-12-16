@@ -1,6 +1,6 @@
-// Sprite nodes (api.md, scene; architecture.md, Scene, Sprites): cog_node_set_sprite sets the quad, writes the sprite's
+// Sprite nodes (api.md, scene; architecture.md, Scene, Sprites): cog_legacy_node_set_sprite sets the quad, writes the sprite's
 // CogSprite at offset 0 of the node's material instance data, and sets the scene's sprite material for its atlas;
-// cog_node_set_sprite_color writes the CogSprite's colour.
+// cog_legacy_node_set_sprite_color writes the CogSprite's colour.
 //
 // Scene keeps one sprite material per atlas, cog_scene_atlas_material's: cog:shaders/sprite, alpha blending, and the
 // atlas's texture with a sampler of the atlas's filter bound in group 1. A node's own material, one that is none of
@@ -31,7 +31,7 @@ static_assert(sizeof(cog_color) == sizeof(uint32_t));
 
 // Sets node, whose record is record, to draw the placed sprite of info at size, {0, 0} its pixel size: the quad, its
 // atlas's material unless node has its own, and its CogSprite at offset 0, in the colour node holds, else white.
-static void set(cog_node node, cog_scene_sprite_node *record, const cog_gfx_sprite_info *info, cog_vec2 size,
+static void set(cog_legacy_node node, cog_scene_sprite_node *record, const cog_gfx_sprite_info *info, cog_vec2 size,
                 const char *call) {
     bool pixel_size = size.x == 0 && size.y == 0;
     if (pixel_size) size = (cog_vec2){(float)info->size.w, (float)info->size.h};
@@ -50,16 +50,16 @@ static void set(cog_node node, cog_scene_sprite_node *record, const cog_gfx_spri
     static cog_mesh quad;
     static cog_gfx_shader shader;
     if (!quad.id) quad = cog_mesh_get("cog:meshes/quad"), shader = cog_gfx_shader_get("cog:shaders/sprite");
-    cog_node_set_mesh(node, quad);
-    cog_material material = cog_node_get_material(node);
+    cog_legacy_node_set_mesh(node, quad);
+    cog_material material = cog_legacy_node_get_material(node);
     if (!material.id || cog_scene_material_kept(material))
-        cog_node_set_material(node, cog_scene_atlas_material(info->atlas, shader, COG_SPRITE_INSTANCE_SIZE, call));
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(data));
+        cog_legacy_node_set_material(node, cog_scene_atlas_material(info->atlas, shader, COG_SPRITE_INSTANCE_SIZE, call));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(data));
     record->holds = COG_SCENE_SPRITE_WHOLE;
 }
 
-void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size) {
-    static const char call[] = "cog_node_set_sprite";
+void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog_vec2 size) {
+    static const char call[] = "cog_legacy_node_set_sprite";
     if (!cog_scene_node_usable(node, call) || !sprite.id) return;
     cog_resource_state state;
     cog_gfx_sprite_info info;
@@ -72,19 +72,19 @@ void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size) {
     if (now)
         set(node, record, &info, size, call);
     else
-        cog_node_set_mesh(node, (cog_mesh){});
+        cog_legacy_node_set_mesh(node, (cog_mesh){});
 }
 
-void cog_node_set_sprite_color(cog_node node, cog_color color) {
+void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color) {
     cog_scene_sprite_node *record = cog_scene_attach(node, COG_SCENE_SPRITE, __func__);
     if (!record) return;
     // R, G, B and A a byte each from the lowest, as CogSprite's colour holds them.
-    cog_node_set_material_instance_data(node, color_at, COG_BYTES(color));
+    cog_legacy_node_set_material_instance_data(node, color_at, COG_BYTES(color));
     if (record->holds < COG_SCENE_SPRITE_COLOR) record->holds = COG_SCENE_SPRITE_COLOR;
 }
 
 void cog_scene_sprites_resolve(cog_scene scene) {
-    static const char call[] = "cog_node_set_sprite";
+    static const char call[] = "cog_legacy_node_set_sprite";
     const cog_scene_table *table = cog_scene_get_table(scene, COG_SCENE_SPRITE, call);
     // Setting a sprite attaches nothing of the sprite kind, so the table stays as it is.
     for (uint32_t i = 0; table && i < table->count; i++) {
@@ -98,7 +98,7 @@ void cog_scene_sprites_resolve(cog_scene scene) {
     }
 }
 
-bool cog_scene_sprite_whole(cog_node node, const char *call) {
+bool cog_scene_sprite_whole(cog_legacy_node node, const char *call) {
     const cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, call);
     return record && record->holds == COG_SCENE_SPRITE_WHOLE;
 }
@@ -111,7 +111,7 @@ static void widen(float low, float high, float size, float pivot, float *min, fl
     *max = fmaxf(*max, fmaxf(a, b));
 }
 
-cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call) {
+cog_box cog_scene_sprite_bounds(cog_legacy_node node, cog_box bounds, const char *call) {
     if (!cog_scene_sprite_whole(node, call)) return bounds;
     cog_scene_sprite sprite;
     memcpy(&sprite, cog_scene_node_instance_data(node).ptr, sizeof sprite);

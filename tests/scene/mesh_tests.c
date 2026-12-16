@@ -54,30 +54,30 @@ TEST(an_update_of_vertices_not_whole_strides_or_indices_not_in_threes_or_past_th
 TEST(a_stale_mesh_in_update_get_bounds_or_set_mesh_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
     EXPECT_ERROR("cog_mesh_update: resource 0x");
     EXPECT_ERROR("cog_mesh_get_bounds: resource 0x");
-    EXPECT_ERROR("cog_node_set_mesh: resource 0x");
+    EXPECT_ERROR("cog_legacy_node_set_mesh: resource 0x");
     cog_mesh stale = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     cog_mesh_destroy(stale);
     cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_node_set_mesh(node, quad);
+    cog_legacy_node_set_mesh(node, quad);
     cog_mesh_update(stale, COG_BYTES(triangle), (cog_bytes){});
     CHECK(strstr(cog_get_last_error(), "cog_mesh_update: resource 0x") && strstr(cog_get_last_error(), " is stale"));
     cog_box bounds = cog_mesh_get_bounds(stale);
     CHECK_EQ_FLOAT(0, bounds.min.x, 0);
     CHECK_EQ_FLOAT(0, bounds.max.x, 0);
-    cog_node_set_mesh(node, stale);
-    CHECK(strstr(cog_get_last_error(), "cog_node_set_mesh: resource 0x") && strstr(cog_get_last_error(), " is stale"));
-    CHECK_EQ_UINT(quad.id, cog_node_get_mesh(node).id);
+    cog_legacy_node_set_mesh(node, stale);
+    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_mesh: resource 0x") && strstr(cog_get_last_error(), " is stale"));
+    CHECK_EQ_UINT(quad.id, cog_legacy_node_get_mesh(node).id);
     // Handle 0: nothing, and nothing logged; on a node it removes the mesh.
     char last[256];
     snprintf(last, sizeof last, "%s", cog_get_last_error());
     cog_mesh_update((cog_mesh){}, COG_BYTES(triangle), (cog_bytes){});
     bounds = cog_mesh_get_bounds((cog_mesh){});
     CHECK_EQ_FLOAT(0, bounds.max.y, 0);
-    cog_node_set_mesh(node, (cog_mesh){});
+    cog_legacy_node_set_mesh(node, (cog_mesh){});
     CHECK_EQ_STR(last, cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
+    CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
     cog_scene_destroy(scene);
 }
 
@@ -94,12 +94,12 @@ TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
 #include "offscreen.h"
 
 // A node picks which attribute a test material outputs by its instance data: a u32 at offset 0.
-static cog_node pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(node, mesh);
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){size, size, size});
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(which));
+static cog_legacy_node pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
+    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    cog_legacy_node_set_mesh(node, mesh);
+    cog_legacy_node_set_material(node, material);
+    cog_legacy_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){size, size, size});
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(which));
     return node;
 }
 
@@ -469,7 +469,7 @@ static void updating(void) {
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
     updated = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
-    cog_node node = pick(updated, unlit, 0, 0, 100, 0);
+    cog_legacy_node node = pick(updated, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
@@ -479,7 +479,7 @@ static void updating(void) {
     square_at(0, many, positions, indices);
     cog_mesh_update(updated, (cog_bytes){positions, sizeof positions}, COG_BYTES(indices));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(40, -40), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(updated.id, cog_node_get_mesh(node).id);
+    CHECK_EQ_UINT(updated.id, cog_legacy_node_get_mesh(node).id);
     const cog_scene_mesh *drawn = cog_scene_mesh_ready(updated, "test");
     CHECK_EQ_INT(COG_GFX_INDEX_U32, drawn->index_format);
     CHECK_EQ_UINT(many, drawn->vertex_count);
@@ -670,17 +670,17 @@ static void showing_built_ins(void) {
     }
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_material material = settled_material(faces_wgsl);
-    cog_node nodes[face_count];
+    cog_legacy_node nodes[face_count];
     for (uint32_t i = 0; i < face_count; i++) {
         nodes[i] = pick(cog_mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
-        cog_node_set_rotation(nodes[i], cog_quat_from_axis_angle(faces[i].axis, faces[i].angle));
+        cog_legacy_node_set_rotation(nodes[i], cog_quat_from_axis_angle(faces[i].axis, faces[i].angle));
     }
     CHECK(cog_test_step());
     // The normals and the tangents at each centre; the UVs up and left of it, from the top left of the face.
     probe_point points[face_count];
     for (uint32_t which = 0; which < 3; which++) {
         for (uint32_t i = 0; i < face_count; i++) {
-            cog_node_set_material_instance_data(nodes[i], 0, COG_BYTES(which));
+            cog_legacy_node_set_material_instance_data(nodes[i], 0, COG_BYTES(which));
             int32_t x = (int32_t)shown_x(i), y = 0;
             cog_vec4 expected = encoded(which == 2 ? faces[i].tangent : faces[i].normal);
             if (which == 1 && i < face_count - 1) {

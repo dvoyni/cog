@@ -26,7 +26,7 @@ typedef enum cog_scene_kind {
 
 typedef struct cog_scene_table {
     unsigned char *records; // count records of the kind's size, packed
-    cog_node *nodes;        // each record's node
+    cog_legacy_node *nodes; // each record's node
     uint32_t count, capacity;
 } cog_scene_table;
 
@@ -34,32 +34,32 @@ typedef struct cog_scene_table {
 // a call from a background job's item, does nothing and fails call.
 
 // node's record of kind, added zero-filled if it had none. NULL if node cannot be used.
-void *cog_scene_attach(cog_node node, cog_scene_kind kind, const char *call);
+void *cog_scene_attach(cog_legacy_node node, cog_scene_kind kind, const char *call);
 
 // Removes node's record of kind, if it has one.
-void cog_scene_detach(cog_node node, cog_scene_kind kind, const char *call);
+void cog_scene_detach(cog_legacy_node node, cog_scene_kind kind, const char *call);
 
 // node's record of kind: NULL if it has none or cannot be used.
-void *cog_scene_get_record(cog_node node, cog_scene_kind kind, const char *call);
+void *cog_scene_get_record(cog_legacy_node node, cog_scene_kind kind, const char *call);
 
 // scene's table of kind, NULL if scene cannot be used.
 const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
 
 // Whether node can be used by call: false for 0 silently, and for a stale node or a call from a background job's item,
 // failing call.
-bool cog_scene_node_usable(cog_node node, const char *call);
+bool cog_scene_node_usable(cog_legacy_node node, const char *call);
 
-// node's material instance data as written so far by cog_node_set_material_instance_data, from offset 0: what was
+// node's material instance data as written so far by cog_legacy_node_set_material_instance_data, from offset 0: what was
 // never written reads zero, and empty for none. Bytes past its material's instance_size are kept, for render to drop.
 // Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
-cog_bytes cog_scene_node_instance_data(cog_node node);
+cog_bytes cog_scene_node_instance_data(cog_legacy_node node);
 
 // Whether node and every node above it are visible. False, silently, for a node that cannot be used.
-bool cog_scene_node_shown(cog_node node);
+bool cog_scene_node_shown(cog_legacy_node node);
 
 // Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
-bool cog_scene_node_drawn(cog_node node, uint32_t layers);
+bool cog_scene_node_drawn(cog_legacy_node node, uint32_t layers);
 
 // How many world transforms have been computed so far, across every scene: for tests, which see a read of an unchanged
 // node compute none.
@@ -122,20 +122,20 @@ typedef struct cog_scene_inspected_draw {
     cog_material material;
     cog_gfx_pipeline pipeline; // the material's for the pass, its mesh's layout and the pass's targets
     uint32_t instance_count;
-    const cog_node *nodes; // each instance's node, in instance order
+    const cog_legacy_node *nodes; // each instance's node, in instance order
 } cog_scene_inspected_draw;
 
 typedef struct cog_scene_inspected_pass {
     const char *name;
     cog_scene scene;
-    cog_node camera_node;      // {0} for a pass's own view
-    cog_mat4 view, projection; // the view drawn from
-    uint32_t layers;           // the layers it drew, 0 read as 1
-    cog_gfx_bind bindings[8];  // group 2, as the pass gave them
+    cog_legacy_node camera_node; // {0} for a pass's own view
+    cog_mat4 view, projection;   // the view drawn from
+    uint32_t layers;             // the layers it drew, 0 read as 1
+    cog_gfx_bind bindings[8];    // group 2, as the pass gave them
     uint32_t binding_count;
     const cog_scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
-    const cog_node *culled; // in its layers, but with world bounds outside its frustum
+    const cog_legacy_node *culled; // in its layers, but with world bounds outside its frustum
     uint32_t culled_count;
 } cog_scene_inspected_pass;
 
@@ -181,8 +181,8 @@ cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size);
 // A scene's cameras sorted by order, as cog_scene_get_cameras lists them, kept with its rendering state: each list
 // made since its last prepare stays valid until the next.
 typedef struct cog_scene_cameras {
-    cog_arena *arena;      // the lists made since the last prepare, NULL until the first
-    const cog_node *nodes; // the last list made, NULL for none
+    cog_arena *arena;             // the lists made since the last prepare, NULL until the first
+    const cog_legacy_node *nodes; // the last list made, NULL for none
     uint32_t count;
 } cog_scene_cameras;
 
@@ -215,13 +215,13 @@ static_assert(sizeof(cog_scene_light) == 64);
 // rendering state, from the scene's create to its destroy.
 typedef struct cog_scene_lights {
     cog_scene_light *lights; // in the light table's order
-    cog_node *nodes;         // each light's node
+    cog_legacy_node *nodes;  // each light's node
     uint32_t count, capacity;
     // Each camera's visible lights' nodes: cameras[i]'s are the visible_counts[i] from visible + i * count.
-    cog_node *cameras;
+    cog_legacy_node *cameras;
     uint32_t *visible_counts;
     uint32_t camera_count, camera_capacity;
-    cog_node *visible;
+    cog_legacy_node *visible;
     uint32_t visible_capacity;
 } cog_scene_lights;
 
@@ -237,7 +237,7 @@ uint32_t cog_scene_lights_cull(const cog_scene_lights *lights, cog_mat4 view_pro
 
 // Keeps the lights camera_node's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after
 // a collect, up to its camera_count.
-void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_node camera_node, cog_mat4 view_projection);
+void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_legacy_node camera_node, cog_mat4 view_projection);
 
 // scene's lights (render.c), NULL if scene cannot be used.
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
@@ -423,7 +423,7 @@ typedef struct cog_scene_animation_data {
 // The animation fields of node's CogNode, each of its animations' data added to data the first time data's pack sees
 // it. An animation not READY, such as one whose id still loads, reads as none; a stale one fails call. Zero for a node
 // playing nothing. The render callback's.
-cog_scene_gpu_animations cog_scene_node_animations(cog_node node, cog_scene_animation_data *data, const char *call);
+cog_scene_gpu_animations cog_scene_node_animations(cog_legacy_node node, cog_scene_animation_data *data, const char *call);
 
 // Flipbooks (animation.c; api.md, scene; architecture.md, Scene, Flipbooks): an animation whose data, which
 // cog:wgsl/sprite reads, is a cog_scene_flipbook followed by its frames' table, and whose duration is its last frame's
@@ -462,7 +462,7 @@ static inline uint32_t cog_scene_flipbook_frame_at(const cog_scene_flipbook_fram
 
 // The frames of the flipbook node plays, and their count in *count: NULL and 0 where it plays none, or one not READY.
 // A stale animation fails call. The main thread's.
-const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_node node, uint32_t *count, const char *call);
+const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_legacy_node node, uint32_t *count, const char *call);
 
 // Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites).
 
@@ -473,7 +473,7 @@ typedef enum cog_scene_sprite_holds {
     COG_SCENE_SPRITE_WHOLE,   // the whole CogSprite, whose size and pivot place its mesh
 } cog_scene_sprite_holds;
 
-// The sprite kind's record, which cog_node_set_sprite and cog_node_set_sprite_color keep for their node, as the
+// The sprite kind's record, which cog_legacy_node_set_sprite and cog_legacy_node_set_sprite_color keep for their node, as the
 // animation kind keeps what a node plays: the sprite it waits for, and what its instance data holds.
 typedef struct cog_scene_sprite_node {
     cog_gfx_sprite waiting; // given before it was placed, set once it is, the node's mesh let go until then; 0 for none
@@ -481,19 +481,19 @@ typedef struct cog_scene_sprite_node {
     cog_scene_sprite_holds holds;
 } cog_scene_sprite_node;
 
-// Sets each sprite node of scene that waits for its sprite as cog_node_set_sprite would, once the sprite is placed,
-// and stops waiting for one that failed or went stale, the stale one failing cog_node_set_sprite. Render's prepare
+// Sets each sprite node of scene that waits for its sprite as cog_legacy_node_set_sprite would, once the sprite is placed,
+// and stops waiting for one that failed or went stale, the stale one failing cog_legacy_node_set_sprite. Render's prepare
 // calls it first, as nodes change only while no update runs, so a sprite draws in the frame its placing is seen in.
 void cog_scene_sprites_resolve(cog_scene scene);
 
 // node's mesh's bounds, bounds, placed as the sprite shaders place the mesh where node holds a whole CogSprite: scaled
 // to its size around its pivot, or, while it plays a flipbook, around every frame's, each at its own pixel size where
 // the CogSprite takes it, so the largest frame counts. For render's prepare.
-cog_box cog_scene_sprite_bounds(cog_node node, cog_box bounds, const char *call);
+cog_box cog_scene_sprite_bounds(cog_legacy_node node, cog_box bounds, const char *call);
 
 // Whether node's instance data holds a whole CogSprite, whose node field render sets as it draws. For render's
 // prepare.
-bool cog_scene_sprite_whole(cog_node node, const char *call);
+bool cog_scene_sprite_whole(cog_legacy_node node, const char *call);
 
 // cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
 typedef struct cog_scene_sprite {

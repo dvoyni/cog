@@ -88,7 +88,7 @@ static uint32_t lights_size(uint32_t count) {
 // A node a prepare kept, at its place in tree order: its mesh and material, ready, its world bounds, and what group 0
 // gives its shader.
 typedef struct prepared {
-    cog_node node;
+    cog_legacy_node node;
     cog_mesh mesh;
     cog_material material;
     const cog_scene_mesh *drawn;
@@ -241,13 +241,13 @@ static cog_material default_material(void) {
 // Keeps node in r if it has layers, a mesh and a material, its own or the default, both ready. One not ready, such as
 // one whose id still loads, is left out silently, and a stale one failing call. A sprite node's bounds are its mesh's
 // as its sprite's size and pivot place it, or its flipbook's frames', and its CogSprite is given its index in its draw.
-static void keep(cog_scene_render *r, cog_node node, const char *call) {
+static void keep(cog_scene_render *r, cog_legacy_node node, const char *call) {
     const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
-    uint32_t layers = cog_node_get_layers(node);
+    uint32_t layers = cog_legacy_node_get_layers(node);
     // No view draws a node of no layers, nor a record with no mesh, such as a text node's before its text is whole.
     if (!record || !record->mesh.id || !layers) return;
     cog_mesh mesh = record->mesh;
-    cog_material material = cog_node_get_material(node);
+    cog_material material = cog_legacy_node_get_material(node);
     if (!material.id) material = default_material();
     const cog_scene_mesh *drawn = cog_scene_mesh_ready(mesh, call);
     uint32_t size;
@@ -258,7 +258,7 @@ static void keep(cog_scene_render *r, cog_node node, const char *call) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
         r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
-    cog_mat4 world = cog_node_get_world_transform(node);
+    cog_mat4 world = cog_legacy_node_get_world_transform(node);
     cog_bytes instance = cog_scene_node_instance_data(node);
     if (instance.size > size) instance.size = size;
     r->nodes[r->count++] = (prepared){
@@ -279,14 +279,14 @@ static void keep(cog_scene_render *r, cog_node node, const char *call) {
 
 // Keeps scene's nodes in r in tree order, depth first, leaving out hidden subtrees.
 static void gather(cog_scene scene, cog_scene_render *r, const char *call) {
-    for (cog_node node = cog_scene_get_root(scene); node.id;) {
-        cog_node next = {};
-        if (cog_node_is_visible(node)) {
+    for (cog_legacy_node node = cog_scene_get_root(scene); node.id;) {
+        cog_legacy_node next = {};
+        if (cog_legacy_node_is_visible(node)) {
             keep(r, node, call);
-            next = cog_node_get_first_child(node);
+            next = cog_legacy_node_get_first_child(node);
         }
         // Past the last child, the next of the nearest ancestor that has one; past the root's subtree, none.
-        for (; !next.id && node.id; node = cog_node_get_parent(node)) next = cog_node_get_next_sibling(node);
+        for (; !next.id && node.id; node = cog_legacy_node_get_parent(node)) next = cog_legacy_node_get_next_sibling(node);
         node = next;
     }
 }
@@ -298,9 +298,9 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
 }
 
 // The view of camera on camera_node through viewport, in pixels: false while the viewport has no size.
-static bool camera_view(cog_node camera_node, const cog_camera *camera, cog_rect viewport, view *v) {
+static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, cog_rect viewport, view *v) {
     if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 world = cog_node_get_world_transform(camera_node);
+    cog_mat4 world = cog_legacy_node_get_world_transform(camera_node);
     *v = (view){
         .view = cog_mat4_invert(world),
         .projection = cog_scene_camera_projection(camera, viewport.w, viewport.h),
@@ -586,10 +586,10 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     }
     cog_scene_camera *record = cog_scene_get_record(pass->camera_node, COG_SCENE_CAMERA, call);
     if (!record) {
-        if (cog_node_is_valid(pass->camera_node)) cog_fail_at_call(call, "pass->camera_node has no camera");
+        if (cog_legacy_node_is_valid(pass->camera_node)) cog_fail_at_call(call, "pass->camera_node has no camera");
         return false;
     }
-    if (cog_node_get_scene(pass->camera_node).id != scene.id) {
+    if (cog_legacy_node_get_scene(pass->camera_node).id != scene.id) {
         cog_fail_at_call(call, "pass->camera_node is in another scene");
         return false;
     }
@@ -694,13 +694,13 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const cog_scene
         if (!pipelines[i].id) continue;
         const batch *b = &l->batches[i];
         const prepared *first = &r->nodes[l->order[b->first]];
-        cog_node *nodes = COG_ARENA_ALLOC_ARRAY(arena, cog_node, b->count);
+        cog_legacy_node *nodes = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, b->count);
         for (uint32_t j = 0; j < b->count; j++) nodes[j] = r->nodes[l->order[b->first + j]].node;
         draws[in->draw_count++] =
             (cog_scene_inspected_draw){first->mesh, first->material, pipelines[i], b->count, nodes};
     }
     in->draws = draws;
-    cog_node *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_node, l->culled_count);
+    cog_legacy_node *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, l->culled_count);
     for (uint32_t i = 0; i < l->culled_count; i++) culled[i] = r->nodes[l->culled[i]].node;
     in->culled = culled;
     in->culled_count = l->culled_count;
@@ -906,7 +906,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     // Prepared, in order; the list stays as it is until the next prepare.
     const cog_scene_cameras *cameras = &r->cameras;
     for (uint32_t i = 0; i < cameras->count; i++) {
-        cog_node camera_node = cameras->nodes[i];
+        cog_legacy_node camera_node = cameras->nodes[i];
         const cog_camera *camera = cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;

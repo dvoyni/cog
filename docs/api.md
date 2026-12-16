@@ -1176,7 +1176,7 @@ A tree of nodes per scene, with a fixed set of attachments, and all rendering. G
 
 ```c
 typedef struct cog_scene { uint64_t id; } cog_scene;
-typedef struct cog_node  { uint64_t id; } cog_node;   // 32-bit slot index + 32-bit counter; {0} = none
+typedef struct cog_legacy_node { uint64_t id; } cog_legacy_node;   // 32-bit slot index + 32-bit counter; {0} = none
 
 typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
@@ -1245,7 +1245,7 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
 //   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
-//   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
+//   the seconds into a node's animation as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(node), from
 //   0 to 1, to mix from the previous animation to the current one by.
 
 // Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
@@ -1270,10 +1270,10 @@ typedef struct cog_camera {
 // Both use the size of the camera's target at its last render; before its first, they return false and give zeros.
 // true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge,
 // from the near plane.
-bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
+bool cog_legacy_node_get_camera_ray(cog_legacy_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
 // true if the camera shows the position: inside its viewport, between near and far. pixel is given either way;
 // for a position behind a perspective camera, mirrored back onto its side, for off-screen markers.
-bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);
+bool cog_legacy_node_get_camera_target_pixel(cog_legacy_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);
 
 // Animations: data on the GPU plus a duration; the material's shader interprets the data, from the time
 // since the animation started. Nothing changes on the CPU while one plays.
@@ -1315,64 +1315,64 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target);
 void cog_scene_prepare(cog_scene scene);
 
 typedef struct cog_scene_pass {
-    const char  *name;              // entry points vs_<name> and fs_<name>
-    cog_node     camera_node;       // view, projection, viewport and layers from this camera
-    cog_mat4     view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
-    uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
-    cog_gfx_pass targets;           // color and depth attachments; a clear covers the whole target, not the viewport
-    cog_gfx_bind bindings[8];       // group 2, array index = @binding
-    uint32_t     binding_count;     // at most 8
+    const char     *name;              // entry points vs_<name> and fs_<name>
+    cog_legacy_node camera_node;       // view, projection, viewport and layers from this camera
+    cog_mat4        view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
+    uint32_t        layers;            // used when camera_node is {0}; 0 = default 1
+    cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
+    cog_gfx_bind    bindings[8];       // group 2, array index = @binding
+    uint32_t        binding_count;     // at most 8
 } cog_scene_pass;
 
 // Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
 // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
 // a camera node without a camera does nothing and sets the last error.
-void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
-const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
-const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
-const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
+void                   cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
+const cog_legacy_node *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
+const cog_legacy_node *cog_scene_get_visible_lights(cog_scene scene, cog_legacy_node camera_node, uint32_t *count);   // same; in no particular order
+const cog_camera      *cog_legacy_node_get_camera(cog_legacy_node node);   // NULL if none
+const cog_light       *cog_legacy_node_get_light(cog_legacy_node node);    // NULL if none
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward draws them last in each color pass.
 // Draws in a gfx pass of its own over what pass's targets hold, so call it after the pass's cog_scene_draw, outside a gfx pass.
-void              cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
+void                   cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 
 // Nodes. Every scene has a root node, which cannot be destroyed or moved.
-cog_node  cog_scene_get_root(cog_scene scene);
-cog_node  cog_node_create(cog_scene scene, cog_node parent);      // {0} = the root
-void      cog_node_destroy(cog_node node);                        // and its children
-bool      cog_node_is_valid(cog_node node);                       // false once destroyed
-cog_scene cog_node_get_scene(cog_node node);
+cog_legacy_node cog_scene_get_root(cog_scene scene);
+cog_legacy_node cog_legacy_node_create(cog_scene scene, cog_legacy_node parent);      // {0} = the root
+void            cog_legacy_node_destroy(cog_legacy_node node);                        // and its children
+bool            cog_legacy_node_is_valid(cog_legacy_node node);                       // false once destroyed
+cog_scene       cog_legacy_node_get_scene(cog_legacy_node node);
 
 // Tree: siblings in creation order
-void      cog_node_set_parent(cog_node node, cog_node parent);    // same scene; {0} = the root; keeps the local transform
-cog_node  cog_node_get_parent(cog_node node);                     // {0} for the root
-cog_node  cog_node_get_first_child(cog_node node);                // {0} if none
-cog_node  cog_node_get_next_sibling(cog_node node);               // {0} after the last
+void            cog_legacy_node_set_parent(cog_legacy_node node, cog_legacy_node parent);    // same scene; {0} = the root; keeps the local transform
+cog_legacy_node cog_legacy_node_get_parent(cog_legacy_node node);                            // {0} for the root
+cog_legacy_node cog_legacy_node_get_first_child(cog_legacy_node node);                       // {0} if none
+cog_legacy_node cog_legacy_node_get_next_sibling(cog_legacy_node node);                      // {0} after the last
 
 // Local transform, relative to the parent. Default: no translation or rotation, scale 1.
-void      cog_node_set_transform(cog_node node, cog_vec3 position, cog_quat rotation, cog_vec3 scale);
-void      cog_node_set_position(cog_node node, cog_vec3 position);
-void      cog_node_set_rotation(cog_node node, cog_quat rotation);
-void      cog_node_set_scale(cog_node node, cog_vec3 scale);
-cog_vec3  cog_node_get_position(cog_node node);
-cog_quat  cog_node_get_rotation(cog_node node);
-cog_vec3  cog_node_get_scale(cog_node node);
-cog_mat4  cog_node_get_world_transform(cog_node node);            // computed on request when a parent changed
+void     cog_legacy_node_set_transform(cog_legacy_node node, cog_vec3 position, cog_quat rotation, cog_vec3 scale);
+void     cog_legacy_node_set_position(cog_legacy_node node, cog_vec3 position);
+void     cog_legacy_node_set_rotation(cog_legacy_node node, cog_quat rotation);
+void     cog_legacy_node_set_scale(cog_legacy_node node, cog_vec3 scale);
+cog_vec3 cog_legacy_node_get_position(cog_legacy_node node);
+cog_quat cog_legacy_node_get_rotation(cog_legacy_node node);
+cog_vec3 cog_legacy_node_get_scale(cog_legacy_node node);
+cog_mat4 cog_legacy_node_get_world_transform(cog_legacy_node node);            // computed on request when a parent changed
 
-void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
-bool      cog_node_is_visible(cog_node node);                     // the node's own flag, not its parents'
-void      cog_node_set_layers(cog_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
-uint32_t  cog_node_get_layers(cog_node node);
-void      cog_node_set_user_data(cog_node node, uint64_t value);  // the game's own value, such as an entity id or a pointer; default 0
-uint64_t  cog_node_get_user_data(cog_node node);                  // 0 for a stale node
+void     cog_legacy_node_set_visible(cog_legacy_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
+bool     cog_legacy_node_is_visible(cog_legacy_node node);                     // the node's own flag, not its parents'
+void     cog_legacy_node_set_layers(cog_legacy_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
+uint32_t cog_legacy_node_get_layers(cog_legacy_node node);
+void     cog_legacy_node_set_user_data(cog_legacy_node node, uint64_t value);  // the game's own value, such as an entity id or a pointer; default 0
+uint64_t cog_legacy_node_get_user_data(cog_legacy_node node);                  // 0 for a stale node
 
 // Picking: nearest first; tests the ray against the world bounds of visible nodes with a mesh whose layers share
 // a bit with layers. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
 // and a mesh not ready yet has no bounds.
 typedef struct cog_scene_hit {
-    cog_node node;
-    float    distance;   // along the ray
-    cog_vec3 position;   // world position where the ray enters the bounds
+    cog_legacy_node node;
+    float           distance;   // along the ray
+    cog_vec3        position;   // world position where the ray enters the bounds
 } cog_scene_hit;
 
 bool     cog_scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);   // false if nothing hit
@@ -1391,27 +1391,27 @@ COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pix
 void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers);
 
 // Attachments: at most one of each kind per node; {0} or NULL removes it
-void cog_node_set_mesh(cog_node node, cog_mesh mesh);
-void cog_node_set_material(cog_node node, cog_material material);   // a node with a mesh and no material uses "cog:materials/default"
-cog_mesh     cog_node_get_mesh(cog_node node);
-cog_material cog_node_get_material(cog_node node);
+void cog_legacy_node_set_mesh(cog_legacy_node node, cog_mesh mesh);
+void cog_legacy_node_set_material(cog_legacy_node node, cog_material material);   // a node with a mesh and no material uses "cog:materials/default"
+cog_mesh     cog_legacy_node_get_mesh(cog_legacy_node node);
+cog_material cog_legacy_node_get_material(cog_legacy_node node);
 // Writes data at offset and leaves the other bytes as they are, so several writers can share a node's
 // instance data. Starts zeroed; bytes past the material's instance_size are ignored.
-void cog_node_set_material_instance_data(cog_node node, uint32_t offset, cog_bytes data);
-void cog_node_set_light(cog_node node, const cog_light *light);    // copied
-void cog_node_set_camera(cog_node node, const cog_camera *camera); // copied
+void cog_legacy_node_set_material_instance_data(cog_legacy_node node, uint32_t offset, cog_bytes data);
+void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light);    // copied
+void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera); // copied
 // Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
 // to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
 // does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
 // any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
-void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice follows the node
-void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
+void cog_legacy_node_set_sound_emitter(cog_legacy_node node, cog_voice voice);   // the voice follows the node
+void cog_legacy_node_set_sound_listener(cog_legacy_node node, bool listener);    // the listener follows the node
 // Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
-void  cog_node_play_animation(cog_node node, cog_animation animation, bool loop, float fade_seconds);
-void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point;
+void  cog_legacy_node_play_animation(cog_legacy_node node, cog_animation animation, bool loop, float fade_seconds);
+void  cog_legacy_node_set_animation_speed(cog_legacy_node node, float speed);   // default 1; continues from the current point;
                                                                   // kept for the animations played next; 0 holds, < 0 reverses
-void  cog_node_stop_animation(cog_node node);   // time 0; shaders see none
-float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped, or held at its duration;
+void  cog_legacy_node_stop_animation(cog_legacy_node node);   // time 0; shaders see none
+float cog_legacy_node_get_animation_time(cog_legacy_node node);   // seconds into the animation, looped, or held at its duration;
                                                     // computed on the CPU; 0 while the animation is not ready
 
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
@@ -1427,15 +1427,15 @@ float cog_node_get_animation_time(cog_node node);   // seconds into the animatio
 // A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
 // with no further call; until then the node has no mesh, so draws nothing.
 #define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
-void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
-void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white
+void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog_vec2 size);
+void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color);   // multiplies the sprite; default white
 // Flipbook: a sprite node of the frames' atlas playing a flipbook animation, with no helper of its own:
-//   cog_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
-//   cog_node_play_animation(node, run, true, 0);
+//   cog_legacy_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
+//   cog_legacy_node_play_animation(node, run, true, 0);
 // While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color, 9-slice and
 // custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
-//   cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(node))
+//   cog_animation_get_flipbook_frame(run, cog_legacy_node_get_animation_time(node))
 // Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
 // destroyed with the node or once it is given another mesh; and the scene's text material for the font
 // ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
@@ -1443,10 +1443,10 @@ void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies 
 // The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
 // before. A font whose id still loads is no error: the text is laid out once it is ready.
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
-void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
+void cog_legacy_node_set_text(cog_legacy_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
 // Kept through changes of text; a node with no text logs.
-void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
-void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
+void cog_legacy_node_set_text_color(cog_legacy_node node, cog_color color);                  // default white
+void cog_legacy_node_set_text_outline(cog_legacy_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 ```
 
 ## Tests

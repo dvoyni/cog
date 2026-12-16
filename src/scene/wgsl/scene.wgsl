@@ -54,7 +54,7 @@ struct CogLight {
 @group(0) @binding(3) var<storage> lights: array<CogLight>;
 @group(0) @binding(4) var<storage> animation_data: array<u32>;
 
-// The seconds into animation at the scene's time, as cog_node_get_animation_time gives it: wrapped at its duration
+// The seconds into animation at the scene's time, as cog_legacy_node_get_animation_time gives it: wrapped at its duration
 // when it loops, held between 0 and its duration when it does not. 0 for none.
 fn cog_animation_time(animation: CogNodeAnimation) -> f32 {
     if animation.duration <= 0.0 { return 0.0; }
