@@ -132,8 +132,32 @@ static bool has_dbus_run_session(void) {
     return system("command -v dbus-run-session >/dev/null 2>&1") == 0;
 }
 
-// Runs the TEST_CHILD name in a new process of this program under dbus-run-session, its own session bus, filling
-// *child as SPAWN does; skips where dbus-run-session is not installed.
+// The session bus's configuration a child gets: dbus's own session configuration without its service directories,
+// which are the machine's, so nothing installed there, such as IBus's portal, is started on it, and only what the test
+// serves answers.
+static const char standin_bus_configuration[] = "<busconfig>\n"
+                                                "  <type>session</type>\n"
+                                                "  <listen>unix:tmpdir=/tmp</listen>\n"
+                                                "  <auth>EXTERNAL</auth>\n"
+                                                "  <policy context=\"default\">\n"
+                                                "    <allow send_destination=\"*\" eavesdrop=\"true\"/>\n"
+                                                "    <allow eavesdrop=\"true\"/>\n"
+                                                "    <allow own=\"*\"/>\n"
+                                                "  </policy>\n"
+                                                "</busconfig>\n";
+
+// Writes that configuration into a file of its own under /tmp, its path into path: whether it could.
+static bool write_bus_configuration(char *path, size_t size) {
+    snprintf(path, size, "/tmp/cog-bus-XXXXXX");
+    int file = mkstemp(path);
+    if (file < 0) return false;
+    size_t length = sizeof standin_bus_configuration - 1;
+    bool written = write(file, standin_bus_configuration, length) == (ssize_t)length;
+    return close(file) == 0 && written;
+}
+
+// Runs the TEST_CHILD name in a new process of this program under dbus-run-session, its own session bus, configured
+// as standin_bus_configuration says, filling *child as SPAWN does; skips where dbus-run-session is not installed.
 #define RUN_UNDER_DBUS(name, child)                                                                                    \
     do {                                                                                                               \
         if (!has_dbus_run_session()) SKIP("dbus-run-session is not installed, so no session bus can be made");      \
@@ -142,7 +166,15 @@ static bool has_dbus_run_session(void) {
         CHECK(length_ > 0);                                                                                            \
         if (length_ <= 0) return;                                                                                      \
         program_[length_] = '\0';                                                                                      \
-        RUN_PROGRAM(((const char *const[]){"/bin/sh", "-c", "exec dbus-run-session -- \"$0\" --child \"$1\"",         \
-                                           program_, #name, nullptr}),                                                 \
-                    (child));                                                                                          \
+        char configuration_[32];                                                                                       \
+        bool configured_ = write_bus_configuration(configuration_, sizeof configuration_);                            \
+        CHECK(configured_);                                                                                            \
+        if (!configured_) return;                                                                                      \
+        bool ran_ = test_run_program(                                                                                  \
+            (const char *const[]){"/bin/sh", "-c",                                                                     \
+                                  "exec dbus-run-session --config-file=\"$2\" -- \"$0\" --child \"$1\"", program_,    \
+                                  #name, configuration_, nullptr},                                                     \
+            (child), __FILE__, __LINE__);                                                                              \
+        unlink(configuration_);                                                                                        \
+        if (!ran_) return;                                                                                             \
     } while (0)

@@ -3,8 +3,10 @@
 // folder of the test's own holding links to their nodes, so no test reads a real device. Each engine test runs its body
 // in a child, since the input state and the loop are the process's.
 //
-// The uinput tests need /dev/uinput, and the nodes it makes, read-write, which CI's Linux jobs grant; elsewhere they
-// skip. No pad is connected to CI's runners: real pads are checked by hand through docs/checklist.md.
+// The uinput tests run on GitHub Actions' disposable runners alone, since the devices uinput makes are the machine's,
+// seen by every program reading input, and need /dev/uinput, and the nodes it makes, read-write, which CI's Linux jobs
+// grant; elsewhere they skip. No pad is connected to CI's runners: real pads are checked by hand through
+// docs/checklist.md.
 
 // mkdtemp, symlink and utimensat, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -245,8 +247,12 @@ static void emit(virtual_device *device, uint16_t type, uint16_t code, int32_t v
     test_check(write(device->uinput, &event, sizeof event) == sizeof event, __FILE__, __LINE__, "emit");
 }
 
-// Why virtual devices cannot be made and read here, or NULL when they can: tried with a device made and destroyed.
+// Why virtual devices cannot be made and read here, or NULL when they can: off GitHub Actions, never, and there tried
+// with a device made and destroyed.
 static const char *why_no_virtual_devices(void) {
+    const char *actions = getenv("GITHUB_ACTIONS");
+    if (!actions || strcmp(actions, "true") != 0)
+        return "the devices uinput makes are the machine's, seen by every program reading input, so it is left to CI";
     static char reason[192];
     virtual_device device;
     const char *problem = make_virtual(&device, &virtual_xbox_360);

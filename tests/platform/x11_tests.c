@@ -417,13 +417,16 @@ TEST(under_cog_run_the_x11_window_renders_through_its_vulkan_surface_and_wm_dele
     check_child(&child);
 }
 
-// XResizeWindow from the test gives one resize.
+// XResizeWindow from the test gives one resize. Under a window manager the window may have been resized before it was
+// mapped, which cog_test_run waits for: the X server may give this child's window the id the last test's window had,
+// and the window manager, letting that one go, act on this one. So what is heard counts from the test's resize.
 
 static char heard_resizing[64];
 
 static int body_resizing(void *) {
     open_test_connection();
     cog_test_step();
+    heard[0] = '\0';
     cog_xlib.XResizeWindow(test_connection, cog_x11_window(), 400, 300);
     if (!step_until(is_resized_to_400_by_300)) return 1;
     for (int i = 0; i < 2; i++) {
@@ -451,7 +454,9 @@ TEST(xresizewindow_on_the_x11_window_gives_one_resize) {
     check_child(&child);
 }
 
-// Under a window manager, XIconifyWindow minimises: render stops and updates go on; mapping the window restores it.
+// Under a window manager, XIconifyWindow minimises: render stops and updates go on; activating the window restores it,
+// as a taskbar does, through _NET_ACTIVE_WINDOW from a pager. Mapping it again would not do under every window manager:
+// Cinnamon's keeps a minimised window mapped, so XMapWindow maps nothing and no MapRequest reaches it.
 
 static bool is_minimized(void) {
     return read_in_update.minimized;
@@ -463,6 +468,20 @@ static bool is_restored(void) {
 
 static uint64_t renders_while_minimised, updates_while_minimised, renders_restored;
 
+// _NET_ACTIVE_WINDOW for the window, from a pager (source 2), to the root, where the window manager reads it.
+static void activate_from_a_pager(void) {
+    Window root = DefaultRootWindow(test_connection);
+    XEvent event = {.xclient = {
+                        .type = ClientMessage,
+                        .window = cog_x11_window(),
+                        .message_type = cog_xlib.XInternAtom(test_connection, "_NET_ACTIVE_WINDOW", False),
+                        .format = 32,
+                        .data.l = {2, CurrentTime},
+                    }};
+    cog_xlib.XSendEvent(test_connection, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &event);
+    cog_xlib.XFlush(test_connection);
+}
+
 static int body_minimising(void *) {
     open_test_connection();
     cog_test_step();
@@ -472,7 +491,7 @@ static int body_minimising(void *) {
     for (int i = 0; i < 3; i++) cog_test_step();
     renders_while_minimised = renders - renders_at;
     updates_while_minimised = updates_read - updates_at;
-    cog_xlib.XMapWindow(test_connection, cog_x11_window());
+    activate_from_a_pager();
     if (!step_until(is_restored)) return 2;
     renders_at = renders;
     for (int i = 0; i < 3; i++) cog_test_step();
@@ -526,7 +545,7 @@ static bool has_window_manager(void) {
     return names_itself;
 }
 
-TEST(under_an_x11_window_manager_xiconifywindow_minimises_stopping_render_but_not_updates_and_mapping_restores) {
+TEST(under_an_x11_window_manager_xiconifywindow_minimises_stopping_render_but_not_updates_and_activating_restores) {
     SKIP_WITHOUT_X11_DISPLAY();
     if (!has_window_manager()) SKIP("no window manager runs, and only one minimises an X11 window");
     struct test_child child;
