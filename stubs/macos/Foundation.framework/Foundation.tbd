@@ -22,7 +22,8 @@ exports:
                        _CFDataGetLength, _CFDateCreate, _CFDateGetAbsoluteTime, _CFDictionaryGetValue, _CFEqual,
                        _CFGetRetainCount, _CFLocaleCopyPreferredLanguages, _CFNotificationCenterAddObserver,
                        _CFNotificationCenterGetDistributedCenter, _CFNumberCreate, _CFRelease,
-                       _CFRetain, _CFStringCreateWithFormat, _CFStringGetCString,
+                       _CFRetain, _CFStringCreateMutableCopy, _CFStringCreateWithCString,
+                       _CFStringCreateWithFormat, _CFStringGetCString, _CFStringGetLength, _CFStringUppercase,
                        _CFURLGetFileSystemRepresentation, _CFURLGetString,
                        _CFRunLoopRunInMode, _NSDefaultRunLoopMode, ___CFConstantStringClassReference, ___NSArray0__,
                        _kCFAbsoluteTimeIntervalSince1970, _kCFRunLoopDefaultMode ]

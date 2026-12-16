@@ -47,9 +47,6 @@ static void hand_touches(UIView *view, NSSet<UITouch *> *touches, cog_ios_touch_
 }
 
 // The root view controller's view, backed by a CAMetalLayer.
-@interface CogView : UIView
-@end
-
 @implementation CogView
 
 + (Class)layerClass {
@@ -105,6 +102,10 @@ const char *cog_ios_open_window(UIWindowScene *scene) {
     [window makeKeyAndVisible];
     report();
     return nullptr;
+}
+
+CogView *cog_ios_view(void) {
+    return (CogView *)window.rootViewController.view;
 }
 
 void *cog_ios_metal_layer(void) {

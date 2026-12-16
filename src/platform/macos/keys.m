@@ -156,8 +156,8 @@ bool cog_macos_read_key(NSEvent *event) {
 
 // Labels.
 
-// What layout types on the key of code going down, with no modifier and no dead key pending, into label, upper-cased
-// where that keeps one character; left "" where it types nothing or more than fits.
+// What layout types on the key of code going down, with no modifier and no dead key pending, into label, as
+// cog_apple_label_key labels it; left "" where it types nothing.
 static void read_label(const UCKeyboardLayout *layout, UInt32 keyboard, uint16_t code, cog_key_label label) {
     UInt32 dead_keys = 0;
     UniChar typed[4];
@@ -166,10 +166,8 @@ static void read_label(const UCKeyboardLayout *layout, UInt32 keyboard, uint16_t
                        sizeof typed / sizeof *typed, &length, typed) != noErr ||
         !length)
         return;
-    NSString *character = [NSString stringWithCharacters:typed length:length];
-    NSString *upper = character.uppercaseString;
-    if (upper.length == character.length) character = upper;
-    if (![character getCString:label maxLength:sizeof(cog_key_label) encoding:NSUTF8StringEncoding]) label[0] = 0;
+    const char *utf8 = [NSString stringWithCharacters:typed length:length].UTF8String;
+    if (utf8) cog_apple_label_key(utf8, label);
 }
 
 // Records what the current layout types on each key, nothing where it gives no Unicode data.

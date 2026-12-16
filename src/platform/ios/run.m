@@ -111,9 +111,11 @@ void cog_ios_run_frame(void) {
     CFRunLoopTimerSetNextFireDate(timer, CFAbsoluteTimeGetCurrent() + fmax(wait, 0));
 }
 
-// The changes asked of the open window: title, size, minimum size and resizability do nothing more on iOS, where the
-// window is the scene's whole screen.
-static void apply_window_changes(const cog_window_changes *) {}
+// The changes asked of the open window: text input's; title, size, minimum size and resizability do nothing more on
+// iOS, where the window is the scene's whole screen.
+static void apply_window_changes(const cog_window_changes *changes) {
+    cog_ios_apply_text_input(changes);
+}
 
 // The surface's size: the window's, as reported last.
 static cog_size reported_pixels(void) {
@@ -122,9 +124,11 @@ static cog_size reported_pixels(void) {
 
 // cog_test_run's window, whose steps the test paces, with gfx's device and surface unless a test put its own surface in
 // place: NULL, or why it could not.
-static const char *open_test_window(const cog_window_changes *) {
+static const char *open_test_window(const cog_window_changes *changes) {
     const char *reason = cog_ios_open_window(scene);
     if (reason) return reason;
+    // Off until asked, so the window's view takes the keys from the start.
+    cog_ios_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = changes->text_input});
     if (cog_hooks.acquire == cog_gfx_acquire_window)
         cog_gfx_open_window(&(cog_gfx_window){.metal_layer = cog_ios_metal_layer(), .pixels = reported_pixels});
     return nullptr;

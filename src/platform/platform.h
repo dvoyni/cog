@@ -493,6 +493,11 @@ extern const char *cog_window_failure;
 void cog_apple_read_sysctl(const char *name, char *to, size_t size);
 void cog_apple_read_info(cog_system_info *info);
 
+// A key's label as macOS's and iOS's keyboards read it, platform/apple/keys.c's: typed, the UTF-8 a layout types on the
+// key with no modifier, into label, upper-cased as on its cap where that keeps its length; "" where typed is empty or
+// its label does not fit.
+void cog_apple_label_key(const char *typed, cog_key_label label);
+
 // Gamepads on macOS and iOS, platform/apple/gamepads.m's: the GameController framework's controllers with an extended
 // gamepad profile, handed to the Input section's backend interface. Their changes come on the main queue, which the
 // main thread's run loop serves, as AppKit's and UIKit's events do. All are the main thread's; a controller is a
@@ -701,6 +706,32 @@ typedef enum cog_ios_touch_phase {
 // Reads a touch of phase, at points in the view, which scale, the view's points to pixels, turns into window pixels:
 // one beginning goes down there, one moving moves there, and one ending or cancelled moves there and lifts.
 void cog_ios_read_touch(cog_ios_touch_phase phase, uint64_t id, cog_vec2 points, float scale);
+
+// ---- iOS's keys and typed text (architecture.md, Input): platform/ios/keys.c's
+//
+// The window's view, or the text view while text input is on, hands each UIPress with a UIKey here as pressesBegan,
+// pressesEnded and pressesCancelled give it, before UIKit's text system sees it; and the text view hands the edits the
+// on-screen keyboard and the text system make. All are the main thread's.
+
+// The cog_key of a HID usage of the keyboard page, as a UIKey's keyCode gives it: by its place, as SDL's scancodes,
+// which are those usages, place it. COG_KEY_UNKNOWN for a usage cog names no key for.
+cog_key cog_ios_key_of_usage(uint32_t usage);
+
+// The usages cog_ios_key_of_usage reads, through Right GUI: every usage it names a key for is below this.
+constexpr uint32_t cog_ios_usage_count = 0xE8;
+
+// Reads the key of usage going down, or up, as pressesEnded and pressesCancelled have it; a usage with no key does
+// nothing. unmodified is what UIKit says the key types with no modifier, its charactersIgnoringModifiers as UTF-8,
+// given as it goes down with no modifier held but Caps Lock, NULL otherwise: the key's label from the next update, in
+// the form cog_apple_label_key gives.
+void cog_ios_read_press(uint32_t usage, bool down, const char *unmodified);
+
+// The text view's insertText:, UTF-8: typed, but for its newlines, which read as Enter pressed and released, unless
+// Return or the keypad's Enter is down, the key that typed it.
+void cog_ios_insert_text(const char *utf8);
+
+// The text view's deleteBackward: Backspace pressed and released, unless Backspace is down, the key that deleted.
+void cog_ios_delete_backward(void);
 #endif
 
 #if defined(__wasm__)
