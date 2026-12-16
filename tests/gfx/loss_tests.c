@@ -16,6 +16,7 @@
 #include "cog.h"
 #include "cog_test.h"
 #include "gfx/images.h"
+#include "gfx/lacks.h"
 #include "gfx/resources.h"
 #include "gfx/served.h"
 #include "probe.h"
@@ -750,12 +751,17 @@ static const char arguments_wgsl[] = "@group(0) @binding(0) var<storage, read_wr
 static const float halves[] = {-1, 1, 0, 1, -1, -1, 0, -1, 0, 1, 1, 1, 0, -1, 1, -1};
 static const uint16_t strip_indices[] = {0, 1, 2, 3};
 
+// Whether the device makes indirect buffers: where it lacks them, the indexed strip alone is drawn, with no arguments
+// buffer, dispatch or indirect draw.
+static bool strip_draws_indirect;
+
 static void load_strip(void *, cog_resource res, const char *, cog_bytes, bool) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_resource_id("loss/strip#shader"), strip_wgsl, nullptr, 0);
     cog_gfx_buffer_create(cog_resource_id("loss/strip#vertices"), COG_GFX_BUFFER_VERTEX, COG_BYTES(halves));
     cog_gfx_buffer_create(cog_resource_id("loss/strip#indices"), COG_GFX_BUFFER_INDEX, COG_BYTES(strip_indices));
-    cog_gfx_buffer_create(cog_resource_id("loss/strip#arguments"), COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE,
-                          (cog_bytes){nullptr, 16});
+    if (strip_draws_indirect)
+        cog_gfx_buffer_create(cog_resource_id("loss/strip#arguments"),
+                              COG_GFX_BUFFER_INDIRECT | COG_GFX_BUFFER_STORAGE, (cog_bytes){nullptr, 16});
     cog_gfx_pipeline_create(res, &(cog_gfx_pipeline_desc){
                                      .shader = shader,
                                      .vertex = "vs",
@@ -779,24 +785,34 @@ static void set_color(cog_vec4 color) {
 static void render_strips(void *, cog_gfx_texture target) {
     cog_gfx_buffer vertices = {cog_resource_id("loss/strip#vertices").id};
     cog_gfx_buffer arguments = {cog_resource_id("loss/strip#arguments").id};
-    cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip#write").id});
-    cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
-    cog_gfx_dispatch(1, 1, 1);
+    if (strip_draws_indirect) {
+        cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip#write").id});
+        cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = arguments});
+        cog_gfx_dispatch(1, 1, 1);
+    }
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {1, 0, 1, 1}}});
     cog_gfx_set_pipeline((cog_gfx_pipeline){cog_resource_id("loss/strip").id});
     cog_gfx_set_vertex_buffers(&vertices, 1);
     cog_gfx_set_index_buffer((cog_gfx_buffer){cog_resource_id("loss/strip#indices").id}, COG_GFX_INDEX_U16);
     set_color((cog_vec4){1, 0, 0, 1});
     cog_gfx_draw_indexed(0, 4, 1);
-    set_color((cog_vec4){0, 1, 0, 1});
-    cog_gfx_draw_indirect(arguments, 0);
+    if (strip_draws_indirect) {
+        set_color((cog_vec4){0, 1, 0, 1});
+        cog_gfx_draw_indirect(arguments, 0);
+    }
     cog_gfx_pass_end();
     probe_read(target);
 }
 
-#define HALVES {5, 10, {0, 0, 255, 255}}, {15, 10, {0, 255, 0, 255}}
+// The left half red, and the right half green, or the clear where the device lacks indirect buffers.
+#define HALVES {5, 10, {0, 0, 255, 255}}, right_half()
+
+static probe_point right_half(void) {
+    return strip_draws_indirect ? (probe_point){15, 10, {0, 255, 0, 255}} : (probe_point){15, 10, {255, 0, 255, 255}};
+}
 
 static void drawing_strips_again(void) {
+    strip_draws_indirect = makes_indirect_buffers();
     cog_on_resource_request("loss/strip", false, load_strip, nullptr);
     const char *id = "loss/strip";
     cog_resources_load(&id, 1);
@@ -817,7 +833,7 @@ TEST_CHILD(draws_strips_again) {
 TEST(an_indexed_strip_and_an_indirect_draw_a_dispatch_wrote_the_arguments_of_draw_again_after_a_loss) {
     struct test_child child;
     SPAWN(draws_strips_again, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
 
 // ---- an image texture decoding across a loss: uploaded and its mips made on the new device
@@ -863,7 +879,7 @@ TEST(an_image_decoding_at_a_loss_is_uploaded_with_its_mips_on_the_new_device) {
 static const uint32_t loaded[4] = {1, 2, 3, 4}, updated_once[4] = {5, 6, 7, 8}, updated_in_lost[4] = {9, 10, 11, 12};
 
 static void load_numbers(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_gfx_buffer_create(res, 0, COG_BYTES(loaded));
+    cog_gfx_buffer_create(res, COG_GFX_BUFFER_STORAGE, COG_BYTES(loaded));
 }
 
 // The numbers' buffer, and its read: asked for, then started by the render callback.

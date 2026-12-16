@@ -86,14 +86,15 @@ static inline const char *why_no_window_is_shown(void) {
 // Why a window opened now could not be shown, NULL when it can: on Linux, no display server named, neither Wayland's
 // nor X11's; Windows' tests run in a desktop session, which shows every window, and the web's in a page, whose canvas
 // is the window; Android's run as plain executables through adb shell, which have no activity to show one in, and
-// iOS's as plain executables spawned in the Simulator, which are no app. The other systems' tests open none.
+// iOS's in processes the test program spawned in the Simulator, which are no app even where the program runs as one.
+// The other systems' tests open none.
 static inline const char *why_no_window_is_shown(void) {
 #if defined(_WIN32) || defined(__wasm__)
     return nullptr;
 #elif defined(__ANDROID__)
     return "a plain executable run through adb shell has no activity, so no window opens: only offscreen tests run";
 #elif TARGET_OS_IOS
-    return "a plain executable spawned in the Simulator is no app, so no window opens: only offscreen tests run";
+    return "a test's process spawned in the Simulator is no app, so no window opens: only offscreen tests run";
 #elif defined(__linux__)
     const char *wayland = getenv("WAYLAND_DISPLAY"), *x11 = getenv("DISPLAY");
     if ((!wayland || !*wayland) && (!x11 || !*x11))

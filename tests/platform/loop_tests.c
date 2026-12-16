@@ -94,6 +94,9 @@ TEST_CHILD(runs_windowless_until_quit) {
 }
 
 TEST(cog_run_windowless_updates_on_a_worker_renders_nothing_and_returns_after_cog_quit) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+#endif
     struct test_child child;
     SPAWN(runs_windowless_until_quit, &child);
     check_child(&child);
@@ -117,6 +120,9 @@ TEST_CHILD(quits_from_a_background_job) {
 }
 
 TEST(cog_quit_from_a_background_job_ends_cog_run_whose_first_line_is_the_version) {
+#if TARGET_OS_IOS
+    SKIP("cog_quit does nothing on iOS, whose apps never quit themselves, so cog_run never returns there");
+#endif
     struct test_child child;
     SPAWN(quits_from_a_background_job, &child);
     int version = cog_get_version();

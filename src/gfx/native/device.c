@@ -161,9 +161,53 @@ bool cog_gfx_device_lost(void) {
     return gpu.ending || device_is_lost();
 }
 
-// The device, with each of these features the adapter has: float32-filterable, so 32-bit float textures can be bound
-// to the filterable bindings reflection gives every f32 texture; bgra8unorm-storage, for BGRA8 storage textures; and
-// the texture compressions, unless a test asks for none. Given, or refused with why.
+// WebGPU's default limits, as a browser's device has them, each held to the adapter's own. Asked for none, wgpu-native
+// gives an adapter missing any of them its downlevel limits instead, as the iOS Simulator's, with 15 inter-stage
+// variables of 16, would get 4 storage buffers a stage of its 31.
+static WGPULimits default_limits(WGPUAdapter adapter) {
+    WGPULimits has = WGPU_LIMITS_INIT, limits = WGPU_LIMITS_INIT;
+    wgpuAdapterGetLimits(adapter, &has);
+#define AT_MOST(limit, value) limits.limit = has.limit < (value) ? has.limit : (value)
+#define AT_LEAST(limit, value) limits.limit = has.limit > (value) ? has.limit : (value)
+    AT_MOST(maxTextureDimension1D, 8192);
+    AT_MOST(maxTextureDimension2D, 8192);
+    AT_MOST(maxTextureDimension3D, 2048);
+    AT_MOST(maxTextureArrayLayers, 256);
+    AT_MOST(maxBindGroups, 4);
+    AT_MOST(maxBindingsPerBindGroup, 1000);
+    AT_MOST(maxDynamicUniformBuffersPerPipelineLayout, 8);
+    AT_MOST(maxDynamicStorageBuffersPerPipelineLayout, 4);
+    AT_MOST(maxSampledTexturesPerShaderStage, 16);
+    AT_MOST(maxSamplersPerShaderStage, 16);
+    AT_MOST(maxStorageBuffersPerShaderStage, 8);
+    AT_MOST(maxStorageTexturesPerShaderStage, 4);
+    AT_MOST(maxUniformBuffersPerShaderStage, 12);
+    AT_MOST(maxUniformBufferBindingSize, 64 << 10);
+    AT_MOST(maxStorageBufferBindingSize, 128 << 20);
+    AT_LEAST(minUniformBufferOffsetAlignment, 256);
+    AT_LEAST(minStorageBufferOffsetAlignment, 256);
+    AT_MOST(maxVertexBuffers, 8);
+    AT_MOST(maxBufferSize, 256 << 20);
+    AT_MOST(maxVertexAttributes, 16);
+    AT_MOST(maxVertexBufferArrayStride, 2048);
+    AT_MOST(maxInterStageShaderVariables, 16);
+    AT_MOST(maxColorAttachments, 8);
+    AT_MOST(maxColorAttachmentBytesPerSample, 32);
+    AT_MOST(maxComputeWorkgroupStorageSize, 16384);
+    AT_MOST(maxComputeInvocationsPerWorkgroup, 256);
+    AT_MOST(maxComputeWorkgroupSizeX, 256);
+    AT_MOST(maxComputeWorkgroupSizeY, 256);
+    AT_MOST(maxComputeWorkgroupSizeZ, 64);
+    AT_MOST(maxComputeWorkgroupsPerDimension, 65535);
+#undef AT_MOST
+#undef AT_LEAST
+    return limits;
+}
+
+// The device, with WebGPU's default limits as the adapter has them, and each of these features the adapter has:
+// float32-filterable, so 32-bit float textures can be bound to the filterable bindings reflection gives every f32
+// texture; bgra8unorm-storage, for BGRA8 storage textures; and the texture compressions, unless a test asks for none.
+// Given, or refused with why.
 static answer request_device(WGPUAdapter adapter) {
     answer device = unanswered;
     if (cog_gfx_device_failure) {
@@ -180,9 +224,11 @@ static answer request_device(WGPUAdapter adapter) {
         if (wgpuAdapterHasFeature(adapter, wanted[i])) features[count++] = wanted[i];
     for (size_t i = 0; i < 3 && !cog_gfx_without_compression; i++)
         if (wgpuAdapterHasFeature(adapter, compressions[i])) features[count++] = compressions[i];
+    WGPULimits limits = default_limits(adapter);
     WGPUDeviceDescriptor desc = {
         .requiredFeatureCount = count,
         .requiredFeatures = features,
+        .requiredLimits = &limits,
         .uncapturedErrorCallbackInfo = {.callback = uncaptured_error},
         .deviceLostCallbackInfo = {.mode = WGPUCallbackMode_AllowSpontaneous, .callback = device_lost},
     };

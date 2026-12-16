@@ -180,6 +180,7 @@ TEST_CHILD(runs_windowless_after_the_cursor_setters) {
 }
 
 TEST(cursor_setters_called_from_an_update_open_no_window_and_on_macos_make_no_application) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(runs_windowless_after_the_cursor_setters, &child);
     check_child(&child);

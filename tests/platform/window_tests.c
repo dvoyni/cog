@@ -47,6 +47,7 @@ TEST_CHILD(runs_without_a_setter) {
 }
 
 TEST(without_a_window_setter_the_game_runs_windowless_and_no_application_is_made) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(runs_without_a_setter, &child);
     check_child(&child);
@@ -246,6 +247,7 @@ TEST_CHILD(runs_windowless_after_bad_arguments) {
 }
 
 TEST(setters_given_bad_arguments_open_no_window) {
+    SKIP_QUITTING_ON_IOS();
     struct test_child child;
     SPAWN(runs_windowless_after_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);

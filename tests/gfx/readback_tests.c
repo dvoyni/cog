@@ -558,7 +558,7 @@ static bool read_in_job(void *payload, uint32_t) {
 static void check_buffer(void) {
     uint8_t contents[64];
     fill(contents, sizeof contents, 5);
-    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(contents));
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     uint32_t range = queue_read((queued_read){.buffer = buffer, .offset = 8, .size = 20});
     uint32_t whole = queue_read((queued_read){.buffer = buffer, .size = sizeof contents});
     CHECK(cog_test_step());
@@ -702,7 +702,7 @@ static void render_refusing_buffers(void *, cog_gfx_texture target) {
 
 static void check_buffer_refusals(void) {
     uint8_t contents[64] = {};
-    refused_buffer = cog_gfx_buffer_create(cog_new_resource_id(), 0, COG_BYTES(contents));
+    refused_buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE, COG_BYTES(contents));
     CHECK(cog_test_step());
     CHECK(buffer_reads_0);
     for (uint32_t i = 0; i < buffer_refusal_count; i++) CHECK_EQ_STR(buffer_refusals[i].error, buffer_errors[i]);

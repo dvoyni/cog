@@ -8,6 +8,7 @@
 #include "gfx/gfx.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "gfx/lacks.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -289,6 +290,7 @@ static void render_indirect(void *, cog_gfx_texture target) {
 }
 
 static void drawing_indirect(void) {
+    if (!makes_indirect_buffers()) return;
     // Each quadrant's square as a list of 6 vertices.
     float corners_of[4][8], vertices[4][12];
     quadrant_corners(corners_of);
@@ -326,7 +328,7 @@ TEST_CHILD(draws_indirect) {
 TEST(indirect_draws_indexed_and_not_take_their_counts_at_an_offset_and_arguments_a_dispatch_wrote_that_frame) {
     struct test_child child;
     SPAWN(draws_indirect, &child);
-    check_child(&child);
+    CHECK_CHILD_OR_SKIP(&child);
 }
 
 // ---- draws refused for what WebGPU would refuse, the frame's later draws still showing
@@ -334,7 +336,7 @@ TEST(indirect_draws_indexed_and_not_take_their_counts_at_an_offset_and_arguments
 static struct {
     cog_gfx_pipeline list, compute;
     cog_gfx_buffer corners, square, indices, vertex_only, args;
-    bool tried;
+    bool tried, indirect; // indirect: the device makes indirect buffers, so the refusals of their arguments are tried
     char errors[12][160];
 } refused;
 
@@ -374,6 +376,8 @@ static void render_refused(void *, cog_gfx_texture target) {
         keep_error(&count);
         cog_gfx_draw_indirect(refused.vertex_only, 0);
         keep_error(&count);
+    }
+    if (trying && refused.indirect) {
         cog_gfx_draw_indirect(refused.args, 2);
         keep_error(&count);
         cog_gfx_draw_indexed_indirect(refused.args, 0);
@@ -392,18 +396,21 @@ static void render_refused(void *, cog_gfx_texture target) {
     probe_read(target);
 }
 
-// What the refused draws log, in order.
-static const char *const refusals[] = {
-    "cog_gfx_draw_indexed: valid only inside a pass: begin one first",
-    "cog_gfx_draw: the pipeline is a compute one, which is set and dispatched outside passes",
-    "cog_gfx_draw: the vertex buffer in slot 0 holds 4 vertices, and the draw reads 6",
-    "cog_gfx_draw_indexed: no index buffer is set",
-    "cog_gfx_draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage",
-    "cog_gfx_draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds",
-    "cog_gfx_draw_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage",
-    "cog_gfx_draw_indirect: offset 2 is not a multiple of 4",
-    "cog_gfx_draw_indexed_indirect: the 20 bytes of arguments at offset 0 run past the buffer's 16",
-    "cog_gfx_draw_indirect: the 16 bytes of arguments at offset 4 run past the buffer's 16",
+// What the refused draws log, in order; those of indirect arguments only where the device makes indirect buffers.
+static const struct {
+    const char *error;
+    bool indirect;
+} refusals[] = {
+    {"cog_gfx_draw_indexed: valid only inside a pass: begin one first"},
+    {"cog_gfx_draw: the pipeline is a compute one, which is set and dispatched outside passes"},
+    {"cog_gfx_draw: the vertex buffer in slot 0 holds 4 vertices, and the draw reads 6"},
+    {"cog_gfx_draw_indexed: no index buffer is set"},
+    {"cog_gfx_draw_indexed: the index buffer set lacks COG_GFX_BUFFER_INDEX usage"},
+    {"cog_gfx_draw_indexed: the draw reads indices 4 to 9, past the 6 the index buffer holds"},
+    {"cog_gfx_draw_indirect: the buffer lacks COG_GFX_BUFFER_INDIRECT usage"},
+    {"cog_gfx_draw_indirect: offset 2 is not a multiple of 4", true},
+    {"cog_gfx_draw_indexed_indirect: the 20 bytes of arguments at offset 0 run past the buffer's 16", true},
+    {"cog_gfx_draw_indirect: the 16 bytes of arguments at offset 4 run past the buffer's 16", true},
 };
 
 constexpr int refusal_count = sizeof refusals / sizeof refusals[0];
@@ -419,7 +426,9 @@ static void refusing(void) {
     refused.square = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(square));
     refused.indices = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDEX, COG_BYTES(indices));
     refused.vertex_only = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_VERTEX, COG_BYTES(args));
-    refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
+    refused.indirect = makes_indirect_buffers();
+    if (refused.indirect)
+        refused.args = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_INDIRECT, COG_BYTES(args));
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), plain_wgsl, nullptr, 0);
     cog_gfx_shader arguments = cog_gfx_shader_create(cog_new_resource_id(), arguments_wgsl, nullptr, 0);
     refused.compute = cog_gfx_pipeline_create(cog_new_resource_id(),
@@ -428,7 +437,9 @@ static void refusing(void) {
     CHECK(settle(refused.list) && settle(refused.compute));
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
     CHECK(refused.tried);
-    for (int i = 0; i < refusal_count; i++) CHECK_EQ_STR(refusals[i], refused.errors[i]);
+    int kept = 0;
+    for (int i = 0; i < refusal_count; i++)
+        if (refused.indirect || !refusals[i].indirect) CHECK_EQ_STR(refusals[i].error, refused.errors[kept++]);
     // The next frames draw as before.
     PROBE({0, 0, RED}, {10, 10, RED}, {19, 19, RED});
 }
@@ -443,9 +454,13 @@ TEST_CHILD(refuses_indexed_draws) {
 TEST(draws_outside_a_pass_of_a_compute_pipeline_past_their_buffers_or_without_their_usages_do_nothing_and_log_why) {
     struct test_child child;
     SPAWN(refuses_indexed_draws, &child);
+    char lacking[256];
+    cut_lack(&child, lacking, sizeof lacking);
     CHECK_EQ_INT(0, child.exit_code);
     char expected[2048] = "";
     for (int i = 0; i < refusal_count; i++)
-        snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "ERROR: %s\n", refusals[i]);
+        if (!*lacking || !refusals[i].indirect)
+            snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "ERROR: %s\n", refusals[i].error);
     CHECK_EQ_STR(expected, after_version(&child));
+    if (*lacking) SKIP("%s", lacking);
 }

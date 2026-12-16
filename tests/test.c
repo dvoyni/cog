@@ -539,6 +539,12 @@ static bool process_gets_metal(void) {
 }
 
 bool (*test_gets_metal)(void) = process_gets_metal;
+
+// What iOS's test runner spawns before running a program in the Simulator: where it fails, a spawned process gets no
+// Metal, and the runner runs the program as an app instead.
+TEST_CHILD(gets_a_metal_device) {
+    CHECK(process_gets_metal());
+}
 #endif
 
 bool test_spawn(const char *name, struct test_child *child, const char *file, int line) {

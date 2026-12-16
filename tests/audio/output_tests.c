@@ -301,10 +301,11 @@ TEST(on_android_a_disconnected_stream_is_reopened_on_the_default_output_and_the_
 #endif
 }
 
-// iOS: the audio session's category, SoloAmbient in a new process, is Ambient once the mix has started. An
-// interruption's beginning closes nothing, since Core Audio stops the output itself, and its end opens the default
-// anew, the voice going on from the same sample, with no warning; one whose end never comes is covered by the resume.
-// A route change as the old output went, such as headphones unplugged, leaves the output as it is and logs nothing.
+// iOS: the audio session's category, another in a new process, SoloAmbient, or Playback in iOS 15.5's Simulator, is
+// Ambient once the mix has started. An interruption's beginning closes nothing, since Core Audio stops the output
+// itself, and its end opens the default anew, the voice going on from the same sample, with no warning; one whose end
+// never comes is covered by the resume. A route change as the old output went, such as headphones unplugged, leaves
+// the output as it is and logs nothing.
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 static char category[64];
@@ -316,7 +317,7 @@ static void check_the_category(void) {
 
 TEST_CHILD(sets_the_category) {
     cog_audio_ios_category(category, sizeof category);
-    CHECK_EQ_STR("AVAudioSessionCategorySoloAmbient", category);
+    CHECK(strcmp(category, "AVAudioSessionCategoryAmbient") != 0);
     fake.watch = cog_audio_ios_watch;
     run_on_the_fake("speakers", check_the_category);
 }

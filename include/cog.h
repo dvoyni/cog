@@ -517,7 +517,8 @@ typedef enum cog_gfx_buffer_usage {
     COG_GFX_BUFFER_INDIRECT = 16, // draw and dispatch arguments, usually written by compute
 } cog_gfx_buffer_usage;
 
-// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL.
+// usage: cog_gfx_buffer_usage flags, or COG_GFX_BUFFER_ALL. A device without indirect execution, as the iOS Simulator's
+// Metal is, fails an INDIRECT buffer, its reason logged, and so an ALL one and a "*.bin" file's.
 // data: initial contents, copied; size is data.size. data.ptr NULL = zero-filled buffer of data.size bytes.
 COG_API COG_THREADSAFE cog_gfx_buffer cog_gfx_buffer_create(cog_resource res, uint32_t usage, cog_bytes data);
 // Writes data, copied, at offset: both offset and data.size multiples of 4, within the buffer. An update to a buffer

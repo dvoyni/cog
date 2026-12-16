@@ -313,14 +313,20 @@ TEST(cog_test_run_refuses_wrong_arguments_and_a_second_run_and_a_step_from_a_cal
 
 #if TARGET_OS_IOS
 
+#include <CoreFoundation/CoreFoundation.h>
+
 // On iOS a windowed run needs an app, which a plain executable spawned in the Simulator is not: cog_test_run fails it,
-// saying so, before UIKit, which would end the process.
+// saying so, before UIKit, which would end the process. Where this program runs as a Simulator app, as iOS's test
+// runner runs it where a spawned process gets no Metal, its children are its bundle's executable too, which
+// cog_test_run cannot tell from an app's.
 
 TEST_CHILD(runs_windowed_outside_an_app) {
     CHECK_EQ_INT(1, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_returning_0, nullptr));
 }
 
 TEST(on_ios_a_windowed_run_outside_an_app_fails_saying_it_needs_one) {
+    if (CFBundleGetIdentifier(CFBundleGetMainBundle()))
+        SKIP("this program runs as an app, whose bundle its children share, so none runs outside an app");
     struct test_child child;
     SPAWN(runs_windowed_outside_an_app, &child);
     CHECK_EQ_INT(0, child.exit_code);
