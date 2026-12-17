@@ -1139,8 +1139,8 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
 //   cog_animations(instance), and two functions: cog_animation_time(animation), the seconds into an animation
-//   as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix
-//   from the previous animation to the current one by.
+//   as cog_animation_get_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix from the
+//   previous animation to the current one by.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1227,7 +1227,8 @@ typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
 
-// What an entity plays, written through the animation calls, laid out as WGSL reads it.
+// What an entity plays, written through the animation calls, laid out as WGSL reads it: a track as
+// struct { animation: vec2u, start: f32, speed: f32, loop: u32 }, the handle's low half first.
 typedef struct cog_animation_track {
     cog_animation animation;   // 0 = none
     float         start;       // the scene time times speed at which its time was 0
@@ -1268,6 +1269,17 @@ COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_st
 COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
                   "cog_world_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
+
+// Animation on entities: each call takes the entity's scene, whose clock it plays by, and writes its
+// cog_animation_state at once, adding it where the entity has none, which moves the entity's row as a drain does,
+// so a walk's pointers into its chunks are not valid after. Nothing for scene 0 or an entity not alive in its world.
+// Starts at the scene's time; fades from what the entity played over fade_seconds: 0, or from nothing, is a cut
+COG_API void  cog_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds);
+// Default 1; continues from the current point; kept for the animations played next; 0 holds, < 0 reverses
+COG_API void  cog_animation_set_speed(cog_scene scene, cog_entity entity, float speed);
+COG_API void  cog_animation_stop(cog_scene scene, cog_entity entity);   // time 0; shaders see none
+// Seconds into the animation, looped, or held at its duration; computed on the CPU; 0 while it is not ready
+COG_API float cog_animation_get_time(cog_scene scene, cog_entity entity);
 
 // Render pipelines: main thread, inside the render callback. A pipeline is a function that calls cog_scene_prepare, then draws passes.
 // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
