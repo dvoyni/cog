@@ -194,7 +194,7 @@ static const char animated_wgsl[] =
     "}\n"
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
     "    let playing = cog_animations(in.node);\n"
-    "    if instances[in.node].x == 1.0 { return vec4f(vec3f(cog_animation_time(playing.animation) / 4.0), 1.0); }\n"
+    "    if instances[cog_slot(in.node)].x == 1.0 { return vec4f(vec3f(cog_animation_time(playing.animation) / 4.0), 1.0); }\n"
     "    let mixed = mix(color_of(playing.previous_animation), color_of(playing.animation), cog_animation_fade(playing));\n"
     "    return vec4f(mixed, 1.0);\n"
     "}\n";
@@ -210,7 +210,8 @@ static bool make_animated_scene(cog_material *material) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), animated_wgsl, nullptr, 0);
     *material = cog_material_create(cog_new_resource_id(),
-                                    &(cog_material_desc){.shader = shader, .instance_size = 16});
+                                    &(cog_material_desc){.shader = shader,
+                                                         .instance_component = cog_scene_legacy_instance_component(16)});
     return settle_shader(shader);
 }
 

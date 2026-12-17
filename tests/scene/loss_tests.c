@@ -24,7 +24,8 @@ static const uint8_t tint[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 
 static void keeping_what_scene_holds(void) {
     cog_gfx_shader sprite = cog_gfx_shader_get("cog:shaders/sprite");
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = sprite, .instance_size = 16});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = sprite,
+                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
     cog_gfx_texture texture = {cog_new_resource_id().id};
     cog_scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
@@ -179,7 +180,8 @@ static void build_scene(void) {
     // A custom material's node, its fields its colour.
     cog_material colored = cog_material_create(
         cog_new_resource_id(),
-        &(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"), .instance_size = 16});
+        &(cog_material_desc){.shader = cog_gfx_shader_get("loss/colored.wgsl"),
+                             .instance_component = cog_scene_legacy_instance_component(16)});
     custom = quad(60, 40, 60, 1, colored);
     cog_legacy_node_set_material_instance_data(custom, 0, COG_BYTES(custom_fields));
     // Sprites from two atlases, the white one tinted magenta.

@@ -107,24 +107,26 @@ static const char wave_wgsl[] =
     "}\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) position: vec3f, @location(2) uv: vec2f,\n"
     "                    @location(7) page: u32) -> Glyph {\n"
-    "    let wave = instances[i];\n"
+    "    let wave = instances[cog_slot(i)];\n"
     "    var p = position;\n"
     "    p.y += wave.amplitude * sin(6.2831853 * (p.x / wave.wavelength - wave.speed * scene.time));\n"
     "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"
-    "    return cog_text_color(instances[glyph.instance].text, sample);\n"
+    "    return cog_text_color(instances[cog_slot(glyph.instance)].text, sample);\n"
     "}\n";
 
 static void add_wave(void) {
     static const float fields[4] = {6, 240, 0.5f, 0};   // amplitude, wavelength, speed
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wave_wgsl, nullptr, 0);
+    // The wave's instance data: CogText, then its own fields.
+    cog_component waving = cog_component_register("wave", COG_TEXT_INSTANCE_SIZE + sizeof fields);
     cog_material wave = cog_material_create(cog_new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
-                                                                 .instance_size = COG_TEXT_INSTANCE_SIZE + sizeof fields});
+                                                                 .instance_component = waving});
     cog_material_set_binding(wave, "atlas_texture",
                              (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
     cog_material_set_binding(wave, "atlas_sampler",

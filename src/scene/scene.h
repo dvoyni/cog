@@ -79,9 +79,19 @@ const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind,
 bool cog_scene_node_usable(cog_legacy_node node, const char *call);
 
 // node's material instance data as written so far by cog_legacy_node_set_material_instance_data, from offset 0: what was
-// never written reads zero, and empty for none. Bytes past its material's instance_size are kept, for render to drop.
-// Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
+// never written reads zero, and empty for none. Empty, silently, for a node that cannot be used. It stays valid until
+// a node call.
 cog_bytes cog_scene_node_instance_data(cog_legacy_node node);
+
+// The legacy instance data's stand-in (scene.c): a component of cog_scene_legacy_instance_size bytes, which
+// cog_legacy_node_set_material_instance_data writes the node's first bytes into, and which the mirror reads, cut to
+// the size of a material's instance component, for an entity lacking that component. Registered at its first call.
+constexpr uint32_t cog_scene_legacy_instance_size = 128;
+cog_component cog_scene_legacy_instance(void);
+
+// A component of size bytes for legacy materials to name as their instance component, such as the sprite and text
+// materials' and v0.1.0 tests', registered at the first call for size, until the node API goes.
+cog_component cog_scene_legacy_instance_component(uint32_t size);
 
 // Whether node and every node above it are visible. False, silently, for a node that cannot be used.
 bool cog_scene_node_shown(cog_legacy_node node);
@@ -387,9 +397,13 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
 // frames reuse them.
 uint64_t cog_scene_pipelines_made(void);
 
-// Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
-// stale handle, failing call. The render callback's.
-bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
+// Whether material is ready, with the instance component its desc named in *instance_component: false for 0
+// silently, and for a stale handle, failing call. The render callback's.
+bool cog_scene_material_ready(cog_material material, cog_component *instance_component, const char *call);
+
+// The instance components every material made so far names, each once, in the order first named: up to capacity of
+// them into components, giving how many there are. From any thread.
+COG_THREADSAFE uint32_t cog_scene_instance_components(cog_component *components, uint32_t capacity);
 
 // Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
 // name: for the materials scene keeps, such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md,
@@ -407,11 +421,11 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
 cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
-// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with the embedded sampler
-// of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its
+// blending, writing no depth, instance_component as its instance component, and the atlas's texture, with the embedded
+// sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its
 // sprite's atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls
 // are, or render's prepare's, setting the sprites nodes waited for.
-cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
                                       const char *call);
 
 // Whether material is one of those cog_scene_atlas_material made, which a node's own material is not.
@@ -459,7 +473,10 @@ cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *reco
 // column, in which each chunk of the world's that draws, an entity carrying cog_world_transform and COG_MESH, has a
 // range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
 // cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
-// without one; and its cog_scene_gpu_animations, a CogAnimations, zero playing nothing.
+// without one; and its cog_scene_gpu_animations, a CogAnimations, zero playing nothing. Beside them, a buffer per
+// instance component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's
+// value of the component, else the first bytes of its legacy instance data's stand-in, else zeros, with a legacy
+// sprite node's CogSprite given its slot.
 typedef enum cog_scene_column {
     COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
     COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
@@ -501,12 +518,23 @@ const cog_chunk *cog_scene_mirror_chunks(const cog_scene_mirror *mirror, const u
 // column's buffer, whole, for group 0.
 cog_gfx_bind cog_scene_mirror_binding(const cog_scene_mirror *mirror, cog_scene_column column);
 
+// The buffer of instance component component, whole, for group 0's instances; for 0, or a component the last sync
+// kept none of, the world transforms', which a material naming none never reads.
+cog_gfx_bind cog_scene_mirror_instance_binding(const cog_scene_mirror *mirror, cog_component component);
+
 // What the last sync uploaded, per column, all zero for none yet.
 const cog_scene_upload *cog_scene_mirror_uploads(const cog_scene_mirror *mirror);
+
+// What the last sync uploaded to the column of instance component component, all zero for none.
+cog_scene_upload cog_scene_mirror_instance_uploads(const cog_scene_mirror *mirror, cog_component component);
 
 // The inspection hook's uploads: what scene's last frame's first draw uploaded to its mirror, per column; NULL if scene
 // cannot be used. For tests.
 const cog_scene_upload *cog_scene_uploads(cog_scene scene);
+
+// The inspection hook's uploads to the column of instance component component, as cog_scene_uploads gives the others';
+// all zero if scene cannot be used. For tests.
+cog_scene_upload cog_scene_instance_uploads(cog_scene scene, cog_component component);
 
 // Flipbooks (animation.c; api.md, scene; architecture.md, Scene, Flipbooks): an animation whose data, which
 // cog:wgsl/sprite reads, is a cog_scene_flipbook followed by its frames' table, and whose duration is its last frame's
@@ -574,8 +602,8 @@ void cog_scene_sprites_resolve(cog_scene scene);
 // the CogSprite takes it, so the largest frame counts. For render's prepare.
 cog_box cog_scene_sprite_bounds(cog_legacy_node node, cog_box bounds, const char *call);
 
-// Whether node's instance data holds a whole CogSprite, whose node field render sets as it draws. For render's
-// prepare.
+// Whether node's instance data holds a whole CogSprite, whose node field the mirror sets to its slot. For render's
+// prepare and the mirror.
 bool cog_scene_sprite_whole(cog_legacy_node node, const char *call);
 
 // cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
@@ -586,7 +614,7 @@ typedef struct cog_scene_sprite {
     uint32_t page;
     uint32_t flags; // cog_gfx_sprite_flags, and cog_scene_sprite_pixel_size
     uint32_t color; // sRGB-encoded R, G, B and linear alpha, a byte each from the lowest
-    uint32_t node;  // its index in the nodes of its draw, which render writes as it uploads them
+    uint32_t node;  // its slot in the mirror, which the mirror writes as it copies it
 } cog_scene_sprite;
 
 // A flag of CogSprite: its size is its sprite's pixel size, given as {0, 0}, so each frame of a flipbook it plays

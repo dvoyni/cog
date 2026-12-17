@@ -21,6 +21,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 // Each kind's record, beside the component that holds what the game gave, if any.
@@ -601,8 +602,34 @@ const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, co
     return s ? &s->tables[kind] : nullptr;
 }
 
-// Material instance data: kept whole, as written, and cut to the material's instance_size where render packs it, so a
-// material set after the writes still finds them.
+// Material instance data: kept whole, as written, for the getters, and its first cog_scene_legacy_instance_size bytes
+// in the stand-in component, which the mirror reads for the material's instance component where the node lacks it, so
+// a material set after the writes still finds them. Bytes past those never reach a shader.
+
+cog_component cog_scene_legacy_instance(void) {
+    static cog_component standin; // registered once per process, as components are
+    if (!standin) standin = cog_component_register("cog:legacy_instance_data", cog_scene_legacy_instance_size);
+    return standin;
+}
+
+cog_component cog_scene_legacy_instance_component(uint32_t size) {
+    // Each size's, in the order first asked for: a few sizes, for the node API's last days.
+    static struct sized {
+        uint32_t size;
+        cog_component component;
+    } made[16];
+    static uint32_t count;
+    for (uint32_t i = 0; i < count; i++)
+        if (made[i].size == size) return made[i].component;
+    if (count == sizeof made / sizeof *made) {
+        cog_fail_at_call(__func__, "more than %u sizes of legacy instance components", count);
+        return 0;
+    }
+    char name[48];
+    snprintf(name, sizeof name, "cog:legacy_instance_%" PRIu32, size);
+    made[count] = (struct sized){size, cog_component_register(name, size)};
+    return made[count++].component;
+}
 
 void cog_legacy_node_set_material_instance_data(cog_legacy_node id, uint32_t offset, cog_bytes data) {
     node *n;
@@ -622,6 +649,10 @@ void cog_legacy_node_set_material_instance_data(cog_legacy_node id, uint32_t off
         n->instance_size = end;
     }
     memcpy(n->instance + offset, data.ptr, data.size);
+    if (offset >= cog_scene_legacy_instance_size) return;
+    unsigned char standin[cog_scene_legacy_instance_size] = {};
+    memcpy(standin, n->instance, n->instance_size < sizeof standin ? n->instance_size : sizeof standin);
+    cog_scene_node_write(id, cog_scene_legacy_instance(), standin, __func__);
 }
 
 cog_bytes cog_scene_node_instance_data(cog_legacy_node id) {

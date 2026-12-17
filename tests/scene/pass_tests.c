@@ -199,7 +199,8 @@ static void drawing_a_shadow(void) {
     // Nearer, drawn only by the shadow pass; and a wide one behind it, only by the color pass.
     colored(0, 0, -10, material_of(&(cog_material_desc){.shader = shadow}), 1, 1, 1, 1);
     cog_legacy_node behind =
-        colored(0, 0, -50, material_of(&(cog_material_desc){.shader = color, .instance_size = 16}), 1, 0, 0, 1);
+        colored(0, 0, -50, material_of(&(cog_material_desc){.shader = color,
+                                                            .instance_component = cog_scene_legacy_instance_component(16)}), 1, 0, 0, 1);
     cog_legacy_node_set_scale(behind, (cog_vec3){400, 100, 1});
     cog_scene_inspect(true);
     CHECK(settle_shader(shadow) && settle_shader(color));
@@ -295,7 +296,8 @@ static void making_pipelines_once(void) {
     // A material whose shader is ready only once its id has loaded draws nothing until then, and then draws with a
     // pipeline made for it.
     cog_material late =
-        material_of(&(cog_material_desc){.shader = cog_gfx_shader_get("held/late.shader"), .instance_size = 16});
+        material_of(&(cog_material_desc){.shader = cog_gfx_shader_get("held/late.shader"),
+                                         .instance_component = cog_scene_legacy_instance_component(16)});
     colored(200, 0, 0, late, 0, 1, 0, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(made, cog_scene_pipelines_made());
@@ -353,7 +355,8 @@ static void blending(void) {
     probe_point points[5];
     for (int i = 0; i < 5; i++) {
         float x = -240 + 120 * i;
-        cog_material m = material_of(&(cog_material_desc){.shader = shader, .blend = blends[i], .instance_size = 16});
+        cog_material m = material_of(&(cog_material_desc){.shader = shader, .blend = blends[i],
+                                                          .instance_component = cog_scene_legacy_instance_component(16)});
         colored(x, 0, 0, m, source[0], source[1], source[2], source[3]);
         points[i] = (probe_point){AT((int32_t)x, 0), {}, 2};
         blended(blends[i], points[i].bytes);
@@ -379,8 +382,10 @@ static void drawing_with_state(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = shader_of(colored_wgsl);
     cog_material culled =
-        material_of(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK, .instance_size = 16});
-    cog_material plain = material_of(&(cog_material_desc){.shader = shader, .instance_size = 16});
+        material_of(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK,
+                                         .instance_component = cog_scene_legacy_instance_component(16)});
+    cog_material plain = material_of(&(cog_material_desc){.shader = shader,
+                                                          .instance_component = cog_scene_legacy_instance_component(16)});
     // Turned about Y to face away from the camera, a back-facing quad: dropped where it culls back faces.
     cog_quat away = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 3.14159265f);
     colored(-250, 0, 0, culled, 1, 0, 0, 1);
@@ -388,13 +393,16 @@ static void drawing_with_state(void) {
     cog_legacy_node_set_rotation(colored(-50, 0, 0, plain, 1, 0, 0, 1), away);
     // Behind a nearer red node, a green one with no depth test draws over it.
     cog_material always = material_of(
-        &(cog_material_desc){.shader = shader, .depth_compare = COG_GFX_COMPARE_ALWAYS, .instance_size = 16});
+        &(cog_material_desc){.shader = shader, .depth_compare = COG_GFX_COMPARE_ALWAYS,
+                             .instance_component = cog_scene_legacy_instance_component(16)});
     colored(80, 0, -10, plain, 1, 0, 0, 1);
     cog_legacy_node through = colored(100, 0, -20, always, 0, 1, 0, 1);
     // A nearer red node writing no depth lets the farther green one drawn after it show.
     cog_material unwritten =
-        material_of(&(cog_material_desc){.shader = shader, .no_depth_write = true, .instance_size = 16});
-    cog_material farther = material_of(&(cog_material_desc){.shader = shader, .instance_size = 16});
+        material_of(&(cog_material_desc){.shader = shader, .no_depth_write = true,
+                                         .instance_component = cog_scene_legacy_instance_component(16)});
+    cog_material farther = material_of(&(cog_material_desc){.shader = shader,
+                                                            .instance_component = cog_scene_legacy_instance_component(16)});
     cog_legacy_node nearer = colored(230, 0, -10, unwritten, 1, 0, 0, 1);
     colored(250, 0, -20, farther, 0, 1, 0, 1);
     CHECK(settle_shader(shader));
@@ -424,7 +432,8 @@ TEST(cull_back_drops_a_back_face_compare_always_draws_through_a_nearer_node_and_
 static void hiding_behind(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = shader_of(colored_wgsl);
-    cog_material material = material_of(&(cog_material_desc){.shader = shader, .instance_size = 16});
+    cog_material material = material_of(&(cog_material_desc){.shader = shader,
+                                                             .instance_component = cog_scene_legacy_instance_component(16)});
     // Front to back, the nearer red one is drawn first, and the green one behind it would cover it with no depth.
     colored(0, 0, -10, material, 1, 0, 0, 1);
     colored(50, 0, -20, material, 0, 1, 0, 1);

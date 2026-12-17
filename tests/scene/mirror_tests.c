@@ -259,3 +259,126 @@ TEST(blended_entities_outside_the_tree_draw_after_the_forest_by_entity_index) {
     SPAWN(mirror_orders_outside_the_tree, &child);
     check_child(&child);
 }
+
+// ---- a material's instance component: each entity's own value, zeros without it, in one batch
+
+// The game's component, a linear colour, which colored_wgsl reads as its instance data: registered once per process.
+static cog_component tint(void) {
+    static cog_component component;
+    if (!component) component = cog_component_register("mirror_tests:tint", sizeof(cog_vec4));
+    return component;
+}
+
+// colored_wgsl, made by tinted.
+static cog_gfx_shader colored;
+
+// A material of colored_wgsl, opaque, naming tint as its instance component.
+static cog_material tinted(void) {
+    colored = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
+    return cog_material_create(cog_new_resource_id(),
+                               &(cog_material_desc){.shader = colored, .instance_component = tint()});
+}
+
+// Adds tint to the count entities, each its own of values. Drained at once.
+static void add_tints(const cog_entity *entities, uint32_t count, const cog_vec4 *values) {
+    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer_add(buffer, entities, count, tint(), values);
+    cog_world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+}
+
+static void tinting_each(void) {
+    make_scene_clearing_to((cog_color){255, 255, 255, 255});
+    cog_material material = tinted();
+    cog_entity entities[4];
+    create_quads((cog_transform[]){placed(-225, 0, 100, 100), placed(-75, 0, 100, 100), placed(75, 0, 100, 100),
+                                   placed(225, 0, 100, 100)},
+                 4, material, true, entities);
+    // The last lacks it.
+    add_tints(entities, 3, (cog_vec4[]){{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}});
+    cog_scene_inspect(true);
+    reset_uploads();
+    CHECK(settle_shader(colored));
+    PROBE({AT(-225, 0), RED}, {AT(-75, 0), GREEN}, {AT(75, 0), BLUE}, {AT(225, 0), {0, 0, 0, 0}});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(4, pass->draws[0].instance_count);
+}
+
+BODY(tinting_each)
+
+TEST_CHILD(mirror_tints_each) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_tinting_each);
+}
+
+TEST(a_custom_material_over_a_game_component_draws_each_entity_with_its_own_value_one_lacking_it_with_zeros_in_one_batch) {
+    struct test_child child;
+    SPAWN(mirror_tints_each, &child);
+    check_child(&child);
+}
+
+// ---- changing one entity's instance component uploads only its chunk's column
+
+// What every render uploaded to tint's column since the last reset.
+static cog_scene_upload tints_summed;
+
+static void render_counting_tints(void *payload, cog_gfx_texture target) {
+    render_counting(payload, target);
+    cog_scene_upload upload = cog_scene_instance_uploads(scene, tint());
+    tints_summed.chunks += upload.chunks;
+    tints_summed.entities += upload.entities;
+    tints_summed.bytes += upload.bytes;
+}
+
+static void changing_one_tint(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_transform transforms[columns * rows];
+    static cog_vec4 whites[columns * rows];
+    for (int row = 0; row < rows; row++)
+        for (int column = 0; column < columns; column++) {
+            transforms[row * columns + column] = placed(CELL_X(column), CELL_Y(row), 14, 6);
+            whites[row * columns + column] = (cog_vec4){1, 1, 1, 1};
+        }
+    create_quads(transforms, columns * rows, tinted(), true, cells);
+    add_tints(cells, columns * rows, whites);
+    cog_scene_inspect(true);
+    CHECK(settle_shader(colored));
+    PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
+    const ecs_record *record = record_of(cells[0]);
+    CHECK(record->table->chunk_count > 1);
+    uint32_t count = record->chunk->count;
+    reset_uploads();
+    tints_summed = (cog_scene_upload){};
+    CHECK(cog_test_step());
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    CHECK_EQ_UINT(0, tints_summed.chunks);
+
+    cog_vec4 *changed = cog_entity_write(scene_world, cells[0], tint());
+    *changed = (cog_vec4){1, 0, 0, 1};
+    reset_uploads();
+    tints_summed = (cog_scene_upload){};
+    PROBE({AT(CELL_X(0), CELL_Y(0)), RED}, {AT(CELL_X(1), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
+    CHECK_EQ_UINT(1, tints_summed.chunks);
+    CHECK_EQ_UINT(count, tints_summed.entities);
+    CHECK_EQ_UINT(count * sizeof(cog_vec4), tints_summed.bytes);
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(columns * rows, pass->draws[0].instance_count);
+}
+
+BODY(changing_one_tint)
+
+TEST_CHILD(mirror_changes_one_tint) {
+    cog_on_render(render_counting_tints, nullptr);
+    run_offscreen(body_changing_one_tint);
+}
+
+TEST(changing_one_entitys_instance_component_uploads_only_its_chunks_column) {
+    struct test_child child;
+    SPAWN(mirror_changes_one_tint, &child);
+    check_child(&child);
+}
