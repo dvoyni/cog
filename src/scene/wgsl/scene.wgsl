@@ -1,9 +1,10 @@
 // cog:wgsl/scene: group 0 of the scene shader contract (api.md, scene; architecture.md, Scene, Materials), all but the
-// material instance data, which a scene shader declares itself with its own struct:
+// material instance data, the mirror of its material's instance component, which a scene shader declares itself with
+// its own struct, of the component's size:
 //     @group(0) @binding(2) var<storage> instances: array<MyInstance>;
 // the helpers finding an instance's data in the mirror, and the time into an entity's animation and its fade, which a
-// shader reads its animation data by. Pass @builtin(instance_index) to the helpers, and index instances with it: each
-// draw's indices and instances start at index 0 of the ranges bound.
+// shader reads its animation data by. Pass @builtin(instance_index) to the helpers, and index instances with its slot,
+// as instances[cog_slot(instance)]: each draw's indices start at index 0 of the range bound.
 
 // The pass's view and the scene's own data.
 struct CogScene {
@@ -56,6 +57,11 @@ struct CogLight {
 @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>;
 @group(0) @binding(6) var<storage> layers: array<u32>;
 @group(0) @binding(7) var<storage> animations: array<CogAnimations>;
+
+// The slot in the mirror of the draw's instance, where instances holds its material instance data.
+fn cog_slot(instance: u32) -> u32 {
+    return indices[instance];
+}
 
 // The world transform of the draw's instance.
 fn cog_world(instance: u32) -> mat4x4f {

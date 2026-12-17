@@ -345,7 +345,8 @@ static void drawing_hidden_text(void) {
     cog_legacy_node cube = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
     cog_legacy_node_set_material(cube, cog_material_create(cog_new_resource_id(),
-                                                    &(cog_material_desc){.shader = shader, .instance_size = 16}));
+                                                    &(cog_material_desc){.shader = shader,
+                                                                         .instance_component = cog_scene_legacy_instance_component(16)}));
     const float black[4] = {0, 0, 0, 1};
     cog_legacy_node_set_material_instance_data(cube, 0, COG_BYTES(black));
     cog_legacy_node_set_transform(cube, (cog_vec3){0, 0, -50}, cog_quat_identity(), (cog_vec3){100, 100, 10});

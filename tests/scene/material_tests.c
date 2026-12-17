@@ -19,13 +19,14 @@
 // ---- the render state, with no device
 
 TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_less) {
+    cog_component tint = cog_scene_legacy_instance_component(32);
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
                                                                             .shader = unlit,
                                                                             .blend = COG_GFX_BLEND_ADD,
                                                                             .cull = COG_GFX_CULL_BACK,
                                                                             .no_depth_write = true,
-                                                                            .instance_size = 32,
+                                                                            .instance_component = tint,
                                                                         });
     cog_material_desc desc;
     CHECK(cog_scene_material_desc(material, &desc, "test"));
@@ -34,7 +35,7 @@ TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_l
     CHECK_EQ_INT(COG_GFX_CULL_BACK, desc.cull);
     CHECK_EQ_INT(COG_GFX_COMPARE_LESS, desc.depth_compare);
     CHECK(desc.no_depth_write);
-    CHECK_EQ_UINT(32, desc.instance_size);
+    CHECK_EQ_UINT(tint, desc.instance_component);
     cog_material always = cog_material_create(
         cog_new_resource_id(),
         &(cog_material_desc){.shader = unlit, .blend = COG_GFX_BLEND_MULTIPLY, .depth_compare = COG_GFX_COMPARE_ALWAYS});
@@ -69,6 +70,21 @@ TEST(a_material_from_a_stale_shader_is_0_and_sets_the_last_error) {
     CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = stale}).id);
     CHECK(strstr(cog_get_last_error(), "cog_material_create: resource 0x"));
     CHECK(strstr(cog_get_last_error(), " is stale"));
+}
+
+TEST(a_material_naming_an_unregistered_or_empty_instance_component_is_0_and_sets_the_last_error) {
+    EXPECT_ERROR("cog_material_create: desc->instance_component 4096 is not a registered component of some size");
+    EXPECT_ERROR("cog_material_create: desc->instance_component");
+    cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
+    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
+                                         &(cog_material_desc){.shader = unlit, .instance_component = 4096})
+                         .id);
+    static cog_component tag;
+    if (!tag) tag = cog_component_register("material_tests:tag", 0);
+    CHECK_EQ_UINT(0, cog_material_create(cog_new_resource_id(),
+                                         &(cog_material_desc){.shader = unlit, .instance_component = tag})
+                         .id);
+    CHECK(strstr(cog_get_last_error(), "is not a registered component of some size"));
 }
 
 TEST(a_binding_with_a_null_name_or_a_bind_setting_none_or_several_members_does_nothing_and_sets_the_last_error) {

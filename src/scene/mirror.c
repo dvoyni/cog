@@ -14,6 +14,13 @@
 // chunk's, keeps a copy of what it uploaded, and copies a chunk's where they differ. A still entity thus uploads
 // nothing after its first frame. A device loss, or the buffers outgrown, makes the buffers again and copies every
 // chunk.
+//
+// Each instance component a material names has a buffer too, of its size per slot, which a sync copies a chunk's into
+// where the chunk is new to its range or its value was stamped since: the chunk's column of the component, else the
+// first bytes of its column of the legacy instance data's stand-in, where its stamp counts instead, else zeros, which
+// only a row arriving or leaving changes. A legacy sprite node's CogSprite read from the stand-in is given its slot,
+// so cog:wgsl/sprite finds its animation. A component named for the first time makes the buffers again, so every
+// chunk is copied into its buffer as into the others'.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -21,6 +28,7 @@
 #include "scene/scene.h"
 #include "cog.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +56,14 @@ typedef struct run {
     uint32_t start, count;
 } run;
 
+// The buffer of an instance component, of its size per slot, and what the last sync uploaded to it.
+typedef struct instance_column {
+    cog_component component;
+    uint32_t size;
+    cog_gfx_buffer buffer;
+    cog_scene_upload upload;
+} instance_column;
+
 // A chunk the query gave, by its block, with its place in the query's order.
 typedef struct found {
     ecs_chunk *chunk;
@@ -73,6 +89,8 @@ struct cog_scene_mirror {
     found *found;
     uint32_t chunk_count, chunk_capacity;
     cog_scene_upload uploads[COG_SCENE_COLUMN_COUNT];
+    instance_column *instances; // in the order materials first named their components
+    uint32_t instance_count, instance_capacity;
 };
 
 static const cog_term terms[] = {
@@ -94,6 +112,10 @@ cog_scene_mirror *cog_scene_mirror_make(cog_world world) {
 static void destroy_buffers(cog_scene_mirror *mirror) {
     for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) cog_gfx_buffer_destroy(mirror->buffers[i]);
     memset(mirror->buffers, 0, sizeof mirror->buffers);
+    for (uint32_t i = 0; i < mirror->instance_count; i++) {
+        cog_gfx_buffer_destroy(mirror->instances[i].buffer);
+        mirror->instances[i].buffer = (cog_gfx_buffer){};
+    }
 }
 
 void cog_scene_mirror_free(cog_scene_mirror *mirror) {
@@ -105,6 +127,7 @@ void cog_scene_mirror_free(cog_scene_mirror *mirror) {
     cog_free(mirror->animations);
     cog_free(mirror->starts);
     cog_free(mirror->found);
+    cog_free(mirror->instances);
     cog_free(mirror);
 }
 
@@ -210,6 +233,9 @@ static void make_buffers(cog_scene_mirror *mirror) {
     for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++)
         mirror->buffers[i] = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
                                               (cog_bytes){nullptr, (size_t)capacity * slot_sizes[i]});
+    for (uint32_t i = 0; i < mirror->instance_count; i++)
+        mirror->instances[i].buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
+                                                            (cog_bytes){nullptr, (size_t)capacity * mirror->instances[i].size});
     for (uint32_t i = 0; i < mirror->range_count; i++) mirror->ranges[i].copied = mirror->ranges[i].animated = 0;
 }
 
@@ -222,14 +248,50 @@ static uint64_t stamped(const ecs_table *table, const ecs_chunk *chunk, cog_comp
     return 0;
 }
 
-// Copies count slots of column from bytes into r's range.
-static void copy(cog_scene_mirror *mirror, cog_scene_column column, const range *r, uint32_t count, const void *bytes) {
-    size_t size = (size_t)count * slot_sizes[column];
-    cog_gfx_buffer_update(mirror->buffers[column], (uint64_t)r->start * slot_sizes[column], (cog_bytes){bytes, size});
-    cog_scene_upload *upload = &mirror->uploads[column];
+// Copies count slots of slot_size bytes from bytes into r's range of buffer, adding them to upload.
+static void copy_into(cog_gfx_buffer buffer, uint32_t slot_size, cog_scene_upload *upload, const range *r,
+                      uint32_t count, const void *bytes) {
+    size_t size = (size_t)count * slot_size;
+    cog_gfx_buffer_update(buffer, (uint64_t)r->start * slot_size, (cog_bytes){bytes, size});
     upload->chunks++;
     upload->entities += count;
     upload->bytes += size;
+}
+
+// Copies count slots of column from bytes into r's range.
+static void copy(cog_scene_mirror *mirror, cog_scene_column column, const range *r, uint32_t count, const void *bytes) {
+    copy_into(mirror->buffers[column], slot_sizes[column], &mirror->uploads[column], r, count, bytes);
+}
+
+// Copies what of chunk, r's, column holds where it changed since r's last copy, gathered in arena where it is not
+// chunk's own column of the component.
+static void copy_instances(instance_column *column, const range *r, const cog_chunk *chunk, cog_arena *arena,
+                           const char *call) {
+    ecs_chunk *block = chunk->base;
+    ecs_table *table = r->table;
+    const char *own = ecs_chunk_column(table, block, column->component);
+    cog_component standin = cog_scene_legacy_instance();
+    const char *legacy = own ? nullptr : ecs_chunk_column(table, block, standin);
+    uint64_t version = stamped(table, block, own ? column->component : legacy ? standin : COG_MESH);
+    if (r->copied && version <= r->copied) return;
+    if (own) {
+        copy_into(column->buffer, column->size, &column->upload, r, chunk->count, own);
+        return;
+    }
+    unsigned char *bytes = memset(cog_arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
+                                  (size_t)chunk->count * column->size);
+    uint32_t cut = column->size < cog_scene_legacy_instance_size ? column->size : cog_scene_legacy_instance_size;
+    for (uint32_t row = 0; legacy && row < chunk->count; row++) {
+        unsigned char *slot = bytes + (size_t)row * column->size;
+        memcpy(slot, legacy + (size_t)row * cog_scene_legacy_instance_size, cut);
+        cog_legacy_node node = cog_scene_entity_node(ecs_chunk_ids(block)[row]);
+        if (column->size < sizeof(cog_scene_sprite) || !cog_scene_node_carries(node, COG_SCENE_SPRITE) ||
+            !cog_scene_sprite_whole(node, call))
+            continue;
+        uint32_t at = r->start + row;
+        memcpy(slot + offsetof(cog_scene_sprite, node), &at, sizeof at);
+    }
+    copy_into(column->buffer, column->size, &column->upload, r, chunk->count, bytes);
 }
 
 // Copies what of chunk, r's, changed since its last copy, each column gathered in arena.
@@ -266,8 +328,28 @@ static void copy_chunk(cog_scene_mirror *mirror, range *r, const cog_chunk *chun
     }
 }
 
+// Keeps a column of each instance component materials name that mirror has none of yet, of its size, and lets go of
+// the buffers where it took one, so they are made again with its own.
+static void keep_instance_columns(cog_scene_mirror *mirror) {
+    uint32_t count = cog_scene_instance_components(nullptr, 0);
+    if (count == mirror->instance_count) return;
+    if (count > mirror->instance_capacity) {
+        mirror->instances = cog_realloc(mirror->instances, count * sizeof *mirror->instances);
+        mirror->instance_capacity = count;
+    }
+    // Those named since the count was taken wait for the next sync.
+    cog_component *named = cog_alloc(count * sizeof *named);
+    cog_scene_instance_components(named, count);
+    destroy_buffers(mirror);
+    for (uint32_t i = mirror->instance_count; i < count; i++)
+        mirror->instances[i] = (instance_column){.component = named[i], .size = ecs_component_size(named[i])};
+    mirror->instance_count = count;
+    cog_free(named);
+}
+
 void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_data *data, const char *call) {
     memset(mirror->uploads, 0, sizeof mirror->uploads);
+    for (uint32_t i = 0; i < mirror->instance_count; i++) mirror->instances[i].upload = (cog_scene_upload){};
     ecs_world *world = ecs_world_use(mirror->world, call);
     if (!world) return;
     uint32_t count;
@@ -280,6 +362,7 @@ void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_d
     match(mirror, world, chunks, count);
     // Those made before a device loss went with it.
     if (cog_gfx_lost_since(&mirror->losses)) destroy_buffers(mirror);
+    keep_instance_columns(mirror);
     make_buffers(mirror);
     cog_arena *arena = cog_get_thread_arena();
     for (uint32_t i = 0; i < count; i++) {
@@ -287,6 +370,8 @@ void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_d
         uint32_t at = mirror->found[i].at;
         size_t mark = cog_arena_mark(arena);
         copy_chunk(mirror, r, &chunks[at], data, arena, call);
+        for (uint32_t c = 0; c < mirror->instance_count; c++)
+            copy_instances(&mirror->instances[c], r, &chunks[at], arena, call);
         cog_arena_reset_to(arena, mark);
         r->copied = world->version;
         mirror->starts[at] = r->start;
@@ -305,6 +390,21 @@ cog_gfx_bind cog_scene_mirror_binding(const cog_scene_mirror *mirror, cog_scene_
     return (cog_gfx_bind){.buffer = mirror->buffers[column], .size = (uint64_t)mirror->capacity * slot_sizes[column]};
 }
 
+cog_gfx_bind cog_scene_mirror_instance_binding(const cog_scene_mirror *mirror, cog_component component) {
+    for (uint32_t i = 0; component && i < mirror->instance_count; i++) {
+        const instance_column *column = &mirror->instances[i];
+        if (column->component == component && column->buffer.id)
+            return (cog_gfx_bind){.buffer = column->buffer, .size = (uint64_t)mirror->capacity * column->size};
+    }
+    return cog_scene_mirror_binding(mirror, COG_SCENE_COLUMN_WORLD);
+}
+
 const cog_scene_upload *cog_scene_mirror_uploads(const cog_scene_mirror *mirror) {
     return mirror->uploads;
+}
+
+cog_scene_upload cog_scene_mirror_instance_uploads(const cog_scene_mirror *mirror, cog_component component) {
+    for (uint32_t i = 0; i < mirror->instance_count; i++)
+        if (mirror->instances[i].component == component) return mirror->instances[i].upload;
+    return (cog_scene_upload){};
 }

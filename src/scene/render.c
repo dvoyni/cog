@@ -11,9 +11,8 @@
 // animation data its last update packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each
 // entity of the mirror's chunks that is shown, in some layer, with a mesh and a material both ready: its slot in the
 // mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform,
-// and its material instance data, cut to its material's instance_size. They are kept in tree order, depth first over
-// the forest with its roots in order, then those outside the tree by entity index. It also keeps each camera's visible
-// lights.
+// and its material's instance component. They are kept in tree order, depth first over the forest with its roots in
+// order, then those outside the tree by entity index. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to
@@ -21,9 +20,9 @@
 // sharing a mesh and a material. Opaque entities batch whatever their order; the others only in runs, so their order
 // holds. The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's
 // buffer writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then
-// each draw's indices, each instance's slot in the mirror, and instance data, each draw's from an
-// offset WebGPU can bind, so its shader finds its instances from index 0. Each draw binds its ranges, beside the
-// mirror's columns, and its material's group 1 where the material changes.
+// each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind, so its shader finds its
+// instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its material's instance
+// component, beside the mirror's other columns, and its material's group 1 where the material changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -53,7 +52,6 @@
 #include "cog.h"
 
 #include <math.h>
-#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -94,10 +92,8 @@ typedef struct prepared {
     cog_mesh mesh;
     cog_material material;
     const cog_scene_mesh *drawn;
-    bool blended; // its material blends: drawn back to front
-    bool sprite;  // its instance data starts with a whole CogSprite, given its index in its draw
-    uint32_t instance_size; // its material's
-    cog_bytes instance;     // its instance data, cut to instance_size
+    bool blended;           // its material blends: drawn back to front
+    cog_component instance; // its material's instance component, 0 for none
     cog_box bounds;
 } prepared;
 
@@ -109,11 +105,10 @@ typedef struct view {
 } view;
 
 // One instanced draw of a view: count entities sharing a mesh and a material, from first in its layout's order, where
-// their indices and instance data sit in its buffer, and where it sorts among opaque draws: its nearest entity's depth
-// and tree order.
+// their indices sit in its buffer, and where it sorts among opaque draws: its nearest entity's depth and tree order.
 typedef struct batch {
     uint32_t first, count;
-    uint32_t indices_at, instances_at, instances_size;
+    uint32_t indices_at;
     float depth;
     uint32_t tree;
 } batch;
@@ -216,6 +211,11 @@ const cog_scene_upload *cog_scene_uploads(cog_scene scene) {
     return r ? cog_scene_mirror_uploads(r->mirror) : nullptr;
 }
 
+cog_scene_upload cog_scene_instance_uploads(cog_scene scene, cog_component component) {
+    cog_scene_render *r = cog_scene_get_render(scene, __func__);
+    return r ? cog_scene_mirror_instance_uploads(r->mirror, component) : (cog_scene_upload){};
+}
+
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call) {
     cog_scene_render *r = cog_scene_get_render(scene, call);
     return r ? &r->lights : nullptr;
@@ -264,7 +264,7 @@ static cog_material default_material(void) {
 
 // Keeps entity, at row of chunk and slot in the mirror, in r if it is shown, has layers, and has a mesh and a material,
 // its own or the default, both ready. One not ready, such as one whose id still loads, is left out silently, and a
-// stale one failing call. A sprite node's CogSprite is given its index in its draw.
+// stale one failing call.
 static void keep(cog_scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t slot, const char *call) {
     const cog_world_transform *world = cog_chunk_column(chunk, COG_SCENE_MIRROR_WORLD);
     world += row;
@@ -277,9 +277,10 @@ static void keep(cog_scene_render *r, const cog_chunk *chunk, uint32_t row, uint
     cog_material material = materials ? materials[row] : (cog_material){};
     if (!material.id) material = default_material();
     const cog_scene_mesh *drawn = cog_scene_mesh_ready(mesh, call);
-    uint32_t size;
+    cog_component instance;
     cog_material_desc desc;
-    if (!drawn || !cog_scene_material_ready(material, &size, call) || !cog_scene_material_desc(material, &desc, call))
+    if (!drawn || !cog_scene_material_ready(material, &instance, call) ||
+        !cog_scene_material_desc(material, &desc, call))
         return;
     if (r->count == r->capacity) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
@@ -292,8 +293,6 @@ static void keep(cog_scene_render *r, const cog_chunk *chunk, uint32_t row, uint
     const cog_bounds *bounds = cog_chunk_column(chunk, COG_SCENE_MIRROR_BOUNDS);
     cog_box box = bounds ? bounds[row].box : cog_mesh_get_bounds(mesh);
     if (!bounds) box = cog_scene_box_transform(sprite ? cog_scene_sprite_bounds(node, box, call) : box, world->matrix);
-    cog_bytes instance = cog_scene_node_instance_data(node);
-    if (instance.size > size) instance.size = size;
     uint32_t order = entity.index < r->tree_capacity ? r->tree[entity.index] : UINT32_MAX;
     r->nodes[r->count++] = (prepared){
         .entity = entity,
@@ -304,8 +303,6 @@ static void keep(cog_scene_render *r, const cog_chunk *chunk, uint32_t row, uint
         .material = material,
         .drawn = drawn,
         .blended = desc.blend != COG_GFX_BLEND_NONE,
-        .sprite = size >= sizeof(cog_scene_sprite) && sprite,
-        .instance_size = size,
         .instance = instance,
         .bounds = box,
     };
@@ -363,14 +360,14 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
     return drawn ? cog_gfx_mip_size(&drawn->texture, mip) : (cog_size){};
 }
 
-// The view of camera on camera_node through viewport, in pixels: false while the viewport has no size.
-static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, cog_rect viewport, view *v) {
+// The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
+static bool camera_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport, view *v) {
     if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 world = cog_legacy_node_get_world_transform(camera_node);
+    cog_mat4 placed = cog_entity_world_transform(world, entity);
     *v = (view){
-        .view = cog_mat4_invert(world),
+        .view = cog_mat4_invert(placed),
         .projection = cog_scene_camera_projection(camera, viewport.w, viewport.h),
-        .position = {world.m[12], world.m[13], world.m[14]},
+        .position = {placed.m[12], placed.m[13], placed.m[14]},
         .layers = camera->layers ? camera->layers : 1,
     };
     return true;
@@ -378,15 +375,16 @@ static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, c
 
 // Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
 // target, or the render callback's.
-static void keep_visible_lights(cog_scene_render *r) {
+static void keep_visible_lights(cog_world world, cog_scene_render *r) {
     r->lights.camera_count = 0;
     for (uint32_t i = 0; i < r->cameras.count; i++) {
-        const cog_camera *camera = cog_scene_node_read(r->cameras.nodes[i], COG_CAMERA);
+        cog_entity entity = r->cameras.entities[i];
+        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
         if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
-        if (camera_view(r->cameras.nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
-            cog_scene_lights_keep_visible(&r->lights, r->cameras.nodes[i], cog_mat4_mul(v.projection, v.view));
+        if (camera_view(world, entity, camera, cog_scene_camera_viewport(camera, size), &v))
+            cog_scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(v.projection, v.view));
     }
 }
 
@@ -414,9 +412,8 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     cog_scene_derive(scene, call);
     cog_scene_animations_pack(&r->animation_data, r->animated, call);
-    const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
-    cog_scene_cameras_sort(&r->cameras, cameras, true);
-    cog_scene_lights_collect(&r->lights, cog_scene_get_table(scene, COG_SCENE_LIGHT, call), cameras->count);
+    cog_scene_cameras_sort(&r->cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), true);
+    cog_scene_lights_collect(&r->lights, cog_scene_get_query(scene, COG_SCENE_QUERY_LIGHTS, call));
     cog_scene_sounds_follow(scene, call);
 }
 
@@ -460,7 +457,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->animation_buffer = upload_animation_data(&r->animation_data);
     cog_scene_mirror_sync(r->mirror, &r->animation_data, call);
     gather(r, call);
-    keep_visible_lights(r);
+    keep_visible_lights(cog_scene_get_world(scene, call), r);
 }
 
 // Culling, sorting and batching.
@@ -590,15 +587,13 @@ static uint32_t place(const cog_scene_render *r, layout *l) {
     for (uint32_t i = 0; i < l->batch_count; i++) {
         batch *b = &l->batches[i];
         b->indices_at = at;
-        b->instances_at = at += room_for(b->count * (uint32_t)sizeof(uint32_t));
-        b->instances_size = room_for(b->count * r->nodes[l->order[b->first]].instance_size);
-        at += b->instances_size;
+        at += room_for(b->count * (uint32_t)sizeof(uint32_t));
     }
     return at;
 }
 
 // Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, and its draws'
-// indices and instance data. 0 if the device refused it.
+// indices. 0 if the device refused it.
 static cog_gfx_buffer upload(const cog_scene_render *r, layout *l, cog_arena *arena) {
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = cog_scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
@@ -620,10 +615,6 @@ static cog_gfx_buffer upload(const cog_scene_render *r, layout *l, cog_arena *ar
         for (uint32_t j = 0; j < b->count; j++) {
             const prepared *p = &r->nodes[l->order[b->first + j]];
             memcpy(data + b->indices_at + j * sizeof(uint32_t), &p->slot, sizeof p->slot);
-            unsigned char *instance = data + b->instances_at + j * p->instance_size;
-            if (p->instance.size) memcpy(instance, p->instance.ptr, p->instance.size);
-            // So cog:wgsl/sprite finds the entity's flipbook, through the draw's indices.
-            if (p->sprite) memcpy(instance + offsetof(cog_scene_sprite, node), &j, sizeof j);
         }
     }
     group_0_uploads++;
@@ -666,30 +657,24 @@ static cog_rect drawn_area(const cog_scene_pass *pass, cog_rect viewport, const 
 }
 
 // pass's view, and in *viewport, the part of its targets it draws in, all zero for the whole of them: false, failing
-// call, when its camera node has no camera or is in another scene, and false while its camera's targets or viewport
-// have no size. A camera's view keeps its targets' size as the size it last rendered into.
+// call, when its camera entity has no camera in scene's world, and false while its camera's targets or viewport have no
+// size. A camera's view keeps its targets' size as the size it last rendered into.
 static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *call, view *v, cog_rect *viewport) {
     *viewport = (cog_rect){};
-    if (!pass->camera_node.id) {
+    if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
                     pass->layers ? pass->layers : 1};
         return true;
     }
-    cog_scene_camera *record = cog_scene_get_record(pass->camera_node, COG_SCENE_CAMERA, call);
-    if (!record) {
-        if (cog_legacy_node_is_valid(pass->camera_node)) cog_fail_at_call(call, "pass->camera_node has no camera");
-        return false;
-    }
-    if (cog_legacy_node_get_scene(pass->camera_node).id != scene.id) {
-        cog_fail_at_call(call, "pass->camera_node is in another scene");
-        return false;
-    }
-    const cog_camera *camera = cog_scene_node_read(pass->camera_node, COG_CAMERA);
+    cog_world world;
+    cog_scene_cameras *cameras = cog_scene_get_camera_list(scene, call);
+    const cog_camera *camera = cameras ? cog_scene_camera_of(scene, pass->camera, "pass->camera", &world, call) : nullptr;
+    if (!camera) return false;
     cog_size size = targets_size(&pass->targets, call);
     *viewport = cog_scene_camera_viewport(camera, size);
-    if (!camera_view(pass->camera_node, camera, *viewport, v)) return false;
-    record->rendered = size;
+    if (!camera_view(world, pass->camera, camera, *viewport, v)) return false;
+    cog_scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
 }
@@ -723,9 +708,7 @@ static void draw_all(const cog_scene_render *r, const layout *l, const cog_scene
         cog_gfx_set_binding((cog_gfx_slot){0, 1}, (cog_gfx_bind){.buffer = l->buffer,
                                                                  .offset = b->indices_at,
                                                                  .size = b->count * sizeof(uint32_t)});
-        cog_gfx_set_binding((cog_gfx_slot){0, 2}, (cog_gfx_bind){.buffer = l->buffer,
-                                                                 .offset = b->instances_at,
-                                                                 .size = b->instances_size});
+        cog_gfx_set_binding((cog_gfx_slot){0, 2}, cog_scene_mirror_instance_binding(r->mirror, p->instance));
         if (p->drawn->index_count)
             cog_gfx_draw_indexed(0, p->drawn->index_count, b->count);
         else
@@ -775,7 +758,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const cog_scene
     *in = (cog_scene_inspected_pass){
         .name = memcpy(cog_arena_alloc(arena, name_size, 1), pass->name, name_size),
         .scene = scene,
-        .camera = cog_scene_node_entity(pass->camera_node),
+        .camera = pass->camera,
         .view = l->v.view,
         .projection = l->v.projection,
         .layers = l->v.layers,
@@ -999,9 +982,10 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     prepare(scene, r, call);
     // Prepared, in order; the list stays as it is until the next prepare.
     const cog_scene_cameras *cameras = &r->cameras;
+    cog_world world = cog_scene_get_world(scene, call);
     for (uint32_t i = 0; i < cameras->count; i++) {
-        cog_legacy_node camera_node = cameras->nodes[i];
-        const cog_camera *camera = cog_scene_node_read(camera_node, COG_CAMERA);
+        cog_entity entity = cameras->entities[i];
+        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;
@@ -1009,7 +993,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
         cog_gfx_texture depth = depth_buffer_of(r, drawn, &first);
         cog_scene_pass pass = {
             .name = "color",
-            .camera_node = camera_node,
+            .camera = entity,
             .targets.color[0] = {.texture = drawn,
                                  .keep = camera->keep_color,
                                  .clear = {cog_scene_linear(clear.r), cog_scene_linear(clear.g),

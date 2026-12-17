@@ -183,6 +183,14 @@ TEST(moving_the_root_or_a_node_under_its_own_subtree_or_another_scene_does_nothi
 
 // Visibility and layers, as drawing reads them through scene's private header.
 
+// Whether a view of layers, 0 meaning 1, draws node, as render reads it: the last update derived it shown, and its
+// layers share a bit with layers.
+static bool drawn(cog_legacy_node node, uint32_t layers) {
+    const cog_visibility *v = cog_scene_node_read(node, COG_VISIBILITY);
+    const cog_world_transform *world = cog_scene_node_read(node, COG_WORLD_TRANSFORM);
+    return v && v->layers & (layers ? layers : 1) && world && world->shown;
+}
+
 TEST(a_hidden_node_hides_its_whole_subtree_from_drawing_while_its_children_keep_their_own_flag) {
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
@@ -190,21 +198,27 @@ TEST(a_hidden_node_hides_its_whole_subtree_from_drawing_while_its_children_keep_
     cog_legacy_node grandchild = cog_legacy_node_create(scene, child);
     cog_legacy_node sibling = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK(cog_legacy_node_is_visible(node));
-    CHECK(cog_scene_node_drawn(grandchild, 1));
+    cog_scene_update(scene);
+    CHECK(drawn(grandchild, 1));
     cog_legacy_node_set_visible(node, false);
+    // Drawing reads what the next update derives.
+    CHECK(drawn(grandchild, 1));
+    cog_scene_update(scene);
     CHECK(!cog_legacy_node_is_visible(node));
     CHECK(cog_legacy_node_is_visible(child));
     CHECK(cog_legacy_node_is_visible(grandchild));
-    CHECK(!cog_scene_node_drawn(node, 1));
-    CHECK(!cog_scene_node_drawn(child, 1));
-    CHECK(!cog_scene_node_drawn(grandchild, 1));
-    CHECK(cog_scene_node_drawn(sibling, 1));
+    CHECK(!drawn(node, 1));
+    CHECK(!drawn(child, 1));
+    CHECK(!drawn(grandchild, 1));
+    CHECK(drawn(sibling, 1));
     cog_legacy_node_set_visible(node, true);
-    CHECK(cog_scene_node_drawn(node, 1));
-    CHECK(cog_scene_node_drawn(child, 1));
-    CHECK(cog_scene_node_drawn(grandchild, 1));
+    cog_scene_update(scene);
+    CHECK(drawn(node, 1));
+    CHECK(drawn(child, 1));
+    CHECK(drawn(grandchild, 1));
     cog_legacy_node_set_visible(cog_scene_get_root(scene), false);
-    CHECK(!cog_scene_node_drawn(sibling, 1));
+    cog_scene_update(scene);
+    CHECK(!drawn(sibling, 1));
     cog_scene_destroy(scene);
 }
 
@@ -212,19 +226,20 @@ TEST(layers_default_to_1_and_a_node_sharing_no_bit_with_the_view_is_not_drawn) {
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT(1, cog_legacy_node_get_layers(node));
-    CHECK(cog_scene_node_drawn(node, 1));
-    CHECK(cog_scene_node_drawn(node, 0)); // 0 means 1
-    CHECK(!cog_scene_node_drawn(node, 2));
+    cog_scene_update(scene);
+    CHECK(drawn(node, 1));
+    CHECK(drawn(node, 0)); // 0 means 1
+    CHECK(!drawn(node, 2));
     cog_legacy_node_set_layers(node, 0x80000004u);
     CHECK_EQ_UINT(0x80000004u, cog_legacy_node_get_layers(node));
-    CHECK(!cog_scene_node_drawn(node, 0));
-    CHECK(!cog_scene_node_drawn(node, 3));
-    CHECK(cog_scene_node_drawn(node, 4));
-    CHECK(cog_scene_node_drawn(node, 0x80000000u));
+    CHECK(!drawn(node, 0));
+    CHECK(!drawn(node, 3));
+    CHECK(drawn(node, 4));
+    CHECK(drawn(node, 0x80000000u));
     cog_legacy_node_set_layers(node, 0);
-    CHECK(!cog_scene_node_drawn(node, UINT32_MAX));
+    CHECK(!drawn(node, UINT32_MAX));
     cog_scene_destroy(scene);
-    CHECK(!cog_scene_node_drawn(node, 1));
+    CHECK(!drawn(node, 1));
 }
 
 TEST(user_data_keeps_all_64_bits_and_reads_0_by_default) {
@@ -314,7 +329,7 @@ TEST(the_tree_visibility_layers_and_user_data_calls_ignore_node_0_silently) {
     CHECK_EQ_UINT(0, cog_legacy_node_get_layers(nothing));
     cog_legacy_node_set_user_data(nothing, 7);
     CHECK_EQ_UINT(0, cog_legacy_node_get_user_data(nothing));
-    CHECK(!cog_scene_node_drawn(nothing, 1));
+    CHECK(!drawn(nothing, 1));
     CHECK_EQ_UINT(cog_scene_get_root(scene).id, cog_legacy_node_get_parent(node).id);
     cog_scene_destroy(scene);
 }
