@@ -23,5 +23,5 @@ struct Glyph {
 
 @fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {
     let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;
-    return cog_text_color(instances[glyph.instance], sample);
+    return cog_text_color(instances[cog_slot(glyph.instance)], sample);
 }

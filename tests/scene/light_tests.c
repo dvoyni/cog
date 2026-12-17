@@ -133,12 +133,12 @@ TEST(a_camera_never_updated_has_no_visible_lights_yet) {
 
 #include "offscreen.h"
 
-// A material of a shader made from wgsl, with instance_size bytes of instance data, settled.
-static cog_material settled_material(const char *wgsl, uint32_t instance_size) {
+// A material of a shader made from wgsl, with a legacy instance component of size bytes, none for 0, settled.
+static cog_material settled_material(const char *wgsl, uint32_t size) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
                                                                            .shader = shader,
-                                                                           .instance_size = instance_size,
+                                                                           .instance_component = size ? cog_scene_legacy_instance_component(size) : 0,
                                                                        });
     if (!settle_shader(shader)) return (cog_material){};
     return material;
@@ -158,8 +158,8 @@ static cog_material settled_material(const char *wgsl, uint32_t instance_size) {
 static const char fields_wgsl[] =
     VERTEX "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
            "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-           "    let light = lights[u32(instances[in.i].x)];\n"
-           "    switch u32(instances[in.i].y) {\n"
+           "    let light = lights[u32(instances[cog_slot(in.i)].x)];\n"
+           "    switch u32(instances[cog_slot(in.i)].y) {\n"
            "        case 0u { return vec4f(f32(light.kind) / 2.0, f32(light.layers) / 8.0,\n"
            "                               f32(scene.light_count) / 4.0, 1.0); }\n"
            "        case 1u { return vec4f(light.color, 1.0); }\n"

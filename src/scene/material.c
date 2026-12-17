@@ -17,6 +17,7 @@
 // then applied after it, in order, as a texture's updates are.
 
 #include "core/core.h"
+#include "ecs/ecs.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "scene/scene.h"
@@ -197,6 +198,11 @@ static bool valid(const char *call, const cog_material_desc *desc) {
         cog_fail_at_call(call, "%s", wrong);
         return false;
     }
+    if (desc->instance_component && !ecs_component_size(desc->instance_component)) {
+        cog_fail_at_call(call, "desc->instance_component %" PRIu32 " is not a registered component of some size",
+                         desc->instance_component);
+        return false;
+    }
     // why is empty for a handle reading FAILED only where the read failed call itself: a stale one or another type's.
     cog_resource_state state;
     char why[cog_resource_why_size];
@@ -334,8 +340,42 @@ cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name,
     return (cog_gfx_bind){};
 }
 
+// The instance components the materials made so far name, each once, in the order they were first named: what the
+// mirror keeps a column of. Materials are made from any thread, so it takes a lock.
+static struct {
+    cog_mutex lock;
+    cog_component *components;
+    uint32_t count, capacity;
+} named_components;
+
+static void name_component(cog_component component) {
+    if (!component) return;
+    cog_mutex_lock(&named_components.lock);
+    bool found = false;
+    for (uint32_t i = 0; i < named_components.count && !found; i++) found = named_components.components[i] == component;
+    if (!found) {
+        if (named_components.count == named_components.capacity) {
+            named_components.capacity = named_components.capacity ? named_components.capacity * 2 : 8;
+            named_components.components = cog_realloc(
+                named_components.components, named_components.capacity * sizeof *named_components.components);
+        }
+        named_components.components[named_components.count++] = component;
+    }
+    cog_mutex_unlock(&named_components.lock);
+}
+
+uint32_t cog_scene_instance_components(cog_component *components, uint32_t capacity) {
+    cog_mutex_lock(&named_components.lock);
+    uint32_t count = named_components.count;
+    if (capacity)
+        memcpy(components, named_components.components, (count < capacity ? count : capacity) * sizeof *components);
+    cog_mutex_unlock(&named_components.lock);
+    return count;
+}
+
 cog_material cog_scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
+    name_component(desc->instance_component);
     material *m = cog_alloc_zero(sizeof *m);
     m->desc = *desc;
     if (m->desc.depth_compare == COG_GFX_COMPARE_DEFAULT) m->desc.depth_compare = COG_GFX_COMPARE_LESS;
@@ -472,7 +512,7 @@ static struct {
     uint32_t count, capacity;
 } kept;
 
-cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
                                       const char *call) {
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].atlas.id == atlas.id && kept.entries[i].shader.id == shader.id)
@@ -486,7 +526,7 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
                                                                             .shader = shader,
                                                                             .blend = COG_GFX_BLEND_ALPHA,
                                                                             .no_depth_write = true,
-                                                                            .instance_size = instance_size,
+                                                                            .instance_component = instance_component,
                                                                         });
     cog_scene_material_set_binding(material, "atlas_texture",
                                    (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
@@ -511,11 +551,11 @@ bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, con
     return m;
 }
 
-bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call) {
+bool cog_scene_material_ready(cog_material material, cog_component *instance_component, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return false;
-    *instance_size = m->desc.instance_size;
+    *instance_component = m->desc.instance_component;
     return true;
 }
 

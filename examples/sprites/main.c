@@ -255,14 +255,14 @@ static const char dissolve_wgsl[] =
     "}\n"
     "@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f,\n"
     "                    @location(2) uv: vec2f) -> Fragment {\n"
-    "    let at = cog_sprite_position(instances[instance].sprite, position);\n"
+    "    let at = cog_sprite_position(instances[cog_slot(instance)].sprite, position);\n"
     "    return Fragment(scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0), uv, instance);\n"
     "}\n"
     "fn noise(pixel: vec2f) -> f32 {\n"
     "    return fract(sin(dot(floor(pixel), vec2f(12.9898, 78.233))) * 43758.5453);\n"
     "}\n"
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
-    "    let dissolve = instances[in.instance];\n"
+    "    let dissolve = instances[cog_slot(in.instance)];\n"
     "    let color = cog_sprite_sample(dissolve.sprite, in.uv, atlas_texture, atlas_sampler)\n"
     "              * cog_sprite_color(dissolve.sprite);\n"
     "    let shown = cog_sprite_frame(dissolve.sprite);\n"
@@ -418,7 +418,7 @@ int main(void) {
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
-        .instance_size = COG_SPRITE_INSTANCE_SIZE + sizeof(dissolve_fields)});
+        .instance_component = cog_component_register("dissolve", COG_SPRITE_INSTANCE_SIZE + sizeof(dissolve_fields))});
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});

@@ -251,7 +251,7 @@ static const char scene_wgsl[] =
     "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
-    "    if instances[in.i].x == 1.0 { return vec4f(scene.ambient_light, 1.0); }\n"
+    "    if instances[cog_slot(in.i)].x == 1.0 { return vec4f(scene.ambient_light, 1.0); }\n"
     "    return vec4f(vec3f(scene.time), 1.0);\n"
     "}\n";
 
@@ -266,7 +266,8 @@ static void reading_the_scene(void) {
                                               .keep_color = true});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), scene_wgsl, nullptr, 0);
     cog_material material = cog_material_create(cog_new_resource_id(),
-                                                &(cog_material_desc){.shader = shader, .instance_size = 16});
+                                                &(cog_material_desc){.shader = shader,
+                                                                     .instance_component = cog_scene_legacy_instance_component(16)});
     // The time in each pass, and the ambient light in the first.
     square((cog_legacy_node){}, -150, 0, material);
     cog_legacy_node_set_layers(square((cog_legacy_node){}, 150, 0, material), 2);

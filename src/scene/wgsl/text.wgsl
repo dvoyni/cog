@@ -5,6 +5,7 @@
 // and a custom text material's struct starts with it, its own fields from COG_TEXT_INSTANCE_SIZE, 48, on:
 //     struct Gradient { text: CogText, bottom: vec4f }
 //     @group(0) @binding(2) var<storage> instances: array<Gradient>;
+// each read as instances[cog_slot(instance)].
 // The glyph mesh holds each corner's position at location 0, its UV on its atlas's page at location 2, and the page,
 // a u32, at location 7. Its material binds the font's atlas as atlas_texture, a texture_2d_array<f32> whose red
 // channel holds the glyphs, and atlas_sampler.

@@ -134,7 +134,8 @@ static void drawing_a_thousand(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_size = 16});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     static cog_legacy_node nodes[columns * rows];
     for (int row = 0; row < rows; row++) {

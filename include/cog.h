@@ -1104,7 +1104,9 @@ typedef struct cog_material_desc {
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
     bool            no_depth_write;  // writing depth, a blended node hides those drawn after it at its depth; sprites and text write none
-    uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
+    cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
+                                          // it; laid out as the shader's instance struct; 0 = none; one not
+                                          // registered, or of size 0, refuses the desc
 } cog_material_desc;
 
 COG_API COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
@@ -1119,8 +1121,9 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // the draw's: each instance's slot in the mirror
-//   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
-//                                                                 // declared by the shader, with its own T
+//   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
+//                                                                 // component; declared by the shader, with its
+//                                                                 // own T, of the component's size
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
 //   @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>; // the mirror, by slot: world transforms;
@@ -1133,10 +1136,11 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.
-//   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_world(instance),
-//   cog_layers(instance) and cog_animations(instance), and two functions: cog_animation_time(animation), the
-//   seconds into an animation as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(playing),
-//   from 0 to 1, to mix from the previous animation to the current one by.
+//   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
+//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
+//   cog_animations(instance), and two functions: cog_animation_time(animation), the seconds into an animation
+//   as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix
+//   from the previous animation to the current one by.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1361,7 +1365,8 @@ COG_API void cog_legacy_node_set_material(cog_legacy_node node, cog_material mat
 COG_API cog_mesh     cog_legacy_node_get_mesh(cog_legacy_node node);
 COG_API cog_material cog_legacy_node_get_material(cog_legacy_node node);
 // Writes data at offset and leaves the other bytes as they are, so several writers can share a node's
-// instance data. Starts zeroed; bytes past the material's instance_size are ignored.
+// instance data. Starts zeroed; its material's instance component reads its first bytes, up to the component's
+// size, where the node lacks the component; bytes past 128 are ignored.
 COG_API void cog_legacy_node_set_material_instance_data(cog_legacy_node node, uint32_t offset, cog_bytes data);
 COG_API void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light);    // copied
 COG_API void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera); // copied
@@ -1382,8 +1387,8 @@ COG_API float cog_legacy_node_get_animation_time(cog_legacy_node node);   // sec
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
 // Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
 // page, UV, size, pivot, 9-slice, flags, color); and the scene's sprite material for the sprite's atlas, unless
-// the node has a custom material, which is kept. A custom sprite material declares
-// instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset; its shader
+// the node has a custom material, which is kept. A custom sprite material names an instance component of
+// COG_SPRITE_INSTANCE_SIZE + its own bytes, and the game writes its fields from that offset; its shader
 // draws the sprite with cog_sprite_sample, so 9-slice and wrapping work in it too.
 // size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size, its borders at their pixel
 // size, shrunk alike to meet where size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
