@@ -208,8 +208,9 @@ TEST_CHILD(shrinks_a_world) {
     CHECK_EQ_UINT(3, ecs_world_get(world, "test")->pooled_count);
     int before = live;
     cog_world_shrink(world);
-    // The three chunks, the pool's array, and the table: itself, its components, offsets and chunk array.
-    CHECK_EQ_INT(before - 8, live);
+    // The three chunks and their versions, the pool's array, and the table: itself, its components, offsets and chunk
+    // array.
+    CHECK_EQ_INT(before - 11, live);
     cog_world_destroy(world);
 }
 
