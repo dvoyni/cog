@@ -8,6 +8,7 @@
 #include "ecs/ecs.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -167,15 +168,22 @@ TEST(the_largest_component_fits_one_row_beside_its_id) {
 }
 
 TEST(tables_are_found_through_the_hash_as_they_grow) {
-    // Every pair of built-ins, more tables than the first buckets, each made once and found again.
+    // Every pair of tags of its own, more tables than the first buckets, each made once and found again.
+    constexpr uint32_t tag_count = 15;
+    static cog_component tags[tag_count];
+    for (uint32_t i = 0; i < tag_count && !tags[i]; i++) {
+        char name[32];
+        snprintf(name, sizeof name, "storage_hashed_%u", i);
+        tags[i] = cog_component_register(name, 0);
+    }
     cog_world world = cog_world_create();
     ecs_world *stored = ecs_world_get(world, "test");
-    for (cog_component first = 1; first <= ECS_BUILTIN_COUNT; first++) {
-        for (cog_component second = first + 1; second <= ECS_BUILTIN_COUNT; second++) {
-            ecs_table_get(stored, (cog_component[]){first, second}, 2);
+    for (uint32_t first = 0; first < tag_count; first++) {
+        for (uint32_t second = first + 1; second < tag_count; second++) {
+            ecs_table_get(stored, (cog_component[]){tags[first], tags[second]}, 2);
         }
     }
-    constexpr uint32_t pairs = ECS_BUILTIN_COUNT * (ECS_BUILTIN_COUNT - 1) / 2;
+    constexpr uint32_t pairs = tag_count * (tag_count - 1) / 2;
     CHECK_EQ_UINT(pairs, stored->table_count);
     CHECK(stored->bucket_count >= pairs);
     bool all_found = true;

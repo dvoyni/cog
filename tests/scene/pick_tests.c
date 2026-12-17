@@ -32,7 +32,7 @@ TEST(a_box_under_a_transform_becomes_the_box_around_its_eight_corners_under_it) 
         low = (cog_vec3){fminf(low.x, p.x), fminf(low.y, p.y), fminf(low.z, p.z)};
         high = (cog_vec3){fmaxf(high.x, p.x), fmaxf(high.y, p.y), fmaxf(high.z, p.z)};
     }
-    cog_box moved = cog_scene_box_transform(box, m);
+    cog_box moved = scene_box_transform(box, m);
     check_vec3(low, moved.min, 1e-5f);
     check_vec3(high, moved.max, 1e-5f);
 }
@@ -101,7 +101,7 @@ static cog_entity cube(cog_entity parent, cog_vec3 position) {
 
 // Steps until mesh is ready to pick: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
-    while (!cog_scene_mesh_ready(mesh, "test"))
+    while (!scene_mesh_ready(mesh, "test"))
         if (!cog_test_step()) return false;
     return true;
 }

@@ -24,7 +24,7 @@ TEST(a_box_under_a_rotation_scale_and_translation_is_bounded_by_its_eight_corner
     // A quarter turn about Z takes X onto Y; then scale 2 on each axis, and a move.
     cog_mat4 m = cog_mat4_trs((cog_vec3){10, 20, 30}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 2),
                               (cog_vec3){2, 2, 2});
-    cog_box world = cog_scene_box_transform(box, m);
+    cog_box world = scene_box_transform(box, m);
     CHECK_EQ_FLOAT(10 - 4, world.min.x, 1e-4f);
     CHECK_EQ_FLOAT(10 + 4, world.max.x, 1e-4f);
     CHECK_EQ_FLOAT(20 - 2, world.min.y, 1e-4f);
@@ -32,33 +32,33 @@ TEST(a_box_under_a_rotation_scale_and_translation_is_bounded_by_its_eight_corner
     CHECK_EQ_FLOAT(30 - 6, world.min.z, 1e-4f);
     CHECK_EQ_FLOAT(30 + 6, world.max.z, 1e-4f);
     // An eighth turn widens it to the rotated corners' reach.
-    world = cog_scene_box_transform((cog_box){{-1, -1, 0}, {1, 1, 0}},
-                                    cog_mat4_from_quat(cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 4)));
+    world = scene_box_transform((cog_box){{-1, -1, 0}, {1, 1, 0}},
+                                cog_mat4_from_quat(cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 4)));
     CHECK_EQ_FLOAT(-sqrtf(2), world.min.x, 1e-5f);
     CHECK_EQ_FLOAT(sqrtf(2), world.max.y, 1e-5f);
 }
 
 TEST(a_box_inside_or_crossing_a_frustums_plane_reaches_it_and_one_wholly_outside_does_not) {
     // Looking down -Z from the origin, 100 wide and high, from 1 to 100 away.
-    cog_scene_frustum f = cog_scene_frustum_of(cog_mat4_ortho(-50, 50, -50, 50, 1, 100));
-    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -20}, {10, 10, -10}}));
-    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{40, -10, -20}, {60, 10, -10}}));
-    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{51, -10, -20}, {60, 10, -10}}));
-    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, 0}, {10, 10, 0.5f}}));
-    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -101}, {10, 10, -99}}));
-    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -120}, {10, 10, -101}}));
+    scene_frustum f = scene_frustum_of(cog_mat4_ortho(-50, 50, -50, 50, 1, 100));
+    CHECK(scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -20}, {10, 10, -10}}));
+    CHECK(scene_frustum_reaches_box(&f, (cog_box){{40, -10, -20}, {60, 10, -10}}));
+    CHECK(!scene_frustum_reaches_box(&f, (cog_box){{51, -10, -20}, {60, 10, -10}}));
+    CHECK(!scene_frustum_reaches_box(&f, (cog_box){{-10, -10, 0}, {10, 10, 0.5f}}));
+    CHECK(scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -101}, {10, 10, -99}}));
+    CHECK(!scene_frustum_reaches_box(&f, (cog_box){{-10, -10, -120}, {10, 10, -101}}));
     // A perspective frustum's slanted sides.
-    f = cog_scene_frustum_of(cog_mat4_perspective(3.14159265f / 2, 1, 1, 100));
-    CHECK(cog_scene_frustum_reaches_box(&f, (cog_box){{9, -1, -10}, {11, 1, -10}}));
-    CHECK(!cog_scene_frustum_reaches_box(&f, (cog_box){{11, -1, -10}, {13, 1, -10}}));
-    CHECK(cog_scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 2));
-    CHECK(!cog_scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 1));
+    f = scene_frustum_of(cog_mat4_perspective(3.14159265f / 2, 1, 1, 100));
+    CHECK(scene_frustum_reaches_box(&f, (cog_box){{9, -1, -10}, {11, 1, -10}}));
+    CHECK(!scene_frustum_reaches_box(&f, (cog_box){{11, -1, -10}, {13, 1, -10}}));
+    CHECK(scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 2));
+    CHECK(!scene_frustum_reaches_sphere(&f, (cog_vec3){12, 0, -10}, 1));
 }
 
 TEST(the_inspection_hook_holds_nothing_while_off) {
-    cog_scene_inspect(false);
+    scene_inspect(false);
     uint32_t count = 7;
-    cog_scene_inspection(&count);
+    scene_inspection(&count);
     CHECK_EQ_UINT(0, count);
 }
 
@@ -66,7 +66,7 @@ TEST(the_inspection_hook_holds_nothing_while_off) {
 #include "offscreen.h"
 
 // The only pass the last frame drew, failing the test with none or several.
-static const cog_scene_inspected_pass *only_pass(void) {
+static const scene_inspected_pass *only_pass(void) {
     return passes_drawn(1);
 }
 
@@ -79,11 +79,11 @@ typedef struct expected_draw {
 
 // Checks the only pass's draws against the count expected, and that it culled none.
 static void check_draws(const expected_draw *expected, uint32_t count) {
-    const cog_scene_inspected_pass *pass = only_pass();
+    const scene_inspected_pass *pass = only_pass();
     if (!pass) return;
     CHECK_EQ_UINT(count, pass->draw_count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_scene_inspected_draw *draw = &pass->draws[i];
+        const scene_inspected_draw *draw = &pass->draws[i];
         CHECK_EQ_UINT(expected[i].material.id, draw->material.id);
         CHECK_EQ_UINT(expected[i].count, draw->instance_count);
         for (uint32_t j = 0; j < expected[i].count; j++) CHECK(same_entity(expected[i].entities[j], draw->entities[j]));
@@ -160,10 +160,10 @@ static void drawing_a_thousand(void) {
     const void *values[] = {transforms, meshes, materials, colors};
     cog_command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
     drain(scene_world, buffer);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(shader));
     PROBE(CELL(0, 0), CELL(39, 24), CELL(17, 9), CELL(5, 20), CELL(30, 3));
-    const cog_scene_inspected_pass *pass = only_pass();
+    const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_STR("color", pass->name);
     CHECK_EQ_UINT(scene.id, pass->scene.id);
@@ -173,7 +173,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_UINT(0, pass->binding_count);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(0, pass->culled_count);
-    const cog_scene_inspected_draw *draw = &pass->draws[0];
+    const scene_inspected_draw *draw = &pass->draws[0];
     CHECK_EQ_UINT(quad.id, draw->mesh.id);
     CHECK_EQ_UINT(material.id, draw->material.id);
     CHECK_EQ_UINT(columns * rows, draw->instance_count);
@@ -211,10 +211,10 @@ static void culling(void) {
     cog_entity crossing = square((cog_entity){}, target_width / 2, 0, material);
     cog_entity deep = square((cog_entity){}, 0, 0, material);
     move_to(scene_world, deep, (cog_vec3){0, 0, -2000});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(target_width / 2 - 10, 0), WHITE}, {AT(0, 0), BLUE});
-    const cog_scene_inspected_pass *pass = only_pass();
+    const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
     CHECK(same_entity(outside, pass->culled[0]));
@@ -283,7 +283,7 @@ static void leaving_out(void) {
     put(scene_world, square((cog_entity){}, 100, 0, material), COG_VISIBILITY, &(cog_visibility){true, 2});
     cog_entity bare = square((cog_entity){}, 0, 0, material);
     put(scene_world, bare, COG_MESH, nullptr);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-200, 0), WHITE}, {AT(-100, 0), BLUE}, {AT(0, 0), BLUE}, {AT(100, 0), BLUE});
     CHECK_DRAWS({material, 1, {drawn}});
@@ -319,7 +319,7 @@ static void sorting(void) {
     cog_entity a_far = at_depth(a, -30), f_near = at_depth(f, -5), b_mid = at_depth(b, -10), d_mid = at_depth(d, -10);
     cog_entity f_far = at_depth(f, -25), c_mid = at_depth(c, -20), e_far = at_depth(e, -30), f_mid = at_depth(f, -15);
     cog_entity a_near = at_depth(a, -1);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     CHECK(cog_test_step());
     CHECK_DRAWS({a, 2, {a_near, a_far}}, {b, 1, {b_mid}}, {c, 1, {c_mid}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
@@ -364,12 +364,12 @@ static void separating(void) {
     cog_entity a = square((cog_entity){}, -240, 0, first), b = square((cog_entity){}, -80, 0, first),
              c = square((cog_entity){}, 80, 0, second), d = square((cog_entity){}, 240, 0, first);
     put(scene_world, d, COG_MESH, &own);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
     // At one depth: draws in the tree order of their first entities.
     CHECK_DRAWS({first, 2, {a, b}}, {second, 1, {c}}, {first, 1, {d}});
-    const cog_scene_inspected_pass *pass = only_pass();
+    const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
     CHECK_EQ_UINT(own.id, pass->draws[2].mesh.id);
@@ -404,7 +404,7 @@ static void drawing_a_destroyed_mesh(void) {
     cog_mesh mesh = square_mesh(cog_new_resource_id());
     stale_entity = square((cog_entity){}, 150, 0, material);
     put(scene_world, stale_entity, COG_MESH, &mesh);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     cog_mesh_destroy(mesh);
@@ -426,7 +426,7 @@ static void drawing_a_destroyed_material(void) {
     cog_material material = unlit(COG_GFX_BLEND_NONE), doomed = unlit(COG_GFX_BLEND_NONE);
     good = square((cog_entity){}, -150, 0, material);
     stale_entity = square((cog_entity){}, 150, 0, doomed);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     cog_material_destroy(doomed);
@@ -485,7 +485,7 @@ static void drawing_what_loads(void) {
     static const char *const managed = "materials/white.mat";
     cog_material white = cog_material_get(managed);
     cog_entity unloaded = square((cog_entity){}, 200, 0, white);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     CHECK(settle_id(managed));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
@@ -552,7 +552,7 @@ static void drawing_sprites_in_order(void) {
     cog_entity s4 = sprite_at((cog_entity){}, red, 20);
     cog_entity s5 = sprite_at((cog_entity){}, green, 40);
     cog_entity child = sprite_at(s1, yellow, 10);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     while (state_of(yellow.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
     // Each later one covers the earlier where they overlap.
@@ -585,7 +585,7 @@ static void reordering_sprites(void) {
     // 40 wide each, overlapping from -10 to 10.
     cog_entity a = sprite_at((cog_entity){}, red, -10);
     cog_entity b = sprite_at((cog_entity){}, green, 10);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
     PROBE({AT(-25, 0), RED}, {AT(0, 0), GREEN}, {AT(25, 0), GREEN});
@@ -621,14 +621,14 @@ static void hiding_a_parent(void) {
     cog_entity child = square(parent, 3, 0, material);
     transform_of(scene_world, child)->scale = (cog_vec3){1, 1, 1};
     put(scene_world, child, COG_VISIBILITY, &(cog_visibility){true, 1});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     CHECK_DRAWS({material, 2, {parent, child}});
 
     ((cog_visibility *)cog_entity_write(scene_world, parent, COG_VISIBILITY))->visible = false;
     PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
-    const cog_scene_inspected_pass *pass = only_pass();
+    const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(0, pass->draw_count);
     const cog_world_transform *derived = cog_entity_read(scene_world, child, COG_WORLD_TRANSFORM);

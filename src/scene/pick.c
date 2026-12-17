@@ -34,7 +34,7 @@ static bool enters(cog_ray ray, cog_box box, float *distance) {
 // their count. hits_name names hits in call's messages.
 static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hits, uint32_t max,
                      const char *call, const char *hits_name) {
-    cog_query query = cog_scene_get_query(scene, COG_SCENE_QUERY_PICKS, call);
+    cog_query query = scene_get_query(scene, SCENE_QUERY_PICKS, call);
     if (!query.id) return 0;
     if (!hits && max) {
         cog_fail_at_call(call, "%s is NULL", hits_name);

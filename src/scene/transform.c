@@ -30,7 +30,7 @@ static const char call[] = "cog_scene_update";
 
 static uint64_t bounds_changes; // atomically
 
-void cog_scene_bounds_changed(void) {
+void scene_bounds_changed(void) {
     __atomic_fetch_add(&bounds_changes, 1, __ATOMIC_RELAXED);
 }
 
@@ -62,7 +62,7 @@ typedef struct placement {
     bool shown;
 } placement;
 
-struct cog_scene_derived {
+struct scene_derived {
     cog_world world;
     cog_query queries[QUERY_COUNT];
     uint64_t bounds_changes; // the count its last update saw
@@ -93,8 +93,8 @@ static const cog_term terms[QUERY_COUNT][5] = {
                 {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
 };
 
-cog_scene_derived *cog_scene_derived_make(cog_world world) {
-    cog_scene_derived *d = cog_alloc_zero(sizeof *d);
+scene_derived *scene_derived_make(cog_world world) {
+    scene_derived *d = cog_alloc_zero(sizeof *d);
     d->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
         uint32_t count = 0;
@@ -106,8 +106,8 @@ cog_scene_derived *cog_scene_derived_make(cog_world world) {
     return d;
 }
 
-void cog_scene_derived_free(cog_scene_derived *d) {
-    for (query_kind kind = 0; kind < QUERY_COUNT; kind++) cog_query_destroy(d->queries[kind]);
+void scene_derived_free(scene_derived *d) {
+    for (query_kind kind = 0; kind < QUERY_COUNT; kind++) scene_query_destroy(d->world, d->queries[kind]);
     entities *lists[] = {&d->changed, &d->add_world, &d->drop_world, &d->add_bounds, &d->drop_bounds, &d->bounded};
     for (size_t i = 0; i < sizeof lists / sizeof *lists; i++) cog_free(lists[i]->items);
     cog_free(d->found);
@@ -141,7 +141,7 @@ static void collect(cog_query query, entities *list) {
 
 // Sorts the rows of one of the mesh queries' chunks: those whose mesh is ready gain cog_bounds where they lack it and
 // have it derived again where they have it, and the others lose it.
-static void sort_meshes(cog_scene_derived *d, cog_query query) {
+static void sort_meshes(scene_derived *d, cog_query query) {
     uint32_t count;
     const cog_chunk *chunks = cog_query_chunks(query, &count);
     for (uint32_t i = 0; i < count; i++) {
@@ -150,7 +150,7 @@ static void sort_meshes(cog_scene_derived *d, cog_query query) {
         bool bounded = chunk->offsets[1 + bounds_term] != COG_NO_COLUMN;
         for (uint32_t row = 0; row < chunk->count; row++) {
             cog_box box;
-            bool ready = cog_scene_mesh_bounds(meshes[row], &box);
+            bool ready = scene_mesh_bounds(meshes[row], &box);
             if (ready) push(bounded ? &d->bounded : &d->add_bounds, ids_of(chunk)[row]);
             else if (bounded) push(&d->drop_bounds, ids_of(chunk)[row]);
         }
@@ -195,10 +195,10 @@ static void derive_bounds(const ecs_record *row, cog_mat4 matrix, uint64_t versi
     cog_bounds *bounds = value_of(row, COG_BOUNDS);
     const cog_mesh *mesh = value_of(row, COG_MESH);
     cog_box box;
-    if (!bounds || !mesh || !cog_scene_mesh_bounds(*mesh, &box)) return;
+    if (!bounds || !mesh || !scene_mesh_bounds(*mesh, &box)) return;
     const cog_sprite_data *sprite = value_of(row, COG_SPRITE_DATA);
-    if (sprite) box = cog_scene_sprite_bounds(sprite, value_of(row, COG_ANIMATION_STATE), box, call);
-    bounds->box = cog_scene_box_transform(box, matrix);
+    if (sprite) box = scene_sprite_bounds(sprite, value_of(row, COG_ANIMATION_STATE), box, call);
+    bounds->box = scene_box_transform(box, matrix);
     stamp(row, COG_BOUNDS, version);
 }
 
@@ -238,7 +238,7 @@ static placement placement_above(ecs_world *world, const ecs_record *row) {
 }
 
 // Whether a node above the alive entity row holds was found changed in this update.
-static bool found_above(const cog_scene_derived *d, ecs_world *world, const ecs_record *row) {
+static bool found_above(const scene_derived *d, ecs_world *world, const ecs_record *row) {
     const cog_node *links = links_at(row);
     for (cog_entity above = links ? links->parent : (cog_entity){}; above.index;) {
         if (d->found[above.index] >= d->updates * 2) return true;
@@ -250,7 +250,7 @@ static bool found_above(const cog_scene_derived *d, ecs_world *world, const ecs_
 }
 
 // Derives top's subtree, depth first, from its parent's placement.
-static void derive_below(cog_scene_derived *d, ecs_world *world, cog_entity top, placement parent, uint64_t version) {
+static void derive_below(scene_derived *d, ecs_world *world, cog_entity top, placement parent, uint64_t version) {
     uint32_t depth = 0;
     d->stack[0] = parent;
     for (cog_entity at = top;;) {
@@ -279,7 +279,7 @@ static void derive_below(cog_scene_derived *d, ecs_world *world, cog_entity top,
     }
 }
 
-void cog_scene_derived_update(cog_scene_derived *d, cog_command_buffer buffer) {
+void scene_derived_update(scene_derived *d, cog_command_buffer buffer) {
     ecs_world *world = ecs_world_use(d->world, call);
     if (!world) return;
     collect(d->queries[UNDERIVED], &d->add_world);

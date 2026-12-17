@@ -1,11 +1,14 @@
-// The tree (architecture.md, ECS, The tree): nodes are entities carrying cog_node, whose links cog keeps, the roots
-// in order in their world. One invariant holds at every return of a tree call: each node's parent, siblings and
-// children name each other both ways, and a parent's first and last child, or the world's first and last root, end its
-// list. Drains know nothing of it: the settle brings the links up to the nodes they placed and removed, found through
-// the tree's own CHANGED and REMOVED queries on cog_node, before any tree call reads them. Moving a node rewrites links, never rows, and stamps cog_node where they change.
+// The tree (architecture.md, Scene, The tree): nodes are entities carrying cog_node, whose links scene keeps, the roots
+// in order in the tree of the scene over their world. One invariant holds at every return of a tree call: each node's
+// parent, siblings and children name each other both ways, and a parent's first and last child, or the tree's first
+// and last root, end its list. Drains know nothing of it: the settle brings the links up to the nodes they placed and
+// removed, found through the tree's own CHANGED and REMOVED queries on cog_node, before any tree call reads them.
+// Moving a node rewrites links, never rows, and stamps cog_node where they change. A tree call on a world with no scene
+// over it does nothing and logs.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "scene/scene.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -30,17 +33,18 @@ typedef struct departed {
     bool spliced;
 } departed;
 
-// A run of link changes: its world, and the nodes departed since the last settle, by entity index through slots, an
-// open-addressed table of indices into departed plus 1, 0 for an empty slot. A plain move has none.
-typedef struct tree {
+// A run of link changes: its world and tree, and the nodes departed since the last settle, by entity index through
+// slots, an open-addressed table of indices into departed plus 1, 0 for an empty slot. A plain move has none.
+typedef struct relink {
     ecs_world *world;
+    scene_tree *tree;
     departed *departed;
     uint32_t departed_count;
     uint32_t *slots;
     uint32_t slot_mask;
-} tree;
+} relink;
 
-static departed *departed_find(const tree *run, cog_entity entity) {
+static departed *departed_find(const relink *run, cog_entity entity) {
     if (!run->departed_count) return nullptr;
     for (uint32_t slot = entity.index & run->slot_mask; run->slots[slot]; slot = (slot + 1) & run->slot_mask) {
         departed *found = &run->departed[run->slots[slot] - 1];
@@ -50,13 +54,13 @@ static departed *departed_find(const tree *run, cog_entity entity) {
 }
 
 // An entity's links: a departed node's, until it is spliced out, else an alive node's; NULL for neither.
-static cog_node *links_of(const tree *run, cog_entity entity) {
+static cog_node *links_of(const relink *run, cog_entity entity) {
     departed *found = departed_find(run, entity);
     return found && !found->spliced ? &found->node : node_of(run->world, entity);
 }
 
 // links_of for links about to change, stamping an alive node's cog_node with the world's version.
-static cog_node *links_to_change(const tree *run, cog_entity entity) {
+static cog_node *links_to_change(const relink *run, cog_entity entity) {
     departed *found = departed_find(run, entity);
     if (found && !found->spliced) return &found->node;
     ecs_record *record = ecs_entity_record(run->world, entity);
@@ -67,29 +71,29 @@ static cog_node *links_to_change(const tree *run, cog_entity entity) {
     return (cog_node *)ecs_chunk_column(record->table, record->chunk, COG_NODE) + record->row;
 }
 
-// The ends of parent's children, or of the world's roots for {0}.
-static cog_entity *first_of(const tree *run, cog_entity parent) {
-    return parent.index ? &links_to_change(run, parent)->first_child : &run->world->first_root;
+// The ends of parent's children, or of the tree's roots for {0}.
+static cog_entity *first_of(const relink *run, cog_entity parent) {
+    return parent.index ? &links_to_change(run, parent)->first_child : &run->tree->first_root;
 }
 
-static cog_entity *last_of(const tree *run, cog_entity parent) {
-    return parent.index ? &links_to_change(run, parent)->last_child : &run->world->last_root;
+static cog_entity *last_of(const relink *run, cog_entity parent) {
+    return parent.index ? &links_to_change(run, parent)->last_child : &run->tree->last_root;
 }
 
 // Whether a node is in its parent's children, or the roots: the one before it, or the list's start, names it. A node
 // whose links a buffer gave and no settle has linked is in none.
-static bool linked(const tree *run, cog_entity entity, const cog_node *node) {
+static bool linked(const relink *run, cog_entity entity, const cog_node *node) {
     if (node->prev_sibling.index) {
         const cog_node *prev = links_of(run, node->prev_sibling);
         return prev && same(prev->next_sibling, entity);
     }
-    if (!node->parent.index) return same(run->world->first_root, entity);
+    if (!node->parent.index) return same(run->tree->first_root, entity);
     const cog_node *parent = links_of(run, node->parent);
     return parent && same(parent->first_child, entity);
 }
 
 // Takes a linked node out of its parent's children, or the roots, leaving it unlinked but for its children.
-static void detach(const tree *run, cog_entity entity) {
+static void detach(const relink *run, cog_entity entity) {
     cog_node *node = links_to_change(run, entity);
     if (node->prev_sibling.index) links_to_change(run, node->prev_sibling)->next_sibling = node->next_sibling;
     else *first_of(run, node->parent) = node->next_sibling;
@@ -99,7 +103,7 @@ static void detach(const tree *run, cog_entity entity) {
 }
 
 // Puts an unlinked node under parent, after its child after, or first for {0}.
-static void attach(const tree *run, cog_entity entity, cog_entity parent, cog_entity after) {
+static void attach(const relink *run, cog_entity entity, cog_entity parent, cog_entity after) {
     cog_node *node = links_to_change(run, entity);
     cog_entity next = after.index ? links_of(run, after)->next_sibling : *first_of(run, parent);
     node->parent = parent;
@@ -112,10 +116,10 @@ static void attach(const tree *run, cog_entity entity, cog_entity parent, cog_en
 }
 
 // Moves every child of a node to the end of the roots, in order.
-static void orphan_children(const tree *run, cog_entity entity) {
+static void orphan_children(const relink *run, cog_entity entity) {
     for (cog_entity child; (child = links_of(run, entity)->first_child).index;) {
         detach(run, child);
-        attach(run, child, (cog_entity){}, run->world->last_root);
+        attach(run, child, (cog_entity){}, run->tree->last_root);
     }
 }
 
@@ -133,7 +137,7 @@ static const char *parent_refusal(ecs_world *world, cog_entity entity, cog_entit
 // ---- settling
 
 // Splices out each node the tree's removal query buffered, in the order they left, their children becoming roots.
-static void splice_departed(tree *run, ecs_removals *removals) {
+static void splice_departed(relink *run, ecs_removals *removals) {
     cog_arena *arena = cog_get_thread_arena();
     uint32_t count = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) {
@@ -182,7 +186,7 @@ static int arrival_order(const void *a, const void *b) {
 
 // Links each node not yet linked in chunks, last under the parent its value names, in the order of their ids'
 // generations; one whose parent left since the last settle is a root.
-static void link_arrivals(const tree *run, const cog_chunk *chunks, uint32_t chunk_count) {
+static void link_arrivals(const relink *run, const cog_chunk *chunks, uint32_t chunk_count) {
     ecs_world *world = run->world;
     uint32_t rows = 0;
     for (uint32_t i = 0; i < chunk_count; i++) rows += chunks[i].count;
@@ -212,33 +216,45 @@ static void link_arrivals(const tree *run, const cog_chunk *chunks, uint32_t chu
     }
 }
 
-void ecs_tree_settle(ecs_world *world) {
-    ecs_removals *removals = ecs_query_removals(world->tree_removals);
+void scene_tree_settle(scene_tree *tree, ecs_world *world) {
+    ecs_removals *removals = ecs_query_removals(tree->removals);
     bool departures = false;
     for (uint32_t group = 0; group < removals->group_count; group++) departures |= removals->groups[group].used > 0;
     // The chunks stamped since the last settle, which hold every node a drain placed since. The query takes a new
     // version, which the settle's stamps share, so it never sees them; the node functions' it sees once, all linked.
     uint32_t chunk_count;
-    const cog_chunk *chunks = cog_query_chunks(world->tree_arrivals, &chunk_count);
+    const cog_chunk *chunks = cog_query_chunks(tree->arrivals, &chunk_count);
     if (!departures && !chunk_count) return;
     cog_arena *arena = cog_get_thread_arena();
     size_t mark = cog_arena_mark(arena);
-    tree run = {world};
+    relink run = {world, tree};
     if (departures) splice_departed(&run, removals);
     link_arrivals(&run, chunks, chunk_count);
     ecs_removals_empty(removals);
     cog_arena_reset_to(arena, mark);
 }
 
-void ecs_tree_create(ecs_world *world, cog_world handle) {
-    world->tree_removals = cog_query_create(handle, &(cog_term){COG_NODE, COG_TERM_REMOVED}, 1);
-    world->tree_arrivals = cog_query_create(handle, &(cog_term){COG_NODE, COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
+void scene_tree_make(scene_tree *tree, cog_world world) {
+    *tree = (scene_tree){
+        .removals = cog_query_create(world, &(cog_term){COG_NODE, COG_TERM_REMOVED}, 1),
+        .arrivals = cog_query_create(world, &(cog_term){COG_NODE, COG_TERM_CHANGED | COG_TERM_READONLY}, 1),
+    };
 }
 
-// The world a tree call gets, settled.
-static ecs_world *world_settled(cog_world handle, const char *call) {
+void scene_tree_free(scene_tree *tree, cog_world world) {
+    scene_query_destroy(world, tree->removals);
+    scene_query_destroy(world, tree->arrivals);
+}
+
+// The world a tree call gets, with its tree in *tree where given, settled: NULL for {0} silently, and for a stale
+// world or one with no scene over it, failing call.
+static ecs_world *world_settled(cog_world handle, const char *call, scene_tree **tree) {
     ecs_world *world = ecs_world_use(handle, call);
-    if (world) ecs_tree_settle(world);
+    if (!world) return nullptr;
+    scene_tree *found = scene_tree_of(handle, call);
+    if (!found) return nullptr;
+    scene_tree_settle(found, world);
+    if (tree) *tree = found;
     return world;
 }
 
@@ -247,7 +263,8 @@ static ecs_world *world_settled(cog_world handle, const char *call) {
 // Moves a node under parent after its child after, first for {0}, or last where last is set, once each is checked.
 static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_entity after, bool last,
                   const char *call) {
-    ecs_world *world = world_settled(handle, call);
+    scene_tree *tree;
+    ecs_world *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, entity)) {
         cog_fail_at_call(call, "entity %u is no node", entity.index);
@@ -259,7 +276,7 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
         return;
     }
     if (last) {
-        after = parent.index ? node_of(world, parent)->last_child : world->last_root;
+        after = parent.index ? node_of(world, parent)->last_child : tree->last_root;
     } else if (after.index) {
         cog_node *sibling = node_of(world, after);
         if (!sibling || !same(sibling->parent, parent)) {
@@ -269,7 +286,7 @@ static void place(cog_world handle, cog_entity entity, cog_entity parent, cog_en
     }
     if (same(after, entity)) return; // already there
     world->version++; // the version its stamps take
-    tree run = {world};
+    relink run = {world, tree};
     detach(&run, entity);
     attach(&run, entity, parent, after);
 }
@@ -290,7 +307,8 @@ static cog_entity deepest_first(ecs_world *world, cog_entity entity) {
 
 void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_entity node) {
     static const char call[] = "cog_node_destroy_subtree";
-    ecs_world *world = world_settled(handle, call);
+    scene_tree *tree;
+    ecs_world *world = world_settled(handle, call, &tree);
     if (!world) return;
     if (!node_of(world, node)) {
         cog_fail_at_call(call, "entity %u is no node", node.index);
@@ -317,7 +335,7 @@ void cog_node_destroy_subtree(cog_world handle, cog_command_buffer buffer, cog_e
 
 // A node's cog_node in a settled world, NULL for a world or entity that is no node's.
 static cog_node *node_in(cog_world handle, cog_entity entity, const char *call) {
-    ecs_world *world = world_settled(handle, call);
+    ecs_world *world = world_settled(handle, call, nullptr);
     return world ? node_of(world, entity) : nullptr;
 }
 
@@ -347,11 +365,11 @@ cog_entity cog_node_get_prev_sibling(cog_world world, cog_entity entity) {
 }
 
 cog_entity cog_world_first_root(cog_world handle) {
-    ecs_world *world = world_settled(handle, "cog_world_first_root");
-    return world ? world->first_root : (cog_entity){};
+    scene_tree *tree;
+    return world_settled(handle, "cog_world_first_root", &tree) ? tree->first_root : (cog_entity){};
 }
 
 cog_entity cog_world_last_root(cog_world handle) {
-    ecs_world *world = world_settled(handle, "cog_world_last_root");
-    return world ? world->last_root : (cog_entity){};
+    scene_tree *tree;
+    return world_settled(handle, "cog_world_last_root", &tree) ? tree->last_root : (cog_entity){};
 }

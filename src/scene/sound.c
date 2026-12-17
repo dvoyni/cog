@@ -23,7 +23,7 @@ typedef struct listening {
 
 static listening listener;
 
-struct cog_scene_sounds {
+struct scene_sounds {
     cog_world world;
     cog_query emitters; // every emitter
     cog_query moved;    // the emitters with a world transform in chunks where either changed
@@ -35,23 +35,23 @@ static const cog_term every_emitter[] = {{COG_SOUND_EMITTER, COG_TERM_READONLY}}
 static const cog_term moved_emitters[] = {{COG_SOUND_EMITTER, COG_TERM_READONLY | COG_TERM_CHANGED},
                                           {COG_WORLD_TRANSFORM, COG_TERM_READONLY | COG_TERM_CHANGED}};
 
-cog_scene_sounds *cog_scene_sounds_make(cog_world world) {
-    cog_scene_sounds *sounds = cog_alloc_zero(sizeof *sounds);
+scene_sounds *scene_sounds_make(cog_world world) {
+    scene_sounds *sounds = cog_alloc_zero(sizeof *sounds);
     sounds->world = world;
     sounds->emitters = cog_query_create(world, every_emitter, 1);
     sounds->moved = cog_query_create(world, moved_emitters, 2);
     return sounds;
 }
 
-void cog_scene_sounds_free(cog_scene_sounds *sounds) {
-    cog_query_destroy(sounds->emitters);
-    cog_query_destroy(sounds->moved);
+void scene_sounds_free(scene_sounds *sounds) {
+    scene_query_destroy(sounds->world, sounds->emitters);
+    scene_query_destroy(sounds->world, sounds->moved);
     cog_free(sounds->ended);
     cog_free(sounds);
 }
 
 // Removes, through buffer, applied at once, the emitters whose voice has ended.
-static void drop_ended(cog_scene_sounds *sounds, cog_command_buffer buffer) {
+static void drop_ended(scene_sounds *sounds, cog_command_buffer buffer) {
     uint32_t chunk_count, count = 0;
     const cog_chunk *chunks = cog_query_chunks(sounds->emitters, &chunk_count);
     for (const cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
@@ -71,7 +71,7 @@ static void drop_ended(cog_scene_sounds *sounds, cog_command_buffer buffer) {
     ecs_command_buffer_apply(buffer, "cog_scene_update");
 }
 
-static void move_emitters(cog_scene_sounds *sounds) {
+static void move_emitters(scene_sounds *sounds) {
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(sounds->moved, &chunk_count);
     for (const cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
@@ -96,7 +96,7 @@ static cog_quat world_rotation(cog_world world, cog_entity entity) {
     return rotation;
 }
 
-void cog_scene_sounds_update(cog_scene_sounds *sounds, cog_scene scene, cog_command_buffer buffer) {
+void scene_sounds_update(scene_sounds *sounds, cog_scene scene, cog_command_buffer buffer) {
     drop_ended(sounds, buffer);
     move_emitters(sounds);
     // A listener entity destroyed leaves the listener where it was.
@@ -106,7 +106,7 @@ void cog_scene_sounds_update(cog_scene_sounds *sounds, cog_scene scene, cog_comm
 }
 
 void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
-    cog_world world = cog_scene_get_world(scene, __func__);
+    cog_world world = scene_get_world(scene, __func__);
     if (!world.id) return;
     if (!entity.index) {
         if (listener.scene.id == scene.id) listener = (listening){};

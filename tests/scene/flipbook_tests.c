@@ -169,8 +169,8 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
 // entity's bounds as its sprite places quad's, at the scene's update, from its cog_sprite_data and what it plays.
 static cog_box sprite_bounds(cog_scene scene, cog_world world, cog_entity entity, cog_box quad) {
     cog_scene_update(scene);
-    return cog_scene_sprite_bounds(cog_entity_read(world, entity, COG_SPRITE_DATA),
-                                   cog_entity_read(world, entity, COG_ANIMATION_STATE), quad, "test");
+    return scene_sprite_bounds(cog_entity_read(world, entity, COG_SPRITE_DATA),
+                               cog_entity_read(world, entity, COG_ANIMATION_STATE), quad, "test");
 }
 
 // Sets entity's cog_sprite to sprite at size, in white.
@@ -311,10 +311,10 @@ static void sizing(void) {
     // Played from now, the next render is 0.25 in: the wide frame, then the small one.
     PROBE({AT(-1, 0), GREEN}, {AT(-31, 3), GREEN}, {AT(-31, -3), GREEN}, {AT(1, 0), MAGENTA}, {AT(-33, 0), MAGENTA},
           {AT(-16, 5), MAGENTA}, {AT(310, 0), GREEN});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     PROBE({AT(0, 0), RED}, {AT(-2, 1), RED}, {AT(1, -1), RED}, {AT(2, 0), MAGENTA}, {AT(-3, 0), MAGENTA},
           {AT(-10, 0), MAGENTA}, {AT(310, 0), MAGENTA});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK(!listed(edge, pass->culled, pass->culled_count));
     CHECK(listed(still, pass->culled, pass->culled_count));
@@ -350,11 +350,11 @@ static void batching(void) {
     write_sprite_color(scene_world, before, (cog_color){255, 0, 0, 255});
     CHECK(settle_sprite(cyan));
     cog_animation_play(scene, entity, run, true, 0);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     // Its cyan frame and its white one, each tinted yellow.
     PROBE({AT(0, 0), GREEN}, {AT(-100, 0), RED}, {AT(100, 0), CYAN});
     PROBE({AT(0, 0), YELLOW}, {AT(-100, 0), RED}, {AT(100, 0), CYAN});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(3, pass->draws[0].instance_count);

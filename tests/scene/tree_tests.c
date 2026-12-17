@@ -1,6 +1,7 @@
-// The tree: nodes made or given cog_node by buffers linked at the next settle in the order the buffers placed them,
-// nodes leaving through REMOVED, the node functions moving them at once and stamping cog_node, both walks of the forest,
-// and destroying a subtree through a buffer.
+// The tree, which the scene over a world keeps: nodes made or given cog_node by buffers linked at the next settle in
+// the order the buffers placed them, nodes leaving through REMOVED, the node functions moving them at once and stamping
+// cog_node, both walks of the forest, destroying a subtree through a buffer, and the node functions on a world with no
+// scene.
 
 #include "test.h"
 
@@ -9,6 +10,7 @@
 #include "ecs/ecs.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static cog_component tag_component, score_component;
 
@@ -16,6 +18,21 @@ static void register_components(void) {
     if (tag_component) return;
     tag_component = cog_component_register("tree_tag", 0);
     score_component = cog_component_register("tree_score", sizeof(uint32_t));
+}
+
+// The scene over the world create_world made, which holds its tree.
+static cog_scene scene;
+
+static cog_world create_world(void) {
+    cog_world world = cog_world_create();
+    scene = cog_scene_create(world);
+    return world;
+}
+
+// Destroys world's scene, then world, as a game does.
+static void destroy_world(cog_world world) {
+    cog_scene_destroy(scene);
+    cog_world_destroy(world);
 }
 
 static bool same(cog_entity a, cog_entity b) {
@@ -84,7 +101,7 @@ static bool children_are(cog_world world, cog_entity parent, const cog_entity *e
 
 TEST(a_three_level_tree_made_by_commands_walks_in_recording_order_whatever_the_component_sets) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     // One buffer, each node naming its parent by the id an earlier creation handed back, siblings in tables of their
     // own, so the order can come from the recording alone.
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -103,12 +120,12 @@ TEST(a_three_level_tree_made_by_commands_walks_in_recording_order_whatever_the_c
     CHILDREN_ARE(world, first[1], grandchildren[0], grandchildren[1]);
     NO_CHILDREN(world, roots[1]);
     NO_CHILDREN(world, grandchildren[0]);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_node_given_cog_node_by_a_command_goes_last_under_its_parent_its_links_ignored) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity parent = create_node(world, none);
     cog_entity first = create_node(world, parent);
     cog_entity plains[2];
@@ -132,12 +149,12 @@ TEST(a_node_given_cog_node_by_a_command_goes_last_under_its_parent_its_links_ign
     cog_command_buffer_add(buffer, &first, 1, score_component, nullptr);
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, parent, first, plains[0], plains[1]);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(an_entity_given_cog_node_by_an_add_beside_new_nodes_is_linked_by_its_older_generation) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity old;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -154,12 +171,12 @@ TEST(an_entity_given_cog_node_by_an_add_beside_new_nodes_is_linked_by_its_older_
 
     cog_node_set_parent_after(world, old, root, before);
     CHILDREN_ARE(world, root, before, old, after);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_drain_touching_no_node_table_makes_the_settle_link_nothing) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity child = create_node(world, root);
     cog_world_first_root(world); // settled
@@ -177,11 +194,11 @@ TEST(a_drain_touching_no_node_table_makes_the_settle_link_nothing) {
     cog_query_chunks(changed, &count); // nothing the settles stamped
     CHECK_EQ_UINT(0, count);
     cog_query_destroy(changed);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_command_naming_a_parent_that_is_no_node_makes_a_root_at_the_settle_and_logs) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity plain = create_plain(world);
     cog_entity orphan;
@@ -194,13 +211,13 @@ TEST(a_command_naming_a_parent_that_is_no_node_makes_a_root_at_the_settle_and_lo
              plain.index);
     EXPECT_ERROR(expected);
     CHILDREN_ARE(world, none, root, orphan);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 // ---- moving
 
 TEST(set_parent_after_puts_a_node_first_or_after_a_sibling_and_roots_alike) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity parent = create_node(world, none);
     cog_entity children[3];
     create_nodes(world, parent, 3, children);
@@ -225,11 +242,11 @@ TEST(set_parent_after_puts_a_node_first_or_after_a_sibling_and_roots_alike) {
     CHILDREN_ARE(world, none, parent, roots[1], roots[0]);
     cog_node_set_parent(world, parent, none);
     CHILDREN_ARE(world, none, roots[1], roots[0], parent);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(set_parent_moves_a_node_with_its_subtree_between_parents_and_roots) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity parents[2];
     create_nodes(world, none, 2, parents);
     cog_entity child = create_node(world, parents[0]);
@@ -244,11 +261,11 @@ TEST(set_parent_moves_a_node_with_its_subtree_between_parents_and_roots) {
     cog_node_set_parent_after(world, child, parents[0], none);
     CHILDREN_ARE(world, parents[0], child);
     CHILDREN_ARE(world, none, parents[0], parents[1]);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(parenting_a_node_under_itself_or_its_descendant_does_nothing_and_logs) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity child = create_node(world, root);
     cog_entity grandchild = create_node(world, child);
@@ -266,11 +283,11 @@ TEST(parenting_a_node_under_itself_or_its_descendant_does_nothing_and_logs) {
     CHILDREN_ARE(world, none, root);
     CHILDREN_ARE(world, root, child);
     CHILDREN_ARE(world, child, grandchild);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_non_node_or_an_after_not_the_parents_child_does_nothing_and_logs) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity parents[2];
     create_nodes(world, none, 2, parents);
     cog_entity child = create_node(world, parents[0]);
@@ -300,12 +317,12 @@ TEST(a_non_node_or_an_after_not_the_parents_child_does_nothing_and_logs) {
     CHILDREN_ARE(world, parents[0], child);
     CHILDREN_ARE(world, parents[1], stranger);
     CHECK(!cog_node_get_first_child(world, plain).index);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_reparent_stamps_cog_node_so_a_changed_query_sees_the_moved_nodes_chunk) {
     register_components();
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity parents[2];
     create_nodes(world, none, 2, parents);
     // The moved node sits in a table of its own, so its chunk is told apart.
@@ -332,13 +349,13 @@ TEST(a_reparent_stamps_cog_node_so_a_changed_query_sees_the_moved_nodes_chunk) {
     for (uint32_t i = 0; i < count; i++) seen |= chunks[i].base == moved_chunk;
     CHECK(seen);
     cog_query_destroy(changed);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 // ---- leaving
 
 TEST(destroying_a_parent_entity_makes_its_children_roots_in_order) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity roots[2];
     create_nodes(world, none, 2, roots);
     cog_entity children[4];
@@ -360,11 +377,11 @@ TEST(destroying_a_parent_entity_makes_its_children_roots_in_order) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(same(cog_node_get_next_sibling(world, children[0]), children[3]));
     CHILDREN_ARE(world, none, roots[1], children[0], children[3], grandchild);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(removing_cog_node_takes_the_node_out_and_its_children_become_roots) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity middle = create_node(world, root);
     cog_entity children[2];
@@ -386,11 +403,11 @@ TEST(removing_cog_node_takes_the_node_out_and_its_children_become_roots) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, root, middle);
     NO_CHILDREN(world, middle);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(a_node_made_and_destroyed_between_settles_leaves_the_tree_as_it_was) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity root = create_node(world, none);
     cog_entity passing;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
@@ -401,11 +418,11 @@ TEST(a_node_made_and_destroyed_between_settles_leaves_the_tree_as_it_was) {
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHILDREN_ARE(world, none, root);
     NO_CHILDREN(world, root);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(destroy_subtree_destroys_the_subtree_children_first_through_the_buffer_and_removed_queries_see_every_one) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     cog_entity roots[3];
     create_nodes(world, none, 3, roots);
     cog_entity children[3];
@@ -437,14 +454,44 @@ TEST(destroy_subtree_destroys_the_subtree_children_first_through_the_buffer_and_
         for (uint32_t i = 0; i < gone_count && i < chunks[0].count; i++) CHECK(same(gone[i], ids[i]));
     }
     cog_query_destroy(removed);
-    cog_world_destroy(world);
+    destroy_world(world);
 }
 
 TEST(the_tree_of_a_stale_world_or_entity_reads_none) {
-    cog_world world = cog_world_create();
+    cog_world world = create_world();
     CHECK(!cog_world_first_root(world).index);
     CHECK(!cog_world_last_root(world).index);
     CHECK(!cog_node_get_parent(world, (cog_entity){1, 1}).index);
     CHECK(!cog_world_first_root((cog_world){}).index);
+    destroy_world(world);
+}
+
+TEST(the_node_functions_on_a_world_with_no_scene_do_nothing_and_log) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity nodes[2];
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    record_nodes(buffer, none, 1, 0, &nodes[0]);
+    record_nodes(buffer, nodes[0], 1, 0, &nodes[1]);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    EXPECT_ERROR("cog_world_first_root: world");
+    EXPECT_ERROR("cog_node_get_parent: world");
+    EXPECT_ERROR("cog_node_set_parent: world");
+    EXPECT_ERROR("cog_node_destroy_subtree: world");
+    CHECK(!cog_world_first_root(world).index);
+    CHECK(strstr(cog_get_last_error(), "has no scene") != nullptr);
+    CHECK(!cog_node_get_parent(world, nodes[1]).index);
+    cog_node_set_parent(world, nodes[0], nodes[1]);
+    buffer = cog_world_get_command_buffer(world);
+    cog_node_destroy_subtree(world, buffer, nodes[0]);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    CHECK(cog_entity_is_alive(world, nodes[0]));
+    CHECK(cog_entity_is_alive(world, nodes[1]));
+
+    // A scene made after the nodes links them at its first settle.
+    cog_scene late = cog_scene_create(world);
+    CHILDREN_ARE(world, none, nodes[0]);
+    CHILDREN_ARE(world, nodes[0], nodes[1]);
+    cog_scene_destroy(late);
     cog_world_destroy(world);
 }

@@ -83,7 +83,7 @@ static inline bool settle_answers(void) {
 // makes the pipelines it draws with, and on until their answers are read, so that a test counting renders from here
 // counts the same ones as natively.
 static inline bool settle_variants(void) {
-    while (cog_scene_shader_variants_pending())
+    while (scene_shader_variants_pending())
         if (!cog_test_step()) return false;
 #if defined(__wasm__)
     if (!cog_test_step()) return false;
@@ -219,9 +219,9 @@ static inline bool settle_id(const char *id) {
 
 // The passes the last frame that drew any drew, read through scene's inspection hook, failing the test unless there
 // are count.
-static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
+static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
     uint32_t drawn;
-    const cog_scene_inspected_pass *passes = cog_scene_inspection(&drawn);
+    const scene_inspected_pass *passes = scene_inspection(&drawn);
     char message[64];
     snprintf(message, sizeof message, "%u passes drawn, not %u", drawn, count);
     return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
@@ -230,7 +230,7 @@ static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
 // Whether entity was drawn by the last frame, as the inspection hook saw it.
 [[maybe_unused]] static bool was_drawn(cog_entity entity) {
     uint32_t count;
-    const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
+    const scene_inspected_pass *passes = scene_inspection(&count);
     for (uint32_t p = 0; p < count; p++)
         for (uint32_t d = 0; d < passes[p].draw_count; d++)
             for (uint32_t i = 0; i < passes[p].draws[d].instance_count; i++)
