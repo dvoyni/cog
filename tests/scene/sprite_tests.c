@@ -14,6 +14,7 @@
 #include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "entities.h"
 #include "probe.h"
 #include "run.h"
 #include "test.h"
@@ -90,17 +91,7 @@ TEST(instance_data_from_a_null_pointer_or_ending_past_4_gib_is_refused) {
 
 // ---- sprites derived by an update, with no device
 
-// What entity of world carries: its mesh and material, {0} for none, and its cog_sprite_data, NULL for none.
-static cog_mesh mesh_of(cog_world world, cog_entity entity) {
-    const cog_mesh *mesh = cog_entity_read(world, entity, COG_MESH);
-    return mesh ? *mesh : (cog_mesh){};
-}
-
-static cog_material material_of(cog_world world, cog_entity entity) {
-    const cog_material *material = cog_entity_read(world, entity, COG_MATERIAL);
-    return material ? *material : (cog_material){};
-}
-
+// entity's cog_sprite_data in world, NULL for none.
 static const cog_sprite_data *data_of(cog_world world, cog_entity entity) {
     return cog_entity_read(world, entity, COG_SPRITE_DATA);
 }

@@ -3,9 +3,9 @@
 // material is made from is lost and requested again; and a scene of every kind of node, each in a child stepping an
 // offscreen cog_test_run, draws the same pixels and the same draws once everything reads ready again after a loss, and
 // after a second loss taken during the recovery from the first: meshes under the default material, a lit and an unlit
-// node, a node of a custom material whose fields the game wrote, sprites from two atlases, one tinted, a text node, a
-// camera rendering to a texture another node shows, and debug lines and text. Its text node never draws part of its
-// glyphs meanwhile, and nothing is logged.
+// node, a node of a custom material whose fields the game wrote, sprites from two atlases, one tinted, a text entity, a
+// camera rendering to a texture another node shows, and debug lines and text. Its text entity never draws part of its
+// glyphs meanwhile, its glyph mesh made again in its handle once they are back, and nothing is logged.
 
 #include "gfx/gfx.h"
 #include "scene/scene.h"
@@ -124,9 +124,10 @@ static void lost(void *) {
 // rendering into the texture.
 constexpr uint32_t drawn_nodes = 10;
 
-// The text node, its text and style, the tinted sprite's node, and the custom material's node and the fields its
+// The yellow text entity, its string and style, the tinted sprite's node, and the custom material's node and the fields its
 // instance data holds.
-static cog_legacy_node text_node, tinted, custom;
+static cog_entity yellow_text;
+static cog_legacy_node tinted, custom;
 static const char text[] = "Hi";
 static const cog_gfx_text_style text_style = {.size = 40};
 static const float custom_fields[4] = {0.25f, 0.5f, 1, 1};
@@ -189,11 +190,11 @@ static void build_scene(void) {
     cog_legacy_node_set_sprite_color(tinted, (cog_color){255, 0, 255, 255});
     sprite_node(cog_gfx_sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
     sprite_node(cog_gfx_sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
-    // A yellow text.
-    text_node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_position(text_node, (cog_vec3){-200, -50, 0});
-    cog_legacy_node_set_text(text_node, cog_gfx_font_get("cog:fonts/default"), text, &text_style);
-    cog_legacy_node_set_text_color(text_node, (cog_color){255, 255, 0, 255});
+    // A yellow text, an entity outside the tree.
+    yellow_text = text_entity(
+        scene_world,
+        cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), text, &text_style),
+        (cog_color){255, 255, 0, 255}, -200, -50);
     // Debug lines and texts, staying.
     cog_scene_debug_line(scene, (cog_vec3){100, -80, 0}, (cog_vec3){300, -30, 0}, (cog_color){255, 255, 255, 255},
                          1e6f);
@@ -203,7 +204,7 @@ static void build_scene(void) {
     cog_scene_debug_text_2d(scene, (cog_vec2){500, 150}, "overlay", (cog_color){255, 255, 255, 255}, 1e6f);
 }
 
-// The text node's glyphs, laid out as it lays them out, and their count.
+// The text entity's glyphs, laid out as its text lays them out, and their count.
 static uint32_t text_glyphs(cog_gfx_text_glyph glyphs[8]) {
     return cog_gfx_font_layout_text(cog_gfx_font_get("cog:fonts/default"), text, &text_style, glyphs, 8);
 }
@@ -221,15 +222,16 @@ static bool pending(void) {
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
-    return !cog_scene_mesh_ready(cog_legacy_node_get_mesh(text_node), "test");
+    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, COG_MESH);
+    return !mesh || !cog_scene_mesh_ready(*mesh, "test");
 }
 
-// Steps until nothing is pending, checking at each frame that the text node, if drawn, had every glyph ready: it never
-// shows part of them.
+// Steps until nothing is pending, checking at each frame that the text entity, if drawn, had every glyph ready: it
+// never shows part of them.
 static bool settle_all(void) {
     while (pending()) {
         if (!cog_test_step()) return false;
-        if (!was_drawn(text_node)) continue;
+        if (!was_drawn(cog_scene_entity_node(yellow_text))) continue;
         cog_gfx_text_glyph glyphs[8];
         uint32_t count = text_glyphs(glyphs);
         for (uint32_t i = 0; i < count; i++)

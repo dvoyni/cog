@@ -5,7 +5,7 @@
 // - a counter rebuilt every second, which never shows half drawn;
 // - the same line in a bitmap font and in a pixel font, both made with cog_gfx_font_create from the default font's
 //   TTF, embedded in this file;
-// - a custom text material, a wave, extending CogText;
+// - a custom text material, a wave, drawing its CogText with fields of its own;
 // - a caret, itself a text node, stepping through a line twice a second, placed after the byte offset of each of its
 //   characters in turn as cog_gfx_font_layout_text gives them, with that offset written beside it.
 // Closing the window, or Cmd-Q, ends it.
@@ -90,12 +90,12 @@ static void add_bitmap_and_pixel_fonts(void) {
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
 }
 
-// A custom text material: CogText followed by a wave, which moves each glyph corner up and down by its x.
+// A custom text material: a wave, which moves each glyph corner up and down by its x, drawing its CogText.
 static const char wave_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/text\n"
     "// amplitude and wavelength in world units, speed in waves per second\n"
-    "struct Wave { text: CogText, amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
+    "struct Wave { amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Wave>;\n"
     "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
@@ -114,14 +114,14 @@ static const char wave_wgsl[] =
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"
-    "    return cog_text_color(instances[cog_slot(glyph.instance)].text, sample);\n"
+    "    return cog_text_color(cog_text(glyph.instance), sample);\n"
     "}\n";
 
 static void add_wave(void) {
     static const float fields[4] = {6, 240, 0.5f, 0};   // amplitude, wavelength, speed
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wave_wgsl, nullptr, 0);
-    // The wave's instance data: CogText, then its own fields.
-    cog_component waving = cog_component_register("wave", COG_TEXT_INSTANCE_SIZE + sizeof fields);
+    // The wave's instance data: its own fields.
+    cog_component waving = cog_component_register("wave", sizeof fields);
     cog_material wave = cog_material_create(cog_new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
@@ -136,7 +136,7 @@ static void add_wave(void) {
     cog_legacy_node_set_text(node, font, "A custom wave material", &(cog_gfx_text_style){.size = 40, .pivot = top_left});
     cog_legacy_node_set_text_color(node, (cog_color){120, 220, 255, 255});
     cog_legacy_node_set_position(node, (cog_vec3){-100, 115, 0});
-    cog_legacy_node_set_material_instance_data(node, COG_TEXT_INSTANCE_SIZE, COG_BYTES(fields));
+    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(fields));
 }
 
 // The counter, rebuilt each second by the update.
