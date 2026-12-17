@@ -400,7 +400,8 @@ const TestOptions = struct {
 /// fixture folder and cog's own icon after the filter, then the game its
 /// bundles are made of, linked statically and against `dynamic`, then
 /// `dynamic` itself. `-Dkcov` runs each one under kcov and merges the reports
-/// into `zig-out/kcov/` (architecture.md, Testing). On the web,
+/// into `zig-out/kcov/`, checked where no filter leaves tests out
+/// (architecture.md, Testing). On the web,
 /// `tests/web/runner.js` runs each in Playwright's Chromium. On Android,
 /// `tests/android/runner.c` runs each on the device adb sees, through `adb
 /// shell`, from a folder under `-Dandroid-test-folder`. For the Simulator,
@@ -409,7 +410,7 @@ const TestOptions = struct {
 /// gets no Metal.
 fn addTests(b: *std.Build, o: Options, tests: TestOptions, libcog: std.Build.LazyPath, dynamic: ?*std.Build.Step.Compile, cogtool: ?*std.Build.Step.Compile) void {
     const step = b.step("test", "Build and run every module's test program");
-    const merge = if (tests.kcov) kcovMerge(b, step) else null;
+    const merge = if (tests.kcov) kcovMerge(b, step, o.target.result, tests.filter == null) else null;
     const t = o.target.result;
     // The web's served files pack their data with the host's cogtool.
     const packer = if (OsDir.web.builds(t)) cogtoolExe(b, b.graph.host, .fast) else null;
@@ -565,6 +566,7 @@ fn testModule(b: *std.Build, o: Options, libcog: std.Build.LazyPath, p: Sources)
     mod.addIncludePath(b.path("tests"));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
     mod.addCSourceFile(.{ .file = b.path("tests/test.c"), .flags = &c_flags });
+    if (OsDir.linux.builds(o.target.result)) mod.addCSourceFile(.{ .file = b.path("tests/fork.c"), .flags = &c_flags });
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("tests/{s}", .{p.dir})), .files = p.files, .flags = &c_flags });
     if (p.game.len > 0) {
         mod.addIncludePath(b.path(b.fmt("examples/{s}", .{p.dir})));
@@ -604,17 +606,52 @@ fn addHarnessFiles(b: *std.Build, files: *std.Build.Step.WriteFile, name: []cons
 }
 
 /// The kcov run merging the reports of those `kcovRun` adds to it, installed
-/// into `zig-out/kcov/` by `step`.
-fn kcovMerge(b: *std.Build, step: *std.Build.Step) *std.Build.Step.Run {
+/// into `zig-out/kcov/` by `step`, and with `check` checked by
+/// tests/build/coverage.c: to hold the code of `kcov_folders` for `t` alone,
+/// and to count the lines of `child_lines`.
+fn kcovMerge(b: *std.Build, step: *std.Build.Step, t: std.Target, check: bool) *std.Build.Step.Run {
     const merge = b.addSystemCommand(&.{ "kcov", "--merge" });
     merge.has_side_effects = true;
     const merged = merge.addOutputDirectoryArg("kcov");
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = merged, .install_dir = .prefix, .install_subdir = "kcov" }).step);
+    if (!check) return merge;
+    const checker = b.addExecutable(.{
+        .name = "check-coverage",
+        .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
+    });
+    checker.root_module.addCSourceFile(.{ .file = b.path("tests/build/coverage.c"), .flags = &c_flags });
+    const run = b.addRunArtifact(checker);
+    run.has_side_effects = true;
+    run.setCwd(b.path("."));
+    run.addFileArg(merged.path(b, "kcov-merged/cobertura.xml"));
+    run.addArg(kcov_folders);
+    var others: []const u8 = "";
+    for (std.enums.values(OsDir)) |dir| {
+        if (!dir.builds(t)) others = b.fmt("{s}{t},", .{ others, dir });
+    }
+    run.addArg(others);
+    for (child_lines) |l| run.addArgs(&.{ l.file, l.text });
+    step.dependOn(&run.step);
     return merge;
 }
 
-/// Runs `exe` under kcov on the files under the build root, adding its
-/// report to `merge`. Like any test run, it runs every time, from a clean report.
+/// The folders whose code kcov counts: cog's own.
+const kcov_folders = "src,include,tools/cogtool";
+
+/// Lines only the tests' children run, on any machine, each told by text no
+/// other line of its file holds: cog_run's loop, since it runs once per
+/// process, and the fatal error that aborts a child.
+const child_lines = [_]struct { file: []const u8, text: []const u8 }{
+    .{ .file = "src/platform/linux/run.c", .text = "while (cog_loop_frame()) {" },
+    .{ .file = "src/core/memory.c", .text = "cog_log(COG_LOG_FATAL, \"%s: out of memory: %zu bytes\"" },
+};
+
+/// Runs `exe` under kcov on `kcov_folders`, adding its report to `merge`.
+/// Like any test run, it runs every time, from a clean report.
+///
+/// COG_TEST_FORK has the harness fork its children in place of starting
+/// `exe` anew, since an exec drops the breakpoints kcov counts lines by, and a
+/// fork keeps them (tests/fork.h).
 ///
 /// `--skip-solibs` keeps kcov to `exe`'s own code, which holds all of cog it
 /// runs, linked statically, and off the shared libraries it and its children
@@ -627,9 +664,10 @@ fn kcovMerge(b: *std.Build, step: *std.Build.Step) *std.Build.Step.Run {
 /// there, into the libc the child shares with test-cogtool until it execs, so
 /// test-cogtool's next posix_spawn crashed with SIGSEGV.
 fn kcovRun(b: *std.Build, exe: *std.Build.Step.Compile, merge: *std.Build.Step.Run) *std.Build.Step.Run {
-    const run = b.addSystemCommand(&.{ "kcov", "--clean", "--skip-solibs" });
+    const run = b.addSystemCommand(&.{ "kcov", "--clean", "--skip-solibs", "--include-path=" ++ kcov_folders });
     run.has_side_effects = true;
-    run.addPrefixedDirectoryArg("--include-path=", b.path("."));
+    run.setCwd(b.path("."));
+    run.setEnvironmentVariable("COG_TEST_FORK", "1");
     merge.addDirectoryArg(run.addOutputDirectoryArg(exe.name));
     run.addArtifactArg(exe);
     return run;

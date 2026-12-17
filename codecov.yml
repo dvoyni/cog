@@ -1,4 +1,18 @@
-# What CI's Linux job never runs, left out of its coverage (architecture.md, Testing):
+# A pull request's statuses (architecture.md, Testing): the whole coverage may
+# fall 1% below its base commit's, and that of the lines it changes is shown
+# but never fails, since the Linux job cannot run other systems' code.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        informational: true
+
+# What CI's Linux job never runs, left out of its coverage (architecture.md, Testing), as
+# the build keeps it out of the report already:
 # the vendored code, the tests, the examples and the other systems' per-OS directories.
 ignore:
   - "vendor"

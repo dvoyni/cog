@@ -124,6 +124,7 @@ struct test_child {
 
 // Runs the TEST_CHILD `name` in a new process of this program and waits for it
 // to end, filling `*child`. It fails the test if the child cannot be started.
+// Under kcov the process is forked, as fork.h says, in place of started anew.
 // On the web a new page of the program stands for the process, and a trap,
 // the web's abort(), ends it as aborted; a child that calls cog_run, which
 // returns at once there, skips the test. In the Simulator, a child the engine
