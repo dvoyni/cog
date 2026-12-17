@@ -1,8 +1,8 @@
 // What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
 // one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
-// a sprite node, settling a shader, its variants, a sprite or an id, reads held until released, a shader drawing each
-// node in its instance data's colour, the passes the inspection hook kept and whether it saw a node drawn, and the
-// whole target read.
+// a sprite node, sprite entities and the writes and buffers that change them, settling a shader, its variants, a
+// sprite or an id, reads held until released, a shader drawing each node in its instance data's colour, the passes the
+// inspection hook kept and whether it saw a node drawn, and the whole target read.
 
 #pragma once
 
@@ -136,6 +136,49 @@ static inline cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, 
     cog_legacy_node_set_sprite(node, sprite, size);
     cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
     return node;
+}
+
+// A sprite entity of world, outside the tree, drawing sprite at size, {0, 0} its pixel size, in white, at x, y: created
+// through a buffer drained at once.
+static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
+    const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
+    const cog_sprite value = {sprite, size, {255, 255, 255, 255}};
+    const cog_component components[] = {COG_TRANSFORM, COG_SPRITE};
+    const void *values[] = {&transform, &value};
+    cog_entity entity;
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    return entity;
+}
+
+// Writes entity's cog_sprite's sprite and size, which it carries.
+static inline void write_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
+    cog_sprite *value = cog_entity_write(world, entity, COG_SPRITE);
+    value->sprite = sprite;
+    value->size = size;
+}
+
+static inline void write_sprite_color(cog_world world, cog_entity entity, cog_color color) {
+    ((cog_sprite *)cog_entity_write(world, entity, COG_SPRITE))->color = color;
+}
+
+// Writes entity's cog_transform, which it carries: at x, y, scaled by scale.
+static inline void write_transform(cog_world world, cog_entity entity, float x, float y, cog_vec3 scale) {
+    *(cog_transform *)cog_entity_write(world, entity, COG_TRANSFORM) =
+        (cog_transform){{x, y, 0}, cog_quat_identity(), scale};
+}
+
+// Records into a buffer, drained at once, the addition of entity's component, of value, where add is set, else its
+// removal.
+static inline void change_component(cog_world world, cog_entity entity, cog_component component, const void *value,
+                                    bool add) {
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    if (add) cog_command_buffer_add(buffer, &entity, 1, component, value);
+    else cog_command_buffer_remove(buffer, &entity, 1, component);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
 }
 
 // Steps while id reads PENDING.

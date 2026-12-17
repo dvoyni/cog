@@ -29,7 +29,6 @@ static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
     [COG_SCENE_LIGHT] = 0,
     [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
-    [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
 };
 
 static const cog_component kind_components[COG_SCENE_KIND_COUNT] = {
@@ -69,6 +68,7 @@ typedef struct scene {
     uint32_t node_capacity;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_derived *derived;
+    cog_scene_sprites *sprites;
     cog_scene_render *render;
     cog_scene_debug debug;
 } scene;
@@ -243,6 +243,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
+    s->sprites = cog_scene_sprites_make(world);
     s->render = cog_scene_render_make(world);
     s->debug.layers = UINT32_MAX;
     ecs->scene = s;
@@ -273,6 +274,7 @@ void cog_scene_destroy(cog_scene id) {
     cog_free(s->nodes);
     cog_command_buffer_discard(s->buffer);
     cog_scene_derived_free(s->derived);
+    cog_scene_sprites_free(s->sprites);
     s->ecs->scene = nullptr;
     cog_scene_render_free(s->render);
     cog_scene_debug_free(&s->debug);
@@ -282,6 +284,11 @@ void cog_scene_destroy(cog_scene id) {
 void cog_scene_tree_settle(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) ecs_tree_settle(s->ecs);
+}
+
+void cog_scene_sprites_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) cog_scene_sprites_update(s->sprites, s->buffer);
 }
 
 void cog_scene_derive(cog_scene id, const char *call) {

@@ -1,6 +1,7 @@
 // The GPU mirror of the chunks that draw (api.md, scene; architecture.md, Scene, Instancing and What entities draw),
 // read through the uploads scene's inspection hook records, each in a child stepping an offscreen cog_test_run: a
-// still entity uploading nothing after its first frame, a move of one of a thousand uploading only its chunk's world
+// still entity uploading nothing after its first frame, a still sprite's data uploaded once and a change of its colour
+// only its chunk's, a move of one of a thousand uploading only its chunk's world
 // transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
 // tree drawn after the forest, by entity index.
 
@@ -43,8 +44,11 @@ static void check_none(cog_scene_column column) {
     CHECK_EQ_UINT(0, summed[column].bytes);
 }
 
-// Each column's slot size, as cog:wgsl/scene reads it.
-static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {64, 4, 48};
+// Each column's slot size, as cog:wgsl/scene and cog:wgsl/sprite read it.
+static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
+
+// The columns every chunk that draws copies; the sprite column only chunks of sprites do.
+constexpr int every_chunks_columns = COG_SCENE_COLUMN_SPRITE;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
@@ -95,8 +99,9 @@ static void staying_still(void) {
     reset_uploads();
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
-    // Every frame since drew it, and only the first uploaded it, each column once.
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+    // Every frame since drew it, and only the first uploaded it, each column once, but the sprites', none.
+    check_none(COG_SCENE_COLUMN_SPRITE);
+    for (int i = 0; i < every_chunks_columns; i++) {
         CHECK_EQ_UINT(1, summed[i].chunks);
         CHECK_EQ_UINT(1, summed[i].entities);
         CHECK_EQ_UINT(slot_sizes[i], summed[i].bytes);
@@ -117,6 +122,59 @@ TEST_CHILD(mirror_stays_still) {
 TEST(a_still_entity_uploads_nothing_to_the_mirror_after_its_first_frame) {
     struct test_child child;
     SPAWN(mirror_stays_still, &child);
+    check_child(&child);
+}
+
+// ---- a still sprite uploads its cog_sprite_data once, and a change of its colour only its own chunk's
+
+// A 4 by 4 white sprite, as the atlas's RGBA pixels take it, in an atlas of its own sampled with nearest filtering.
+static cog_gfx_sprite white_sprite(void) {
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                          .filter = COG_GFX_FILTER_NEAREST,
+                                                                          .page_size = 64,
+                                                                      });
+    uint8_t pixels[4 * 4][4];
+    memset(pixels, 255, sizeof pixels);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4}, nullptr);
+}
+
+static void sprite_staying_still(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_gfx_sprite white = white_sprite();
+    cog_entity still = sprite_entity(scene_world, white, (cog_vec2){40, 40}, -100, 0),
+               tinted = sprite_entity(scene_world, white, (cog_vec2){40, 40}, 100, 0);
+    // Apart from the still one, in a table of its own.
+    change_component(scene_world, tinted, COG_VISIBILITY, &(cog_visibility){true, 1}, true);
+    reset_uploads();
+    CHECK(settle_sprite(white));
+    PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
+    // Each chunk's sprites uploaded once, on their first frame.
+    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE].chunks);
+    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE].entities);
+    CHECK_EQ_UINT(2 * slot_sizes[COG_SCENE_COLUMN_SPRITE], summed[COG_SCENE_COLUMN_SPRITE].bytes);
+    reset_uploads();
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    // A colour written uploads its chunk's sprites alone.
+    write_sprite_color(scene_world, tinted, (cog_color){255, 0, 0, 255});
+    PROBE({AT(-100, 0), WHITE}, {AT(100, 0), RED});
+    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE].chunks);
+    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE].entities);
+    check_none(COG_SCENE_COLUMN_WORLD);
+    check_none(COG_SCENE_COLUMN_ANIMATION);
+}
+
+BODY(sprite_staying_still)
+
+TEST_CHILD(mirror_sprite_stays_still) {
+    cog_on_render(render_counting, nullptr);
+    run_offscreen(body_sprite_staying_still);
+}
+
+TEST(a_still_sprite_uploads_its_cog_sprite_data_once_and_a_change_of_colour_only_its_own_chunks) {
+    struct test_child child;
+    SPAWN(mirror_sprite_stays_still, &child);
     check_child(&child);
 }
 
@@ -197,7 +255,7 @@ static void losing_the_device(void) {
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
           {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
     // Every chunk again, each column: at least once, as the web's device may come back over several frames.
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+    for (int i = 0; i < every_chunks_columns; i++) {
         CHECK(summed[i].chunks >= chunks);
         CHECK(summed[i].entities >= columns * rows);
     }
