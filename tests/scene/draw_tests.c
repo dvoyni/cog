@@ -330,7 +330,7 @@ static void leaving_out_layers(void) {
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
     CHECK_EQ_UINT(1, cog_legacy_node_get_layers(first));
     uint32_t count;
-    cog_legacy_node camera = cog_scene_get_cameras(scene, &count)[0];
+    cog_legacy_node camera = cog_scene_entity_node(cog_scene_get_cameras(scene, &count)[0]);
     cog_camera desc = *cog_legacy_node_get_camera(camera);
     desc.layers = 2;
     cog_legacy_node_set_camera(camera, &desc);

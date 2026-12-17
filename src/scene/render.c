@@ -302,14 +302,14 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
     return drawn ? cog_gfx_mip_size(&drawn->texture, mip) : (cog_size){};
 }
 
-// The view of camera on camera_node through viewport, in pixels: false while the viewport has no size.
-static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, cog_rect viewport, view *v) {
+// The view of camera on its entity of world through viewport, in pixels: false while the viewport has no size.
+static bool camera_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport, view *v) {
     if (viewport.w <= 0 || viewport.h <= 0) return false;
-    cog_mat4 world = cog_legacy_node_get_world_transform(camera_node);
+    cog_mat4 placed = cog_entity_world_transform(world, entity);
     *v = (view){
-        .view = cog_mat4_invert(world),
+        .view = cog_mat4_invert(placed),
         .projection = cog_scene_camera_projection(camera, viewport.w, viewport.h),
-        .position = {world.m[12], world.m[13], world.m[14]},
+        .position = {placed.m[12], placed.m[13], placed.m[14]},
         .layers = camera->layers ? camera->layers : 1,
     };
     return true;
@@ -317,15 +317,16 @@ static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, c
 
 // Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
 // target, or the render callback's.
-static void keep_visible_lights(cog_scene_render *r) {
+static void keep_visible_lights(cog_world world, cog_scene_render *r) {
     r->lights.camera_count = 0;
     for (uint32_t i = 0; i < r->cameras.count; i++) {
-        const cog_camera *camera = cog_scene_node_read(r->cameras.nodes[i], COG_CAMERA);
+        cog_entity entity = r->cameras.entities[i];
+        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
         if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
-        if (camera_view(r->cameras.nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
-            cog_scene_lights_keep_visible(&r->lights, r->cameras.nodes[i], cog_mat4_mul(v.projection, v.view));
+        if (camera_view(world, entity, camera, cog_scene_camera_viewport(camera, size), &v))
+            cog_scene_lights_keep_visible(&r->lights, entity, cog_mat4_mul(v.projection, v.view));
     }
 }
 
@@ -351,9 +352,8 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     cog_scene_sprites_resolve(scene);
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     cog_scene_derive(scene, call);
-    const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
-    cog_scene_cameras_sort(&r->cameras, cameras, true);
-    cog_scene_lights_collect(&r->lights, cog_scene_get_table(scene, COG_SCENE_LIGHT, call), cameras->count);
+    cog_scene_cameras_sort(&r->cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), true);
+    cog_scene_lights_collect(&r->lights, cog_scene_get_query(scene, COG_SCENE_QUERY_LIGHTS, call));
     cog_scene_sounds_follow(scene, call);
 }
 
@@ -387,7 +387,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->animation_data.size = 0;
     r->animation_data.pack = frames_prepared;
     gather(scene, r, call);
-    keep_visible_lights(r);
+    keep_visible_lights(cog_scene_get_world(scene, call), r);
 }
 
 // Culling, sorting and batching.
@@ -595,30 +595,24 @@ static cog_rect drawn_area(const cog_scene_pass *pass, cog_rect viewport, const 
 }
 
 // pass's view, and in *viewport, the part of its targets it draws in, all zero for the whole of them: false, failing
-// call, when its camera node has no camera or is in another scene, and false while its camera's targets or viewport
-// have no size. A camera's view keeps its targets' size as the size it last rendered into.
+// call, when its camera entity has no camera in scene's world, and false while its camera's targets or viewport have no
+// size. A camera's view keeps its targets' size as the size it last rendered into.
 static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *call, view *v, cog_rect *viewport) {
     *viewport = (cog_rect){};
-    if (!pass->camera_node.id) {
+    if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
                     pass->layers ? pass->layers : 1};
         return true;
     }
-    cog_scene_camera *record = cog_scene_get_record(pass->camera_node, COG_SCENE_CAMERA, call);
-    if (!record) {
-        if (cog_legacy_node_is_valid(pass->camera_node)) cog_fail_at_call(call, "pass->camera_node has no camera");
-        return false;
-    }
-    if (cog_legacy_node_get_scene(pass->camera_node).id != scene.id) {
-        cog_fail_at_call(call, "pass->camera_node is in another scene");
-        return false;
-    }
-    const cog_camera *camera = cog_scene_node_read(pass->camera_node, COG_CAMERA);
+    cog_world world;
+    cog_scene_cameras *cameras = cog_scene_get_camera_list(scene, call);
+    const cog_camera *camera = cameras ? cog_scene_camera_of(scene, pass->camera, "pass->camera", &world, call) : nullptr;
+    if (!camera) return false;
     cog_size size = targets_size(&pass->targets, call);
     *viewport = cog_scene_camera_viewport(camera, size);
-    if (!camera_view(pass->camera_node, camera, *viewport, v)) return false;
-    record->rendered = size;
+    if (!camera_view(world, pass->camera, camera, *viewport, v)) return false;
+    cog_scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
 }
@@ -703,7 +697,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const cog_scene
     *in = (cog_scene_inspected_pass){
         .name = memcpy(cog_arena_alloc(arena, name_size, 1), pass->name, name_size),
         .scene = scene,
-        .camera = cog_scene_node_entity(pass->camera_node),
+        .camera = pass->camera,
         .view = l->v.view,
         .projection = l->v.projection,
         .layers = l->v.layers,
@@ -927,9 +921,10 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     prepare(scene, r, call);
     // Prepared, in order; the list stays as it is until the next prepare.
     const cog_scene_cameras *cameras = &r->cameras;
+    cog_world world = cog_scene_get_world(scene, call);
     for (uint32_t i = 0; i < cameras->count; i++) {
-        cog_legacy_node camera_node = cameras->nodes[i];
-        const cog_camera *camera = cog_scene_node_read(camera_node, COG_CAMERA);
+        cog_entity entity = cameras->entities[i];
+        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;
@@ -937,7 +932,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
         cog_gfx_texture depth = depth_buffer_of(r, drawn, &first);
         cog_scene_pass pass = {
             .name = "color",
-            .camera_node = camera_node,
+            .camera = entity,
             .targets.color[0] = {.texture = drawn,
                                  .keep = camera->keep_color,
                                  .clear = {cog_scene_linear(clear.r), cog_scene_linear(clear.g),

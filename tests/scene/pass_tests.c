@@ -74,7 +74,7 @@ static void check_child_logged(struct test_child *child, const char *const *erro
     } while (0)
 
 // The scene's one camera.
-static cog_legacy_node camera_node(void) {
+static cog_entity camera_entity(void) {
     return cog_scene_get_cameras(scene, nullptr)[0];
 }
 
@@ -116,7 +116,7 @@ static cog_gfx_texture depth;
 static void render_outline(void *, cog_gfx_texture target) {
     cog_scene_pass pass = {
         .name = "outline",
-        .camera_node = camera_node(),
+        .camera = camera_entity(),
         .targets = {.color[0] = blue_target(target), .depth = {.texture = depth, .clear = {1}}},
     };
     cog_scene_draw(scene, &pass);
@@ -456,7 +456,7 @@ static const float yellow[4] = {1, 1, 0, 1};
 static void render_tinted(void *, cog_gfx_texture target) {
     cog_scene_pass pass = {
         .name = "color",
-        .camera_node = camera_node(),
+        .camera = camera_entity(),
         .targets.color[0] = blue_target(target),
         .bindings[0] = {.data = COG_BYTES(yellow)},
         .binding_count = 1,
@@ -508,15 +508,15 @@ static struct {
 static void render_refused(void *, cog_gfx_texture target) {
     if (refused.done) return;
     refused.done = true;
-    cog_legacy_node camera = camera_node();
+    cog_entity camera = camera_entity();
     cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){}), stale = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(stale);
     const cog_scene_pass bad[] = {
-        {.name = nullptr, .camera_node = camera},
-        {.name = "", .camera_node = camera},
-        {.name = "color", .camera_node = camera, .binding_count = 9},
-        {.name = "color", .camera_node = plain},
-        {.name = "color", .camera_node = stale},
+        {.name = nullptr, .camera = camera},
+        {.name = "", .camera = camera},
+        {.name = "color", .camera = camera, .binding_count = 9},
+        {.name = "color", .camera = cog_scene_node_entity(plain)},
+        {.name = "color", .camera = cog_scene_node_entity(stale)},
     };
     cog_scene_draw(scene, nullptr);
     snprintf(refused.errors[0], sizeof refused.errors[0], "%s", cog_get_last_error());
@@ -538,8 +538,8 @@ static void refusing(void) {
     CHECK_EQ_STR("cog_scene_draw: pass->name is NULL", refused.errors[1]);
     CHECK_EQ_STR("cog_scene_draw: pass->name is empty", refused.errors[2]);
     CHECK_EQ_STR("cog_scene_draw: pass->binding_count is 9, more than its 8 bindings", refused.errors[3]);
-    CHECK_EQ_STR("cog_scene_draw: pass->camera_node has no camera", refused.errors[4]);
-    CHECK(strstr(refused.errors[5], "cog_scene_draw: ") && strstr(refused.errors[5], " is stale"));
+    CHECK_EQ_STR("cog_scene_draw: pass->camera has no camera", refused.errors[4]);
+    CHECK_EQ_STR("cog_scene_draw: pass->camera has no camera", refused.errors[5]);
     // None of them drew a pass.
     CHECK_EQ_UINT(0, refused.passes);
 }
@@ -551,11 +551,11 @@ TEST_CHILD(refuses) {
     run_offscreen(body_refusing);
 }
 
-TEST(a_null_pass_or_name_9_bindings_or_a_camera_node_without_a_camera_sets_the_last_error_and_a_stale_one_is_logged) {
+TEST(a_null_pass_or_name_9_bindings_or_a_camera_entity_without_a_camera_stale_or_not_sets_the_last_error) {
     struct test_child child;
     SPAWN(refuses, &child);
     CHECK_CHILD_LOGGED(&child, "cog_scene_draw: pass is NULL", "cog_scene_draw: pass->name is NULL",
                        "cog_scene_draw: pass->name is empty",
                        "cog_scene_draw: pass->binding_count is 9, more than its 8 bindings",
-                       "cog_scene_draw: pass->camera_node has no camera", "cog_scene_draw: node 0x");
+                       "cog_scene_draw: pass->camera has no camera");
 }
