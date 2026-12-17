@@ -540,6 +540,21 @@ void cog_scene_node_write(cog_legacy_node id, cog_component component, const voi
     if (s) put(s, cog_scene_node_entity(id), component, value);
 }
 
+bool cog_scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,
+                          const char *call) {
+    scene *s = find_scene(id, call);
+    ecs_record *record = s ? ecs_entity_record(s->ecs, entity) : nullptr;
+    if (!record || !record->table) return false;
+    char *column = ecs_chunk_column(record->table, record->chunk, component);
+    *value = column ? column + (size_t)record->row * ecs_component_size(component) : nullptr;
+    return true;
+}
+
+void cog_scene_entity_put(cog_scene id, cog_entity entity, cog_component component, const void *value) {
+    scene *s = find_scene(id, nullptr);
+    if (s) put(s, entity, component, value);
+}
+
 bool cog_scene_attach(cog_legacy_node id, cog_scene_kind kind, const char *call) {
     node *n;
     scene *s = find(id, call, &n);
