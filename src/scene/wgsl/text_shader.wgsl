@@ -17,7 +17,7 @@ struct Glyph {
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f,
                     @location(7) page: u32) -> Glyph {
-    let clip = scene.projection * scene.view * nodes[instance].world * vec4f(position, 1.0);
+    let clip = scene.projection * scene.view * cog_world(instance) * vec4f(position, 1.0);
     return Glyph(clip, uv, page, instance);
 }
 

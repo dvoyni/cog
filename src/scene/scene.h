@@ -144,7 +144,7 @@ bool cog_scene_frustum_reaches_box(const cog_scene_frustum *f, cog_box box);
 // from its create to its destroy.
 typedef struct cog_scene_render cog_scene_render;
 
-cog_scene_render *cog_scene_render_make(void);
+cog_scene_render *cog_scene_render_make(cog_world world);
 void cog_scene_render_free(cog_scene_render *render);
 
 // The default render, the loop's when the game sets no render callback (architecture.md, Main loop): every live scene
@@ -429,7 +429,7 @@ void cog_scene_material_set_group_1(cog_material material, const char *call);
 // speed moves start and the time continues from where it was; current.speed is the node's, kept while nothing plays,
 // which the next animation played takes.
 
-// cog:wgsl/scene's CogNodeAnimation and the animation fields of CogNode, as WGSL lays them out.
+// cog:wgsl/scene's CogAnimation and CogAnimations, as WGSL lays them out.
 typedef struct cog_scene_gpu_animation {
     uint32_t data_offset; // in u32s
     float start, speed, duration;
@@ -449,10 +449,64 @@ typedef struct cog_scene_animation_data {
     uint64_t pack; // the prepare it is packed for: a new number for each
 } cog_scene_animation_data;
 
-// The animation fields of node's CogNode, each of its animations' data added to data the first time data's pack sees
-// it. An animation not READY, such as one whose id still loads, reads as none; a stale one fails call. Zero for a node
-// playing nothing. The render callback's.
-cog_scene_gpu_animations cog_scene_node_animations(cog_legacy_node node, cog_scene_animation_data *data, const char *call);
+// What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, each of its animations' data
+// added to data the first time data's pack sees it. An animation not READY, such as one whose id still loads, reads as
+// none; a stale one fails call. The render callback's.
+cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *record, cog_scene_animation_data *data,
+                                                 const char *call);
+
+// The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
+// column, in which each chunk of the world's that draws, an entity carrying cog_world_transform and COG_MESH, has a
+// range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
+// cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
+// without one; and its cog_scene_gpu_animations, a CogAnimations, zero playing nothing.
+typedef enum cog_scene_column {
+    COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
+    COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
+    COG_SCENE_COLUMN_ANIMATION, // @group(0) @binding(7) animations
+    COG_SCENE_COLUMN_COUNT,
+} cog_scene_column;
+
+// The terms of the mirror's query, which its chunks give columns in.
+typedef enum cog_scene_mirror_term {
+    COG_SCENE_MIRROR_WORLD,      // cog_world_transform
+    COG_SCENE_MIRROR_MESH,       // cog_mesh
+    COG_SCENE_MIRROR_MATERIAL,   // cog_material, optional
+    COG_SCENE_MIRROR_VISIBILITY, // cog_visibility, optional
+    COG_SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
+    COG_SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
+} cog_scene_mirror_term;
+
+// What a sync uploaded to one column: the chunks copied, their entities and bytes.
+typedef struct cog_scene_upload {
+    uint32_t chunks, entities;
+    uint64_t bytes;
+} cog_scene_upload;
+
+typedef struct cog_scene_mirror cog_scene_mirror;
+
+cog_scene_mirror *cog_scene_mirror_make(cog_world world);
+void cog_scene_mirror_free(cog_scene_mirror *mirror);
+
+// The frame's uploads, at its first draw, after the scene's update: gives each chunk that draws a range, and copies,
+// a copy per column per chunk, each column of a chunk new to its range, or stamped since its last copy, or, for the
+// animations, whose CogAnimations changed, as the packing of data, the frame's animation data, moves them. Every
+// chunk is copied again after a device loss, and when the buffers grow. The render callback's.
+void cog_scene_mirror_sync(cog_scene_mirror *mirror, cog_scene_animation_data *data, const char *call);
+
+// The chunks the last sync mirrored, each with its range's first slot in *starts; valid until the world's next drain
+// or scene update.
+const cog_chunk *cog_scene_mirror_chunks(const cog_scene_mirror *mirror, const uint32_t **starts, uint32_t *count);
+
+// column's buffer, whole, for group 0.
+cog_gfx_bind cog_scene_mirror_binding(const cog_scene_mirror *mirror, cog_scene_column column);
+
+// What the last sync uploaded, per column, all zero for none yet.
+const cog_scene_upload *cog_scene_mirror_uploads(const cog_scene_mirror *mirror);
+
+// The inspection hook's uploads: what scene's last frame's first draw uploaded to its mirror, per column; NULL if scene
+// cannot be used. For tests.
+const cog_scene_upload *cog_scene_uploads(cog_scene scene);
 
 // Flipbooks (animation.c; api.md, scene; architecture.md, Scene, Flipbooks): an animation whose data, which
 // cog:wgsl/sprite reads, is a cog_scene_flipbook followed by its frames' table, and whose duration is its last frame's

@@ -1,0 +1,261 @@
+// The GPU mirror of the chunks that draw (api.md, scene; architecture.md, Scene, Instancing and What entities draw),
+// read through the uploads scene's inspection hook records, each in a child stepping an offscreen cog_test_run: a
+// still entity uploading nothing after its first frame, a move of one of a thousand uploading only its chunk's world
+// transforms, every chunk uploaded again after a device loss with the frame drawn as before, and entities outside the
+// tree drawn after the forest, by entity index.
+
+#include "core/core.h"
+#include "ecs/ecs.h"
+#include "gfx/gfx.h"
+#include "scene/scene.h"
+#include "cog.h"
+#include "cog_test.h"
+#include "run.h"
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "offscreen.h"
+
+// What every render uploaded since the last reset, summed per column.
+static cog_scene_upload summed[COG_SCENE_COLUMN_COUNT];
+
+static void reset_uploads(void) {
+    memset(summed, 0, sizeof summed);
+}
+
+// Renders the scene, as render_scene does, then adds what its frame's first draw uploaded to summed.
+static void render_counting(void *payload, cog_gfx_texture target) {
+    render_scene(payload, target);
+    const cog_scene_upload *uploads = cog_scene_uploads(scene);
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+        summed[i].chunks += uploads[i].chunks;
+        summed[i].entities += uploads[i].entities;
+        summed[i].bytes += uploads[i].bytes;
+    }
+}
+
+// Checks summed held nothing for column.
+static void check_none(cog_scene_column column) {
+    CHECK_EQ_UINT(0, summed[column].chunks);
+    CHECK_EQ_UINT(0, summed[column].entities);
+    CHECK_EQ_UINT(0, summed[column].bytes);
+}
+
+// Each column's slot size, as cog:wgsl/scene reads it.
+static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {64, 4, 48};
+
+// An unlit material, opaque, or blending with blend: white.
+static cog_material unlit(cog_gfx_blend blend) {
+    return cog_material_create(cog_new_resource_id(),
+                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit"), .blend = blend});
+}
+
+// count entities outside the tree, each drawing the quad with material at its transform, carrying cog_visibility,
+// visible on layer 1, where visible is set; their ids into entities. Drained at once.
+static void create_quads(const cog_transform *transforms, uint32_t count, cog_material material, bool visible,
+                         cog_entity *entities) {
+    cog_mesh *meshes = cog_alloc(count * sizeof *meshes);
+    cog_material *materials = cog_alloc(count * sizeof *materials);
+    cog_visibility *visibilities = cog_alloc(count * sizeof *visibilities);
+    for (uint32_t i = 0; i < count; i++) {
+        meshes[i] = cog_mesh_get("cog:meshes/quad");
+        materials[i] = material;
+        visibilities[i] = (cog_visibility){.visible = true, .layers = 1};
+    }
+    const cog_component components[] = {COG_TRANSFORM, COG_MESH, COG_MATERIAL, COG_VISIBILITY};
+    const void *values[] = {transforms, meshes, materials, visibilities};
+    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer_create_entities(buffer, count, components, values, visible ? 4 : 3, entities);
+    cog_world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    cog_free(meshes);
+    cog_free(materials);
+    cog_free(visibilities);
+}
+
+// A transform at x, y, scaled to width by height.
+static cog_transform placed(float x, float y, float width, float height) {
+    return (cog_transform){{x, y, 0}, cog_quat_identity(), {width, height, 1}};
+}
+
+// The record of entity in the scene's world.
+static const ecs_record *record_of(cog_entity entity) {
+    return ecs_entity_record(ecs_world_get(scene_world, "test"), entity);
+}
+
+// ---- a still entity uploads nothing after its first frame
+
+static void staying_still(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_entity entity;
+    // Without cog_visibility: its layers are 1.
+    create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, unlit(COG_GFX_BLEND_NONE), false, &entity);
+    reset_uploads();
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
+    // Every frame since drew it, and only the first uploaded it, each column once.
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+        CHECK_EQ_UINT(1, summed[i].chunks);
+        CHECK_EQ_UINT(1, summed[i].entities);
+        CHECK_EQ_UINT(slot_sizes[i], summed[i].bytes);
+    }
+    reset_uploads();
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    PROBE({AT(0, 0), WHITE});
+}
+
+BODY(staying_still)
+
+TEST_CHILD(mirror_stays_still) {
+    cog_on_render(render_counting, nullptr);
+    run_offscreen(body_staying_still);
+}
+
+TEST(a_still_entity_uploads_nothing_to_the_mirror_after_its_first_frame) {
+    struct test_child child;
+    SPAWN(mirror_stays_still, &child);
+    check_child(&child);
+}
+
+// ---- a thousand entities: moving one uploads only its chunk's world transforms; a loss uploads every chunk again
+
+// The grid of a thousand, white: 40 columns of 16 pixels by 25 rows of 8, filling the target from its top left, but
+// for a pixel's gap around each.
+constexpr int columns = 40, rows = 25;
+#define CELL_X(column) (-target_width / 2 + 8 + 16 * (column))
+#define CELL_Y(row) (target_height / 2 - 4 - 8 * (row))
+
+static cog_entity cells[columns * rows];
+
+// Makes the grid, and steps until it is drawn.
+static bool make_grid(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static cog_transform transforms[columns * rows];
+    for (int row = 0; row < rows; row++)
+        for (int column = 0; column < columns; column++)
+            transforms[row * columns + column] = placed(CELL_X(column), CELL_Y(row), 14, 6);
+    create_quads(transforms, columns * rows, unlit(COG_GFX_BLEND_NONE), true, cells);
+    cog_scene_inspect(true);
+    return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
+}
+
+static void moving_one_of_a_thousand(void) {
+    CHECK(make_grid());
+    PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
+    const ecs_record *record = record_of(cells[0]);
+    // More than one chunk, or moving one could not leave the others out.
+    CHECK(record->table->chunk_count > 1);
+    uint32_t count = record->chunk->count;
+    reset_uploads();
+    CHECK(cog_test_step());
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+
+    // Out of the frustum: culled, by the bounds its update derived.
+    cog_transform *moved = cog_entity_write(scene_world, cells[0], COG_TRANSFORM);
+    moved->position.x = -1000;
+    reset_uploads();
+    PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
+    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_WORLD].chunks);
+    CHECK_EQ_UINT(count, summed[COG_SCENE_COLUMN_WORLD].entities);
+    CHECK_EQ_UINT(count * 64, summed[COG_SCENE_COLUMN_WORLD].bytes);
+    check_none(COG_SCENE_COLUMN_LAYERS);
+    check_none(COG_SCENE_COLUMN_ANIMATION);
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->culled_count);
+    CHECK_EQ_UINT(cells[0].index, pass->culled[0].index);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(columns * rows - 1, pass->draws[0].instance_count);
+}
+
+BODY(moving_one_of_a_thousand)
+
+TEST_CHILD(mirror_moves_one) {
+    cog_on_render(render_counting, nullptr);
+    run_offscreen(body_moving_one_of_a_thousand);
+}
+
+TEST(moving_one_of_a_thousand_entities_uploads_only_its_chunks_world_transforms) {
+    struct test_child child;
+    SPAWN(mirror_moves_one, &child);
+    check_child(&child);
+}
+
+static void losing_the_device(void) {
+    CHECK(make_grid());
+    PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
+          {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
+    uint32_t chunks = record_of(cells[0])->table->chunk_count;
+    reset_uploads();
+    cog_gfx_shader shader = cog_gfx_shader_get("cog:shaders/unlit");
+    cog_test_lose_device();
+    while (cog_gfx_shader_get_state(shader) == COG_RESOURCE_READY) CHECK(cog_test_step());
+    CHECK(settle_shader(shader));
+    PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(17), CELL_Y(9)), WHITE},
+          {AT(CELL_X(17) + 7, CELL_Y(9)), BLACK});
+    // Every chunk again, each column: at least once, as the web's device may come back over several frames.
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+        CHECK(summed[i].chunks >= chunks);
+        CHECK(summed[i].entities >= columns * rows);
+    }
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(columns * rows, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(0, pass->culled_count);
+    // Then still again.
+    reset_uploads();
+    CHECK(cog_test_step());
+    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+}
+
+BODY(losing_the_device)
+
+TEST_CHILD(mirror_loses_the_device) {
+    cog_on_render(render_counting, nullptr);
+    run_offscreen(body_losing_the_device);
+}
+
+TEST(after_a_device_loss_every_chunk_is_uploaded_again_and_the_frame_draws_as_before) {
+    struct test_child child;
+    SPAWN(mirror_loses_the_device, &child);
+    check_child(&child);
+}
+
+// ---- entities outside the tree draw after the forest, by entity index
+
+static void ordering_outside_the_tree(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_material material = unlit(COG_GFX_BLEND_ALPHA);
+    cog_entity first, second;
+    create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &first);
+    cog_legacy_node node = square((cog_legacy_node){}, 0, 0, material);
+    create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &second);
+    CHECK(first.index < second.index);
+    cog_scene_inspect(true);
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
+    PROBE({AT(0, 0), WHITE});
+    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK(pass);
+    CHECK_EQ_UINT(1, pass->draw_count);
+    CHECK_EQ_UINT(3, pass->draws[0].instance_count);
+    CHECK_EQ_UINT(node.id, cog_scene_entity_node(pass->draws[0].entities[0]).id);
+    CHECK_EQ_UINT(first.index, pass->draws[0].entities[1].index);
+    CHECK_EQ_UINT(second.index, pass->draws[0].entities[2].index);
+}
+
+BODY(ordering_outside_the_tree)
+
+TEST_CHILD(mirror_orders_outside_the_tree) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_ordering_outside_the_tree);
+}
+
+TEST(blended_entities_outside_the_tree_draw_after_the_forest_by_entity_index) {
+    struct test_child child;
+    SPAWN(mirror_orders_outside_the_tree, &child);
+    check_child(&child);
+}

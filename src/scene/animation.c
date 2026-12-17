@@ -376,7 +376,7 @@ float cog_legacy_node_get_animation_time(cog_legacy_node node) {
 
 // Packing.
 
-// playing's CogNodeAnimation, its animation's data added to data if data's pack has not seen it.
+// playing's CogAnimation, its animation's data added to data if data's pack has not seen it.
 static cog_scene_gpu_animation pack(const cog_animation_track *playing, cog_scene_animation_data *data,
                                     const char *call) {
     animation *a = playing->animation.id ? ready(playing->animation, call) : nullptr;
@@ -402,9 +402,8 @@ static cog_scene_gpu_animation pack(const cog_animation_track *playing, cog_scen
     };
 }
 
-cog_scene_gpu_animations cog_scene_node_animations(cog_legacy_node node, cog_scene_animation_data *data, const char *call) {
-    const cog_animation_state *record = cog_scene_node_read(node, COG_ANIMATION_STATE);
-    if (!record) return (cog_scene_gpu_animations){};
+cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *record, cog_scene_animation_data *data,
+                                                 const char *call) {
     cog_scene_gpu_animations gpu = {pack(&record->current, data, call), pack(&record->previous, data, call)};
     // With nothing to fade from, the animation shows alone.
     if (gpu.previous.duration > 0) {
