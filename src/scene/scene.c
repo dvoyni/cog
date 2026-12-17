@@ -23,19 +23,28 @@
 #include <inttypes.h>
 #include <string.h>
 
+// The terms of the queries cameras, lights and picking keep.
+static const struct {
+    cog_term terms[3];
+    uint32_t count;
+} query_terms[COG_SCENE_QUERY_COUNT] = {
+    [COG_SCENE_QUERY_CAMERAS] = {{{COG_CAMERA, COG_TERM_READONLY}}, 1},
+    [COG_SCENE_QUERY_LIGHTS] = {{{COG_LIGHT, COG_TERM_READONLY}, {COG_WORLD_TRANSFORM, COG_TERM_READONLY}}, 2},
+    [COG_SCENE_QUERY_PICKS] = {{{COG_BOUNDS, COG_TERM_READONLY},
+                                {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
+                                {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+                               3},
+};
+
 // Each kind's record, beside the component that holds what the game gave, if any.
 static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
-    [COG_SCENE_CAMERA] = sizeof(cog_scene_camera),
     [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
-    [COG_SCENE_LIGHT] = 0,
     [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
     [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
 };
 
 static const cog_component kind_components[COG_SCENE_KIND_COUNT] = {
-    [COG_SCENE_CAMERA] = COG_CAMERA,
     [COG_SCENE_MESH] = COG_MESH,
-    [COG_SCENE_LIGHT] = COG_LIGHT,
     [COG_SCENE_EMITTER] = COG_SOUND_EMITTER,
 };
 
@@ -69,6 +78,7 @@ typedef struct scene {
     uint32_t node_capacity;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_derived *derived;
+    cog_query queries[COG_SCENE_QUERY_COUNT];
     cog_scene_render *render;
     cog_scene_debug debug;
 } scene;
@@ -243,6 +253,8 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
+    for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++)
+        s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
     s->render = cog_scene_render_make();
     s->debug.layers = UINT32_MAX;
     ecs->scene = s;
@@ -273,6 +285,7 @@ void cog_scene_destroy(cog_scene id) {
     cog_free(s->nodes);
     cog_command_buffer_discard(s->buffer);
     cog_scene_derived_free(s->derived);
+    for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++) cog_query_destroy(s->queries[which]);
     s->ecs->scene = nullptr;
     cog_scene_render_free(s->render);
     cog_scene_debug_free(&s->debug);
@@ -447,23 +460,6 @@ uint64_t cog_legacy_node_get_user_data(cog_legacy_node id) {
     return find(id, __func__, &n) ? n->user_data : 0;
 }
 
-bool cog_scene_node_shown(cog_legacy_node id) {
-    node *n;
-    scene *s = holder(id, &n);
-    if (!s) return false;
-    // An entity without cog_visibility is visible.
-    for (cog_entity entity = cog_scene_node_entity(id); entity.index; entity = links_of(s, entity)->parent) {
-        const cog_visibility *v = component_of(s, entity, COG_VISIBILITY);
-        if (v && !v->visible) return false;
-    }
-    return true;
-}
-
-bool cog_scene_node_drawn(cog_legacy_node id, uint32_t layers) {
-    const cog_visibility *v = cog_scene_node_read(id, COG_VISIBILITY);
-    return v && v->layers & (layers ? layers : 1) && cog_scene_node_shown(id);
-}
-
 // Transforms.
 
 // Sets the node id names' local transform, its parts given.
@@ -580,6 +576,16 @@ bool cog_scene_node_carries(cog_legacy_node id, cog_scene_kind kind) {
 
 void cog_scene_render_default(cog_gfx_texture target) {
     for (uint32_t i = 0; i < created.count; i++) cog_scene_render_forward(created.scenes[i]->handle, target);
+}
+
+cog_world cog_scene_get_world(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->world : (cog_world){};
+}
+
+cog_query cog_scene_get_query(cog_scene id, cog_scene_query which, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->queries[which] : (cog_query){};
 }
 
 cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {

@@ -157,7 +157,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_STR("color", pass->name);
     CHECK_EQ_UINT(scene.id, pass->scene.id);
     uint32_t count;
-    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].id, cog_scene_entity_node(pass->camera).id);
+    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].index, pass->camera.index);
     CHECK_EQ_UINT(1, pass->layers);
     CHECK_EQ_UINT(0, pass->binding_count);
     CHECK_EQ_UINT(1, pass->draw_count);
@@ -228,7 +228,7 @@ static void culling(void) {
     // A perspective camera 500 above the plane sees 923 to each side at its distance: one node crosses that edge,
     // one lies past it, and one is behind the camera.
     uint32_t count;
-    cog_legacy_node camera = cog_scene_get_cameras(scene, &count)[0];
+    cog_legacy_node camera = cog_scene_entity_node(cog_scene_get_cameras(scene, &count)[0]);
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
     cog_legacy_node_set_position(camera, (cog_vec3){0, 0, 500});
     cog_legacy_node_set_position(inside, (cog_vec3){900, 0, 0});
