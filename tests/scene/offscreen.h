@@ -31,8 +31,9 @@ static inline void run_offscreen(cog_test_fn body) {
                                  nullptr));
 }
 
-// The scene drawn by the render callback, through the forward pipeline.
+// The scene drawn by the render callback, through the forward pipeline, and its world.
 static cog_scene scene;
+static cog_world scene_world;
 
 static inline void render_scene(void *, cog_gfx_texture target) {
     cog_scene_render_forward(scene, target);
@@ -41,7 +42,8 @@ static inline void render_scene(void *, cog_gfx_texture target) {
 
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
-    scene = cog_scene_create(cog_world_create());
+    scene_world = cog_world_create();
+    scene = cog_scene_create(scene_world);
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear});
 }
