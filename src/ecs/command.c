@@ -334,6 +334,19 @@ uint32_t cog_world_drain_buffers(cog_world handle) {
     return dropped;
 }
 
+uint32_t ecs_command_buffer_apply(cog_command_buffer handle, const char *call) {
+    ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
+    if (!buffer) return 0;
+    ecs_world *world = buffer->world;
+    ecs_stamps_land(world);
+    cog_mutex_lock(&world->mutex);
+    world->version++; // as a drain's
+    uint32_t dropped = apply(world, buffer);
+    buffer->size = 0;
+    cog_mutex_unlock(&world->mutex);
+    return dropped;
+}
+
 void ecs_command_buffers_destroy(ecs_world *world) {
     for (uint32_t i = 0; i < world->buffer_count; i++) {
         ecs_command_buffer *buffer = world->buffers[i];

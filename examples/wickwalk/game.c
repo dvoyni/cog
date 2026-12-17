@@ -674,7 +674,7 @@ void game_start(cog_fs data) {
     // One unit is one screen pixel, the origin at the window's centre, +Y up; the stage scales art pixels by the zoom.
     // Three cameras draw in turn: the floor, the stones in perspective over it, and the sprites and text over both.
     // The last is the listener the spark's crackle is heard from, and the one the hitboxes are drawn by.
-    game.scene = cog_scene_create();
+    game.scene = cog_scene_create(cog_world_create());
     cog_scene_set_ambient_light(game.scene, NIGHT_AMBIENT);
     cog_scene_set_debug_layers(game.scene, LAYER_SPRITES);
     game.floor_camera = cog_legacy_node_create(game.scene, (cog_legacy_node){});

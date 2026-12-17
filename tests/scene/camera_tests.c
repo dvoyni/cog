@@ -17,7 +17,7 @@ static void check_mat4(cog_mat4 expected, cog_mat4 actual) {
 }
 
 TEST(get_camera_returns_a_copy_of_what_was_set_or_null) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK(!cog_legacy_node_get_camera(node));
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .order = 3, .keep_depth = true};
@@ -35,7 +35,7 @@ TEST(get_camera_returns_a_copy_of_what_was_set_or_null) {
 }
 
 TEST(get_cameras_lists_the_nodes_given_a_camera) {
-    cog_scene scene = cog_scene_create(), other = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create()), other = cog_scene_create(cog_world_create());
     cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node b = cog_legacy_node_create(scene, a);
@@ -63,7 +63,7 @@ static void check_cameras(const cog_legacy_node *cameras, uint32_t count, const 
 }
 
 TEST(get_cameras_sorts_them_by_order_whatever_order_they_were_made_in_and_drops_one_whose_camera_is_removed) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node nodes[4];
     const int32_t orders[4] = {3, -1, 2, 0};
     for (int i = 0; i < 4; i++) {
@@ -93,7 +93,7 @@ TEST(get_cameras_sorts_them_by_order_whatever_order_they_were_made_in_and_drops_
 }
 
 TEST(a_stale_node_is_logged_handle_0_is_ignored_silently_and_get_cameras_of_scene_0_gives_null_and_0) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node stale = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(stale);
     cog_legacy_node_set_camera((cog_legacy_node){}, &(cog_camera){});
@@ -112,17 +112,17 @@ TEST(a_stale_node_is_logged_handle_0_is_ignored_silently_and_get_cameras_of_scen
     cog_scene_destroy(scene);
 }
 
-// The camera table, packed: its records are its nodes' cameras, in place.
+// The camera table, packed: its nodes are those carrying a camera, whose cameras are their COG_CAMERA components.
 static void check_table(cog_scene scene, uint32_t count) {
     const cog_scene_table *table = cog_scene_get_table(scene, COG_SCENE_CAMERA, "test");
     CHECK(table);
     CHECK_EQ_UINT(count, table->count);
     for (uint32_t i = 0; i < count; i++)
-        CHECK_EQ_PTR(table->records + i * sizeof(cog_scene_camera), cog_legacy_node_get_camera(table->nodes[i]));
+        CHECK_EQ_PTR(cog_scene_node_read(table->nodes[i], COG_CAMERA), cog_legacy_node_get_camera(table->nodes[i]));
 }
 
 TEST(the_camera_table_holds_a_record_only_for_nodes_with_a_camera_and_stays_packed) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node nodes[4];
     for (int i = 0; i < 4; i++) nodes[i] = cog_legacy_node_create(scene, (cog_legacy_node){});
     check_table(scene, 0);
@@ -236,7 +236,7 @@ static void check_false_and_zeros(cog_legacy_node node) {
 }
 
 TEST(before_the_cameras_first_render_both_give_false_and_zeros_silently) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node eye = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(eye, &(cog_camera){});
     check_false_and_zeros(eye);
@@ -244,7 +244,7 @@ TEST(before_the_cameras_first_render_both_give_false_and_zeros_silently) {
 }
 
 TEST(node_0_gives_false_silently_a_stale_node_is_logged_and_a_node_without_a_camera_sets_the_last_error) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){}), stale = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(stale);
     check_false_and_zeros((cog_legacy_node){});
@@ -281,7 +281,7 @@ static void check_round_trip(cog_legacy_node eye, cog_vec2 pixel) {
 }
 
 TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_cameras_with_and_without_a_viewport) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     const cog_quat turned = cog_quat_from_euler(0.3f, 1.1f, -0.2f);
     const cog_camera cameras[] = {
         {},
@@ -303,7 +303,7 @@ TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_c
 }
 
 TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_centre) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node eye = rendered_camera(scene, (cog_camera){.near_plane = 0.5f, .viewport = {0.5f, 0, 0.5f, 1}});
     cog_legacy_node_set_position(eye, (cog_vec3){1, 2, 3});
     cog_ray ray;
@@ -319,7 +319,7 @@ TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_
 }
 
 TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_right_ones_ray_runs_past_its_edge) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node left = rendered_camera(scene, (cog_camera){.viewport = {0, 0, 0.5f, 1}});
     cog_legacy_node right = rendered_camera(scene, (cog_camera){.viewport = {0.5f, 0, 0.5f, 1}, .order = 1});
     const cog_vec2 pixel = {100, 60};
@@ -342,7 +342,7 @@ TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_ri
 }
 
 TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_shown_but_one_hidden_or_off_its_layers_is) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     // A right angle across 200 pixels: at 100 units, a unit a pixel.
     cog_legacy_node eye = rendered_camera(scene, (cog_camera){.fov_y = 3.14159265f / 2,
                                                        .near_plane = 10,
@@ -377,7 +377,7 @@ TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_show
 }
 
 TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_outside_and_orthographic_not_mirrored) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node eye = rendered_camera(scene, (cog_camera){.fov_y = 3.14159265f / 2});
     // Behind and to the left, and below: left of the centre and below it, as an off-screen marker points.
     cog_vec2 pixel;
@@ -439,7 +439,7 @@ static const float right_angle = 3.14159265f / 2;
 // ---- fov_y, near, far and height as set; a square stays square in a 2:1 viewport
 
 static void projecting(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     // At 100 units, a 90 degree field of view shows 200 units across the target's 200 pixels.
     cog_legacy_node eye = camera((cog_camera){.fov_y = right_angle, .clear_color = blue});
@@ -484,7 +484,7 @@ TEST(fov_y_near_far_and_an_orthographic_height_change_the_image_as_set_and_a_squ
 // ---- the camera's node places and aims it
 
 static void following_the_node(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     cog_legacy_node eye = camera((cog_camera){.fov_y = right_angle, .clear_color = blue});
     // A node above the camera, along +Y, shows in the target's upper half.
@@ -517,7 +517,7 @@ TEST(moving_and_turning_the_cameras_node_moves_the_image_and_a_node_along_plus_y
 // ---- split screen, and all zero covering the whole target
 
 static void splitting(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     cog_legacy_node left = camera((cog_camera){PIXELS, .viewport = {0, 0, 0.5f, 1}, .clear_color = red});
     cog_legacy_node right = camera((cog_camera){PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .order = 1, .clear_color = green});
@@ -562,7 +562,7 @@ static const char imaged_wgsl[] = "#include cog:wgsl/scene\n"
                                   "}\n";
 
 static void drawing_into_a_texture(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     cog_gfx_texture image = cog_gfx_texture_create(
         cog_new_resource_id(),
@@ -602,7 +602,7 @@ TEST(a_camera_with_its_own_target_draws_into_it_not_the_pipelines_and_a_later_ca
 // ---- a world camera and a UI camera: layers, order, keep_color and keep_depth
 
 static void layering(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     // Made first, the UI camera draws later by its order.
     cog_legacy_node ui = camera((cog_camera){PIXELS, .layers = 2, .order = 1, .keep_color = true, .clear_color = black});
@@ -615,17 +615,17 @@ static void layering(void) {
     PROBE({320, 100, GREEN}, {520, 100, GREEN}, {250, 100, RED}, {20, 100, BLUE});
     const cog_scene_inspected_pass *p = passes_drawn(2);
     if (p) {
-        CHECK_EQ_UINT(world.id, p[0].camera_node.id);
+        CHECK_EQ_UINT(world.id, cog_scene_entity_node(p[0].camera).id);
         CHECK_EQ_UINT(1, p[0].layers);
         CHECK_EQ_UINT(1, p[0].draw_count);
         CHECK_EQ_UINT(1, p[0].draws[0].instance_count);
-        CHECK_EQ_UINT(wide.id, p[0].draws[0].nodes[0].id);
-        CHECK_EQ_UINT(ui.id, p[1].camera_node.id);
+        CHECK_EQ_UINT(wide.id, cog_scene_entity_node(p[0].draws[0].entities[0]).id);
+        CHECK_EQ_UINT(ui.id, cog_scene_entity_node(p[1].camera).id);
         CHECK_EQ_UINT(2, p[1].layers);
         CHECK_EQ_UINT(1, p[1].draw_count);
         CHECK_EQ_UINT(2, p[1].draws[0].instance_count);
-        CHECK_EQ_UINT(behind.id, p[1].draws[0].nodes[0].id);
-        CHECK_EQ_UINT(beside.id, p[1].draws[0].nodes[1].id);
+        CHECK_EQ_UINT(behind.id, cog_scene_entity_node(p[1].draws[0].entities[0]).id);
+        CHECK_EQ_UINT(beside.id, cog_scene_entity_node(p[1].draws[0].entities[1]).id);
     }
     // Keeping depth too, the UI tests against the world's: the red node hides the green one behind it.
     cog_camera kept = *cog_legacy_node_get_camera(ui);
@@ -654,7 +654,7 @@ TEST(a_ui_camera_of_layers_2_with_a_later_order_and_keep_color_draws_over_the_wo
 // ---- a camera whose viewport leaves part of the target out clears only its viewport, colour and depth
 
 static void clearing_a_viewport(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     // The whole target's camera draws a near red node where the right half's centre is.
     camera((cog_camera){PIXELS, .clear_color = blue});
@@ -692,7 +692,7 @@ TEST(a_camera_whose_viewport_leaves_part_of_the_target_out_clears_only_its_viewp
 // ---- keep_depth in the first camera drawing into a target clears it still
 
 static void keeping_depth_alone(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     cog_legacy_node first = camera((cog_camera){PIXELS, .keep_depth = true, .clear_color = blue});
     quad(0, 0, -10, 50, 50, white, 1);
@@ -724,7 +724,7 @@ TEST(the_first_camera_drawing_into_a_target_in_a_frame_clears_all_its_depth_even
 // with its own target reads that target's size
 
 static void anchoring(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(make_colored());
     const cog_quat turned = cog_quat_from_euler(0.2f, -0.4f, 0.1f);
     cog_legacy_node eye = camera((cog_camera){.fov_y = right_angle, .viewport = {0.25f, 0, 0.75f, 1}, .clear_color = blue});

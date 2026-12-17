@@ -153,7 +153,7 @@ int main(void) {
     cog_set_window_title("cog: debug shapes");
     cog_set_update_rate(RATE, 0);
 
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
 
     // Above and in front of the meshes, looking down on them by 22 degrees; it draws the ground's layer too.

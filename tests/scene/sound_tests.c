@@ -20,12 +20,12 @@
 
 // node's emitter's voice, 0 for none.
 static uint64_t emitter_of(cog_legacy_node node) {
-    const cog_scene_emitter *emitter = cog_scene_get_record(node, COG_SCENE_EMITTER, "test");
+    const cog_sound_emitter *emitter = cog_scene_node_read(node, COG_SOUND_EMITTER);
     return emitter ? emitter->voice.id : 0;
 }
 
 TEST(an_emitter_holds_the_voice_set_and_voice_0_removes_it) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT(0, emitter_of(node));
     cog_legacy_node_set_sound_emitter(node, (cog_voice){7});
@@ -42,7 +42,7 @@ TEST(an_emitter_holds_the_voice_set_and_voice_0_removes_it) {
 TEST(a_stale_node_is_logged_by_the_sound_calls_and_handle_0_is_ignored_silently) {
     EXPECT_ERROR("cog_legacy_node_set_sound_emitter: node 0x");
     EXPECT_ERROR("cog_legacy_node_set_sound_listener: node 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(node);
     char expected[96];
@@ -73,7 +73,7 @@ static bool set_sounds(void *payload, uint32_t) {
 TEST(sound_node_calls_from_a_background_job_do_nothing_and_log_it) {
     EXPECT_ERROR("cog_legacy_node_set_sound_emitter: scene and node calls do nothing in a background job");
     EXPECT_ERROR("cog_legacy_node_set_sound_listener: scene and node calls do nothing in a background job");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_job job = cog_job_run(set_sounds, &node, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
@@ -144,7 +144,7 @@ static void turn_half_round(cog_legacy_node node) {
 static cog_legacy_node listener, parent, emitter;
 
 static void make_scene(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     listener = cog_legacy_node_create(scene, (cog_legacy_node){});
     place(listener, 5, 0, 5);
     cog_legacy_node_set_sound_listener(listener, true);
@@ -222,7 +222,7 @@ static void removing(void) {
     cog_legacy_node_set_sound_listener(listener, false);
     HEAR(0, level / 3);
     // A node of a scene not rendered takes it and holds it where it was; destroyed, it lets it go, where it was.
-    cog_scene elsewhere = cog_scene_create();
+    cog_scene elsewhere = cog_scene_create(cog_world_create());
     cog_legacy_node away = cog_legacy_node_create(elsewhere, (cog_legacy_node){});
     place(away, 100, 0, 5);
     cog_legacy_node_set_sound_listener(away, true);
@@ -246,7 +246,7 @@ TEST(after_the_emitter_or_the_listener_is_removed_the_voice_or_the_listener_keep
 // ---- an emitter whose voice has ended is dropped, logging nothing
 
 static void ending(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     place(node, 1, 0, 0);
     cog_voice voice = cog_sound_play(constant(), &(cog_voice_desc){.spatial = true});

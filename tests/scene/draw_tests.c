@@ -79,7 +79,7 @@ TEST(the_embedded_quad_and_unlit_shader_are_there_with_nothing_loaded) {
 }
 
 TEST(a_nodes_mesh_and_material_read_back_what_was_set_and_0_removes_them) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
     CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
@@ -93,15 +93,16 @@ TEST(a_nodes_mesh_and_material_read_back_what_was_set_and_0_removes_them) {
     cog_legacy_node_set_material(node, (cog_material){});
     CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
     CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
-    CHECK(!cog_scene_get_record(node, COG_SCENE_MESH, "test"));
-    CHECK(!cog_scene_get_record(node, COG_SCENE_MATERIAL, "test"));
+    CHECK(!cog_scene_node_carries(node, COG_SCENE_MESH));
+    CHECK(!cog_scene_node_read(node, COG_MESH));
+    CHECK(!cog_scene_node_read(node, COG_MATERIAL));
     cog_scene_destroy(scene);
 }
 
 TEST(rendering_or_drawing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
     EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_render_forward(scene, (cog_gfx_texture){});
     CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", cog_get_last_error());
     cog_scene_draw(scene, &(cog_scene_pass){.name = "color"});

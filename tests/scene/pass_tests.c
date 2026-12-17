@@ -18,7 +18,7 @@
 
 TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_draw: valid only inside the render callback");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_draw(scene, nullptr);
     CHECK_EQ_STR("cog_scene_draw: valid only inside the render callback", cog_get_last_error());
     cog_scene_destroy(scene);
@@ -150,9 +150,9 @@ static void drawing_an_outline(void) {
     CHECK_EQ_STR("outline", p->name);
     CHECK_EQ_UINT(3, p->draw_count);
     CHECK_EQ_UINT(a.id, p->draws[0].material.id);
-    CHECK_EQ_UINT(na.id, p->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(na.id, cog_scene_entity_node(p->draws[0].entities[0]).id);
     CHECK_EQ_UINT(b.id, p->draws[1].material.id);
-    CHECK_EQ_UINT(nb.id, p->draws[1].nodes[0].id);
+    CHECK_EQ_UINT(nb.id, cog_scene_entity_node(p->draws[1].entities[0]).id);
     CHECK_EQ_UINT(d.id, p->draws[2].material.id);
     const cog_gfx_pipeline_object *drawn_a = cog_gfx_pipeline_ready(p->draws[0].pipeline, "test");
     const cog_gfx_pipeline_object *drawn_b = cog_gfx_pipeline_ready(p->draws[1].pipeline, "test");
@@ -206,10 +206,10 @@ static void drawing_a_shadow(void) {
     PROBE({AT(0, 0), BLUE}, {AT(45, 0), BLUE}, {AT(-150, 0), RED}, {AT(150, 0), RED}, {AT(250, 0), BLUE});
     const cog_scene_inspected_pass *p = passes_drawn(2);
     if (!p) return;
-    CHECK_EQ_UINT(0, p[0].camera_node.id);
+    CHECK_EQ_UINT(0, cog_scene_entity_node(p[0].camera).id);
     CHECK_EQ_UINT(1, p[0].draw_count);
     CHECK_EQ_UINT(1, p[1].draw_count);
-    CHECK_EQ_UINT(behind.id, p[1].draws[0].nodes[0].id);
+    CHECK_EQ_UINT(behind.id, cog_scene_entity_node(p[1].draws[0].entities[0]).id);
 }
 
 BODY(drawing_a_shadow)
@@ -283,7 +283,7 @@ static void making_pipelines_once(void) {
     // The forward pipeline drew with the first material's for its pass, the quad's layout and the target with depth.
     const cog_scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
-    CHECK_EQ_UINT(drawn.id, p->draws[0].nodes[0].id);
+    CHECK_EQ_UINT(drawn.id, cog_scene_entity_node(p->draws[0].entities[0]).id);
     CHECK_EQ_UINT(first[0].id, p->draws[0].pipeline.id);
     // Later frames make none and draw with the same.
     for (int frame = 0; frame < 3; frame++) PROBE({AT(-200, 0), WHITE});

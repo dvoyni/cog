@@ -51,7 +51,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
     CHECK(!cog_scene_raycast((cog_scene){}, along_x, UINT32_MAX, hits));
     CHECK_EQ_UINT(0, cog_scene_raycast_all((cog_scene){}, along_x, UINT32_MAX, hits, 2));
     CHECK_EQ_STR(last, cog_get_last_error());
-    cog_scene stale = cog_scene_create();
+    cog_scene stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     CHECK(!cog_scene_raycast(stale, along_x, UINT32_MAX, hits));
     CHECK(strstr(cog_get_last_error(), "cog_scene_raycast: scene 0x") && strstr(cog_get_last_error(), " is stale"));
@@ -63,7 +63,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
 TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is_0_silently) {
     EXPECT_ERROR("cog_scene_raycast_all: hits is NULL");
     EXPECT_ERROR("cog_scene_raycast: hit is NULL");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     LAST_ERROR(last);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, along_x, UINT32_MAX, nullptr, 0));
     CHECK_EQ_STR(last, cog_get_last_error());
@@ -100,7 +100,7 @@ static void check_hit(cog_scene_hit hit, cog_legacy_node node, float distance, c
 }
 
 static void in_a_row(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
     // Made out of order, so the order hits come in is the distance's.
     cog_legacy_node farthest = cube((cog_legacy_node){}, (cog_vec3){30, 0, 0});
@@ -146,7 +146,7 @@ static void in_a_row(void) {
 }
 
 static void left_out(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
     cog_ray ray = {{0, 0, 0}, {1, 0, 0}};
     cog_scene_hit hits[4];
@@ -194,7 +194,7 @@ static void left_out(void) {
 }
 
 static void moved(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
     cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node node = cube(parent, (cog_vec3){10, 0, 0});
@@ -222,7 +222,7 @@ static void moved(void) {
 }
 
 static void missing(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
     cube((cog_legacy_node){}, (cog_vec3){10, 0, 0});
     cog_scene_hit hits[2];

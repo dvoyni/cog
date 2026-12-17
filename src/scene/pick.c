@@ -43,7 +43,8 @@ static uint32_t cast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hi
     uint32_t count = 0;
     for (uint32_t i = 0; i < meshes->count; i++) {
         cog_legacy_node node = meshes->nodes[i];
-        cog_mesh mesh = ((const cog_scene_node_mesh *)meshes->records)[i].mesh;
+        const cog_mesh *carried = cog_scene_node_read(node, COG_MESH);
+        cog_mesh mesh = carried ? *carried : (cog_mesh){};
         // A mesh not ready yet, such as one whose id still loads, has no bounds to enter.
         float distance;
         if (!cog_scene_node_drawn(node, layers) || !cog_scene_mesh_ready(mesh, call) ||

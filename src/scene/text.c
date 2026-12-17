@@ -49,7 +49,9 @@ struct cog_scene_text {
     // settled: its mesh built from the text's last whole layout, with none other to come.
     uint64_t built;
     bool settled;
-    // The font of the mesh drawn, 0 before the first; and the colour and outline asked for.
+    // The glyph mesh, 0 for none, which the node's COG_MESH names once its first text is whole; the font of the mesh
+    // drawn, 0 before the first; and the colour and outline asked for.
+    cog_mesh mesh;
     cog_gfx_font drawn;
     cog_color color, outline_color;
     float outline_width;
@@ -76,8 +78,7 @@ void cog_scene_text_release(cog_scene_node_mesh *record) {
     cog_scene_text *t = record->text;
     if (!t) return;
     settle(t, true);
-    cog_mesh_destroy(record->mesh);
-    record->mesh = (cog_mesh){};
+    cog_mesh_destroy(t->mesh);
     cog_gfx_text_destroy(t->text);
     cog_free(t);
     record->text = nullptr;
@@ -126,15 +127,16 @@ static void build(cog_legacy_node node, cog_scene_node_mesh *record, const cog_g
     }
     cog_bytes bytes = {vertices, (size_t)vertex_count * sizeof *vertices};
     if (!vertex_count) {
-        cog_mesh_destroy(record->mesh);
-        record->mesh = (cog_mesh){};
-    } else if (record->mesh.id && !cog_scene_mesh_lost(record->mesh)) {
-        cog_mesh_update(record->mesh, bytes, (cog_bytes){});
+        cog_mesh_destroy(t->mesh);
+        t->mesh = (cog_mesh){};
+    } else if (t->mesh.id && !cog_scene_mesh_lost(t->mesh)) {
+        cog_mesh_update(t->mesh, bytes, (cog_bytes){});
     } else {
         // One lost with the device is made again in its handle.
-        cog_resource res = record->mesh.id ? (cog_resource){record->mesh.id} : cog_new_resource_id();
-        record->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
+        cog_resource res = t->mesh.id ? (cog_resource){t->mesh.id} : cog_new_resource_id();
+        t->mesh = cog_mesh_create(res, glyph_layout, bytes, (cog_bytes){});
     }
+    cog_scene_node_write(node, COG_MESH, &t->mesh, call);
     cog_arena_reset_to(arena, start);
     meshes_built++;
     t->built = layout->generation;
@@ -171,7 +173,7 @@ void cog_scene_text_lose(const cog_scene_table *meshes) {
     for (uint32_t i = 0; i < meshes->count; i++) {
         cog_scene_node_mesh *record = (cog_scene_node_mesh *)meshes->records + i;
         cog_scene_text *t = record->text;
-        if (!t || !cog_scene_mesh_lost(record->mesh)) continue;
+        if (!t || !cog_scene_mesh_lost(t->mesh)) continue;
         t->built = 0;
         settle(t, false);
     }
@@ -194,11 +196,12 @@ void cog_legacy_node_set_text(cog_legacy_node node, cog_gfx_font font, const cha
     }
     // A stale or failed font changes nothing; one whose id still loads is laid out once it is ready.
     if (font_state(font, call) == COG_RESOURCE_FAILED) return;
-    cog_scene_node_mesh *record = cog_scene_attach(node, COG_SCENE_MESH, call);
+    cog_scene_attach(node, COG_SCENE_MESH, call);
+    cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
     cog_scene_text *t = record->text;
     if (!t) {
         // A mesh of the game's is not the node's to destroy.
-        record->mesh = (cog_mesh){};
+        cog_scene_node_write(node, COG_MESH, &(cog_mesh){}, call);
         t = record->text = cog_alloc_zero(sizeof *t);
         t->settled = true;
         t->color = (cog_color){255, 255, 255, 255};

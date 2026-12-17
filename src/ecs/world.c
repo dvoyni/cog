@@ -23,6 +23,7 @@ cog_world cog_world_create(void) {
 void cog_world_destroy(cog_world handle) {
     ecs_world *world = cog_handle_retire(&worlds, handle.id, "cog_world_destroy");
     if (!world) return;
+    if (world->scene) world->scene_destroy(world->scene);
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);

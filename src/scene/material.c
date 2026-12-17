@@ -522,17 +522,12 @@ bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, co
 // The attachment.
 
 void cog_legacy_node_set_material(cog_legacy_node node, cog_material material) {
-    if (!material.id) {
-        cog_scene_detach(node, COG_SCENE_MATERIAL, __func__);
-        return;
-    }
-    cog_material *record = cog_scene_attach(node, COG_SCENE_MATERIAL, __func__);
-    if (record) *record = material;
+    cog_scene_node_write(node, COG_MATERIAL, material.id ? &material : nullptr, __func__);
 }
 
 cog_material cog_legacy_node_get_material(cog_legacy_node node) {
-    const cog_material *record = cog_scene_get_record(node, COG_SCENE_MATERIAL, __func__);
-    return record ? *record : (cog_material){};
+    const cog_material *material = cog_scene_node_get(node, COG_MATERIAL, __func__);
+    return material ? *material : (cog_material){};
 }
 
 // Group 1.
