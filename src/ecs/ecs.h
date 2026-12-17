@@ -123,8 +123,13 @@ typedef struct ecs_record {
 // A world. Its mutex guards taking, discarding and submitting command buffers, reserving ids and draining, which may
 // run on several threads; nothing else in it is guarded.
 struct ecs_world {
+    // The pages, each never moved. Reserving, under the mutex, publishes a grown directory and then next_index, both
+    // atomically, so a thread reading the index beside it sees every page an index below next_index needs. A
+    // directory outgrown is kept until the world is destroyed, since a reader may still hold it.
     ecs_record **pages;
-    uint32_t page_count;
+    uint32_t page_count, page_capacity;
+    ecs_record ***retired_pages; // the directories outgrown
+    uint32_t retired_count;
     uint32_t next_index; // the first index never given
     uint32_t free;       // the first free index, or 0 for none
 
