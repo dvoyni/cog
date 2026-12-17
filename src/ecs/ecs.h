@@ -143,6 +143,8 @@ struct ecs_world {
 
     ecs_query **queries; // in no order
     uint32_t query_count, query_capacity;
+
+    cog_entity first_root, last_root; // the tree's, {0} for none
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
@@ -160,5 +162,21 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
+
+// Destroys an alive entity alone, which command.c defines: a node's children become roots, its row is filled by its
+// table's last, and its id goes stale.
+void ecs_entity_destroy(ecs_world *world, cog_entity entity);
+
+// The tree (architecture.md, ECS, The tree), which tree.c defines, as a drain applies it.
+// ecs_tree_link links alive entities just given cog_node, or none of which is a node, each last under the parent its
+// value names, in order: their other links are cog's. A parent that is no node, or the entity or below it, makes it a
+// root, and logs.
+// ecs_tree_reparent moves an alive node last under parent, as cog_node_set_parent does, logging as a drain.
+// ecs_tree_unlink takes an alive entity, where it is a node, out of the tree, its children becoming roots in order.
+// ecs_tree_destroy destroys an alive entity, and where it is a node its subtree, children first.
+void ecs_tree_link(ecs_world *world, const cog_entity *entities, uint32_t count);
+void ecs_tree_reparent(ecs_world *world, cog_entity node, cog_entity parent);
+void ecs_tree_unlink(ecs_world *world, cog_entity entity);
+void ecs_tree_destroy(ecs_world *world, cog_entity entity);
 
 #endif

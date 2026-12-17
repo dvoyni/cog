@@ -567,8 +567,8 @@ Command buffers:
 The tree:
 
 - A node is an entity carrying `cog_node`: its parent, its first and last child and its siblings, kept by cog, never written by the game. A node with no parent is a root; the world keeps its roots in order, with no root entity. An entity without `cog_node` is outside the tree, and its world transform is its local transform.
-- Siblings and roots keep an order: a node made, or given `cog_node`, by a command goes last under the parent its value names. `cog_node_set_parent` moves a node under another, last, and `cog_node_set_parent_after` places it first, or after a given child; both keep its local transform, so it moves with its new parent. They rewrite links, not rows, so they need no command buffer. The forest is walked from `cog_world_first_root` or `cog_world_last_root` through children and siblings, both ways.
-- A parent that is the node itself or below it, a parent or entity that is no node, or a sibling that is not the parent's child, does nothing and logs.
+- Siblings and roots keep an order: a node made, given or set `cog_node` by a command goes last under the parent its value names, the value's links ignored; removing `cog_node` takes the node out of the tree, its children becoming roots, in order, as when it is destroyed. `cog_node_set_parent` moves a node under another, last, and `cog_node_set_parent_after` places it first, or after a given child; both keep its local transform, so it moves with its new parent. They rewrite links, not rows, so they need no command buffer. The forest is walked from `cog_world_first_root` or `cog_world_last_root` through children and siblings, both ways.
+- A parent that is the node itself or below it, a parent or entity that is no node, or a sibling that is not the parent's child, does nothing and logs. At a drain, such a parent leaves a node made or given `cog_node` a root, and one set it where it was.
 - Destroying an entity destroys it alone, and its children become roots with their local transforms. Destroying a node destroys its whole subtree, children first. Removal queries see every entity destroyed.
 
 Threads:
