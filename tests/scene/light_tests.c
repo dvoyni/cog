@@ -133,7 +133,7 @@ static cog_material settled_material(const char *wgsl, uint32_t instance_size) {
     "#include cog:wgsl/scene\n"                                                                                        \
     "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"                      \
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"                           \
-    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"                             \
+    "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"                             \
     "}\n"
 
 // ---- each visible light's fields, read by a shader, with its defaults applied
@@ -239,12 +239,12 @@ static const char summing_wgsl[] =
     "#include cog:wgsl/scene\n"
     "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) node: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
-    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"
+    "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    var sum = 0.0;\n"
     "    for (var l = 0u; l < scene.light_count; l++) {\n"
-    "        if (lights[l].layers & nodes[in.node].layers) != 0u { sum += lights[l].intensity; }\n"
+    "        if (lights[l].layers & cog_layers(in.node)) != 0u { sum += lights[l].intensity; }\n"
     "    }\n"
     "    return vec4f(sum / 16.0, 0.0, 0.0, 1.0);\n"
     "}\n";

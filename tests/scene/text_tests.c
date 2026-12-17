@@ -663,7 +663,7 @@ static const char tinted_text_wgsl[] =
     "}\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f,\n"
     "                    @location(7) page: u32) -> Glyph {\n"
-    "    return Glyph(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), uv, page, i);\n"
+    "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(g: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, g.uv, g.page).r;\n"

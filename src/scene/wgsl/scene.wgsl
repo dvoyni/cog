@@ -1,8 +1,9 @@
 // cog:wgsl/scene: group 0 of the scene shader contract (api.md, scene; architecture.md, Scene, Materials), all but the
 // material instance data, which a scene shader declares itself with its own struct:
 //     @group(0) @binding(2) var<storage> instances: array<MyInstance>;
-// and the time into a node's animation and its fade, which a shader reads its animation data by.
-// Index nodes and instances with @builtin(instance_index): each draw's nodes start at index 0 of the ranges bound.
+// the helpers finding an instance's data in the mirror, and the time into an entity's animation and its fade, which a
+// shader reads its animation data by. Pass @builtin(instance_index) to the helpers, and index instances with it: each
+// draw's indices and instances start at index 0 of the ranges bound.
 
 // The pass's view and the scene's own data.
 struct CogScene {
@@ -14,9 +15,9 @@ struct CogScene {
     light_count: u32,    // of lights
 }
 
-// An animation a node plays, all zero for none: where its data starts in animation_data, its start, its speed and
+// An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
 // duration, and whether it loops, 0 or 1. cog_animation_time gives the time into it.
-struct CogNodeAnimation {
+struct CogAnimation {
     data_offset: u32, // in u32s
     start: f32,       // the scene time times speed where it was at 0: moved when its speed changes
     speed: f32,
@@ -24,17 +25,15 @@ struct CogNodeAnimation {
     looping: u32,
 }
 
-// A node drawn: its world transform, its layers, the animation it plays and the one it fades from.
-struct CogNode {
-    world: mat4x4f,
-    layers: u32,
-    animation: CogNodeAnimation,
-    previous_animation: CogNodeAnimation,
+// What an entity plays: its animation and the one it fades from.
+struct CogAnimations {
+    animation: CogAnimation,
+    previous_animation: CogAnimation,
     fade_start: f32,  // on the scene clock
     fade_length: f32, // seconds; 0 = no fade
 }
 
-// A light visible to the pass's view, in world space, with its defaults applied. It lights only nodes whose layers
+// A light visible to the pass's view, in world space, with its defaults applied. It lights only entities whose layers
 // share a bit with its own.
 struct CogLight {
     position: vec3f,
@@ -50,22 +49,41 @@ struct CogLight {
 }
 
 @group(0) @binding(0) var<uniform> scene: CogScene;
-@group(0) @binding(1) var<storage> nodes: array<CogNode>;
+@group(0) @binding(1) var<storage> indices: array<u32>; // the draw's: each instance's slot in the mirror
 @group(0) @binding(3) var<storage> lights: array<CogLight>;
 @group(0) @binding(4) var<storage> animation_data: array<u32>;
+// The mirror, by slot.
+@group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>;
+@group(0) @binding(6) var<storage> layers: array<u32>;
+@group(0) @binding(7) var<storage> animations: array<CogAnimations>;
+
+// The world transform of the draw's instance.
+fn cog_world(instance: u32) -> mat4x4f {
+    return world_transforms[indices[instance]];
+}
+
+// The layers of the draw's instance.
+fn cog_layers(instance: u32) -> u32 {
+    return layers[indices[instance]];
+}
+
+// What the draw's instance plays.
+fn cog_animations(instance: u32) -> CogAnimations {
+    return animations[indices[instance]];
+}
 
 // The seconds into animation at the scene's time, as cog_legacy_node_get_animation_time gives it: wrapped at its duration
 // when it loops, held between 0 and its duration when it does not. 0 for none.
-fn cog_animation_time(animation: CogNodeAnimation) -> f32 {
+fn cog_animation_time(animation: CogAnimation) -> f32 {
     if animation.duration <= 0.0 { return 0.0; }
     let time = scene.time * animation.speed - animation.start;
     if animation.looping == 0u { return clamp(time, 0.0, animation.duration); }
     return time - animation.duration * floor(time / animation.duration);
 }
 
-// How far node has faded from its previous animation to its animation at the scene's time, from 0 to 1: 1 once the
+// How far playing has faded from its previous animation to its animation at the scene's time, from 0 to 1: 1 once the
 // fade has ended, and with no fade. A shader mixes the two by it, as mix(previous, current, fade).
-fn cog_animation_fade(node: CogNode) -> f32 {
-    if node.fade_length <= 0.0 { return 1.0; }
-    return clamp((scene.time - node.fade_start) / node.fade_length, 0.0, 1.0);
+fn cog_animation_fade(playing: CogAnimations) -> f32 {
+    if playing.fade_length <= 0.0 { return 1.0; }
+    return clamp((scene.time - playing.fade_start) / playing.fade_length, 0.0, 1.0);
 }

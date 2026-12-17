@@ -248,7 +248,7 @@ static const char scene_wgsl[] =
     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
     "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
-    "    return Out(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), i);\n"
+    "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    if instances[in.i].x == 1.0 { return vec4f(scene.ambient_light, 1.0); }\n"

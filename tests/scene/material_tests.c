@@ -118,7 +118,7 @@ TEST(a_binding_on_a_stale_material_is_logged_and_on_0_ignored_silently) {
     "#include cog:wgsl/scene\n"                                                                                        \
     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"                                                    \
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> @builtin(position) vec4f {\n"      \
-    "    return scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0);\n"                                     \
+    "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"                                     \
     "}\n"
 
 // Draws its "tint".

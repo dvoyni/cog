@@ -37,7 +37,7 @@ struct Fragment {
 
 @vertex fn vs_color(in: Vertex) -> Fragment {
     var out: Fragment;
-    out.position = scene.projection * scene.view * nodes[in.instance].world * vec4f(in.position, 1.0);
+    out.position = scene.projection * scene.view * cog_world(in.instance) * vec4f(in.position, 1.0);
     out.uv = vec2f(0.0);
     out.color = vec4f(1.0);
 //#if HAS_UV
