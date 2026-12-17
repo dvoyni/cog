@@ -44,7 +44,7 @@ func scenarioStart(size uint32) {
 	scene = C.cog_scene_create(world)
 	if velocityID == 0 {
 		name := C.CString("velocity")
-		velocityID = C.cog_component_register(name, C.size_t(unsafe.Sizeof(C.cog_vec2{})))
+		velocityID = C.cog_component_register(name, C.uint32_t(unsafe.Sizeof(C.cog_vec2{})))
 		C.free(unsafe.Pointer(name))
 	}
 	terms := cArray[C.cog_term](2)
