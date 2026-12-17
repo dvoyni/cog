@@ -1,23 +1,35 @@
-// cog:wgsl/text: the text instance data, which cog_node_set_text writes at offset 0 (api.md, scene; architecture.md,
-// Scene, Text), and the colour of a glyph's sample in a font's SDF, bitmap or pixel rendering. A text shader declares
-// its instances with it:
-//     @group(0) @binding(2) var<storage> instances: array<CogText>;
-// and a custom text material's struct starts with it, its own fields from COG_TEXT_INSTANCE_SIZE, 48, on:
-//     struct Gradient { text: CogText, bottom: vec4f }
+// cog:wgsl/text: CogText, an entity's cog_text_data, which cog_scene_update derives from its cog_text (api.md, scene;
+// architecture.md, Scene, Text), its binding in group 0, the mirror by slot, shared with cog:wgsl/sprite's sprites,
+// read after cog:wgsl/scene, and the colour of a glyph's sample in a font's SDF, bitmap or pixel rendering. A custom text material's shader reads
+// the draw's instance's text with cog_text and its glyphs' colour with cog_text_color; its own fields are its instance
+// data, from offset 0:
+//     struct Gradient { bottom: vec4f }
 //     @group(0) @binding(2) var<storage> instances: array<Gradient>;
+// each read as instances[cog_slot(instance)].
 // The glyph mesh holds each corner's position at location 0, its UV on its atlas's page at location 2, and the page,
 // a u32, at location 7. Its material binds the font's atlas as atlas_texture, a texture_2d_array<f32> whose red
 // channel holds the glyphs, and atlas_sampler.
 
-// A text node's instance data, COG_TEXT_INSTANCE_SIZE bytes.
+// A text's cog_text_data, 64 bytes, a slot of the binding it shares with sprites.
 struct CogText {
-    color: vec4f,         // linear RGB and alpha; multiplies the text, white by default
+    color: vec4f,         // linear RGB and alpha; multiplies the text
     outline_color: vec4f, // linear RGB and alpha
     outline_width: f32,   // in ems, up to max_outline; 0 = none
     max_outline: f32,     // the widest outline the font's SDF reaches, in ems; 0 for bitmap and pixel fonts
     rendering: u32,       // the font's: 0 SDF, 1 bitmap, 2 pixel
-    reserved: u32,
+    reserved: array<u32, 5>,
 }
+
+// The mirror's texts, by slot, for a shader including cog:wgsl/scene. cog:shaders/debug, which draws glyphs outside
+// the scene shader contract, defines COG_TEXT_COLOR_ONLY to leave them out.
+//#if !COG_TEXT_COLOR_ONLY
+@group(0) @binding(8) var<storage> texts: array<CogText>;
+
+// The text of the draw's instance, as its cog_text gives it.
+fn cog_text(instance: u32) -> CogText {
+    return texts[cog_slot(instance)];
+}
+//#endif
 
 // An SDF's value on the glyph's edge: above it inside, below it outside, falling to 0 max_outline ems outside it.
 const COG_TEXT_SDF_EDGE: f32 = 128.0 / 255.0;

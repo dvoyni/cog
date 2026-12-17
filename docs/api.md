@@ -29,6 +29,7 @@ typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a vie
 
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 // COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms C++ accepts.
+#define COG_STATIC_ASSERT(condition, message)   // _Static_assert in C, static_assert in C++: locks scene's components' layouts
 ```
 
 ### Handles
@@ -265,11 +266,11 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
 | `cog:shaders/debug` | shader | debug lines and text, for `cog_scene_draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
-| `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogNode`, `CogLight` and their bindings |
+| `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
-| `cog:wgsl/sprite` | WGSL source | `CogSprite`, the sprite instance data, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
-| `cog:wgsl/text` | WGSL source | `CogText`, the text instance data, and functions for SDF, bitmap and pixel glyphs |
-| `cog:materials/default` | material | `cog:shaders/lit`, white; used by a node with a mesh and no material |
+| `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
+| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, and functions for SDF, bitmap and pixel glyphs |
+| `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
 | `cog:meshes/cube` | mesh | 1×1×1, centered |
@@ -282,9 +283,10 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
-- A custom sprite shader places its quad with `cog:wgsl/sprite`'s `cog_sprite_position` and samples its atlas with `cog_sprite_sample`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its node plays one. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame`'s sprite, the one its node shows.
+- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv, atlas_texture, atlas_sampler)`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `atlas_texture` at the glyph's UV and page, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
-`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, a node's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
+`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
 Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own.
 
@@ -880,7 +882,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -915,7 +917,7 @@ typedef enum cog_gfx_text_align {
 } cog_gfx_text_align;
 
 typedef struct cog_gfx_text_style {
-    float              size;             // em size, in the caller's units: world units for text nodes
+    float              size;             // em size, in the caller's units: world units for text entities
     float              max_width;        // wraps at spaces and is the block's width; 0 = only at '\n'
     cog_gfx_text_align align;
     float              line_height;      // times the font's line height; 0 = 1
@@ -938,6 +940,19 @@ COG_THREADSAFE cog_vec2             cog_gfx_font_measure_text(cog_gfx_font font,
 COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                              const cog_gfx_text_style *style,
                                                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
+
+// Laid-out text as a resource, usable without scene: string and style, copied, laid out by font as
+// cog_gfx_font_layout_text lays them out, on the main thread before the next render. PENDING while its font's id loads
+// and until every glyph it needs, fallbacks' included, is uploaded; READY then. An update keeps the layout before,
+// READY, until the new one is whole. FAILED, and logged, once its font has failed or gone.
+typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
+
+COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                                                      const cog_gfx_text_style *style);
+COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
+                                                      const cog_gfx_text_style *style);
+COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
+COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
 ```
 
 ### Shaders
@@ -1170,24 +1185,128 @@ COG_THREADSAFE void    cog_bus_set_paused(cog_bus bus, bool paused);   // holds 
 COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 ```
 
+## ecs
+
+Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. `cog_chunk_column` is `static inline`. See architecture.md, ECS.
+
+```c
+typedef struct cog_world          { uint64_t id; } cog_world;
+typedef struct cog_entity         { uint32_t index, generation; } cog_entity;   // {0} = none
+typedef uint32_t                  cog_component;   // dense, in registration order; 0 = none
+typedef struct cog_query          { uint64_t id; } cog_query;
+typedef struct cog_command_buffer { uint64_t id; } cog_command_buffer;
+
+// Worlds
+cog_world cog_world_create(void);
+void      cog_world_destroy(cog_world world);   // and everything it holds; its queries and command buffers go stale;
+                                                // a scene over it, which it leaves, is destroyed first
+void      cog_world_shrink(cog_world world);    // frees the pooled chunks and the empty tables, moving nothing live
+
+// Entities: an id of another world, or a stale one, is never alive, nor one a command buffer reserved until a drain
+// applies its creation
+bool cog_entity_is_alive(cog_world world, cog_entity entity);
+
+// Components, registered once per process, so any world may hold any of them; registering is not thread-safe.
+// name: unique, copied, for logs, tools and saves; size: bytes, 0 for a tag, at most what a chunk holds beside its
+// ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or the size
+// does not fit.
+cog_component cog_component_register(const char *name, uint32_t size);
+bool          cog_component_info(cog_component component, const char **name, uint32_t *size);   // false for 0 or an id not registered; either pointer may be NULL
+
+// Queries: kept, made once. A term without flags requires its component.
+enum {
+    COG_TERM_OPTIONAL = 1 << 0,   // may lack it
+    COG_TERM_WITHOUT  = 1 << 1,   // must lack it
+    COG_TERM_READONLY = 1 << 2,   // its column is not stamped
+    COG_TERM_CHANGED  = 1 << 3,   // only chunks where it changed since the query's previous walk
+    COG_TERM_REMOVED  = 1 << 4,   // only rows that lost it, with their last values
+};
+
+typedef struct cog_term {
+    cog_component component;
+    uint32_t      flags;   // COG_TERM_*
+} cog_term;
+
+cog_query cog_query_create(cog_world world, const cog_term *terms, uint32_t count);   // terms copied; 0 for a component not registered, or a REMOVED term's query whose terms but excluded ones do not fit a chunk's row
+void      cog_query_destroy(cog_query query);
+
+#define COG_NO_COLUMN UINT32_MAX   // a term's offset where the chunk's table lacks it, or excludes it
+
+// A chunk of rows: the entity ids' column, then each term's, at offsets from base fixed per table. A term's stride is
+// its component's size; a tag's column has size 0, at offset 0.
+typedef struct cog_chunk {
+    void           *base;        // the chunk's block
+    uint32_t        count;       // rows 0..count-1, all live
+    const uint32_t *offsets;     // from base: the ids' column, then each term's in order; COG_NO_COLUMN where it has none
+    uint8_t         unchanged;   // set by the game before its next world call: the chunk is not stamped
+} cog_chunk;
+
+// Every matching chunk that holds rows, in one call, in no promised order; stamps them in each term without
+// COG_TERM_READONLY. A query of a COG_TERM_REMOVED term hands out instead the rows that lost its component since its
+// previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never called
+// grows without bound. The array and what it points to stay valid until the world's next drain or scene update, this
+// query's next call, or the query's or world's destruction.
+cog_chunk *cog_query_chunks(cog_query query, uint32_t *count);
+void *cog_chunk_column(const cog_chunk *chunk, uint32_t term);   // the term's column; NULL for COG_NO_COLUMN
+
+// One entity's component: a pointer into its chunk, valid as a query's, or NULL for a stale entity or one without it
+const void *cog_entity_read(cog_world world, cog_entity entity, cog_component component);
+void       *cog_entity_write(cog_world world, cog_entity entity, cog_component component);   // stamps as a term would
+
+// Command buffers: every structural change, recorded by one thread at a time and applied by a drain, in submission
+// order, each in its recording order. Every command takes arrays; a command on an entity no longer alive is dropped.
+COG_THREADSAFE cog_command_buffer cog_world_get_command_buffer(cog_world world);   // from the world's pool
+COG_THREADSAFE void               cog_command_buffer_discard(cog_command_buffer buffer);   // unapplied; its reserved ids come free
+// count entities, each with every component given. values[i]: count values of components[i], packed at its size;
+// NULL, or values NULL, = zeroed. entities: given count real ids at once, alive once drained; may be NULL. Refused,
+// entities {0}, for a component not registered or given twice, or a row of them more than a chunk holds beside its id.
+void cog_command_buffer_create_entities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
+                                                const void *const *values, uint32_t component_count, cog_entity *entities);
+void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);   // rows only; a node's children become roots
+// values: count values packed at the component's size; NULL = zeroed. Each touches only what it names: adding a
+// component an entity has, or removing or setting one it lacks, does nothing; set_or_add sets it where the entity has
+// it and adds it where it lacks it. An addition making a row more than a chunk holds beside its id is left undone,
+// failing the drain.
+void cog_command_buffer_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
+void cog_command_buffer_remove(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component);
+void cog_command_buffer_set(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
+void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
+COG_THREADSAFE void cog_world_submit(cog_world world, cog_command_buffer buffer);   // queues it for the next drain
+uint32_t            cog_world_drain_buffers(cog_world world);   // applies every queued buffer; the number of commands dropped, one per entity
+```
+
 ## scene
 
-A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads them, never at the same time. A node function called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
+A scene over a world, one per world, and all rendering: the game writes scene's components on its entities as it writes its own, and `cog_scene_update` derives what drawing needs from them, the frame's CPU work; the frame's first draw does its GPU work, drawing what the last update left. Game logic lives outside scene. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Scene's other calls are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads the world, never at the same time. One called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
 
 ```c
 typedef struct cog_scene { uint64_t id; } cog_scene;
-typedef struct cog_node  { uint64_t id; } cog_node;   // 32-bit slot index + 32-bit counter; {0} = none
 
 typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
 
 // Scenes
-cog_scene cog_scene_create(void);
-void      cog_scene_destroy(cog_scene scene);                     // and all its nodes
+// One scene per world; 0 for a world that has one. The world knows nothing of it: whoever creates it destroys it,
+// before its world. Once its world is gone, every call on it but cog_scene_destroy does nothing and logs.
+cog_scene cog_scene_create(cog_world world);
+void      cog_scene_destroy(cog_scene scene);   // leaves its world's entities
+// The frame's CPU work: advances the clock by the real time since the previous update, or since the scene was made
+// for its first, times the time scale, moves sound emitters and the listener, and derives what drawing reads; a
+// structural point of the world, through scene's own buffer, but never drains the game's queue. The frame's first draw
+// does the GPU work, drawing what the last update left.
+void      cog_scene_update(cog_scene scene);
+// One entity's world transform now: its local transform and its ancestors', one lacking cog_transform counting as
+// none, composed at a cost of its depth, writing nothing, so it is what the next update derives. The identity for a
+// stale entity.
+cog_mat4  cog_entity_world_transform(cog_world world, cog_entity entity);
 void      cog_scene_set_time_scale(cog_scene scene, float scale);      // 0 = paused; default 1
-double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_prepare
+double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
+// Audio's one listener follows entity, at each update of scene, to its world position and rotation, over what
+// cog_set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an entity
+// not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it was.
+void      cog_scene_set_listener(cog_scene scene, cog_entity entity);
 
 // Meshes. Vertex attribute i is read in the shader as @location(i); location 0 is the position.
 typedef struct cog_mesh_layout {
@@ -1218,8 +1337,10 @@ typedef struct cog_material_desc {
     cog_gfx_blend   blend;           // NONE = opaque; opaque draws front to back, the rest back to front
     cog_gfx_cull    cull;
     cog_gfx_compare depth_compare;   // DEFAULT = LESS; ALWAYS = no depth test
-    bool            no_depth_write;  // writing depth, a blended node hides those drawn after it at its depth; sprites and text write none
-    uint32_t        instance_size;   // bytes of per-node data: the shader's instance struct as WGSL lays it out; 0 = none
+    bool            no_depth_write;  // writing depth, a blended entity hides those drawn after it at its depth; sprites and text write none
+    cog_component   instance_component;   // its bytes on each entity drawn are its instance data, zeros for one lacking
+                                          // it; laid out as the shader's instance struct; 0 = none; one not
+                                          // registered, or of size 0, refuses the desc
 } cog_material_desc;
 
 COG_THREADSAFE cog_material cog_material_create(cog_resource res, const cog_material_desc *desc);
@@ -1233,22 +1354,32 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
-//   @group(0) @binding(1) var<storage> nodes: array<CogNode>;     // world transform; layers; animation and previous
-//                                                                 // animation: data offset, start, speed,
-//                                                                 // duration (0 = none), loop; fade start and length
-//   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
-//                                                                 // declared by the shader, with its own T
+//   @group(0) @binding(1) var<storage> indices: array<u32>;       // the draw's: each instance's slot in the mirror
+//   @group(0) @binding(2) var<storage> instances: array<T>;       // the mirror, by slot: the material's instance
+//                                                                 // component; declared by the shader, with its
+//                                                                 // own T, of the component's size
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
+//   @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>; // the mirror, by slot: world transforms;
+//   @group(0) @binding(6) var<storage> layers: array<u32>;        // layers;
+//   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
+//                                                                 // offset, start, speed, duration (0 = none), loop;
+//                                                                 // fade start and length
+//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
+//                                                                 // by #include cog:wgsl/sprite; or, sharing it,
+//   @group(0) @binding(8) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
-//   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
-//   the seconds into a node's animation as cog_node_get_animation_time gives them, and cog_animation_fade(node), from
-//   0 to 1, to mix from the previous animation to the current one by.
+//   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
+//   instance's data in the mirror through the helpers, which follow the draw's indices.
+//   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
+//   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
+//   cog_animations(instance), and two functions: cog_animation_time(animation), the seconds into an animation
+//   as cog_animation_get_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix from the
+//   previous animation to the current one by.
 
-// Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
+// Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
 typedef enum cog_camera_projection { COG_CAMERA_PERSPECTIVE, COG_CAMERA_ORTHOGRAPHIC } cog_camera_projection;
 
@@ -1259,7 +1390,7 @@ typedef struct cog_camera {
     float           near_plane, far_plane; // 0 = defaults 0.1 / 1000 (perspective), -1000 / 1000 (orthographic)
     cog_gfx_texture target;         // 0 = the target passed to the render pipeline
     cog_rect        viewport;       // 0..1 of the target, from its top left; all zero = whole target; clears only it
-    uint32_t        layers;         // draws nodes whose layers share a bit; 0 = default 1
+    uint32_t        layers;         // draws entities whose layers share a bit; 0 = default 1
     int32_t         order;          // cameras of a scene draw in ascending order
     cog_color       clear_color;
     bool            keep_color;     // don't clear color: draw over what is there
@@ -1268,18 +1399,26 @@ typedef struct cog_camera {
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
 // Both use the size of the camera's target at its last render; before its first, they return false and give zeros.
+// The camera's world transform is its entity's now, composed as cog_entity_world_transform composes it. Camera {0} gives
+// false and zeros silently; an entity without a camera in the scene's world, a stale one included, also sets the last
+// error.
 // true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge,
 // from the near plane.
-bool cog_node_get_camera_ray(cog_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
+bool cog_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
 // true if the camera shows the position: inside its viewport, between near and far. pixel is given either way;
 // for a position behind a perspective camera, mirrored back onto its side, for off-screen markers.
-bool cog_node_get_camera_target_pixel(cog_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);
+bool cog_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel);
 
 // Animations: data on the GPU plus a duration; the material's shader interprets the data, from the time
 // since the animation started. Nothing changes on the CPU while one plays.
 COG_THREADSAFE cog_animation cog_animation_create(cog_resource res, cog_bytes data, float duration);   // any format the shader reads; kept in CPU memory
 // Built-in formats, read by the built-in shaders. Skeletal: designed with the glTF loader.
-// Flipbook: frames are sprites of one atlas, played on a sprite node of that atlas (see Helpers).
+// Flipbook: frames are sprites of one atlas, played on an entity whose cog_sprite shows a sprite of that atlas:
+//   cog_sprite {frames[0], {0, 0}, white} on the entity, then cog_animation_play(scene, entity, run, true, 0);
+// While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color and 9-slice still
+// come from its cog_sprite, and a custom material's fields from its instance component. Size {0, 0} = each frame's
+// pixel size. Flipbooks cut: fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game
+// logic: cog_animation_get_flipbook_frame(run, cog_animation_get_time(scene, entity)).
 // durations: seconds per frame; NULL = 1 / fps for every frame. Returns at once and waits for frames not placed yet,
 // decoding or their id loading; one that fails, or frames then found in several atlases, fail the animation, logged
 // with no last error. Until it is ready, cog_animation_get_flipbook_frame gives 0.
@@ -1289,9 +1428,11 @@ COG_THREADSAFE uint32_t      cog_animation_get_flipbook_frame(cog_animation anim
 COG_THREADSAFE cog_animation cog_animation_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_THREADSAFE void          cog_animation_destroy(cog_animation animation);
 
-// Lights. The light node's world transform places it; directional and spot lights shine down its -Z axis.
+// Lights: entities carrying cog_light. The world transform cog_scene_update derives places it, so its entity needs
+// cog_transform; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
-// Hiding its node, or a node above it, switches it off: it gives no light and is listed by no camera.
+// Its entity not shown, hidden or under a hidden node, switches it off at the next update: it gives no light and is
+// listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
 
 typedef struct cog_light {
@@ -1302,77 +1443,234 @@ typedef struct cog_light {
     float    inner_angle;     // spot: full light inside this half-angle, radians; 0 = default 30 degrees
     float    outer_angle;     // spot: no light outside this half-angle; 0 = default 45 degrees
     bool     cast_shadows;    // a request; pipelines without shadows ignore it
-    uint32_t layers;          // lights nodes whose layers share a bit; 0 = default 1
+    uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
-// Render pipelines: main thread, inside the render callback. A pipeline is a function that calls cog_scene_prepare, then draws passes.
+// Scene's components' ids, which scene registers before main(), so before any of the game's:
+enum {
+    COG_TRANSFORM = 1,
+    COG_NODE,
+    COG_VISIBILITY,
+    COG_MESH,
+    COG_MATERIAL,
+    COG_CAMERA,
+    COG_LIGHT,
+    COG_SPRITE,
+    COG_TEXT,
+    COG_SOUND_EMITTER,
+    COG_ANIMATION_STATE,
+    COG_WORLD_TRANSFORM,
+    COG_BOUNDS,
+    COG_SPRITE_DATA,
+    COG_TEXT_DATA,
+};
+// Scene's components, at these ids, public structs at fixed sizes and offsets, which a binding mirrors:
+// COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material;
+// an entity with a mesh and no material draws with "cog:materials/default".
+// Written by the game:
+typedef struct cog_transform {
+    cog_vec3 position;   // relative to the parent
+    cog_quat rotation;
+    cog_vec3 scale;
+} cog_transform;
+
+// An entity without it is visible, on layer 1.
+typedef struct cog_visibility {
+    bool     visible;   // hidden also hides the nodes below it
+    uint32_t layers;    // drawn by cameras whose layers share a bit
+} cog_visibility;
+
+// Each update moves its voice to its entity's world position, visible or not, and removes it once the voice has ended;
+// on an entity without cog_transform the voice stays where it is.
+typedef struct cog_sound_emitter {
+    cog_voice voice;   // follows the entity
+} cog_sound_emitter;
+
+// What an entity plays, written through the animation calls, laid out as WGSL reads it: a track as
+// struct { animation: vec2u, start: f32, speed: f32, loop: u32 }, the handle's low half first.
+typedef struct cog_animation_track {
+    cog_animation animation;   // 0 = none
+    float         start;       // the scene time times speed at which its time was 0
+    float         speed;       // 1 by default, kept for the animations played next
+    uint32_t      loop;        // nonzero wraps it at its duration
+} cog_animation_track;
+
+typedef struct cog_animation_state {
+    cog_animation_track current, previous;    // previous: what current fades from
+    float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
+} cog_animation_state;
+
+// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, the sprite material of
+// the sprite's atlas unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes
+// them away, a material of its own staying. A sprite not placed yet, decoding or its id loading, leaves the entity no
+// mesh until the first update after it is placed. A 9-slice sprite stretches to its size, its borders at their pixel
+// size, shrunk alike to meet where the size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
+// size, only its edges and centre between its corners when it is 9-slice too; others scale. The pivot, from the
+// sprite's desc, is where the entity is. A mesh the game sets holds until a change of cog_sprite changes what it shows.
+typedef struct cog_sprite {
+    cog_gfx_sprite sprite;
+    cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
+    cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
+} cog_sprite;
+
+// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline
+// of the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one
+// of per text and shares between every entity showing it, the text material of the text's font unless it has a
+// material of its own, which stays, and cog_text_data; on its removal, it takes them away, a material of its own
+// staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
+// first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
+// text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
+// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 8.
+typedef struct cog_text {
+    cog_gfx_text text;
+    cog_color    color;           // multiplies the text: white shows it as it is
+    cog_color    outline_color;
+    float        outline_width;   // SDF fonts only: ems, clamped to the font's max_outline; 0 = none
+} cog_text;
+
+// The tree, which the scene over a world keeps: a node is an entity carrying cog_node, plain links the game writes only
+// through the cog_node_* calls, which run on the game thread, act at once, and are not thread-safe; on a world with no
+// scene over it they do nothing and log. A buffer creates or gives a node with its parent alone filled; once drained,
+// it is linked last under that parent, in the order of the ids' generations, which is the order of recording, but for
+// an entity given cog_node by an add: it keeps its older generation, going ahead of the nodes created in the same
+// drain, and cog_node_set_parent_after reorders it. A node a buffer destroys, or strips of cog_node, leaves its
+// siblings, and its children become roots in order. Overwriting an existing node's cog_node, by set, set_or_add or a
+// pointer, is the game's error. A parent that is no node, or the node or below it, leaves a node a buffer gave a root,
+// and logs.
+typedef struct cog_node {
+    cog_entity parent;                       // {0} for a root
+    cog_entity first_child, last_child;
+    cog_entity prev_sibling, next_sibling;   // among the roots, for a root
+} cog_node;
+
+// Both apply at once, rewriting links, not rows, stamp cog_node where links change, and keep the node's local
+// transform. Each does nothing, and logs, for a node or parent that is no node, a parent that is the node or below it,
+// or an after that is not parent's child.
+void cog_node_set_parent(cog_world world, cog_entity node, cog_entity parent);   // last under parent; {0} = a root
+void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);   // just after parent's child after; first for {0}
+// Records into buffer the destruction of node's whole subtree, children first, as the tree stands at the call; logs
+// for an entity that is no node
+void cog_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
+// The node's links; {0} for none, and for an entity that is no node
+cog_entity cog_node_get_parent(cog_world world, cog_entity node);
+cog_entity cog_node_get_first_child(cog_world world, cog_entity node);
+cog_entity cog_node_get_last_child(cog_world world, cog_entity node);
+cog_entity cog_node_get_next_sibling(cog_world world, cog_entity node);
+cog_entity cog_node_get_prev_sibling(cog_world world, cog_entity node);
+// The tree's roots, in order; {0} if none
+cog_entity cog_world_first_root(cog_world world);
+cog_entity cog_world_last_root(cog_world world);
+
+// Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
+typedef struct cog_world_transform {
+    cog_mat4 matrix;
+    bool     shown;   // visible, and every node above it visible
+} cog_world_transform;
+
+typedef struct cog_bounds {
+    cog_box box;   // its mesh's bounds under its world transform
+} cog_bounds;
+
+// A sprite's CogSprite in "cog:wgsl/sprite", which the sprite shader reads, on each entity carrying cog_sprite whose
+// sprite is placed.
+typedef struct cog_sprite_data {
+    cog_rect   uv;           // its place on its page, 0..1
+    cog_insets nine_slice;   // pixels
+    cog_vec2   size;         // world units
+    cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
+    uint32_t   page;         // the layer of its atlas's texture
+    uint32_t   flags;        // cog_gfx_sprite_flags; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    cog_color  color;
+    uint32_t   reserved;
+} cog_sprite_data;
+
+// A text's CogText in "cog:wgsl/text", which the text shader reads, on each entity carrying cog_text whose text has
+// been whole.
+typedef struct cog_text_data {
+    float    color[4];           // linear RGB and alpha
+    float    outline_color[4];   // linear RGB and alpha
+    float    outline_width;      // ems, up to max_outline
+    float    max_outline;        // the font's widest outline in ems; 0 for bitmap and pixel fonts
+    uint32_t rendering;          // the font's cog_gfx_font_rendering
+    uint32_t reserved[5];        // so it fills a slot of group 0's binding 8, as cog_sprite_data does
+} cog_text_data;
+
+COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
+                  offsetof(cog_camera, layers) == 48 && offsetof(cog_camera, clear_color) == 56 &&
+                  offsetof(cog_camera, keep_depth) == 61, "cog_camera's layout");
+COG_STATIC_ASSERT(sizeof(cog_light) == 40 && offsetof(cog_light, color) == 4 && offsetof(cog_light, range) == 20 &&
+                  offsetof(cog_light, cast_shadows) == 32 && offsetof(cog_light, layers) == 36, "cog_light's layout");
+COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotation) == 12 &&
+                  offsetof(cog_transform, scale) == 28, "cog_transform's layout");
+COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
+COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
+COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
+                  offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_state, previous) == 24 &&
+                  offsetof(cog_animation_state, fade_start) == 48, "cog_animation_state's layout");
+COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
+                  "cog_world_transform's layout");
+COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
+COG_STATIC_ASSERT(sizeof(cog_sprite) == 24 && offsetof(cog_sprite, size) == 8 && offsetof(cog_sprite, color) == 16,
+                  "cog_sprite's layout");
+COG_STATIC_ASSERT(sizeof(cog_sprite_data) == 64 && offsetof(cog_sprite_data, nine_slice) == 16 &&
+                  offsetof(cog_sprite_data, size) == 32 && offsetof(cog_sprite_data, pivot) == 40 &&
+                  offsetof(cog_sprite_data, page) == 48 && offsetof(cog_sprite_data, flags) == 52 &&
+                  offsetof(cog_sprite_data, color) == 56, "cog_sprite_data's layout");
+COG_STATIC_ASSERT(sizeof(cog_text) == 24 && offsetof(cog_text, color) == 8 && offsetof(cog_text, outline_color) == 12 &&
+                  offsetof(cog_text, outline_width) == 16, "cog_text's layout");
+COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline_color) == 16 &&
+                  offsetof(cog_text_data, outline_width) == 32 && offsetof(cog_text_data, rendering) == 40,
+                  "cog_text_data's layout");
+
+// Animation on entities: each call takes the entity's scene, whose clock it plays by, and writes its
+// cog_animation_state at once, adding it where the entity has none, which moves the entity's row as a drain does,
+// so a walk's pointers into its chunks are not valid after. Nothing for scene 0 or an entity not alive in its world.
+// Starts at the scene's time; fades from what the entity played over fade_seconds: 0, or from nothing, is a cut
+void  cog_animation_play(cog_scene scene, cog_entity entity, cog_animation animation, bool loop, float fade_seconds);
+// Default 1; continues from the current point; kept for the animations played next; 0 holds, < 0 reverses
+void  cog_animation_set_speed(cog_scene scene, cog_entity entity, float speed);
+void  cog_animation_stop(cog_scene scene, cog_entity entity);   // time 0; shaders see none
+// Seconds into the animation, looped, or held at its duration; computed on the CPU; 0 while it is not ready
+float cog_animation_get_time(cog_scene scene, cog_entity entity);
+
+// Render pipelines: main thread, inside the render callback. A pipeline is a function that draws passes.
 // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
 void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target);
 // Forward pipeline: one "color" pass per camera, in order; no group 2. Shadows come later (see the roadmap).
 
-// Shared work, done once per frame per scene however often it is called: advances the scene clock, computes
-// world transforms, moves sound emitters and the listener, culls and uploads lights.
-void cog_scene_prepare(cog_scene scene);
-
 typedef struct cog_scene_pass {
-    const char  *name;              // entry points vs_<name> and fs_<name>
-    cog_node     camera_node;       // view, projection, viewport and layers from this camera
-    cog_mat4     view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
-    uint32_t     layers;            // used when camera_node is {0}; 0 = default 1
-    cog_gfx_pass targets;           // color and depth attachments; a clear covers the whole target, not the viewport
-    cog_gfx_bind bindings[8];       // group 2, array index = @binding
-    uint32_t     binding_count;     // at most 8
+    const char     *name;              // entry points vs_<name> and fs_<name>
+    cog_entity      camera;            // view, projection, viewport and layers from this camera entity
+    cog_mat4        view, projection;  // used when camera is {0}, e.g. a light's shadow view
+    uint32_t        layers;            // used when camera is {0}; 0 = default 1
+    cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
+    cog_gfx_bind    bindings[8];       // group 2, array index = @binding
+    uint32_t        binding_count;     // at most 8
 } cog_scene_pass;
 
-// Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
+// Culls, sorts and batches the visible entities, then draws them in one gfx pass, each material through its pipeline for
 // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
-// a camera node without a camera does nothing and sets the last error.
-void              cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
-const cog_node   *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-const cog_node   *cog_scene_get_visible_lights(cog_scene scene, cog_node camera_node, uint32_t *count);   // same; in no particular order
-const cog_camera *cog_node_get_camera(cog_node node);   // NULL if none
-const cog_light  *cog_node_get_light(cog_node node);    // NULL if none
+// a camera entity without a camera in the scene's world, a stale one included, does nothing and sets the last error.
+void                   cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
+const cog_entity      *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // the camera entities, by order, then entity index; valid until the next update
+// The lights the last update found camera's view reaching, in no particular order; valid until the next update. A camera
+// entity without a camera, a stale one included, gives NULL and 0 and sets the last error.
+const cog_entity      *cog_scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward draws them last in each color pass.
 // Draws in a gfx pass of its own over what pass's targets hold, so call it after the pass's cog_scene_draw, outside a gfx pass.
-void              cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
+void                   cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 
-// Nodes. Every scene has a root node, which cannot be destroyed or moved.
-cog_node  cog_scene_get_root(cog_scene scene);
-cog_node  cog_node_create(cog_scene scene, cog_node parent);      // {0} = the root
-void      cog_node_destroy(cog_node node);                        // and its children
-bool      cog_node_is_valid(cog_node node);                       // false once destroyed
-cog_scene cog_node_get_scene(cog_node node);
-
-// Tree: siblings in creation order
-void      cog_node_set_parent(cog_node node, cog_node parent);    // same scene; {0} = the root; keeps the local transform
-cog_node  cog_node_get_parent(cog_node node);                     // {0} for the root
-cog_node  cog_node_get_first_child(cog_node node);                // {0} if none
-cog_node  cog_node_get_next_sibling(cog_node node);               // {0} after the last
-
-// Local transform, relative to the parent. Default: no translation or rotation, scale 1.
-void      cog_node_set_transform(cog_node node, cog_vec3 position, cog_quat rotation, cog_vec3 scale);
-void      cog_node_set_position(cog_node node, cog_vec3 position);
-void      cog_node_set_rotation(cog_node node, cog_quat rotation);
-void      cog_node_set_scale(cog_node node, cog_vec3 scale);
-cog_vec3  cog_node_get_position(cog_node node);
-cog_quat  cog_node_get_rotation(cog_node node);
-cog_vec3  cog_node_get_scale(cog_node node);
-cog_mat4  cog_node_get_world_transform(cog_node node);            // computed on request when a parent changed
-
-void      cog_node_set_visible(cog_node node, bool visible);      // hidden also hides its children and switches off their lights; default true
-bool      cog_node_is_visible(cog_node node);                     // the node's own flag, not its parents'
-void      cog_node_set_layers(cog_node node, uint32_t mask);      // drawn by cameras whose mask shares a bit; default 1
-uint32_t  cog_node_get_layers(cog_node node);
-void      cog_node_set_user_data(cog_node node, uint64_t value);  // the game's own value, such as an entity id or a pointer; default 0
-uint64_t  cog_node_get_user_data(cog_node node);                  // 0 for a stale node
-
-// Picking: nearest first; tests the ray against the world bounds of visible nodes with a mesh whose layers share
-// a bit with layers. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
-// and a mesh not ready yet has no bounds.
+// Picking: nearest first; tests the ray against cog_bounds as the last cog_scene_update left them, on the entities it
+// derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
+// hit where it was. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
+// and a mesh not ready at the last update gave no bounds.
 typedef struct cog_scene_hit {
-    cog_node node;
-    float    distance;   // along the ray
-    cog_vec3 position;   // world position where the ray enters the bounds
+    cog_entity entity;
+    float      distance;   // along the ray
+    cog_vec3   position;   // world position where the ray enters the bounds
 } cog_scene_hit;
 
 bool     cog_scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);   // false if nothing hit
@@ -1389,64 +1687,6 @@ COG_THREADSAFE void cog_scene_debug_sphere(cog_scene scene, cog_vec3 center, flo
 COG_THREADSAFE void cog_scene_debug_text(cog_scene scene, cog_vec3 position, const char *text, cog_color color, float seconds);   // faces the camera, its top left where position appears
 COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char *text, cog_color color, float seconds);   // overlay; the pixel spans the whole target, whatever the viewport
 void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers);
-
-// Attachments: at most one of each kind per node; {0} or NULL removes it
-void cog_node_set_mesh(cog_node node, cog_mesh mesh);
-void cog_node_set_material(cog_node node, cog_material material);   // a node with a mesh and no material uses "cog:materials/default"
-cog_mesh     cog_node_get_mesh(cog_node node);
-cog_material cog_node_get_material(cog_node node);
-// Writes data at offset and leaves the other bytes as they are, so several writers can share a node's
-// instance data. Starts zeroed; bytes past the material's instance_size are ignored.
-void cog_node_set_material_instance_data(cog_node node, uint32_t offset, cog_bytes data);
-void cog_node_set_light(cog_node node, const cog_light *light);    // copied
-void cog_node_set_camera(cog_node node, const cog_camera *camera); // copied
-// Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
-// to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
-// does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
-// any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
-void cog_node_set_sound_emitter(cog_node node, cog_voice voice);   // the voice follows the node
-void cog_node_set_sound_listener(cog_node node, bool listener);    // the listener follows the node
-// Animation: starts at the current scene time; fades from the previous animation over fade_seconds (0 = cut)
-void  cog_node_play_animation(cog_node node, cog_animation animation, bool loop, float fade_seconds);
-void  cog_node_set_animation_speed(cog_node node, float speed);   // default 1; continues from the current point;
-                                                                  // kept for the animations played next; 0 holds, < 0 reverses
-void  cog_node_stop_animation(cog_node node);   // time 0; shaders see none
-float cog_node_get_animation_time(cog_node node);   // seconds into the animation, looped, or held at its duration;
-                                                    // computed on the CPU; 0 while the animation is not ready
-
-// Helpers: set several attachments at once; each can still be changed alone afterwards.
-// Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
-// page, UV, size, pivot, 9-slice, flags, color); and the scene's sprite material for the sprite's atlas, unless
-// the node has a custom material, which is kept. A custom sprite material declares
-// instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset; its shader
-// draws the sprite with cog_sprite_sample, so 9-slice and wrapping work in it too.
-// size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size, its borders at their pixel
-// size, shrunk alike to meet where size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
-// size, only its edges and centre between its corners when it is 9-slice too; others scale.
-// The pivot, from the sprite's desc, is where the node is. A change of sprite rewrites only the sprite's part, color kept.
-// A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
-// with no further call; until then the node has no mesh, so draws nothing.
-#define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
-void cog_node_set_sprite(cog_node node, cog_gfx_sprite sprite, cog_vec2 size);
-void cog_node_set_sprite_color(cog_node node, cog_color color);   // multiplies the sprite; default white
-// Flipbook: a sprite node of the frames' atlas playing a flipbook animation, with no helper of its own:
-//   cog_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
-//   cog_node_play_animation(node, run, true, 0);
-// While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color, 9-slice and
-// custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
-// fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
-//   cog_animation_get_flipbook_frame(run, cog_node_get_animation_time(node))
-// Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
-// destroyed with the node or once it is given another mesh; and the scene's text material for the font
-// ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
-// ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
-// The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
-// before. A font whose id still loads is no error: the text is laid out once it is ready.
-#define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
-void cog_node_set_text(cog_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
-// Kept through changes of text; a node with no text logs.
-void cog_node_set_text_color(cog_node node, cog_color color);                  // default white
-void cog_node_set_text_outline(cog_node node, cog_color color, float width);   // SDF only; width in ems, clamped to the font's max_outline; 0 = none
 ```
 
 ## Tests

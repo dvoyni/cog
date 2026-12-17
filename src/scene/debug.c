@@ -88,7 +88,7 @@ static bool any_shapes(void) {
 
 static uint64_t draws;
 
-uint64_t cog_scene_debug_draws(void) {
+uint64_t scene_debug_draws(void) {
     return draws;
 }
 
@@ -97,7 +97,7 @@ uint64_t cog_scene_debug_draws(void) {
 // Whether shapes can be added to scene for seconds: false for scene 0 silently, and for a stale scene or seconds not
 // a finite number at least 0, failing call.
 static bool addable(cog_scene scene, float seconds, const char *call) {
-    if (!cog_scene_is_live(scene, call)) return false;
+    if (!scene_is_live(scene, call)) return false;
     if (isfinite(seconds) && seconds >= 0) return true;
     cog_fail_at_call(call, "seconds is %g, not a finite number at least 0", (double)seconds);
     return false;
@@ -205,7 +205,7 @@ void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pixel, const char 
 }
 
 void cog_scene_set_debug_layers(cog_scene scene, uint32_t layers) {
-    cog_scene_debug *d = cog_scene_get_debug(scene, __func__);
+    scene_debug *d = scene_get_debug(scene, __func__);
     if (d) d->layers = layers;
 }
 
@@ -221,11 +221,11 @@ typedef struct liveness {
 static bool stays(cog_scene scene, double added, float seconds, liveness *l) {
     // In seconds' own precision, so steps summing to a float's seconds reach them whatever the sum's rounding.
     if ((float)(shapes.clock - added) >= seconds) return false;
-    if (scene.id != l->asked.id) l->live = cog_scene_is_live(l->asked = scene, nullptr);
+    if (scene.id != l->asked.id) l->live = scene_is_live(l->asked = scene, nullptr);
     return l->live;
 }
 
-void cog_scene_debug_update(double step) {
+void scene_debug_update(double step) {
     if (!any_shapes()) return;
     cog_mutex_lock(&shapes.lock);
     shapes.clock += step;
@@ -249,13 +249,13 @@ void cog_scene_debug_update(double step) {
 
 // Drawing.
 
-void cog_scene_debug_free(cog_scene_debug *debug) {
+void scene_debug_free(scene_debug *debug) {
     if (debug->buffer.id) cog_gfx_buffer_destroy(debug->buffer);
     if (debug->text_buffer.id) cog_gfx_buffer_destroy(debug->text_buffer);
 }
 
 // The vertex buffer of scene's lines in d, made again once they have changed since it was made.
-static void make_buffer(cog_scene_debug *d, cog_scene scene) {
+static void make_buffer(scene_debug *d, cog_scene scene) {
     if (d->version == __atomic_load_n(&shapes.version, __ATOMIC_ACQUIRE)) return;
     // The GPU object of the one replaced goes once the GPU is done with it.
     if (d->buffer.id) cog_gfx_buffer_destroy(d->buffer);
@@ -329,7 +329,7 @@ static void lay_out(const text *t, cog_gfx_font font, const cog_gfx_text_style *
 
 // The vertex buffer of scene's texts' glyph quads in d, the world's texts' first, made again once they or the window's
 // scale have changed since it was made, or while it waited for the font or a glyph.
-static void make_text_buffer(cog_scene_debug *d, cog_scene scene) {
+static void make_text_buffer(scene_debug *d, cog_scene scene) {
     float scale = cog_get_window_scale();
     if (!(scale > 0)) scale = 1;
     if (!d->waiting && d->scale == scale && d->text_version == __atomic_load_n(&shapes.text_version, __ATOMIC_ACQUIRE))
@@ -377,9 +377,9 @@ static void make_text_buffer(cog_scene_debug *d, cog_scene scene) {
     cog_arena_reset_to(arena, start);
 }
 
-const cog_scene_debug *cog_scene_debug_shown(cog_scene scene, uint32_t layers, const char *call) {
+const scene_debug *scene_debug_shown(cog_scene scene, uint32_t layers, const char *call) {
     if (!any_shapes()) return nullptr;
-    cog_scene_debug *d = cog_scene_get_debug(scene, call);
+    scene_debug *d = scene_get_debug(scene, call);
     if (!d || !(d->layers & (layers ? layers : 1))) return nullptr;
     // Buffers made before a device loss went with it: made again as if their shapes had changed.
     if (cog_gfx_lost_since(&d->losses)) {
@@ -489,7 +489,7 @@ static pipelines *pipelines_for(const cog_gfx_targets *targets) {
 static void make_text_pipelines(pipelines *p) {
     if (p->texts_made) return;
     p->texts_made = true;
-    drawing glyphs = {cog_scene_debug_text_shader(), &glyph_layout, COG_GFX_TRIANGLES};
+    drawing glyphs = {scene_debug_text_shader(), &glyph_layout, COG_GFX_TRIANGLES};
     p->text_hidden = make_pipeline(&p->targets, &glyphs, "vs_text", "fs_text_hidden", HIDDEN);
     p->text_shown = make_pipeline(&p->targets, &glyphs, "vs_text", "fs_text", SHOWN);
     p->overlay = make_pipeline(&p->targets, &glyphs, "vs_overlay", "fs_text", OVER);
@@ -513,7 +513,7 @@ static void draw_with(cog_gfx_pipeline hidden, cog_gfx_pipeline shown, uint32_t 
     cog_gfx_draw(first, count, 1);
 }
 
-void cog_scene_debug_draw(const cog_scene_debug *d, cog_mat4 view_projection, cog_rect area) {
+void scene_debug_draw(const scene_debug *d, cog_mat4 view_projection, cog_rect area) {
     cog_gfx_targets targets = cog_gfx_pass_targets();
     if (targets.depth == COG_GFX_FORMAT_NONE && !cog_gfx_targets_have_color(&targets)) return;
     pipelines *p = pipelines_for(&targets);

@@ -1,6 +1,6 @@
-// The thin slice's example: a window showing a sprite and a line of text on one scene, and a short tone played once
-// as it starts. Its sprite's pixels and its sound's WAV file are made in code, so it reads no files. Closing the
-// window, or Cmd-Q, ends it.
+// The thin slice's example: a window showing a sprite and a line of text, each an entity of one scene's world, and a
+// short tone played once as it starts. Its sprite's pixels and its sound's WAV file are made in code, so it reads no
+// files. Closing the window, or Cmd-Q, ends it.
 
 #include <cog.h>
 
@@ -35,26 +35,38 @@ static cog_gfx_sprite make_sprite(void) {
     return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){16, 16}, nullptr);
 }
 
-static void render(void *, cog_gfx_texture target) {
-    cog_scene_render_forward(scene, target);
+// The scene derives what drawing needs from its entities once an update; the default render draws it.
+static void update(void *) {
+    cog_scene_update(scene);
 }
 
 int main(void) {
     cog_set_window_title("cog: the thin slice");
     cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
-    // One unit is one pixel, the origin at the window's centre, +Y up.
-    scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
-                        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
-    cog_node sprite = cog_node_create(scene, (cog_node){});
-    cog_node_set_sprite(sprite, make_sprite(), (cog_vec2){128, 128});
-    cog_node_set_position(sprite, (cog_vec3){0, 80, 0});
-    cog_node text = cog_node_create(scene, (cog_node){});
-    cog_node_set_text(text, cog_gfx_font_get("cog:fonts/default"), "Hello from cog", &(cog_gfx_text_style){.size = 48});
-    cog_node_set_position(text, (cog_vec3){0, -60, 0});
+    // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the sprite and the text are
+    // entities, made through one command buffer and alive once it is drained.
+    cog_world world = cog_world_create();
+    scene = cog_scene_create(world);
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_transform above = {{0, 80, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
+    cog_transform below = {{0, -60, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_sprite sprite = {make_sprite(), {128, 128}, {255, 255, 255, 255}};
+    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"),
+                                                 "Hello from cog", &(cog_gfx_text_style){.size = 48}),
+                     .color = {255, 255, 255, 255}};
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+                                       (const void *const[]){&origin, &camera}, 2, nullptr);
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE},
+                                       (const void *const[]){&above, &sprite}, 2, nullptr);
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+                                       (const void *const[]){&below, &text}, 2, nullptr);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
 
-    cog_on_render(render, nullptr);
+    cog_on_update(update, nullptr);
     cog_run();
     return 0;
 }

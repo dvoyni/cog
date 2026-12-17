@@ -51,34 +51,23 @@ TEST(an_update_of_vertices_not_whole_strides_or_indices_not_in_threes_or_past_th
     cog_mesh_destroy(mesh);
 }
 
-TEST(a_stale_mesh_in_update_get_bounds_or_set_mesh_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
+TEST(a_stale_mesh_in_update_or_get_bounds_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
     EXPECT_ERROR("cog_mesh_update: resource 0x");
     EXPECT_ERROR("cog_mesh_get_bounds: resource 0x");
-    EXPECT_ERROR("cog_node_set_mesh: resource 0x");
     cog_mesh stale = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     cog_mesh_destroy(stale);
-    cog_scene scene = cog_scene_create();
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_node_set_mesh(node, quad);
     cog_mesh_update(stale, COG_BYTES(triangle), (cog_bytes){});
     CHECK(strstr(cog_get_last_error(), "cog_mesh_update: resource 0x") && strstr(cog_get_last_error(), " is stale"));
     cog_box bounds = cog_mesh_get_bounds(stale);
     CHECK_EQ_FLOAT(0, bounds.min.x, 0);
     CHECK_EQ_FLOAT(0, bounds.max.x, 0);
-    cog_node_set_mesh(node, stale);
-    CHECK(strstr(cog_get_last_error(), "cog_node_set_mesh: resource 0x") && strstr(cog_get_last_error(), " is stale"));
-    CHECK_EQ_UINT(quad.id, cog_node_get_mesh(node).id);
-    // Handle 0: nothing, and nothing logged; on a node it removes the mesh.
+    // Handle 0: nothing, and nothing logged.
     char last[256];
     snprintf(last, sizeof last, "%s", cog_get_last_error());
     cog_mesh_update((cog_mesh){}, COG_BYTES(triangle), (cog_bytes){});
     bounds = cog_mesh_get_bounds((cog_mesh){});
     CHECK_EQ_FLOAT(0, bounds.max.y, 0);
-    cog_node_set_mesh(node, (cog_mesh){});
     CHECK_EQ_STR(last, cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_node_get_mesh(node).id);
-    cog_scene_destroy(scene);
 }
 
 TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
@@ -93,28 +82,26 @@ TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
 
 #include "offscreen.h"
 
-// A node picks which attribute a test material outputs by its instance data: a u32 at offset 0.
-static cog_node pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(node, mesh);
-    cog_node_set_material(node, material);
-    cog_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){size, size, size});
-    cog_node_set_material_instance_data(node, 0, COG_BYTES(which));
-    return node;
+// An entity picks which attribute a test material outputs by its instance component: a u32.
+static cog_entity pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
+    const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {size, size, size}};
+    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(4)},
+                       (const void *const[]){&transform, &mesh, &material, &which}, 4);
 }
 
-// A material of a test shader's source, reading a u32 of instance data, settled.
+// A material of a test shader's source, reading a u32 instance component, settled.
 static cog_material settled_material(const char *source) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), source, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_size = 4});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+                                                                        .instance_component = sized_component(4)});
     settle_shader(shader);
     return material;
 }
 
 // Steps until mesh is ready to draw: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
-    while (!cog_scene_mesh_ready(mesh, "test"))
+    while (!scene_mesh_ready(mesh, "test"))
         if (!cog_test_step()) return false;
     return true;
 }
@@ -166,9 +153,9 @@ static const char mixed_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = v.color;\n"
-    "    if instances[i].which == 1u { c = v.normal * 0.5 + 0.5; }\n"
-    "    if instances[i].which == 2u { c = vec4f(v.uv, 0.0, 1.0); }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    if instances[cog_slot(i)].which == 1u { c = v.normal * 0.5 + 0.5; }\n"
+    "    if instances[cog_slot(i)].which == 2u { c = vec4f(v.uv, 0.0, 1.0); }\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(o: Out) -> @location(0) vec4f { return o.c; }\n";
@@ -279,7 +266,7 @@ static const char every_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = vec4f(0.0);\n"
-    "    switch instances[i].which {\n"
+    "    switch instances[cog_slot(i)].which {\n"
     "        case 1u: { c = v.a1 * 0.5 + 0.5; }\n"
     "        case 2u: { c = vec4f(v.a2, 0.0, 1.0); }\n"
     "        case 3u: { c = vec4f(v.a3, 0.0, 1.0); }\n"
@@ -297,7 +284,7 @@ static const char every_wgsl[] =
     "        case 15u: { c = vec4f((f32(v.a15) + 1000.0) / 2000.0, 0.0, 0.0, 1.0); }\n"
     "        default: {}\n"
     "    }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(o: Out) -> @location(0) vec4f { return o.c; }\n";
@@ -316,7 +303,7 @@ static void drawing_every_location(void) {
     for (uint32_t location = 1; location < 16; location++)
         pick(mesh, material, -320 + 40.0f * (float)location, 0, 30, location);
     CHECK(step_until_ready(mesh));
-    CHECK_EQ_UINT(every_stride, cog_scene_mesh_ready(mesh, "test")->stride);
+    CHECK_EQ_UINT(every_stride, scene_mesh_ready(mesh, "test")->stride);
     probe_point points[15];
     for (uint32_t location = 1; location < 16; location++)
         points[location - 1] = colour_at(AT(-320 + 40 * (int32_t)location, 0), every_colour(location), 1);
@@ -342,7 +329,7 @@ TEST(a_mesh_using_all_16_locations_in_every_kind_of_format_draws_each_attributes
 constexpr uint32_t many = 65537;
 static float positions[many * 3];
 
-// A square of side 1 centred at (x, 0) in its node, its four corners at the end of count positions, indexed: its
+// A square of side 1 centred at (x, 0) in its entity, its four corners at the end of count positions, indexed: its
 // positions and indices into the arrays given.
 static void square_at(float x, uint32_t count, float *vertices, uint32_t *indices) {
     static const float corner_x[] = {-0.5f, 0.5f, 0.5f, -0.5f}, corner_y[] = {-0.5f, -0.5f, 0.5f, 0.5f};
@@ -382,10 +369,10 @@ static void drawing_index_sizes(void) {
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(narrow) && step_until_ready(wide) && step_until_ready(none));
     // The highest index 65535 fits 16 bits, 65536 does not.
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(narrow, "test")->index_format);
-    CHECK_EQ_INT(COG_GFX_INDEX_U32, cog_scene_mesh_ready(wide, "test")->index_format);
-    CHECK_EQ_UINT(6, cog_scene_mesh_ready(narrow, "test")->index_count);
-    CHECK_EQ_UINT(0, cog_scene_mesh_ready(none, "test")->index_count);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(narrow, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U32, scene_mesh_ready(wide, "test")->index_format);
+    CHECK_EQ_UINT(6, scene_mesh_ready(narrow, "test")->index_count);
+    CHECK_EQ_UINT(0, scene_mesh_ready(none, "test")->index_count);
     // Each square's centre, a corner in each of its triangles, and outside it.
     PROBE({AT(-200, 0), WHITE}, {AT(-160, 40), WHITE}, {AT(-240, -40), WHITE}, {AT(-200, 60), BLUE},
           {AT(0, 0), WHITE}, {AT(40, 40), WHITE}, {AT(-40, -40), WHITE}, {AT(0, 60), BLUE}, {AT(200, 0), WHITE},
@@ -469,18 +456,18 @@ static void updating(void) {
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
     updated = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
-    cog_node node = pick(updated, unlit, 0, 0, 100, 0);
+    cog_entity entity = pick(updated, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){-2.5f, -0.5f, 0}, (cog_vec3){-1.5f, 0.5f, 0}, 0);
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(updated, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
     // More vertices than 16 bits index, the square in the middle.
     square_at(0, many, positions, indices);
     cog_mesh_update(updated, (cog_bytes){positions, sizeof positions}, COG_BYTES(indices));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(40, -40), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(updated.id, cog_node_get_mesh(node).id);
-    const cog_scene_mesh *drawn = cog_scene_mesh_ready(updated, "test");
+    CHECK_EQ_UINT(updated.id, mesh_of(scene_world, entity).id);
+    const scene_mesh *drawn = scene_mesh_ready(updated, "test");
     CHECK_EQ_INT(COG_GFX_INDEX_U32, drawn->index_format);
     CHECK_EQ_UINT(many, drawn->vertex_count);
     // The other vertices are all at the origin.
@@ -492,14 +479,14 @@ static void updating(void) {
     cog_mesh_update(updated, (cog_bytes){vertices, 8}, (cog_bytes){});
     CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", cog_get_last_error());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(many, cog_scene_mesh_ready(updated, "test")->vertex_count);
+    CHECK_EQ_UINT(many, scene_mesh_ready(updated, "test")->vertex_count);
     // From a background job's item: drawn once uploaded.
     cog_job job = cog_job_run(update_in_the_background, nullptr, 1, COG_JOB_BACKGROUND);
     while (!cog_job_is_done(job)) CHECK(cog_test_step());
     cog_job_release(job);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){1.5f, -0.5f, 0}, (cog_vec3){2.5f, 0.5f, 0}, 0);
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(updated, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
 }
 
 BODY(updating)
@@ -543,7 +530,7 @@ static void load_managed(void *, cog_resource res, const char *, cog_bytes, bool
 }
 
 // Updates mesh to a square at x.
-static void move_to(cog_mesh mesh, float x) {
+static void move_mesh_to(cog_mesh mesh, float x) {
     float vertices[12];
     uint32_t indices[6];
     square_at(x, 4, vertices, indices);
@@ -555,24 +542,24 @@ static void managing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material unlit = cog_material_create(cog_new_resource_id(),
                                              &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
-    // Given to a node before it is ready: nothing drawn, nothing logged.
+    // Given to an entity before it is ready: nothing drawn, nothing logged.
     cog_mesh mesh = cog_mesh_get(managed);
     CHECK(mesh.id != 0);
     pick(mesh, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     // Updates while it loads: held, and made after its loader's data, in order.
-    move_to(mesh, 0);
-    move_to(mesh, 2);
+    move_mesh_to(mesh, 0);
+    move_mesh_to(mesh, 2);
     CHECK(release_managed());
     while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(managed));
     CHECK_EQ_UINT(mesh.id, created);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     // Lost, as with the device, and reloading: the update waits for the reload's data.
-    cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &cog_scene_mesh_resource, "test", nullptr, nullptr));
+    cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &scene_mesh_resource, "test", nullptr, nullptr));
     cog_resource_reload(managed);
-    move_to(mesh, 0);
+    move_mesh_to(mesh, 0);
     CHECK(release_managed());
     while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
@@ -601,7 +588,7 @@ TEST(a_managed_mesh_is_in_its_ids_handle_holds_updates_while_it_loads_and_reload
 
 // ---- the built-in meshes
 
-// Back faces discarded; the normal, the UV or the tangent, picked by the instance data, as a colour.
+// Back faces discarded; the normal, the UV or the tangent, picked by the instance component, as a colour.
 static const char faces_wgsl[] =
     "#include cog:wgsl/scene\n"
     "struct Pick { which: u32 }\n"
@@ -611,9 +598,9 @@ static const char faces_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = vec4f(v.normal * 0.5 + 0.5, 1.0);\n"
-    "    if instances[i].which == 1u { c = vec4f(v.uv, 0.0, 1.0); }\n"
-    "    if instances[i].which == 2u { c = vec4f(v.tangent.xyz * 0.5 + 0.5, v.tangent.w); }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    if instances[cog_slot(i)].which == 1u { c = vec4f(v.uv, 0.0, 1.0); }\n"
+    "    if instances[cog_slot(i)].which == 2u { c = vec4f(v.tangent.xyz * 0.5 + 0.5, v.tangent.w); }\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(@builtin(front_facing) front: bool, o: Out) -> @location(0) vec4f {\n"
@@ -666,21 +653,21 @@ static void showing_built_ins(void) {
         cog_mesh mesh = cog_mesh_get(sizes[i].id);
         CHECK(step_until_ready(mesh));
         check_box(cog_mesh_get_bounds(mesh), sizes[i].bounds.min, sizes[i].bounds.max, 1e-6f);
-        CHECK(memcmp(&layout, &cog_scene_mesh_ready(mesh, "test")->layout, sizeof layout) == 0);
+        CHECK(memcmp(&layout, &scene_mesh_ready(mesh, "test")->layout, sizeof layout) == 0);
     }
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_material material = settled_material(faces_wgsl);
-    cog_node nodes[face_count];
+    cog_entity entities[face_count];
     for (uint32_t i = 0; i < face_count; i++) {
-        nodes[i] = pick(cog_mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
-        cog_node_set_rotation(nodes[i], cog_quat_from_axis_angle(faces[i].axis, faces[i].angle));
+        entities[i] = pick(cog_mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
+        transform_of(scene_world, entities[i])->rotation = cog_quat_from_axis_angle(faces[i].axis, faces[i].angle);
     }
     CHECK(cog_test_step());
     // The normals and the tangents at each centre; the UVs up and left of it, from the top left of the face.
     probe_point points[face_count];
     for (uint32_t which = 0; which < 3; which++) {
         for (uint32_t i = 0; i < face_count; i++) {
-            cog_node_set_material_instance_data(nodes[i], 0, COG_BYTES(which));
+            put(scene_world, entities[i], sized_component(4), &which);
             int32_t x = (int32_t)shown_x(i), y = 0;
             cog_vec4 expected = encoded(which == 2 ? faces[i].tangent : faces[i].normal);
             if (which == 1 && i < face_count - 1) {

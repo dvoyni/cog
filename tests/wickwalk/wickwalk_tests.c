@@ -315,9 +315,33 @@ static bool settle(void) {
         while (cog_sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     if (!cog_test_step()) return false;
-    while (cog_scene_shader_variants_pending())
+    while (scene_shader_variants_pending())
         if (!cog_test_step()) return false;
     return true;
+}
+
+// ---- the world
+
+static cog_vec2 player_at(void) {
+    return thing_of(game.player)->at;
+}
+
+// The first entity query hands out, {0} for none: the game's own queries, walked as it walks them.
+static cog_entity first_of(cog_query query) {
+    uint32_t count;
+    cog_chunk *chunks = cog_query_chunks(query, &count);
+    return count ? chunk_entities(&chunks[0])[0] : (cog_entity){};
+}
+
+// Destroys the wisps at once, so that none drifts over a pixel a test compares from step to step.
+static void destroy_wisps(void) {
+    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    uint32_t count;
+    cog_chunk *chunks = cog_query_chunks(game.queries.wisps, &count);
+    for (uint32_t i = 0; i < count; i++)
+        cog_command_buffer_destroy_entities(buffer, chunk_entities(&chunks[i]), chunks[i].count);
+    cog_world_submit(game.world, buffer);
+    cog_world_drain_buffers(game.world);
 }
 
 // The target pixel at the top left of the art pixel whose bottom left is the yard's place at, expected in color.
@@ -331,18 +355,18 @@ static probe_point at_pixel(cog_vec2 at, cog_color color) {
 
 static void hold_d(void) {
     CHECK(settle());
-    cog_vec2 from = game.player.at;
+    cog_vec2 from = player_at();
     cog_test_key_down(COG_KEY_D);
     for (int steps = 1; steps <= 40; steps++) {
         CHECK(cog_test_step());
-        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
-        CHECK_EQ_FLOAT(from.y, game.player.at.y, 0);
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
+        CHECK_EQ_FLOAT(from.y, player_at().y, 0);
     }
     // Let go, it stops where it is.
-    cog_vec2 stopped = game.player.at;
+    cog_vec2 stopped = player_at();
     cog_test_key_up(COG_KEY_D);
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(stopped.x, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(stopped.x, player_at().x, 0);
 }
 
 TEST_CHILD(wickwalk_holds_d) {
@@ -359,16 +383,16 @@ TEST(a_held_d_walks_the_lamplighter_exactly_its_speed_times_the_steps_time_and_l
 
 static void drawn(void) {
     CHECK(settle());
-    PROBE(at_pixel(game.player.at, cloak_color));
+    PROBE(at_pixel(player_at(), cloak_color));
     // Walked left, mirrored, and right again, its cloak is where it now stands.
     cog_test_key_down(COG_KEY_LEFT);
     for (int i = 0; i < 25; i++) CHECK(cog_test_step());
     cog_test_key_up(COG_KEY_LEFT);
-    PROBE(at_pixel(game.player.at, cloak_color));
+    PROBE(at_pixel(player_at(), cloak_color));
     cog_test_key_down(COG_KEY_RIGHT);
     for (int i = 0; i < 50; i++) CHECK(cog_test_step());
     cog_test_key_up(COG_KEY_RIGHT);
-    PROBE(at_pixel(game.player.at, cloak_color));
+    PROBE(at_pixel(player_at(), cloak_color));
 }
 
 TEST_CHILD(wickwalk_drawn) {
@@ -407,10 +431,11 @@ static void touched(void) {
     cog_bus_set_paused(game.music_bus, true);
     CHECK(settle());
     CHECK_EQ_INT(LIVES, game.lives);
+    cog_entity wisp = first_of(game.queries.wisps);
     // The lamplighter walks to the first wisp, the mix silent at every step until it touches it.
     for (int steps = 0; game.lives == LIVES; steps++) {
         CHECK(steps < 10 * RATE);
-        cog_vec2 to = cog_vec2_sub(game.wisps[0].at, game.player.at);
+        cog_vec2 to = cog_vec2_sub(thing_of(wisp)->at, player_at());
         hold(COG_KEY_D, to.x > 1);
         hold(COG_KEY_A, to.x < -1);
         hold(COG_KEY_W, to.y > 1);
@@ -457,7 +482,7 @@ static void walk_frames(void) {
     cog_test_key_down(COG_KEY_D);
     for (int steps = 0; steps < RATE; steps++) {
         CHECK(cog_test_step());
-        float time = cog_node_get_animation_time(game.player.node);
+        float time = cog_animation_get_time(game.scene, game.player);
         uint32_t frame = cog_animation_get_flipbook_frame(game.walk, time);
         CHECK_EQ_UINT(frame_in_table(time), frame);
         seen[frame] = true;
@@ -481,10 +506,7 @@ TEST(the_walk_shows_the_frame_its_frame_table_names_at_each_time_and_plays_every
 // and the bottom wall's help, which the checks below read: they hide them, as the game keeps them hidden elsewhere
 // until a touch.
 static void hide_touch_controls(void) {
-    game.touch.shown = false;
-    cog_node_set_visible(game.touch.stick, false);
-    cog_node_set_visible(game.touch.knob, false);
-    cog_node_set_visible(game.touch.button, false);
+    controls_show_touch(false);
 }
 
 static void resizes(void) {
@@ -532,8 +554,9 @@ TEST(after_each_resize_the_camera_shows_the_whole_yard_at_the_largest_whole_zoom
 
 static void throws(void) {
     CHECK(settle());
-    const thing *lantern = &game.lanterns[0];
-    probe_point aim = at_pixel(lantern->at, (cog_color){});
+    cog_entity aimed = first_of(game.queries.lanterns);
+    cog_vec2 at = thing_of(aimed)->at;
+    probe_point aim = at_pixel(at, (cog_color){});
     cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
     cog_test_mouse_button_down(COG_MOUSE_LEFT);
     CHECK(cog_test_step());
@@ -544,10 +567,10 @@ static void throws(void) {
         CHECK(steps < 2 * RATE);
         CHECK(cog_test_step());
     }
-    CHECK(game.lit[0]);
+    CHECK(((const lantern *)cog_entity_read(game.world, aimed, game.components.lantern))->lit);
     CHECK_EQ_INT(1, game.lit_count);
     // Its glass glows: the art pixel 3 across and 3 down from the 8 by 14 lantern's top left.
-    PROBE(at_pixel(cog_vec2_add(lantern->at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
+    PROBE(at_pixel(cog_vec2_add(at, (cog_vec2){-1, 3}), (cog_color){255, 230, 140, 255}));
 }
 
 TEST_CHILD(wickwalk_throws) {
@@ -688,11 +711,6 @@ TEST(the_next_level_loads_while_the_music_plays_on_and_the_progress_event_ends_w
 // Where the tests draw a stone of their own: the first cell of the maps' last row, which no map fills.
 static const cog_vec2 empty_cell = {-(MAP_COLUMNS - 1) / 2.0f * MAP_CELL, -(MAP_ROWS - 1) / 2.0f * MAP_CELL};
 
-// Hides the wisps, so that none drifts over a pixel a test compares from step to step.
-static void hide_wisps(void) {
-    for (int i = 0; i < MOST_WISPS; i++) cog_node_set_visible(game.wisps[i].node, false);
-}
-
 // The target's bytes at the yard's place at, read at the next render.
 static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
     if (!probe_step_until_read(__FILE__, __LINE__)) return false;
@@ -705,7 +723,7 @@ static bool read_at(cog_vec2 at, uint8_t bytes[4]) {
 
 static void unloads(void) {
     CHECK(settle());
-    hide_wisps();
+    destroy_wisps();
     // Level 1's materials: granite, its cubes' alone, and moss, its spheres', which level 2 shares.
     cog_material granite = game.level.materials[STONE_CUBE];
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/granite"));
@@ -713,12 +731,17 @@ static void unloads(void) {
     // A cube of granite on an empty cell draws over the floor there.
     uint8_t floor[4], drawn[4];
     if (!read_at(empty_cell, floor)) return;
-    cog_node cube = cog_node_create(game.scene, game.stage);
-    cog_node_set_layers(cube, LAYER_STONES);
-    cog_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
-    cog_node_set_material(cube, granite);
-    cog_node_set_transform(cube, (cog_vec3){empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
-                           (cog_vec3){STONE_SIZE, STONE_SIZE, STONE_SIZE});
+    cog_command_buffer buffer = cog_world_get_command_buffer(game.world);
+    cog_transform transform = {{empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
+                               {STONE_SIZE, STONE_SIZE, STONE_SIZE}};
+    cog_mesh mesh = cog_mesh_get("cog:meshes/cube");
+    cog_command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_NODE, COG_VISIBILITY, COG_MESH, COG_MATERIAL},
+        (const void *const[]){&transform, &(cog_node){.parent = game.stage}, &(cog_visibility){true, LAYER_STONES},
+                              &mesh, &granite},
+        5, nullptr);
+    cog_world_submit(game.world, buffer);
+    cog_world_drain_buffers(game.world);
     if (!read_at(empty_cell, drawn)) return;
     CHECK(memcmp(floor, drawn, 4) != 0);
 
@@ -731,7 +754,7 @@ static void unloads(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/moss"));
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("materials/jade"));
     // Granite's handle draws nothing now, and logs nothing: the floor shows again where the cube is.
-    hide_wisps();
+    destroy_wisps();
     uint8_t after[4];
     if (!read_at(empty_cell, after)) return;
     CHECK_EQ_UINT(floor[0] | floor[1] << 8 | floor[2] << 16, after[0] | after[1] << 8 | after[2] << 16);
@@ -801,7 +824,7 @@ static void score_whole(void) {
         cog_gfx_readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (game.score_line[0] && rasterized(game.hud_font, game.score_line, &score_style) &&
-            !cog_scene_shader_variants_pending())
+            !scene_shader_variants_pending())
             after++;
     }
     // In the last, a pixel of the text's colour in its first glyph and one in its last.
@@ -866,23 +889,28 @@ static int brightness_at(cog_vec2 pixel) {
 
 static void lit_cube(void) {
     CHECK(settle());
-    hide_wisps();
+    destroy_wisps();
     // Of the level's cubes, the one farthest from the lamplighter, so the moon and the night alone light it.
-    int farthest = -1;
+    cog_entity farthest = {};
     float distance = 0;
-    for (int i = 0; i < game.level.stone_count; i++) {
-        const stone *s = &game.level.stones[i];
-        float d = cog_vec2_length(cog_vec2_sub(s->at, game.player.at));
-        if (s->shape == STONE_CUBE && d > distance) farthest = i, distance = d;
+    uint32_t count;
+    cog_chunk *chunks = cog_query_chunks(game.queries.stones, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_entity *entities = chunk_entities(&chunks[i]);
+        const stone *stones = cog_chunk_column(&chunks[i], 0);
+        for (uint32_t row = 0; row < chunks[i].count; row++) {
+            float d = cog_vec2_length(cog_vec2_sub(stones[row].at, player_at()));
+            if (stones[row].shape == STONE_CUBE && d > distance) farthest = entities[row], distance = d;
+        }
     }
-    CHECK(farthest >= 0);
+    CHECK(farthest.index != 0);
     // Its faces the perspective camera sees, by where their middles appear: the one the moon lights most, and the
     // one it lights least.
-    cog_mat4 cube = cog_node_get_world_transform(game.stones[farthest]);
-    cog_mat4 moon = cog_node_get_world_transform(game.moon);
+    cog_mat4 cube = cog_entity_world_transform(game.world, farthest);
+    cog_mat4 moon = cog_entity_world_transform(game.world, game.moon);
     cog_vec3 toward_moon = cog_vec3_normalize(cog_vec3_sub(cog_mat4_transform_point(moon, (cog_vec3){}),
                                                            cog_mat4_transform_point(moon, (cog_vec3){0, 0, -1})));
-    cog_vec3 eye = cog_mat4_transform_point(cog_node_get_world_transform(game.stone_camera), (cog_vec3){});
+    cog_vec3 eye = cog_mat4_transform_point(cog_entity_world_transform(game.world, game.stone_camera), (cog_vec3){});
     static const cog_vec3 normals[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     cog_vec2 lit = {}, far = {};
     float most = -2, least = 2;
@@ -891,7 +919,7 @@ static void lit_cube(void) {
         cog_vec3 normal = cog_vec3_normalize(cog_vec3_sub(middle, cog_mat4_transform_point(cube, (cog_vec3){})));
         if (cog_vec3_dot(normal, cog_vec3_sub(eye, middle)) <= 0) continue;
         cog_vec2 pixel;
-        CHECK(cog_node_get_camera_target_pixel(game.stone_camera, middle, &pixel));
+        CHECK(cog_camera_get_target_pixel(game.scene, game.stone_camera, middle, &pixel));
         float light = cog_vec3_dot(normal, toward_moon);
         if (light > most) most = light, lit = pixel;
         if (light < least) least = light, far = pixel;
@@ -929,10 +957,10 @@ static void closes(void) {
     CHECK(cog_test_step());
     CHECK(game.closing);
     CHECK_EQ_STR("Save before quitting?\nY: save  N: don't  Esc: play on", game.message_line);
-    cog_vec2 from = game.player.at;
+    cog_vec2 from = player_at();
     cog_test_key_down(COG_KEY_D);
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(from.x, player_at().x, 0);
     cog_test_key_up(COG_KEY_D);
     cog_test_key_down(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
@@ -998,35 +1026,35 @@ TEST(closing_the_window_asks_whether_to_save_and_confirming_saves_and_quits_the_
 static void two_fingers(void) {
     CHECK(settle());
     const touch_controls *on_screen = &game.touch;
-    cog_vec2 from = game.player.at;
+    cog_vec2 from = player_at();
     // In one step, one finger takes the stick and drags it right while another presses the button.
     cog_test_touch_down(1, on_screen->stick_at);
     cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x + on_screen->radius, on_screen->stick_at.y});
     cog_test_touch_down(2, on_screen->button_at);
     CHECK(cog_test_step());
     CHECK(game.touch.shown);
-    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
-    CHECK_EQ_FLOAT(from.y, game.player.at.y, 0);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, player_at().x, 0);
+    CHECK_EQ_FLOAT(from.y, player_at().y, 0);
     // The spark flies the way the lamplighter walks.
     CHECK(game.spark_left > 0);
-    CHECK(game.spark.velocity.x > 0);
-    CHECK_EQ_FLOAT(0, game.spark.velocity.y, 0);
+    CHECK(thing_of(game.spark)->velocity.x > 0);
+    CHECK_EQ_FLOAT(0, thing_of(game.spark)->velocity.y, 0);
     // Held, the stick walks on, and the button throws no second spark; dragged up, the stick walks up.
     for (int steps = 2; steps <= 10; steps++) {
         CHECK(cog_test_step());
-        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
     }
     cog_test_touch_move(1, (cog_vec2){on_screen->stick_at.x, on_screen->stick_at.y - on_screen->radius});
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(from.y + WALK_SPEED / RATE, game.player.at.y, 0);
+    CHECK_EQ_FLOAT(from.y + WALK_SPEED / RATE, player_at().y, 0);
     // Lifted, it stops.
     cog_test_touch_up(1);
     cog_test_touch_up(2);
     CHECK(cog_test_step());
-    cog_vec2 stopped = game.player.at;
+    cog_vec2 stopped = player_at();
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(stopped.x, game.player.at.x, 0);
-    CHECK_EQ_FLOAT(stopped.y, game.player.at.y, 0);
+    CHECK_EQ_FLOAT(stopped.x, player_at().x, 0);
+    CHECK_EQ_FLOAT(stopped.y, player_at().y, 0);
 }
 
 TEST_CHILD(wickwalk_two_fingers) {
@@ -1092,29 +1120,29 @@ static void gamepad(void) {
     cog_test_gamepad_connect(0);
     CHECK(cog_test_step());
     // The left stick walks.
-    cog_vec2 from = game.player.at;
+    cog_vec2 from = player_at();
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 1);
     for (int steps = 1; steps <= 20; steps++) {
         CHECK(cog_test_step());
-        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, game.player.at.x, 0);
+        CHECK_EQ_FLOAT(from.x + WALK_SPEED * (float)steps / RATE, player_at().x, 0);
     }
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_X, 0);
     // Within the dead zone, it stands; the D-pad walks too.
     cog_test_gamepad_axis(0, COG_GAMEPAD_LEFT_Y, 0.1f);
     CHECK(cog_test_step());
-    cog_vec2 stood = game.player.at;
+    cog_vec2 stood = player_at();
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(stood.y, game.player.at.y, 0);
+    CHECK_EQ_FLOAT(stood.y, player_at().y, 0);
     cog_test_gamepad_button_down(0, COG_GAMEPAD_DPAD_DOWN);
     CHECK(cog_test_step());
-    CHECK_EQ_FLOAT(stood.y - WALK_SPEED / RATE, game.player.at.y, 0);
+    CHECK_EQ_FLOAT(stood.y - WALK_SPEED / RATE, player_at().y, 0);
     cog_test_gamepad_button_up(0, COG_GAMEPAD_DPAD_DOWN);
     // South throws a spark the way the lamplighter last walked, down.
     cog_test_gamepad_button_down(0, COG_GAMEPAD_SOUTH);
     CHECK(cog_test_step());
     cog_test_gamepad_button_up(0, COG_GAMEPAD_SOUTH);
     CHECK(game.spark_left > 0);
-    CHECK(game.spark.velocity.y < 0);
+    CHECK(thing_of(game.spark)->velocity.y < 0);
     // The help names its buttons: Xbox's, for a pad whose name says nothing of its maker.
     CHECK(cog_test_step());
     CHECK_EQ_STR("Stick/D-pad: walk  A: throw spark  Menu: pause", game.controls_line);
@@ -1154,17 +1182,17 @@ static void unfocused(void) {
     CHECK_EQ_STR("Paused\nEsc: play on", game.message_line);
     // Paused, the yard holds still, and focus coming back leaves it paused.
     cog_test_window_focus(true);
-    cog_vec2 from = game.player.at;
+    cog_vec2 from = player_at();
     cog_test_key_down(COG_KEY_D);
     CHECK(cog_test_step());
     CHECK(game.paused);
-    CHECK_EQ_FLOAT(from.x, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(from.x, player_at().x, 0);
     // Esc plays on.
     cog_test_key_down(COG_KEY_ESCAPE);
     CHECK(cog_test_step());
     cog_test_key_up(COG_KEY_ESCAPE);
     CHECK(!game.paused);
-    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, game.player.at.x, 0);
+    CHECK_EQ_FLOAT(from.x + WALK_SPEED / RATE, player_at().x, 0);
 }
 
 TEST_CHILD(wickwalk_unfocused) {
@@ -1182,7 +1210,7 @@ TEST(losing_focus_pauses_the_game_until_esc_plays_on) {
 static void saves(void) {
     CHECK(settle());
     // A spark lights a lantern, scoring 10, and the next level begins with it.
-    probe_point aim = at_pixel(game.lanterns[0].at, (cog_color){});
+    probe_point aim = at_pixel(thing_of(first_of(game.queries.lanterns))->at, (cog_color){});
     cog_test_mouse_move((cog_vec2){(float)aim.x, (float)aim.y});
     cog_test_mouse_button_down(COG_MOUSE_LEFT);
     CHECK(cog_test_step());
@@ -1275,7 +1303,7 @@ typedef struct loss_probes {
 
 // Finds the probes in before: false, failing the test, if one is not there.
 static bool find_probes(loss_probes *p) {
-    p->cloak = at_pixel(game.player.at, cloak_color);
+    p->cloak = at_pixel(player_at(), cloak_color);
     if (memcmp(pixel_in(before, p->cloak.x, p->cloak.y), p->cloak.bytes, 4))
         return probe_fail(__FILE__, __LINE__, "the cloak is not drawn at (%d, %d)", (int)p->cloak.x, (int)p->cloak.y);
     // The score hangs from its top right; its first pixel of the text's colour, row by row from there.
@@ -1335,7 +1363,7 @@ static void loses_device(void) {
     CHECK(cog_test_step());
     cog_test_touch_up(1);
     CHECK(settle());
-    hide_wisps();
+    destroy_wisps();
     loss_probes probes;
     if (!read_frame(before) || !find_probes(&probes)) return;
 

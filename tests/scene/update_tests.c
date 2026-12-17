@@ -1,0 +1,321 @@
+// What cog_scene_update derives, built from entities (api.md, scene; architecture.md, Scene, Transforms and visibility):
+// cog_world_transform with shown on each entity carrying cog_transform, derived top down below what changed, a sibling
+// subtree's chunks left unstamped, an entity outside the tree at its local transform, one without cog_visibility
+// visible; cog_entity_world_transform composing what the next update derives; and, in a child stepping an offscreen
+// cog_test_run, cog_bounds on an entity whose mesh is ready, following it as it moves.
+
+#include "core/core.h"
+#include "scene/scene.h"
+#include "cog.h"
+#include "test.h"
+
+static const cog_vec3 one = {1, 1, 1};
+
+static cog_component left_tag, right_tag;
+
+// Tags putting subtrees in tables, so chunks, of their own.
+static void register_tags(void) {
+    if (left_tag) return;
+    left_tag = cog_component_register("update_left", 0);
+    right_tag = cog_component_register("update_right", 0);
+}
+
+// What an entity is made with: a node under parent where node is set, a transform, a visibility and a tag, each where
+// given.
+typedef struct made {
+    bool node;
+    cog_entity parent;
+    const cog_transform *transform;
+    const cog_visibility *visibility;
+    cog_component tag;
+} made;
+
+// An entity made as made says, drained at once.
+static cog_entity make(cog_world world, made m) {
+    cog_component components[4];
+    const void *values[4];
+    uint32_t count = 0;
+    cog_node links = {.parent = m.parent};
+    if (m.node) components[count] = COG_NODE, values[count++] = &links;
+    if (m.transform) components[count] = COG_TRANSFORM, values[count++] = m.transform;
+    if (m.visibility) components[count] = COG_VISIBILITY, values[count++] = m.visibility;
+    if (m.tag) components[count] = m.tag, values[count++] = nullptr;
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_entity entity;
+    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    return entity;
+}
+
+static cog_transform at(float x, float y, float z) {
+    return (cog_transform){{x, y, z}, cog_quat_identity(), one};
+}
+
+static cog_mat4 local(cog_transform t) {
+    return cog_mat4_trs(t.position, t.rotation, t.scale);
+}
+
+static void check_mat4(cog_mat4 expected, cog_mat4 actual) {
+    for (int i = 0; i < 16; i++) CHECK_EQ_FLOAT(expected.m[i], actual.m[i], 1e-4f);
+}
+
+static const cog_world_transform *derived(cog_world world, cog_entity entity) {
+    return cog_entity_read(world, entity, COG_WORLD_TRANSFORM);
+}
+
+static bool same(cog_entity a, cog_entity b) {
+    return a.index == b.index && a.generation == b.generation;
+}
+
+TEST(an_update_derives_world_transforms_down_the_tree_and_an_entity_outside_it_has_its_local_transform) {
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
+    cog_transform pt = {{1, 2, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.5f), {2, 2, 2}};
+    cog_transform ct = {{0, 3, 1}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, 0.3f), one};
+    cog_transform gt = {{4, 0, 0}, cog_quat_identity(), {1, 2, 3}};
+    cog_transform ot = at(7, 8, 9);
+    cog_entity parent = make(world, (made){.node = true, .transform = &pt});
+    cog_entity child = make(world, (made){.node = true, .parent = parent, .transform = &ct});
+    cog_entity grandchild = make(world, (made){.node = true, .parent = child, .transform = &gt});
+    cog_entity outside = make(world, (made){.transform = &ot});
+    // A node without cog_transform moves nothing below it, and has no world transform of its own.
+    cog_entity bare = make(world, (made){.node = true, .parent = parent});
+    cog_entity below_bare = make(world, (made){.node = true, .parent = bare, .transform = &gt});
+    CHECK(!derived(world, parent));
+    cog_scene_update(scene);
+    cog_mat4 p = local(pt), c = cog_mat4_mul(p, local(ct));
+    check_mat4(p, derived(world, parent)->matrix);
+    check_mat4(c, derived(world, child)->matrix);
+    check_mat4(cog_mat4_mul(c, local(gt)), derived(world, grandchild)->matrix);
+    check_mat4(local(ot), derived(world, outside)->matrix);
+    CHECK(!derived(world, bare));
+    check_mat4(cog_mat4_mul(p, local(gt)), derived(world, below_bare)->matrix);
+    // None carries cog_visibility, so each is visible, and shown.
+    CHECK(derived(world, parent)->shown);
+    CHECK(derived(world, grandchild)->shown);
+    CHECK(derived(world, outside)->shown);
+    CHECK(derived(world, below_bare)->shown);
+
+    // Losing cog_transform loses what was derived from it at the next update.
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_remove(buffer, &outside, 1, COG_TRANSFORM);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    CHECK(derived(world, outside));
+    cog_scene_update(scene);
+    CHECK(!derived(world, outside));
+
+    // A scene destroyed leaves what it derived.
+    cog_scene_destroy(scene);
+    check_mat4(c, derived(world, child)->matrix);
+    cog_world_destroy(world);
+}
+
+// Every entity of the chunks query hands out, in order, into entities, up to max; their count.
+static uint32_t handed_out(cog_query query, cog_entity *entities, uint32_t max, uint32_t *chunks) {
+    uint32_t count, total = 0;
+    const cog_chunk *given = cog_query_chunks(query, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        const cog_entity *ids = (const cog_entity *)((const char *)given[i].base + given[i].offsets[0]);
+        for (uint32_t row = 0; row < given[i].count; row++)
+            if (total < max) entities[total++] = ids[row];
+    }
+    *chunks = count;
+    return total;
+}
+
+static bool listed(cog_entity entity, const cog_entity *list, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        if (same(entity, list[i])) return true;
+    return false;
+}
+
+TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_stamps_no_sibling_subtrees_chunk) {
+    register_tags();
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
+    cog_transform pt = at(1, 0, 0), ct = at(0, 2, 0), st = at(0, 0, 5), sct = at(3, 0, 0);
+    cog_entity parent = make(world, (made){.node = true, .transform = &pt, .tag = left_tag});
+    cog_entity child = make(world, (made){.node = true, .parent = parent, .transform = &ct, .tag = right_tag});
+    cog_entity grandchild = make(world, (made){.node = true, .parent = child, .transform = &ct, .tag = right_tag});
+    cog_entity sibling = make(world, (made){.node = true, .transform = &st});
+    cog_entity sibling_child = make(world, (made){.node = true, .parent = sibling, .transform = &sct});
+    cog_term term = {COG_WORLD_TRANSFORM, COG_TERM_READONLY | COG_TERM_CHANGED};
+    cog_query observed = cog_query_create(world, &term, 1);
+    cog_scene_update(scene);
+    cog_entity seen[16];
+    uint32_t chunks;
+    handed_out(observed, seen, 16, &chunks);
+    // A still world: an update derives nothing, so stamps nothing.
+    cog_scene_update(scene);
+    CHECK_EQ_UINT(0, handed_out(observed, seen, 16, &chunks));
+    cog_mat4 sibling_before = derived(world, sibling_child)->matrix;
+
+    cog_transform *moved = cog_entity_write(world, parent, COG_TRANSFORM);
+    moved->position = (cog_vec3){-4, 1, 0};
+    moved->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 0.7f);
+    // Not yet derived.
+    check_mat4(cog_mat4_mul(cog_mat4_mul(local(pt), local(ct)), local(ct)), derived(world, grandchild)->matrix);
+    cog_scene_update(scene);
+    cog_mat4 p = local(*moved), c = cog_mat4_mul(p, local(ct));
+    check_mat4(p, derived(world, parent)->matrix);
+    check_mat4(c, derived(world, child)->matrix);
+    check_mat4(cog_mat4_mul(c, local(ct)), derived(world, grandchild)->matrix);
+    check_mat4(sibling_before, derived(world, sibling_child)->matrix);
+    // Only the moved subtree's two chunks were stamped: the parent's and its descendants'.
+    uint32_t count = handed_out(observed, seen, 16, &chunks);
+    CHECK_EQ_UINT(2, chunks);
+    CHECK_EQ_UINT(3, count);
+    CHECK(listed(parent, seen, count));
+    CHECK(listed(child, seen, count));
+    CHECK(listed(grandchild, seen, count));
+    cog_scene_destroy(scene);
+    cog_world_destroy(world);
+}
+
+TEST(hiding_a_parent_through_cog_visibility_makes_its_subtree_not_shown_while_its_children_keep_their_own_flag) {
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
+    cog_transform t = at(0, 0, 0);
+    cog_visibility visible = {.visible = true, .layers = 1};
+    cog_entity parent = make(world, (made){.node = true, .transform = &t, .visibility = &visible});
+    cog_entity child = make(world, (made){.node = true, .parent = parent, .transform = &t, .visibility = &visible});
+    cog_entity grandchild = make(world, (made){.node = true, .parent = child, .transform = &t});
+    cog_entity sibling = make(world, (made){.node = true, .transform = &t, .visibility = &visible});
+    cog_scene_update(scene);
+    CHECK(derived(world, grandchild)->shown);
+
+    ((cog_visibility *)cog_entity_write(world, parent, COG_VISIBILITY))->visible = false;
+    cog_scene_update(scene);
+    CHECK(!derived(world, parent)->shown);
+    CHECK(!derived(world, child)->shown);
+    CHECK(!derived(world, grandchild)->shown);
+    CHECK(derived(world, sibling)->shown);
+    CHECK(((const cog_visibility *)cog_entity_read(world, child, COG_VISIBILITY))->visible);
+
+    // Hiding the child too, then showing the parent, leaves the child's subtree hidden.
+    ((cog_visibility *)cog_entity_write(world, child, COG_VISIBILITY))->visible = false;
+    cog_scene_update(scene);
+    ((cog_visibility *)cog_entity_write(world, parent, COG_VISIBILITY))->visible = true;
+    cog_scene_update(scene);
+    CHECK(derived(world, parent)->shown);
+    CHECK(!derived(world, child)->shown);
+    CHECK(!derived(world, grandchild)->shown);
+    ((cog_visibility *)cog_entity_write(world, child, COG_VISIBILITY))->visible = true;
+    cog_scene_update(scene);
+    CHECK(derived(world, grandchild)->shown);
+
+    // A node moved under a hidden one is hidden, and shown again moved out.
+    ((cog_visibility *)cog_entity_write(world, sibling, COG_VISIBILITY))->visible = false;
+    cog_node_set_parent(world, child, sibling);
+    cog_scene_update(scene);
+    CHECK(!derived(world, grandchild)->shown);
+    cog_node_set_parent(world, child, parent);
+    cog_scene_update(scene);
+    CHECK(derived(world, grandchild)->shown);
+    cog_scene_destroy(scene);
+    cog_world_destroy(world);
+}
+
+// Checks that cog_entity_world_transform gives each of the count entities what the next update derives.
+static void check_composed_then_derived(cog_world world, cog_scene scene, const cog_entity *entities, uint32_t count) {
+    cog_mat4 composed[8];
+    for (uint32_t i = 0; i < count; i++) composed[i] = cog_entity_world_transform(world, entities[i]);
+    cog_scene_update(scene);
+    for (uint32_t i = 0; i < count; i++) check_mat4(composed[i], derived(world, entities[i])->matrix);
+}
+
+TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_runs) {
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
+    cog_transform a_t = {{1, 0, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.4f), one};
+    cog_transform b_t = {{0, -3, 2}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 1.1f), {2, 1, 1}};
+    cog_transform n_t = {{0, 5, 0}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, 0.2f), {1, 2, 3}};
+    cog_entity a = make(world, (made){.node = true, .transform = &a_t});
+    cog_entity b = make(world, (made){.node = true, .transform = &b_t});
+    cog_entity node = make(world, (made){.node = true, .parent = a, .transform = &n_t});
+    cog_entity child = make(world, (made){.node = true, .parent = node, .transform = &n_t});
+    cog_entity outside = make(world, (made){.transform = &b_t});
+    cog_entity all[] = {a, b, node, child, outside};
+    check_composed_then_derived(world, scene, all, 5);
+    check_mat4(local(b_t), cog_entity_world_transform(world, outside));
+
+    // Moved by writes, reparented, and a parent destroyed: its children become roots at their local transforms.
+    ((cog_transform *)cog_entity_write(world, a, COG_TRANSFORM))->position = (cog_vec3){-2, 4, 0};
+    check_composed_then_derived(world, scene, all, 5);
+    cog_node_set_parent(world, node, b);
+    ((cog_transform *)cog_entity_write(world, b, COG_TRANSFORM))->scale = (cog_vec3){1, 1, 4};
+    check_composed_then_derived(world, scene, all, 5);
+    check_mat4(cog_mat4_mul(cog_mat4_mul(derived(world, b)->matrix, local(n_t)), local(n_t)),
+               derived(world, child)->matrix);
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_destroy_entities(buffer, &node, 1);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    cog_entity left[] = {a, b, child};
+    check_composed_then_derived(world, scene, left, 3);
+    check_mat4(local(n_t), derived(world, child)->matrix);
+
+    // A stale entity, and one of no world, is at the identity.
+    check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, node));
+    check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, (cog_entity){}));
+    cog_scene_destroy(scene);
+    cog_world_destroy(world);
+}
+
+// ---- bounds, offscreen
+
+#include "offscreen.h"
+
+static void bounding(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_world world = scene_world;
+    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
+    cog_transform t = {{10, 20, 0}, cog_quat_identity(), {100, 50, 1}};
+    cog_mesh none = {};
+    cog_component components[] = {COG_TRANSFORM, COG_MESH};
+    cog_entity entities[2];
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &quad}, 2, &entities[0]);
+    cog_command_buffer_create_entities(buffer, 1, components, (const void *[]){&t, &none}, 2, &entities[1]);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    // The render's prepare updates the scene in each frame; the mesh is ready at one of them.
+    const cog_bounds *bounds;
+    while (!(bounds = cog_entity_read(world, entities[0], COG_BOUNDS))) CHECK(cog_test_step());
+    cog_box expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
+    CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
+    CHECK_EQ_FLOAT(expected.max.y, bounds->box.max.y, 1e-4f);
+    // No mesh ready, no bounds.
+    CHECK(!cog_entity_read(world, entities[1], COG_BOUNDS));
+
+    ((cog_transform *)cog_entity_write(world, entities[0], COG_TRANSFORM))->position = (cog_vec3){-30, 0, 0};
+    CHECK(cog_test_step());
+    t.position = (cog_vec3){-30, 0, 0};
+    expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
+    bounds = cog_entity_read(world, entities[0], COG_BOUNDS);
+    CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
+    CHECK_EQ_FLOAT(expected.max.x, bounds->box.max.x, 1e-4f);
+
+    // Losing the mesh loses the bounds.
+    buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_remove(buffer, entities, 1, COG_MESH);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    CHECK(cog_test_step());
+    CHECK(!cog_entity_read(world, entities[0], COG_BOUNDS));
+}
+
+BODY(bounding)
+
+TEST_CHILD(bounds_meshes) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_bounding);
+}
+
+TEST(an_entity_whose_mesh_is_ready_has_its_bounds_under_its_world_transform_following_it_as_it_moves) {
+    struct test_child child;
+    SPAWN(bounds_meshes, &child);
+    check_child(&child);
+}
