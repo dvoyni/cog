@@ -3,7 +3,8 @@
 // process; then, each in a child stepping an offscreen cog_test_run, a shader reading each visible light's fields
 // through cog:wgsl/scene with its defaults applied, a spot light on a turned child entity placed and aimed by its world
 // transform, lights culled per camera by range and back once in range, a hidden light or a hidden parent switching it
-// off, a light's layers leaving nodes outside them unlit, and cast_shadows changing nothing the forward pipeline draws.
+// off, a light's layers leaving entities outside them unlit, and cast_shadows changing nothing the forward pipeline
+// draws.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -133,18 +134,18 @@ TEST(a_camera_never_updated_has_no_visible_lights_yet) {
 
 #include "offscreen.h"
 
-// A material of a shader made from wgsl, with a legacy instance component of size bytes, none for 0, settled.
+// A material of a shader made from wgsl, with an instance component of size bytes, none for 0, settled.
 static cog_material settled_material(const char *wgsl, uint32_t size) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wgsl, nullptr, 0);
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
                                                                            .shader = shader,
-                                                                           .instance_component = size ? cog_scene_legacy_instance_component(size) : 0,
+                                                                           .instance_component = size ? sized_component(size) : 0,
                                                                        });
     if (!settle_shader(shader)) return (cog_material){};
     return material;
 }
 
-// The vertex stage the test shaders share, passing each node's instance index on.
+// The vertex stage the test shaders share, passing each entity's instance index on.
 #define VERTEX                                                                                                         \
     "#include cog:wgsl/scene\n"                                                                                        \
     "struct Out { @builtin(position) position: vec4f, @location(0) @interpolate(flat) i: u32 }\n"                      \
@@ -154,7 +155,7 @@ static cog_material settled_material(const char *wgsl, uint32_t size) {
 
 // ---- each visible light's fields, read by a shader, with its defaults applied
 
-// Draws one field of the light its instance data's x indexes, picked by its y, scaled into 0..1.
+// Draws one field of the light its instance component's x indexes, picked by its y, scaled into 0..1.
 static const char fields_wgsl[] =
     VERTEX "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
            "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
@@ -171,13 +172,13 @@ static const char fields_wgsl[] =
            "}\n";
 
 // The field squares, one per field, 60 pixels across, from x = -250 in steps of 100.
-static cog_legacy_node field_squares[6];
+static cog_entity field_squares[6];
 
 // Points each field square at light index.
 static void show_light(uint32_t index) {
     for (int i = 0; i < 6; i++) {
         const float instance[4] = {(float)index, (float)i, 0, 0};
-        cog_legacy_node_set_material_instance_data(field_squares[i], 0, COG_BYTES(instance));
+        put(scene_world, field_squares[i], sized_component(16), instance);
     }
 }
 
@@ -195,8 +196,8 @@ static void reading_fields(void) {
     cog_material material = settled_material(fields_wgsl, 16);
     CHECK(material.id);
     for (int i = 0; i < 6; i++) {
-        field_squares[i] = square((cog_legacy_node){}, -250 + 100 * (float)i, 0, material);
-        cog_legacy_node_set_scale(field_squares[i], (cog_vec3){60, 60, 1});
+        field_squares[i] = square((cog_entity){}, -250 + 100 * (float)i, 0, material);
+        transform_of(scene_world, field_squares[i])->scale = (cog_vec3){60, 60, 1};
     }
     // Lights 0 and 2 are zero-filled but for their type; light 1 is a spot light on a turned child entity. Nodes all,
     // so the lights share a table and keep the order they were made in.
@@ -250,19 +251,19 @@ TEST(a_shader_reads_each_visible_lights_fields_with_defaults_and_a_spot_on_a_tur
     check_child(&child);
 }
 
-// ---- the lights each node shares layers with, summed by a shader
+// ---- the lights each entity shares layers with, summed by a shader
 
-// Draws, in red, the intensities of the lights sharing a layer with its node, over 16.
+// Draws, in red, the intensities of the lights sharing a layer with its entity, over 16.
 static const char summing_wgsl[] =
     "#include cog:wgsl/scene\n"
-    "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) node: u32 }\n"
+    "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) entity: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
     "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f {\n"
     "    var sum = 0.0;\n"
     "    for (var l = 0u; l < scene.light_count; l++) {\n"
-    "        if (lights[l].layers & cog_layers(in.node)) != 0u { sum += lights[l].intensity; }\n"
+    "        if (lights[l].layers & cog_layers(in.entity)) != 0u { sum += lights[l].intensity; }\n"
     "    }\n"
     "    return vec4f(sum / 16.0, 0.0, 0.0, 1.0);\n"
     "}\n";
@@ -317,11 +318,11 @@ static void culling(void) {
     cog_material material = settled_material(summing_wgsl, 0);
     CHECK(material.id);
     // A square 100 ahead of each, each on its camera's left: ahead's at its screen's left, behind's at its right.
-    cog_legacy_node seen_ahead = square((cog_legacy_node){}, -80, 0, material);
-    cog_legacy_node_set_transform(seen_ahead, (cog_vec3){-80, 0, -100}, cog_quat_identity(), (cog_vec3){40, 40, 1});
-    cog_legacy_node seen_behind = square((cog_legacy_node){}, -80, 0, material);
-    cog_legacy_node_set_transform(seen_behind, (cog_vec3){-80, 0, 100}, cog_quat_identity(), (cog_vec3){40, 40, 1});
-    cog_legacy_node_set_layers(seen_behind, 2);
+    cog_entity seen_ahead = square((cog_entity){}, -80, 0, material);
+    *transform_of(scene_world, seen_ahead) = (cog_transform){{-80, 0, -100}, cog_quat_identity(), {40, 40, 1}};
+    cog_entity seen_behind = square((cog_entity){}, -80, 0, material);
+    *transform_of(scene_world, seen_behind) = (cog_transform){{-80, 0, 100}, cog_quat_identity(), {40, 40, 1}};
+    put(scene_world, seen_behind, COG_VISIBILITY, &(cog_visibility){true, 2});
     // A point light ahead, one behind, a directional light, and a spot light far to the side, its range of 10 short
     // of either view.
     cog_entity point_ahead = light_at(COG_LIGHT_POINT, 1, (cog_vec3){0, 0, -50});
@@ -383,7 +384,7 @@ static void hiding(void) {
                                                                           .clear_color = {0, 0, 255, 255}}});
     cog_material material = settled_material(summing_wgsl, 0);
     CHECK(material.id);
-    square((cog_legacy_node){}, 0, 0, material);
+    square((cog_entity){}, 0, 0, material);
     // A point light reaching the square, and a directional light under a parent of its own.
     cog_entity point = make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_POINT, .range = 1000}});
     cog_entity parent = make(scene_world, (made){.node = true});
@@ -421,7 +422,7 @@ TEST(a_light_on_a_hidden_entity_or_under_a_hidden_parent_gives_no_light_and_is_n
     check_child(&child);
 }
 
-// ---- a light's layers: a node outside them is unlit by it
+// ---- a light's layers: an entity outside them is unlit by it
 
 static void layering(void) {
     make_bare_scene();
@@ -430,11 +431,12 @@ static void layering(void) {
                                                      .clear_color = {0, 0, 255, 255}}});
     cog_material material = settled_material(summing_wgsl, 0);
     CHECK(material.id);
-    // A point light in layer 1 reaching every node, and a directional light in layer 2.
+    // A point light in layer 1 reaching every entity, and a directional light in layer 2.
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_POINT, .range = 1000}});
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = 2}});
     for (uint32_t layers = 1; layers <= 4; layers++)
-        cog_legacy_node_set_layers(square((cog_legacy_node){}, -240 + 120 * (float)layers, 0, material), layers);
+        put(scene_world, square((cog_entity){}, -240 + 120 * (float)layers, 0, material), COG_VISIBILITY,
+            &(cog_visibility){true, layers});
     PROBE({AT(-120, 0), SUM(1)}, {AT(0, 0), SUM(2)}, {AT(120, 0), SUM(3)}, {AT(240, 0), SUM(0)});
 }
 
@@ -445,7 +447,7 @@ TEST_CHILD(light_layers) {
     run_offscreen(body_layering);
 }
 
-TEST(a_shader_comparing_node_and_light_layers_leaves_a_node_outside_a_lights_layers_unlit_by_it) {
+TEST(a_shader_comparing_entity_and_light_layers_leaves_an_entity_outside_a_lights_layers_unlit_by_it) {
     struct test_child child;
     SPAWN(light_layers, &child);
     check_child(&child);

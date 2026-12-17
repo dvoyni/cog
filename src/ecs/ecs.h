@@ -126,7 +126,7 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 void ecs_command_buffers_destroy(ecs_world *world);
 
 // Applies a taken buffer's commands at once, as a drain would apply it alone, leaving the world's queue as it is, and
-// empties it, still taken: scene's own buffer, which the legacy node calls apply as they record. The number of
+// empties it, still taken: scene's own buffer, which scene's calls on entities apply as they record. The number of
 // commands dropped; 0, failing call, for a stale buffer.
 uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
 

@@ -71,15 +71,14 @@ static cog_material unlit(void) {
                                &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
 }
 
-// A node drawing mesh at x, y, turned by rotation and scaled by scale, with material.
+// An entity drawing mesh at x, y, turned by rotation and scaled by scale, with material.
 static void draw_turned(cog_mesh mesh, float x, float y, cog_quat rotation, float scale, cog_material material) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(node, mesh);
-    cog_legacy_node_set_material(node, material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, y, 0}, rotation, (cog_vec3){scale, scale, scale});
+    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+                (const void *const[]){&(cog_transform){{x, y, 0}, rotation, {scale, scale, scale}}, &mesh, &material},
+                3);
 }
 
-// A node drawing mesh, 100 by 100 for a square from -1 to 1, at x, y, with material.
+// An entity drawing mesh, 100 by 100 for a square from -1 to 1, at x, y, with material.
 static void draw_at(cog_mesh mesh, float x, float y, cog_material material) {
     draw_turned(mesh, x, y, cog_quat_identity(), 50, material);
 }

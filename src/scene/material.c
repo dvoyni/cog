@@ -561,15 +561,6 @@ bool cog_scene_material_ready(cog_material material, cog_component *instance_com
 
 // The attachment.
 
-void cog_legacy_node_set_material(cog_legacy_node node, cog_material material) {
-    cog_scene_node_write(node, COG_MATERIAL, material.id ? &material : nullptr, __func__);
-}
-
-cog_material cog_legacy_node_get_material(cog_legacy_node node) {
-    const cog_material *material = cog_scene_node_get(node, COG_MATERIAL, __func__);
-    return material ? *material : (cog_material){};
-}
-
 // Group 1.
 
 void cog_scene_material_set_group_1(cog_material material, const char *call) {

@@ -13,14 +13,6 @@
 constexpr float default_intensity = 1, default_range = 10;
 constexpr float default_inner_degrees = 30, default_outer_degrees = 45;
 
-void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light) {
-    cog_scene_node_write(node, COG_LIGHT, light, __func__);
-}
-
-const cog_light *cog_legacy_node_get_light(cog_legacy_node node) {
-    return cog_scene_node_get(node, COG_LIGHT, __func__);
-}
-
 const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count) {
     static const char call[] = "cog_scene_get_visible_lights";
     if (count) *count = 0;

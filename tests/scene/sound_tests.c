@@ -1,10 +1,10 @@
-// Sound emitters and the listener (api.md, scene; architecture.md, Scene, Threads and sound, and Audio): the legacy
-// node calls over the components, cog_scene_set_listener's stale scenes, dead entities, handle 0 and background jobs,
-// in this process; then, each in a child stepping an offscreen cog_test_run without an audio device, a looping spatial
-// voice on an emitter entity heard through the mix as each prepare moves it and the listener entity: on the right,
-// lowered by the falloff as the entity or its parent moves away, on the left once the listener entity turns half round,
-// held while the scene is not rendered, followed while hidden, held once the emitter or the listener is removed or the
-// listener taken by another entity or another scene's, and an emitter whose voice has ended removed without a word.
+// Sound emitters and the listener (api.md, scene; architecture.md, Scene, Threads and sound, and Audio):
+// cog_scene_set_listener's stale scenes, dead entities, handle 0 and background jobs, in this process; then, each in a
+// child stepping an offscreen cog_test_run without an audio device, a looping spatial voice on an emitter entity heard
+// through the mix as each update moves it and the listener entity: on the right, lowered by the falloff as the entity
+// or its parent moves away, on the left once the listener entity turns half round, held while the scene is not
+// updated, followed while hidden, held once the emitter or the listener is removed or the listener taken by another
+// entity or another scene's, and an emitter whose voice has ended removed without a word.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -17,52 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// ---- the legacy node calls, stale handles, handle 0 and background jobs
-
-// node's emitter's voice, 0 for none.
-static uint64_t emitter_of(cog_legacy_node node) {
-    const cog_sound_emitter *emitter = cog_scene_node_read(node, COG_SOUND_EMITTER);
-    return emitter ? emitter->voice.id : 0;
-}
-
-TEST(a_legacy_emitter_holds_the_voice_set_in_cog_sound_emitter_and_voice_0_removes_it) {
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    CHECK_EQ_UINT(0, emitter_of(node));
-    cog_legacy_node_set_sound_emitter(node, (cog_voice){7});
-    CHECK_EQ_UINT(7, emitter_of(node));
-    cog_legacy_node_set_sound_emitter(node, (cog_voice){9});
-    CHECK_EQ_UINT(9, emitter_of(node));
-    cog_legacy_node_set_sound_emitter(node, (cog_voice){});
-    CHECK_EQ_UINT(0, emitter_of(node));
-    cog_legacy_node_set_sound_emitter(node, (cog_voice){});
-    CHECK_EQ_UINT(0, emitter_of(node));
-    cog_scene_destroy(scene);
-}
-
-TEST(a_stale_node_is_logged_by_the_sound_calls_and_handle_0_is_ignored_silently) {
-    EXPECT_ERROR("cog_legacy_node_set_sound_emitter: node 0x");
-    EXPECT_ERROR("cog_legacy_node_set_sound_listener: node 0x");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_destroy(node);
-    char expected[96];
-    snprintf(expected, sizeof expected, "cog_legacy_node_set_sound_emitter: node 0x%016llx is stale",
-             (unsigned long long)node.id);
-    cog_legacy_node_set_sound_emitter(node, (cog_voice){7});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    snprintf(expected, sizeof expected, "cog_legacy_node_set_sound_listener: node 0x%016llx is stale",
-             (unsigned long long)node.id);
-    cog_legacy_node_set_sound_listener(node, true);
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
-    cog_legacy_node_set_sound_emitter((cog_legacy_node){}, (cog_voice){7});
-    cog_legacy_node_set_sound_listener((cog_legacy_node){}, true);
-    cog_legacy_node_set_sound_listener((cog_legacy_node){}, false);
-    cog_scene_set_listener((cog_scene){}, (cog_entity){1, 1});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_scene_destroy(scene);
-}
+// ---- cog_scene_set_listener: stale scenes, dead entities, handle 0 and background jobs
 
 TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_world) {
     EXPECT_ERROR("cog_scene_set_listener: scene 0x");
@@ -88,35 +43,26 @@ TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_wo
     cog_scene_destroy(scene);
     cog_scene_set_listener(scene, (cog_entity){});
     CHECK(strstr(cog_get_last_error(), "is stale"));
+    // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
+    cog_scene_set_listener((cog_scene){}, (cog_entity){1, 1});
+    CHECK(strstr(cog_get_last_error(), "is stale"));
     cog_world_destroy(world);
     cog_world_destroy(other);
 }
 
-typedef struct scene_node {
-    cog_scene scene;
-    cog_legacy_node node;
-} scene_node;
-
-// The sound calls an item makes from a background job.
-static bool set_sounds(void *payload, uint32_t) {
-    const scene_node *made = payload;
-    cog_legacy_node_set_sound_emitter(made->node, (cog_voice){7});
-    cog_legacy_node_set_sound_listener(made->node, true);
-    cog_scene_set_listener(made->scene, cog_scene_node_entity(made->node));
+// The scene an item sets its listener of from a background job, to the entity {1, 1}.
+static bool set_listener(void *payload, uint32_t) {
+    cog_scene_set_listener(*(cog_scene *)payload, (cog_entity){1, 1});
     return true;
 }
 
-TEST(sound_calls_from_a_background_job_do_nothing_and_log_it) {
-    EXPECT_ERROR("cog_legacy_node_set_sound_emitter: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_legacy_node_set_sound_listener: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_scene_set_listener: scene and node calls do nothing in a background job");
+TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
+    EXPECT_ERROR("cog_scene_set_listener: scene calls do nothing in a background job");
     cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    scene_node made = {scene, node};
-    cog_job job = cog_job_run(set_sounds, &made, 1, COG_JOB_BACKGROUND);
+    cog_job job = cog_job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
     cog_job_release(job);
-    CHECK_EQ_UINT(0, emitter_of(node));
+    CHECK_EQ_STR("cog_scene_set_listener: scene calls do nothing in a background job", cog_get_last_error());
     cog_scene_destroy(scene);
 }
 
@@ -134,12 +80,12 @@ static cog_sound constant(void) {
     return decoded_from(wav_of(samples, sound_frames, 1));
 }
 
-// The scene the render callback prepares, unless it is left out.
+// The scene the render callback updates, unless it is left out.
 static cog_scene scene;
 static bool left_out;
 
-static void prepare_scene(void *, cog_gfx_texture) {
-    if (!left_out) cog_scene_prepare(scene);
+static void update_scene(void *, cog_gfx_texture) {
+    if (!left_out) cog_scene_update(scene);
 }
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -149,14 +95,14 @@ static void prepare_scene(void *, cog_gfx_texture) {
         return 0;                                                                                                      \
     }
 
-// Runs body offscreen without an audio device, each render preparing the scene.
-static void run_preparing(cog_test_fn body) {
-    cog_on_render(prepare_scene, nullptr);
+// Runs body offscreen without an audio device, each render updating the scene.
+static void run_updating(cog_test_fn body) {
+    cog_on_render(update_scene, nullptr);
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true, .size = {64, 64}}, body,
                                  nullptr));
 }
 
-// Steps once, so the render prepares the scene, then renders 100 frames of the mix and checks them against left and
+// Steps once, so the render updates the scene, then renders 100 frames of the mix and checks them against left and
 // right.
 #define HEAR(left, right)                                                                                              \
     do {                                                                                                               \
@@ -234,7 +180,7 @@ static void make_scene(void) {
     put(emitter, COG_SOUND_EMITTER, &(cog_sound_emitter){voice});
 }
 
-// ---- following: the falloff and the side, a turned listener, a scene not rendered, hidden entities
+// ---- following: the falloff and the side, a turned listener, a scene not updated, hidden entities
 
 static void following(void) {
     make_scene();
@@ -264,7 +210,7 @@ static void following(void) {
 BODY(following)
 
 TEST_CHILD(follows) {
-    run_preparing(body_following);
+    run_updating(body_following);
 }
 
 TEST(an_emitter_entity_and_the_listener_entity_move_the_sound_heard_each_time_their_scene_updates) {
@@ -305,7 +251,7 @@ static void removing(void) {
 BODY(removing)
 
 TEST_CHILD(removes) {
-    run_preparing(body_removing);
+    run_updating(body_removing);
 }
 
 TEST(after_the_emitter_or_the_listener_is_removed_the_voice_or_the_listener_keeps_its_last_place) {
@@ -345,7 +291,7 @@ static void taking(void) {
 BODY(taking)
 
 TEST_CHILD(takes) {
-    run_preparing(body_taking);
+    run_updating(body_taking);
 }
 
 TEST(setting_the_listener_in_a_second_scene_takes_it_from_the_first) {
@@ -375,7 +321,7 @@ static void ending(void) {
 BODY(ending)
 
 TEST_CHILD(ends) {
-    run_preparing(body_ending);
+    run_updating(body_ending);
 }
 
 TEST(an_emitter_whose_voice_has_ended_is_gone_after_the_next_update_and_logs_nothing) {
