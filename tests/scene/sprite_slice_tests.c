@@ -67,11 +67,11 @@ static void slicing(void) {
     cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_NEAREST, 0);
     cog_gfx_sprite sliced = frame(atlas, 0), tiled = frame(atlas, COG_GFX_SPRITE_WRAP);
     // 48 by 48 about the origin: its corners 4 pixels in from each edge, its middle from -20 to 20.
-    sprite_node(sliced, (cog_vec2){48, 48}, 0, 0);
+    sprite_entity(scene_world, sliced, (cog_vec2){48, 48}, 0, 0);
     // 4 wide, less than its borders' 8: each 2 wide, with no centre; from -102 to -98.
-    sprite_node(sliced, (cog_vec2){4, 48}, -100, 0);
+    sprite_entity(scene_world, sliced, (cog_vec2){4, 48}, -100, 0);
     // 28 by 28 from 136 to 164: its centre's 4 columns repeated 5 times at their pixel size between its corners.
-    sprite_node(tiled, (cog_vec2){28, 28}, 150, 0);
+    sprite_entity(scene_world, tiled, (cog_vec2){28, 28}, 150, 0);
     CHECK(settle_sprite(tiled));
     // AT(x, y) reads the pixel whose centre is at x + 0.5, y - 0.5.
     PROBE({AT(-24, 24), RED}, {AT(-21, 21), RED}, {AT(-20, 21), GREEN}, {AT(19, 21), GREEN}, {AT(20, 21), BLUE},
@@ -125,11 +125,11 @@ static void wrapping(void) {
     cog_gfx_sprite linear = quadrants(make_atlas(COG_GFX_FILTER_LINEAR, 0), COG_GFX_SPRITE_WRAP),
                    mipped = quadrants(make_atlas(COG_GFX_FILTER_LINEAR, 3), COG_GFX_SPRITE_WRAP);
     // Three times their pixel size, their texels on the target's pixels: left edges at -111 and 49.
-    sprite_node(linear, (cog_vec2){24, 24}, -99, 1);
-    sprite_node(mipped, (cog_vec2){24, 24}, 61, 1);
+    sprite_entity(scene_world, linear, (cog_vec2){24, 24}, -99, 1);
+    sprite_entity(scene_world, mipped, (cog_vec2){24, 24}, 61, 1);
     // Half a pixel to the right, so a pixel at a seam samples on it: left edges at -211.5 and 148.5.
-    sprite_node(linear, (cog_vec2){24, 24}, -199.5f, 1);
-    sprite_node(mipped, (cog_vec2){24, 24}, 160.5f, 1);
+    sprite_entity(scene_world, linear, (cog_vec2){24, 24}, -199.5f, 1);
+    sprite_entity(scene_world, mipped, (cog_vec2){24, 24}, 160.5f, 1);
     CHECK(settle_sprite(mipped) && settle_sprite(linear));
     // A step of 8-bit sub-texel precision, D3D12's least, 1/256 of a neighbour in linear space: WARP reads 13 of green
     // in red beside a seam, where the sRGB curve is steepest.
@@ -169,23 +169,26 @@ static void batching(void) {
     cog_gfx_atlas atlas = make_atlas(COG_GFX_FILTER_LINEAR, 0);
     cog_gfx_sprite last = white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP, .nine_slice = {4, 4, 4, 4}});
     cog_vec2 size = {40, 40};
-    cog_node plain = sprite_node(white(atlas, (cog_gfx_sprite_desc){}), size, -150, 0),
-             sliced = sprite_node(white(atlas, (cog_gfx_sprite_desc){.nine_slice = {4, 4, 4, 4}}), size, -50, 0),
-             wrapped = sprite_node(white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP}), size, 50, 0),
-             both = sprite_node(last, size, 150, 0);
-    cog_node_set_sprite_color(plain, (cog_color){255, 0, 0, 255});
-    cog_node_set_sprite_color(sliced, (cog_color){0, 255, 0, 255});
-    cog_node_set_sprite_color(wrapped, (cog_color){255, 255, 0, 255});
-    cog_node_set_sprite_color(both, (cog_color){0, 255, 255, 255});
-    cog_scene_inspect(true);
+    cog_entity plain = sprite_entity(scene_world, white(atlas, (cog_gfx_sprite_desc){}), size, -150, 0),
+               sliced = sprite_entity(scene_world, white(atlas, (cog_gfx_sprite_desc){.nine_slice = {4, 4, 4, 4}}),
+                                      size, -50, 0),
+               wrapped = sprite_entity(scene_world, white(atlas, (cog_gfx_sprite_desc){.flags = COG_GFX_SPRITE_WRAP}),
+                                       size, 50, 0),
+               both = sprite_entity(scene_world, last, size, 150, 0);
+    write_sprite_color(scene_world, plain, (cog_color){255, 0, 0, 255});
+    write_sprite_color(scene_world, sliced, (cog_color){0, 255, 0, 255});
+    write_sprite_color(scene_world, wrapped, (cog_color){255, 255, 0, 255});
+    write_sprite_color(scene_world, both, (cog_color){0, 255, 255, 255});
+    scene_inspect(true);
     CHECK(settle_sprite(last));
     PROBE({AT(-150, 0), RED}, {AT(-169, 19), RED}, {AT(-50, 0), GREEN}, {AT(-69, 19), GREEN}, {AT(50, 0), YELLOW},
           {AT(31, 19), YELLOW}, {AT(150, 0), CYAN}, {AT(131, 19), CYAN}, {AT(100, 0), NAVY});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(cog_node_get_material(plain).id, pass->draws[0].material.id);
+    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, plain, COG_MATERIAL))->id,
+                  pass->draws[0].material.id);
 }
 
 BODY(batching)
@@ -203,25 +206,32 @@ TEST(plain_9_slice_and_wrapped_sprites_of_one_atlas_tinted_differently_are_one_d
 
 // ---- a dissolve material including cog:wgsl/sprite: slices and repeats intact, its own field applied, one draw
 
-// Draws each node's sprite as cog:shaders/sprite does, dissolving the part of its quad left of its own threshold.
+// Draws each entity's sprite as cog:shaders/sprite does, from the sprite's data, dissolving the part of its quad left
+// of the threshold its own component, its material's instance component, holds.
 static const char dissolve_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/sprite\n"
-    "struct Dissolve { sprite: CogSprite, threshold: f32 }\n"
+    "struct Dissolve { threshold: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Dissolve>;\n"
     "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct F { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) i: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f) -> F {\n"
-    "    let at = cog_sprite_position(instances[i].sprite, p);\n"
-    "    return F(scene.projection * scene.view * nodes[i].world * vec4f(at, 1.0), uv, i);\n"
+    "    let at = cog_sprite_position(i, p);\n"
+    "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), uv, i);\n"
     "}\n"
     "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
-    "    let d = instances[f.i];\n"
-    "    let color = cog_sprite_sample(d.sprite, f.uv, atlas_texture, atlas_sampler) * cog_sprite_color(d.sprite);\n"
-    "    if f.uv.x < d.threshold { discard; }\n"
+    "    let color = cog_sprite_sample(f.i, f.uv, atlas_texture, atlas_sampler) * cog_sprite_color(cog_sprite(f.i));\n"
+    "    if f.uv.x < instances[cog_slot(f.i)].threshold { discard; }\n"
     "    return color;\n"
     "}\n";
+
+// The dissolve's own component: how far across its sprite, 0..1, it is gone.
+static cog_component threshold_component(void) {
+    static cog_component component;
+    if (!component) component = cog_component_register("sprite_slice_tests:threshold", sizeof(float));
+    return component;
+}
 
 static void dissolving(void) {
     make_scene_clearing_to(navy);
@@ -231,24 +241,24 @@ static void dissolving(void) {
     cog_material_desc desc = {.shader = shader,
                               .blend = COG_GFX_BLEND_ALPHA,
                               .no_depth_write = true,
-                              .instance_size = COG_SPRITE_INSTANCE_SIZE + 16};
+                              .instance_component = threshold_component()};
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &desc);
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
     // The frame 48 by 48 from -124 to -76, its left quarter dissolved; the quadrants 24 by 24 from 88 to 112, top at
     // 13, the left half dissolved.
-    cog_node a = cog_node_create(scene, (cog_node){}), b = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(a, dissolve);
-    cog_node_set_material(b, dissolve);
-    cog_node_set_sprite(a, sliced, (cog_vec2){48, 48});
-    cog_node_set_sprite(b, wrapped, (cog_vec2){24, 24});
-    cog_node_set_position(a, (cog_vec3){-100, 0, 0});
-    cog_node_set_position(b, (cog_vec3){100, 1, 0});
-    const float quarter = 0.25f, half = 0.5f;
-    cog_node_set_material_instance_data(a, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(quarter));
-    cog_node_set_material_instance_data(b, COG_SPRITE_INSTANCE_SIZE, COG_BYTES(half));
-    cog_scene_inspect(true);
+    // Entities given their sprite, then their material and their own thresholds in one buffer.
+    cog_entity entities[] = {sprite_entity(scene_world, sliced, (cog_vec2){48, 48}, -100, 0),
+                             sprite_entity(scene_world, wrapped, (cog_vec2){24, 24}, 100, 1)};
+    const cog_material materials[] = {dissolve, dissolve};
+    const float thresholds[] = {0.25f, 0.5f};
+    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer_add(buffer, entities, 2, COG_MATERIAL, materials);
+    cog_command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
+    cog_world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
     PROBE({AT(-124, 23), NAVY}, {AT(-113, 0), NAVY}, {AT(-112, 0), WHITE}, {AT(-101, 0), WHITE},
@@ -257,7 +267,7 @@ static void dissolving(void) {
           // The quadrants: gone up to 12 pixels in, then its second repeat's right half and its third whole.
           {AT(99, 11), NAVY}, {AT(100, 11), GREEN}, {AT(103, 11), GREEN}, {AT(104, 11), RED}, {AT(108, 11), GREEN},
           {AT(104, -10), BLUE}, {AT(111, -10), YELLOW}, {AT(112, 0), NAVY});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(dissolve.id, pass->draws[0].material.id);
@@ -271,7 +281,7 @@ TEST_CHILD(dissolves) {
     run_offscreen(body_dissolving);
 }
 
-TEST(a_dissolve_material_including_the_sprite_wgsl_keeps_slices_and_repeats_applies_its_own_field_and_is_one_draw) {
+TEST(a_dissolve_material_reading_the_sprites_data_and_its_own_keeps_slices_and_repeats_applies_its_field_in_one_draw) {
     struct test_child child;
     SPAWN(dissolves, &child);
     check_child(&child);

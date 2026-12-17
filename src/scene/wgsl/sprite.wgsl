@@ -1,11 +1,12 @@
-// cog:wgsl/sprite: CogSprite, the instance data a sprite node's material reads at offset 0, which cog_node_set_sprite
-// writes (api.md, scene; architecture.md, Scene, Sprites), and its place, colour, UV, 9-slice and wrapping
-// (architecture.md, Graphics (gfx), Atlases). COG_SPRITE_INSTANCE_SIZE, 64, is its size, so a custom sprite material's
-// own fields follow it, and its shader draws the sprite as the built-in one does, through cog_sprite_position,
-// cog_sprite_sample and cog_sprite_color:
-//     struct Dissolve { sprite: CogSprite, threshold: f32 }
+// cog:wgsl/sprite: CogSprite, an entity's cog_sprite_data, which cog_scene_update derives from its cog_sprite (api.md,
+// scene; architecture.md, Scene, Sprites), its binding in group 0, the mirror by slot, and its place, colour, UV,
+// 9-slice and wrapping (architecture.md, Graphics (gfx), Atlases). A custom sprite material's shader draws the sprite
+// as the built-in one does, through cog_sprite_position, cog_sprite_sample and cog_sprite_color, each finding the
+// draw's instance's sprite by its instance index; its own fields are its material's instance component:
+//     struct Dissolve { threshold: f32 }
 //     @group(0) @binding(2) var<storage> instances: array<Dissolve>;
-// A node playing a flipbook (architecture.md, Scene, Flipbooks) shows its current frame: cog_sprite_position and
+// read as instances[cog_slot(instance)].
+// An entity playing a flipbook (architecture.md, Scene, Flipbooks) shows its current frame: cog_sprite_position and
 // cog_sprite_sample take its page, UV, size and pivot through cog_sprite_frame, so a custom shader draws flipbooks
 // unchanged.
 
@@ -19,8 +20,16 @@ struct CogSprite {
     page: u32,         // its page: the layer of its atlas's texture
     flags: u32,        // cog_gfx_sprite_flags, and COG_SPRITE_PIXEL_SIZE
     color: u32,        // multiplies it: sRGB-encoded R, G, B with linear alpha, one byte each from the lowest, as
-                       // unpack4x8unorm reads them; white by default
-    node: u32,         // its node's index in nodes, which scene writes as it draws
+                       // unpack4x8unorm reads them
+    reserved: u32,
+}
+
+// The mirror's sprites, by slot.
+@group(0) @binding(8) var<storage> sprites: array<CogSprite>;
+
+// The sprite of the draw's instance, as its cog_sprite gives it.
+fn cog_sprite(instance: u32) -> CogSprite {
+    return sprites[cog_slot(instance)];
 }
 
 // COG_GFX_SPRITE_WRAP: the sprite repeats to fill its size.
@@ -42,11 +51,13 @@ fn cog_animation_f32(index: u32) -> f32 {
     return bitcast<f32>(animation_data[index]);
 }
 
-// The sprite its node shows: while the node plays a flipbook, its current frame's page, UV and pivot, and its size
-// where the sprite takes its pixel size; the frame is the first whose end lies past the time into the flipbook, else
-// the last. Colour, 9-slice and flags stay the sprite's. Any other animation, or none, leaves the sprite as it is.
-fn cog_sprite_frame(sprite: CogSprite) -> CogSprite {
-    let animation = nodes[sprite.node].animation;
+// The sprite the draw's instance shows: while its entity plays a flipbook, its current frame's page, UV and pivot, and
+// its size where the sprite takes its pixel size; the frame is the first whose end lies past the time into the
+// flipbook, else the last. Colour, 9-slice and flags stay the sprite's. Any other animation, or none, leaves the sprite
+// as it is.
+fn cog_sprite_frame(instance: u32) -> CogSprite {
+    let sprite = cog_sprite(instance);
+    let animation = cog_animations(instance).animation;
     let offset = animation.data_offset;
     if animation.duration <= 0.0 || animation_data[offset] != COG_FLIPBOOK { return sprite; }
     let time = cog_animation_time(animation);
@@ -68,10 +79,10 @@ fn cog_sprite_frame(sprite: CogSprite) -> CogSprite {
     return shown;
 }
 
-// The point of the sprite's mesh at position, in its node: the 1 by 1 quad scaled to its size, around its pivot, those
-// of its flipbook's current frame while its node plays one.
-fn cog_sprite_position(sprite: CogSprite, position: vec3f) -> vec3f {
-    let shown = cog_sprite_frame(sprite);
+// The point of the draw's instance's mesh at position, in its entity: the 1 by 1 quad scaled to its sprite's size,
+// around its pivot, those of its flipbook's current frame while its entity plays one.
+fn cog_sprite_position(instance: u32, position: vec3f) -> vec3f {
+    let shown = cog_sprite_frame(instance);
     return vec3f((position.xy - shown.pivot) * shown.size, position.z);
 }
 
@@ -118,12 +129,12 @@ fn cog_sprite_uv(sprite: CogSprite, uv: vec2f, page: vec2f) -> vec4f {
     return sprite.uv.xyxy + cog_sprite_pixel(sprite, uv, sprite.uv.zw * page) / page.xyxy;
 }
 
-// The sprite's atlas at uv on its quad, sliced and wrapped, choosing its mip from the unbroken point so seams read the
-// level their neighbours do; the atlas's padding, filled from the opposite edges for a sprite that wraps, keeps
-// filtering across them right. Its flipbook's current frame while its node plays one. It takes derivatives, so a
-// fragment stage calls it in uniform control flow, before any discard.
-fn cog_sprite_sample(sprite: CogSprite, uv: vec2f, atlas: texture_2d_array<f32>, atlas_sampler: sampler) -> vec4f {
-    let shown = cog_sprite_frame(sprite);
+// The atlas of the draw's instance's sprite at uv on its quad, sliced and wrapped, choosing its mip from the unbroken
+// point so seams read the level their neighbours do; the atlas's padding, filled from the opposite edges for a sprite
+// that wraps, keeps filtering across them right. Its flipbook's current frame while its entity plays one. It takes
+// derivatives, so a fragment stage calls it in uniform control flow, before any discard.
+fn cog_sprite_sample(instance: u32, uv: vec2f, atlas: texture_2d_array<f32>, atlas_sampler: sampler) -> vec4f {
+    let shown = cog_sprite_frame(instance);
     let at = cog_sprite_uv(shown, uv, vec2f(textureDimensions(atlas)));
     return textureSampleGrad(atlas, atlas_sampler, at.xy, shown.page, dpdx(at.zw), dpdy(at.zw));
 }

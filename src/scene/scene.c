@@ -1,282 +1,162 @@
-// Scenes and their nodes: each scene's tree under its root, local transforms and world transforms, and the attachment
-// kinds' packed tables (api.md, scene; architecture.md, Scene and Errors).
+// Scenes over worlds (api.md, scene; architecture.md, Scene and Errors).
 //
-// Every scene's nodes share one pool of slots, so a node's handle, its slot index in bits 0 to 31 and its slot's counter
-// in bits 32 to 63, leads straight to its data. A slot's counter grows as its node is destroyed, which makes the old
-// handle stale; a slot whose counter wraps to 0 is never used again, and no live node has counter 0, so no handle is 0.
-// Freed slots are reused last freed first, so siblings keep their creation order by a sequence number of their own.
+// A scene is an object over a world, one per world, which scene finds in its own list of scenes. The world knows
+// nothing of it: whoever creates a scene destroys it, before its world, and a scene whose world is gone does nothing
+// but log until it is destroyed. Its calls on entities write components through the scene's own command buffer and
+// apply it at once, so every call after sees what they did.
 //
-// Each node keeps its world transform once computed. A change to a node's local transform or parent marks it and its
-// subtree, and a read computes the marked nodes from its node up to the first unmarked one, top down; the rest of a
-// subtree waits for its own reads. A marked node's subtree is always marked too, so marking stops where it finds one.
-//
-// Node and scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and
-// render reads them, never at once. So nothing here locks, and a call from a background job's item does nothing.
+// Scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and render
+// reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
 #include "core/core.h"
+#include "ecs/ecs.h"
 #include "scene/scene.h"
 #include "cog.h"
 
 #include <inttypes.h>
 #include <string.h>
 
-// No slot: a root's parent, a missing child or sibling, the end of the free list.
-constexpr uint32_t none = UINT32_MAX;
-
-static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
-    [COG_SCENE_CAMERA] = sizeof(cog_scene_camera),
-    [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
-    [COG_SCENE_MATERIAL] = sizeof(cog_material),
-    [COG_SCENE_ANIMATION] = sizeof(cog_scene_animations),
-    [COG_SCENE_LIGHT] = sizeof(cog_light),
-    [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
-    [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
+// Scene's components (architecture.md, ECS, Components), registered before main() in the order of their public ids,
+// so before any of the game's.
+static const struct {
+    cog_component id;
+    const char *name;
+    uint32_t size;
+} components[] = {
+    {COG_TRANSFORM, "cog_transform", sizeof(cog_transform)},
+    {COG_NODE, "cog_node", sizeof(cog_node)},
+    {COG_VISIBILITY, "cog_visibility", sizeof(cog_visibility)},
+    {COG_MESH, "cog_mesh", sizeof(cog_mesh)},
+    {COG_MATERIAL, "cog_material", sizeof(cog_material)},
+    {COG_CAMERA, "cog_camera", sizeof(cog_camera)},
+    {COG_LIGHT, "cog_light", sizeof(cog_light)},
+    {COG_SPRITE, "cog_sprite", sizeof(cog_sprite)},
+    {COG_TEXT, "cog_text", sizeof(cog_text)},
+    {COG_SOUND_EMITTER, "cog_sound_emitter", sizeof(cog_sound_emitter)},
+    {COG_ANIMATION_STATE, "cog_animation_state", sizeof(cog_animation_state)},
+    {COG_WORLD_TRANSFORM, "cog_world_transform", sizeof(cog_world_transform)},
+    {COG_BOUNDS, "cog_bounds", sizeof(cog_bounds)},
+    {COG_SPRITE_DATA, "cog_sprite_data", sizeof(cog_sprite_data)},
+    {COG_TEXT_DATA, "cog_text_data", sizeof(cog_text_data)},
 };
 
-static void release_mesh(void *record) {
-    cog_scene_text_release(record);
+// This file holds cog_scene_create, and scene_render_default, which cog_run's loop calls, so a static link of any game
+// brings this along.
+[[gnu::constructor]] static void register_components(void) {
+    for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
+        cog_component id = cog_component_register(components[i].name, components[i].size);
+        if (id != components[i].id)
+            cog_fail_later("%s is component %u, not %u: a component was registered before scene's", components[i].name,
+                           id, components[i].id);
+    }
 }
 
-// What a kind's record holds beyond itself, let go as the record goes, or its scene: a text node's text and mesh.
-static void (*const record_releases[COG_SCENE_KIND_COUNT])(void *record) = {
-    [COG_SCENE_MESH] = release_mesh,
+// The terms of the queries cameras, lights and picking keep.
+static const struct {
+    cog_term terms[3];
+    uint32_t count;
+} query_terms[SCENE_QUERY_COUNT] = {
+    [SCENE_QUERY_CAMERAS] = {{{COG_CAMERA, COG_TERM_READONLY}}, 1},
+    [SCENE_QUERY_LIGHTS] = {{{COG_LIGHT, COG_TERM_READONLY}, {COG_WORLD_TRANSFORM, COG_TERM_READONLY}}, 2},
+    [SCENE_QUERY_PICKS] = {{{COG_BOUNDS, COG_TERM_READONLY},
+                            {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
+                            {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+                           3},
 };
 
 typedef struct scene {
     cog_scene handle;
-    uint32_t root;
-    cog_scene_table tables[COG_SCENE_KIND_COUNT];
-    cog_scene_render *render;
-    cog_scene_debug debug;
+    cog_world world;
+    cog_command_buffer buffer;
+    scene_tree tree;
+    scene_derived *derived;
+    scene_sprites *sprites;
+    scene_texts *texts;
+    scene_sounds *sounds;
+    cog_query queries[SCENE_QUERY_COUNT];
+    scene_render *render;
+    scene_debug debug;
 } scene;
-
-typedef struct node {
-    scene *scene;     // NULL for a free slot
-    uint32_t counter; // the live node's; for a free slot, the next node's
-    uint64_t created; // the node's place in creation order, across all scenes
-    // Slots, or none. Children in creation order. A free slot's next_sibling is the next free one.
-    uint32_t parent, first_child, last_child, prev_sibling, next_sibling;
-    bool visible;
-    bool marked; // its world transform is to be computed again
-    uint32_t layers;
-    uint64_t user_data;
-    uint32_t kinds;                         // a bit per cog_scene_kind it carries
-    uint32_t records[COG_SCENE_KIND_COUNT]; // its record's index in each kind's table it carries
-    cog_vec3 position;
-    cog_quat rotation;
-    cog_vec3 scale;
-    cog_mat4 world; // its world transform, unless marked
-    // Its material instance data as written so far, from offset 0; what was never written reads zero.
-    unsigned char *instance;
-    uint32_t instance_size;
-} node;
 
 static cog_handles scenes = {.name = "scene"};
 
-// The live scenes in the order they were created, which the default render draws them in.
+// The live scenes in the order they were created, which the default render draws them in, and which a world's scene
+// is found in.
 static struct {
     scene **scenes;
     uint32_t count, capacity;
 } created;
 
-// For core's stale-handle message only: nodes keep their own slots.
-static const cog_handles nodes_named = {.name = "node"};
-
-static struct {
-    node *nodes;
-    uint32_t count, capacity;
-    uint32_t first_free;
-    uint64_t created; // nodes created so far
-    uint64_t computed; // world transforms computed so far
-} pool = {.first_free = none};
-
-static cog_node handle_of(uint32_t slot) {
-    return (cog_node){(uint64_t)pool.nodes[slot].counter << 32 | slot};
-}
-
 // False, failing call, on a background job's item.
 static bool usable(const char *call) {
     if (!cog_job_in_background_item()) return true;
-    cog_fail_at_call(call, "scene and node calls do nothing in a background job");
+    cog_fail_at_call(call, "scene calls do nothing in a background job");
     return false;
 }
 
-// The live node id names, or NULL, silently.
-static node *live(cog_node id) {
-    uint32_t slot = (uint32_t)id.id, counter = (uint32_t)(id.id >> 32);
-    if (slot >= pool.count || !pool.nodes[slot].scene || pool.nodes[slot].counter != counter) return nullptr;
-    return &pool.nodes[slot];
+// s's world, NULL where it is gone, failing call, where given.
+static ecs_world *world_of(const scene *s, const char *call) {
+    ecs_world *world = ecs_world_get(s->world, nullptr);
+    if (!world && call)
+        cog_fail_at_call(call, "the world 0x%016" PRIx64 " of scene 0x%016" PRIx64 " is destroyed", s->world.id,
+                         s->handle.id);
+    return world;
 }
 
-// The live node id names, or NULL: silently for 0, failing call otherwise.
-static node *find(cog_node id, const char *call) {
-    if (!id.id || !usable(call)) return nullptr;
-    node *n = live(id);
-    if (!n) cog_handle_fail_stale(&nodes_named, id.id, call);
-    return n;
+// The scene id names whose world lives, or NULL: silently for 0, failing call otherwise. From any thread.
+static scene *live_scene(cog_scene id, const char *call) {
+    scene *s = cog_handle_get(&scenes, id.id, call, nullptr);
+    return s && world_of(s, call) ? s : nullptr;
 }
 
-// The scene id names, or NULL: silently for 0, failing call otherwise.
+// live_scene for a scene call, which a background job's item may not make.
 static scene *find_scene(cog_scene id, const char *call) {
-    if (!id.id || !usable(call)) return nullptr;
-    return cog_handle_get(&scenes, id.id, call, nullptr);
+    return id.id && usable(call) ? live_scene(id, call) : nullptr;
 }
 
-// Puts slot among parent's children at its place in creation order.
-static void link(uint32_t slot, uint32_t parent) {
-    node *n = &pool.nodes[slot], *p = &pool.nodes[parent];
-    uint32_t prev = p->last_child;
-    while (prev != none && pool.nodes[prev].created > n->created) prev = pool.nodes[prev].prev_sibling;
-    uint32_t next = prev != none ? pool.nodes[prev].next_sibling : p->first_child;
-    n->parent = parent;
-    n->prev_sibling = prev;
-    n->next_sibling = next;
-    if (prev != none) pool.nodes[prev].next_sibling = slot;
-    else p->first_child = slot;
-    if (next != none) pool.nodes[next].prev_sibling = slot;
-    else p->last_child = slot;
+// The scene over world, NULL for none.
+static scene *scene_over(cog_world world) {
+    for (uint32_t i = 0; i < created.count; i++)
+        if (created.scenes[i]->world.id == world.id) return created.scenes[i];
+    return nullptr;
 }
 
-// A new node of s under parent, or none, last among its children.
-static uint32_t new_node(scene *s, uint32_t parent) {
-    uint32_t slot = pool.first_free, counter = 1;
-    if (slot != none) {
-        pool.first_free = pool.nodes[slot].next_sibling;
-        counter = pool.nodes[slot].counter;
-    } else {
-        if (pool.count == pool.capacity) {
-            pool.capacity = pool.capacity ? pool.capacity * 2 : 64;
-            pool.nodes = cog_realloc(pool.nodes, pool.capacity * sizeof *pool.nodes);
-        }
-        slot = pool.count++;
-    }
-    node *n = &pool.nodes[slot];
-    *n = (node){
-        .scene = s,
-        .counter = counter,
-        .created = pool.created++,
-        .parent = none,
-        .first_child = none,
-        .last_child = none,
-        .prev_sibling = none,
-        .next_sibling = none,
-        .visible = true,
-        .layers = 1,
-        .rotation = cog_quat_identity(),
-        .scale = {1, 1, 1},
-        .marked = true,
-    };
-    if (parent != none) link(slot, parent);
-    return slot;
+// Applies what s's buffer holds, at once.
+static void apply(scene *s) {
+    ecs_command_buffer_apply(s->buffer, "cog_scene_update");
 }
 
-static void *record_at(cog_scene_table *table, cog_scene_kind kind, uint32_t index) {
-    return table->records + (size_t)index * record_sizes[kind];
-}
-
-// n's record of kind, or NULL if it has none.
-static void *record_of(node *n, cog_scene_kind kind) {
-    return n->kinds & 1u << kind ? record_at(&n->scene->tables[kind], kind, n->records[kind]) : nullptr;
-}
-
-// Removes slot's record of kind, if it has one, moving the table's last record into its place.
-static void detach(uint32_t slot, cog_scene_kind kind) {
-    node *n = &pool.nodes[slot];
-    if (!(n->kinds & 1u << kind)) return;
-    n->kinds &= ~(1u << kind);
-    cog_scene_table *table = &n->scene->tables[kind];
-    uint32_t index = n->records[kind], last = --table->count;
-    if (record_releases[kind]) record_releases[kind](record_at(table, kind, index));
-    if (index == last) return;
-    memcpy(record_at(table, kind, index), record_at(table, kind, last), record_sizes[kind]);
-    table->nodes[index] = table->nodes[last];
-    pool.nodes[(uint32_t)table->nodes[index].id].records[kind] = index;
-}
-
-// Frees a node's slot once its children are gone, with the records its kind bits name unless its whole scene goes,
-// tables and all.
-static void free_slot(uint32_t slot, bool scene_goes) {
-    node *n = &pool.nodes[slot];
-    if (!scene_goes)
-        for (uint32_t kinds = n->kinds; kinds; kinds &= kinds - 1) detach(slot, (cog_scene_kind)__builtin_ctz(kinds));
-    cog_free(n->instance);
-    n->instance = nullptr;
-    n->scene = nullptr;
-    if (++n->counter == 0) return;
-    n->next_sibling = pool.first_free;
-    pool.first_free = slot;
-}
-
-// Frees top and everything under it, each node after its children, without recursing. top is already out of its
-// parent's children.
-static void free_subtree(uint32_t top, bool scene_goes) {
-    uint32_t slot = top;
-    for (;;) {
-        while (pool.nodes[slot].first_child != none) slot = pool.nodes[slot].first_child;
-        uint32_t parent = pool.nodes[slot].parent, next = pool.nodes[slot].next_sibling;
-        free_slot(slot, scene_goes);
-        if (slot == top) return;
-        // slot was its parent's first child.
-        pool.nodes[parent].first_child = next;
-        slot = next != none ? next : parent;
-    }
-}
-
-// Takes slot out of its parent's children.
-static void unlink(uint32_t slot) {
-    node *n = &pool.nodes[slot], *p = &pool.nodes[n->parent];
-    if (n->prev_sibling != none) pool.nodes[n->prev_sibling].next_sibling = n->next_sibling;
-    else p->first_child = n->next_sibling;
-    if (n->next_sibling != none) pool.nodes[n->next_sibling].prev_sibling = n->prev_sibling;
-    else p->last_child = n->prev_sibling;
-}
-
-// Marks top's world transform and its subtree's to be computed again, skipping subtrees already marked.
-static void mark(uint32_t top) {
-    for (uint32_t slot = top, next; slot != none; slot = next) {
-        node *n = &pool.nodes[slot];
-        next = none;
-        if (!n->marked) {
-            n->marked = true;
-            next = n->first_child;
-        }
-        // Without a child to go down to, the next sibling of slot or of the nearest node above it, below top.
-        while (next == none && slot != top) {
-            next = pool.nodes[slot].next_sibling;
-            if (next == none) slot = pool.nodes[slot].parent;
-        }
-    }
-}
-
-// slot's world transform, computing it and the marked nodes above it first.
-static cog_mat4 world_of(uint32_t slot) {
-    if (!pool.nodes[slot].marked) return pool.nodes[slot].world;
-    uint32_t depth = 0;
-    for (uint32_t above = slot; above != none && pool.nodes[above].marked; above = pool.nodes[above].parent) depth++;
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
-    uint32_t *path = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, depth);
-    for (uint32_t i = 0, above = slot; i < depth; i++, above = pool.nodes[above].parent) path[i] = above;
-    while (depth) {
-        node *n = &pool.nodes[path[--depth]];
-        cog_mat4 local = cog_mat4_trs(n->position, n->rotation, n->scale);
-        n->world = n->parent != none ? cog_mat4_mul(pool.nodes[n->parent].world, local) : local;
-        n->marked = false;
-        pool.computed++;
-    }
-    cog_arena_reset_to(arena, start);
-    return pool.nodes[slot].world;
+// Sets entity's component to value, adding it where it lacks it, or removes it for a NULL value, at once.
+static void put(scene *s, cog_entity entity, cog_component component, const void *value) {
+    if (value) cog_command_buffer_set_or_add(s->buffer, &entity, 1, component, value);
+    else cog_command_buffer_remove(s->buffer, &entity, 1, component);
+    apply(s);
 }
 
 // Scenes.
 
-cog_scene cog_scene_create(void) {
-    if (!usable(__func__)) return (cog_scene){};
-    cog_scene_embed();
+cog_scene cog_scene_create(cog_world world) {
+    if (!world.id || !usable(__func__)) return (cog_scene){};
+    if (!ecs_world_use(world, __func__)) return (cog_scene){};
+    const scene *over = scene_over(world);
+    if (over) {
+        cog_fail_at_call(__func__, "world 0x%016" PRIx64 " has a scene already, scene 0x%016" PRIx64, world.id,
+                         over->handle.id);
+        return (cog_scene){};
+    }
+    scene_embed();
     scene *s = cog_alloc_zero(sizeof *s);
     s->handle = (cog_scene){cog_handle_make(&scenes, s)};
-    s->root = new_node(s, none);
-    s->render = cog_scene_render_make();
+    s->world = world;
+    s->buffer = cog_world_get_command_buffer(world);
+    scene_tree_make(&s->tree, world);
+    s->derived = scene_derived_make(world);
+    s->sprites = scene_sprites_make(world);
+    s->texts = scene_texts_make(world);
+    s->sounds = scene_sounds_make(world);
+    for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++)
+        s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
+    s->render = scene_render_make(world);
     s->debug.layers = UINT32_MAX;
     if (created.count == created.capacity) {
         created.capacity = created.capacity ? created.capacity * 2 : 4;
@@ -293,295 +173,128 @@ void cog_scene_destroy(cog_scene id) {
     uint32_t i = 0;
     while (created.scenes[i] != s) i++;
     memmove(&created.scenes[i], &created.scenes[i + 1], (--created.count - i) * sizeof *created.scenes);
-    free_subtree(s->root, true);
-    for (cog_scene_kind kind = 0; kind < COG_SCENE_KIND_COUNT; kind++) {
-        if (record_releases[kind])
-            for (uint32_t i = 0; i < s->tables[kind].count; i++)
-                record_releases[kind](record_at(&s->tables[kind], kind, i));
-        cog_free(s->tables[kind].records);
-        cog_free(s->tables[kind].nodes);
-    }
-    cog_scene_render_free(s->render);
-    cog_scene_debug_free(&s->debug);
+    // A world destroyed took the buffer and the queries with it.
+    if (world_of(s, nullptr)) cog_command_buffer_discard(s->buffer);
+    scene_tree_free(&s->tree, s->world);
+    scene_derived_free(s->derived);
+    scene_sprites_free(s->sprites);
+    scene_texts_free(s->texts);
+    scene_sounds_free(s->sounds);
+    for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
+    scene_render_free(s->render);
+    scene_debug_free(&s->debug);
     cog_free(s);
 }
 
-cog_node cog_scene_get_root(cog_scene id) {
-    scene *s = find_scene(id, __func__);
-    return s ? handle_of(s->root) : (cog_node){};
+scene_tree *scene_tree_of(cog_world world, const char *call) {
+    scene *s = scene_over(world);
+    if (s) return &s->tree;
+    cog_fail_at_call(call, "world 0x%016" PRIx64 " has no scene", world.id);
+    return nullptr;
 }
 
-// Nodes.
-
-cog_node cog_node_create(cog_scene id, cog_node parent) {
-    scene *s = find_scene(id, __func__);
-    if (!s) return (cog_node){};
-    uint32_t parent_slot = s->root;
-    if (parent.id) {
-        node *p = find(parent, __func__);
-        if (!p) return (cog_node){};
-        if (p->scene != s) {
-            cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is in another scene than scene 0x%016" PRIx64,
-                             parent.id, id.id);
-            return (cog_node){};
-        }
-        parent_slot = (uint32_t)parent.id;
-    }
-    return handle_of(new_node(s, parent_slot));
+scene_tree *scene_get_tree(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? &s->tree : nullptr;
 }
 
-void cog_node_destroy(cog_node id) {
-    node *n = find(id, __func__);
-    if (!n) return;
-    if (n->parent == none) {
-        cog_fail_at_call(__func__, "node 0x%016" PRIx64 " is its scene's root, which cannot be destroyed", id.id);
-        return;
-    }
-    uint32_t slot = (uint32_t)id.id;
-    unlink(slot);
-    free_subtree(slot, false);
+void scene_query_destroy(cog_world world, cog_query query) {
+    if (ecs_world_get(world, nullptr)) cog_query_destroy(query);
 }
 
-bool cog_node_is_valid(cog_node id) {
-    return id.id && usable(__func__) && live(id);
+void scene_sprites_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_sprites_update(s->sprites, s->buffer);
 }
 
-bool cog_scene_node_usable(cog_node id, const char *call) {
-    return find(id, call);
+void scene_texts_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_texts_update(s->texts, s->buffer);
 }
 
-cog_scene cog_node_get_scene(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->scene->handle : (cog_scene){};
+void scene_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_derived_update(s->derived, s->buffer);
 }
 
-// Tree.
-
-// slot's handle, or 0 for none.
-static cog_node handle_or_0(uint32_t slot) {
-    return slot != none ? handle_of(slot) : (cog_node){};
+void scene_sounds_follow(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_sounds_update(s->sounds, id, s->buffer);
 }
 
-void cog_node_set_parent(cog_node id, cog_node parent_id) {
-    node *n = find(id, __func__);
-    if (!n) return;
-    if (n->parent == none) {
-        cog_fail_at_call(__func__, "node 0x%016" PRIx64 " is its scene's root, which cannot be moved", id.id);
-        return;
-    }
-    uint32_t slot = (uint32_t)id.id, parent = n->scene->root;
-    if (parent_id.id) {
-        node *p = find(parent_id, __func__);
-        if (!p) return;
-        if (p->scene != n->scene) {
-            cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is in another scene than node 0x%016" PRIx64,
-                             parent_id.id, id.id);
-            return;
-        }
-        parent = (uint32_t)parent_id.id;
-        for (uint32_t above = parent; above != none; above = pool.nodes[above].parent)
-            if (above == slot) {
-                cog_fail_at_call(__func__, "parent 0x%016" PRIx64 " is node 0x%016" PRIx64 " or under it",
-                                 parent_id.id, id.id);
-                return;
-            }
-    }
-    if (n->parent == parent) return;
-    unlink(slot);
-    link(slot, parent);
-    mark(slot);
-}
-
-cog_node cog_node_get_parent(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? handle_or_0(n->parent) : (cog_node){};
-}
-
-cog_node cog_node_get_first_child(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? handle_or_0(n->first_child) : (cog_node){};
-}
-
-cog_node cog_node_get_next_sibling(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? handle_or_0(n->next_sibling) : (cog_node){};
-}
-
-// Visibility, layers and user data.
-
-void cog_node_set_visible(cog_node id, bool visible) {
-    node *n = find(id, __func__);
-    if (n) n->visible = visible;
-}
-
-bool cog_node_is_visible(cog_node id) {
-    node *n = find(id, __func__);
-    return n && n->visible;
-}
-
-void cog_node_set_layers(cog_node id, uint32_t mask) {
-    node *n = find(id, __func__);
-    if (n) n->layers = mask;
-}
-
-uint32_t cog_node_get_layers(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->layers : 0;
-}
-
-void cog_node_set_user_data(cog_node id, uint64_t value) {
-    node *n = find(id, __func__);
-    if (n) n->user_data = value;
-}
-
-uint64_t cog_node_get_user_data(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->user_data : 0;
-}
-
-bool cog_scene_node_shown(cog_node id) {
-    if (!live(id)) return false;
-    for (uint32_t slot = (uint32_t)id.id; slot != none; slot = pool.nodes[slot].parent)
-        if (!pool.nodes[slot].visible) return false;
+bool scene_entity_get(cog_scene id, cog_entity entity, cog_component component, const void **value,
+                      const char *call) {
+    scene *s = find_scene(id, call);
+    ecs_record *record = s ? ecs_entity_record(world_of(s, call), entity) : nullptr;
+    if (!record || !record->table) return false;
+    char *column = ecs_chunk_column(record->table, record->chunk, component);
+    *value = column ? column + (size_t)record->row * ecs_component_size(component) : nullptr;
     return true;
 }
 
-bool cog_scene_node_drawn(cog_node id, uint32_t layers) {
-    node *n = live(id);
-    return n && n->layers & (layers ? layers : 1) && cog_scene_node_shown(id);
+void scene_entity_put(cog_scene id, cog_entity entity, cog_component component, const void *value) {
+    scene *s = find_scene(id, nullptr);
+    if (s) put(s, entity, component, value);
 }
 
-// Transforms.
-
-// The node id names, as find gives it, with its subtree marked for the local transform the caller sets.
-static node *moving(cog_node id, const char *call) {
-    node *n = find(id, call);
-    if (n) mark((uint32_t)id.id);
-    return n;
+void scene_render_default(cog_gfx_texture target) {
+    for (uint32_t i = 0; i < created.count; i++)
+        if (world_of(created.scenes[i], nullptr)) cog_scene_render_forward(created.scenes[i]->handle, target);
 }
 
-void cog_node_set_transform(cog_node id, cog_vec3 position, cog_quat rotation, cog_vec3 scale) {
-    node *n = moving(id, __func__);
-    if (!n) return;
-    n->position = position;
-    n->rotation = rotation;
-    n->scale = scale;
+cog_world scene_get_world(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->world : (cog_world){};
 }
 
-void cog_node_set_position(cog_node id, cog_vec3 position) {
-    node *n = moving(id, __func__);
-    if (n) n->position = position;
+cog_query scene_get_query(cog_scene id, scene_query which, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->queries[which] : (cog_query){};
 }
 
-void cog_node_set_rotation(cog_node id, cog_quat rotation) {
-    node *n = moving(id, __func__);
-    if (n) n->rotation = rotation;
-}
-
-void cog_node_set_scale(cog_node id, cog_vec3 scale) {
-    node *n = moving(id, __func__);
-    if (n) n->scale = scale;
-}
-
-cog_vec3 cog_node_get_position(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->position : (cog_vec3){};
-}
-
-cog_quat cog_node_get_rotation(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->rotation : (cog_quat){};
-}
-
-cog_vec3 cog_node_get_scale(cog_node id) {
-    node *n = find(id, __func__);
-    return n ? n->scale : (cog_vec3){};
-}
-
-cog_mat4 cog_node_get_world_transform(cog_node id) {
-    return find(id, __func__) ? world_of((uint32_t)id.id) : (cog_mat4){};
-}
-
-uint64_t cog_scene_world_transforms_computed(void) {
-    return pool.computed;
-}
-
-// Attachments.
-
-void *cog_scene_attach(cog_node id, cog_scene_kind kind, const char *call) {
-    node *n = find(id, call);
-    if (!n) return nullptr;
-    void *record = record_of(n, kind);
-    if (record) return record;
-    cog_scene_table *table = &n->scene->tables[kind];
-    if (table->count == table->capacity) {
-        table->capacity = table->capacity ? table->capacity * 2 : 4;
-        table->records = cog_realloc(table->records, table->capacity * record_sizes[kind]);
-        table->nodes = cog_realloc(table->nodes, table->capacity * sizeof *table->nodes);
-    }
-    uint32_t index = table->count++;
-    table->nodes[index] = id;
-    n->kinds |= 1u << kind;
-    n->records[kind] = index;
-    return memset(record_at(table, kind, index), 0, record_sizes[kind]);
-}
-
-void cog_scene_detach(cog_node id, cog_scene_kind kind, const char *call) {
-    if (find(id, call)) detach((uint32_t)id.id, kind);
-}
-
-void *cog_scene_get_record(cog_node id, cog_scene_kind kind, const char *call) {
-    node *n = find(id, call);
-    return n ? record_of(n, kind) : nullptr;
-}
-
-void cog_scene_render_default(cog_gfx_texture target) {
-    for (uint32_t i = 0; i < created.count; i++) cog_scene_render_forward(created.scenes[i]->handle, target);
-}
-
-cog_scene_render *cog_scene_get_render(cog_scene id, const char *call) {
+scene_render *scene_get_render(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     return s ? s->render : nullptr;
 }
 
-cog_scene_debug *cog_scene_get_debug(cog_scene id, const char *call) {
+scene_debug *scene_get_debug(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     return s ? &s->debug : nullptr;
 }
 
-bool cog_scene_is_live(cog_scene id, const char *call) {
-    return cog_handle_get(&scenes, id.id, call, nullptr);
+bool scene_is_live(cog_scene id, const char *call) {
+    return live_scene(id, call);
 }
 
-const cog_scene_table *cog_scene_get_table(cog_scene id, cog_scene_kind kind, const char *call) {
-    scene *s = find_scene(id, call);
-    return s ? &s->tables[kind] : nullptr;
+// Waiting entities.
+
+void scene_waiting_add(scene_waiting *waiting, uint32_t index_count, cog_entity entity) {
+    if (index_count > waiting->listed_capacity) {
+        uint32_t capacity = waiting->listed_capacity ? waiting->listed_capacity : 64;
+        while (capacity < index_count) capacity *= 2;
+        waiting->listed = cog_realloc(waiting->listed, capacity * sizeof *waiting->listed);
+        memset(waiting->listed + waiting->listed_capacity, 0,
+               (capacity - waiting->listed_capacity) * sizeof *waiting->listed);
+        waiting->listed_capacity = capacity;
+    }
+    if (waiting->listed[entity.index] == entity.generation) return;
+    waiting->listed[entity.index] = entity.generation;
+    if (waiting->count == waiting->capacity) {
+        waiting->capacity = waiting->capacity ? waiting->capacity * 2 : 16;
+        waiting->entities = cog_realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
+    }
+    waiting->entities[waiting->count++] = entity;
 }
 
-// Material instance data: kept whole, as written, and cut to the material's instance_size where render packs it, so a
-// material set after the writes still finds them.
-
-void cog_node_set_material_instance_data(cog_node id, uint32_t offset, cog_bytes data) {
-    node *n = find(id, __func__);
-    if (!n || !data.size) return;
-    if (!data.ptr) {
-        cog_fail_at_call(__func__, "data.ptr is NULL with a size of %zu", data.size);
-        return;
-    }
-    if (data.size > UINT32_MAX - offset) {
-        cog_fail_at_call(__func__, "offset %" PRIu32 " and data.size %zu end past 4 GiB", offset, data.size);
-        return;
-    }
-    uint32_t end = offset + (uint32_t)data.size;
-    if (end > n->instance_size) {
-        n->instance = cog_realloc(n->instance, end);
-        memset(n->instance + n->instance_size, 0, end - n->instance_size);
-        n->instance_size = end;
-    }
-    memcpy(n->instance + offset, data.ptr, data.size);
+uint32_t scene_waiting_take(scene_waiting *waiting) {
+    uint32_t count = waiting->count;
+    for (uint32_t i = 0; i < count; i++) waiting->listed[waiting->entities[i].index] = 0;
+    waiting->count = 0;
+    return count;
 }
 
-cog_bytes cog_scene_node_instance_data(cog_node id) {
-    node *n = live(id);
-    return n ? (cog_bytes){n->instance, n->instance_size} : (cog_bytes){};
+void scene_waiting_free(scene_waiting *waiting) {
+    cog_free(waiting->entities);
+    cog_free(waiting->listed);
+    *waiting = (scene_waiting){};
 }

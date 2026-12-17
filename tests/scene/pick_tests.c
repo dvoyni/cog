@@ -1,13 +1,14 @@
-// Picking (api.md, scene; architecture.md, Scene, Picking, and Errors): world bounds as Arvo's method gives them, and a
-// scene {0}, a stale scene and NULL hits, in this process; then, in a child stepping an offscreen cog_test_run so meshes
-// are ready, rays through cubes in a row, nearest first and cut at max, nodes behind the origin or holding it, hidden
-// nodes and their children, nodes without a mesh or one not ready, layers, nodes moved and scaled in the same update,
-// and misses, the child logging nothing.
+// Picking, built from entities (api.md, scene; architecture.md, Scene, Picking, and Errors): world bounds as Arvo's
+// method gives them, and a scene {0}, a stale scene and NULL hits, in this process; then, in a child stepping an
+// offscreen cog_test_run so meshes are ready, rays through cubes in a row, nearest first and cut at max, entities behind
+// the origin or holding it, hidden entities and their children, entities without a mesh or one not ready, layers,
+// entities moved, scaled and turned, hit where the last update left them, and misses, the child logging nothing.
 
 #include "core/core.h"
 #include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "entities.h"
 #include "run.h"
 #include "test.h"
 
@@ -31,7 +32,7 @@ TEST(a_box_under_a_transform_becomes_the_box_around_its_eight_corners_under_it) 
         low = (cog_vec3){fminf(low.x, p.x), fminf(low.y, p.y), fminf(low.z, p.z)};
         high = (cog_vec3){fmaxf(high.x, p.x), fmaxf(high.y, p.y), fmaxf(high.z, p.z)};
     }
-    cog_box moved = cog_scene_box_transform(box, m);
+    cog_box moved = scene_box_transform(box, m);
     check_vec3(low, moved.min, 1e-5f);
     check_vec3(high, moved.max, 1e-5f);
 }
@@ -51,7 +52,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
     CHECK(!cog_scene_raycast((cog_scene){}, along_x, UINT32_MAX, hits));
     CHECK_EQ_UINT(0, cog_scene_raycast_all((cog_scene){}, along_x, UINT32_MAX, hits, 2));
     CHECK_EQ_STR(last, cog_get_last_error());
-    cog_scene stale = cog_scene_create();
+    cog_scene stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     CHECK(!cog_scene_raycast(stale, along_x, UINT32_MAX, hits));
     CHECK(strstr(cog_get_last_error(), "cog_scene_raycast: scene 0x") && strstr(cog_get_last_error(), " is stale"));
@@ -63,7 +64,7 @@ TEST(scene_0_hits_nothing_silently_and_a_stale_scene_is_logged) {
 TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is_0_silently) {
     EXPECT_ERROR("cog_scene_raycast_all: hits is NULL");
     EXPECT_ERROR("cog_scene_raycast: hit is NULL");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     LAST_ERROR(last);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, along_x, UINT32_MAX, nullptr, 0));
     CHECK_EQ_STR(last, cog_get_last_error());
@@ -77,37 +78,59 @@ TEST(null_hits_with_a_max_above_0_is_0_and_sets_the_last_error_and_with_max_0_is
 // ---- with ready meshes, in an offscreen cog_test_run
 
 static cog_scene scene;
+static cog_world world;
+
+static const cog_vec3 one = {1, 1, 1};
+
+// A node under parent, {0} for a root, at transform, drawing mesh where it is not {0}, drained at once.
+static cog_entity make(cog_entity parent, cog_transform transform, cog_mesh mesh) {
+    static const cog_component components[] = {COG_NODE, COG_TRANSFORM, COG_MESH};
+    cog_node links = {.parent = parent};
+    const void *values[] = {&links, &transform, &mesh};
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_entity entity;
+    cog_command_buffer_create_entities(buffer, 1, components, values, mesh.id ? 3 : 2, &entity);
+    drain(world, buffer);
+    return entity;
+}
 
 // A node under parent drawing "cog:meshes/cube", whose bounds are -0.5 to 0.5, 2 units wide, at position.
-static cog_node cube(cog_node parent, cog_vec3 position) {
-    cog_node node = cog_node_create(scene, parent);
-    cog_node_set_mesh(node, cog_mesh_get("cog:meshes/cube"));
-    cog_node_set_transform(node, position, cog_quat_identity(), (cog_vec3){2, 2, 2});
-    return node;
+static cog_entity cube(cog_entity parent, cog_vec3 position) {
+    return make(parent, (cog_transform){position, cog_quat_identity(), {2, 2, 2}}, cog_mesh_get("cog:meshes/cube"));
 }
 
 // Steps until mesh is ready to pick: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
-    while (!cog_scene_mesh_ready(mesh, "test"))
+    while (!scene_mesh_ready(mesh, "test"))
         if (!cog_test_step()) return false;
     return true;
 }
 
-static void check_hit(cog_scene_hit hit, cog_node node, float distance, cog_vec3 position) {
-    CHECK_EQ_UINT(node.id, hit.node.id);
+// The scene over a world of its own, with "cog:meshes/cube" ready: false if the engine quits first.
+static bool make_scene(void) {
+    world = cog_world_create();
+    scene = cog_scene_create(world);
+    return step_until_ready(cog_mesh_get("cog:meshes/cube"));
+}
+
+static void check_hit(cog_scene_hit hit, cog_entity entity, float distance, cog_vec3 position) {
+    CHECK_EQ_UINT(entity.index, hit.entity.index);
+    CHECK_EQ_UINT(entity.generation, hit.entity.generation);
     CHECK_EQ_FLOAT(distance, hit.distance, 1e-5f);
     check_vec3(position, hit.position, 1e-5f);
 }
 
 static void in_a_row(void) {
-    scene = cog_scene_create();
-    CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
+    CHECK(make_scene());
     // Made out of order, so the order hits come in is the distance's.
-    cog_node farthest = cube((cog_node){}, (cog_vec3){30, 0, 0});
-    cog_node nearest = cube((cog_node){}, (cog_vec3){10, 0, 0});
-    cog_node middle = cube((cog_node){}, (cog_vec3){20, 0, 0});
+    cog_entity farthest = cube((cog_entity){}, (cog_vec3){30, 0, 0});
+    cog_entity nearest = cube((cog_entity){}, (cog_vec3){10, 0, 0});
+    cog_entity middle = cube((cog_entity){}, (cog_vec3){20, 0, 0});
+    // Bounds come with the update.
     cog_ray ray = {{0, 0.5f, 0.25f}, {1, 0, 0}};
     cog_scene_hit hit;
+    CHECK(!cog_scene_raycast(scene, ray, UINT32_MAX, &hit));
+    cog_scene_update(scene);
     CHECK(cog_scene_raycast(scene, ray, UINT32_MAX, &hit));
     check_hit(hit, nearest, 9, (cog_vec3){9, 0.5f, 0.25f});
     cog_scene_hit hits[4];
@@ -120,9 +143,9 @@ static void in_a_row(void) {
     CHECK_EQ_UINT(2, cog_scene_raycast_all(scene, ray, UINT32_MAX, hits, 2));
     check_hit(hits[0], nearest, 9, (cog_vec3){9, 0.5f, 0.25f});
     check_hit(hits[1], middle, 19, (cog_vec3){19, 0.5f, 0.25f});
-    CHECK_EQ_UINT(0, hits[2].node.id);
+    CHECK_EQ_UINT(0, hits[2].entity.index);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, UINT32_MAX, hits, 0));
-    // From between them: the node behind is skipped.
+    // From between them: the entity behind is skipped.
     ray.origin.x = 15;
     CHECK_EQ_UINT(2, cog_scene_raycast_all(scene, ray, UINT32_MAX, hits, 4));
     check_hit(hits[0], middle, 4, (cog_vec3){19, 0.5f, 0.25f});
@@ -143,88 +166,102 @@ static void in_a_row(void) {
     CHECK(cog_scene_raycast(scene, ray, UINT32_MAX, &hit));
     check_hit(hit, nearest, 9 * sqrtf(2), (cog_vec3){10, 1, 0.5f});
     cog_scene_destroy(scene);
+    cog_world_destroy(world);
 }
 
 static void left_out(void) {
-    scene = cog_scene_create();
-    CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
+    CHECK(make_scene());
     cog_ray ray = {{0, 0, 0}, {1, 0, 0}};
     cog_scene_hit hits[4];
     // Hidden, and under a hidden parent whose own bounds lie off the ray.
-    cog_node hidden = cube((cog_node){}, (cog_vec3){10, 0, 0});
-    cog_node_set_visible(hidden, false);
-    cog_node parent = cube((cog_node){}, (cog_vec3){0, 50, 0});
-    cog_node_set_visible(parent, false);
-    cog_node child = cube(parent, (cog_vec3){10, -25, 0}); // at 20, 0, 0 in the world, its parent scaling it by 2
+    cog_entity hidden = cube((cog_entity){}, (cog_vec3){10, 0, 0});
+    put(world, hidden, COG_VISIBILITY, &(cog_visibility){.visible = false, .layers = 1});
+    cog_entity parent = cube((cog_entity){}, (cog_vec3){0, 50, 0});
+    put(world, parent, COG_VISIBILITY, &(cog_visibility){.visible = false, .layers = 1});
+    cog_entity child = cube(parent, (cog_vec3){10, -25, 0}); // at 20, 0, 0 in the world, its parent scaling it by 2
     // A mesh taken away, and layers sharing no bit.
-    cog_node meshless = cube((cog_node){}, (cog_vec3){30, 0, 0});
-    cog_node_set_mesh(meshless, (cog_mesh){});
-    cog_node layered = cube((cog_node){}, (cog_vec3){40, 0, 0});
-    cog_node_set_layers(layered, 6);
+    cog_entity meshless = cube((cog_entity){}, (cog_vec3){30, 0, 0});
+    put(world, meshless, COG_MESH, nullptr);
+    cog_entity layered = cube((cog_entity){}, (cog_vec3){40, 0, 0});
+    put(world, layered, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 6});
+    cog_scene_update(scene);
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 1, hits, 4));
     CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 0, hits, 4));
-    // Each counts once what it was left out for is gone.
+    // Each counts once what it was left out for is gone, and the scene updated.
     CHECK_EQ_UINT(1, cog_scene_raycast_all(scene, ray, 4, hits, 4));
     check_hit(hits[0], layered, 39, (cog_vec3){39, 0, 0});
-    cog_node_set_visible(parent, true);
+    put(world, parent, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 1});
+    CHECK_EQ_UINT(0, cog_scene_raycast_all(scene, ray, 1, hits, 4));
+    cog_scene_update(scene);
     CHECK_EQ_UINT(1, cog_scene_raycast_all(scene, ray, 1, hits, 4));
     check_hit(hits[0], child, 18, (cog_vec3){18, 0, 0});
-    cog_node_set_visible(hidden, true);
-    cog_node_set_mesh(meshless, cog_mesh_get("cog:meshes/cube"));
+    put(world, hidden, COG_VISIBILITY, nullptr);
+    put(world, meshless, COG_MESH, &(cog_mesh){cog_mesh_get("cog:meshes/cube").id});
+    cog_scene_update(scene);
     CHECK_EQ_UINT(4, cog_scene_raycast_all(scene, ray, 3, hits, 4));
     check_hit(hits[0], hidden, 9, (cog_vec3){9, 0, 0});
     check_hit(hits[1], child, 18, (cog_vec3){18, 0, 0});
     check_hit(hits[2], meshless, 29, (cog_vec3){29, 0, 0});
     check_hit(hits[3], layered, 39, (cog_vec3){39, 0, 0});
-    // A mesh not ready yet has no bounds: its node counts once it is.
+    // A mesh not ready yet has no bounds: its entity counts once it is, and the scene updated.
     static const float corners[] = {-1, -1, -1, 1, 1, 1, 1, -1, 1};
     cog_mesh fresh = cog_mesh_create(cog_new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
                                      COG_BYTES(corners), (cog_bytes){});
-    cog_node waiting = cog_node_create(scene, (cog_node){});
-    cog_node_set_mesh(waiting, fresh);
-    cog_node_set_position(waiting, (cog_vec3){5, 0, 0});
+    cog_entity waiting = make((cog_entity){}, (cog_transform){{5, 0, 0}, cog_quat_identity(), one}, fresh);
+    cog_scene_update(scene);
     cog_scene_hit hit;
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    CHECK_EQ_UINT(hidden.id, hit.node.id);
+    CHECK_EQ_UINT(hidden.index, hit.entity.index);
     CHECK(step_until_ready(fresh));
+    cog_scene_update(scene);
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
     check_hit(hit, waiting, 4, (cog_vec3){4, 0, 0});
     cog_scene_destroy(scene);
+    cog_world_destroy(world);
     cog_mesh_destroy(fresh);
 }
 
 static void moved(void) {
-    scene = cog_scene_create();
-    CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
-    cog_node parent = cog_node_create(scene, (cog_node){});
-    cog_node node = cube(parent, (cog_vec3){10, 0, 0});
+    CHECK(make_scene());
+    cog_entity parent = make((cog_entity){}, (cog_transform){{}, cog_quat_identity(), one}, (cog_mesh){});
+    cog_entity entity = cube(parent, (cog_vec3){10, 0, 0});
     cog_ray ray = {{0, 0, 0}, {1, 0, 0}};
     cog_scene_hit hit;
+    cog_scene_update(scene);
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    check_hit(hit, node, 9, (cog_vec3){9, 0, 0});
-    // Moved, scaled and rotated, then its parent moved, with no step between: each seen by the next ray.
-    cog_node_set_position(node, (cog_vec3){20, 0, 0});
+    check_hit(hit, entity, 9, (cog_vec3){9, 0, 0});
+    // Moved, scaled and turned, then its parent moved: each hit where it was until the next update, then where it is.
+    transform_of(world, entity)->position = (cog_vec3){20, 0, 0};
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    check_hit(hit, node, 19, (cog_vec3){19, 0, 0});
-    cog_node_set_scale(node, (cog_vec3){8, 8, 8});
+    check_hit(hit, entity, 9, (cog_vec3){9, 0, 0});
+    cog_scene_update(scene);
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    check_hit(hit, node, 16, (cog_vec3){16, 0, 0});
-    cog_node_set_scale(node, (cog_vec3){2, 2, 2});
-    cog_node_set_rotation(node, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 4));
+    check_hit(hit, entity, 19, (cog_vec3){19, 0, 0});
+    transform_of(world, entity)->scale = (cog_vec3){8, 8, 8};
+    cog_scene_update(scene);
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    check_hit(hit, node, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 0});
-    cog_node_set_position(parent, (cog_vec3){0, 0, 5});
+    check_hit(hit, entity, 16, (cog_vec3){16, 0, 0});
+    *transform_of(world, entity) = (cog_transform){
+        {20, 0, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 3.14159265f / 4), {2, 2, 2}};
+    cog_scene_update(scene);
+    CHECK(cog_scene_raycast(scene, ray, 1, &hit));
+    check_hit(hit, entity, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 0});
+    transform_of(world, parent)->position = (cog_vec3){0, 0, 5};
+    CHECK(cog_scene_raycast(scene, ray, 1, &hit));
+    check_hit(hit, entity, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 0});
+    cog_scene_update(scene);
     CHECK(!cog_scene_raycast(scene, ray, 1, &hit));
     ray.origin.z = 5;
     CHECK(cog_scene_raycast(scene, ray, 1, &hit));
-    check_hit(hit, node, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 5});
+    check_hit(hit, entity, 20 - sqrtf(2), (cog_vec3){20 - sqrtf(2), 0, 5});
     cog_scene_destroy(scene);
+    cog_world_destroy(world);
 }
 
 static void missing(void) {
-    scene = cog_scene_create();
-    CHECK(step_until_ready(cog_mesh_get("cog:meshes/cube")));
-    cube((cog_node){}, (cog_vec3){10, 0, 0});
+    CHECK(make_scene());
+    cube((cog_entity){}, (cog_vec3){10, 0, 0});
+    cog_scene_update(scene);
     cog_scene_hit hits[2];
     LAST_ERROR(last);
     static const cog_ray misses[] = {
@@ -239,6 +276,7 @@ static void missing(void) {
     }
     CHECK_EQ_STR(last, cog_get_last_error());
     cog_scene_destroy(scene);
+    cog_world_destroy(world);
 }
 
 static void picking(void) {
@@ -257,7 +295,7 @@ TEST_CHILD(picks) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {64, 64}}, body, nullptr));
 }
 
-TEST(rays_hit_the_visible_meshed_nodes_of_their_layers_at_their_current_bounds_nearest_first_and_misses_log_nothing) {
+TEST(rays_hit_the_shown_meshed_entities_of_their_layers_where_the_last_update_left_their_bounds_nearest_first) {
     struct test_child child;
     SPAWN(picks, &child);
     check_child(&child);

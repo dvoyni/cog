@@ -4,12 +4,20 @@
 // up, all in ems times the style's size. Only metrics are read, so it is exact at once, on any thread; placing a
 // character asks for its glyph, which starts its rasterizing the first time. A pixel font keeps its pens, baselines,
 // kerning, letter spacing and line height, and the lines' and the block's places, on whole design pixels.
+//
+// Texts (gfx.h, Texts): a font, a string and a style kept as a resource, laid out by the main thread's work, queued by
+// each create and update and again each frame while the font's id loads or the layout's glyphs are pending, which then
+// swaps it in as the text's whole layout. One lock guards what every text was asked for and its whole layout; what
+// the work takes and lays out is the main thread's. A text lives while its handle or its queued work holds it.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
+#include "platform/platform.h"
 #include "cog.h"
 
+#include <inttypes.h>
 #include <math.h>
+#include <string.h>
 
 // A layout under way, in ems: the lines laid out so far, and the one being laid out.
 typedef struct layout {
@@ -144,4 +152,229 @@ uint32_t cog_gfx_font_layout_text(cog_gfx_font font, const char *text, const cog
     }
     cog_vec2 size;
     return lay_out(font, text, style, glyphs, max_glyphs, &size, __func__);
+}
+
+// ---- texts as resources
+
+typedef struct text {
+    uint64_t handle;
+    cog_gfx_font font;
+    uint32_t refs;  // its handle's and its queued work's, atomically
+    bool destroyed; // its handle let it go, atomically
+    // Under the lock.
+    char *string;             // the string last asked for, and its style
+    cog_gfx_text_style style;
+    bool changed;             // asked for since the main thread last took them
+    bool busy;                // what the main thread took is not whole yet
+    bool queued;              // its work is queued on the main thread
+    cog_gfx_text_layout *whole; // the layout drawn, NULL before the first
+    // The main thread's.
+    char *taken; // the string taken, with its style, to lay out once the font is ready; NULL once laid out
+    cog_gfx_text_style taken_style;
+    cog_gfx_text_layout *waiting; // laid out, waiting for its glyphs; NULL for none
+    uint32_t checked;             // its glyphs no longer pending, from its first
+} text;
+
+static cog_mutex lock;
+
+void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout) {
+    if (layout && !__atomic_sub_fetch(&((cog_gfx_text_layout *)layout)->refs, 1, __ATOMIC_ACQ_REL))
+        cog_free((void *)layout);
+}
+
+bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from) {
+    // A glyph that failed is drawn as none.
+    for (cog_resource_state state; *from < layout->count; ++*from) {
+        cog_gfx_sprite sprite = layout->glyphs[*from].sprite;
+        if (sprite.id && cog_resource_object(sprite.id, &cog_gfx_sprite_resource, nullptr, &state, nullptr) &&
+            state == COG_RESOURCE_PENDING)
+            return true;
+    }
+    return false;
+}
+
+static void unref(text *t) {
+    if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
+    cog_free(t->string);
+    cog_free(t->taken);
+    cog_gfx_text_layout_drop(t->whole);
+    cog_gfx_text_layout_drop(t->waiting);
+    cog_free(t);
+}
+
+static void destroy_text(void *object) {
+    text *t = object;
+    __atomic_store_n(&t->destroyed, true, __ATOMIC_RELEASE);
+    unref(t);
+}
+
+const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = destroy_text};
+
+// A copy of string, from cog_alloc.
+static char *copy(const char *string) {
+    size_t size = strlen(string) + 1;
+    return memcpy(cog_alloc(size), string, size);
+}
+
+// t's taken string laid out by its font, ready, as cog_gfx_font_layout_text lays it out: every glyph it asks for
+// starts rasterizing.
+static cog_gfx_text_layout *lay_out_taken(const text *t) {
+    uint32_t max = (uint32_t)strlen(t->taken);
+    cog_gfx_text_layout *layout = cog_alloc_zero(sizeof *layout + max * sizeof *layout->glyphs);
+    layout->refs = 1;
+    layout->font = t->font;
+    layout->count = cog_gfx_font_layout_text(t->font, t->taken, &t->taken_style, layout->glyphs, max);
+    return layout;
+}
+
+static uint64_t layouts_made;
+
+uint64_t cog_gfx_text_layouts_made(void) {
+    return __atomic_load_n(&layouts_made, __ATOMIC_ACQUIRE);
+}
+
+// Moves t on, on the main thread: lays out what it took once its font is ready, failing t if its font failed or went,
+// and makes the layout whole once none of its glyphs is pending. Whether t is still busy.
+static bool advance(text *t) {
+    if (t->taken) {
+        cog_resource_state state;
+        cog_resource_object(t->font.id, &cog_gfx_font_resource, nullptr, &state, nullptr);
+        if (state == COG_RESOURCE_FAILED) {
+            cog_free(t->taken);
+            t->taken = nullptr;
+            cog_resource_failed(t->handle, t, "its font 0x%016" PRIx64 " failed or is gone", t->font.id);
+            return false;
+        }
+        if (state == COG_RESOURCE_PENDING) return true;
+        t->waiting = lay_out_taken(t);
+        t->checked = 0;
+        cog_free(t->taken);
+        t->taken = nullptr;
+    }
+    cog_gfx_text_layout *layout = t->waiting;
+    if (cog_gfx_text_layout_pending(layout, &t->checked)) return true;
+    t->waiting = nullptr;
+    cog_mutex_lock(&lock);
+    cog_gfx_text_layout *before = t->whole;
+    t->whole = layout;
+    layout->generation = before ? before->generation + 1 : 1;
+    cog_mutex_unlock(&lock);
+    __atomic_add_fetch(&layouts_made, 1, __ATOMIC_RELEASE);
+    cog_gfx_text_layout_drop(before);
+    if (!before) cog_resource_ready(t->handle, t);
+    return false;
+}
+
+// t's work on the main thread: takes what was last asked for, and moves it on, queued again for the next frame while
+// it is busy; then lets go of its hold.
+static void work(void *data) {
+    text *t = *(text **)data;
+    bool destroyed = __atomic_load_n(&t->destroyed, __ATOMIC_ACQUIRE);
+    cog_mutex_lock(&lock);
+    if (!destroyed && t->changed) {
+        t->changed = false;
+        t->busy = true;
+        cog_free(t->taken);
+        t->taken = copy(t->string);
+        t->taken_style = t->style;
+        cog_gfx_text_layout_drop(t->waiting);
+        t->waiting = nullptr;
+    }
+    cog_mutex_unlock(&lock);
+    bool busy = !destroyed && advance(t);
+    cog_mutex_lock(&lock);
+    t->busy = busy;
+    bool again = t->queued = !destroyed && (busy || t->changed);
+    cog_mutex_unlock(&lock);
+    if (again)
+        cog_loop_queue(work, &t, sizeof t);
+    else
+        unref(t);
+}
+
+// Runs t's work, which holds t, on the main thread: at once inside the render callback, else at step 2 of the next
+// frame.
+static void start_work(text *t) {
+    if (cog_gfx_rendering())
+        work(&t);
+    else
+        cog_loop_queue(work, &t, sizeof t);
+}
+
+cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
+                                 const cog_gfx_text_style *style) {
+    static const char call[] = "cog_gfx_text_create";
+    if (!res.id || !font.id) return (cog_gfx_text){};
+    if (!string || !style) {
+        cog_fail_at_call(call, "%s is NULL", !string ? "string" : "style");
+        return (cog_gfx_text){};
+    }
+    // A stale font, or a handle holding another type, is refused, logged as it is read; one that failed, or an id's
+    // not loaded, fails the text once its work reads it.
+    cog_resource_state state;
+    char why[cog_resource_why_size];
+    if (!cog_resource_object_why(font.id, &cog_gfx_font_resource, call, &state, why) && state == COG_RESOURCE_FAILED &&
+        !*why)
+        return (cog_gfx_text){};
+    text *t = cog_alloc_zero(sizeof *t);
+    // Its handle's hold and its work's, which outlives a put refused or dropped.
+    t->refs = 2;
+    t->font = font;
+    t->string = copy(string);
+    t->style = *style;
+    t->changed = t->queued = true;
+    uint64_t handle = t->handle = cog_resource_put(res, &cog_gfx_text_resource, t, COG_RESOURCE_PENDING, call);
+    if (handle)
+        start_work(t);
+    else
+        unref(t);
+    return (cog_gfx_text){handle};
+}
+
+void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
+    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+    if (!t) return;
+    if (!string || !style) {
+        cog_fail_at_call(__func__, "%s is NULL", !string ? "string" : "style");
+        return;
+    }
+    cog_mutex_lock(&lock);
+    // The same string and style as last asked for change nothing.
+    bool same = !strcmp(t->string, string) && !memcmp(&t->style, style, sizeof *style);
+    if (!same) {
+        cog_free(t->string);
+        t->string = copy(string);
+        t->style = *style;
+        t->changed = true;
+    }
+    bool start = !same && !t->queued;
+    if (start) {
+        t->queued = true;
+        __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
+    }
+    cog_mutex_unlock(&lock);
+    if (start) start_work(t);
+}
+
+void cog_gfx_text_destroy(cog_gfx_text text) {
+    cog_resource_destroy(text.id, &cog_gfx_text_resource, __func__);
+}
+
+cog_resource_state cog_gfx_text_get_state(cog_gfx_text text) {
+    cog_resource_state state;
+    cog_resource_object(text.id, &cog_gfx_text_resource, __func__, &state, nullptr);
+    return state;
+}
+
+const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled) {
+    cog_resource_state state;
+    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, call, &state, nullptr);
+    *settled = !t || state == COG_RESOURCE_FAILED;
+    if (*settled) return nullptr;
+    cog_mutex_lock(&lock);
+    cog_gfx_text_layout *layout = t->whole;
+    if (layout) __atomic_add_fetch(&layout->refs, 1, __ATOMIC_ACQ_REL);
+    *settled = !t->changed && !t->busy;
+    cog_mutex_unlock(&lock);
+    return layout;
 }

@@ -1,14 +1,20 @@
-// The text example: text nodes in a 1280 by 720 window under a pixel-perfect camera, one world unit a pixel. It shows:
-// - cog:fonts/default at 12 to 64 pixels per em, sharp at each size; in five colours; and with two outlines;
+// The text example, on the world: text entities in a 1280 by 720 window under a pixel-perfect camera entity, one world
+// unit a pixel. Each text is a cog_gfx_text, laid out once by gfx, and each entity showing one carries a cog_text: the
+// text, its colour and its outline. It shows:
+// - cog:fonts/default at 12 to 64 pixels per em, sharp at each size; and in five colours;
+// - one text, "Outlined", shown by two entities, one with a thin red outline, the other tinted amber with the default
+//   font's widest outline, in blue: both draw from the one glyph mesh the scene keeps for the text, in one draw;
 // - one paragraph three times, wrapped at 360 pixels and aligned left, centre and right, its lines 1.4 font line
 //   heights apart and its characters 0.05 em further apart than the font sets them;
-// - a counter rebuilt every second, which never shows half drawn;
+// - a counter whose text is updated every second, which never shows half drawn;
 // - the same line in a bitmap font and in a pixel font, both made with cog_gfx_font_create from the default font's
 //   TTF, embedded in this file;
-// - a custom text material, a wave, extending CogText;
-// - a caret, itself a text node, stepping through a line twice a second, placed after the byte offset of each of its
-//   characters in turn as cog_gfx_font_layout_text gives them, with that offset written beside it.
-// Closing the window, or Cmd-Q, ends it.
+// - a custom text material, a wave, drawing its CogText with fields of its own, its entity's instance component;
+// - a caret, itself a text entity, stepping through a line twice a second, its transform written to place it after
+//   the byte offset of each of the line's characters in turn as cog_gfx_font_layout_text gives them, with that offset
+//   written beside it.
+// Every entity is made through one command buffer, drained once; an update writes the caret's transform, updates two
+// texts and calls cog_scene_update. Closing the window, or Cmd-Q, ends it.
 
 #include <cog.h>
 
@@ -20,24 +26,40 @@ static const unsigned char default_ttf[] = {
 #embed "../../vendor/jetbrains_mono/JetBrainsMono-Latin1.ttf"
 };
 
-enum { RATE = 60 };   // updates per second
+// Updates per second.
+enum { RATE = 60 };
 
+static constexpr cog_color WHITE = {255, 255, 255, 255};
+
+static cog_world world;
 static cog_scene scene;
 static cog_gfx_font font;   // cog:fonts/default
+static cog_command_buffer buffer;   // main's, making every entity
 
 // Text blocks are placed by their top-left corner.
 static constexpr cog_vec2 top_left = {-0.5f, 0.5f};
 
-// A text node of text in font, its block's top left at x, y.
-static cog_node text_at(float x, float y, cog_gfx_font in, const char *text, cog_gfx_text_style style) {
-    cog_node node = cog_node_create(scene, (cog_node){});
+// A text of string laid out by in, in style, its block placed by its top left.
+static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_style style) {
     style.pivot = top_left;
-    cog_node_set_text(node, in, text, &style);
-    cog_node_set_position(node, (cog_vec3){x, y, 0});
-    return node;
+    return cog_gfx_text_create(cog_new_resource_id(), in, string, &style);   // copied
 }
 
-// The default font at several sizes; in colours; and outlined.
+// An entity showing shown, its text's top left at x, y, recorded into buffer.
+static cog_entity show(float x, float y, cog_text shown) {
+    cog_transform at = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_entity entity;
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT},
+                                       (const void *[]){&at, &shown}, 2, &entity);
+    return entity;
+}
+
+// An entity showing a new text of string in font, in white, its top left at x, y.
+static void text_at(float x, float y, cog_gfx_font in, const char *string, cog_gfx_text_style style) {
+    show(x, y, (cog_text){.text = text_of(in, string, style), .color = WHITE});
+}
+
+// The default font at several sizes; in colours; and one text shown outlined two ways.
 static void add_sizes_colours_and_outlines(void) {
     static const int sizes[] = {12, 16, 24, 32, 48, 64};
     float y = 330;
@@ -53,14 +75,13 @@ static void add_sizes_colours_and_outlines(void) {
         {"amber", {255, 185, 40, 255}}, {"violet", {180, 110, 240, 255}},
     };
     for (size_t i = 0; i < sizeof colours / sizeof *colours; i++)
-        cog_node_set_text_color(text_at(-100 + 140 * (float)i, 330, font, colours[i].name, (cog_gfx_text_style){.size = 32}),
-                                colours[i].color);
+        show(-100 + 140 * (float)i, 330,
+             (cog_text){.text = text_of(font, colours[i].name, (cog_gfx_text_style){.size = 32}),
+                        .color = colours[i].color});
 
-    cog_node thin = text_at(-100, 280, font, "Outlined", (cog_gfx_text_style){.size = 48});
-    cog_node_set_text_outline(thin, (cog_color){220, 40, 60, 255}, 1.0f / 16);
-    cog_node thick = text_at(160, 280, font, "and tinted", (cog_gfx_text_style){.size = 48});
-    cog_node_set_text_color(thick, (cog_color){255, 220, 120, 255});
-    cog_node_set_text_outline(thick, (cog_color){20, 60, 140, 255}, 1.0f / 8);   // the default font's widest
+    cog_gfx_text outlined = text_of(font, "Outlined", (cog_gfx_text_style){.size = 48});
+    show(-100, 280, (cog_text){outlined, WHITE, {220, 40, 60, 255}, 1.0f / 16});
+    show(160, 280, (cog_text){outlined, {255, 220, 120, 255}, {20, 60, 140, 255}, 1.0f / 8});   // the default font's widest
 }
 
 // One paragraph, wrapped and aligned three ways.
@@ -90,12 +111,12 @@ static void add_bitmap_and_pixel_fonts(void) {
     text_at(-100, 170, pixel, "Pixel font, raster 16, at 32", (cog_gfx_text_style){.size = 32});
 }
 
-// A custom text material: CogText followed by a wave, which moves each glyph corner up and down by its x.
+// A custom text material: a wave, which moves each glyph corner up and down by its x, drawing its CogText.
 static const char wave_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/text\n"
     "// amplitude and wavelength in world units, speed in waves per second\n"
-    "struct Wave { text: CogText, amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
+    "struct Wave { amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Wave>;\n"
     "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
@@ -107,53 +128,61 @@ static const char wave_wgsl[] =
     "}\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) position: vec3f, @location(2) uv: vec2f,\n"
     "                    @location(7) page: u32) -> Glyph {\n"
-    "    let wave = instances[i];\n"
+    "    let wave = instances[cog_slot(i)];\n"
     "    var p = position;\n"
     "    p.y += wave.amplitude * sin(6.2831853 * (p.x / wave.wavelength - wave.speed * scene.time));\n"
-    "    return Glyph(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), uv, page, i);\n"
+    "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"
-    "    return cog_text_color(instances[glyph.instance].text, sample);\n"
+    "    return cog_text_color(cog_text(glyph.instance), sample);\n"
     "}\n";
 
+// The wave's fields, its instance component, as WGSL lays out Wave.
+typedef struct wave_fields {
+    float amplitude, wavelength, speed, unused;
+} wave_fields;
+
 static void add_wave(void) {
-    static const float fields[4] = {6, 240, 0.5f, 0};   // amplitude, wavelength, speed
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), wave_wgsl, nullptr, 0);
+    cog_component waving = cog_component_register("wave", sizeof(wave_fields));
     cog_material wave = cog_material_create(cog_new_resource_id(),
                                             &(cog_material_desc){.shader = shader,
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
-                                                                 .instance_size = COG_TEXT_INSTANCE_SIZE + sizeof fields});
+                                                                 .instance_component = waving});
     cog_material_set_binding(wave, "atlas_texture",
                              (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
     cog_material_set_binding(wave, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp")});
-    cog_node node = cog_node_create(scene, (cog_node){});
-    cog_node_set_material(node, wave);   // before the text, which then keeps it
-    cog_node_set_text(node, font, "A custom wave material", &(cog_gfx_text_style){.size = 40, .pivot = top_left});
-    cog_node_set_text_color(node, (cog_color){120, 220, 255, 255});
-    cog_node_set_position(node, (cog_vec3){-100, 115, 0});
-    cog_node_set_material_instance_data(node, COG_TEXT_INSTANCE_SIZE, COG_BYTES(fields));
+    // The entity's own material, which its text keeps, and its fields.
+    cog_transform at = {{-100, 115, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
+                      .color = {120, 220, 255, 255}};
+    wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT, COG_MATERIAL, waving},
+                                       (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
 }
 
-// The counter, rebuilt each second by the update.
-static cog_node counter;
+// The counter's text, updated each second by the update.
+static cog_gfx_text counter;
 static const cog_gfx_text_style counter_style = {.size = 24, .pivot = top_left};
 static uint64_t updates;
 
 static void count(void) {
     char text[48];
-    snprintf(text, sizeof text, "Rebuilt every second: %llu", (unsigned long long)(updates / RATE));
-    cog_node_set_text(counter, font, text, &counter_style);
+    snprintf(text, sizeof text, "Updated every second: %llu", (unsigned long long)(updates / RATE));
+    cog_gfx_text_update(counter, text, &counter_style);
 }
 
-// The caret: a text node of its own, a "|", moved along the line after each character's byte offset in turn.
+// The caret: a text entity of its own, a "|", moved along the line after each character's byte offset in turn, and
+// the label beside it, its text updated as it moves.
 static const char caret_line[] = "naïve café, déjà vu";   // é and ï are two bytes in UTF-8
 static const cog_vec2 caret_line_at = {-600, -290};
 static const cog_gfx_text_style caret_style = {.size = 32, .pivot = top_left};
 static const cog_gfx_text_style caret_label_style = {.size = 16, .pivot = top_left};
-static cog_node caret, caret_label;
+static cog_entity caret;
+static cog_gfx_text caret_label;
 static uint32_t caret_step;   // which place along the line, from 0 before the first character to after the last
 
 static float right_of(cog_gfx_text_glyph glyph) {
@@ -173,10 +202,11 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_node_set_position(caret, (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0});
+    cog_transform *placed = cog_entity_write(world, caret, COG_TRANSFORM);
+    placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
-    cog_node_set_text(caret_label, font, label, &caret_label_style);
+    cog_gfx_text_update(caret_label, label, &caret_label_style);
     return true;
 }
 
@@ -184,6 +214,7 @@ static void update(void *) {
     if (updates % RATE == 0) count();
     if (updates % (RATE / 2) == 0 && place_caret()) caret_step++;
     updates++;
+    cog_scene_update(scene);
 }
 
 static void render(void *, cog_gfx_texture target) {
@@ -195,22 +226,30 @@ int main(void) {
     cog_set_window_size((cog_size){1280, 720});
     cog_set_update_rate(RATE, 0);
 
-    // One unit is one pixel, the origin at the window's centre, +Y up.
-    scene = cog_scene_create();
-    cog_node_set_camera(cog_node_create(scene, (cog_node){}),
-                        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
+    world = cog_world_create();
+    scene = cog_scene_create(world);
     font = cog_gfx_font_get("cog:fonts/default");
+    buffer = cog_world_get_command_buffer(world);
+
+    // One unit is one pixel, the origin at the window's centre, +Y up.
+    cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, nullptr);
 
     add_sizes_colours_and_outlines();
     add_paragraphs();
     add_bitmap_and_pixel_fonts();
     add_wave();
-    counter = text_at(220, -290, font, "", counter_style);
-    text_at(caret_line_at.x, caret_line_at.y, font, caret_line, caret_style);
-    caret = text_at(caret_line_at.x, caret_line_at.y, font, "|", caret_style);
-    cog_node_set_text_color(caret, (cog_color){255, 200, 0, 255});
-    caret_label = text_at(-150, -298, font, "", caret_label_style);
-    cog_node_set_text_color(caret_label, (cog_color){170, 170, 190, 255});
+    counter = text_of(font, "", counter_style);
+    show(220, -290, (cog_text){.text = counter, .color = WHITE});
+    cog_gfx_text line = text_of(font, caret_line, caret_style);
+    show(caret_line_at.x, caret_line_at.y, (cog_text){.text = line, .color = WHITE});
+    caret = show(caret_line_at.x, caret_line_at.y, (cog_text){.text = text_of(font, "|", caret_style),
+                                                                .color = {255, 200, 0, 255}});
+    caret_label = text_of(font, "", caret_label_style);
+    show(-150, -298, (cog_text){.text = caret_label, .color = {170, 170, 190, 255}});
+
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
 
     cog_on_update(update, nullptr);
     cog_on_render(render, nullptr);

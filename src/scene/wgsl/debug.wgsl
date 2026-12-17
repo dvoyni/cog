@@ -7,6 +7,8 @@
 // pixels from its anchor, +Y down, so text keeps its size near and far. vs_text anchors it at a world position, depth
 // tested as lines are, by fs_text and fs_text_hidden; vs_overlay at a target pixel, over everything.
 
+// CogText and cog_text_color alone, without the scene's text binding.
+#define COG_TEXT_COLOR_ONLY
 #include cog:wgsl/text
 
 struct Debug {
@@ -86,7 +88,7 @@ fn glyph_at(position: vec4f, corner: Corner) -> Glyph {
 // The glyph's colour where its sample of cog:fonts/default, an SDF font, reads, with no outline.
 fn glyph_color(glyph: Glyph) -> vec4f {
     let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;
-    return cog_text_color(CogText(glyph.color, vec4f(0.0), 0.0, 0.0, 0u, 0u), sample);
+    return cog_text_color(CogText(glyph.color, vec4f(0.0), 0.0, 0.0, 0u, array<u32, 5>()), sample);
 }
 
 @fragment fn fs_text(glyph: Glyph) -> @location(0) vec4f {

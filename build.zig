@@ -16,12 +16,12 @@ comptime {
 /// cog's C sources, by directory under `src/`. A directory named after an
 /// `OsDir` compiles only for that OS or group; any other, for every target.
 const sources = [_]Sources{
-    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c", "stubs.c" } },
+    .{ .dir = "core", .files = &.{ "arena.c", "data.c", "error.c", "handle.c", "job.c", "log.c", "memory.c", "random.c", "resource.c", "sync.c" } },
     .{ .dir = "core/posix", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/apple", .files = &.{"wait.c"} },
     .{ .dir = "core/windows", .files = &.{ "thread.c", "time.c", "wait.c" } },
     .{ .dir = "core/web", .files = &.{ "time.c", "wait.c" } },
-    .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "stubs.c", "test.c", "window.c" } },
+    .{ .dir = "platform", .files = &.{ "device.c", "events.c", "files.c", "input.c", "loop.c", "pack.c", "test.c", "window.c" } },
     // The disk file systems: native/disk.c's backend over each system's calls, folders and names' case, and on
     // Android the APK's assets too.
     .{ .dir = "platform/native", .files = &.{"disk.c"} },
@@ -38,16 +38,17 @@ const sources = [_]Sources{
     .{ .dir = "platform/web", .files = &.{ "cursor.c", "device.c", "disk.c", "display.c", "gamepads.c", "keyboard.c", "pointer.c", "run.c", "window.c" } },
     .{ .dir = "platform/windows", .files = &.{ "cursor.c", "device.c", "dinput.c", "disk.c", "gamepads.c", "hwnd.c", "keys.c", "mouse.c", "run.c", "text.c" } },
     .{ .dir = "platform/android", .files = &.{ "activity.c", "assets.c", "device.c", "disk.c", "gamepads.c", "input.c", "insets.c", "log.c", "run.c", "text.c", "window.c" } },
-    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "stubs.c", "text.c", "texture.c", "upload.c" } },
+    .{ .dir = "gfx", .files = &.{ "atlas.c", "buffer.c", "embedded.c", "error_scopes.c", "font.c", "gpu_draw.c", "gpu_frame.c", "gpu_groups.c", "gpu_mips.c", "gpu_objects.c", "gpu_pipeline.c", "gpu_readback.c", "gpu_shader.c", "gpu_uniforms.c", "image.c", "includes.c", "loss.c", "packer.c", "pass.c", "pipeline.c", "preprocessor.c", "readback.c", "reflect.c", "sampler.c", "screen.c", "sdf.c", "shader.c", "text.c", "texture.c", "upload.c" } },
     .{ .dir = "gfx/native", .files = &.{"device.c"} },
     .{ .dir = "gfx/web", .files = &.{ "device.c", "image.c", "webgpu.c" } },
-    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "stubs.c", "voice.c" } },
+    .{ .dir = "audio", .files = &.{ "bus.c", "sound.c", "spatial.c", "stream.c", "voice.c" } },
     .{ .dir = "audio/android", .files = &.{"outputs.c"} },
     .{ .dir = "audio/ios", .files = &.{"session.m"} },
     .{ .dir = "audio/linux", .files = &.{"system.c"} },
     .{ .dir = "audio/macos", .files = &.{"outputs.c"} },
     .{ .dir = "audio/web", .files = &.{ "mix.c", "sound.c" } },
-    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "stubs.c", "text.c" } },
+    .{ .dir = "ecs", .files = &.{ "command.c", "component.c", "query.c", "storage.c", "world.c" } },
+    .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -106,7 +107,8 @@ const test_programs = [_]Sources{
     // On the web, its disks read what is served beside its page.
     .{ .dir = "platform", .web_files = "platform/served", .files = &.{ "android_activity_tests.c", "android_assets_tests.c", "android_gamepad_tests.c", "android_input_tests.c", "android_insets_tests.c", "android_lifecycle_tests.c", "android_log_tests.c", "android_text_tests.c", "android_window_tests.c", "cog_test_tests.c", "compose_tests.c", "cursor_tests.c", "device_tests.c", "dinput_tests.c", "disk_tests.c", "display_tests.c", "evdev_tests.c", "event_tests.c", "files_tests.c", "gamecontroller_tests.c", "gamepad_mapping_tests.c", "gamepad_tests.c", "ibus_tests.c", "input_tests.c", "ios_keys_tests.c", "ios_touch_tests.c", "ios_window_tests.c", "keys_tests.c", "lifecycle_tests.c", "loop_tests.c", "mouse_tests.c", "pack_tests.c", "text_tests.c", "wayland_keys_tests.c", "wayland_mouse_tests.c", "wayland_tests.c", "web_audio_tests.c", "web_device_tests.c", "web_disk_tests.c", "web_gamepad_tests.c", "web_keyboard_tests.c", "web_pointer_tests.c", "web_window_tests.c", "win32_keys_tests.c", "win32_mouse_tests.c", "win32_tests.c", "win32_window_tests.c", "window_tests.c", "x11_keys_tests.c", "x11_mouse_tests.c", "x11_tests.c", "xinput_tests.c" } },
     .{ .dir = "gfx", .files = &.{ "atlas_loss_tests.c", "atlas_tests.c", "bindings_tests.c", "buffer_tests.c", "compute_tests.c", "device_tests.c", "draw_tests.c", "font_tests.c", "glyph_tests.c", "image_tests.c", "includes_tests.c", "indexed_tests.c", "loaders_tests.c", "loss_tests.c", "pass_tests.c", "pipeline_tests.c", "preprocessor_tests.c", "readback_tests.c", "reflect_tests.c", "resources_tests.c", "sampler_tests.c", "screen_tests.c", "shader_tests.c", "sprite_tests.c", "text_tests.c", "texture_tests.c", "web_device_tests.c", "web_loss_tests.c" } },
-    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "node_tests.c", "pass_tests.c", "pick_tests.c", "prepare_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "transform_tests.c", "tree_tests.c", "unlit_tests.c" } },
+    .{ .dir = "ecs", .files = &.{ "change_tests.c", "command_tests.c", "command_thread_tests.c", "component_tests.c", "destroy_tests.c", "query_tests.c", "removal_tests.c", "stamp_tests.c", "storage_tests.c", "world_tests.c" } },
+    .{ .dir = "scene", .files = &.{ "animation_tests.c", "batch_tests.c", "camera_tests.c", "clock_tests.c", "component_tests.c", "debug_tests.c", "debug_text_tests.c", "draw_tests.c", "flipbook_tests.c", "forward_tests.c", "light_tests.c", "lit_tests.c", "loss_tests.c", "material_tests.c", "mesh_tests.c", "mirror_tests.c", "pass_tests.c", "pick_tests.c", "sound_tests.c", "sprite_slice_tests.c", "sprite_tests.c", "text_tests.c", "tree_tests.c", "unlit_tests.c", "update_tests.c", "world_tests.c" } },
     // Its web tests play voices with no input, which needs the autoplay rule relaxed.
     .{ .dir = "audio", .files = &.{ "bus_tests.c", "decode_tests.c", "output_tests.c", "render_tests.c", "sound_tests.c", "spatial_tests.c", "stream_tests.c", "voice_tests.c", "webaudio_tests.c" }, .chromium_args = &.{"--autoplay-policy=no-user-gesture-required"} },
     .{ .dir = "wickwalk", .files = &.{"wickwalk_tests.c"}, .game = &.{ "art.c", "controls.c", "game.c", "levels.c", "sounds.c" } },
@@ -248,6 +250,7 @@ pub fn build(b: *std.Build) !void {
     addDex(b);
     webBuild(b, options);
     addExamples(b, options, static, cogtool);
+    addBench(b, options);
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
@@ -921,13 +924,18 @@ fn addHeaderChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
     calls.addArg("calls");
     calls.addDirectoryArg(b.path("include"));
     const calls_c = calls.addOutputFileArg("calls.c");
-    // An OS directory's stubs.c holds what that system still stubs where another implements it.
+    // A module's stubs.c, or an OS directory's, holds its functions not yet implemented, while it has any.
     for (sources) |s| for (s.files) |f| if (std.mem.eql(u8, f, "stubs.c") and s.buildsFor(o.target.result))
         calls.addFileArg(b.path(b.fmt("src/{s}/{s}", .{ s.dir, f })));
     for (public_headers) |h| calls.addFileInput(b.path(h));
     step.dependOn(&headerProgram(b, o, "calls_static", calls_c, &.{"-std=c23"}, .{ .static = static }).step);
+
+    // A game registering its components in main() gets the ids after scene's, which keep theirs, with each library.
+    const components = b.path("tests/headers/components.c");
+    step.dependOn(&headerProgram(b, o, "components_static", components, &(.{"-std=c11"} ++ strict), .{ .static = static }).step);
     const lib = dynamic orelse return;
     step.dependOn(&headerProgram(b, o, "calls_dynamic", calls_c, &.{"-std=c23"}, .{ .dynamic = lib }).step);
+    step.dependOn(&headerProgram(b, o, "components_dynamic", components, &(.{"-std=c11"} ++ strict), .{ .dynamic = lib }).step);
 
     // The dynamic library exports exactly the headers' functions, and on
     // Android the entry point NativeActivity calls. Windows' DLL exports are
@@ -2210,6 +2218,79 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         }
     }
     addApkTest(b, t, libraries.items, packer);
+}
+
+/// `zig build bench-sprites`: v0.2.0's proof (spec-v0.2.0.md, The proof),
+/// outside the suite. `bench/sprites/` is built for the host in ReleaseFast
+/// from C and from Go through cgo, each on the world, against this tree's
+/// libcog.a, and on v0.1.0's node API, against the library its tag builds:
+/// `git archive` takes the tag's tree from this repository and its own build
+/// builds it. The four run one after another, so none times another's work,
+/// each printing a row a count of sprites. Go comes from PATH.
+fn addBench(b: *std.Build, o: Options) void {
+    const step = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
+    if (!o.target.query.isNative()) {
+        step.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
+        return;
+    }
+    var fast = o;
+    fast.optimize = .fast;
+    const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
+
+    const archive = b.addSystemCommand(&.{ "git", "archive", "--format=tar" });
+    archive.setCwd(b.path("."));
+    const tar = archive.addPrefixedOutputFileArg("--output=", "v0.1.0.tar");
+    archive.addArg("v0.1.0");
+    const extract = b.addSystemCommand(&.{ "tar", "-xf" });
+    extract.addFileArg(tar);
+    extract.addArg("-C");
+    const tree = extract.addOutputDirectoryArg("v0.1.0");
+    const build_v010 = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "-Doptimize=ReleaseFast", "--prefix" });
+    build_v010.setCwd(tree);
+    const prefix = build_v010.addOutputDirectoryArg("zig-out");
+    build_v010.addArg("--cache-dir");
+    _ = build_v010.addOutputDirectoryArg("zig-cache");
+    const libcog_v010 = prefix.path(b, "lib/libcog.a");
+
+    const programs = [_]std.Build.LazyPath{
+        benchExe(b, fast, "world", b.path("include"), libcog),
+        benchExe(b, fast, "nodes", tree.path(b, "include"), libcog_v010),
+        goBench(b, "world", b.path("include"), libcog),
+        goBench(b, "nodes", tree.path(b, "include"), libcog_v010),
+    };
+    var last: ?*std.Build.Step = null;
+    for (programs) |program| {
+        const run = std.Build.Step.Run.create(b, "run the sprites benchmark");
+        run.addFileArg(program);
+        run.stdio = .inherit;
+        if (last) |before| run.step.dependOn(before);
+        last = &run.step;
+    }
+    step.dependOn(last.?);
+}
+
+/// The C side of the sprites benchmark, `bench.c` with `<side>.c`, against
+/// `include`'s headers and the static library `libcog`.
+fn benchExe(b: *std.Build, o: Options, side: []const u8, include: std.Build.LazyPath, libcog: std.Build.LazyPath) std.Build.LazyPath {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addIncludePath(include);
+    mod.addCSourceFiles(.{ .root = b.path("bench/sprites"), .files = &.{ "bench.c", b.fmt("{s}.c", .{side}) }, .flags = &example_flags });
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    return b.addExecutable(.{ .name = b.fmt("sprites-{s}", .{side}), .root_module = mod }).getEmittedBin();
+}
+
+/// The Go side of the sprites benchmark, built by `go build` from a copy of
+/// `bench/sprites/go/` beside `include` and `libcog`, which its cgo lines
+/// name, with `side` its tag: `nodes` builds v0.1.0's.
+fn goBench(b: *std.Build, side: []const u8, include: std.Build.LazyPath, libcog: std.Build.LazyPath) std.Build.LazyPath {
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyDirectory(b.path("bench/sprites/go"), "", .{});
+    _ = folder.addCopyDirectory(include, "include", .{});
+    _ = folder.addCopyFile(libcog, "lib/libcog.a");
+    const go = b.addSystemCommand(&.{ "go", "build", b.fmt("-tags={s}", .{side}), "-o" });
+    go.setCwd(folder.getDirectory());
+    return go.addOutputFileArg(b.fmt("sprites-go-{s}", .{side}));
 }
 
 /// The examples: the folders under `examples/` with C files, by name, read

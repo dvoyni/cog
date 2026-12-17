@@ -54,7 +54,7 @@ struct Fragment {
 }
 
 @vertex fn vs_color(in: Vertex) -> Fragment {
-    let world = nodes[in.instance].world;
+    let world = cog_world(in.instance);
     let position = world * vec4f(in.position, 1.0);
     var out: Fragment;
     out.position = scene.projection * scene.view * position;
@@ -63,7 +63,7 @@ struct Fragment {
     out.uv = vec2f(0.0);
     out.tangent = vec4f(1.0, 0.0, 0.0, 1.0);
     out.color = vec4f(1.0);
-    out.layers = nodes[in.instance].layers;
+    out.layers = cog_layers(in.instance);
 //#if HAS_NORMAL
     out.normal = cog_normal_to_world(world, in.normal);
 //#endif

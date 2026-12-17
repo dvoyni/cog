@@ -47,7 +47,6 @@ static struct {
     double suspended_at;  // by cog_hooks.clock, while suspended
     double suspended_for; // the time spent suspended before
     uint64_t frames;      // frames and steps begun
-    double frame_at, previous_frame_at; // by cog_loop_time, when the latest and the one before began
 } loop;
 
 // One queued piece of work, its data's copy after it, aligned.
@@ -165,7 +164,7 @@ static bool run_updates(void *, uint32_t) {
         cog_mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
-        cog_scene_debug_update(1 / loop.rate_used);
+        scene_debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
@@ -251,7 +250,6 @@ void cog_loop_start(void) {
     get_rate(&rate, &max_lag);
     loop.origin = cog_hooks.clock();
     loop.rate_used = rate;
-    loop.frame_at = cog_loop_time();
     cog_device_start();
     cog_audio_start(!cog_test_no_audio());
 }
@@ -264,7 +262,8 @@ void cog_loop_stop(void) {
 }
 
 void cog_loop_suspend(void) {
-    if (loop.lifecycle == awake) loop.lifecycle = suspend_asked;
+    // Atomic, as an update reads it through cog_loop_time.
+    if (loop.lifecycle == awake) __atomic_store_n(&loop.lifecycle, suspend_asked, __ATOMIC_RELAXED);
 }
 
 // The frame's step 4 when a suspend was asked: the last update, the slots due counted as run, and the writes it left,
@@ -302,13 +301,14 @@ void cog_loop_low_memory(void) {
 }
 
 double cog_loop_time(void) {
-    if (loop.lifecycle == suspended) return loop.suspended_at - loop.suspended_for;
+    // An update runs only while awake or asked to suspend, so it reads suspended_for while nothing writes it.
+    if (__atomic_load_n(&loop.lifecycle, __ATOMIC_RELAXED) == suspended) return loop.suspended_at - loop.suspended_for;
     return cog_hooks.clock() - loop.suspended_for;
 }
 
 // The render callback where the game sets none.
 static void render_default(void *, cog_gfx_texture target) {
-    cog_scene_render_default(target);
+    scene_render_default(target);
 }
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then
@@ -329,16 +329,10 @@ uint64_t cog_loop_frames(void) {
     return loop.frames;
 }
 
-double cog_loop_frame_delta(void) {
-    return loop.frame_at - loop.previous_frame_at;
-}
-
-// Counts a frame or step begun, and when, by cog_loop_time, then asks the system whether memory is low where its
+// Counts a frame or step begun, then asks the system whether memory is low where its
 // warning has to be asked for.
 static void begin(void) {
     loop.frames++;
-    loop.previous_frame_at = loop.frame_at;
-    loop.frame_at = cog_loop_time();
     cog_system_poll_low_memory();
 }
 
