@@ -48,7 +48,7 @@ static void check_none(cog_scene_column column) {
 static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
 
 // The columns every chunk that draws copies; the sprite column only chunks of sprites do.
-constexpr int every_chunks_columns = COG_SCENE_COLUMN_SPRITE;
+constexpr int every_chunks_columns = COG_SCENE_COLUMN_SPRITE_OR_TEXT;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
@@ -100,7 +100,7 @@ static void staying_still(void) {
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
     // Every frame since drew it, and only the first uploaded it, each column once, but the sprites', none.
-    check_none(COG_SCENE_COLUMN_SPRITE);
+    check_none(COG_SCENE_COLUMN_SPRITE_OR_TEXT);
     for (int i = 0; i < every_chunks_columns; i++) {
         CHECK_EQ_UINT(1, summed[i].chunks);
         CHECK_EQ_UINT(1, summed[i].entities);
@@ -150,17 +150,17 @@ static void sprite_staying_still(void) {
     CHECK(settle_sprite(white));
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
     // Each chunk's sprites uploaded once, on their first frame.
-    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE].chunks);
-    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE].entities);
-    CHECK_EQ_UINT(2 * slot_sizes[COG_SCENE_COLUMN_SPRITE], summed[COG_SCENE_COLUMN_SPRITE].bytes);
+    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
+    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].entities);
+    CHECK_EQ_UINT(2 * slot_sizes[COG_SCENE_COLUMN_SPRITE_OR_TEXT], summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].bytes);
     reset_uploads();
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
     // A colour written uploads its chunk's sprites alone.
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 0, 255});
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), RED});
-    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE].chunks);
-    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE].entities);
+    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
+    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].entities);
     check_none(COG_SCENE_COLUMN_WORLD);
     check_none(COG_SCENE_COLUMN_ANIMATION);
 }
