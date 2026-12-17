@@ -1,5 +1,5 @@
-// What the scene tests built from entities share: buffers applied at once, a component set or removed, and a
-// local transform written in place.
+// What the scene tests built from entities share: buffers applied at once, a component set or removed, a local
+// transform written in place, and an entity's mesh and material.
 
 #pragma once
 
@@ -26,4 +26,15 @@ static inline cog_transform *transform_of(cog_world world, cog_entity entity) {
 
 static inline bool same_entity(cog_entity a, cog_entity b) {
     return a.index == b.index && a.generation == b.generation;
+}
+
+// What entity of world carries: its mesh and its material, {0} for none.
+static inline cog_mesh mesh_of(cog_world world, cog_entity entity) {
+    const cog_mesh *mesh = cog_entity_read(world, entity, COG_MESH);
+    return mesh ? *mesh : (cog_mesh){};
+}
+
+static inline cog_material material_of(cog_world world, cog_entity entity) {
+    const cog_material *material = cog_entity_read(world, entity, COG_MATERIAL);
+    return material ? *material : (cog_material){};
 }
