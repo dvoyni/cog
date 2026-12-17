@@ -53,7 +53,9 @@ static void set(cog_legacy_node node, cog_scene_sprite_node *record, const cog_g
     cog_legacy_node_set_mesh(node, quad);
     cog_material material = cog_legacy_node_get_material(node);
     if (!material.id || cog_scene_material_kept(material))
-        cog_legacy_node_set_material(node, cog_scene_atlas_material(info->atlas, shader, COG_SPRITE_INSTANCE_SIZE, call));
+        cog_legacy_node_set_material(
+            node, cog_scene_atlas_material(info->atlas, shader,
+                                           cog_scene_legacy_instance_component(COG_SPRITE_INSTANCE_SIZE), call));
     cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(data));
     record->holds = COG_SCENE_SPRITE_WHOLE;
 }

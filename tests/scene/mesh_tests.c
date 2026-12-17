@@ -107,7 +107,8 @@ static cog_legacy_node pick(cog_mesh mesh, cog_material material, float x, float
 static cog_material settled_material(const char *source) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), source, nullptr, 0);
     cog_material material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_size = 4});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
+                                                                        .instance_component = cog_scene_legacy_instance_component(4)});
     settle_shader(shader);
     return material;
 }
@@ -166,8 +167,8 @@ static const char mixed_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = v.color;\n"
-    "    if instances[i].which == 1u { c = v.normal * 0.5 + 0.5; }\n"
-    "    if instances[i].which == 2u { c = vec4f(v.uv, 0.0, 1.0); }\n"
+    "    if instances[cog_slot(i)].which == 1u { c = v.normal * 0.5 + 0.5; }\n"
+    "    if instances[cog_slot(i)].which == 2u { c = vec4f(v.uv, 0.0, 1.0); }\n"
     "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
@@ -279,7 +280,7 @@ static const char every_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = vec4f(0.0);\n"
-    "    switch instances[i].which {\n"
+    "    switch instances[cog_slot(i)].which {\n"
     "        case 1u: { c = v.a1 * 0.5 + 0.5; }\n"
     "        case 2u: { c = vec4f(v.a2, 0.0, 1.0); }\n"
     "        case 3u: { c = vec4f(v.a3, 0.0, 1.0); }\n"
@@ -611,8 +612,8 @@ static const char faces_wgsl[] =
     "struct Out { @builtin(position) at: vec4f, @location(0) c: vec4f }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, v: In) -> Out {\n"
     "    var c = vec4f(v.normal * 0.5 + 0.5, 1.0);\n"
-    "    if instances[i].which == 1u { c = vec4f(v.uv, 0.0, 1.0); }\n"
-    "    if instances[i].which == 2u { c = vec4f(v.tangent.xyz * 0.5 + 0.5, v.tangent.w); }\n"
+    "    if instances[cog_slot(i)].which == 1u { c = vec4f(v.uv, 0.0, 1.0); }\n"
+    "    if instances[cog_slot(i)].which == 2u { c = vec4f(v.tangent.xyz * 0.5 + 0.5, v.tangent.w); }\n"
     "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"

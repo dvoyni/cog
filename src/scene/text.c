@@ -146,8 +146,9 @@ static void build(cog_legacy_node node, cog_scene_node_mesh *record, const cog_g
     if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/text");
     cog_material material = cog_legacy_node_get_material(node);
     if (!material.id || cog_scene_material_kept(material))
-        cog_legacy_node_set_material(node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
-                                                             COG_TEXT_INSTANCE_SIZE, call));
+        cog_legacy_node_set_material(
+            node, cog_scene_atlas_material(cog_gfx_font_get_atlas(t->drawn), shader,
+                                           cog_scene_legacy_instance_component(COG_TEXT_INSTANCE_SIZE), call));
     write_text(node, t);
 }
 
