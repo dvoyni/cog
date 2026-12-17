@@ -27,13 +27,27 @@ bool ecs_row_fits(const cog_component *components, uint32_t count) {
     return layout(components, count, 1, nullptr) <= ECS_CHUNK_SIZE;
 }
 
-static uint32_t chunk_capacity(const cog_component *components, uint32_t count) {
+uint32_t ecs_chunk_layout(const cog_component *components, uint32_t count, uint32_t *offsets) {
+    if (!ecs_row_fits(components, count)) return 0;
     // A row's bytes without padding give the most rows; each column's padding then takes a few away.
     uint32_t row = sizeof(cog_entity);
     for (uint32_t i = 0; i < count; i++) row += ecs_component_size(components[i]);
     uint32_t rows = (ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE) / row;
     while (layout(components, count, rows, nullptr) > ECS_CHUNK_SIZE) rows--;
+    layout(components, count, rows, offsets);
     return rows;
+}
+
+ecs_chunk *ecs_chunk_alloc(void) {
+    void *allocation = cog_alloc(ECS_CHUNK_SIZE + ECS_COLUMN_ALIGN - 1);
+    ecs_chunk *chunk = (ecs_chunk *)(((uintptr_t)allocation + ECS_COLUMN_ALIGN - 1) & ~(uintptr_t)(ECS_COLUMN_ALIGN - 1));
+    *chunk = (ecs_chunk){allocation, 0};
+    return chunk;
+}
+
+void ecs_chunk_free(ecs_chunk *chunk) {
+    cog_free(chunk->versions);
+    cog_free(chunk->allocation);
 }
 
 // FNV-1a, an id at a time.
@@ -55,9 +69,8 @@ static ecs_table *table_make(ecs_world *world, const cog_component *components, 
     memcpy(table->components, components, count * sizeof *components);
     table->offsets = cog_alloc(count * sizeof *table->offsets);
     table->component_count = count;
-    table->capacity = chunk_capacity(components, count);
+    table->capacity = ecs_chunk_layout(components, count, table->offsets);
     table->hash = hash;
-    layout(components, count, table->capacity, table->offsets);
 
     if (world->table_count == world->table_capacity) {
         world->table_capacity = world->table_capacity ? world->table_capacity * 2 : 16;
@@ -90,15 +103,16 @@ ecs_table *ecs_table_get(ecs_world *world, const cog_component *components, uint
     return table_make(world, components, count, hash);
 }
 
+void ecs_chunk_stamp(ecs_world *world, ecs_table *table, ecs_chunk *chunk) {
+    for (uint32_t i = 0; i < table->component_count; i++) chunk->versions[i] = world->version;
+}
+
 // A chunk for table's next rows: a pooled one, else a new block.
 static ecs_chunk *chunk_make(ecs_world *world, ecs_table *table) {
-    ecs_chunk *chunk;
-    if (world->pooled_count) {
-        chunk = world->pooled[--world->pooled_count];
-    } else {
-        void *allocation = cog_alloc(ECS_CHUNK_SIZE + ECS_COLUMN_ALIGN - 1);
-        chunk = (ecs_chunk *)(((uintptr_t)allocation + ECS_COLUMN_ALIGN - 1) & ~(uintptr_t)(ECS_COLUMN_ALIGN - 1));
-        *chunk = (ecs_chunk){allocation, 0};
+    ecs_chunk *chunk = world->pooled_count ? world->pooled[--world->pooled_count] : ecs_chunk_alloc();
+    if (chunk->version_capacity < table->component_count) {
+        chunk->version_capacity = table->component_count;
+        chunk->versions = cog_realloc(chunk->versions, chunk->version_capacity * sizeof *chunk->versions);
     }
     if (table->chunk_count == table->chunk_capacity) {
         table->chunk_capacity = table->chunk_capacity ? table->chunk_capacity * 2 : 4;
@@ -108,10 +122,12 @@ static ecs_chunk *chunk_make(ecs_world *world, ecs_table *table) {
     return chunk;
 }
 
-// The table's last chunk, or a new one where it is full or there is none.
+// The table's last chunk, or a new one where it is full or there is none, stamped for the rows about to arrive.
 static ecs_chunk *chunk_with_room(ecs_world *world, ecs_table *table) {
     ecs_chunk *chunk = table->chunk_count ? table->chunks[table->chunk_count - 1] : nullptr;
-    return !chunk || chunk->count == table->capacity ? chunk_make(world, table) : chunk;
+    if (!chunk || chunk->count == table->capacity) chunk = chunk_make(world, table);
+    ecs_chunk_stamp(world, table, chunk);
+    return chunk;
 }
 
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
@@ -149,6 +165,8 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
         }
         ecs_entity_place(world, moved, table, chunk, row);
     }
+    ecs_chunk_stamp(world, table, chunk);
+    ecs_chunk_stamp(world, table, last);
     if (--last->count > 0) return;
     table->chunk_count--;
     if (world->pooled_count == world->pooled_capacity) {
@@ -228,6 +246,7 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
     ecs_table *source = record->table;
     ecs_chunk *from = record->chunk;
     uint32_t from_row = record->row;
+    ecs_removals_buffer(source, from, from_row, target);
     ecs_chunk *to = chunk_with_room(world, target);
     uint32_t to_row = to->count++;
 
@@ -254,23 +273,24 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
 // ---- shrinking
 
 static void table_free(ecs_table *table) {
-    for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) cog_free(table->chunks[chunk]->allocation);
+    for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) ecs_chunk_free(table->chunks[chunk]);
     cog_free(table->chunks);
     cog_free(table->components);
     cog_free(table->offsets);
     cog_free(table->edges);
+    cog_free(table->watchers);
     cog_free(table);
 }
 
 static void pool_free(ecs_world *world) {
-    for (uint32_t i = 0; i < world->pooled_count; i++) cog_free(world->pooled[i]->allocation);
+    for (uint32_t i = 0; i < world->pooled_count; i++) ecs_chunk_free(world->pooled[i]);
     cog_free(world->pooled);
     world->pooled = nullptr;
     world->pooled_count = world->pooled_capacity = 0;
 }
 
 void cog_world_shrink(cog_world handle) {
-    ecs_world *world = ecs_world_get(handle, "cog_world_shrink");
+    ecs_world *world = ecs_world_use(handle, "cog_world_shrink");
     if (!world) return;
     pool_free(world);
     // The tables kept forget their edges to the empty ones, which are freed.
