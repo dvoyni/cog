@@ -20,10 +20,10 @@
 TEST(rendering_forward_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
     cog_scene scene = cog_scene_create(cog_world_create());
-    uint64_t prepared = cog_scene_frames_prepared();
+    uint64_t prepared = scene_frames_prepared();
     cog_scene_render_forward(scene, (cog_gfx_texture){});
     CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", cog_get_last_error());
-    CHECK_EQ_UINT(prepared, cog_scene_frames_prepared());
+    CHECK_EQ_UINT(prepared, scene_frames_prepared());
     cog_scene_destroy(scene);
 }
 
@@ -145,11 +145,11 @@ static void render_ui_over_yellow(void *, cog_gfx_texture target) {
 static void rendering_by_default(void) {
     cog_hooks.acquire = acquire_kept;
     cog_hooks.present = present_read;
-    cog_scene_inspect(true);
+    scene_inspect(true);
     // The first frame draws both scenes' passes, the world's first, though their shader has not settled yet.
     CHECK(cog_test_step());
     CHECK_EQ_UINT(1, cog_loop_frames());
-    const cog_scene_inspected_pass *p = passes_drawn(2);
+    const scene_inspected_pass *p = passes_drawn(2);
     if (!p) return;
     CHECK_EQ_UINT(world.id, p[0].scene.id);
     CHECK_EQ_UINT(ui.id, p[1].scene.id);
@@ -204,9 +204,9 @@ static void passing_per_camera(void) {
     cog_entity third = camera_of(scene_world, (cog_camera){PIXELS, .order = 2, .keep_color = true});
     cog_entity first = camera_of(scene_world, (cog_camera){PIXELS, .order = -1});
     cog_entity second = camera_of(scene_world, (cog_camera){PIXELS, .order = 1, .keep_color = true});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(cog_test_step());
-    const cog_scene_inspected_pass *p = passes_drawn(3);
+    const scene_inspected_pass *p = passes_drawn(3);
     if (!p) return;
     const cog_entity expected[] = {first, second, third};
     for (int i = 0; i < 3; i++) {
@@ -249,8 +249,8 @@ static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture t
             .camera = cameras[i],
             .targets.color[0] = {.texture = camera->target.id ? camera->target : target,
                                  .keep = camera->keep_color,
-                                 .clear = {cog_scene_linear(clear.r), cog_scene_linear(clear.g),
-                                           cog_scene_linear(clear.b), clear.a / 255.0f}},
+                                 .clear = {scene_linear(clear.r), scene_linear(clear.g),
+                                           scene_linear(clear.b), clear.a / 255.0f}},
             .targets.depth = {.texture = own_depth, .keep = camera->keep_depth, .clear = {1}},
         };
         cog_scene_draw(drawn, &pass);
@@ -321,10 +321,10 @@ static void mixing_pipelines(void) {
     CHECK(settle_shader(colored_shader));
     PROBE(UI_OVER_WORLD);
     // A step's frame does each scene's GPU work once, and uploads group 0 once for each one's camera.
-    uint64_t prepared = cog_scene_frames_prepared(), uploads = cog_scene_group_0_uploads();
+    uint64_t prepared = scene_frames_prepared(), uploads = scene_group_0_uploads();
     CHECK(cog_test_step());
-    CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
-    CHECK_EQ_UINT(uploads + 2, cog_scene_group_0_uploads());
+    CHECK_EQ_UINT(prepared + 2, scene_frames_prepared());
+    CHECK_EQ_UINT(uploads + 2, scene_group_0_uploads());
 }
 
 BODY(mixing_pipelines)

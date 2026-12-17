@@ -170,6 +170,7 @@ TEST(moving_a_parent_by_a_write_updates_its_descendants_at_the_next_update_and_s
     CHECK(listed(parent, seen, count));
     CHECK(listed(child, seen, count));
     CHECK(listed(grandchild, seen, count));
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -213,6 +214,7 @@ TEST(hiding_a_parent_through_cog_visibility_makes_its_subtree_not_shown_while_it
     cog_node_set_parent(world, child, parent);
     cog_scene_update(scene);
     CHECK(derived(world, grandchild)->shown);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -258,6 +260,7 @@ TEST(cog_entity_world_transform_gives_what_the_next_update_derives_before_it_run
     // A stale entity, and one of no world, is at the identity.
     check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, node));
     check_mat4(cog_mat4_identity(), cog_entity_world_transform(world, (cog_entity){}));
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -281,7 +284,7 @@ static void bounding(void) {
     // The render's prepare updates the scene in each frame; the mesh is ready at one of them.
     const cog_bounds *bounds;
     while (!(bounds = cog_entity_read(world, entities[0], COG_BOUNDS))) CHECK(cog_test_step());
-    cog_box expected = cog_scene_box_transform(cog_mesh_get_bounds(quad), local(t));
+    cog_box expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
     CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.max.y, bounds->box.max.y, 1e-4f);
     // No mesh ready, no bounds.
@@ -290,7 +293,7 @@ static void bounding(void) {
     ((cog_transform *)cog_entity_write(world, entities[0], COG_TRANSFORM))->position = (cog_vec3){-30, 0, 0};
     CHECK(cog_test_step());
     t.position = (cog_vec3){-30, 0, 0};
-    expected = cog_scene_box_transform(cog_mesh_get_bounds(quad), local(t));
+    expected = scene_box_transform(cog_mesh_get_bounds(quad), local(t));
     bounds = cog_entity_read(world, entities[0], COG_BOUNDS);
     CHECK_EQ_FLOAT(expected.min.x, bounds->box.min.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.max.x, bounds->box.max.x, 1e-4f);

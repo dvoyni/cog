@@ -20,7 +20,7 @@
 #include "offscreen.h"
 
 // What every render uploaded since the last reset, summed per column.
-static cog_scene_upload summed[COG_SCENE_COLUMN_COUNT];
+static scene_upload summed[SCENE_COLUMN_COUNT];
 
 static void reset_uploads(void) {
     memset(summed, 0, sizeof summed);
@@ -29,8 +29,8 @@ static void reset_uploads(void) {
 // Renders the scene, as render_scene does, then adds what its frame's first draw uploaded to summed.
 static void render_counting(void *payload, cog_gfx_texture target) {
     render_scene(payload, target);
-    const cog_scene_upload *uploads = cog_scene_uploads(scene);
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) {
+    const scene_upload *uploads = scene_uploads(scene);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) {
         summed[i].chunks += uploads[i].chunks;
         summed[i].entities += uploads[i].entities;
         summed[i].bytes += uploads[i].bytes;
@@ -38,17 +38,17 @@ static void render_counting(void *payload, cog_gfx_texture target) {
 }
 
 // Checks summed held nothing for column.
-static void check_none(cog_scene_column column) {
+static void check_none(scene_column column) {
     CHECK_EQ_UINT(0, summed[column].chunks);
     CHECK_EQ_UINT(0, summed[column].entities);
     CHECK_EQ_UINT(0, summed[column].bytes);
 }
 
 // Each column's slot size, as cog:wgsl/scene and cog:wgsl/sprite read it.
-static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
+static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
 
 // The columns every chunk that draws copies; the sprite column only chunks of sprites do.
-constexpr int every_chunks_columns = COG_SCENE_COLUMN_SPRITE_OR_TEXT;
+constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
 
 // An unlit material, opaque, or blending with blend: white.
 static cog_material unlit(cog_gfx_blend blend) {
@@ -100,7 +100,7 @@ static void staying_still(void) {
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE}, {AT(-100, 0), BLACK});
     // Every frame since drew it, and only the first uploaded it, each column once, but the sprites', none.
-    check_none(COG_SCENE_COLUMN_SPRITE_OR_TEXT);
+    check_none(SCENE_COLUMN_SPRITE_OR_TEXT);
     for (int i = 0; i < every_chunks_columns; i++) {
         CHECK_EQ_UINT(1, summed[i].chunks);
         CHECK_EQ_UINT(1, summed[i].entities);
@@ -108,7 +108,7 @@ static void staying_still(void) {
     }
     reset_uploads();
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     PROBE({AT(0, 0), WHITE});
 }
 
@@ -150,19 +150,19 @@ static void sprite_staying_still(void) {
     CHECK(settle_sprite(white));
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), WHITE});
     // Each chunk's sprites uploaded once, on their first frame.
-    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
-    CHECK_EQ_UINT(2, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].entities);
-    CHECK_EQ_UINT(2 * slot_sizes[COG_SCENE_COLUMN_SPRITE_OR_TEXT], summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].bytes);
+    CHECK_EQ_UINT(2, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
+    CHECK_EQ_UINT(2, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
+    CHECK_EQ_UINT(2 * slot_sizes[SCENE_COLUMN_SPRITE_OR_TEXT], summed[SCENE_COLUMN_SPRITE_OR_TEXT].bytes);
     reset_uploads();
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     // A colour written uploads its chunk's sprites alone.
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 0, 255});
     PROBE({AT(-100, 0), WHITE}, {AT(100, 0), RED});
-    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
-    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_SPRITE_OR_TEXT].entities);
-    check_none(COG_SCENE_COLUMN_WORLD);
-    check_none(COG_SCENE_COLUMN_ANIMATION);
+    CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
+    CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
+    check_none(SCENE_COLUMN_WORLD);
+    check_none(SCENE_COLUMN_ANIMATION);
 }
 
 BODY(sprite_staying_still)
@@ -196,7 +196,7 @@ static bool make_grid(void) {
         for (int column = 0; column < columns; column++)
             transforms[row * columns + column] = placed(CELL_X(column), CELL_Y(row), 14, 6);
     create_quads(transforms, columns * rows, unlit(COG_GFX_BLEND_NONE), true, cells);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     return settle_shader(cog_gfx_shader_get("cog:shaders/unlit"));
 }
 
@@ -209,19 +209,19 @@ static void moving_one_of_a_thousand(void) {
     uint32_t count = record->chunk->count;
     reset_uploads();
     CHECK(cog_test_step());
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 
     // Out of the frustum: culled, by the bounds its update derived.
     cog_transform *moved = cog_entity_write(scene_world, cells[0], COG_TRANSFORM);
     moved->position.x = -1000;
     reset_uploads();
     PROBE({AT(CELL_X(0), CELL_Y(0)), BLACK}, {AT(CELL_X(1), CELL_Y(0)), WHITE});
-    CHECK_EQ_UINT(1, summed[COG_SCENE_COLUMN_WORLD].chunks);
-    CHECK_EQ_UINT(count, summed[COG_SCENE_COLUMN_WORLD].entities);
-    CHECK_EQ_UINT(count * 64, summed[COG_SCENE_COLUMN_WORLD].bytes);
-    check_none(COG_SCENE_COLUMN_LAYERS);
-    check_none(COG_SCENE_COLUMN_ANIMATION);
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    CHECK_EQ_UINT(1, summed[SCENE_COLUMN_WORLD].chunks);
+    CHECK_EQ_UINT(count, summed[SCENE_COLUMN_WORLD].entities);
+    CHECK_EQ_UINT(count * 64, summed[SCENE_COLUMN_WORLD].bytes);
+    check_none(SCENE_COLUMN_LAYERS);
+    check_none(SCENE_COLUMN_ANIMATION);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->culled_count);
     CHECK_EQ_UINT(cells[0].index, pass->culled[0].index);
@@ -259,7 +259,7 @@ static void losing_the_device(void) {
         CHECK(summed[i].chunks >= chunks);
         CHECK(summed[i].entities >= columns * rows);
     }
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(columns * rows, pass->draws[0].instance_count);
@@ -267,7 +267,7 @@ static void losing_the_device(void) {
     // Then still again.
     reset_uploads();
     CHECK(cog_test_step());
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
 }
 
 BODY(losing_the_device)
@@ -293,10 +293,10 @@ static void ordering_outside_the_tree(void) {
     cog_entity root = square((cog_entity){}, 0, 0, material);
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &second);
     CHECK(first.index < second.index);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(0, 0), WHITE});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(3, pass->draws[0].instance_count);
@@ -354,11 +354,11 @@ static void tinting_each(void) {
                  4, material, true, entities);
     // The last lacks it.
     add_tints(entities, 3, (cog_vec4[]){{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     reset_uploads();
     CHECK(settle_shader(colored));
     PROBE({AT(-225, 0), RED}, {AT(-75, 0), GREEN}, {AT(75, 0), BLUE}, {AT(225, 0), {0, 0, 0, 0}});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
@@ -380,11 +380,11 @@ TEST(a_custom_material_over_a_game_component_draws_each_entity_with_its_own_valu
 // ---- changing one entity's instance component uploads only its chunk's column
 
 // What every render uploaded to tint's column since the last reset.
-static cog_scene_upload tints_summed;
+static scene_upload tints_summed;
 
 static void render_counting_tints(void *payload, cog_gfx_texture target) {
     render_counting(payload, target);
-    cog_scene_upload upload = cog_scene_instance_uploads(scene, tint());
+    scene_upload upload = scene_instance_uploads(scene, tint());
     tints_summed.chunks += upload.chunks;
     tints_summed.entities += upload.entities;
     tints_summed.bytes += upload.bytes;
@@ -401,28 +401,28 @@ static void changing_one_tint(void) {
         }
     create_quads(transforms, columns * rows, tinted(), true, cells);
     add_tints(cells, columns * rows, whites);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(colored));
     PROBE({AT(CELL_X(0), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
     const ecs_record *record = record_of(cells[0]);
     CHECK(record->table->chunk_count > 1);
     uint32_t count = record->chunk->count;
     reset_uploads();
-    tints_summed = (cog_scene_upload){};
+    tints_summed = (scene_upload){};
     CHECK(cog_test_step());
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
     CHECK_EQ_UINT(0, tints_summed.chunks);
 
     cog_vec4 *changed = cog_entity_write(scene_world, cells[0], tint());
     *changed = (cog_vec4){1, 0, 0, 1};
     reset_uploads();
-    tints_summed = (cog_scene_upload){};
+    tints_summed = (scene_upload){};
     PROBE({AT(CELL_X(0), CELL_Y(0)), RED}, {AT(CELL_X(1), CELL_Y(0)), WHITE}, {AT(CELL_X(39), CELL_Y(24)), WHITE});
     CHECK_EQ_UINT(1, tints_summed.chunks);
     CHECK_EQ_UINT(count, tints_summed.entities);
     CHECK_EQ_UINT(count * sizeof(cog_vec4), tints_summed.bytes);
-    for (int i = 0; i < COG_SCENE_COLUMN_COUNT; i++) check_none(i);
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    for (int i = 0; i < SCENE_COLUMN_COUNT; i++) check_none(i);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(columns * rows, pass->draws[0].instance_count);

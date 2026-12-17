@@ -101,7 +101,7 @@ static cog_material settled_material(const char *source) {
 
 // Steps until mesh is ready to draw: false if the engine quits first.
 static bool step_until_ready(cog_mesh mesh) {
-    while (!cog_scene_mesh_ready(mesh, "test"))
+    while (!scene_mesh_ready(mesh, "test"))
         if (!cog_test_step()) return false;
     return true;
 }
@@ -303,7 +303,7 @@ static void drawing_every_location(void) {
     for (uint32_t location = 1; location < 16; location++)
         pick(mesh, material, -320 + 40.0f * (float)location, 0, 30, location);
     CHECK(step_until_ready(mesh));
-    CHECK_EQ_UINT(every_stride, cog_scene_mesh_ready(mesh, "test")->stride);
+    CHECK_EQ_UINT(every_stride, scene_mesh_ready(mesh, "test")->stride);
     probe_point points[15];
     for (uint32_t location = 1; location < 16; location++)
         points[location - 1] = colour_at(AT(-320 + 40 * (int32_t)location, 0), every_colour(location), 1);
@@ -369,10 +369,10 @@ static void drawing_index_sizes(void) {
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(narrow) && step_until_ready(wide) && step_until_ready(none));
     // The highest index 65535 fits 16 bits, 65536 does not.
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(narrow, "test")->index_format);
-    CHECK_EQ_INT(COG_GFX_INDEX_U32, cog_scene_mesh_ready(wide, "test")->index_format);
-    CHECK_EQ_UINT(6, cog_scene_mesh_ready(narrow, "test")->index_count);
-    CHECK_EQ_UINT(0, cog_scene_mesh_ready(none, "test")->index_count);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(narrow, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U32, scene_mesh_ready(wide, "test")->index_format);
+    CHECK_EQ_UINT(6, scene_mesh_ready(narrow, "test")->index_count);
+    CHECK_EQ_UINT(0, scene_mesh_ready(none, "test")->index_count);
     // Each square's centre, a corner in each of its triangles, and outside it.
     PROBE({AT(-200, 0), WHITE}, {AT(-160, 40), WHITE}, {AT(-240, -40), WHITE}, {AT(-200, 60), BLUE},
           {AT(0, 0), WHITE}, {AT(40, 40), WHITE}, {AT(-40, -40), WHITE}, {AT(0, 60), BLUE}, {AT(200, 0), WHITE},
@@ -461,13 +461,13 @@ static void updating(void) {
     CHECK(step_until_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){-2.5f, -0.5f, 0}, (cog_vec3){-1.5f, 0.5f, 0}, 0);
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(updated, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
     // More vertices than 16 bits index, the square in the middle.
     square_at(0, many, positions, indices);
     cog_mesh_update(updated, (cog_bytes){positions, sizeof positions}, COG_BYTES(indices));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(40, -40), WHITE}, {AT(200, 0), BLUE});
     CHECK_EQ_UINT(updated.id, mesh_of(scene_world, entity).id);
-    const cog_scene_mesh *drawn = cog_scene_mesh_ready(updated, "test");
+    const scene_mesh *drawn = scene_mesh_ready(updated, "test");
     CHECK_EQ_INT(COG_GFX_INDEX_U32, drawn->index_format);
     CHECK_EQ_UINT(many, drawn->vertex_count);
     // The other vertices are all at the origin.
@@ -479,14 +479,14 @@ static void updating(void) {
     cog_mesh_update(updated, (cog_bytes){vertices, 8}, (cog_bytes){});
     CHECK_EQ_STR("cog_mesh_update: vertices.size is no whole number of vertices", cog_get_last_error());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(many, cog_scene_mesh_ready(updated, "test")->vertex_count);
+    CHECK_EQ_UINT(many, scene_mesh_ready(updated, "test")->vertex_count);
     // From a background job's item: drawn once uploaded.
     cog_job job = cog_job_run(update_in_the_background, nullptr, 1, COG_JOB_BACKGROUND);
     while (!cog_job_is_done(job)) CHECK(cog_test_step());
     cog_job_release(job);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     check_box(cog_mesh_get_bounds(updated), (cog_vec3){1.5f, -0.5f, 0}, (cog_vec3){2.5f, 0.5f, 0}, 0);
-    CHECK_EQ_INT(COG_GFX_INDEX_U16, cog_scene_mesh_ready(updated, "test")->index_format);
+    CHECK_EQ_INT(COG_GFX_INDEX_U16, scene_mesh_ready(updated, "test")->index_format);
 }
 
 BODY(updating)
@@ -557,7 +557,7 @@ static void managing(void) {
     CHECK_EQ_UINT(mesh.id, created);
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), WHITE});
     // Lost, as with the device, and reloading: the update waits for the reload's data.
-    cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &cog_scene_mesh_resource, "test", nullptr, nullptr));
+    cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &scene_mesh_resource, "test", nullptr, nullptr));
     cog_resource_reload(managed);
     move_mesh_to(mesh, 0);
     CHECK(release_managed());
@@ -653,7 +653,7 @@ static void showing_built_ins(void) {
         cog_mesh mesh = cog_mesh_get(sizes[i].id);
         CHECK(step_until_ready(mesh));
         check_box(cog_mesh_get_bounds(mesh), sizes[i].bounds.min, sizes[i].bounds.max, 1e-6f);
-        CHECK(memcmp(&layout, &cog_scene_mesh_ready(mesh, "test")->layout, sizeof layout) == 0);
+        CHECK(memcmp(&layout, &scene_mesh_ready(mesh, "test")->layout, sizeof layout) == 0);
     }
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_material material = settled_material(faces_wgsl);

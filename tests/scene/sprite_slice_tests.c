@@ -179,11 +179,11 @@ static void batching(void) {
     write_sprite_color(scene_world, sliced, (cog_color){0, 255, 0, 255});
     write_sprite_color(scene_world, wrapped, (cog_color){255, 255, 0, 255});
     write_sprite_color(scene_world, both, (cog_color){0, 255, 255, 255});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_sprite(last));
     PROBE({AT(-150, 0), RED}, {AT(-169, 19), RED}, {AT(-50, 0), GREEN}, {AT(-69, 19), GREEN}, {AT(50, 0), YELLOW},
           {AT(31, 19), YELLOW}, {AT(150, 0), CYAN}, {AT(131, 19), CYAN}, {AT(100, 0), NAVY});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(4, pass->draws[0].instance_count);
@@ -258,7 +258,7 @@ static void dissolving(void) {
     cog_command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
     cog_world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
     PROBE({AT(-124, 23), NAVY}, {AT(-113, 0), NAVY}, {AT(-112, 0), WHITE}, {AT(-101, 0), WHITE},
@@ -267,7 +267,7 @@ static void dissolving(void) {
           // The quadrants: gone up to 12 pixels in, then its second repeat's right half and its third whole.
           {AT(99, 11), NAVY}, {AT(100, 11), GREEN}, {AT(103, 11), GREEN}, {AT(104, 11), RED}, {AT(108, 11), GREEN},
           {AT(104, -10), BLUE}, {AT(111, -10), YELLOW}, {AT(112, 0), NAVY});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(dissolve.id, pass->draws[0].material.id);

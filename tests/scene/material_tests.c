@@ -30,7 +30,7 @@ TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_l
                                                                             .instance_component = tint,
                                                                         });
     cog_material_desc desc;
-    CHECK(cog_scene_material_desc(material, &desc, "test"));
+    CHECK(scene_material_desc(material, &desc, "test"));
     CHECK_EQ_UINT(unlit.id, desc.shader.id);
     CHECK_EQ_INT(COG_GFX_BLEND_ADD, desc.blend);
     CHECK_EQ_INT(COG_GFX_CULL_BACK, desc.cull);
@@ -40,11 +40,11 @@ TEST(a_material_keeps_its_render_state_with_a_default_depth_comparison_read_as_l
     cog_material always = cog_material_create(
         cog_new_resource_id(),
         &(cog_material_desc){.shader = unlit, .blend = COG_GFX_BLEND_MULTIPLY, .depth_compare = COG_GFX_COMPARE_ALWAYS});
-    CHECK(cog_scene_material_desc(always, &desc, "test"));
+    CHECK(scene_material_desc(always, &desc, "test"));
     CHECK_EQ_INT(COG_GFX_BLEND_MULTIPLY, desc.blend);
     CHECK_EQ_INT(COG_GFX_COMPARE_ALWAYS, desc.depth_compare);
     CHECK(!desc.no_depth_write);
-    CHECK(!cog_scene_material_desc((cog_material){}, &desc, "test"));
+    CHECK(!scene_material_desc((cog_material){}, &desc, "test"));
     cog_material_destroy(material);
     cog_material_destroy(always);
 }
@@ -57,7 +57,7 @@ TEST(the_default_material_and_the_lit_shader_are_there_with_nothing_loaded) {
     CHECK_EQ_UINT(material.id, cog_material_get("cog:materials/default").id);
     CHECK(cog_gfx_shader_get("cog:shaders/lit").id != 0);
     cog_material_desc desc;
-    CHECK(cog_scene_material_desc(material, &desc, "test"));
+    CHECK(scene_material_desc(material, &desc, "test"));
     CHECK_EQ_UINT(cog_gfx_shader_get("cog:shaders/lit").id, desc.shader.id);
     CHECK_EQ_INT(COG_GFX_BLEND_NONE, desc.blend);
 }

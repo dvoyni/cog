@@ -9,7 +9,7 @@
 // An animation is freed on the main thread, at step 2 of the frame after its destroy, so a render reading it keeps it
 // until the frame ends.
 //
-// A flipbook (architecture.md, Scene, Flipbooks) is an animation whose data is its frame table, cog_scene_flipbook's
+// A flipbook (architecture.md, Scene, Flipbooks) is an animation whose data is its frame table, scene_flipbook's
 // format, which cog:wgsl/sprite reads. Its create checks its frames and makes its end times at once; the rest of its
 // table, each frame's page, UV, size and pivot, is filled once every frame is placed: at once, or by a settling queued
 // for the main thread each frame until they are, which turns it READY, or FAILED for a frame that failed or frames of
@@ -54,7 +54,7 @@ static void destroy(void *object) {
     animation *a = object;
     __atomic_store_n(&a->destroyed, true, __ATOMIC_RELEASE);
     // A flipbook's frames bound the sprites playing it.
-    cog_scene_bounds_changed();
+    scene_bounds_changed();
     cog_loop_queue(let_go_queued, &a, sizeof a);
 }
 
@@ -103,12 +103,12 @@ static animation *ready(cog_animation id, const char *call) {
 // Flipbooks.
 
 // a's frame table, after its head.
-static cog_scene_flipbook_frame *table_of(const animation *a) {
-    return (cog_scene_flipbook_frame *)(a->data + sizeof(cog_scene_flipbook));
+static scene_flipbook_frame *table_of(const animation *a) {
+    return (scene_flipbook_frame *)(a->data + sizeof(scene_flipbook));
 }
 
 // Fills frame from the placed sprite of info, keeping its end.
-static void fill(cog_scene_flipbook_frame *frame, const cog_gfx_sprite_info *info) {
+static void fill(scene_flipbook_frame *frame, const cog_gfx_sprite_info *info) {
     frame->page = info->layer;
     frame->uv = info->uv;
     frame->size = (cog_vec2){(float)info->size.w, (float)info->size.h};
@@ -173,7 +173,7 @@ static void settle_queued(void *data) {
         cog_loop_queue(settle_queued, &a, sizeof a);
         return;
     }
-    cog_scene_bounds_changed();
+    scene_bounds_changed();
     cog_free(a->waiting);
     let_go(a);
 }
@@ -182,7 +182,7 @@ static void settle_queued(void *data) {
 // holding another type, fails call by itself.
 static bool flipbook_valid(const char *call, const cog_gfx_sprite *frames, uint32_t count, const float *durations,
                            float fps) {
-    constexpr uint32_t most = (largest_data - sizeof(cog_scene_flipbook)) / sizeof(cog_scene_flipbook_frame);
+    constexpr uint32_t most = (largest_data - sizeof(scene_flipbook)) / sizeof(scene_flipbook_frame);
     if (!frames || !count || count > most) {
         if (!frames)
             cog_fail_at_call(call, "frames is NULL");
@@ -227,12 +227,12 @@ cog_animation cog_animation_create_flipbook(cog_resource res, const cog_gfx_spri
                                             const float *durations, float fps) {
     static const char call[] = "cog_animation_create_flipbook";
     if (!res.id || !flipbook_valid(call, frames, count, durations, fps)) return (cog_animation){};
-    uint32_t size = (uint32_t)(sizeof(cog_scene_flipbook) + count * sizeof(cog_scene_flipbook_frame));
+    uint32_t size = (uint32_t)(sizeof(scene_flipbook) + count * sizeof(scene_flipbook_frame));
     animation *a = cog_alloc_zero(sizeof *a + size);
     a->size = size;
     a->frames = count;
     a->handle = res.id;
-    memcpy(a->data, &(cog_scene_flipbook){cog_scene_flipbook_mark, count}, sizeof(cog_scene_flipbook));
+    memcpy(a->data, &(scene_flipbook){scene_flipbook_mark, count}, sizeof(scene_flipbook));
     // The end times, summed in a double, so uneven timings stay exact.
     double end = 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -269,7 +269,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
         cog_fail_at_call(call, "animation 0x%016" PRIx64 " is no flipbook", id.id);
         return 0;
     }
-    return cog_scene_flipbook_frame_at(table_of(a), a->frames, time);
+    return scene_flipbook_frame_at(table_of(a), a->frames, time);
 }
 
 // What an entity plays: its cog_animation_state, written through its scene's buffer.
@@ -279,7 +279,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
 static bool state_of(cog_scene scene, cog_entity entity, cog_animation_state *state,
                      const cog_animation_state **carried, const char *call) {
     const void *value;
-    if (!cog_scene_entity_get(scene, entity, COG_ANIMATION_STATE, &value, call)) return false;
+    if (!scene_entity_get(scene, entity, COG_ANIMATION_STATE, &value, call)) return false;
     *carried = value;
     *state = value ? *(const cog_animation_state *)value : (cog_animation_state){.current.speed = 1};
     return true;
@@ -314,7 +314,7 @@ static void play(cog_scene scene, cog_entity entity, cog_animation id, bool loop
     record.fade_length = fade ? fade_seconds : 0;
     float speed = record.current.speed;
     record.current = (cog_animation_track){id, (float)(time * speed), speed, loop};
-    cog_scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
+    scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
 }
 
 static void set_speed(cog_scene scene, cog_entity entity, float speed, const char *call) {
@@ -329,19 +329,19 @@ static void set_speed(cog_scene scene, cog_entity entity, float speed, const cha
     double time = cog_scene_get_time(scene);
     record.current.start = (float)(time * speed - into(&record.current, time));
     record.current.speed = speed;
-    cog_scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
+    scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
 }
 
 static void stop(cog_scene scene, cog_entity entity, const char *call) {
     cog_animation_state record;
     const cog_animation_state *carried;
     if (state_of(scene, entity, &record, &carried, call) && carried)
-        cog_scene_entity_put(scene, entity, COG_ANIMATION_STATE,
-                             &(cog_animation_state){.current.speed = record.current.speed});
+        scene_entity_put(scene, entity, COG_ANIMATION_STATE,
+                         &(cog_animation_state){.current.speed = record.current.speed});
 }
 
-const cog_scene_flipbook_frame *cog_scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
-                                                      const char *call) {
+const scene_flipbook_frame *scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
+                                              const char *call) {
     const animation *a = playing->current.animation.id ? ready(playing->current.animation, call) : nullptr;
     *count = a ? a->frames : 0;
     return *count ? table_of(a) : nullptr;
@@ -382,22 +382,22 @@ float cog_animation_get_time(cog_scene scene, cog_entity entity) {
 // Packing.
 
 static int by_id(const void *left, const void *right) {
-    uint64_t first = ((const cog_scene_packed_animation *)left)->id;
-    uint64_t second = ((const cog_scene_packed_animation *)right)->id;
+    uint64_t first = ((const scene_packed_animation *)left)->id;
+    uint64_t second = ((const scene_packed_animation *)right)->id;
     return (first > second) - (first < second);
 }
 
 // Lists playing's animation in data, while it is READY.
-static void list_track(const cog_animation_track *playing, cog_scene_animation_data *data, const char *call) {
+static void list_track(const cog_animation_track *playing, scene_animation_data *data, const char *call) {
     if (!playing->animation.id || !ready(playing->animation, call)) return;
     if (data->count == data->packed_capacity) {
         data->packed_capacity = data->packed_capacity ? data->packed_capacity * 2 : 16;
         data->packed = cog_realloc(data->packed, data->packed_capacity * sizeof *data->packed);
     }
-    data->packed[data->count++] = (cog_scene_packed_animation){playing->animation.id};
+    data->packed[data->count++] = (scene_packed_animation){playing->animation.id};
 }
 
-void cog_scene_animations_pack(cog_scene_animation_data *data, cog_query query, const char *call) {
+void scene_animations_pack(scene_animation_data *data, cog_query query, const char *call) {
     data->size = data->count = 0;
     uint32_t count;
     const cog_chunk *chunks = cog_query_chunks(query, &count);
@@ -429,19 +429,19 @@ void cog_scene_animations_pack(cog_scene_animation_data *data, cog_query query, 
     }
 }
 
-void cog_scene_animation_data_free(cog_scene_animation_data *data) {
+void scene_animation_data_free(scene_animation_data *data) {
     cog_free(data->bytes);
     cog_free(data->packed);
 }
 
 // playing's CogAnimation, at the offset data's pack gave its animation: none where it left it out.
-static cog_scene_gpu_animation gpu_of(const cog_animation_track *playing, const cog_scene_animation_data *data,
-                                      const char *call) {
+static scene_gpu_animation gpu_of(const cog_animation_track *playing, const scene_animation_data *data,
+                                  const char *call) {
     const animation *a = playing->animation.id ? ready(playing->animation, call) : nullptr;
-    const cog_scene_packed_animation key = {playing->animation.id}, *packed =
+    const scene_packed_animation key = {playing->animation.id}, *packed =
         a && data->count ? bsearch(&key, data->packed, data->count, sizeof *data->packed, by_id) : nullptr;
-    if (!packed) return (cog_scene_gpu_animation){};
-    return (cog_scene_gpu_animation){
+    if (!packed) return (scene_gpu_animation){};
+    return (scene_gpu_animation){
         .data_offset = packed->at,
         .start = playing->start,
         .speed = playing->speed,
@@ -450,9 +450,9 @@ static cog_scene_gpu_animation gpu_of(const cog_animation_track *playing, const 
     };
 }
 
-cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *record,
-                                                 const cog_scene_animation_data *data, const char *call) {
-    cog_scene_gpu_animations gpu = {gpu_of(&record->current, data, call), gpu_of(&record->previous, data, call)};
+scene_gpu_animations scene_animations_of(const cog_animation_state *record,
+                                         const scene_animation_data *data, const char *call) {
+    scene_gpu_animations gpu = {gpu_of(&record->current, data, call), gpu_of(&record->previous, data, call)};
     // With nothing to fade from, the animation shows alone.
     if (gpu.previous.duration > 0) {
         gpu.fade_start = record->fade_start;

@@ -196,7 +196,7 @@ static h_points h_points_of(const char *text, uint32_t index, float size, cog_ve
 
 // Steps until "cog:shaders/debug", its text variant and the glyphs of text are ready, so the next render draws it.
 static bool settle_text(const char *text) {
-    if (!settle_shader(cog_gfx_shader_get("cog:shaders/debug")) || !settle_shader(cog_scene_debug_text_shader()))
+    if (!settle_shader(cog_gfx_shader_get("cog:shaders/debug")) || !settle_shader(scene_debug_text_shader()))
         return false;
     cog_gfx_text_glyph glyphs[16];
     uint32_t count = lay_out(text, em, glyphs, 16);
@@ -280,7 +280,7 @@ static void write_in_world(void *) {
 }
 
 // The target pixel of position as pass draws it.
-static cog_vec2 pixel_of(const cog_scene_inspected_pass *pass, cog_vec3 position) {
+static cog_vec2 pixel_of(const scene_inspected_pass *pass, cog_vec3 position) {
     cog_mat4 m = cog_mat4_mul(pass->projection, pass->view);
     float clip[4];
     for (int row = 0; row < 4; row++)
@@ -298,11 +298,11 @@ static void drawing_in_the_world(void) {
     PROBE({AT_POINT(h.stem), GREEN, 8}, {AT_POINT(h.gap), BLACK, 8});
     // In perspective, a position near and one 4 times as far along the same ray: the same box at the same pixel.
     set_camera((cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     world_at = (cog_vec3){-20, 10, -50};
     CHECK(read_target());
     box near = ink_in(whole_target);
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     if (!pass) return;
     cog_vec2 pixel = pixel_of(pass, world_at);
     CHECK(near.x1 > near.x0);
@@ -459,10 +459,10 @@ static void placing_in_the_target(void) {
     CHECK(inside(ink, quads_of("H", em, (cog_vec2){400, 60})));
     // A camera sharing no bit with the debug layers draws none.
     cog_scene_set_debug_layers(scene, 2);
-    uint64_t draws = cog_scene_debug_draws();
+    uint64_t draws = scene_debug_draws();
     CHECK(read_target());
     CHECK_EQ_INT(0, ink_in(whole_target).x1);
-    CHECK_EQ_UINT(draws, cog_scene_debug_draws());
+    CHECK_EQ_UINT(draws, scene_debug_draws());
     camera.layers = 2 | 4;
     set_camera(camera);
     CHECK(read_target());

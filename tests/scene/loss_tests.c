@@ -27,7 +27,7 @@ static void keeping_what_scene_holds(void) {
         cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = sprite,
                                                                         .instance_component = sized_component(16)});
     cog_gfx_texture texture = {cog_new_resource_id().id};
-    cog_scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
+    scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_entity entity = make_entity((const cog_component[]){COG_MATERIAL, sized_component(16)},
                                     (const void *const[]){&material, tint}, 2);
@@ -42,7 +42,7 @@ static void keeping_what_scene_holds(void) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_shader_get_state(sprite));
 
     CHECK_EQ_UINT(material.id, material_of(scene_world, entity).id);
-    CHECK_EQ_UINT(texture.id, cog_scene_material_binding(material, "atlas_texture", "test").texture.id);
+    CHECK_EQ_UINT(texture.id, scene_material_binding(material, "atlas_texture", "test").texture.id);
     CHECK(memcmp(cog_entity_read(scene_world, entity, sized_component(16)), tint, sizeof tint) == 0);
 }
 
@@ -216,14 +216,14 @@ static bool pending(void) {
         if (cog_get_resource_state(game_ids[i]) == COG_RESOURCE_PENDING) return true;
     for (size_t i = 0; i < sizeof embedded_ids / sizeof *embedded_ids; i++)
         if (cog_get_resource_state(embedded_ids[i]) == COG_RESOURCE_PENDING) return true;
-    if (cog_scene_shader_variants_pending()) return true;
-    if (cog_gfx_shader_get_state(cog_scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
+    if (scene_shader_variants_pending()) return true;
+    if (cog_gfx_shader_get_state(scene_debug_text_shader()) == COG_RESOURCE_PENDING) return true;
     cog_gfx_text_glyph glyphs[8];
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
     const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, COG_MESH);
-    return !mesh || !cog_scene_mesh_ready(*mesh, "test");
+    return !mesh || !scene_mesh_ready(*mesh, "test");
 }
 
 // Steps until nothing is pending, checking at each frame that the text entity, if drawn, had every glyph ready: it
@@ -248,14 +248,14 @@ static bool settle_all(void) {
 // again.
 static void describe_draws(char *out, size_t size, uint32_t *instances) {
     uint32_t count;
-    const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
+    const scene_inspected_pass *passes = scene_inspection(&count);
     size_t at = 0;
     *instances = 0;
     for (uint32_t p = 0; p < count; p++) {
         at += (size_t)snprintf(out + at, size - at, "%s %u.%u:", passes[p].name, passes[p].camera.index,
                                passes[p].camera.generation);
         for (uint32_t d = 0; d < passes[p].draw_count; d++) {
-            const cog_scene_inspected_draw *draw = &passes[p].draws[d];
+            const scene_inspected_draw *draw = &passes[p].draws[d];
             at += (size_t)snprintf(out + at, size - at, " [%llx %llx %u %d", (unsigned long long)draw->mesh.id,
                                    (unsigned long long)draw->material.id, draw->instance_count,
                                    draw->pipeline.id != 0);
@@ -312,7 +312,7 @@ static void drawing_again(bool twice) {
     // The new device comes the step after the loss's natively, some steps later on the web.
     if (twice) {
         // A frame of the recovery, which makes scene's shader variants again, compiled at a later frame's step 2.
-        while (!cog_scene_shader_variants_pending()) CHECK(cog_test_step());
+        while (!scene_shader_variants_pending()) CHECK(cog_test_step());
         cog_test_lose_device();
         CHECK(cog_test_step());
     }
@@ -348,7 +348,7 @@ static void run_loss(cog_test_fn body) {
     cog_on_resource_request("loss/colored.wgsl", false, load_colored, nullptr);
     cog_on_resource_request("loss/mirror", false, load_mirror, nullptr);
     cog_on_gfx_lost(lost, nullptr);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body);
 }

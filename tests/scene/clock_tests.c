@@ -138,15 +138,15 @@ static void drawing_twice(void) {
     CHECK(settle_shader(unlit));
     rendering = twice;
     double time = cog_scene_get_time(scene);
-    uint64_t prepared = cog_scene_frames_prepared(), uploads = cog_scene_group_0_uploads();
+    uint64_t prepared = scene_frames_prepared(), uploads = scene_group_0_uploads();
     STEP_TO(time + 0.25);
-    CHECK_EQ_UINT(prepared + 1, cog_scene_frames_prepared());
-    CHECK_EQ_UINT(uploads + 1, cog_scene_group_0_uploads());
+    CHECK_EQ_UINT(prepared + 1, scene_frames_prepared());
+    CHECK_EQ_UINT(uploads + 1, scene_group_0_uploads());
     // Both draws drew the quad.
     PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
     CHECK_EQ_FLOAT(time + 0.5, cog_scene_get_time(scene), 0);
-    CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
-    CHECK_EQ_UINT(uploads + 2, cog_scene_group_0_uploads());
+    CHECK_EQ_UINT(prepared + 2, scene_frames_prepared());
+    CHECK_EQ_UINT(uploads + 2, scene_group_0_uploads());
 }
 
 BODY(drawing_twice)
@@ -175,13 +175,13 @@ static void updating(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_on_update(update_scene, nullptr);
     double time = cog_scene_get_time(scene);
-    uint64_t prepared = cog_scene_frames_prepared();
+    uint64_t prepared = scene_frames_prepared();
     STEP_TO(time + 0.25);
     STEP_TO(time + 0.5);
     // Each step ran several updates at the default rate, each updating the scene, then the render, updating it again
     // and doing the GPU work once.
     CHECK(scene_updates > 2);
-    CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
+    CHECK_EQ_UINT(prepared + 2, scene_frames_prepared());
     cog_on_update(nullptr, nullptr);
     STEP_TO(time + 0.75);
 }

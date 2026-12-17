@@ -164,7 +164,7 @@ static bool run_updates(void *, uint32_t) {
         cog_mutex_unlock(&loop.lock);
         if (!fn) break;
         cog_input_snapshot();
-        cog_scene_debug_update(1 / loop.rate_used);
+        scene_debug_update(1 / loop.rate_used);
         cog_resource_deliver_progress();
         fn(payload);
         cog_job_run_high_items();
@@ -308,7 +308,7 @@ double cog_loop_time(void) {
 
 // The render callback where the game sets none.
 static void render_default(void *, cog_gfx_texture target) {
-    cog_scene_render_default(target);
+    scene_render_default(target);
 }
 
 // Step 3: the render callback given the frame's target, if there is one and the window is not minimised, then

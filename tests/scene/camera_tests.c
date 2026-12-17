@@ -67,8 +67,7 @@ TEST(a_camera_on_an_entity_reads_back_as_set) {
 
 TEST(get_cameras_lists_the_entities_given_a_camera) {
     cog_world world = cog_world_create(), other_world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
-    cog_scene_create(other_world);
+    cog_scene scene = cog_scene_create(world), other_scene = cog_scene_create(other_world);
     cog_entity a = make(world, true, (cog_entity){}, nullptr);
     cog_entity plain = make(world, true, (cog_entity){}, nullptr);
     cog_entity b = make(world, true, a, nullptr);
@@ -85,6 +84,8 @@ TEST(get_cameras_lists_the_entities_given_a_camera) {
     CHECK(same_entity(a, cameras[0]));
     CHECK(same_entity(b, cameras[1]));
     CHECK(!cog_entity_read(world, plain, COG_CAMERA));
+    cog_scene_destroy(scene);
+    cog_scene_destroy(other_scene);
     cog_world_destroy(world);
     cog_world_destroy(other_world);
 }
@@ -119,6 +120,7 @@ TEST(get_cameras_sorts_them_by_order_then_index_and_drops_one_whose_camera_is_re
     destroy(world, entities[1]);
     after = cog_scene_get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[3]}, 2);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -140,17 +142,17 @@ TEST(get_cameras_of_scene_0_gives_null_and_0_silently_and_of_a_stale_scene_logs_
 TEST(a_zero_filled_cameras_projection_is_60_degrees_perspective_from_0_1_to_1000) {
     cog_camera camera = {};
     check_mat4(cog_mat4_perspective(cog_deg_to_rad(60), 16.0f / 9, 0.1f, 1000),
-               cog_scene_camera_projection(&camera, 1280, 720));
+               scene_camera_projection(&camera, 1280, 720));
 }
 
 TEST(a_perspective_cameras_own_field_of_view_and_planes_replace_the_defaults) {
     cog_camera camera = {.fov_y = 1.2f, .near_plane = 0.5f, .far_plane = 50};
-    check_mat4(cog_mat4_perspective(1.2f, 2, 0.5f, 50), cog_scene_camera_projection(&camera, 800, 400));
+    check_mat4(cog_mat4_perspective(1.2f, 2, 0.5f, 50), scene_camera_projection(&camera, 800, 400));
 }
 
 TEST(an_orthographic_camera_of_height_0_maps_one_unit_to_one_pixel) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC};
-    cog_mat4 projection = cog_scene_camera_projection(&camera, 1280, 720);
+    cog_mat4 projection = scene_camera_projection(&camera, 1280, 720);
     // From clip space's -1..1 to pixels across the target.
     cog_vec3 corner = cog_mat4_transform_point(projection, (cog_vec3){640, 360, 0});
     CHECK_EQ_FLOAT(1, corner.x, 1e-6);
@@ -163,7 +165,7 @@ TEST(an_orthographic_camera_of_height_0_maps_one_unit_to_one_pixel) {
 
 TEST(an_orthographic_cameras_height_is_the_world_height_it_shows) {
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .near_plane = -5, .far_plane = 5};
-    check_mat4(cog_mat4_ortho(-10, 10, -5, 5, -5, 5), cog_scene_camera_projection(&camera, 400, 200));
+    check_mat4(cog_mat4_ortho(-10, 10, -5, 5, -5, 5), scene_camera_projection(&camera, 400, 200));
 }
 
 static void check_rect(cog_rect expected, cog_rect actual) {
@@ -175,17 +177,17 @@ static void check_rect(cog_rect expected, cog_rect actual) {
 
 TEST(a_viewport_is_its_fractions_of_the_target_rounded_to_whole_pixels_and_clamped_and_all_zero_the_whole_target) {
     const cog_size size = {640, 201};
-    check_rect((cog_rect){0, 0, 640, 201}, cog_scene_camera_viewport(&(cog_camera){}, size));
+    check_rect((cog_rect){0, 0, 640, 201}, scene_camera_viewport(&(cog_camera){}, size));
     // Halves sharing an edge neither overlap nor leave a gap, measured from the top left.
-    check_rect((cog_rect){0, 0, 640, 101}, cog_scene_camera_viewport(&(cog_camera){.viewport = {0, 0, 1, 0.5f}}, size));
+    check_rect((cog_rect){0, 0, 640, 101}, scene_camera_viewport(&(cog_camera){.viewport = {0, 0, 1, 0.5f}}, size));
     check_rect((cog_rect){0, 101, 640, 100},
-               cog_scene_camera_viewport(&(cog_camera){.viewport = {0, 0.5f, 1, 0.5f}}, size));
+               scene_camera_viewport(&(cog_camera){.viewport = {0, 0.5f, 1, 0.5f}}, size));
     check_rect((cog_rect){320, 0, 320, 201},
-               cog_scene_camera_viewport(&(cog_camera){.viewport = {0.5f, 0, 0.5f, 1}}, size));
+               scene_camera_viewport(&(cog_camera){.viewport = {0.5f, 0, 0.5f, 1}}, size));
     // Clamped to the target, and empty where it lies outside it.
     check_rect((cog_rect){480, 0, 160, 201},
-               cog_scene_camera_viewport(&(cog_camera){.viewport = {0.75f, -1, 1, 3}}, size));
-    check_rect((cog_rect){640, 0, 0, 201}, cog_scene_camera_viewport(&(cog_camera){.viewport = {2, 0, 1, 1}}, size));
+               scene_camera_viewport(&(cog_camera){.viewport = {0.75f, -1, 1, 3}}, size));
+    check_rect((cog_rect){640, 0, 0, 201}, scene_camera_viewport(&(cog_camera){.viewport = {2, 0, 1, 1}}, size));
 }
 
 // ---- rays and target pixels over the target of the camera's last render, kept here through scene's private header
@@ -196,7 +198,7 @@ static const cog_size rendered_size = {640, 200};
 // A camera entity of scene's world at the origin with camera, as if it last rendered into a target of rendered_size.
 static cog_entity rendered_camera(cog_scene scene, cog_world world, cog_camera camera) {
     cog_entity entity = camera_of(world, camera);
-    cog_scene_camera_set_rendered(cog_scene_get_camera_list(scene, "test"), entity, rendered_size);
+    scene_camera_set_rendered(scene_get_camera_list(scene, "test"), entity, rendered_size);
     return entity;
 }
 
@@ -227,6 +229,7 @@ TEST(before_the_cameras_first_render_both_give_false_and_zeros_silently) {
     cog_scene scene = cog_scene_create(world);
     cog_entity eye = camera_of(world, (cog_camera){});
     check_false_and_zeros(scene, eye);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -249,6 +252,7 @@ TEST(camera_0_gives_false_silently_and_an_entity_without_a_camera_stale_or_not_s
     CHECK_EQ_STR("cog_camera_get_target_pixel: camera has no camera", cog_get_last_error());
     CHECK(!cog_camera_get_ray(scene, stale, (cog_vec2){}, &ray));
     CHECK_EQ_STR("cog_camera_get_ray: camera has no camera", cog_get_last_error());
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -281,13 +285,14 @@ TEST(points_along_a_pixels_ray_map_back_to_it_for_perspective_and_orthographic_c
     for (size_t i = 0; i < sizeof cameras / sizeof *cameras; i++) {
         cog_entity eye = rendered_camera(scene, world, cameras[i]);
         *transform_of(world, eye) = (cog_transform){{3, -2, 7}, turned, one};
-        cog_rect v = cog_scene_camera_viewport(&cameras[i], rendered_size);
+        cog_rect v = scene_camera_viewport(&cameras[i], rendered_size);
         const cog_vec2 pixels[] = {{v.x + 0.5f, v.y + 0.5f},
                                    {v.x + v.w / 2, v.y + v.h / 2},
                                    {v.x + v.w - 0.5f, v.y + 10},
                                    {v.x + 3, v.y + v.h - 0.5f}};
         for (size_t j = 0; j < sizeof pixels / sizeof *pixels; j++) check_round_trip(scene, eye, pixels[j]);
     }
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -306,6 +311,7 @@ TEST(a_ray_starts_on_the_near_plane_and_runs_down_minus_z_through_the_viewports_
     CHECK(cog_camera_get_ray(scene, eye, (cog_vec2){320 + 40, 100 - 30}, &ray));
     check_vec3((cog_vec3){40, 30, 1000}, ray.origin, 1e-3);
     check_vec3((cog_vec3){0, 0, -1}, ray.direction, 1e-6);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -330,6 +336,7 @@ TEST(in_split_screen_a_pixel_of_the_left_viewport_is_the_left_cameras_and_the_ri
     CHECK(!cog_camera_get_ray(scene, left, (cog_vec2){320, 60}, &ray));
     CHECK(cog_camera_get_ray(scene, right, (cog_vec2){320, 60}, &ray));
     CHECK(cog_camera_get_ray(scene, left, (cog_vec2){319.5f, 60}, &ray));
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -367,6 +374,7 @@ TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_show
     cog_mat4 at = cog_entity_world_transform(world, hidden);
     CHECK(cog_camera_get_target_pixel(scene, eye, (cog_vec3){at.m[12], at.m[13], at.m[14]}, &pixel));
     check_vec2((cog_vec2){320 + 10 * 100 / 150.0f, 100 - 10 * 100 / 150.0f}, pixel, 1e-3);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -390,6 +398,7 @@ TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_out
     check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
     CHECK(!cog_camera_get_target_pixel(scene, eye, (cog_vec3){-30, -10, 1500}, &pixel));
     check_vec2((cog_vec2){320 - 30, 100 + 10}, pixel, 1e-3);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -611,10 +620,10 @@ static void layering(void) {
     // The world's wide red entity, and the UI's green ones: one behind the red entity, one beside it.
     cog_entity wide = quad(0, 0, -10, 200, 100, red, 1);
     cog_entity behind = quad(0, 0, -20, 50, 50, green, 2), beside = quad(200, 0, -20, 50, 50, green, 2);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     // Each camera draws only its layers' entities, and the UI, its depth cleared, over the world.
     PROBE({320, 100, GREEN}, {520, 100, GREEN}, {250, 100, RED}, {20, 100, BLUE});
-    const cog_scene_inspected_pass *p = passes_drawn(2);
+    const scene_inspected_pass *p = passes_drawn(2);
     if (p) {
         CHECK(same_entity(world, p[0].camera));
         CHECK_EQ_UINT(1, p[0].layers);
