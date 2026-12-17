@@ -2,9 +2,12 @@
 
 #include "test.h"
 
+#include "fork.h"
+
 #include "cog.h"
 #include "core/core.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -25,7 +28,6 @@
 #if defined(_WIN32)
 #include <windows.h>
 #elif !defined(__wasm__)
-#include <errno.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -441,19 +443,50 @@ static bool append_argument(wchar_t *command, size_t room, size_t *at, const cha
 }
 #endif
 
+#if !defined(_WIN32) && !defined(__wasm__)
+// Starts argv[0] with its arguments, its stdout and stderr written to output, whose pipe's read_end it closes. Gives
+// 0, or errno's value. `forked` is the TEST_CHILD the arguments run, or NULL: where the forker runs, it forks the child
+// instead, and *pid is 0.
+static int start_process(const char *const *argv, const char *forked, int read_end, int output, pid_t *pid) {
+    if (forked && test_fork_started()) {
+        *pid = 0;
+        return test_fork_child(forked, output);
+    }
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addclose(&actions, read_end);
+    posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, output, STDERR_FILENO);
+    posix_spawn_file_actions_addclose(&actions, output);
+    int error = posix_spawn(pid, argv[0], &actions, nullptr, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    return error;
+}
+
+// Waits for what start_process started, giving waitpid's status; gives 0, or errno's value.
+static int wait_for_process(pid_t pid, int *status) {
+    if (pid == 0) return test_fork_wait(status);
+    while (waitpid(pid, status, 0) < 0)
+        if (errno != EINTR) return errno;
+    return 0;
+}
+#endif
+
 // Runs argv[0] with its arguments and waits for it to end, filling *child;
-// `what` names the call in a failure.
-static bool run_process(const char *const *argv, struct test_child *child, const char *what, const char *file,
-                        int line) {
+// `what` names the call in a failure. `forked` is the TEST_CHILD the arguments
+// run, which start_process may fork, or NULL.
+static bool run_process(const char *const *argv, const char *forked, struct test_child *child, const char *what,
+                        const char *file, int line) {
     *child = (struct test_child){.exit_code = -1};
 #if defined(__wasm__)
-    (void)argv, (void)file, (void)line;
+    (void)argv, (void)forked, (void)file, (void)line;
     test_skip("%s: no programs to run on the web", what);
     return false;
 #else
     size_t length = 0;
     char buffer[512];
 #if defined(_WIN32)
+    (void)forked;
     static wchar_t command[32768], path[4096];
     if (MultiByteToWideChar(CP_UTF8, 0, argv[0], -1, path, 4096) == 0)
         return spawn_failed(file, line, what, "its path is too long");
@@ -497,15 +530,8 @@ static bool run_process(const char *const *argv, struct test_child *child, const
 #else
     int pipe_ends[2];
     if (pipe(pipe_ends) != 0) return spawn_failed(file, line, what, strerror(errno));
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addclose(&actions, pipe_ends[0]);
-    posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDOUT_FILENO);
-    posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDERR_FILENO);
-    posix_spawn_file_actions_addclose(&actions, pipe_ends[1]);
     pid_t pid;
-    int error = posix_spawn(&pid, argv[0], &actions, nullptr, (char *const *)argv, environ);
-    posix_spawn_file_actions_destroy(&actions);
+    int error = start_process(argv, forked, pipe_ends[0], pipe_ends[1], &pid);
     close(pipe_ends[1]);
     if (error) {
         close(pipe_ends[0]);
@@ -517,8 +543,8 @@ static bool run_process(const char *const *argv, struct test_child *child, const
     }
     close(pipe_ends[0]);
     int status;
-    while (waitpid(pid, &status, 0) < 0)
-        if (errno != EINTR) return spawn_failed(file, line, what, strerror(errno));
+    error = wait_for_process(pid, &status);
+    if (error) return spawn_failed(file, line, what, strerror(error));
     if (WIFEXITED(status)) child->exit_code = WEXITSTATUS(status);
 #endif
     drop_system_lines(child->output);
@@ -579,7 +605,7 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
     path = module;
 #endif
     const char *argv[] = {path, "--child", name, nullptr};
-    if (!run_process(argv, child, what, file, line)) return false;
+    if (!run_process(argv, name, child, what, file, line)) return false;
 #if TARGET_OS_SIMULATOR
     // A process spawned in the Simulator may get no Metal, as where the Mac lends the Simulator no GPU: the engine, in
     // gfx's native device, then ends the child finding no GPU adapter. Where this process, which the child's Simulator
@@ -599,7 +625,7 @@ bool test_spawn(const char *name, struct test_child *child, const char *file, in
 bool test_run_program(const char *const *argv, struct test_child *child, const char *file, int line) {
     char what[160];
     snprintf(what, sizeof what, "RUN_PROGRAM(%s)", argv[0]);
-    return run_process(argv, child, what, file, line);
+    return run_process(argv, nullptr, child, what, file, line);
 }
 
 #if !defined(__wasm__)
@@ -676,6 +702,10 @@ int main(int argc, char **argv) {
 #endif
     program = argc > 0 ? argv[0] : "";
     if (argc == 3 && strcmp(argv[1], "--child") == 0) return end_process(run_child(argv[2]));
+    if (!test_fork_start(run_child)) {
+        fprintf(stderr, "%s: its children cannot be forked: %s\n", program_name(program), strerror(errno));
+        return 1;
+    }
     const char *filter = argc > 1 ? argv[1] : nullptr;
     if (argc > 2) args = argv + 2, arg_count = argc - 2;
 #if !defined(__wasm__)
@@ -689,6 +719,7 @@ int main(int argc, char **argv) {
         snprintf(trace_path, sizeof trace_path, "%s/%s-%lu.txt", trace_folder, program_name(program), process_id);
 #endif
     struct test_counts counts = test_run(first, filter, stdout);
+    test_fork_stop();
 #if !defined(__wasm__)
     if (trace_path[0]) remove(trace_path);
 #endif

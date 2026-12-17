@@ -203,8 +203,11 @@ jobs:
       # Coverage (architecture.md, Testing), kept to a run that is still passing.
       - name: Coverage
         run: sudo apt-get install -y kcov && xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' zig build test -Dkcov 2>&1 | tee -a zig-build.log
+      # A failed upload fails the job, but for a v* tag, so that an outage of
+      # Codecov's never holds a release.
       - uses: codecov/codecov-action@v5
         with:
+          fail_ci_if_error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
           token: ${{ secrets.CODECOV_TOKEN }}
           files: zig-out/kcov/kcov-merged/cobertura.xml
           disable_search: true

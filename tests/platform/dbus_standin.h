@@ -3,7 +3,7 @@
 // handler in the order it came, so a ping cog sends after a call is answered after it. IBus's stand-in
 // (ibus_standin.h) and the session's screensaver's (device_tests.c) are served so.
 //
-// RUN_UNDER_DBUS runs a TEST_CHILD under dbus-run-session, skipping where that is missing.
+// RUN_UNDER_DBUS runs a TEST_CHILD on a bus dbus-run-session gives, skipping where that is missing.
 
 #pragma once
 
@@ -15,10 +15,15 @@
 
 #include <dlfcn.h>
 #include <pthread.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 // libdbus's calls a stand-in makes that cog does not, as dbus-1.0's headers 1.16 declare them.
 dbus_bool_t dbus_threads_init_default(void);
@@ -156,25 +161,72 @@ static bool write_bus_configuration(char *path, size_t size) {
     return close(file) == 0 && written;
 }
 
-// Runs the TEST_CHILD name in a new process of this program under dbus-run-session, its own session bus, configured
-// as standin_bus_configuration says, filling *child as SPAWN does; skips where dbus-run-session is not installed.
+// A session bus of a child's own, which dbus-run-session gives the shell it runs: the socket the shell's stdin and
+// stdout are, dbus-run-session's process, and the bus this process had before it, or NULL.
+typedef struct {
+    FILE *shell;
+    pid_t process;
+    char *before;
+} standin_bus;
+
+static void set_session_bus(const char *address) {
+    if (address)
+        setenv("DBUS_SESSION_BUS_ADDRESS", address, 1);
+    else
+        unsetenv("DBUS_SESSION_BUS_ADDRESS");
+}
+
+// Ends the bus, its shell's stdin closed, and gives this process back the bus it had.
+static void end_bus(standin_bus *bus) {
+    fclose(bus->shell);
+    waitpid(bus->process, nullptr, 0);
+    set_session_bus(bus->before);
+    free(bus->before);
+}
+
+// Starts a session bus configured as standin_bus_configuration says, and names it in this process's environment,
+// where its children find it: whether it could. end_bus ends it.
+static bool start_bus(standin_bus *bus) {
+    char configuration[32], option[64];
+    if (!write_bus_configuration(configuration, sizeof configuration)) return false;
+    snprintf(option, sizeof option, "--config-file=%s", configuration);
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) return false;
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, ends[1], STDIN_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, ends[1], STDOUT_FILENO);
+    // The shell gives the bus's address, then lives until its stdin ends.
+    const char *argv[] = {"dbus-run-session", option, "--", "/bin/sh", "-c",
+                          "echo \"$DBUS_SESSION_BUS_ADDRESS\"; read -r _", nullptr};
+    int error = posix_spawnp(&bus->process, argv[0], &actions, nullptr, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(ends[1]);
+    if (error) {
+        close(ends[0]);
+        unlink(configuration);
+        return false;
+    }
+    bus->shell = fdopen(ends[0], "r");
+    char address[256] = "";
+    fgets(address, sizeof address, bus->shell);
+    address[strcspn(address, "\n")] = '\0';
+    unlink(configuration);
+    const char *before = getenv("DBUS_SESSION_BUS_ADDRESS");
+    bus->before = before ? strdup(before) : nullptr;
+    set_session_bus(address);
+    if (!address[0]) end_bus(bus);
+    return address[0];
+}
+
+// Runs the TEST_CHILD name as SPAWN does, on a session bus of its own, configured as standin_bus_configuration says,
+// filling *child; skips where dbus-run-session is not installed.
 #define RUN_UNDER_DBUS(name, child)                                                                                    \
     do {                                                                                                               \
         if (!has_dbus_run_session()) SKIP("dbus-run-session is not installed, so no session bus can be made");      \
-        char program_[1024];                                                                                           \
-        ssize_t length_ = readlink("/proc/self/exe", program_, sizeof program_ - 1);                                   \
-        CHECK(length_ > 0);                                                                                            \
-        if (length_ <= 0) return;                                                                                      \
-        program_[length_] = '\0';                                                                                      \
-        char configuration_[32];                                                                                       \
-        bool configured_ = write_bus_configuration(configuration_, sizeof configuration_);                            \
-        CHECK(configured_);                                                                                            \
-        if (!configured_) return;                                                                                      \
-        bool ran_ = test_run_program(                                                                                  \
-            (const char *const[]){"/bin/sh", "-c",                                                                     \
-                                  "exec dbus-run-session --config-file=\"$2\" -- \"$0\" --child \"$1\"", program_,    \
-                                  #name, configuration_, nullptr},                                                     \
-            (child), __FILE__, __LINE__);                                                                              \
-        unlink(configuration_);                                                                                        \
+        standin_bus bus_;                                                                                              \
+        CHECK(start_bus(&bus_));                                                                                       \
+        bool ran_ = test_spawn(#name, (child), __FILE__, __LINE__);                                                    \
+        end_bus(&bus_);                                                                                                \
         if (!ran_) return;                                                                                             \
     } while (0)
