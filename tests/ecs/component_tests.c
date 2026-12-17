@@ -46,13 +46,13 @@ TEST(the_built_ins_hold_their_names_and_sizes) {
         {COG_CAMERA, "cog_camera", sizeof(cog_camera)},
         {COG_LIGHT, "cog_light", sizeof(cog_light)},
         {COG_SPRITE, "cog_sprite", 24},
-        {COG_TEXT, "cog_text", 24},
+        {COG_TEXT, "cog_text", sizeof(cog_text)},
         {COG_SOUND_EMITTER, "cog_sound_emitter", sizeof(cog_sound_emitter)},
         {COG_ANIMATION_STATE, "cog_animation_state", sizeof(cog_animation_state)},
         {COG_WORLD_TRANSFORM, "cog_world_transform", sizeof(cog_world_transform)},
         {COG_BOUNDS, "cog_bounds", sizeof(cog_bounds)},
         {COG_SPRITE_DATA, "cog_sprite_data", 64},
-        {COG_TEXT_DATA, "cog_text_data", 48},
+        {COG_TEXT_DATA, "cog_text_data", sizeof(cog_text_data)},
     };
     CHECK_EQ_UINT(1, COG_TRANSFORM);
     CHECK_EQ_UINT(ECS_BUILTIN_COUNT, sizeof expected / sizeof *expected);

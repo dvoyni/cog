@@ -227,6 +227,12 @@ static cog_gfx_text_layout *lay_out_taken(const text *t) {
     return layout;
 }
 
+static uint64_t layouts_made;
+
+uint64_t cog_gfx_text_layouts_made(void) {
+    return __atomic_load_n(&layouts_made, __ATOMIC_ACQUIRE);
+}
+
 // Moves t on, on the main thread: lays out what it took once its font is ready, failing t if its font failed or went,
 // and makes the layout whole once none of its glyphs is pending. Whether t is still busy.
 static bool advance(text *t) {
@@ -253,6 +259,7 @@ static bool advance(text *t) {
     t->whole = layout;
     layout->generation = before ? before->generation + 1 : 1;
     cog_mutex_unlock(&lock);
+    __atomic_add_fetch(&layouts_made, 1, __ATOMIC_RELEASE);
     cog_gfx_text_layout_drop(before);
     if (!before) cog_resource_ready(t->handle, t);
     return false;
