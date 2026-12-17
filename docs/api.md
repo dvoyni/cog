@@ -1242,7 +1242,7 @@ typedef struct cog_term {
     uint32_t      flags;   // COG_TERM_*
 } cog_term;
 
-cog_query cog_query_create(cog_world world, const cog_term *terms, uint32_t count);   // terms copied
+cog_query cog_query_create(cog_world world, const cog_term *terms, uint32_t count);   // terms copied; 0 for a component not registered
 void      cog_query_destroy(cog_query query);
 
 #define COG_NO_COLUMN UINT32_MAX   // a term's offset where the chunk's table lacks it, or excludes it
