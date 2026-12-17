@@ -430,7 +430,7 @@ static void render_own_with_debug(void *, cog_gfx_texture target) {
     cog_scene_prepare(scene);
     cog_scene_pass pass = {
         .name = "color",
-        .camera_node = camera_node,
+        .camera = cog_scene_node_entity(camera_node),
         .targets.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
         .targets.depth = {.texture = own_depth, .clear = {1}},
     };

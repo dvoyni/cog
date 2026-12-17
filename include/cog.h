@@ -1138,7 +1138,7 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   seconds into an animation as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(playing),
 //   from 0 to 1, to mix from the previous animation to the current one by.
 
-// Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
+// Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
 typedef enum cog_camera_projection { COG_CAMERA_PERSPECTIVE, COG_CAMERA_ORTHOGRAPHIC } cog_camera_projection;
 
@@ -1158,12 +1158,17 @@ typedef struct cog_camera {
 
 // Picking and anchoring. Target pixels span the whole target: (0, 0) at its top left, +Y down, as mouse positions.
 // Both use the size of the camera's target at its last render; before its first, they return false and give zeros.
+// The camera's world transform is its entity's now, composed as cog_entity_world_transform composes it. Camera {0} gives
+// false and zeros silently; an entity without a camera in the scene's world, a stale one included, also sets the last
+// error.
 // true if the pixel is inside the camera's viewport; ray is given either way, extended past the viewport's edge,
 // from the near plane.
-COG_API bool cog_legacy_node_get_camera_ray(cog_legacy_node camera_node, cog_vec2 target_pixel, cog_ray *ray);
+COG_API bool cog_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
 // true if the camera shows the position: inside its viewport, between near and far. pixel is given either way;
 // for a position behind a perspective camera, mirrored back onto its side, for off-screen markers.
-COG_API bool cog_legacy_node_get_camera_target_pixel(cog_legacy_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);
+COG_API bool cog_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel);
+COG_API bool cog_legacy_node_get_camera_ray(cog_legacy_node camera_node, cog_vec2 target_pixel, cog_ray *ray);   // cog_camera_get_ray on its entity
+COG_API bool cog_legacy_node_get_camera_target_pixel(cog_legacy_node camera_node, cog_vec3 world_position, cog_vec2 *pixel);   // cog_camera_get_target_pixel on its entity
 
 // Animations: data on the GPU plus a duration; the material's shader interprets the data, from the time
 // since the animation started. Nothing changes on the CPU while one plays.
@@ -1179,9 +1184,11 @@ COG_API COG_THREADSAFE uint32_t      cog_animation_get_flipbook_frame(cog_animat
 COG_API COG_THREADSAFE cog_animation cog_animation_get(const char *id);   // loads on first use; 0 if the id holds another type
 COG_API COG_THREADSAFE void          cog_animation_destroy(cog_animation animation);
 
-// Lights. The light node's world transform places it; directional and spot lights shine down its -Z axis.
+// Lights: entities carrying cog_light. The world transform cog_scene_update derives places it, so its entity needs
+// cog_transform; directional and spot lights shine down its -Z axis.
 // A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
-// Hiding its node, or a node above it, switches it off: it gives no light and is listed by no camera.
+// Its entity not shown, hidden or under a hidden node, switches it off at the next update: it gives no light and is
+// listed by no camera.
 typedef enum cog_light_type { COG_LIGHT_DIRECTIONAL, COG_LIGHT_POINT, COG_LIGHT_SPOT } cog_light_type;
 
 typedef struct cog_light {
@@ -1269,9 +1276,9 @@ COG_API void cog_scene_prepare(cog_scene scene);
 
 typedef struct cog_scene_pass {
     const char     *name;              // entry points vs_<name> and fs_<name>
-    cog_legacy_node camera_node;       // view, projection, viewport and layers from this camera
-    cog_mat4        view, projection;  // used when camera_node is {0}, e.g. a light's shadow view
-    uint32_t        layers;            // used when camera_node is {0}; 0 = default 1
+    cog_entity      camera;            // view, projection, viewport and layers from this camera entity
+    cog_mat4        view, projection;  // used when camera is {0}, e.g. a light's shadow view
+    uint32_t        layers;            // used when camera is {0}; 0 = default 1
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
     cog_gfx_bind    bindings[8];       // group 2, array index = @binding
     uint32_t        binding_count;     // at most 8
@@ -1279,10 +1286,12 @@ typedef struct cog_scene_pass {
 
 // Culls, sorts and batches the visible nodes, then draws them in one gfx pass, each material through its pipeline for
 // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
-// a camera node without a camera does nothing and sets the last error.
+// a camera entity without a camera in the scene's world, a stale one included, does nothing and sets the last error.
 COG_API void                   cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
-COG_API const cog_legacy_node *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
-COG_API const cog_legacy_node *cog_scene_get_visible_lights(cog_scene scene, cog_legacy_node camera_node, uint32_t *count);   // same; in no particular order
+COG_API const cog_entity      *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // the camera entities, by order, then entity index; valid until the next update
+// The lights the last update found camera's view reaching, in no particular order; valid until the next update. A camera
+// entity without a camera, a stale one included, gives NULL and 0 and sets the last error.
+COG_API const cog_entity      *cog_scene_get_visible_lights(cog_scene scene, cog_entity camera, uint32_t *count);
 COG_API const cog_camera      *cog_legacy_node_get_camera(cog_legacy_node node);   // NULL if none; valid until the next node call
 COG_API const cog_light       *cog_legacy_node_get_light(cog_legacy_node node);    // NULL if none; valid until the next node call
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward draws them last in each color pass.
@@ -1321,13 +1330,14 @@ COG_API uint32_t cog_legacy_node_get_layers(cog_legacy_node node);
 COG_API void     cog_legacy_node_set_user_data(cog_legacy_node node, uint64_t value);  // the game's own value, such as an entity id or a pointer; default 0
 COG_API uint64_t cog_legacy_node_get_user_data(cog_legacy_node node);                  // 0 for a stale node
 
-// Picking: nearest first; tests the ray against the world bounds of visible nodes with a mesh whose layers share
-// a bit with layers. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
-// and a mesh not ready yet has no bounds.
+// Picking: nearest first; tests the ray against cog_bounds as the last cog_scene_update left them, on the entities it
+// derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
+// hit where it was. Bounds only, not triangles. The ray never enters bounds holding its origin, so they are not hit,
+// and a mesh not ready at the last update gave no bounds.
 typedef struct cog_scene_hit {
-    cog_legacy_node node;
-    float           distance;   // along the ray
-    cog_vec3        position;   // world position where the ray enters the bounds
+    cog_entity entity;
+    float      distance;   // along the ray
+    cog_vec3   position;   // world position where the ray enters the bounds
 } cog_scene_hit;
 
 COG_API bool     cog_scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);   // false if nothing hit
