@@ -1,7 +1,7 @@
 // Debug shapes (api.md, scene; architecture.md, Scene, Debug drawing): cog_scene_draw_debug refused outside the render
 // callback, scene 0 ignored, stale scenes logged, from a job too, and seconds and radii out of range refused, in this
 // process; then, each in a child stepping an offscreen cog_test_run, a line, a box and a sphere drawn in their colours
-// over the nodes, the renders between updates showing the same shapes and several updates the last one's, seconds
+// over the entities, the renders between updates showing the same shapes and several updates the last one's, seconds
 // keeping a shape, hidden parts drawn faint, shapes from job items and another thread, the debug layers, and a game's
 // own pipeline drawing them through cog_scene_draw_debug, with nothing among the inspected draws.
 
@@ -93,33 +93,27 @@ static void make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
         cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
-                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
+                                                                        .instance_component = sized_component(16)});
 }
 
-static cog_legacy_node camera_node;
-
 static void set_camera_layers(uint32_t layers) {
-    cog_legacy_node_set_camera(camera_node, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC,
-                                                   .layers = layers,
-                                                   .clear_color = {0, 0, 0, 255}});
+    put(scene_world, scene_camera, COG_CAMERA,
+        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers, .clear_color = {0, 0, 0, 255}});
 }
 
 // The scene, its camera seeing layers.
 static void make_debug_scene(uint32_t layers) {
-    scene = cog_scene_create(cog_world_create());
-    camera_node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
     set_camera_layers(layers);
 }
 
-// A node of the scene drawing mesh in color, a colour of whole channels, scaled by size, at position.
-static cog_legacy_node colored(const char *mesh, cog_vec3 position, cog_vec3 size, cog_color color) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(node, cog_mesh_get(mesh));
-    cog_legacy_node_set_material(node, colored_material);
-    cog_legacy_node_set_transform(node, position, cog_quat_identity(), size);
+// An entity of the scene drawing mesh in color, a colour of whole channels, scaled by size, at position.
+static cog_entity colored(const char *mesh, cog_vec3 position, cog_vec3 size, cog_color color) {
+    const cog_transform transform = {position, cog_quat_identity(), size};
+    const cog_mesh drawn = cog_mesh_get(mesh);
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(linear));
-    return node;
+    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)},
+                       (const void *const[]){&transform, &drawn, &colored_material, linear}, 4);
 }
 
 // Steps until the colored shader and "cog:shaders/debug" are ready, so the next render draws through both.
@@ -130,7 +124,7 @@ static bool settle_debug(void) {
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255},
                        magenta = {255, 0, 255, 255}, yellow = {255, 255, 0, 255};
 
-// A horizontal line through the target's row AT(_, y), from x -300 to 300, in front of every node: pixel centres sit
+// A horizontal line through the target's row AT(_, y), from x -300 to 300, in front of every entity: pixel centres sit
 // half a unit off whole ones.
 static void row_line(float y, cog_color color, float seconds) {
     cog_scene_debug_line(scene, (cog_vec3){-300, y - 0.5f, 0}, (cog_vec3){300, y - 0.5f, 0}, color, seconds);
@@ -139,7 +133,7 @@ static void row_line(float y, cog_color color, float seconds) {
 // The updates run so far, and what the next ones add: the update callbacks are the children's own.
 static uint32_t updates_seen;
 
-// ---- a line, a box with its transform and a sphere, in their colours, over the nodes
+// ---- a line, a box with its transform and a sphere, in their colours, over the entities
 
 static void add_shapes(void *) {
     updates_seen++;
@@ -172,7 +166,7 @@ TEST_CHILD(draws_shapes) {
     run_offscreen(body_drawing_shapes);
 }
 
-TEST(a_line_a_box_with_its_transform_and_a_sphere_added_in_an_update_draw_in_their_colours_over_the_nodes) {
+TEST(a_line_a_box_with_its_transform_and_a_sphere_added_in_an_update_draw_in_their_colours_over_the_entities) {
     struct test_child child;
     SPAWN(draws_shapes, &child);
     check_child(&child);
@@ -423,15 +417,15 @@ static bool with_shapes;
 static void add_when_asked(void *) {
     if (!with_shapes) return;
     row_line(20, green, 0);
-    // Outside the camera's view, where a node would be culled.
+    // Outside the camera's view, where an entity would be culled.
     cog_scene_debug_sphere(scene, (cog_vec3){5000, 0, 0}, 10, green, 0);
 }
 
 static void render_own_with_debug(void *, cog_gfx_texture target) {
-    cog_scene_prepare(scene);
+    cog_scene_update(scene);
     cog_scene_pass pass = {
         .name = "color",
-        .camera = cog_scene_node_entity(camera_node),
+        .camera = scene_camera,
         .targets.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
         .targets.depth = {.texture = own_depth, .clear = {1}},
     };

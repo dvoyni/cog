@@ -1,7 +1,7 @@
 // Debug text (api.md, scene; architecture.md, Scene, Debug drawing): a NULL text refused, scene 0 ignored and a stale
 // scene logged, from a job too, in this process; then, each in a child stepping an offscreen cog_test_run, an overlay
 // drawn in its colour from its target pixel at 16 pixels per em and twice as large at a window scale of 2, world text
-// at its position's pixel and of one size near and far, faint behind an opaque node, the shapes' lifetimes, overlays
+// at its position's pixel and of one size near and far, faint behind an opaque entity, the shapes' lifetimes, overlays
 // placed in the target's pixels under a camera's viewport and kept to the debug layers, and text from a job item whose
 // buffer was freed at once.
 
@@ -80,16 +80,13 @@ TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
 // ---- what the children share: a scene of a camera over black, the target read whole, and where the default font's
 // glyphs land
 
-static cog_legacy_node camera_node;
-
 static void set_camera(cog_camera camera) {
     camera.clear_color = (cog_color){0, 0, 0, 255};
-    cog_legacy_node_set_camera(camera_node, &camera);
+    put(scene_world, scene_camera, COG_CAMERA, &camera);
 }
 
 static void make_debug_scene(cog_camera camera) {
-    scene = cog_scene_create(cog_world_create());
-    camera_node = cog_legacy_node_create(scene, (cog_legacy_node){});
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
     set_camera(camera);
 }
 
@@ -331,7 +328,7 @@ TEST(world_text_draws_at_its_positions_target_pixel_and_the_same_size_near_and_f
     check_child(&child);
 }
 
-// ---- world text behind an opaque node: faint where hidden
+// ---- world text behind an opaque entity: faint where hidden
 
 static void write_behind(void *) {
     // Behind the cube, whose faces span z -55 to -45 and x -50 to 50: its first H over the cube, its third past it.
@@ -342,14 +339,13 @@ static void drawing_hidden_text(void) {
     make_debug_scene(orthographic);
     // Drawn opaque black, by a shader of its instance data's colour.
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
-    cog_legacy_node cube = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(cube, cog_mesh_get("cog:meshes/cube"));
-    cog_legacy_node_set_material(cube, cog_material_create(cog_new_resource_id(),
-                                                    &(cog_material_desc){.shader = shader,
-                                                                         .instance_component = cog_scene_legacy_instance_component(16)}));
+    const cog_transform transform = {{0, 0, -50}, cog_quat_identity(), {100, 100, 10}};
+    const cog_mesh cube = cog_mesh_get("cog:meshes/cube");
+    const cog_material material = cog_material_create(
+        cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     const float black[4] = {0, 0, 0, 1};
-    cog_legacy_node_set_material_instance_data(cube, 0, COG_BYTES(black));
-    cog_legacy_node_set_transform(cube, (cog_vec3){0, 0, -50}, cog_quat_identity(), (cog_vec3){100, 100, 10});
+    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)},
+                (const void *const[]){&transform, &cube, &material, black}, 4);
     CHECK(settle_text("HHH"));
     CHECK(settle_shader(shader));
     CHECK(scale_window(2));
@@ -369,7 +365,7 @@ TEST_CHILD(draws_hidden_text) {
     run_offscreen(body_drawing_hidden_text);
 }
 
-TEST(world_text_behind_an_opaque_node_is_drawn_faint_there_and_whole_past_it) {
+TEST(world_text_behind_an_opaque_entity_is_drawn_faint_there_and_whole_past_it) {
     struct test_child child;
     SPAWN(draws_hidden_text, &child);
     check_child(&child);

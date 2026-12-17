@@ -398,26 +398,27 @@ TEST(behind_a_perspective_camera_the_pixel_is_mirrored_back_in_its_plane_far_out
 static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
-// The shader and material drawing each node in the linear colour of its instance data, settled.
+// The shader and material drawing each entity in the linear colour of its instance component, settled.
 static bool make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
         cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
-                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
+                                                                        .instance_component = sized_component(16)});
     return settle_shader(colored_shader) && settle_shader(cog_gfx_shader_get("cog:shaders/clear"));
 }
 
-// A node drawing the quad in colour, w by h, at x, y, z, in layers.
-static cog_legacy_node quad(float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
-    cog_legacy_node node = square((cog_legacy_node){}, 0, 0, colored_material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, y, z}, cog_quat_identity(), (cog_vec3){w, h, 1});
+// An entity outside the tree drawing the quad in colour, w by h, at x, y, z, in layers.
+static cog_entity quad(float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
+    const cog_transform transform = {{x, y, z}, cog_quat_identity(), {w, h, 1}};
+    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(linear));
-    cog_legacy_node_set_layers(node, layers);
-    return node;
+    const cog_visibility visibility = {true, layers};
+    return make_entity(
+        (const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16), COG_VISIBILITY},
+        (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
 }
 
-// A camera entity of the scene's world at the origin, looking down -Z, with camera.
+// A cameran entity of the scene's world at the origin, looking down -Z, with camera.
 static cog_entity camera(cog_camera camera) {
     return camera_of(scene_world, camera);
 }
@@ -487,33 +488,33 @@ TEST(fov_y_near_far_and_an_orthographic_height_change_the_image_as_set_and_a_squ
 
 // ---- the camera's entity places and aims it
 
-static void following_the_node(void) {
+static void following_the_entity(void) {
     CHECK(make_colored_scene());
     cog_entity eye = camera((cog_camera){.fov_y = right_angle, .clear_color = blue});
-    // A node above the camera, along +Y, shows in the target's upper half.
+    // An entity above the camera, along +Y, shows in the target's upper half.
     quad(0, 50, -100, 20, 20, white, 1);
     PROBE({320, 50, WHITE}, {320, 150, BLUE});
     // Moved up past it, the camera sees it below its centre.
     transform_of(scene_world, eye)->position = (cog_vec3){0, 100, 0};
     PROBE({320, 150, WHITE}, {320, 50, BLUE});
-    // Turned a quarter to the left, toward -X, it sees a node there at its centre, and the first one no more.
+    // Turned a quarter to the left, toward -X, it sees an entity there at its centre, and the first one no more.
     *transform_of(scene_world, eye) =
         (cog_transform){{}, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle), one};
-    cog_legacy_node side = quad(-100, 0, 0, 20, 20, red, 1);
-    cog_legacy_node_set_rotation(side, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle));
+    cog_entity side = quad(-100, 0, 0, 20, 20, red, 1);
+    transform_of(scene_world, side)->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle);
     PROBE({320, 100, RED}, {320, 50, BLUE});
 }
 
-BODY(following_the_node)
+BODY(following_the_entity)
 
-TEST_CHILD(follows_the_node) {
+TEST_CHILD(follows_the_entity) {
     cog_on_render(render_scene, nullptr);
-    run_offscreen(body_following_the_node);
+    run_offscreen(body_following_the_entity);
 }
 
-TEST(moving_and_turning_the_cameras_entity_moves_the_image_and_a_node_along_plus_y_shows_in_the_upper_half) {
+TEST(moving_and_turning_the_cameras_entity_moves_the_image_and_an_entity_along_plus_y_shows_in_the_upper_half) {
     struct test_child child;
-    SPAWN(follows_the_node, &child);
+    SPAWN(follows_the_entity, &child);
     check_child(&child);
 }
 
@@ -524,7 +525,7 @@ static void splitting(void) {
     cog_entity left = camera((cog_camera){PIXELS, .viewport = {0, 0, 0.5f, 1}, .clear_color = red});
     cog_entity right = camera((cog_camera){PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .order = 1, .clear_color = green});
     quad(0, 0, -10, 50, 50, white, 1);
-    // Each half shows the node at its centre, on its own camera's clear, the later one leaving the earlier's half.
+    // Each half shows the entity at its centre, on its own camera's clear, the later one leaving the earlier's half.
     PROBE({160, 100, WHITE}, {480, 100, WHITE}, {20, 100, RED}, {300, 100, RED}, {340, 100, GREEN},
           {620, 100, GREEN}, {320, 100, GREEN}, {319, 100, RED});
     // All zero, the one camera left covers the whole target.
@@ -568,7 +569,7 @@ static void drawing_into_a_texture(void) {
     cog_gfx_texture image = cog_gfx_texture_create(
         cog_new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
-    // The first camera draws a green node in its layers on red into the image.
+    // The first camera draws a green entity in its layers on red into the image.
     camera((cog_camera){PIXELS, .target = image, .layers = 2, .clear_color = red});
     quad(0, 0, -10, 20, 20, green, 2);
     // The second, keeping what the target holds, draws a quad showing the image, 200 pixels wide.
@@ -579,8 +580,8 @@ static void drawing_into_a_texture(void) {
     cog_material_set_binding(material, "image_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_create(cog_new_resource_id(), &nearest)});
     camera((cog_camera){PIXELS, .order = 1, .keep_color = true});
-    cog_legacy_node shown = square((cog_legacy_node){}, 0, 0, material);
-    cog_legacy_node_set_scale(shown, (cog_vec3){200, 200, 1});
+    cog_entity shown = square((cog_entity){}, 0, 0, material);
+    transform_of(scene_world, shown)->scale = (cog_vec3){200, 200, 1};
     CHECK(settle_shader(shader));
     // The image's centre is green, its edges red; around the quad, the target holds nothing the first camera drew.
     PROBE({320, 100, GREEN}, {320 - 90, 100, RED}, {320 + 90, 100, RED}, {320, 5, RED}, {20, 100, {0, 0, 0, 0}},
@@ -607,11 +608,11 @@ static void layering(void) {
     // Made first, the UI camera draws later by its order.
     cog_entity ui = camera((cog_camera){PIXELS, .layers = 2, .order = 1, .keep_color = true, .clear_color = black});
     cog_entity world = camera((cog_camera){PIXELS, .clear_color = blue});
-    // The world's wide red node, and the UI's green ones: one behind the red node, one beside it.
-    cog_legacy_node wide = quad(0, 0, -10, 200, 100, red, 1);
-    cog_legacy_node behind = quad(0, 0, -20, 50, 50, green, 2), beside = quad(200, 0, -20, 50, 50, green, 2);
+    // The world's wide red entity, and the UI's green ones: one behind the red entity, one beside it.
+    cog_entity wide = quad(0, 0, -10, 200, 100, red, 1);
+    cog_entity behind = quad(0, 0, -20, 50, 50, green, 2), beside = quad(200, 0, -20, 50, 50, green, 2);
     cog_scene_inspect(true);
-    // Each camera draws only its layers' nodes, and the UI, its depth cleared, over the world.
+    // Each camera draws only its layers' entities, and the UI, its depth cleared, over the world.
     PROBE({320, 100, GREEN}, {520, 100, GREEN}, {250, 100, RED}, {20, 100, BLUE});
     const cog_scene_inspected_pass *p = passes_drawn(2);
     if (p) {
@@ -619,15 +620,15 @@ static void layering(void) {
         CHECK_EQ_UINT(1, p[0].layers);
         CHECK_EQ_UINT(1, p[0].draw_count);
         CHECK_EQ_UINT(1, p[0].draws[0].instance_count);
-        CHECK_EQ_UINT(wide.id, cog_scene_entity_node(p[0].draws[0].entities[0]).id);
+        CHECK(same_entity(wide, p[0].draws[0].entities[0]));
         CHECK(same_entity(ui, p[1].camera));
         CHECK_EQ_UINT(2, p[1].layers);
         CHECK_EQ_UINT(1, p[1].draw_count);
         CHECK_EQ_UINT(2, p[1].draws[0].instance_count);
-        CHECK_EQ_UINT(behind.id, cog_scene_entity_node(p[1].draws[0].entities[0]).id);
-        CHECK_EQ_UINT(beside.id, cog_scene_entity_node(p[1].draws[0].entities[1]).id);
+        CHECK(same_entity(behind, p[1].draws[0].entities[0]));
+        CHECK(same_entity(beside, p[1].draws[0].entities[1]));
     }
-    // Keeping depth too, the UI tests against the world's: the red node hides the green one behind it.
+    // Keeping depth too, the UI tests against the world's: the red entity hides the green one behind it.
     cog_camera kept = *(const cog_camera *)cog_entity_read(scene_world, ui, COG_CAMERA);
     kept.keep_depth = true;
     set_camera(ui, kept);
@@ -655,20 +656,20 @@ TEST(a_ui_camera_of_layers_2_with_a_later_order_and_keep_color_draws_over_the_wo
 
 static void clearing_a_viewport(void) {
     CHECK(make_colored_scene());
-    // The whole target's camera draws a near red node where the right half's centre is.
+    // The whole target's camera draws a near red entity where the right half's centre is.
     camera((cog_camera){PIXELS, .clear_color = blue});
     quad(160, 0, -10, 100, 100, red, 1);
-    // The right half's camera draws a farther yellow node at its centre, in its own layers.
+    // The right half's camera draws a farther yellow entity at its centre, in its own layers.
     cog_camera half = {PIXELS, .viewport = {0.5f, 0, 0.5f, 1}, .layers = 2, .order = 1, .clear_color = green};
     cog_entity right = camera(half);
     quad(0, 0, -50, 50, 50, yellow, 2);
-    // Its clear covers its half alone: colour and depth, so its farther node shows where the red one was.
+    // Its clear covers its half alone: colour and depth, so its farther entity shows where the red one was.
     PROBE({480, 100, YELLOW}, {440, 100, GREEN}, {620, 100, GREEN}, {160, 100, BLUE}, {319, 100, BLUE});
-    // Keeping depth, it clears colour alone, and the red node's depth hides its own.
+    // Keeping depth, it clears colour alone, and the red entity's depth hides its own.
     half.keep_depth = true;
     set_camera(right, half);
     PROBE({480, 100, GREEN}, {440, 100, GREEN}, {160, 100, BLUE});
-    // Keeping colour, it clears depth alone, over the red node and the blue.
+    // Keeping colour, it clears depth alone, over the red entity and the blue.
     half.keep_depth = false;
     half.keep_color = true;
     set_camera(right, half);
@@ -694,7 +695,7 @@ static void keeping_depth_alone(void) {
     CHECK(make_colored_scene());
     cog_entity first = camera((cog_camera){PIXELS, .keep_depth = true, .clear_color = blue});
     quad(0, 0, -10, 50, 50, white, 1);
-    // Its depth buffer, new, and then the last frame's, would hide the node at its own depth.
+    // Its depth buffer, new, and then the last frame's, would hide the entity at its own depth.
     PROBE({320, 100, WHITE}, {20, 100, BLUE});
     PROBE({320, 100, WHITE}, {20, 100, BLUE});
     // Split screen: the first camera, on the left half, clears the whole of the depth, so the right half's keeping it
@@ -728,8 +729,8 @@ static void anchoring(void) {
     *transform_of(scene_world, eye) = (cog_transform){{5, -3, 20}, turned, one};
     // 80 units ahead of the camera, up and to the left, a quad facing it, 10 pixels across.
     cog_vec3 position = cog_mat4_transform_point(cog_entity_world_transform(scene_world, eye), (cog_vec3){-25, 10, -80});
-    cog_legacy_node marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
-    cog_legacy_node_set_rotation(marker, turned);
+    cog_entity marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
+    transform_of(scene_world, marker)->rotation = turned;
     cog_gfx_texture image = cog_gfx_texture_create(
         cog_new_resource_id(),
         &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 48}, .render_target = true});

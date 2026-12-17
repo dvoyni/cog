@@ -1,10 +1,10 @@
 // Text entities (api.md, scene and Fonts; architecture.md, Scene, Text, and Graphics, Fonts): an entity showing text 0
-// or a stale text left nothing, and the legacy text nodes' refusals, in this process; then, each in a child stepping
-// an offscreen cog_test_run under a pixel-perfect camera, entities of cog_text: "Hello" drawn; a wrapped, aligned and
-// pivoted text where layout places it; two entities sharing one glyph mesh in one batch; the glyph mesh built once
-// per layout, in one handle, and what an update derives and takes away; an update keeping the glyphs drawn before
-// until the new layout is whole; a fresh font with fallbacks appearing whole, and a font whose id still loads; the
-// SDF, bitmap and pixel renderings; colour and outline; and a custom text material.
+// or a stale text left nothing, in this process; then, each in a child stepping an offscreen cog_test_run under a
+// pixel-perfect camera, entities of cog_text: "Hello" drawn; a wrapped, aligned and pivoted text where layout places
+// it; two entities sharing one glyph mesh in one batch; the glyph mesh built once per layout, in one handle, and what
+// an update derives and takes away; an update keeping the glyphs drawn before until the new layout is whole; a fresh
+// font with fallbacks appearing whole, and a font whose id still loads; the SDF, bitmap and pixel renderings; colour
+// and outline; and a custom text material.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -82,70 +82,6 @@ TEST(an_update_leaves_an_entity_showing_text_0_nothing_and_one_showing_a_stale_t
     cog_world_destroy(world);
 }
 
-TEST(set_text_given_a_null_text_or_style_does_nothing_and_logs_it) {
-    EXPECT_ERROR("cog_legacy_node_set_text: text is NULL");
-    EXPECT_ERROR("cog_legacy_node_set_text: style is NULL");
-    cog_scene world = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(world, (cog_legacy_node){});
-    cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
-    cog_legacy_node_set_text(node, font, nullptr, &size_32);
-    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_text: text is NULL"));
-    cog_legacy_node_set_text(node, font, "Hello", nullptr);
-    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_text: style is NULL"));
-    // Neither gave it a text.
-    CHECK(!cog_scene_node_read(node, COG_TEXT));
-    cog_scene_destroy(world);
-}
-
-TEST(text_colour_and_outline_ignore_node_0_silently_and_log_a_stale_node_and_one_with_no_text) {
-    EXPECT_ERROR("cog_legacy_node_set_text_color: node 0x");
-    EXPECT_ERROR("cog_legacy_node_set_text_outline: node 0x");
-    cog_scene world = cog_scene_create(cog_world_create());
-    cog_legacy_node plain = cog_legacy_node_create(world, (cog_legacy_node){});
-    cog_legacy_node_set_text_color(plain, (cog_color){255, 0, 0, 255});
-    CHECK(strstr(cog_get_last_error(), "has no text"));
-    cog_legacy_node_set_text_outline(plain, (cog_color){255, 0, 0, 255}, 0.1f);
-    CHECK(strstr(cog_get_last_error(), "has no text"));
-    CHECK(!cog_scene_node_read(plain, COG_TEXT));
-    // Node 0 leaves the last error as it was.
-    char last[256];
-    snprintf(last, sizeof last, "%s", cog_get_last_error());
-    cog_legacy_node_set_text_color((cog_legacy_node){}, (cog_color){255, 0, 0, 255});
-    cog_legacy_node_set_text_outline((cog_legacy_node){}, (cog_color){255, 0, 0, 255}, 0.1f);
-    CHECK_EQ_STR(last, cog_get_last_error());
-    cog_legacy_node stale = cog_legacy_node_create(world, (cog_legacy_node){});
-    cog_legacy_node_destroy(stale);
-    cog_legacy_node_set_text_color(stale, (cog_color){255, 0, 0, 255});
-    CHECK(strstr(cog_get_last_error(), "is stale"));
-    cog_legacy_node_set_text_outline(stale, (cog_color){255, 0, 0, 255}, 0.1f);
-    CHECK(strstr(cog_get_last_error(), "is stale"));
-    cog_scene_destroy(world);
-}
-
-static bool colour_text(void *payload, uint32_t) {
-    cog_legacy_node node = *(cog_legacy_node *)payload;
-    cog_legacy_node_set_text_color(node, (cog_color){255, 0, 0, 255});
-    cog_legacy_node_set_text_outline(node, (cog_color){0, 255, 0, 255}, 0.1f);
-    return true;
-}
-
-TEST(text_colour_and_outline_from_a_background_job_leave_the_text_as_it_was_and_log_it) {
-    EXPECT_ERROR("cog_legacy_node_set_text_color: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_legacy_node_set_text_outline: scene and node calls do nothing in a background job");
-    cog_scene world = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(world, (cog_legacy_node){});
-    cog_legacy_node_set_text(node, cog_gfx_font_get("cog:fonts/default"), "Hello", &size_32);
-    cog_legacy_node_set_text_color(node, (cog_color){0, 0, 255, 255});
-    const cog_text *before = cog_scene_node_read(node, COG_TEXT);
-    CHECK(before);
-    cog_text kept = *before;
-    cog_job job = cog_job_run(colour_text, &node, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
-    CHECK(!memcmp(&kept, cog_scene_node_read(node, COG_TEXT), sizeof kept));
-    cog_scene_destroy(world);
-}
-
 // ---- what the drawing children share
 
 // The coverage of font's glyph for codepoint at its raster size, padded as its rendering pads it, so drawn at its raster
@@ -194,11 +130,6 @@ static bool settle_text(uint64_t count) {
     while (cog_scene_text_meshes_built() < count)
         if (!cog_test_step()) return false;
     return cog_test_step();
-}
-
-// Whether the last frame drew entity, as the inspection hook saw it.
-static bool entity_drawn(cog_entity entity) {
-    return was_drawn(cog_scene_entity_node(entity));
 }
 
 // Whether mesh is gone: its handle stale, which a use of it logs.
@@ -388,7 +319,7 @@ static void rebuilding(void) {
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(built, cog_scene_text_meshes_built());
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, first).id);
-    CHECK(entity_drawn(first));
+    CHECK(was_drawn(first));
 
     // Another text, of the other font, takes its glyph mesh and material.
     text_component(scene_world, first)->text = elsewhere;
@@ -486,10 +417,10 @@ static void appearing_whole(void) {
     for (bool whole = false; !whole;) {
         CHECK(cog_test_step());
         whole = all_ready(glyphs, 4);
-        if (entity_drawn(entity)) CHECK(whole);
+        if (was_drawn(entity)) CHECK(whole);
     }
     CHECK(cog_test_step());
-    CHECK(entity_drawn(entity));
+    CHECK(was_drawn(entity));
     cog_vec2 stem = first_stroke(latin, 'K', glyphs[0].rect, 32);
     PROBE({AT((int32_t)floorf(stem.x), (int32_t)floorf(stem.y)), WHITE, 8});
 }
@@ -516,7 +447,7 @@ static void updating_whole(void) {
     uint64_t built = cog_scene_text_meshes_built();
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
     CHECK(settle_text(++built));
-    CHECK(entity_drawn(entity));
+    CHECK(was_drawn(entity));
     cog_mesh mesh = mesh_of(scene_world, entity);
     // "K" laid out alone and as the first of mixed lies in the same place.
     cog_gfx_text_glyph glyphs[4];
@@ -530,7 +461,7 @@ static void updating_whole(void) {
     // once, only when every new glyph is ready.
     for (bool whole = false; !whole;) {
         CHECK(cog_test_step());
-        CHECK(entity_drawn(entity));
+        CHECK(was_drawn(entity));
         whole = cog_scene_text_meshes_built() > built;
         if (whole) CHECK(all_ready(glyphs, 4));
     }
@@ -570,19 +501,19 @@ static void loading_the_font(void) {
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/text")));
     for (bool asked = false; !asked;) {
         CHECK(cog_test_step());
-        CHECK(!entity_drawn(entity));
+        CHECK(!was_drawn(entity));
         cog_mutex_lock(&held.lock);
         asked = held.asked;
         cog_mutex_unlock(&held.lock);
     }
     for (int i = 0; i < 4; i++) {
         CHECK(cog_test_step());
-        CHECK(!entity_drawn(entity));
+        CHECK(!was_drawn(entity));
     }
     CHECK_EQ_UINT(0, mesh_of(scene_world, entity).id);
     cog_fs_complete_read(held.request, COG_FS_OK, COG_BYTES(jetbrains_mono));
     CHECK(settle_id("held/text.ttf"));
-    while (!entity_drawn(entity)) CHECK(cog_test_step());
+    while (!was_drawn(entity)) CHECK(cog_test_step());
     cog_gfx_text_glyph glyph;
     CHECK_EQ_UINT(1, cog_gfx_font_layout_text(font, "H", &size_32, &glyph, 1));
     // An SDF font at its default 48 pixels to the em, drawn at 32.

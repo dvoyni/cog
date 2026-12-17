@@ -1,9 +1,9 @@
-// cog_scene_prepare, the scene clock and the ambient light (api.md, scene; architecture.md, Scene, Render pipelines
-// and Time and animation): calls outside the render callback, stale scenes and handle 0, in this process; then, each
-// in a child stepping an offscreen cog_test_run, the clock advanced by each step's frame time times the time scale and
-// kept while the scene is left out, the per-frame work and group 0's upload run once however often the scene is
-// prepared or drawn, a shader reading the scene time and the ambient light through cog:wgsl/scene, and a node and its
-// children moved during an update drawn where they moved to.
+// The scene clock and the ambient light (api.md, scene; architecture.md, Scene, Render pipelines and Time and
+// animation): time scales refused, stale scenes and handle 0, in this process; then, each in a child stepping an
+// offscreen cog_test_run, the clock advanced at each update by the real time since the last times the time scale, and
+// kept while the scene is not updated, however often it is updated a frame; the frame's GPU work and group 0's upload
+// run once however often the scene is drawn, a shader reading the scene time and the ambient light through
+// cog:wgsl/scene, and an entity and its children moved during an update drawn where they moved to.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -21,17 +21,6 @@
 
 TEST(a_new_scene_is_at_time_0) {
     cog_scene scene = cog_scene_create(cog_world_create());
-    CHECK_EQ_FLOAT(0, cog_scene_get_time(scene), 0);
-    cog_scene_destroy(scene);
-}
-
-TEST(preparing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
-    EXPECT_ERROR("cog_scene_prepare: valid only inside the render callback");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    uint64_t prepared = cog_scene_frames_prepared();
-    cog_scene_prepare(scene);
-    CHECK_EQ_STR("cog_scene_prepare: valid only inside the render callback", cog_get_last_error());
-    CHECK_EQ_UINT(prepared, cog_scene_frames_prepared());
     CHECK_EQ_FLOAT(0, cog_scene_get_time(scene), 0);
     cog_scene_destroy(scene);
 }
@@ -69,21 +58,18 @@ TEST(a_stale_scene_is_logged_by_the_clock_and_ambient_calls_and_handle_0_is_igno
     cog_scene_set_time_scale((cog_scene){}, 2);
     CHECK_EQ_FLOAT(0, cog_scene_get_time((cog_scene){}), 0);
     cog_scene_set_ambient_light((cog_scene){}, (cog_vec3){1, 1, 1});
-    cog_scene_prepare((cog_scene){});
     CHECK_EQ_STR(expected, cog_get_last_error());
 }
 
 #include "offscreen.h"
 
-// What the render callback does with the scene: left out, prepared by the forward pipeline, or also prepared first
-// and drawn by a second pipeline.
+// What the render callback does with the scene: left out, updated and drawn by the forward pipeline, or updated
+// twice and drawn by two.
 static enum { left_out, forward, twice } rendering = forward;
 
 static void render(void *, cog_gfx_texture target) {
-    if (rendering == twice) cog_scene_prepare(scene);
-    if (rendering != left_out) cog_scene_render_forward(scene, target);
-    if (rendering == twice) {
-        cog_scene_prepare(scene);
+    for (int i = 0; i < (rendering == twice ? 2 : rendering == forward); i++) {
+        cog_scene_update(scene);
         cog_scene_render_forward(scene, target);
     }
     probe_read(target);
@@ -97,7 +83,7 @@ static void run_in_quarters(cog_test_fn body) {
                                  body, nullptr));
 }
 
-// ---- the clock: each step's frame time times the time scale, kept while the scene is left out
+// ---- the clock: the real time since the last update times the time scale, kept while the scene is not updated
 
 // Steps once, then checks the scene's time.
 #define STEP_TO(time)                                                                                                  \
@@ -121,13 +107,13 @@ static void clocking(void) {
     STEP_TO(1.5);
     cog_scene_set_time_scale(scene, 0.5f);
     STEP_TO(1.625);
-    // Left out of the render for some steps, the scene keeps its time, and resumes from it by one step's.
+    // Not updated for some steps, the scene keeps its time; its next update counts the real time since its last.
     rendering = left_out;
     STEP_TO(1.625);
     STEP_TO(1.625);
     STEP_TO(1.625);
     rendering = forward;
-    STEP_TO(1.75);
+    STEP_TO(2.125);
 }
 
 BODY(clocking)
@@ -137,18 +123,18 @@ TEST_CHILD(clocks) {
     run_in_quarters(body_clocking);
 }
 
-TEST(each_step_rendering_a_scene_advances_its_time_by_the_frame_time_times_its_scale_and_a_scene_left_out_keeps_it) {
+TEST(each_update_advances_a_scenes_time_by_the_real_time_since_the_last_times_its_scale_and_one_not_updated_keeps_it) {
     struct test_child child;
     SPAWN(clocks, &child);
     check_child(&child);
 }
 
-// ---- prepared, then drawn by two pipelines: the clock, the per-frame work and the upload once a frame
+// ---- updated and drawn twice a frame: the clock by the real time, the GPU work and the upload once a frame
 
-static void preparing_once(void) {
+static void drawing_twice(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
-    square((cog_legacy_node){}, 0, 0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit}));
+    square((cog_entity){}, 0, 0, cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit}));
     CHECK(settle_shader(unlit));
     rendering = twice;
     double time = cog_scene_get_time(scene);
@@ -156,28 +142,27 @@ static void preparing_once(void) {
     STEP_TO(time + 0.25);
     CHECK_EQ_UINT(prepared + 1, cog_scene_frames_prepared());
     CHECK_EQ_UINT(uploads + 1, cog_scene_group_0_uploads());
-    // Both pipelines drew the quad.
+    // Both draws drew the quad.
     PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
     CHECK_EQ_FLOAT(time + 0.5, cog_scene_get_time(scene), 0);
     CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
     CHECK_EQ_UINT(uploads + 2, cog_scene_group_0_uploads());
 }
 
-BODY(preparing_once)
+BODY(drawing_twice)
 
-TEST_CHILD(prepares_once) {
+TEST_CHILD(draws_twice) {
     cog_on_render(render, nullptr);
-    run_in_quarters(body_preparing_once);
+    run_in_quarters(body_drawing_twice);
 }
 
-TEST(a_scene_prepared_twice_and_drawn_by_two_pipelines_in_a_frame_advances_its_clock_and_uploads_group_0_once) {
+TEST(a_scene_updated_and_drawn_twice_in_a_frame_advances_its_clock_by_the_frame_time_and_uploads_group_0_once) {
     struct test_child child;
-    SPAWN(prepares_once, &child);
+    SPAWN(draws_twice, &child);
     check_child(&child);
 }
 
-// ---- updated by the game in each update: the clock advanced once a frame, the prepare running no update of its
-// own
+// ---- updated by the game in each update and by the render: the clock advanced by the real time alone
 
 static uint32_t scene_updates;
 
@@ -193,11 +178,11 @@ static void updating(void) {
     uint64_t prepared = cog_scene_frames_prepared();
     STEP_TO(time + 0.25);
     STEP_TO(time + 0.5);
-    // Each step ran several updates at the default rate, each updating the scene, and one prepare.
+    // Each step ran several updates at the default rate, each updating the scene, then the render, updating it again
+    // and doing the GPU work once.
     CHECK(scene_updates > 2);
     CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
     cog_on_update(nullptr, nullptr);
-    // With the updates stopped, the prepare updates the scene itself.
     STEP_TO(time + 0.75);
 }
 
@@ -208,41 +193,15 @@ TEST_CHILD(updates_once) {
     run_in_quarters(body_updating);
 }
 
-TEST(a_scene_updated_in_each_of_a_frames_updates_advances_its_clock_once_a_frame_and_a_prepare_updates_one_left_alone) {
+TEST(a_scene_updated_in_each_of_a_frames_updates_and_by_the_render_advances_its_clock_by_the_frame_time) {
     struct test_child child;
     SPAWN(updates_once, &child);
     check_child(&child);
 }
 
-// ---- a stale scene prepared in the render callback is logged
-
-static cog_scene stale;
-
-static void render_stale(void *, cog_gfx_texture) {
-    cog_scene_prepare(stale);
-}
-
-static int preparing_stale(void *) {
-    stale = cog_scene_create(cog_world_create());
-    cog_scene_destroy(stale);
-    return cog_test_step() ? 0 : 1;
-}
-
-TEST_CHILD(prepares_stale) {
-    cog_on_render(render_stale, nullptr);
-    run_offscreen(preparing_stale);
-}
-
-TEST(a_stale_scene_prepared_in_the_render_callback_is_logged) {
-    struct test_child child;
-    SPAWN(prepares_stale, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "cog_scene_prepare: scene 0x") && strstr(child.output, " is stale"));
-}
-
 // ---- the scene time and the ambient light, read by a shader through cog:wgsl/scene
 
-// Draws the ambient light where its node's instance data's x is 1, and the scene time as grey elsewhere.
+// Draws the ambient light where its entity's instance component's x is 1, and the scene time as grey elsewhere.
 static const char scene_wgsl[] =
     "#include cog:wgsl/scene\n"
     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
@@ -261,18 +220,21 @@ static const char scene_wgsl[] =
 static void reading_the_scene(void) {
     // Two cameras, each a pass: the first draws layer 1 over blue, the second layer 2 over it.
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_legacy_node second = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_camera(second, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
-                                              .keep_color = true});
+    make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+                (const void *const[]){&(cog_transform){.rotation.w = 1, .scale = {1, 1, 1}},
+                                      &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
+                                                    .keep_color = true}},
+                2);
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), scene_wgsl, nullptr, 0);
     cog_material material = cog_material_create(cog_new_resource_id(),
                                                 &(cog_material_desc){.shader = shader,
-                                                                     .instance_component = cog_scene_legacy_instance_component(16)});
+                                                                     .instance_component = sized_component(16)});
     // The time in each pass, and the ambient light in the first.
-    square((cog_legacy_node){}, -150, 0, material);
-    cog_legacy_node_set_layers(square((cog_legacy_node){}, 150, 0, material), 2);
+    square((cog_entity){}, -150, 0, material);
+    put(scene_world, square((cog_entity){}, 150, 0, material), COG_VISIBILITY,
+        &(cog_visibility){.visible = true, .layers = 2});
     const float ambient_mode[] = {1, 0, 0, 0};
-    cog_legacy_node_set_material_instance_data(square((cog_legacy_node){}, 0, 0, material), 0, COG_BYTES(ambient_mode));
+    put(scene_world, square((cog_entity){}, 0, 0, material), sized_component(16), ambient_mode);
     // Held at 0 while the shader settles.
     cog_scene_set_time_scale(scene, 0);
     CHECK(settle_shader(shader));
@@ -297,15 +259,15 @@ TEST(a_shader_reads_the_frames_scene_time_in_both_passes_and_the_ambient_light_b
     check_child(&child);
 }
 
-// ---- a node and its children moved during an update, drawn where they moved to by the next render
+// ---- an entity and its children moved during an update, drawn where they moved to by the next render
 
-// The node the update moves, and where to, once asked.
-static cog_legacy_node moved;
+// The entity the update moves, and where to, once asked.
+static cog_entity moved;
 static bool move_asked;
 
 static void update(void *) {
     if (!move_asked) return;
-    cog_legacy_node_set_position(moved, (cog_vec3){150, 0, 0});
+    move_to(scene_world, moved, (cog_vec3){150, 0, 0});
     move_asked = false;
 }
 
@@ -314,12 +276,11 @@ static void moving(void) {
     cog_gfx_shader unlit = cog_gfx_shader_get("cog:shaders/unlit");
     cog_material material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = unlit});
     // 40 pixels across, a child 80 pixels to its right and a grandchild 80 pixels to its left, in the parent's units.
-    moved = square((cog_legacy_node){}, -150, 0, material);
-    cog_legacy_node_set_scale(moved, (cog_vec3){40, 40, 1});
-    cog_legacy_node child = square(moved, 2, 0, material);
-    cog_legacy_node_set_scale(child, (cog_vec3){1, 1, 1});
-    cog_legacy_node grandchild = square(child, -4, 0, material);
-    cog_legacy_node_set_scale(grandchild, (cog_vec3){1, 1, 1});
+    moved = square((cog_entity){}, -150, 0, material);
+    transform_of(scene_world, moved)->scale = (cog_vec3){40, 40, 1};
+    cog_entity child = square(moved, 2, 0, material);
+    transform_of(scene_world, child)->scale = (cog_vec3){1, 1, 1};
+    transform_of(scene_world, square(child, -4, 0, material))->scale = (cog_vec3){1, 1, 1};
     CHECK(settle_shader(unlit));
     PROBE({AT(-150, 0), WHITE}, {AT(-70, 0), WHITE}, {AT(-230, 0), WHITE}, {AT(-110, 0), BLUE}, {AT(150, 0), BLUE});
     move_asked = true;
@@ -336,7 +297,7 @@ TEST_CHILD(moves) {
     run_offscreen(body_moving);
 }
 
-TEST(a_node_and_its_children_moved_during_an_update_draw_at_their_new_world_transforms_in_the_next_render) {
+TEST(an_entity_and_its_children_moved_during_an_update_draw_at_their_new_world_transforms_in_the_next_render) {
     struct test_child child;
     SPAWN(moves, &child);
     check_child(&child);

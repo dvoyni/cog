@@ -290,7 +290,7 @@ static void ordering_outside_the_tree(void) {
     cog_material material = unlit(COG_GFX_BLEND_ALPHA);
     cog_entity first, second;
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &first);
-    cog_legacy_node node = square((cog_legacy_node){}, 0, 0, material);
+    cog_entity root = square((cog_entity){}, 0, 0, material);
     create_quads((cog_transform[]){placed(0, 0, 100, 100)}, 1, material, true, &second);
     CHECK(first.index < second.index);
     cog_scene_inspect(true);
@@ -300,7 +300,7 @@ static void ordering_outside_the_tree(void) {
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(3, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(node.id, cog_scene_entity_node(pass->draws[0].entities[0]).id);
+    CHECK(same_entity(root, pass->draws[0].entities[0]));
     CHECK_EQ_UINT(first.index, pass->draws[0].entities[1].index);
     CHECK_EQ_UINT(second.index, pass->draws[0].entities[2].index);
 }
