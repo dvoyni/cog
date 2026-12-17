@@ -987,6 +987,10 @@ typedef struct cog_gfx_text_layout {
 const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled);
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout);
 
+// How many whole layouts texts have taken so far, across every text, atomically: a reader that sees it unmoved knows
+// no text has a new one.
+uint64_t cog_gfx_text_layouts_made(void);
+
 // Whether a glyph of layout from *from on is pending, as until it is uploaded, or again after a device loss until its
 // font has rasterized it again; *from moves past the glyphs before it that are not, a failed one drawn as none.
 bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *from);

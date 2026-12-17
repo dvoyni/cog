@@ -1,6 +1,6 @@
-// What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders
-// one scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad,
-// a sprite node, sprite entities and the writes and buffers that change them, settling a shader, its variants, a
+// What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders one
+// scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad, a
+// sprite node, sprite and text entities and the writes and buffers that change them, settling a shader, its variants, a
 // sprite or an id, reads held until released, a shader drawing each node in its instance data's colour, the passes the
 // inspection hook kept and whether it saw a node drawn, and the whole target read.
 
@@ -144,6 +144,20 @@ static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, c
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, size, {255, 255, 255, 255}};
     const cog_component components[] = {COG_TRANSFORM, COG_SPRITE};
+    const void *values[] = {&transform, &value};
+    cog_entity entity;
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, components, values, 2, &entity);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    return entity;
+}
+
+// A text entity of world, outside the tree, showing text in color at x, y: created through a buffer drained at once.
+static inline cog_entity text_entity(cog_world world, cog_gfx_text text, cog_color color, float x, float y) {
+    const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
+    const cog_text value = {.text = text, .color = color};
+    const cog_component components[] = {COG_TRANSFORM, COG_TEXT};
     const void *values[] = {&transform, &value};
     cog_entity entity;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);

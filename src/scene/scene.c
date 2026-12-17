@@ -46,13 +46,9 @@ static const cog_component kind_components[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_MESH] = COG_MESH,
 };
 
-static void release_mesh(void *record) {
-    cog_scene_text_release(record);
-}
-
-// What a kind's record holds beyond itself, let go as the record goes, or its scene: a text node's text and mesh.
+// What a kind's record holds beyond itself, let go as the record goes, or its scene: a text node's text.
 static void (*const record_releases[COG_SCENE_KIND_COUNT])(void *record) = {
-    [COG_SCENE_MESH] = release_mesh,
+    [COG_SCENE_MESH] = cog_scene_text_release,
 };
 
 // A node's own: its entity's generation, 0 at an index holding no node of the scene.
@@ -77,6 +73,7 @@ typedef struct scene {
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_derived *derived;
     cog_scene_sprites *sprites;
+    cog_scene_texts *texts;
     cog_scene_sounds *sounds;
     cog_query queries[COG_SCENE_QUERY_COUNT];
     cog_scene_render *render;
@@ -254,6 +251,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
     s->sprites = cog_scene_sprites_make(world);
+    s->texts = cog_scene_texts_make(world);
     s->sounds = cog_scene_sounds_make(world);
     for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++)
         s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
@@ -288,6 +286,7 @@ void cog_scene_destroy(cog_scene id) {
     cog_command_buffer_discard(s->buffer);
     cog_scene_derived_free(s->derived);
     cog_scene_sprites_free(s->sprites);
+    cog_scene_texts_free(s->texts);
     cog_scene_sounds_free(s->sounds);
     for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++) cog_query_destroy(s->queries[which]);
     s->ecs->scene = nullptr;
@@ -304,6 +303,11 @@ void cog_scene_tree_settle(cog_scene id, const char *call) {
 void cog_scene_sprites_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) cog_scene_sprites_update(s->sprites, s->buffer);
+}
+
+void cog_scene_texts_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) cog_scene_texts_update(s->texts, s->buffer);
 }
 
 void cog_scene_derive(cog_scene id, const char *call) {
@@ -697,4 +701,37 @@ void cog_legacy_node_set_material_instance_data(cog_legacy_node id, uint32_t off
 cog_bytes cog_scene_node_instance_data(cog_legacy_node id) {
     node *n;
     return holder(id, &n) ? (cog_bytes){n->instance, n->instance_size} : (cog_bytes){};
+}
+
+// Waiting entities.
+
+void cog_scene_waiting_add(cog_scene_waiting *waiting, uint32_t index_count, cog_entity entity) {
+    if (index_count > waiting->listed_capacity) {
+        uint32_t capacity = waiting->listed_capacity ? waiting->listed_capacity : 64;
+        while (capacity < index_count) capacity *= 2;
+        waiting->listed = cog_realloc(waiting->listed, capacity * sizeof *waiting->listed);
+        memset(waiting->listed + waiting->listed_capacity, 0,
+               (capacity - waiting->listed_capacity) * sizeof *waiting->listed);
+        waiting->listed_capacity = capacity;
+    }
+    if (waiting->listed[entity.index] == entity.generation) return;
+    waiting->listed[entity.index] = entity.generation;
+    if (waiting->count == waiting->capacity) {
+        waiting->capacity = waiting->capacity ? waiting->capacity * 2 : 16;
+        waiting->entities = cog_realloc(waiting->entities, waiting->capacity * sizeof *waiting->entities);
+    }
+    waiting->entities[waiting->count++] = entity;
+}
+
+uint32_t cog_scene_waiting_take(cog_scene_waiting *waiting) {
+    uint32_t count = waiting->count;
+    for (uint32_t i = 0; i < count; i++) waiting->listed[waiting->entities[i].index] = 0;
+    waiting->count = 0;
+    return count;
+}
+
+void cog_scene_waiting_free(cog_scene_waiting *waiting) {
+    cog_free(waiting->entities);
+    cog_free(waiting->listed);
+    *waiting = (cog_scene_waiting){};
 }

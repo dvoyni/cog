@@ -576,6 +576,7 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call) {
 
 void cog_legacy_node_set_mesh(cog_legacy_node node, cog_mesh mesh) {
     if (!mesh.id) {
+        cog_scene_text_end(node, __func__);
         cog_scene_detach(node, COG_SCENE_MESH, __func__);
         return;
     }
@@ -588,7 +589,7 @@ void cog_legacy_node_set_mesh(cog_legacy_node node, cog_mesh mesh) {
         return;
     if (!cog_scene_attach(node, COG_SCENE_MESH, __func__) || cog_legacy_node_get_mesh(node).id == mesh.id) return;
     // Another mesh than its text's ends a text node.
-    cog_scene_text_release(cog_scene_get_record(node, COG_SCENE_MESH, __func__));
+    cog_scene_text_end(node, __func__);
     cog_scene_node_write(node, COG_MESH, &mesh, __func__);
 }
 

@@ -4,7 +4,7 @@
 // one gfx pass, in the render callback.
 //
 // A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
-// scale, once per frame, derives what its sprite entities need (sprite.c), sets the texts whose layouts are whole,
+// scale, once per frame, derives what its sprite and text entities need (sprite.c, text.c),
 // derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
 // entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its sound
 // emitters and the listener to their nodes. A prepare runs it first where none ran in the frame, then uploads the
@@ -38,8 +38,8 @@
 // own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
-// makes the shader variants again, lets go of the scene's depth buffers, made again as each camera draws, and lays out
-// again each text node whose glyph mesh went, which then draws nothing until its glyphs are back; the mirror copies
+// makes the shader variants again and lets go of the scene's depth buffers, made again as each camera draws; the
+// update makes each glyph mesh that went again once its glyphs are back, its entities drawing nothing until then; the mirror copies
 // every chunk again into buffers made again, group 0's other buffers are made each frame anyway, the materials'
 // pipelines and the viewport clears' are made again as they are first drawn
 // with, and debug's buffers and pipelines as they are first drawn.
@@ -404,7 +404,7 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
 }
 
 // scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, what its
-// sprites need derived, the texts it waited for set, its world transforms, shown and bounds derived, its animations'
+// sprites and texts need derived, its world transforms, shown and bounds derived, its animations'
 // data packed, its cameras sorted, its lights collected, and its sounds moved.
 static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
@@ -412,7 +412,7 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     if (r->updated != frame) r->time += cog_loop_frame_delta() * r->time_scale;
     r->updated = frame;
     cog_scene_sprites_derive(scene, call);
-    cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
+    cog_scene_texts_derive(scene, call);
     cog_scene_derive(scene, call);
     cog_scene_animations_pack(&r->animation_data, r->animated, call);
     cog_scene_cameras_sort(&r->cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), true);
@@ -443,7 +443,6 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
         cog_scene_shader_variants_renew();
         // None drew into in this frame, so all go.
         drop_depths(r, frame);
-        cog_scene_text_lose(cog_scene_get_table(scene, COG_SCENE_MESH, call));
     }
     drop_depths(r, r->frame);
     r->frame = frame;
