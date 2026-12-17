@@ -1,9 +1,10 @@
 // The input example: a 1280 by 720 window showing, as text, what the game reads from its input each update. It is
 // written against cog.h alone, its square pixels made in code, so it reads no files. What to try:
 //
-// - Keys: hold the keys at W, A, S and D on a US keyboard to move the marker. The prompt names them with
-//   cog_key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it. Tap a key quickly: its press and
-//   its release both count, even for a tap shorter than an update. Every key held is listed by its label.
+// - Keys: hold the keys at W, A, S and D on a US keyboard to move the marker, an entity the update finds through a
+//   query. The prompt names them with cog_key_get_label, so it reads Z Q S D on AZERTY, and those same keys move it.
+//   Tap a key quickly: its press and its release both count, even for a tap shorter than an update. Every key held
+//   is listed by its label.
 // - Text: press Enter, or tap the text lines on a touch screen, to turn text input on, type, and press Enter or tap
 //   them again to turn it off; Backspace deletes, and repeats while held. On a phone the tap brings up the on-screen
 //   keyboard. Accented letters typed through a macOS input source, or a dead key such as Option-E then E on the US
@@ -11,7 +12,7 @@
 //   input is on, as a game's would while a text field has focus.
 // - Mouse: move it over the window, press each of its five buttons, and turn its wheel; a trackpad's scroll gives
 //   fractions of a notch. Click to lock the cursor: it hides and holds still, and the mouse's movement turns the
-//   pointer until Escape unlocks it.
+//   pointer, another entity found through a query, until Escape unlocks it.
 // - Touch: on a touch screen, put fingers down: each is listed with its id, and the first also drives the mouse.
 // - Gamepads: connect up to four, such as Xbox, PlayStation or Switch Pro pads. Each fills a slot with its name,
 //   sticks, triggers and face buttons by position: south, east, west and north. Each connection and disconnection is
@@ -43,23 +44,23 @@ static const cog_gfx_text_style line_style = {.size = 18, .pivot = {-0.5f, 0.5f}
 enum { LINE = 26 };
 static const float left_column_x = -620;
 
-// A text node, its top left at x, y.
-static cog_legacy_node line_at(float x, float y, cog_color color) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_text(node, font, "", &line_style);
-    cog_legacy_node_set_text_color(node, color);
-    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
-    return node;
+// A line of text, shown by an entity in color, its top left at x, y; the entity is alive once buffer is drained.
+static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_color color) {
+    cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, "", &line_style), .color = color};
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+                                       (const void *const[]){&transform, &text}, 2, nullptr);
+    return text.text;
 }
 
-// Sets a line's text; its mesh is rebuilt only when the text changes.
-[[gnu::format(printf, 2, 3)]] static void show(cog_legacy_node line, const char *fmt, ...) {
+// Sets a line's text; it is laid out again, and its glyph mesh rebuilt, only when the text changes.
+[[gnu::format(printf, 2, 3)]] static void show(cog_gfx_text line, const char *fmt, ...) {
     char text[256];
     va_list args;
     va_start(args, fmt);
     vsnprintf(text, sizeof text, fmt, args);
     va_end(args);
-    cog_legacy_node_set_text(line, font, text, &line_style);
+    cog_gfx_text_update(line, text, &line_style);
 }
 
 // Appends ", " and item to list, a buffer of size bytes, unless it would overflow.
@@ -74,13 +75,24 @@ enum { SQUARE = 4 };   // pixels
 static uint8_t square_pixels[SQUARE * SQUARE * 4];   // white, RGBA
 static cog_gfx_sprite centred, from_left;   // pivots at the centre, and at the left edge's middle for the pointer
 
-// A sprite node of size, tinted color, at x, y and depth z: nearer the camera for larger z.
-static cog_legacy_node square_at(cog_gfx_sprite sprite, cog_vec2 size, cog_color color, float x, float y, float z) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_sprite(node, sprite, size);
-    cog_legacy_node_set_sprite_color(node, color);
-    cog_legacy_node_set_position(node, (cog_vec3){x, y, z});
-    return node;
+// An entity showing sprite at size, tinted color, at x, y and depth z, nearer the camera for larger z, and carrying
+// tag unless it is 0; alive once buffer is drained.
+static void square_at(cog_command_buffer buffer, cog_gfx_sprite sprite, cog_vec2 size, cog_color color, float x,
+                      float y, float z, cog_component tag) {
+    cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
+    cog_sprite shown = {sprite, size, color};
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE, tag},
+                                       (const void *const[]){&transform, &shown, nullptr}, tag ? 3 : 2, nullptr);
+}
+
+// The local transforms of every entity query finds, its first term COG_TRANSFORM, through visit.
+static void each_transform(cog_query query, void (*visit)(cog_transform *transform, void *payload), void *payload) {
+    uint32_t count;
+    cog_chunk *chunks = cog_query_chunks(query, &count);
+    for (uint32_t chunk = 0; chunk < count; chunk++) {
+        cog_transform *transforms = cog_chunk_column(&chunks[chunk], 0);
+        for (uint32_t row = 0; row < chunks[chunk].count; row++) visit(&transforms[row], payload);
+    }
 }
 
 // Unmanaged sprites lose their pixels with the GPU device: they are filled again.
@@ -93,10 +105,19 @@ static void on_gfx_lost(void *) {
 
 static const cog_vec2 field_centre = {420, 200}, field_size = {320, 220};
 enum { MARKER = 24 };   // the marker's side, pixels
-static cog_legacy_node marker, keys_prompt, keys_counts, keys_down;
-static cog_vec2 marker_at;   // from the field's centre
+static cog_component steered;   // a tag of the game's: what the keys move
+static cog_query markers;       // its entities' transforms
+static cog_gfx_text keys_prompt, keys_counts, keys_down;
 static unsigned presses, releases;
 static bool typing;          // text input is on
+
+// Moves a marker by the step, held inside the field.
+static void move_marker(cog_transform *transform, void *payload) {
+    const cog_vec2 *step = payload;
+    float x_max = (field_size.x - MARKER) / 2, y_max = (field_size.y - MARKER) / 2;
+    transform->position.x = field_centre.x + cog_clamp(transform->position.x - field_centre.x + step->x, -x_max, x_max);
+    transform->position.y = field_centre.y + cog_clamp(transform->position.y - field_centre.y + step->y, -y_max, y_max);
+}
 
 static void read_keys(void) {
     show(keys_prompt, "move the marker with %s %s %s %s, the keys at W A S D", cog_key_get_label(COG_KEY_W),
@@ -115,15 +136,12 @@ static void read_keys(void) {
     const float speed = 240.0f / RATE;   // pixels per update
     cog_vec2 step = {(float)(cog_is_key_down(COG_KEY_D) - cog_is_key_down(COG_KEY_A)) * speed,
                      (float)(cog_is_key_down(COG_KEY_W) - cog_is_key_down(COG_KEY_S)) * speed};
-    float x_max = (field_size.x - MARKER) / 2, y_max = (field_size.y - MARKER) / 2;
-    marker_at.x = cog_clamp(marker_at.x + step.x, -x_max, x_max);
-    marker_at.y = cog_clamp(marker_at.y + step.y, -y_max, y_max);
-    cog_legacy_node_set_position(marker, (cog_vec3){field_centre.x + marker_at.x, field_centre.y + marker_at.y, 1});
+    each_transform(markers, move_marker, &step);
 }
 
 // ---- text
 
-static cog_legacy_node text_prompt, text_line;
+static cog_gfx_text text_prompt, text_line;
 static float text_top;   // the text lines' top, in world units: the prompt's top edge, the typed line under it
 static char typed[64];
 
@@ -177,11 +195,17 @@ static void read_text(void) {
 // ---- the mouse: the pointer
 
 static const cog_vec2 dial_centre = {420, -40};
-static cog_legacy_node pointer, mouse_position, mouse_presses, mouse_wheel, mouse_lock;
+static cog_component turned;   // a tag of the game's: what the locked mouse turns
+static cog_query pointers;     // its entities' transforms
+static cog_gfx_text mouse_position, mouse_presses, mouse_wheel, mouse_lock;
 static const char *const button_names[COG_MOUSE_BUTTON_COUNT] = {"left", "right", "middle", "back", "forward"};
 static unsigned button_presses[COG_MOUSE_BUTTON_COUNT];
 static cog_vec2 wheel_last, wheel_total;
 static float pointer_angle;   // radians, counter-clockwise from the right
+
+static void turn_pointer(cog_transform *transform, void *) {
+    transform->rotation = cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, pointer_angle);
+}
 
 static void read_mouse(void) {
     char down[64] = "", counts[128] = "";
@@ -211,7 +235,7 @@ static void read_mouse(void) {
     if (locked) {
         cog_vec2 delta = cog_get_mouse_delta();
         pointer_angle -= (delta.x + delta.y) * 0.01f;   // right or down turns it clockwise
-        cog_legacy_node_set_rotation(pointer, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, pointer_angle));
+        each_transform(pointers, turn_pointer, nullptr);
     }
     show(mouse_lock, locked ? "cursor locked: move the mouse to turn the pointer, Escape unlocks it"
                             : "cursor free: click to lock it");
@@ -219,7 +243,7 @@ static void read_mouse(void) {
 
 // ---- touches
 
-static cog_legacy_node touch_line;
+static cog_gfx_text touch_line;
 
 static void read_touches(void) {
     uint32_t count;
@@ -237,7 +261,7 @@ static void read_touches(void) {
 
 // ---- gamepads
 
-static cog_legacy_node pad_lines[COG_GAMEPAD_COUNT], pad_event;
+static cog_gfx_text pad_lines[COG_GAMEPAD_COUNT], pad_event;
 
 static const char *pad_name(uint32_t slot) {
     const char *name = cog_gamepad_get_name(slot);
@@ -277,7 +301,7 @@ static void on_gamepad_connect(void *, uint32_t slot, bool connected) {
 
 // ---- focus
 
-static cog_legacy_node focus_line;
+static cog_gfx_text focus_line;
 
 static void on_focus(void *, bool focused) {
     cog_log(COG_LOG_INFO, focused ? "focus gained" : "focus lost: everything held is released");
@@ -292,11 +316,12 @@ static void update(void *) {
     read_mouse();
     read_touches();
     read_gamepads();
+    cog_scene_update(scene);
 }
 
 // A heading at x, y.
-static void heading(float x, float y, const char *text) {
-    show(line_at(x, y, heading_color), "%s", text);
+static void heading(cog_command_buffer buffer, float x, float y, const char *text) {
+    show(line_at(buffer, x, y, heading_color), "%s", text);
 }
 
 int main(void) {
@@ -304,10 +329,15 @@ int main(void) {
     cog_set_window_size((cog_size){1280, 720});
     cog_set_update_rate(RATE, 0);
 
-    // One unit is one pixel, the origin at the window's centre, +Y up.
-    scene = cog_scene_create(cog_world_create());
-    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
-                        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background});
+    // One unit is one pixel, the origin at the window's centre, +Y up. The camera, the lines and the squares are
+    // entities, made through one command buffer and alive once it is drained.
+    cog_world world = cog_world_create();
+    scene = cog_scene_create(world);
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+                                       (const void *const[]){&origin, &camera}, 2, nullptr);
     font = cog_gfx_font_get("cog:fonts/default");
 
     memset(square_pixels, 255, sizeof square_pixels);
@@ -321,37 +351,45 @@ int main(void) {
     // The left column, a heading and the lines under it for each device.
     const float x = left_column_x, indent = x + 20, gap = LINE + 12;
     float y = 340;
-    heading(x, y, "Keys");
-    keys_prompt = line_at(indent, y -= LINE, white);
-    keys_counts = line_at(indent, y -= LINE, white);
-    keys_down = line_at(indent, y -= LINE, white);
-    heading(x, y -= gap, "Text");
+    heading(buffer, x, y, "Keys");
+    keys_prompt = line_at(buffer, indent, y -= LINE, white);
+    keys_counts = line_at(buffer, indent, y -= LINE, white);
+    keys_down = line_at(buffer, indent, y -= LINE, white);
+    heading(buffer, x, y -= gap, "Text");
     text_top = y -= LINE;
-    text_prompt = line_at(indent, y, white);
-    text_line = line_at(indent, y -= LINE, field_color);
-    heading(x, y -= gap, "Mouse");
-    mouse_position = line_at(indent, y -= LINE, white);
-    mouse_presses = line_at(indent, y -= LINE, white);
-    mouse_wheel = line_at(indent, y -= LINE, white);
-    mouse_lock = line_at(indent, y -= LINE, white);
-    heading(x, y -= gap, "Touches");
-    touch_line = line_at(indent, y -= LINE, white);
-    heading(x, y -= gap, "Focus");
-    focus_line = line_at(indent, y -= LINE, white);
+    text_prompt = line_at(buffer, indent, y, white);
+    text_line = line_at(buffer, indent, y -= LINE, field_color);
+    heading(buffer, x, y -= gap, "Mouse");
+    mouse_position = line_at(buffer, indent, y -= LINE, white);
+    mouse_presses = line_at(buffer, indent, y -= LINE, white);
+    mouse_wheel = line_at(buffer, indent, y -= LINE, white);
+    mouse_lock = line_at(buffer, indent, y -= LINE, white);
+    heading(buffer, x, y -= gap, "Touches");
+    touch_line = line_at(buffer, indent, y -= LINE, white);
+    heading(buffer, x, y -= gap, "Focus");
+    focus_line = line_at(buffer, indent, y -= LINE, white);
     show(focus_line, "switch to another app while holding something");
 
     // Gamepads across the bottom.
-    heading(x, y -= gap, "Gamepads");
-    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) pad_lines[slot] = line_at(indent, y -= LINE, white);
-    pad_event = line_at(indent, y -= LINE, white);
+    heading(buffer, x, y -= gap, "Gamepads");
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++)
+        pad_lines[slot] = line_at(buffer, indent, y -= LINE, white);
+    pad_event = line_at(buffer, indent, y -= LINE, white);
     show(pad_event, "last event: none");
 
-    // The marker's field and the pointer's dial on the right.
-    square_at(centred, field_size, dim, field_centre.x, field_centre.y, 0);
-    marker = square_at(centred, (cog_vec2){MARKER, MARKER}, heading_color, field_centre.x, field_centre.y, 1);
-    square_at(centred, (cog_vec2){180, 180}, dim, dial_centre.x, dial_centre.y, 0);
-    pointer = square_at(from_left, (cog_vec2){80, 6}, field_color, dial_centre.x, dial_centre.y, 1);
-    square_at(centred, (cog_vec2){14, 14}, white, dial_centre.x, dial_centre.y, 2);
+    // The marker's field and the pointer's dial on the right, the marker and the pointer each tagged with what moves
+    // it, and found by a query of the tag.
+    steered = cog_component_register("input.steered", 0);
+    turned = cog_component_register("input.turned", 0);
+    markers = cog_query_create(world, (const cog_term[]){{COG_TRANSFORM, 0}, {steered, 0}}, 2);
+    pointers = cog_query_create(world, (const cog_term[]){{COG_TRANSFORM, 0}, {turned, 0}}, 2);
+    square_at(buffer, centred, field_size, dim, field_centre.x, field_centre.y, 0, 0);
+    square_at(buffer, centred, (cog_vec2){MARKER, MARKER}, heading_color, field_centre.x, field_centre.y, 1, steered);
+    square_at(buffer, centred, (cog_vec2){180, 180}, dim, dial_centre.x, dial_centre.y, 0, 0);
+    square_at(buffer, from_left, (cog_vec2){80, 6}, field_color, dial_centre.x, dial_centre.y, 1, turned);
+    square_at(buffer, centred, (cog_vec2){14, 14}, white, dial_centre.x, dial_centre.y, 2, 0);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
 
     cog_on_gamepad_connect(on_gamepad_connect, nullptr);
     cog_on_window_focus(on_focus, nullptr);
