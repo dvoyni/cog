@@ -137,7 +137,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is `cog.h`, `cog_math.h` and `cog_test.h`. Each ticket changes api.md, `cog.h` and the stubs together, for the functions it adds, implements or removes, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. The built-in components are registered by ecs at fixed ids before any of the game's. `cog_node`, the tree's, is ecs's own struct; the rest are scene's, in its part of `cog.h`.
+- **Modules:** core, math, platform, gfx, audio, **ecs** and scene, as [Modules](architecture.md#modules) lists them. ecs knows nothing of drawing and has no GPU. ecs names no scene, no tree and no component of scene's. Scene registers its components at fixed ids before any of the game's, and keeps the tree; `cog_node` is scene's, in its part of `cog.h` with the rest.
 - **The ECS** is [ECS](architecture.md#ecs), from:
   - [Worlds and components](https://github.com/dvoyni/cog/issues/1681);
   - [Storage](https://github.com/dvoyni/cog/issues/1682);

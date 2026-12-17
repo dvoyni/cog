@@ -101,14 +101,14 @@ TEST(visible_lights_of_an_entity_without_a_camera_stale_or_not_are_null_and_0_an
     CHECK(!cog_scene_get_visible_lights(scene, (cog_entity){}, &count));
     CHECK_EQ_UINT(0, count);
     CHECK_EQ_STR("cog_scene_raycast: hit is NULL", cog_get_last_error());
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
 TEST(visible_lights_of_a_camera_of_another_world_are_null_and_0_and_set_the_last_error) {
     EXPECT_ERROR("cog_scene_get_visible_lights: camera has no camera");
     cog_world world = cog_world_create(), other_world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
-    cog_scene_create(other_world);
+    cog_scene scene = cog_scene_create(world), other_scene = cog_scene_create(other_world);
     // Past every entity of the scene's world, so no entity of its own has the index.
     make(other_world, (made){});
     cog_entity camera = make(other_world, (made){.camera = &(cog_camera){}});
@@ -117,6 +117,8 @@ TEST(visible_lights_of_a_camera_of_another_world_are_null_and_0_and_set_the_last
     CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
     CHECK_EQ_STR("cog_scene_get_visible_lights: camera has no camera", cog_get_last_error());
+    cog_scene_destroy(scene);
+    cog_scene_destroy(other_scene);
     cog_world_destroy(world);
     cog_world_destroy(other_world);
 }
@@ -129,6 +131,7 @@ TEST(a_camera_never_updated_has_no_visible_lights_yet) {
     uint32_t count = 7;
     CHECK(!cog_scene_get_visible_lights(scene, camera, &count));
     CHECK_EQ_UINT(0, count);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 

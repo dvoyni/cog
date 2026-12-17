@@ -1,5 +1,5 @@
-// The component registry (architecture.md, ECS, Components): once per process, ids dense in registration order, the
-// built-ins first at their fixed ids. Registering is not thread-safe, so nothing here locks.
+// The component registry (architecture.md, ECS, Components): once per process, ids dense from 1 in registration
+// order. Registering is not thread-safe, so nothing here locks.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -11,39 +11,21 @@ typedef struct component {
     uint32_t size;
 } component;
 
-// The built-ins, by id less 1. Until its struct lands, each holds the size its struct is planned at; the ticket that
-// adds the struct to cog.h replaces the size with its sizeof.
-static const component builtins[ECS_BUILTIN_COUNT] = {
-    [COG_TRANSFORM - 1] = {"cog_transform", sizeof(cog_transform)},
-    [COG_NODE - 1] = {"cog_node", sizeof(cog_node)},
-    [COG_VISIBILITY - 1] = {"cog_visibility", sizeof(cog_visibility)},
-    [COG_MESH - 1] = {"cog_mesh", sizeof(cog_mesh)},
-    [COG_MATERIAL - 1] = {"cog_material", sizeof(cog_material)},
-    [COG_CAMERA - 1] = {"cog_camera", sizeof(cog_camera)},
-    [COG_LIGHT - 1] = {"cog_light", sizeof(cog_light)},
-    [COG_SPRITE - 1] = {"cog_sprite", sizeof(cog_sprite)},
-    [COG_TEXT - 1] = {"cog_text", sizeof(cog_text)},
-    [COG_SOUND_EMITTER - 1] = {"cog_sound_emitter", sizeof(cog_sound_emitter)},
-    [COG_ANIMATION_STATE - 1] = {"cog_animation_state", sizeof(cog_animation_state)},
-    [COG_WORLD_TRANSFORM - 1] = {"cog_world_transform", sizeof(cog_world_transform)},
-    [COG_BOUNDS - 1] = {"cog_bounds", sizeof(cog_bounds)},
-    [COG_SPRITE_DATA - 1] = {"cog_sprite_data", sizeof(cog_sprite_data)},
-    [COG_TEXT_DATA - 1] = {"cog_text_data", sizeof(cog_text_data)},
-};
-
-// The game's, by id less ECS_BUILTIN_COUNT + 1, their names copied; kept for the life of the process.
-static component *registered;
-static uint32_t registered_count, registered_capacity;
+// By id less 1, their names copied; kept for the life of the process. The first ones, and their names while they fit,
+// sit in static storage, so a module's constructor can register its components before main() without allocating,
+// which would keep the game's cog_set_allocator from coming first.
+static component first_components[32];
+static char first_names[1024];
+static size_t first_names_used;
+static component *registered = first_components;
+static uint32_t registered_count, registered_capacity = sizeof first_components / sizeof *first_components;
 
 static const component *component_of(cog_component id) {
-    if (id == 0) return nullptr;
-    if (id <= ECS_BUILTIN_COUNT) return &builtins[id - 1];
-    if (id - ECS_BUILTIN_COUNT <= registered_count) return &registered[id - ECS_BUILTIN_COUNT - 1];
-    return nullptr;
+    return id && id <= registered_count ? &registered[id - 1] : nullptr;
 }
 
 uint32_t ecs_component_count(void) {
-    return ECS_BUILTIN_COUNT + registered_count;
+    return registered_count;
 }
 
 uint32_t ecs_component_size(cog_component id) {
@@ -68,11 +50,22 @@ cog_component cog_component_register(const char *name, uint32_t size) {
         return 0;
     }
     if (registered_count == registered_capacity) {
-        registered_capacity = registered_capacity ? registered_capacity * 2 : 16;
-        registered = cog_realloc(registered, registered_capacity * sizeof *registered);
+        registered_capacity *= 2;
+        if (registered == first_components)
+            registered = memcpy(cog_alloc(registered_capacity * sizeof *registered), first_components,
+                                sizeof first_components);
+        else
+            registered = cog_realloc(registered, registered_capacity * sizeof *registered);
     }
     size_t length = strlen(name) + 1;
-    registered[registered_count++] = (component){memcpy(cog_alloc(length), name, length), size};
+    char *copy;
+    if (length <= sizeof first_names - first_names_used) {
+        copy = first_names + first_names_used;
+        first_names_used += length;
+    } else {
+        copy = cog_alloc(length);
+    }
+    registered[registered_count++] = (component){memcpy(copy, name, length), size};
     return ecs_component_count();
 }
 

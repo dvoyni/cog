@@ -24,10 +24,10 @@ TEST(drawing_debug_shapes_outside_the_render_callback_does_nothing_and_sets_the_
     EXPECT_ERROR("cog_scene_draw_debug: valid only inside the render callback");
     cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
-    uint64_t draws = cog_scene_debug_draws();
+    uint64_t draws = scene_debug_draws();
     cog_scene_draw_debug(scene, &(cog_scene_pass){.name = "color"});
     CHECK_EQ_STR("cog_scene_draw_debug: valid only inside the render callback", cog_get_last_error());
-    CHECK_EQ_UINT(draws, cog_scene_debug_draws());
+    CHECK_EQ_UINT(draws, scene_debug_draws());
     cog_scene_destroy(scene);
 }
 
@@ -383,9 +383,9 @@ static void keeping_to_layers(void) {
     CHECK(settle_debug());
     PROBE(GREEN_SHOWN);
     cog_scene_set_debug_layers(scene, 2);
-    uint64_t draws = cog_scene_debug_draws();
+    uint64_t draws = scene_debug_draws();
     PROBE(GREEN_GONE);
-    CHECK_EQ_UINT(draws, cog_scene_debug_draws());
+    CHECK_EQ_UINT(draws, scene_debug_draws());
     set_camera_layers(2 | 4);
     PROBE(GREEN_SHOWN);
     // A camera of layers 0 sees layer 1.
@@ -441,17 +441,17 @@ static void drawing_own_pipeline(void) {
                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
                                                                .size = {target_width, target_height},
                                                                .render_target = true});
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_debug());
     // Without shapes, no draw.
-    uint64_t draws = cog_scene_debug_draws();
+    uint64_t draws = scene_debug_draws();
     PROBE({AT(0, 20), RED}, {AT(-200, 20), BLACK});
-    CHECK_EQ_UINT(draws, cog_scene_debug_draws());
+    CHECK_EQ_UINT(draws, scene_debug_draws());
     with_shapes = true;
     PROBE({AT(0, 20), GREEN}, {AT(-200, 20), GREEN}, {AT(0, 0), RED});
-    CHECK(cog_scene_debug_draws() > draws);
+    CHECK(scene_debug_draws() > draws);
     // The quad's one draw, nothing culled.
-    const cog_scene_inspected_pass *p = passes_drawn(1);
+    const scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
     CHECK_EQ_UINT(1, p[0].draw_count);
     CHECK_EQ_UINT(1, p[0].draws[0].instance_count);

@@ -284,6 +284,7 @@ static void taking(void) {
     cog_scene_set_listener(elsewhere, away);
     cog_scene_update(elsewhere);
     HEAR(0, level / 6);
+    cog_scene_destroy(elsewhere);
     cog_world_destroy(elsewhere_world);
     HEAR(0, level / 6);
 }

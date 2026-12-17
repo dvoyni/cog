@@ -17,18 +17,18 @@ const cog_entity *cog_scene_get_visible_lights(cog_scene scene, cog_entity camer
     static const char call[] = "cog_scene_get_visible_lights";
     if (count) *count = 0;
     cog_world world;
-    cog_scene_lights *lights = cog_scene_get_lights(scene, call);
-    if (!lights || !cog_scene_camera_of(scene, camera, "camera", &world, call)) return nullptr;
+    scene_lights *lights = scene_get_lights(scene, call);
+    if (!lights || !scene_camera_of(scene, camera, "camera", &world, call)) return nullptr;
     // A camera given after the last update has none listed yet.
     for (uint32_t i = 0; i < lights->camera_count; i++) {
-        if (!cog_scene_same_entity(lights->cameras[i], camera)) continue;
+        if (!scene_same_entity(lights->cameras[i], camera)) continue;
         if (count) *count = lights->visible_counts[i];
         return lights->visible_counts[i] ? lights->visible + (size_t)i * lights->count : nullptr;
     }
     return nullptr;
 }
 
-void cog_scene_lights_free(cog_scene_lights *l) {
+void scene_lights_free(scene_lights *l) {
     cog_free(l->lights);
     cog_free(l->entities);
     cog_free(l->cameras);
@@ -42,10 +42,10 @@ static float or_default(float value, float fallback) {
 }
 
 // light on its entity of world transform world, in world space with its defaults applied.
-static cog_scene_light in_world(const cog_light *light, cog_mat4 world) {
+static scene_light in_world(const cog_light *light, cog_mat4 world) {
     cog_vec3 color = light->color;
     if (!color.x && !color.y && !color.z) color = (cog_vec3){1, 1, 1};
-    return (cog_scene_light){
+    return (scene_light){
         .position = {world.m[12], world.m[13], world.m[14]},
         .kind = light->type,
         .direction = cog_vec3_normalize(cog_mat4_transform_direction(world, (cog_vec3){0, 0, -1})),
@@ -59,7 +59,7 @@ static cog_scene_light in_world(const cog_light *light, cog_mat4 world) {
     };
 }
 
-void cog_scene_lights_collect(cog_scene_lights *l, cog_query query) {
+void scene_lights_collect(scene_lights *l, cog_query query) {
     uint32_t chunk_count, count = 0;
     const cog_chunk *chunks = cog_query_chunks(query, &chunk_count);
     for (uint32_t i = 0; i < chunk_count; i++) count += chunks[i].count;
@@ -83,18 +83,18 @@ void cog_scene_lights_collect(cog_scene_lights *l, cog_query query) {
     }
 }
 
-uint32_t cog_scene_lights_cull(const cog_scene_lights *l, cog_mat4 view_projection, uint32_t *indices) {
-    cog_scene_frustum f = cog_scene_frustum_of(view_projection);
+uint32_t scene_lights_cull(const scene_lights *l, cog_mat4 view_projection, uint32_t *indices) {
+    scene_frustum f = scene_frustum_of(view_projection);
     uint32_t count = 0;
     for (uint32_t i = 0; i < l->count; i++) {
-        const cog_scene_light *light = &l->lights[i];
-        if (light->kind == COG_LIGHT_DIRECTIONAL || cog_scene_frustum_reaches_sphere(&f, light->position, light->range))
+        const scene_light *light = &l->lights[i];
+        if (light->kind == COG_LIGHT_DIRECTIONAL || scene_frustum_reaches_sphere(&f, light->position, light->range))
             indices[count++] = i;
     }
     return count;
 }
 
-void cog_scene_lights_keep_visible(cog_scene_lights *l, cog_entity camera_entity, cog_mat4 view_projection) {
+void scene_lights_keep_visible(scene_lights *l, cog_entity camera_entity, cog_mat4 view_projection) {
     if (l->camera_count == l->camera_capacity) {
         l->camera_capacity = l->camera_capacity ? l->camera_capacity * 2 : 4;
         l->cameras = cog_realloc(l->cameras, l->camera_capacity * sizeof *l->cameras);
@@ -110,7 +110,7 @@ void cog_scene_lights_keep_visible(cog_scene_lights *l, cog_entity camera_entity
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     uint32_t *indices = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, l->count);
-    uint32_t count = cog_scene_lights_cull(l, view_projection, indices);
+    uint32_t count = scene_lights_cull(l, view_projection, indices);
     for (uint32_t i = 0; i < count; i++) visible[i] = l->entities[indices[i]];
     cog_arena_reset_to(arena, start);
     l->cameras[camera] = camera_entity;

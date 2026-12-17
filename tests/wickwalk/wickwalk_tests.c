@@ -315,7 +315,7 @@ static bool settle(void) {
         while (cog_sound_get_state(sounds[i]) == COG_RESOURCE_PENDING)
             if (!cog_test_step()) return false;
     if (!cog_test_step()) return false;
-    while (cog_scene_shader_variants_pending())
+    while (scene_shader_variants_pending())
         if (!cog_test_step()) return false;
     return true;
 }
@@ -824,7 +824,7 @@ static void score_whole(void) {
         cog_gfx_readback_close(probe.readback);
         probe = (typeof(probe)){};
         if (game.score_line[0] && rasterized(game.hud_font, game.score_line, &score_style) &&
-            !cog_scene_shader_variants_pending())
+            !scene_shader_variants_pending())
             after++;
     }
     // In the last, a pixel of the text's colour in its first glyph and one in its last.

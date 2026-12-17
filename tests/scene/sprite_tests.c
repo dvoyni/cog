@@ -83,7 +83,7 @@ TEST(an_update_gives_a_sprite_entity_the_quad_its_atlass_material_and_its_cog_sp
     CHECK_EQ_FLOAT(0, data->pivot.x, 0);
     CHECK_EQ_FLOAT(-0.5f, data->pivot.y, 0);
     CHECK_EQ_UINT(info.layer, data->page);
-    CHECK_EQ_UINT(cog_scene_sprite_pixel_size, data->flags);
+    CHECK_EQ_UINT(scene_sprite_pixel_size, data->flags);
     CHECK(memcmp(&(cog_color){255, 255, 255, 255}, &data->color, sizeof data->color) == 0);
     // A size given is kept, at the next update.
     write_sprite(world, entity, sprite, (cog_vec2){32, 8});
@@ -92,6 +92,7 @@ TEST(an_update_gives_a_sprite_entity_the_quad_its_atlass_material_and_its_cog_sp
     CHECK_EQ_FLOAT(32, data->size.x, 0);
     CHECK_EQ_FLOAT(8, data->size.y, 0);
     CHECK_EQ_UINT(0, data->flags);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -112,7 +113,9 @@ TEST(sprite_entities_of_one_atlas_share_a_material_and_a_sprite_of_another_atlas
     CHECK(material_of(world, three).id != 0);
     CHECK(material_of(world, three).id != material_of(world, one).id);
     CHECK_EQ_UINT(material_of(world, three).id, material_of(other_world, elsewhere).id);
+    cog_scene_destroy(other);
     cog_world_destroy(other_world);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(first);
     cog_gfx_atlas_destroy(second);
@@ -135,6 +138,7 @@ TEST(an_entitys_own_material_stays_while_a_sprite_material_of_another_atlas_is_r
     write_sprite(world, moved, quadrants(second), (cog_vec2){0, 0});
     cog_scene_update(scene);
     CHECK_EQ_UINT(material_of(world, reference).id, material_of(world, moved).id);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_material_destroy(own);
     cog_gfx_atlas_destroy(first);
@@ -180,6 +184,7 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     cog_scene_update(scene);
     CHECK_EQ_UINT(sprite_material.id, material_of(world, plain).id);
     CHECK(data_of(world, plain));
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_material_destroy(own);
     cog_gfx_atlas_destroy(atlas);
@@ -212,6 +217,7 @@ TEST(a_stale_sprite_fails_the_update_and_like_sprite_0_leaves_its_entity_nothing
         CHECK_EQ_UINT(0, material_of(world, entity).id);
         CHECK(!data_of(world, entity));
     }
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -229,6 +235,7 @@ TEST(a_mesh_set_on_a_sprite_entity_holds_until_its_cog_sprite_next_changes) {
     write_sprite_color(world, entity, (cog_color){255, 0, 0, 255});
     cog_scene_update(scene);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, entity).id);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -259,6 +266,7 @@ TEST(a_sprite_whose_image_is_decoding_leaves_its_entity_no_mesh_and_keeps_its_ma
     // Gone before its decode is let go, so its item ends without reading the atlas destroyed next.
     cog_gfx_sprite_destroy(decoding);
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -272,8 +280,8 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     cog_scene scene = cog_scene_create(world);
     cog_entity entity = sprite_entity(world, sprite, (cog_vec2){20, -10}, 100, 50);
     cog_scene_update(scene);
-    cog_box bounds = cog_scene_sprite_bounds(data_of(world, entity), nullptr,
-                                             (cog_box){{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}}, "test");
+    cog_box bounds = scene_sprite_bounds(data_of(world, entity), nullptr,
+                                         (cog_box){{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}}, "test");
     // Its top right at the entity, mirrored down by the negative height.
     CHECK_EQ_FLOAT(-20, bounds.min.x, 1e-5f);
     CHECK_EQ_FLOAT(0, bounds.max.x, 1e-5f);
@@ -287,6 +295,7 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
         CHECK_EQ_FLOAT(40, derived->box.min.y, 1e-4f);
         CHECK_EQ_FLOAT(50, derived->box.max.y, 1e-4f);
     }
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_gfx_atlas_destroy(atlas);
 }
@@ -442,7 +451,7 @@ static void pivoting(void) {
     cog_entity edge = sprite_entity(scene_world, right, (cog_vec2){0, 0}, target_width / 2 + 5, 0);
     // Its entity in the middle, the sprite ten sizes below it, off the target.
     cog_entity away = sprite_entity(scene_world, far, (cog_vec2){0, 0}, 0, 0);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_sprite(far));
     // The bottom centre at (-100, 0): the sprite spans -108 to -92 across and 0 to 16 up.
     PROBE({AT(-104, 12), RED}, {AT(-96, 12), GREEN}, {AT(-104, 4), BLUE}, {AT(-96, 4), YELLOW},
@@ -452,7 +461,7 @@ static void pivoting(void) {
           {AT(96, 4), MAGENTA},
           // Its right half's left quarter shows at the edge.
           {AT(target_width / 2 - 2, 4), GREEN}, {AT(target_width / 2 - 2, -4), YELLOW}, {AT(0, 0), MAGENTA});
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->culled_count);
     CHECK_EQ_UINT(away.index, pass->culled[0].index);
@@ -669,13 +678,13 @@ static void drawing_a_thousand(void) {
         const cog_mesh *mesh = cog_entity_read(scene_world, entities[i], COG_MESH);
         CHECK(mesh && mesh->id == quad.id && cog_entity_read(scene_world, entities[i], COG_SPRITE_DATA));
     }
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(probe_check(points, columns * rows, __FILE__, __LINE__));
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(0, pass->culled_count);
-    const cog_scene_inspected_draw *draw = &pass->draws[0];
+    const scene_inspected_draw *draw = &pass->draws[0];
     CHECK_EQ_UINT(quad.id, draw->mesh.id);
     CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, entities[0], COG_MATERIAL))->id,
                   draw->material.id);
