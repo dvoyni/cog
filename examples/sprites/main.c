@@ -256,7 +256,7 @@ static const char dissolve_wgsl[] =
     "@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f,\n"
     "                    @location(2) uv: vec2f) -> Fragment {\n"
     "    let at = cog_sprite_position(instances[instance].sprite, position);\n"
-    "    return Fragment(scene.projection * scene.view * nodes[instance].world * vec4f(at, 1.0), uv, instance);\n"
+    "    return Fragment(scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0), uv, instance);\n"
     "}\n"
     "fn noise(pixel: vec2f) -> f32 {\n"
     "    return fract(sin(dot(floor(pixel), vec2f(12.9898, 78.233))) * 43758.5453);\n"

@@ -22,7 +22,7 @@ struct Fragment {
     let sprite = instances[instance];
     var out: Fragment;
     let at = cog_sprite_position(sprite, position);
-    out.position = scene.projection * scene.view * nodes[instance].world * vec4f(at, 1.0);
+    out.position = scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0);
     out.uv = uv;
     out.instance = instance;
     out.color = cog_sprite_color(sprite);

@@ -110,7 +110,7 @@ static const char wave_wgsl[] =
     "    let wave = instances[i];\n"
     "    var p = position;\n"
     "    p.y += wave.amplitude * sin(6.2831853 * (p.x / wave.wavelength - wave.speed * scene.time));\n"
-    "    return Glyph(scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0), uv, page, i);\n"
+    "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"

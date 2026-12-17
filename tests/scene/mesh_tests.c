@@ -168,7 +168,7 @@ static const char mixed_wgsl[] =
     "    var c = v.color;\n"
     "    if instances[i].which == 1u { c = v.normal * 0.5 + 0.5; }\n"
     "    if instances[i].which == 2u { c = vec4f(v.uv, 0.0, 1.0); }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(o: Out) -> @location(0) vec4f { return o.c; }\n";
@@ -297,7 +297,7 @@ static const char every_wgsl[] =
     "        case 15u: { c = vec4f((f32(v.a15) + 1000.0) / 2000.0, 0.0, 0.0, 1.0); }\n"
     "        default: {}\n"
     "    }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(o: Out) -> @location(0) vec4f { return o.c; }\n";
@@ -613,7 +613,7 @@ static const char faces_wgsl[] =
     "    var c = vec4f(v.normal * 0.5 + 0.5, 1.0);\n"
     "    if instances[i].which == 1u { c = vec4f(v.uv, 0.0, 1.0); }\n"
     "    if instances[i].which == 2u { c = vec4f(v.tangent.xyz * 0.5 + 0.5, v.tangent.w); }\n"
-    "    let at = scene.projection * scene.view * nodes[i].world * vec4f(v.position, 1.0);\n"
+    "    let at = scene.projection * scene.view * cog_world(i) * vec4f(v.position, 1.0);\n"
     "    return Out(at, c);\n"
     "}\n"
     "@fragment fn fs_color(@builtin(front_facing) front: bool, o: Out) -> @location(0) vec4f {\n"

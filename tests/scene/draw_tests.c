@@ -136,7 +136,7 @@ static const char tinted_wgsl[] = "#include cog:wgsl/scene\n"
                                   "@group(0) @binding(2) var<storage> instances: array<Tint>;\n"
                                   "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f)\n"
                                   "    -> @builtin(position) vec4f {\n"
-                                  "    return scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0);\n"
+                                  "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"
                                   "}\n"
                                   "@fragment fn fs_color() -> @location(0) vec4f { return instances[0].color; }\n";
 
