@@ -94,42 +94,49 @@ const char *controls_close_message(void) {
 
 // ---- the touch controls
 
-// A node at the top level drawing sprite, hidden: each control is placed in window pixels, which the sprites' camera
-// shows one to a unit, and drawn at the zoom as it is fitted.
-static cog_legacy_node control_node(const char *sprite) {
-    cog_legacy_node node = cog_legacy_node_create(game.scene, (cog_legacy_node){});
-    cog_legacy_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){0, 0});
-    cog_legacy_node_set_visible(node, false);
-    return node;
+// Records into buffer an entity outside the stage drawing sprite, shown or hidden: each control is placed in window
+// pixels, which the sprites' camera shows one to a unit, and drawn at the zoom as it is fitted. Outside the tree, it
+// draws after every node.
+static cog_entity control_entity(cog_command_buffer buffer, const char *sprite, bool shown) {
+    cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    cog_sprite drawn = {cog_gfx_sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
+    cog_visibility visibility = {shown, LAYER_SPRITES};
+    cog_entity entity;
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_VISIBILITY},
+                                       (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
+    return entity;
 }
 
-static void show_touch_controls(bool shown) {
+void controls_show_touch(bool shown) {
     game.touch.shown = shown;
-    cog_legacy_node_set_visible(game.touch.stick, shown);
-    cog_legacy_node_set_visible(game.touch.knob, shown);
-    cog_legacy_node_set_visible(game.touch.button, shown);
+    const cog_entity controls[] = {game.touch.stick, game.touch.knob, game.touch.button};
+    for (size_t i = 0; i < sizeof controls / sizeof controls[0]; i++) {
+        cog_visibility *visibility = cog_entity_write(game.world, controls[i], COG_VISIBILITY);
+        visibility->visible = shown;
+    }
 }
 
-void controls_create(void) {
-    game.touch.stick = control_node("art/stick");
-    game.touch.knob = control_node("art/knob");
-    game.touch.button = control_node("art/button");
+void controls_create(cog_command_buffer buffer) {
+    cog_platform platform = cog_get_platform_info().platform;
+    game.touch.shown = platform == COG_PLATFORM_IOS || platform == COG_PLATFORM_ANDROID;
+    game.touch.stick = control_entity(buffer, "art/stick", game.touch.shown);
+    game.touch.knob = control_entity(buffer, "art/knob", game.touch.shown);
+    game.touch.button = control_entity(buffer, "art/button", game.touch.shown);
     // A finger on the touch controls is no click: it would throw a spark at the stick.
     cog_set_touch_drives_mouse(false);
-    cog_platform platform = cog_get_platform_info().platform;
-    if (platform == COG_PLATFORM_IOS || platform == COG_PLATFORM_ANDROID) show_touch_controls(true);
 }
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
-static void size_control(cog_legacy_node node, const char *sprite, float art_pixels, float scale) {
-    cog_legacy_node_set_sprite(node, cog_gfx_sprite_get(sprite), (cog_vec2){art_pixels * scale, art_pixels * scale});
+static void size_control(cog_entity control, float art_pixels, float scale) {
+    cog_sprite *sprite = cog_entity_write(game.world, control, COG_SPRITE);
+    sprite->size = (cog_vec2){art_pixels * scale, art_pixels * scale};
 }
 
 // Places a control's middle at a window pixel, rounded to a whole one so its art pixels stay crisp.
-static void place_control(cog_legacy_node node, cog_vec2 pixel) {
+static void place_control(cog_entity control, cog_vec2 pixel) {
     cog_size window = cog_get_window_size();
-    cog_legacy_node_set_position(node, (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y),
-                                           0});
+    cog_transform *transform = cog_entity_write(game.world, control, COG_TRANSFORM);
+    transform->position = (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y), 0};
 }
 
 // The stick's knob, where its finger drags it: within the stick, by the way it walks.
@@ -156,9 +163,9 @@ static void fit_touch_controls(void) {
     float y = area.y + area.h - margin - on_screen->radius;
     on_screen->stick_at = (cog_vec2){area.x + margin + on_screen->radius, y};
     on_screen->button_at = (cog_vec2){area.x + area.w - margin - on_screen->radius, y};
-    size_control(on_screen->stick, "art/stick", CONTROL_PIXELS, scale);
-    size_control(on_screen->knob, "art/knob", CONTROL_PIXELS / 2, scale);
-    size_control(on_screen->button, "art/button", CONTROL_PIXELS, scale);
+    size_control(on_screen->stick, CONTROL_PIXELS, scale);
+    size_control(on_screen->knob, CONTROL_PIXELS / 2, scale);
+    size_control(on_screen->button, CONTROL_PIXELS, scale);
     place_control(on_screen->stick, on_screen->stick_at);
     place_control(on_screen->button, on_screen->button_at);
     place_knob((cog_vec2){0, 0});
@@ -190,7 +197,7 @@ static void read_touches(controls *c) {
     }
     if (pressed) {
         game.input = INPUT_TOUCH;
-        if (!on_screen->shown) show_touch_controls(true);
+        if (!on_screen->shown) controls_show_touch(true);
     }
     if (pressed && fingers >= LOSS_FINGERS) {
         c->lose_device = true;
