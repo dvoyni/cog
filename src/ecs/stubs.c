@@ -6,9 +6,6 @@
 
 // Command buffers
 void cog_command_buffer_destroy_nodes(cog_command_buffer, const cog_entity *, uint32_t) {}
-void cog_command_buffer_add(cog_command_buffer, const cog_entity *, uint32_t, cog_component, const void *) {}
-void cog_command_buffer_remove(cog_command_buffer, const cog_entity *, uint32_t, cog_component) {}
-void cog_command_buffer_set(cog_command_buffer, const cog_entity *, uint32_t, cog_component, const void *) {}
 
 // The tree
 cog_entity cog_world_first_root(cog_world) { return (cog_entity){}; }

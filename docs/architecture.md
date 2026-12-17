@@ -556,11 +556,12 @@ Changes:
 
 Command buffers:
 
-- Every structural change goes through a command buffer: creating entities with their components and first values, destroying entities, adding a component with its value, removing one, and setting a component's value, for threads that may not touch the world. There is no direct structural call: a change wanted at once is submitted and drained on the spot.
+- Every structural change goes through a command buffer: creating entities with their components and first values, destroying entities, adding a component with its value, removing one, setting a component's value, and setting it or adding it where it is missing, for threads that may not touch the world. There is no direct structural call: a change wanted at once is submitted and drained on the spot.
 - Every command takes arrays, one entity being a count of 1, so a thousand sprites spawn in one call. A creation hands back each entity's real id at once, from an allocator safe across threads, so the id can go into the game's data or another component's value at once; the entity is alive only once drained.
 - `cog_world_get_command_buffer` takes a buffer from the world's pool. A buffer is recorded by one thread at a time, so each thread, or each job item, takes its own. `cog_command_buffer_discard` returns one unapplied, and the ids it reserved come free under a new generation.
 - `cog_world_submit` queues a buffer, from any thread. `cog_world_drain_buffers` applies every queued buffer, in submission order, each in its recording order, and returns them to the pool; cog never applies one by itself. The game drains where nothing walks the world or renders: its update, or `main()` before `cog_run`. For a deterministic frame the update submits its job items' buffers itself, in item order, before it drains; buffers that background threads submit land in the order they came.
-- A command on an entity no longer alive is dropped, and the drain returns how many were.
+- A command on an entity no longer alive is dropped, and the drain returns how many were, counting each entity of a command's array.
+- Each command touches only what it names. Adding a component an entity has does nothing, its value kept, and removing one it lacks does nothing; setting changes values in place, moving nothing, and does nothing to an entity without the component; setting or adding sets the value where the entity has the component and adds it, moving the row, where it lacks it. None of these counts as dropped. An addition whose row would be more than a chunk holds beside its id is left undone, and the drain fails.
 - A drain first lands pending stamps, then applies the buffers: rows move between tables, chunks come and go from the pool, the chunks whose rows changed are stamped, and the removal queries copy the departing rows before their memory is reused.
 
 The tree:

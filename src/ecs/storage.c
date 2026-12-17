@@ -108,11 +108,16 @@ static ecs_chunk *chunk_make(ecs_world *world, ecs_table *table) {
     return chunk;
 }
 
+// The table's last chunk, or a new one where it is full or there is none.
+static ecs_chunk *chunk_with_room(ecs_world *world, ecs_table *table) {
+    ecs_chunk *chunk = table->chunk_count ? table->chunks[table->chunk_count - 1] : nullptr;
+    return !chunk || chunk->count == table->capacity ? chunk_make(world, table) : chunk;
+}
+
 void ecs_table_append(ecs_world *world, ecs_table *table, uint32_t count, const cog_entity *entities,
                       const uint8_t *values) {
     for (uint32_t done = 0; done < count;) {
-        ecs_chunk *chunk = table->chunk_count ? table->chunks[table->chunk_count - 1] : nullptr;
-        if (!chunk || chunk->count == table->capacity) chunk = chunk_make(world, table);
+        ecs_chunk *chunk = chunk_with_room(world, table);
         uint32_t rows = table->capacity - chunk->count;
         if (rows > count - done) rows = count - done;
 
@@ -153,11 +158,107 @@ void ecs_table_remove(ecs_world *world, ecs_table *table, ecs_chunk *chunk, uint
     world->pooled[world->pooled_count++] = last;
 }
 
+// ---- moving rows between tables
+
+// The table's edge for component, added on first use.
+static ecs_edge *edge(ecs_table *table, cog_component component) {
+    for (uint32_t i = 0; i < table->edge_count; i++) {
+        if (table->edges[i].component == component) return &table->edges[i];
+    }
+    if (table->edge_count == table->edge_capacity) {
+        table->edge_capacity = table->edge_capacity ? table->edge_capacity * 2 : 4;
+        table->edges = cog_realloc(table->edges, table->edge_capacity * sizeof *table->edges);
+    }
+    table->edges[table->edge_count] = (ecs_edge){.component = component};
+    return &table->edges[table->edge_count++];
+}
+
+// component's index in table's components, or where it would go, with found telling which.
+static uint32_t component_at(const ecs_table *table, cog_component component, bool *found) {
+    uint32_t at = 0;
+    while (at < table->component_count && table->components[at] < component) at++;
+    *found = at < table->component_count && table->components[at] == component;
+    return at;
+}
+
+// The table of table's components with component added or removed, through table's edges.
+static ecs_table *neighbour(ecs_world *world, ecs_table *table, cog_component component, bool adding) {
+    bool found;
+    uint32_t at = component_at(table, component, &found);
+    if (found == adding) return table;
+    ecs_table **cached = adding ? &edge(table, component)->add : &edge(table, component)->remove;
+    if (*cached) return *cached;
+
+    // table's components with component put in at, or taken out from it.
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    uint32_t count = adding ? table->component_count + 1 : table->component_count - 1;
+    cog_component *components = COG_ARENA_ALLOC_ARRAY(arena, cog_component, count);
+    memcpy(components, table->components, at * sizeof *components);
+    if (adding) components[at] = component;
+    uint32_t after = adding ? at + 1 : at;
+    memcpy(components + after, table->components + table->component_count - (count - after),
+           (count - after) * sizeof *components);
+    ecs_table *target = ecs_row_fits(components, count) ? ecs_table_get(world, components, count) : nullptr;
+    cog_arena_reset_to(arena, mark);
+    if (!target) return nullptr;
+    *cached = target;
+    ecs_edge *back = edge(target, component);
+    if (adding) back->remove = table;
+    else back->add = table;
+    return target;
+}
+
+ecs_table *ecs_table_with(ecs_world *world, ecs_table *table, cog_component component) {
+    return neighbour(world, table, component, true);
+}
+
+ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component component) {
+    return neighbour(world, table, component, false);
+}
+
+void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component) {
+    bool found;
+    uint32_t at = component_at(table, component, &found);
+    return found && table->offsets[at] ? (char *)chunk + table->offsets[at] : nullptr;
+}
+
+void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, const void *value) {
+    ecs_record *record = ecs_entity_record(world, entity);
+    ecs_table *source = record->table;
+    ecs_chunk *from = record->chunk;
+    uint32_t from_row = record->row;
+    ecs_chunk *to = chunk_with_room(world, target);
+    uint32_t to_row = to->count++;
+
+    ecs_chunk_ids(to)[to_row] = entity;
+    // Both tables' components are ascending, so one walk pairs the columns they share.
+    uint32_t shared = 0; // source's index of the component the walk is at
+    for (uint32_t i = 0; i < target->component_count; i++) {
+        cog_component component = target->components[i];
+        uint32_t size = ecs_component_size(component);
+        void *destination = (char *)to + target->offsets[i] + to_row * size;
+        while (shared < source->component_count && source->components[shared] < component) shared++;
+        if (shared < source->component_count && source->components[shared] == component) {
+            memcpy(destination, (char *)from + source->offsets[shared] + from_row * size, size);
+        } else if (value) {
+            memcpy(destination, value, size);
+        } else {
+            memset(destination, 0, size);
+        }
+    }
+    ecs_entity_place(world, entity, target, to, to_row);
+    ecs_table_remove(world, source, from, from_row);
+}
+
+// ---- shrinking
+
 static void table_free(ecs_table *table) {
     for (uint32_t chunk = 0; chunk < table->chunk_count; chunk++) cog_free(table->chunks[chunk]->allocation);
     cog_free(table->chunks);
     cog_free(table->components);
     cog_free(table->offsets);
+    cog_free(table->edges);
     cog_free(table);
 }
 
@@ -172,6 +273,19 @@ void cog_world_shrink(cog_world handle) {
     ecs_world *world = ecs_world_get(handle, "cog_world_shrink");
     if (!world) return;
     pool_free(world);
+    // The tables kept forget their edges to the empty ones, which are freed.
+    for (uint32_t i = 0; i < world->table_count; i++) {
+        ecs_table *table = world->tables[i];
+        if (!table->chunk_count) continue;
+        uint32_t edges = 0;
+        for (uint32_t at = 0; at < table->edge_count; at++) {
+            ecs_edge kept_edge = table->edges[at];
+            if (kept_edge.add && !kept_edge.add->chunk_count) kept_edge.add = nullptr;
+            if (kept_edge.remove && !kept_edge.remove->chunk_count) kept_edge.remove = nullptr;
+            if (kept_edge.add || kept_edge.remove) table->edges[edges++] = kept_edge;
+        }
+        table->edge_count = edges;
+    }
     uint32_t kept = 0;
     for (uint32_t i = 0; i < world->table_count; i++) {
         ecs_table *table = world->tables[i];
