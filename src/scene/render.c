@@ -5,24 +5,24 @@
 //
 // A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
 // scale, once per frame, sets the sprites its nodes waited for that are placed now and the texts whose layouts are
-// whole, derives world transforms, shown and bounds below what changed (transform.c), sorts its cameras, collects its
-// lights in world space, and moves its sound emitters and the listener to their nodes. A prepare runs it first where
-// none ran in the frame, then syncs the scene's mirror (mirror.c), packing the data of each animation its entities
-// play once, and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material both
-// ready: its slot in the mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under
-// its world transform, and its material's instance component. They are kept in tree
-// order, depth first over the forest with its roots in order, then those outside the tree by entity index. It also
-// keeps each camera's visible lights.
+// whole, derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
+// animation its entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its
+// sound emitters and the listener to their nodes. A prepare runs it first where none ran in the frame, then uploads the
+// animation data its last update packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each
+// entity of the mirror's chunks that is shown, in some layer, with a mesh and a material both ready: its slot in the
+// mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform,
+// and its material's instance component. They are kept in tree order, depth first over the forest with its roots in
+// order, then those outside the tree by entity index. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to
 // back, then the others back to front, those at one depth in tree order, and batched into instanced draws of entities
 // sharing a mesh and a material. Opaque entities batch whatever their order; the others only in runs, so their order
 // holds. The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's
-// buffer writes before its draws: the view with the scene's time and ambient light, the lights the view sees, the
-// animation data, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind, so its
-// shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its material's
-// instance component, beside the mirror's other columns, and its material's group 1 where the material changes.
+// buffer writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then
+// each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind, so its shader finds its
+// instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its material's instance
+// component, beside the mirror's other columns, and its material's group 1 where the material changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -129,7 +129,7 @@ constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 typedef struct layout {
     view v;
     cog_gfx_buffer buffer;
-    uint32_t lights, animations_at;
+    uint32_t lights;
     // Room for every prepared entity in each: the indices of those drawn, draw by draw, those culled, and the draws.
     uint32_t *order, *culled;
     batch *batches;
@@ -149,7 +149,9 @@ struct cog_scene_render {
     uint32_t count, capacity;
     uint32_t *tree; // by entity index: its number in tree order, UINT32_MAX outside the tree
     uint32_t tree_capacity;
-    cog_scene_animation_data animation_data;
+    cog_query animated;                     // cog_animation_state where it draws: the update packs its animations
+    cog_scene_animation_data animation_data; // the last update's
+    cog_gfx_buffer animation_buffer;         // the last prepare's upload of it
     cog_scene_lights lights;
     cog_scene_cameras cameras;
     layout *layouts;
@@ -165,6 +167,11 @@ cog_scene_render *cog_scene_render_make(cog_world world) {
     cog_scene_render *r = cog_alloc_zero(sizeof *r);
     r->world = world;
     r->mirror = cog_scene_mirror_make(world);
+    // Those that draw, as the mirror's.
+    static const cog_term animated[] = {{COG_ANIMATION_STATE, COG_TERM_READONLY},
+                                        {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
+                                        {COG_MESH, COG_TERM_READONLY}};
+    r->animated = cog_query_create(world, animated, 3);
     r->time_scale = 1;
     return r;
 }
@@ -183,7 +190,9 @@ void cog_scene_render_free(cog_scene_render *r) {
     cog_free(r->nodes);
     cog_free(r->tree);
     cog_scene_mirror_free(r->mirror);
-    cog_free(r->animation_data.bytes);
+    cog_query_destroy(r->animated);
+    cog_scene_animation_data_free(&r->animation_data);
+    cog_gfx_buffer_destroy(r->animation_buffer);
     cog_scene_lights_free(&r->lights);
     cog_scene_cameras_free(&r->cameras);
     cog_free(r);
@@ -392,7 +401,8 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
 }
 
 // scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, the sprites
-// and texts it waited for set, its world transforms, shown and bounds derived, its cameras sorted, its lights collected, and its sounds moved.
+// and texts it waited for set, its world transforms, shown and bounds derived, its animations' data packed, its
+// cameras sorted, its lights collected, and its sounds moved.
 static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     cog_scene_tree_settle(scene, call);
@@ -401,6 +411,7 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     cog_scene_sprites_resolve(scene);
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     cog_scene_derive(scene, call);
+    cog_scene_animations_pack(&r->animation_data, r->animated, call);
     cog_scene_cameras_sort(&r->cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), true);
     cog_scene_lights_collect(&r->lights, cog_scene_get_query(scene, COG_SCENE_QUERY_LIGHTS, call));
     cog_scene_sounds_follow(scene, call);
@@ -409,6 +420,14 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
 void cog_scene_update(cog_scene scene) {
     cog_scene_render *r = cog_scene_get_render(scene, __func__);
     if (r) update(scene, r, __func__);
+}
+
+// data, as group 0's animation_data binds it, zero-filled to room_for its size: 0 if the device refused it.
+static cog_gfx_buffer upload_animation_data(const cog_scene_animation_data *data) {
+    cog_gfx_buffer buffer = cog_gfx_buffer_create(cog_new_resource_id(), COG_GFX_BUFFER_STORAGE,
+                                                  (cog_bytes){nullptr, room_for(data->size)});
+    if (data->size) cog_gfx_buffer_update(buffer, 0, (cog_bytes){data->bytes, data->size});
+    return buffer;
 }
 
 // scene's work for the frame, unless done already: its update, unless one ran in the frame, its nodes kept, the last
@@ -433,8 +452,9 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     }
     r->layout_count = 0;
     r->count = 0;
-    r->animation_data.size = 0;
-    r->animation_data.pack = frames_prepared;
+    // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
+    cog_gfx_buffer_destroy(r->animation_buffer);
+    r->animation_buffer = upload_animation_data(&r->animation_data);
     cog_scene_mirror_sync(r->mirror, &r->animation_data, call);
     gather(r, call);
     keep_visible_lights(cog_scene_get_world(scene, call), r);
@@ -561,10 +581,9 @@ static void lay_out(const cog_scene_render *r, const view *v, layout *l, cog_are
     batch_entries(l, entries, count);
 }
 
-// Places l's draws' ranges in its buffer, after its lights and the animation data, and gives the buffer's size.
+// Places l's draws' ranges in its buffer, after its lights, and gives the buffer's size.
 static uint32_t place(const cog_scene_render *r, layout *l) {
-    l->animations_at = lights_at + room_for(lights_size(l->lights));
-    uint32_t at = l->animations_at + room_for(r->animation_data.size);
+    uint32_t at = lights_at + room_for(lights_size(l->lights));
     for (uint32_t i = 0; i < l->batch_count; i++) {
         batch *b = &l->batches[i];
         b->indices_at = at;
@@ -573,8 +592,8 @@ static uint32_t place(const cog_scene_render *r, layout *l) {
     return at;
 }
 
-// Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, the animation
-// data, and its draws' indices. 0 if the device refused it.
+// Uploads l's buffer, from arena: the view with the scene's time and ambient light, the lights v sees, and its draws'
+// indices. 0 if the device refused it.
 static cog_gfx_buffer upload(const cog_scene_render *r, layout *l, cog_arena *arena) {
     uint32_t *lights = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, r->lights.count);
     l->lights = cog_scene_lights_cull(&r->lights, cog_mat4_mul(l->v.projection, l->v.view), lights);
@@ -591,7 +610,6 @@ static cog_gfx_buffer upload(const cog_scene_render *r, layout *l, cog_arena *ar
     memcpy(data, &scene, sizeof scene);
     cog_scene_light *visible = (cog_scene_light *)(data + lights_at);
     for (uint32_t i = 0; i < l->lights; i++) visible[i] = r->lights.lights[lights[i]];
-    if (r->animation_data.size) memcpy(data + l->animations_at, r->animation_data.bytes, r->animation_data.size);
     for (uint32_t i = 0; i < l->batch_count; i++) {
         const batch *b = &l->batches[i];
         for (uint32_t j = 0; j < b->count; j++) {
@@ -669,9 +687,8 @@ static void draw_all(const cog_scene_render *r, const layout *l, const cog_scene
     cog_gfx_set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
     cog_gfx_set_binding((cog_gfx_slot){0, 3},
                         (cog_gfx_bind){.buffer = l->buffer, .offset = lights_at, .size = lights_size(l->lights)});
-    cog_gfx_set_binding((cog_gfx_slot){0, 4}, (cog_gfx_bind){.buffer = l->buffer,
-                                                             .offset = l->animations_at,
-                                                             .size = room_for(r->animation_data.size)});
+    cog_gfx_set_binding((cog_gfx_slot){0, 4},
+                        (cog_gfx_bind){.buffer = r->animation_buffer, .size = room_for(r->animation_data.size)});
     for (cog_scene_column column = 0; column < COG_SCENE_COLUMN_COUNT; column++)
         cog_gfx_set_binding((cog_gfx_slot){0, 5 + column}, cog_scene_mirror_binding(r->mirror, column));
     cog_gfx_pipeline pipeline = {};

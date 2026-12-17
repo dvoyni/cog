@@ -30,6 +30,16 @@ const void *cog_scene_node_get(cog_legacy_node node, cog_component component, co
 // own buffer, applied at once.
 void cog_scene_node_write(cog_legacy_node node, cog_component component, const void *value, const char *call);
 
+// Whether entity is alive in scene's world, with its component in *value, a pointer into its chunk valid as
+// cog_entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale scene
+// or a call from a background job's item, failing call. The calls on entities' first step.
+bool cog_scene_entity_get(cog_scene scene, cog_entity entity, cog_component component, const void **value,
+                          const char *call);
+
+// Sets the component of entity, alive in scene's world, to value, adding it where entity lacks it, through scene's own
+// buffer, applied at once.
+void cog_scene_entity_put(cog_scene scene, cog_entity entity, cog_component component, const void *value);
+
 // scene's world, {0} if scene cannot be used: silently for 0, failing call otherwise.
 cog_world cog_scene_world(cog_scene scene, const char *call);
 
@@ -465,9 +475,9 @@ void cog_scene_material_set_group_1(cog_material material, const char *call);
 // Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in
 // CPU memory, READY at its create, from any thread.
 
-// What a node plays is its cog_animation_state: the time into a track is scene_time * speed - start, so a change of
-// speed moves start and the time continues from where it was; current.speed is the node's, kept while nothing plays,
-// which the next animation played takes.
+// What an entity plays is its cog_animation_state: the time into a track is scene_time * speed - start, so a change of
+// speed moves start and the time continues from where it was; current.speed is the entity's, kept while nothing
+// plays, which the next animation played takes.
 
 // cog:wgsl/scene's CogAnimation and CogAnimations, as WGSL lays them out.
 typedef struct cog_scene_gpu_animation {
@@ -481,19 +491,34 @@ typedef struct cog_scene_gpu_animations {
     float fade_start, fade_length;
 } cog_scene_gpu_animations;
 
-// The animation data of one prepare's group 0, from offset 0, each animation's once, padded to whole u32s. The main
+// An animation an update packed, by handle, and where its data starts, in u32s.
+typedef struct cog_scene_packed_animation {
+    uint64_t id;
+    uint32_t at;
+} cog_scene_packed_animation;
+
+// The animation data of a scene's last update, which its frame's first draw uploads as group 0's animation_data: from
+// offset 0, each animation's once, padded to whole u32s, and the animations packed, sorted by handle. The main
 // thread's.
 typedef struct cog_scene_animation_data {
     unsigned char *bytes;
     uint32_t size, capacity;
-    uint64_t pack; // the prepare it is packed for: a new number for each
+    cog_scene_packed_animation *packed;
+    uint32_t count, packed_capacity;
 } cog_scene_animation_data;
 
-// What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, each of its animations' data
-// added to data the first time data's pack sees it. An animation not READY, such as one whose id still loads, reads as
-// none; a stale one fails call. The render callback's.
-cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *record, cog_scene_animation_data *data,
-                                                 const char *call);
+// Packs into data, from offset 0, the data of every READY animation the entities of query's chunks play, each once,
+// query's first term being cog_animation_state: the update's. One not READY, such as one whose id still loads, is
+// left out; a stale one fails call.
+void cog_scene_animations_pack(cog_scene_animation_data *data, cog_query query, const char *call);
+
+void cog_scene_animation_data_free(cog_scene_animation_data *data);
+
+// What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, at the offsets data's pack gave
+// its animations. An animation data's pack left out, as one READY only since, reads as none until the next pack; a
+// stale one fails call. The render callback's.
+cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *record,
+                                                 const cog_scene_animation_data *data, const char *call);
 
 // The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
 // column, in which each chunk of the world's that draws, an entity carrying cog_world_transform and COG_MESH, has a
@@ -533,9 +558,9 @@ void cog_scene_mirror_free(cog_scene_mirror *mirror);
 
 // The frame's uploads, at its first draw, after the scene's update: gives each chunk that draws a range, and copies,
 // a copy per column per chunk, each column of a chunk new to its range, or stamped since its last copy, or, for the
-// animations, whose CogAnimations changed, as the packing of data, the frame's animation data, moves them. Every
-// chunk is copied again after a device loss, and when the buffers grow. The render callback's.
-void cog_scene_mirror_sync(cog_scene_mirror *mirror, cog_scene_animation_data *data, const char *call);
+// animations, whose CogAnimations changed, as the update's packing of data, the frame's animation data, moves them.
+// Every chunk is copied again after a device loss, and when the buffers grow. The render callback's.
+void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_data *data, const char *call);
 
 // The chunks the last sync mirrored, each with its range's first slot in *starts; valid until the world's next drain
 // or scene update.

@@ -295,7 +295,7 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
 }
 
 // Copies what of chunk, r's, changed since its last copy, each column gathered in arena.
-static void copy_chunk(cog_scene_mirror *mirror, range *r, const cog_chunk *chunk, cog_scene_animation_data *data,
+static void copy_chunk(cog_scene_mirror *mirror, range *r, const cog_chunk *chunk, const cog_scene_animation_data *data,
                        cog_arena *arena, const char *call) {
     ecs_chunk *block = chunk->base;
     bool fresh = !r->copied;
@@ -347,7 +347,7 @@ static void keep_instance_columns(cog_scene_mirror *mirror) {
     cog_free(named);
 }
 
-void cog_scene_mirror_sync(cog_scene_mirror *mirror, cog_scene_animation_data *data, const char *call) {
+void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_data *data, const char *call) {
     memset(mirror->uploads, 0, sizeof mirror->uploads);
     for (uint32_t i = 0; i < mirror->instance_count; i++) mirror->instances[i].upload = (cog_scene_upload){};
     ecs_world *world = ecs_world_use(mirror->world, call);
