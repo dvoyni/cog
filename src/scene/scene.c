@@ -243,7 +243,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
-    s->render = cog_scene_render_make();
+    s->render = cog_scene_render_make(world);
     s->debug.layers = UINT32_MAX;
     ecs->scene = s;
     ecs->scene_destroy = destroy_with_world;

@@ -1114,20 +1114,25 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
 //                                                                 // ambient light, light count
-//   @group(0) @binding(1) var<storage> nodes: array<CogNode>;     // world transform; layers; animation and previous
-//                                                                 // animation: data offset, start, speed,
-//                                                                 // duration (0 = none), loop; fade start and length
+//   @group(0) @binding(1) var<storage> indices: array<u32>;       // the draw's: each instance's slot in the mirror
 //   @group(0) @binding(2) var<storage> instances: array<T>;       // material instance data, instance_size each;
 //                                                                 // declared by the shader, with its own T
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
+//   @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>; // the mirror, by slot: world transforms;
+//   @group(0) @binding(6) var<storage> layers: array<u32>;        // layers;
+//   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
+//                                                                 // offset, start, speed, duration (0 = none), loop;
+//                                                                 // fade start and length
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. Index nodes and instances with @builtin(instance_index).
-//   #include cog:wgsl/scene declares group 0 except instances, and two functions: cog_animation_time(animation),
-//   the seconds into a node's animation as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(node), from
-//   0 to 1, to mix from the previous animation to the current one by.
+//   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
+//   instance's data in the mirror through the helpers, which follow the draw's indices.
+//   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_world(instance),
+//   cog_layers(instance) and cog_animations(instance), and two functions: cog_animation_time(animation), the
+//   seconds into an animation as cog_legacy_node_get_animation_time gives them, and cog_animation_fade(playing),
+//   from 0 to 1, to mix from the previous animation to the current one by.
 
 // Cameras. The camera node's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.

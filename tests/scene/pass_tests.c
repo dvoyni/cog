@@ -34,7 +34,7 @@ TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_e
 // The vertex entry point of the pass named name, drawing the quad through the pass's view.
 #define VERTEX(name)                                                                                                   \
     "@vertex fn vs_" name "(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> @builtin(position) vec4f {\n"   \
-    "    return scene.projection * scene.view * nodes[i].world * vec4f(p, 1.0);\n"                                     \
+    "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"                                     \
     "}\n"
 
 // The fragment entry point of the pass named name, drawing color, a vec4f's arguments.

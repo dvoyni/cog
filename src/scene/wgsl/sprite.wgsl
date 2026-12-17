@@ -20,7 +20,7 @@ struct CogSprite {
     flags: u32,        // cog_gfx_sprite_flags, and COG_SPRITE_PIXEL_SIZE
     color: u32,        // multiplies it: sRGB-encoded R, G, B with linear alpha, one byte each from the lowest, as
                        // unpack4x8unorm reads them; white by default
-    node: u32,         // its node's index in nodes, which scene writes as it draws
+    node: u32,         // its instance in its draw, which scene writes as it draws
 }
 
 // COG_GFX_SPRITE_WRAP: the sprite repeats to fill its size.
@@ -46,7 +46,7 @@ fn cog_animation_f32(index: u32) -> f32 {
 // where the sprite takes its pixel size; the frame is the first whose end lies past the time into the flipbook, else
 // the last. Colour, 9-slice and flags stay the sprite's. Any other animation, or none, leaves the sprite as it is.
 fn cog_sprite_frame(sprite: CogSprite) -> CogSprite {
-    let animation = nodes[sprite.node].animation;
+    let animation = cog_animations(sprite.node).animation;
     let offset = animation.data_offset;
     if animation.duration <= 0.0 || animation_data[offset] != COG_FLIPBOOK { return sprite; }
     let time = cog_animation_time(animation);

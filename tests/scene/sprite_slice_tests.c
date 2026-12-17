@@ -214,7 +214,7 @@ static const char dissolve_wgsl[] =
     "struct F { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) i: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f) -> F {\n"
     "    let at = cog_sprite_position(instances[i].sprite, p);\n"
-    "    return F(scene.projection * scene.view * nodes[i].world * vec4f(at, 1.0), uv, i);\n"
+    "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), uv, i);\n"
     "}\n"
     "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
     "    let d = instances[f.i];\n"
