@@ -225,7 +225,13 @@ struct ecs_world {
     ecs_stamp *writes;       // cog_entity_write's pending stamps
     uint32_t write_count, write_capacity;
 
+    // The entities drains placed, created or moved to another table, in the order applied, ids only, the same for
+    // every component; ecs_tree_settle reads and empties it.
+    cog_entity *placed;
+    uint32_t placed_count, placed_capacity;
+
     cog_entity first_root, last_root; // the tree's, {0} for none
+    cog_query tree_removals;          // ecs_tree_create's
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
@@ -247,20 +253,14 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
 
-// Destroys an alive entity alone, which command.c defines: a node's children become roots, its row is filled by its
-// table's last, and its id goes stale.
-void ecs_entity_destroy(ecs_world *world, cog_entity entity);
-
-// The tree (architecture.md, ECS, The tree), which tree.c defines, as a drain applies it.
-// ecs_tree_link links alive entities just given cog_node, or none of which is a node, each last under the parent its
-// value names, in order: their other links are cog's. A parent that is no node, or the entity or below it, makes it a
-// root, and logs.
-// ecs_tree_reparent moves an alive node last under parent, as cog_node_set_parent does, logging as a drain.
-// ecs_tree_unlink takes an alive entity, where it is a node, out of the tree, its children becoming roots in order.
-// ecs_tree_destroy destroys an alive entity, and where it is a node its subtree, children first.
-void ecs_tree_link(ecs_world *world, const cog_entity *entities, uint32_t count);
-void ecs_tree_reparent(ecs_world *world, cog_entity node, cog_entity parent);
-void ecs_tree_unlink(ecs_world *world, cog_entity entity);
-void ecs_tree_destroy(ecs_world *world, cog_entity entity);
+// The tree (architecture.md, ECS, The tree), which tree.c defines. ecs_tree_create makes world's query of a REMOVED term
+// on COG_NODE, as the world is made, so no node's departure is missed. ecs_tree_settle brings the links up to what the
+// drains since its last call did: each departed node, destroyed or stripped of cog_node, is spliced out of its siblings,
+// its children becoming roots in order; then each entity on the placed list carrying a cog_node not yet linked is
+// linked last under the parent its value names, in the list's order, and the list is emptied. It stamps cog_node where
+// links change, and does nothing where no node arrived or left. The node functions settle first; so does the scene
+// update.
+void ecs_tree_create(ecs_world *world, cog_world handle);
+void ecs_tree_settle(ecs_world *world);
 
 #endif

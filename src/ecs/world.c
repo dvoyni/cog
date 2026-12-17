@@ -15,7 +15,9 @@ static _Atomic uint32_t last_generation;
 cog_world cog_world_create(void) {
     ecs_world *world = cog_alloc_zero(sizeof *world);
     world->next_index = 1;
-    return (cog_world){cog_handle_make(&worlds, world)};
+    cog_world handle = {cog_handle_make(&worlds, world)};
+    ecs_tree_create(world, handle);
+    return handle;
 }
 
 void cog_world_destroy(cog_world handle) {
@@ -25,6 +27,7 @@ void cog_world_destroy(cog_world handle) {
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);
     cog_free(world->writes);
+    cog_free(world->placed);
     for (uint32_t i = 0; i < world->page_count; i++) cog_free(world->pages[i]);
     cog_free(world->pages);
     for (uint32_t i = 0; i < world->retired_count; i++) cog_free(world->retired_pages[i]);

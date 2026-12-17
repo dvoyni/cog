@@ -17,13 +17,12 @@ struct ecs_command_buffer {
     ecs_command_buffer *next;  // in the pool or the queue
 };
 
-enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD,
-       COMMAND_DESTROY_NODES };
+enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
-// it reserved; then each component's count values in the components' order, back to back at its size. A destruction's,
-// of entities or of nodes: its ids. An addition's, a removal's, a setting's or a setting or adding's: its one
-// component; the entities given; then, but for a removal, their count values.
+// it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
+// its ids. An addition's, a removal's, a setting's or a setting or adding's: its one component; the entities given;
+// then, but for a removal, their count values.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
@@ -192,25 +191,16 @@ void cog_command_buffer_create_entities(cog_command_buffer handle, uint32_t coun
     cog_arena_reset_to(arena, mark);
 }
 
-// Records a destruction of kind on count entities.
-static void record_destruction(cog_command_buffer handle, uint32_t kind, const cog_entity *entities, uint32_t count,
-                               const char *call) {
+void cog_command_buffer_destroy_entities(cog_command_buffer handle, const cog_entity *entities, uint32_t count) {
+    static const char call[] = "cog_command_buffer_destroy_entities";
     ecs_command_buffer *buffer = cog_handle_get(&buffers, handle.id, call, nullptr);
     if (!buffer || !count) return;
     if (!entities) {
         cog_fail_at_call(call, "entities is NULL for %u entities", count);
         return;
     }
-    command *recorded = command_append(buffer, kind, count, 0, 0);
+    command *recorded = command_append(buffer, COMMAND_DESTROY, count, 0, 0);
     memcpy(command_entities(recorded), entities, count * sizeof *entities);
-}
-
-void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count) {
-    record_destruction(buffer, COMMAND_DESTROY, entities, count, "cog_command_buffer_destroy_entities");
-}
-
-void cog_command_buffer_destroy_nodes(cog_command_buffer buffer, const cog_entity *nodes, uint32_t count) {
-    record_destruction(buffer, COMMAND_DESTROY_NODES, nodes, count, "cog_command_buffer_destroy_nodes");
 }
 
 // Records a command of kind on count entities and one component, with count values of it, zeroed where values is
@@ -256,31 +246,30 @@ void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 
 static const char drain_call[] = "cog_world_drain_buffers";
 
-// Writes value over an alive entity's component in place, where it has it with data, stamping its chunk; a node's
-// cog_node moves it last under the parent its value names, its links being cog's.
-static void value_set(ecs_world *world, cog_entity entity, ecs_record *record, cog_component component,
-                      const uint8_t *value, uint32_t size) {
+// Writes value over an alive entity's component in place, where it has it with data, stamping its chunk.
+static void value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
+                      uint32_t size) {
     uint8_t *column = ecs_chunk_column(record->table, record->chunk, component);
     if (!column) return;
-    if (component == COG_NODE) {
-        ecs_tree_reparent(world, entity, ((const cog_node *)value)->parent);
-        return;
-    }
     memcpy(column + record->row * size, value, size);
     ecs_chunk_stamp(world, record->table, record->chunk);
 }
 
-void ecs_entity_destroy(ecs_world *world, cog_entity entity) {
-    ecs_tree_unlink(world, entity);
-    ecs_record *record = ecs_entity_record(world, entity);
-    ecs_removals_buffer(record->table, record->chunk, record->row, nullptr);
-    ecs_table_remove(world, record->table, record->chunk, record->row);
-    ecs_entity_free(world, entity);
+// Appends count entities placed by this drain to its world's placed list.
+static void placed_add(ecs_world *world, const cog_entity *entities, uint32_t count) {
+    if (world->placed_count + count > world->placed_capacity) {
+        while (world->placed_count + count > world->placed_capacity) {
+            world->placed_capacity = world->placed_capacity ? world->placed_capacity * 2 : 64;
+        }
+        world->placed = cog_realloc(world->placed, world->placed_capacity * sizeof *world->placed);
+    }
+    memcpy(world->placed + world->placed_count, entities, count * sizeof *entities);
+    world->placed_count += count;
 }
 
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
-// filled by its table's last, and its id goes stale; a node given cog_node is linked, and one losing it unlinked, its
-// children becoming roots. The number of its entities not alive, whose part is dropped.
+// filled by its table's last, and its id goes stale; one moved to another table is placed. The number of its entities
+// not alive, whose part is dropped.
 static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
     cog_component component = recorded->component_count ? command_components(recorded)[0] : 0;
     uint32_t size = ecs_component_size(component);
@@ -295,10 +284,9 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
         const uint8_t *value = command_values(recorded) + (size_t)i * size;
         switch (recorded->kind) {
         case COMMAND_DESTROY:
-            ecs_entity_destroy(world, entity);
-            break;
-        case COMMAND_DESTROY_NODES:
-            ecs_tree_destroy(world, entity);
+            ecs_removals_buffer(record->table, record->chunk, record->row, nullptr);
+            ecs_table_remove(world, record->table, record->chunk, record->row);
+            ecs_entity_free(world, entity);
             break;
         case COMMAND_ADD:
         case COMMAND_SET_OR_ADD: {
@@ -308,21 +296,21 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
                                  "beside its id", component, entity.index);
             } else if (target != record->table) {
                 ecs_entity_move(world, entity, target, value);
-                if (component == COG_NODE) ecs_tree_link(world, &entity, 1);
+                placed_add(world, &entity, 1);
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
-                value_set(world, entity, record, component, value, size);
+                value_set(world, record, component, value, size);
             }
             break;
         }
         case COMMAND_REMOVE: {
             ecs_table *target = ecs_table_without(world, record->table, component);
             if (target == record->table) break;
-            if (component == COG_NODE) ecs_tree_unlink(world, entity);
             ecs_entity_move(world, entity, target, nullptr);
+            placed_add(world, &entity, 1);
             break;
         }
         case COMMAND_SET:
-            value_set(world, entity, record, component, value, size);
+            value_set(world, record, component, value, size);
             break;
         }
     }
@@ -337,7 +325,7 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
         if (recorded->kind == COMMAND_CREATE) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
-            ecs_tree_link(world, command_entities(recorded), recorded->count);
+            placed_add(world, command_entities(recorded), recorded->count);
         } else {
             dropped += apply_to_entities(world, recorded);
         }
