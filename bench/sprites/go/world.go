@@ -1,0 +1,137 @@
+//go:build !nodes
+
+// The proof on the world from Go, as world.c: one query walk reading each chunk's columns through its offsets, with no
+// call back into cog, a wave through one command buffer, one drain and one cog_scene_update. What cog reads, the wave's
+// values and the component lists, is in C's memory, as cgo requires.
+package main
+
+/*
+#include <cog.h>
+#include <stdlib.h>
+*/
+import "C"
+
+import "unsafe"
+
+const sideName = "Go, world"
+
+var (
+	world      C.cog_world
+	scene      C.cog_scene
+	walkers    C.cog_query
+	velocityID C.cog_component
+	waveSize   uint32
+	updates    uint32
+	// C arrays: WAVES waves of entities; one wave's transforms, sprites and velocities; the components and their values.
+	entities   []C.cog_entity
+	transforms []C.cog_transform
+	sprites    []C.cog_sprite
+	velocities []C.cog_vec2
+	components []C.cog_component
+	values     []unsafe.Pointer
+)
+
+func cArray[T any](count uint32) []T {
+	var zero T
+	return unsafe.Slice((*T)(C.calloc(C.size_t(count), C.size_t(unsafe.Sizeof(zero)))), count)
+}
+
+func scenarioStart(size uint32) {
+	waveSize, updates = size, 0
+	entities = cArray[C.cog_entity](waves * size)
+	transforms, sprites, velocities = cArray[C.cog_transform](size), cArray[C.cog_sprite](size), cArray[C.cog_vec2](size)
+	world = C.cog_world_create()
+	scene = C.cog_scene_create(world)
+	if velocityID == 0 {
+		name := C.CString("velocity")
+		velocityID = C.cog_component_register(name, C.size_t(unsafe.Sizeof(C.cog_vec2{})))
+		C.free(unsafe.Pointer(name))
+	}
+	terms := cArray[C.cog_term](2)
+	terms[0].component, terms[1].component = C.COG_TRANSFORM, velocityID
+	walkers = C.cog_query_create(world, &terms[0], 2)
+	C.free(unsafe.Pointer(&terms[0]))
+	components = cArray[C.cog_component](3)
+	components[0], components[1], components[2] = C.COG_TRANSFORM, C.COG_SPRITE, velocityID
+	values = cArray[unsafe.Pointer](3)
+	values[0], values[1], values[2] = unsafe.Pointer(&transforms[0]), unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0])
+
+	buffer := C.cog_world_get_command_buffer(world)
+	view := cArray[C.cog_camera](1)
+	view[0].projection, view[0].height = C.COG_CAMERA_ORTHOGRAPHIC, viewHeight
+	viewValue := cArray[unsafe.Pointer](1)
+	viewValue[0] = unsafe.Pointer(&view[0])
+	camera := C.cog_component(C.COG_CAMERA)
+	C.cog_command_buffer_create_entities(buffer, 1, &camera, &viewValue[0], 1, nil)
+	C.cog_world_submit(world, buffer)
+	C.cog_world_drain_buffers(world)
+	C.free(unsafe.Pointer(&view[0]))
+	C.free(unsafe.Pointer(&viewValue[0]))
+}
+
+func scenarioEnd() {
+	C.cog_scene_destroy(scene)
+	C.cog_world_destroy(world)
+	for _, p := range []unsafe.Pointer{unsafe.Pointer(&entities[0]), unsafe.Pointer(&transforms[0]),
+		unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0]), unsafe.Pointer(&components[0]),
+		unsafe.Pointer(&values[0])} {
+		C.free(p)
+	}
+}
+
+func recordWave(buffer C.cog_command_buffer) {
+	x, y := randomBetween(-side, side), randomBetween(-top, top)
+	for i := range waveSize {
+		speed, cos, sin := burst()
+		velocities[i] = C.cog_vec2{C.float(speed * cos), C.float(speed * sin)}
+		transforms[i] = C.cog_transform{position: C.cog_vec3{C.float(x), C.float(y), 0},
+			rotation: C.cog_quat{0, 0, 0, 1}, scale: C.cog_vec3{1, 1, 1}}
+		sprites[i] = C.cog_sprite{sprite: spark, color: C.cog_color{C.uint8_t(i * 37), C.uint8_t(i * 91), 200, 255}}
+	}
+	wave := updates / waveUpdates
+	slot := &entities[(wave%waves)*waveSize]
+	if wave >= waves {
+		calls++
+		C.cog_command_buffer_destroy_entities(buffer, slot, C.uint32_t(waveSize))
+	}
+	calls++
+	C.cog_command_buffer_create_entities(buffer, C.uint32_t(waveSize), &components[0], &values[0], 3, slot)
+}
+
+func scenarioUpdate() {
+	const step = 1.0 / rate
+	var count C.uint32_t
+	calls++
+	chunks := unsafe.Slice(C.cog_query_chunks(walkers, &count), count)
+	for i := range chunks {
+		chunk := &chunks[i]
+		offsets := unsafe.Slice(chunk.offsets, 3) // the ids' column, then each term's
+		at := unsafe.Slice((*C.cog_transform)(unsafe.Add(chunk.base, offsets[1])), chunk.count)
+		velocities := unsafe.Slice((*C.cog_vec2)(unsafe.Add(chunk.base, offsets[2])), chunk.count)
+		for row := range at {
+			position, velocity := &at[row].position, &velocities[row]
+			position.x += velocity.x * step
+			position.y += velocity.y * step
+			if (position.x < -side && velocity.x < 0) || (position.x > side && velocity.x > 0) {
+				velocity.x = -velocity.x
+				at[row].scale.x = 1
+				if velocity.x < 0 {
+					at[row].scale.x = -1
+				}
+			}
+			if (position.y < -top && velocity.y < 0) || (position.y > top && velocity.y > 0) {
+				velocity.y = -velocity.y
+			}
+		}
+	}
+	if updates%waveUpdates == 0 {
+		calls += 2
+		buffer := C.cog_world_get_command_buffer(world)
+		recordWave(buffer)
+		C.cog_world_submit(world, buffer)
+	}
+	calls += 2
+	C.cog_world_drain_buffers(world)
+	C.cog_scene_update(scene)
+	updates++
+}
