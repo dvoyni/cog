@@ -51,10 +51,7 @@ static const cog_term removed_terms[] = {{COG_SPRITE, COG_TERM_REMOVED}};
 struct cog_scene_sprites {
     cog_world world;
     cog_query changed, removed;
-    cog_entity *waiting; // entities whose sprite is not placed yet
-    uint32_t waiting_count, waiting_capacity;
-    uint32_t *listed; // by entity index: the generation of the entity waiting there, 0 for none
-    uint32_t listed_capacity;
+    cog_scene_waiting waiting; // entities whose sprite is not placed yet
 };
 
 cog_scene_sprites *cog_scene_sprites_make(cog_world world) {
@@ -68,8 +65,7 @@ cog_scene_sprites *cog_scene_sprites_make(cog_world world) {
 void cog_scene_sprites_free(cog_scene_sprites *system) {
     cog_query_destroy(system->changed);
     cog_query_destroy(system->removed);
-    cog_free(system->waiting);
-    cog_free(system->listed);
+    cog_scene_waiting_free(&system->waiting);
     cog_free(system);
 }
 
@@ -170,24 +166,6 @@ static derived derived_of(cog_world world, cog_entity entity) {
                      cog_entity_read(world, entity, COG_SPRITE_DATA)};
 }
 
-// Lists entity as waiting, unless it is.
-static void wait_for(cog_scene_sprites *system, ecs_world *world, cog_entity entity) {
-    if (world->next_index > system->listed_capacity) {
-        uint32_t capacity = system->listed_capacity ? system->listed_capacity : 64;
-        while (capacity < world->next_index) capacity *= 2;
-        system->listed = cog_realloc(system->listed, capacity * sizeof *system->listed);
-        memset(system->listed + system->listed_capacity, 0, (capacity - system->listed_capacity) * sizeof *system->listed);
-        system->listed_capacity = capacity;
-    }
-    if (system->listed[entity.index] == entity.generation) return;
-    system->listed[entity.index] = entity.generation;
-    if (system->waiting_count == system->waiting_capacity) {
-        system->waiting_capacity = system->waiting_capacity ? system->waiting_capacity * 2 : 16;
-        system->waiting = cog_realloc(system->waiting, system->waiting_capacity * sizeof *system->waiting);
-    }
-    system->waiting[system->waiting_count++] = entity;
-}
-
 void cog_scene_sprites_update(cog_scene_sprites *system, cog_command_buffer buffer) {
     ecs_world *world = ecs_world_use(system->world, call);
     if (!world) return;
@@ -202,16 +180,14 @@ void cog_scene_sprites_update(cog_scene_sprites *system, cog_command_buffer buff
             recorded |= strip(buffer, entity, derived_of(system->world, entity));
         }
     // Those still waiting, and those of changed chunks, are listed again as they are derived.
-    uint32_t waiting = system->waiting_count;
-    system->waiting_count = 0;
+    uint32_t waiting = cog_scene_waiting_take(&system->waiting);
     for (uint32_t i = 0; i < waiting; i++) {
-        cog_entity entity = system->waiting[i];
-        system->listed[entity.index] = 0;
+        cog_entity entity = system->waiting.entities[i];
         const cog_sprite *sprite = cog_entity_read(system->world, entity, COG_SPRITE);
         outcome result;
         if (!sprite) continue;
         recorded |= derive(system->world, buffer, entity, sprite, derived_of(system->world, entity), &result);
-        if (result == WAITS) wait_for(system, world, entity);
+        if (result == WAITS) cog_scene_waiting_add(&system->waiting, world->next_index, entity);
     }
     chunks = cog_query_chunks(system->changed, &count);
     for (uint32_t i = 0; i < count; i++) {
@@ -226,7 +202,7 @@ void cog_scene_sprites_update(cog_scene_sprites *system, cog_command_buffer buff
                            data ? &data[row] : nullptr};
             outcome result;
             recorded |= derive(system->world, buffer, entity, &sprites[row], has, &result);
-            if (result == WAITS) wait_for(system, world, entity);
+            if (result == WAITS) cog_scene_waiting_add(&system->waiting, world->next_index, entity);
         }
     }
     if (recorded) ecs_command_buffer_apply(buffer, call);
