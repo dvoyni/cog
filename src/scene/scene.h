@@ -30,6 +30,9 @@ const void *cog_scene_node_get(cog_legacy_node node, cog_component component, co
 // own buffer, applied at once.
 void cog_scene_node_write(cog_legacy_node node, cog_component component, const void *value, const char *call);
 
+// scene's world, {0} if scene cannot be used: silently for 0, failing call otherwise.
+cog_world cog_scene_world(cog_scene scene, const char *call);
+
 // Brings scene's world's tree up to the nodes its drains placed and removed: each update's first step.
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
@@ -45,7 +48,6 @@ typedef enum cog_scene_kind {
     COG_SCENE_CAMERA,  // a cog_scene_camera, beside COG_CAMERA
     COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
     COG_SCENE_LIGHT,   // no record, beside COG_LIGHT
-    COG_SCENE_EMITTER, // a cog_scene_emitter, beside COG_SOUND_EMITTER
     COG_SCENE_SPRITE,  // a cog_scene_sprite_node: no component, but what sprite.c keeps for a node
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
@@ -203,18 +205,20 @@ typedef struct cog_scene_camera {
 // viewport's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): emitters, an attachment kind whose record
-// is the voice following its node, and the listener, which at most one node, in any scene, is at a time.
+// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): the queries a scene keeps to move its
+// world's emitters, made with the scene and freed with it, and the listener, which at most one entity, in any scene, is
+// at a time.
+typedef struct cog_scene_sounds cog_scene_sounds;
 
-// The emitter kind's record: the position last sent the voice following the node, so a voice whose node stays put is
-// sent none.
-typedef struct cog_scene_emitter {
-    bool placed; // a position was sent
-    cog_vec3 sent;
-} cog_scene_emitter;
+cog_scene_sounds *cog_scene_sounds_make(cog_world world);
+void cog_scene_sounds_free(cog_scene_sounds *sounds);
 
-// Moves the voice of each of scene's emitters to its node's world position, dropping silently those whose voice has
-// ended, and the listener to its node's world position and rotation if its node is in scene. Each prepare's.
+// Removes, through buffer, applied at once, the emitters whose voice has ended, moves the voice of each emitter whose
+// chunk's cog_sound_emitter or cog_world_transform changed since to its world position, and the listener to its
+// entity's world position and rotation if that entity is scene's and alive.
+void cog_scene_sounds_update(cog_scene_sounds *sounds, cog_scene scene, cog_command_buffer buffer);
+
+// scene's sounds updated, through its own buffer: each update's last step.
 void cog_scene_sounds_follow(cog_scene scene, const char *call);
 
 // camera's viewport in a target of size pixels: its fractions of the target from its top left, each edge rounded to a
