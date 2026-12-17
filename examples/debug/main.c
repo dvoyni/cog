@@ -1,13 +1,15 @@
-// The debug shapes example: a window showing a few lit meshes under a perspective camera, with debug shapes drawn over
-// them by the default render, since it sets no render callback of its own.
+// The debug shapes example, on the world: a window showing a few lit mesh entities under a camera entity, with debug
+// shapes drawn over them by the default render, since it sets no render callback of its own.
 //
-// - Axes at the origin as lines, X red, Y green and Z blue; each mesh's bounds as a white wireframe box; and a cyan
-//   wireframe sphere circling the meshes, all drawn from the update.
-// - A label over each mesh, its name as world text facing the camera, and the scene time as overlay text at the
-//   target's top left, with a legend of the colours below it.
+// - Axes at the origin as lines, X red, Y green and Z blue; each mesh's bounds, the cog_bounds the scene's update
+//   derived, as a white wireframe box; and a cyan wireframe sphere circling the meshes, all drawn from the update.
+// - A label over each mesh, its name, a game component of its entity, as world text facing the camera; boxes and
+//   labels both come from one walk of one query over the derived bounds and the names. The scene time is overlay text
+//   at the target's top left, with a legend of the colours below it.
 // - A yellow ray swept back and forth across the meshes each update from a marked origin at the left. Its
 //   cog_scene_raycast_all hits are marked by small spheres kept for two seconds, so they trail the ray: the nearest
-//   red, the others orange. The ground is in a layer the ray leaves out, so it is never hit.
+//   red, the others orange. Each hit is an entity: the overlay names the nearest one's, read from its name component,
+//   and its box is drawn yellow. The ground is in a layer the ray leaves out, so it is never hit.
 // - A ring of twelve posts, vertical lines rising and falling in turn, each with a sphere on top, drawn from the
 //   items of a high-priority job the update starts and waits for, since the debug calls are thread-safe.
 // - A magenta line passing behind the meshes, its hidden parts drawn faint.
@@ -30,6 +32,7 @@ static const float TURN = 6.2831853f;
 
 static const cog_color WHITE = {255, 255, 255, 255}, YELLOW = {255, 230, 0, 255};
 
+static cog_world world;
 static cog_scene scene;
 static float seconds;   // the updates' time
 
@@ -44,7 +47,14 @@ static struct {
     {"ball", "cog:meshes/sphere", {0.3f, 0.3f, 0.9f}, {1.5f, 0.5f, -4}, {1, 1, 1}},
 };
 enum { MESHES = sizeof meshes / sizeof meshes[0] };
-static cog_legacy_node mesh_nodes[MESHES];   // made in main
+
+// The game's own component: a mesh entity's name, for its label.
+typedef struct name {
+    const char *text;
+} name;
+
+static cog_component name_component;
+static cog_query labelled;   // the derived bounds and the name, both read only
 
 // The uniform data of cog:shaders/lit's "material" binding, as WGSL lays out its struct: a vec4f, a vec3f with the
 // f32 after it in its last 4 bytes, one more f32, and padding to a multiple of 16 bytes.
@@ -64,13 +74,16 @@ static cog_material lit(cog_vec3 base_color) {
     return material;
 }
 
-// A node of the scene drawing mesh with material, at position, scaled by scale.
-static cog_legacy_node mesh_node(const char *mesh, cog_vec3 color, cog_vec3 position, cog_vec3 scale) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){0});
-    cog_legacy_node_set_mesh(node, cog_mesh_get(mesh));
-    cog_legacy_node_set_material(node, lit(color));
-    cog_legacy_node_set_transform(node, position, cog_quat_identity(), scale);
-    return node;
+// Records into buffer an entity drawing mesh with a matte material of color, at position, scaled by scale; its id.
+static cog_entity mesh_entity(cog_command_buffer buffer, const char *mesh, cog_vec3 color, cog_vec3 position,
+                              cog_vec3 scale) {
+    cog_transform transform = {position, cog_quat_identity(), scale};
+    cog_mesh shape = cog_mesh_get(mesh);
+    cog_material material = lit(color);
+    cog_entity entity;
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+                                       (const void *[]){&transform, &shape, &material}, 3, &entity);
+    return entity;
 }
 
 // The ring of posts around the meshes' middle, drawn by a job's items: each item draws one post, its height
@@ -91,8 +104,7 @@ static bool draw_post(void *payload, uint32_t index) {
 // The ray's origin, at the left of the meshes at their middle's height.
 static const cog_vec3 ray_origin = {-6.5f, 0.6f, -1.5f};
 
-static void update(void *payload) {
-    (void)payload;
+static void update(void *) {
     seconds += 1.0f / RATE;
 
     // Axes at the origin, 1.5 long.
@@ -101,15 +113,19 @@ static void update(void *payload) {
     cog_scene_debug_line(scene, origin, (cog_vec3){0, 1.5f, 0}, (cog_color){60, 255, 60, 255}, 0);
     cog_scene_debug_line(scene, origin, (cog_vec3){0, 0, 1.5f}, (cog_color){80, 120, 255, 255}, 0);
 
-    // Each mesh's bounds under its node's world transform, and its label above them, its top left at the box's top
-    // left front corner raised a little.
-    for (int i = 0; i < MESHES; i++) {
-        cog_legacy_node node = mesh_nodes[i];
-        cog_box bounds = cog_mesh_get_bounds(cog_legacy_node_get_mesh(node));
-        cog_mat4 world = cog_legacy_node_get_world_transform(node);
-        cog_scene_debug_box(scene, bounds, world, WHITE, 0);
-        cog_vec3 corner = cog_mat4_transform_point(world, (cog_vec3){bounds.min.x, bounds.max.y, bounds.max.z});
-        cog_scene_debug_text(scene, cog_vec3_add(corner, (cog_vec3){0, 0.6f, 0}), meshes[i].name, WHITE, 0);
+    // Each named mesh's bounds, as the last update derived them in world space, and its label above them, its top
+    // left at the box's top left front corner raised a little. A mesh not ready has no bounds yet, so neither.
+    uint32_t chunk_count;
+    cog_chunk *chunks = cog_query_chunks(labelled, &chunk_count);
+    for (cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
+        const cog_bounds *bounds = cog_chunk_column(chunk, 0);
+        const name *names = cog_chunk_column(chunk, 1);
+        for (uint32_t row = 0; row < chunk->count; row++) {
+            cog_box box = bounds[row].box;
+            cog_scene_debug_box(scene, box, cog_mat4_identity(), WHITE, 0);
+            cog_vec3 corner = {box.min.x, box.max.y + 0.6f, box.max.z};
+            cog_scene_debug_text(scene, corner, names[row].text, WHITE, 0);
+        }
     }
 
     // A sphere circling the meshes once in 6 seconds.
@@ -128,6 +144,13 @@ static void update(void *payload) {
     for (uint32_t i = 0; i < count; i++)
         cog_scene_debug_sphere(scene, hits[i].position, 0.06f,
                                i == 0 ? (cog_color){255, 40, 40, 255} : (cog_color){255, 160, 30, 255}, 2);
+    // The nearest hit's entity: its name, and its box in yellow over the white.
+    const char *nearest = "nothing";
+    if (count) {
+        nearest = ((const name *)cog_entity_read(world, hits[0].entity, name_component))->text;
+        const cog_bounds *hit_bounds = cog_entity_read(world, hits[0].entity, COG_BOUNDS);
+        cog_scene_debug_box(scene, hit_bounds->box, cog_mat4_identity(), YELLOW, 0);
+    }
 
     // A line behind the meshes, as the camera sees them: its parts they hide are drawn faint.
     cog_scene_debug_line(scene, (cog_vec3){-5, 0.6f, -2.5f}, (cog_vec3){5, 0.6f, -2.5f}, (cog_color){255, 60, 220, 255},
@@ -142,42 +165,58 @@ static void update(void *payload) {
     // The scene time at the target's top left, and the legend under it.
     char text[256];
     snprintf(text, sizeof text,
-             "scene time %.2f s\n"
-             "yellow: the swept ray; red: its nearest hits; orange: the others\n"
-             "white: mesh bounds; magenta: a line behind the meshes, faint where hidden",
-             cog_scene_get_time(scene));
+             "scene time %.2f s; nearest hit: %s\n"
+             "yellow: the swept ray and its nearest hit's box\n"
+             "red: its nearest hits; orange: the others\n"
+             "white: bounds; magenta: faint where hidden",
+             cog_scene_get_time(scene), nearest);
     cog_scene_debug_text_2d(scene, (cog_vec2){16, 16}, text, WHITE, 0);
+
+    cog_scene_update(scene);
 }
 
 int main(void) {
     cog_set_window_title("cog: debug shapes");
     cog_set_update_rate(RATE, 0);
 
-    scene = cog_scene_create(cog_world_create());
+    world = cog_world_create();
+    scene = cog_scene_create(world);
     cog_scene_set_ambient_light(scene, (cog_vec3){0.08f, 0.09f, 0.11f});
+    name_component = cog_component_register("name", sizeof(name));
+    labelled = cog_query_create(world, (cog_term[]){{COG_BOUNDS, COG_TERM_READONLY},
+                                                    {name_component, COG_TERM_READONLY}}, 2);
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    const cog_vec3 one = {1, 1, 1};
 
     // Above and in front of the meshes, looking down on them by 22 degrees; it draws the ground's layer too.
-    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){0});
-    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50),
-                                              .layers = PICKED | GROUND, .clear_color = {14, 16, 24, 255}});
-    cog_legacy_node_set_transform(camera, (cog_vec3){0, 4, 9},
-                           cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), (cog_vec3){1, 1, 1});
+    cog_transform eye = {{0, 4, 9}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, cog_deg_to_rad(-22)), one};
+    cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = PICKED | GROUND,
+                       .clear_color = {14, 16, 24, 255}};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_CAMERA},
+                                       (const void *[]){&eye, &view}, 2, nullptr);
 
     // A directional light slanting from the front left, lighting both layers.
-    cog_legacy_node sun = cog_legacy_node_create(scene, (cog_legacy_node){0});
-    cog_legacy_node_set_rotation(sun, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0));
-    cog_legacy_node_set_light(sun, &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND});
+    cog_transform sun_transform = {{0}, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0), one};
+    cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_LIGHT},
+                                       (const void *[]){&sun_transform, &sun}, 2, nullptr);
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
-    // are not lost in it.
-    cog_legacy_node ground = mesh_node("cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f}, (cog_vec3){0, -0.02f, -5},
-                                (cog_vec3){40, 1, 30});
-    cog_legacy_node_set_layers(ground, GROUND);
+    // are not lost in it. It has no name, so no label or box.
+    cog_entity ground = mesh_entity(buffer, "cog:meshes/plane", (cog_vec3){0.3f, 0.3f, 0.33f},
+                                    (cog_vec3){0, -0.02f, -5}, (cog_vec3){40, 1, 30});
+    cog_command_buffer_add(buffer, &ground, 1, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = GROUND});
 
-    for (int i = 0; i < MESHES; i++)
-        mesh_nodes[i] = mesh_node(meshes[i].mesh, meshes[i].color, meshes[i].position, meshes[i].scale);
+    // The meshes, each named, on layer 1, the one the ray picks, as an entity without cog_visibility is.
+    for (int i = 0; i < MESHES; i++) {
+        cog_entity entity = mesh_entity(buffer, meshes[i].mesh, meshes[i].color, meshes[i].position, meshes[i].scale);
+        cog_command_buffer_add(buffer, &entity, 1, name_component, &(name){meshes[i].name});
+    }
 
-    cog_on_update(update, NULL);
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+
+    cog_on_update(update, nullptr);
     cog_run();
     return 0;
 }
