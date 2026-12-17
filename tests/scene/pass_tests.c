@@ -142,12 +142,12 @@ static void drawing_an_outline(void) {
     cog_entity red_entity = colored(0, 0, -20, d, 0, 0, 0, 0);
     transform_of(scene_world, red_entity)->scale = (cog_vec3){300, 100, 1};
     colored(250, 0, -10, c, 0, 0, 0, 0);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(green) && settle_shader(red) && settle_shader(vertex_only) && settle_shader(other));
     // b colours nothing, but its depth hides the red entity behind it; c draws nothing.
     PROBE({AT(-220, 0), GREEN}, {AT(0, 0), BLUE}, {AT(45, 0), BLUE}, {AT(-120, 0), RED}, {AT(100, 0), RED},
           {AT(250, 0), BLUE});
-    const cog_scene_inspected_pass *p = passes_drawn(1);
+    const scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
     CHECK_EQ_STR("outline", p->name);
     CHECK_EQ_UINT(3, p->draw_count);
@@ -204,10 +204,10 @@ static void drawing_a_shadow(void) {
         0, 0, -50, material_from(&(cog_material_desc){.shader = color, .instance_component = sized_component(16)}), 1, 0,
         0, 1);
     transform_of(scene_world, behind)->scale = (cog_vec3){400, 100, 1};
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(shadow) && settle_shader(color));
     PROBE({AT(0, 0), BLUE}, {AT(45, 0), BLUE}, {AT(-150, 0), RED}, {AT(150, 0), RED}, {AT(250, 0), BLUE});
-    const cog_scene_inspected_pass *p = passes_drawn(2);
+    const scene_inspected_pass *p = passes_drawn(2);
     if (!p) return;
     CHECK(same_entity((cog_entity){}, p[0].camera));
     CHECK_EQ_UINT(1, p[0].draw_count);
@@ -243,18 +243,18 @@ static void render_asking(void *, cog_gfx_texture target) {
     cog_scene_update(scene);
     cog_scene_render_forward(scene, target);
     probe_read(target);
-    const cog_scene_mesh *quad = cog_scene_mesh_ready(cog_mesh_get("cog:meshes/quad"), "test");
-    const cog_scene_mesh *mesh = cog_scene_mesh_ready(asked.mesh, "test");
+    const scene_mesh *quad = scene_mesh_ready(cog_mesh_get("cog:meshes/quad"), "test");
+    const scene_mesh *mesh = scene_mesh_ready(asked.mesh, "test");
     if (!quad || !mesh) return;
     cog_gfx_format screen = cog_gfx_get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
-    asked.got[0] = cog_scene_material_pipeline(asked.first, "color", quad, &forward, "test");
-    asked.got[1] = cog_scene_material_pipeline(asked.first, "color", quad, &no_depth, "test");
-    asked.got[2] = cog_scene_material_pipeline(asked.first, "color", quad, &half, "test");
-    asked.got[3] = cog_scene_material_pipeline(asked.first, "other", quad, &forward, "test");
-    asked.got[4] = cog_scene_material_pipeline(asked.first, "color", mesh, &forward, "test");
-    asked.got[5] = cog_scene_material_pipeline(asked.second, "color", quad, &forward, "test");
+    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, &forward, "test");
+    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, &no_depth, "test");
+    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, &half, "test");
+    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, &forward, "test");
+    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, &forward, "test");
+    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, &forward, "test");
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.
@@ -274,10 +274,10 @@ static void making_pipelines_once(void) {
     const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2}};
     asked.mesh = cog_mesh_create(cog_new_resource_id(), layout, COG_BYTES(vertices), (cog_bytes){});
     cog_entity drawn = square((cog_entity){}, -200, 0, asked.first);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(shader));
     PROBE({AT(-200, 0), WHITE});
-    uint64_t made = cog_scene_pipelines_made();
+    uint64_t made = scene_pipelines_made();
     cog_gfx_pipeline first[6];
     memcpy(first, asked.got, sizeof first);
     for (int i = 0; i < 6; i++) {
@@ -285,13 +285,13 @@ static void making_pipelines_once(void) {
         for (int j = 0; j < i; j++) CHECK(first[i].id != first[j].id);
     }
     // The forward pipeline drew with the first material's for its pass, the quad's layout and the target with depth.
-    const cog_scene_inspected_pass *p = passes_drawn(1);
+    const scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
     CHECK(same_entity(drawn, p->draws[0].entities[0]));
     CHECK_EQ_UINT(first[0].id, p->draws[0].pipeline.id);
     // Later frames make none and draw with the same.
     for (int frame = 0; frame < 3; frame++) PROBE({AT(-200, 0), WHITE});
-    CHECK_EQ_UINT(made, cog_scene_pipelines_made());
+    CHECK_EQ_UINT(made, scene_pipelines_made());
     CHECK(!memcmp(first, asked.got, sizeof first));
     p = passes_drawn(1);
     if (!p) return;
@@ -303,12 +303,12 @@ static void making_pipelines_once(void) {
                                          .instance_component = sized_component(16)});
     colored(200, 0, 0, late, 0, 1, 0, 1);
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(made, cog_scene_pipelines_made());
+    CHECK_EQ_UINT(made, scene_pipelines_made());
     CHECK(release_read());
     CHECK(settle_id("held/late.shader"));
     CHECK(cog_test_step());
     PROBE({AT(-200, 0), WHITE}, {AT(200, 0), GREEN});
-    CHECK_EQ_UINT(made + 1, cog_scene_pipelines_made());
+    CHECK_EQ_UINT(made + 1, scene_pipelines_made());
 }
 
 BODY(making_pipelines_once)
@@ -486,10 +486,10 @@ static void tinting_by_pass(void) {
     // Two materials, so two draws.
     square((cog_entity){}, -150, 0, material_from(&(cog_material_desc){.shader = shader}));
     square((cog_entity){}, 150, 0, material_from(&(cog_material_desc){.shader = shader, .cull = COG_GFX_CULL_BACK}));
-    cog_scene_inspect(true);
+    scene_inspect(true);
     CHECK(settle_shader(shader));
     PROBE({AT(-150, 0), YELLOW}, {AT(150, 0), YELLOW}, {AT(0, 0), BLUE});
-    const cog_scene_inspected_pass *p = passes_drawn(1);
+    const scene_inspected_pass *p = passes_drawn(1);
     if (!p) return;
     CHECK_EQ_UINT(2, p->draw_count);
     CHECK_EQ_UINT(1, p->binding_count);
@@ -540,7 +540,7 @@ static void render_refused(void *, cog_gfx_texture target) {
         cog_scene_draw(scene, &pass);
         snprintf(refused.errors[i + 1], sizeof refused.errors[i + 1], "%s", cog_get_last_error());
     }
-    cog_scene_inspection(&refused.passes);
+    scene_inspection(&refused.passes);
 }
 
 static void refusing(void) {
@@ -550,7 +550,7 @@ static void refusing(void) {
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
     cog_command_buffer_destroy_entities(buffer, &refused.stale, 1);
     drain(scene_world, buffer);
-    cog_scene_inspect(true);
+    scene_inspect(true);
     while (!refused.done) CHECK(cog_test_step());
     CHECK_EQ_STR("cog_scene_draw: pass is NULL", refused.errors[0]);
     CHECK_EQ_STR("cog_scene_draw: pass->name is NULL", refused.errors[1]);

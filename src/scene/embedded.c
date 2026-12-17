@@ -160,7 +160,7 @@ static void load_shader(void *source, cog_resource res, const char *, cog_bytes,
 
 // What the built-in material shaders' group 1 defaults to (api.md, Resources).
 static const float white[4] = {1, 1, 1, 1};
-static const cog_scene_default_binding unlit_defaults[] = {
+static const scene_default_binding unlit_defaults[] = {
     {"material", {white, sizeof white}, nullptr, nullptr},
     {"base_color_texture", {}, "cog:textures/white", nullptr},
     {"material_sampler", {}, nullptr, "cog:samplers/linear_repeat"},
@@ -168,7 +168,7 @@ static const cog_scene_default_binding unlit_defaults[] = {
 
 // Lit's material: base_color white, emissive black, metallic 0 and roughness 1, laid out as WGSL lays out its struct.
 static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1};
-static const cog_scene_default_binding lit_defaults[] = {
+static const scene_default_binding lit_defaults[] = {
     {"material", {lit_material, sizeof lit_material}, nullptr, nullptr},
     {"base_color_texture", {}, "cog:textures/white", nullptr},
     {"metallic_roughness_texture", {}, "cog:textures/white", nullptr},
@@ -189,7 +189,7 @@ static const char *const attribute_defines[16] = {
 static struct built_in {
     const char *id, *source;
     uint16_t reads;
-    const cog_scene_default_binding *defaults;
+    const scene_default_binding *defaults;
     uint32_t default_count;
 } built_in_shaders[] = {
     {"cog:shaders/unlit", unlit_wgsl, 1 << 2 | 1 << 4, unlit_defaults, COUNT(unlit_defaults)},
@@ -206,7 +206,7 @@ constexpr size_t built_in_count = COUNT(built_in_shaders);
 static const struct built_in *built_in_of(cog_gfx_shader shader) {
     static cog_gfx_shader handles[built_in_count];
     if (!handles[0].id) {
-        cog_scene_embed();
+        scene_embed();
         for (size_t i = 0; i < built_in_count; i++) handles[i] = cog_gfx_shader_get(built_in_shaders[i].id);
     }
     for (size_t i = 0; shader.id && i < built_in_count; i++)
@@ -214,7 +214,7 @@ static const struct built_in *built_in_of(cog_gfx_shader shader) {
     return nullptr;
 }
 
-const cog_scene_default_binding *cog_scene_shader_defaults(cog_gfx_shader shader, uint32_t *count) {
+const scene_default_binding *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count) {
     const struct built_in *b = built_in_of(shader);
     *count = b ? b->default_count : 0;
     return b ? b->defaults : nullptr;
@@ -240,12 +240,12 @@ static cog_gfx_shader make_variant(const struct built_in *b, uint16_t has) {
     return cog_gfx_shader_create(cog_new_resource_id(), b->source, defines, count);
 }
 
-cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
+cog_gfx_shader scene_shader_variant(cog_gfx_shader shader, const cog_mesh_layout *layout) {
     const struct built_in *b = built_in_of(shader);
     if (!b) return shader;
     uint16_t has = 0;
     for (int location = 1; location < 16; location++)
-        if (b->reads >> location & 1 && cog_scene_format_reads_as_float(layout->formats[location]))
+        if (b->reads >> location & 1 && scene_format_reads_as_float(layout->formats[location]))
             has |= 1 << location;
     // The shader itself is the variant reading none of them.
     if (!has) return shader;
@@ -263,13 +263,13 @@ cog_gfx_shader cog_scene_shader_variant(cog_gfx_shader shader, const cog_mesh_la
 // Debug's variant made with TEXT, 0 until asked for. The main thread's.
 static cog_gfx_shader debug_text;
 
-cog_gfx_shader cog_scene_debug_text_shader(void) {
+cog_gfx_shader scene_debug_text_shader(void) {
     if (!debug_text.id)
         debug_text = cog_gfx_shader_create(cog_new_resource_id(), debug_wgsl, (const char *[]){"TEXT"}, 1);
     return debug_text;
 }
 
-void cog_scene_shader_variants_renew(void) {
+void scene_shader_variants_renew(void) {
     static uint64_t losses;
     if (!cog_gfx_lost_since(&losses)) return;
     // A variant still preprocessing at the loss is not lost, and could take no create into its handle: each is made
@@ -284,7 +284,7 @@ void cog_scene_shader_variants_renew(void) {
     debug_text = (cog_gfx_shader){};
 }
 
-bool cog_scene_shader_variants_pending(void) {
+bool scene_shader_variants_pending(void) {
     for (uint32_t i = 0; i < variants.count; i++)
         if (cog_gfx_shader_get_state(variants.items[i].shader) == COG_RESOURCE_PENDING) return true;
     return false;
@@ -292,8 +292,8 @@ bool cog_scene_shader_variants_pending(void) {
 
 // "cog:materials/default": "cog:shaders/lit", opaque.
 static void load_default_material(void *, cog_resource res, const char *, cog_bytes, bool) {
-    cog_scene_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")},
-                              "cog:materials/default");
+    scene_material_create(res, &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/lit")},
+                          "cog:materials/default");
 }
 
 [[gnu::constructor]] static void embed_wgsl(void) {
@@ -303,7 +303,7 @@ static void load_default_material(void *, cog_resource res, const char *, cog_by
     cog_gfx_embed_wgsl("cog:wgsl/text", text_wgsl);
 }
 
-void cog_scene_embed(void) {
+void scene_embed(void) {
     static uint32_t embedded;
     static cog_mutex embedding;
     if (__atomic_load_n(&embedded, __ATOMIC_ACQUIRE)) return;

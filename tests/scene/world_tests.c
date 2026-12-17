@@ -1,6 +1,6 @@
 // A scene over a world (api.md, scene; architecture.md, Scene, Scenes and updates, and Errors): one scene per world, a
-// scene destroyed leaving its world's entities, a world destroyed destroying its scene, handle 0, and scene calls from
-// a background job, the update and before the engine starts.
+// scene destroyed leaving its world's entities, a world destroyed leaving its scene to log until destroyed, handle 0,
+// and scene calls from a background job, the update and before the engine starts.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -24,27 +24,48 @@ TEST(destroying_a_scene_leaves_its_worlds_entities_and_a_new_scene_may_be_made_o
         3);
     cog_scene_update(scene);
     cog_scene_destroy(scene);
-    CHECK(!cog_scene_is_live(scene, nullptr));
+    CHECK(!scene_is_live(scene, nullptr));
     CHECK(cog_entity_is_alive(world, parent));
     CHECK(cog_entity_is_alive(world, entity));
     CHECK_EQ_FLOAT(2, ((const cog_transform *)cog_entity_read(world, entity, COG_TRANSFORM))->position.y, 0);
     CHECK_EQ_INT(2, ((const cog_camera *)cog_entity_read(world, entity, COG_CAMERA))->order);
-    CHECK(same_entity(parent, cog_node_get_parent(world, entity)));
+    CHECK(same_entity(parent, ((const cog_node *)cog_entity_read(world, entity, COG_NODE))->parent));
     cog_scene again = cog_scene_create(world);
     CHECK(again.id);
-    CHECK(cog_scene_is_live(again, nullptr));
+    CHECK(scene_is_live(again, nullptr));
+    cog_scene_destroy(again);
     cog_world_destroy(world);
 }
 
-TEST(destroying_a_world_destroys_its_scene) {
+TEST(destroying_a_world_leaves_its_scene_which_does_nothing_and_logs_until_destroyed) {
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
     cog_world_destroy(world);
-    CHECK(!cog_scene_is_live(scene, nullptr));
+    char gone[160];
+    snprintf(gone, sizeof gone, "the world 0x%016llx of scene 0x%016llx is destroyed", (unsigned long long)world.id,
+             (unsigned long long)scene.id);
+    EXPECT_ERROR(gone);
+    CHECK(!scene_is_live(scene, nullptr));
+    cog_scene_update(scene);
+    CHECK(strstr(cog_get_last_error(), "cog_scene_update: ") == cog_get_last_error());
+    CHECK(strstr(cog_get_last_error(), gone) != nullptr);
+    cog_scene_set_time_scale(scene, 2);
+    CHECK(strstr(cog_get_last_error(), "cog_scene_set_time_scale: ") == cog_get_last_error());
+    uint32_t count = 7;
+    CHECK(!cog_scene_get_cameras(scene, &count));
+    CHECK_EQ_UINT(0, count);
+    CHECK(strstr(cog_get_last_error(), "cog_scene_get_cameras: ") == cog_get_last_error());
+
+    // Destroying it frees it, logging nothing.
+    cog_scene_destroy(scene);
+    CHECK(strstr(cog_get_last_error(), "cog_scene_destroy") == nullptr);
     EXPECT_ERROR("cog_scene_update: scene 0x");
     cog_scene_update(scene);
+    CHECK(strstr(cog_get_last_error(), "is stale") != nullptr);
     cog_world other = cog_world_create();
-    CHECK(cog_scene_create(other).id);
+    cog_scene again = cog_scene_create(other);
+    CHECK(again.id);
+    cog_scene_destroy(again);
     cog_world_destroy(other);
 }
 
@@ -69,6 +90,7 @@ TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_s
     CHECK(!cog_scene_get_cameras(none, &count));
     CHECK_EQ_UINT(0, count);
     CHECK_EQ_STR(expected, cog_get_last_error());
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -84,6 +106,7 @@ TEST(an_update_settles_nodes_a_buffer_of_the_games_made_under_an_entity) {
     drain(world, buffer);
     cog_scene_update(scene);
     CHECK(same_entity(child, ((const cog_node *)cog_entity_read(world, parent, COG_NODE))->first_child));
+    cog_scene_destroy(scene);
     cog_world_destroy(world);
 }
 
@@ -122,14 +145,14 @@ TEST(a_scene_call_from_a_high_priority_job_a_background_job_started_does_nothing
 
 TEST(a_scene_call_from_a_high_priority_job_applies) {
     cog_scene made = made_by(make_a_scene, COG_JOB_HIGH);
-    CHECK(cog_scene_is_live(made, nullptr));
+    CHECK(scene_is_live(made, nullptr));
     cog_scene_destroy(made);
 }
 
 TEST(a_scene_call_before_the_engine_starts_applies) {
     cog_scene made = {};
     make_a_scene(&made, 0);
-    CHECK(cog_scene_is_live(made, nullptr));
+    CHECK(scene_is_live(made, nullptr));
     cog_scene_destroy(made);
 }
 
@@ -149,7 +172,7 @@ TEST_CHILD(makes_a_scene_in_the_update) {
     cog_loop_start();
     cog_loop_frame();
     cog_loop_wait_for_update();
-    CHECK(cog_scene_is_live(made_in_update, nullptr));
+    CHECK(scene_is_live(made_in_update, nullptr));
 }
 
 TEST(a_scene_call_from_the_update_applies) {

@@ -127,7 +127,7 @@ static const uint8_t *pixel_at(int32_t x, int32_t y) {
 // render draws the last.
 static bool settle_text(uint64_t count) {
     if (!settle_shader(cog_gfx_shader_get("cog:shaders/text"))) return false;
-    while (cog_scene_text_meshes_built() < count)
+    while (scene_text_meshes_built() < count)
         if (!cog_test_step()) return false;
     return cog_test_step();
 }
@@ -231,19 +231,19 @@ static void sharing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
     cog_gfx_text text = text_in(font, "H", &size_32);
-    uint64_t built = cog_scene_text_meshes_built();
+    uint64_t built = scene_text_meshes_built();
     cog_entity red = text_entity(scene_world, text, (cog_color){255, 0, 0, 255}, -100, 0);
     cog_entity green = text_entity(scene_world, text, (cog_color){0, 255, 0, 255}, 100, 0);
     CHECK(settle_text(built + 1));
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     // Built once, and held by both.
-    CHECK_EQ_UINT(built + 1, cog_scene_text_meshes_built());
+    CHECK_EQ_UINT(built + 1, scene_text_meshes_built());
     cog_mesh mesh = mesh_of(scene_world, red);
     CHECK(mesh.id);
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, green).id);
     CHECK_EQ_UINT(material_of(scene_world, red).id, material_of(scene_world, green).id);
     // One draw of both, in the camera's one pass.
-    const cog_scene_inspected_pass *pass = passes_drawn(1);
+    const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(mesh.id, pass->draws[0].mesh.id);
@@ -258,7 +258,7 @@ static void sharing(void) {
 BODY(sharing)
 
 TEST_CHILD(shares) {
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_sharing);
 }
@@ -285,7 +285,7 @@ static void rebuilding(void) {
     cog_gfx_font other = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 0);
     cog_gfx_text hello = text_in(font, "Hello", &size_32), world = text_in(font, "world", &size_32),
                  elsewhere = text_in(other, "Hello", &size_32);
-    uint64_t built = cog_scene_text_meshes_built();
+    uint64_t built = scene_text_meshes_built();
     cog_entity first = text_entity(scene_world, hello, white, 0, 50);
     cog_entity second = text_entity(scene_world, world, white, 0, 0);
     cog_entity third = text_entity(scene_world, elsewhere, white, 0, -50);
@@ -309,7 +309,7 @@ static void rebuilding(void) {
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
     cog_gfx_text_update(hello, "Hello", &size_32);
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(built, cog_scene_text_meshes_built());
+    CHECK_EQ_UINT(built, scene_text_meshes_built());
 
     // Each update of string or style builds it once, into the same mesh, with no change to the entity.
     cog_gfx_text_update(hello, "Hello!", &size_32);
@@ -317,7 +317,7 @@ static void rebuilding(void) {
     cog_gfx_text_update(hello, "Hello!", &(cog_gfx_text_style){.size = 16});
     CHECK(settle_text(++built));
     for (int i = 0; i < 4; i++) CHECK(cog_test_step());
-    CHECK_EQ_UINT(built, cog_scene_text_meshes_built());
+    CHECK_EQ_UINT(built, scene_text_meshes_built());
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, first).id);
     CHECK(was_drawn(first));
 
@@ -326,7 +326,7 @@ static void rebuilding(void) {
     CHECK(cog_test_step());
     CHECK_EQ_UINT(mesh_of(scene_world, third).id, mesh_of(scene_world, first).id);
     CHECK_EQ_UINT(material_of(scene_world, third).id, material_of(scene_world, first).id);
-    CHECK_EQ_UINT(built, cog_scene_text_meshes_built());
+    CHECK_EQ_UINT(built, scene_text_meshes_built());
     // hello's mesh, held by no entity, went with the update.
     CHECK(gone(mesh));
     CHECK_EQ_UINT(1, errors_logged);
@@ -381,7 +381,7 @@ static void rebuilding(void) {
 BODY(rebuilding)
 
 TEST_CHILD(rebuilds) {
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_rebuilding);
 }
@@ -428,7 +428,7 @@ static void appearing_whole(void) {
 BODY(appearing_whole)
 
 TEST_CHILD(appears_whole) {
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_appearing_whole);
 }
@@ -444,7 +444,7 @@ static void updating_whole(void) {
     cog_gfx_font latin = FONT(jetbrains_mono, COG_GFX_FONT_SDF, 32), cjk = FONT(noto_sans_sc, COG_GFX_FONT_SDF, 0);
     cog_gfx_font_set_fallback(latin, cjk);
     cog_gfx_text text = text_in(latin, "K", &size_32);
-    uint64_t built = cog_scene_text_meshes_built();
+    uint64_t built = scene_text_meshes_built();
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
     CHECK(settle_text(++built));
     CHECK(was_drawn(entity));
@@ -462,10 +462,10 @@ static void updating_whole(void) {
     for (bool whole = false; !whole;) {
         CHECK(cog_test_step());
         CHECK(was_drawn(entity));
-        whole = cog_scene_text_meshes_built() > built;
+        whole = scene_text_meshes_built() > built;
         if (whole) CHECK(all_ready(glyphs, 4));
     }
-    CHECK_EQ_UINT(built + 1, cog_scene_text_meshes_built());
+    CHECK_EQ_UINT(built + 1, scene_text_meshes_built());
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, entity).id);
     CHECK(cog_test_step());
     cog_vec2 new_stem = first_stroke(latin, 'K', glyphs[0].rect, 32);
@@ -475,7 +475,7 @@ static void updating_whole(void) {
 BODY(updating_whole)
 
 TEST_CHILD(updates_whole) {
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_updating_whole);
 }
@@ -524,7 +524,7 @@ static void loading_the_font(void) {
 BODY(loading_the_font)
 
 TEST_CHILD(loads_the_font) {
-    cog_scene_inspect(true);
+    scene_inspect(true);
     cog_on_render(render_scene, nullptr);
     run_offscreen(body_loading_the_font);
 }
@@ -608,7 +608,7 @@ static void drawing_bitmap(void) {
             uint8_t coverage = raster.pixels[j * raster.size.w + i];
             if (coverage > 16 && coverage < 239) partial++;
             const uint8_t *p = pixel_at(target_width / 2 + (int32_t)x + i, target_height / 2 - (int32_t)top + j);
-            if (fabsf(cog_scene_linear(p[2]) - coverage / 255.0f) > 0.02f) wrong++;
+            if (fabsf(scene_linear(p[2]) - coverage / 255.0f) > 0.02f) wrong++;
         }
     cog_free(raster.pixels);
     CHECK(partial >= 8);

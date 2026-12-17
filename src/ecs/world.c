@@ -15,15 +15,12 @@ static _Atomic uint32_t last_generation;
 cog_world cog_world_create(void) {
     ecs_world *world = cog_alloc_zero(sizeof *world);
     world->next_index = 1;
-    cog_world handle = {cog_handle_make(&worlds, world)};
-    ecs_tree_create(world, handle);
-    return handle;
+    return (cog_world){cog_handle_make(&worlds, world)};
 }
 
 void cog_world_destroy(cog_world handle) {
     ecs_world *world = cog_handle_retire(&worlds, handle.id, "cog_world_destroy");
     if (!world) return;
-    if (world->scene) world->scene_destroy(world->scene);
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);

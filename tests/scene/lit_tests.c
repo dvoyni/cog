@@ -20,16 +20,16 @@
 
 TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_not_read) {
     cog_gfx_shader lit = cog_gfx_shader_get("cog:shaders/lit");
-    CHECK_EQ_UINT(lit.id, cog_scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
+    CHECK_EQ_UINT(lit.id, scene_shader_variant(lit, &(cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}).id);
     const cog_mesh_layout all = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2,
                                   COG_GFX_VERTEX_FLOAT32X4, COG_GFX_VERTEX_UNORM8X4}};
-    cog_gfx_shader variant = cog_scene_shader_variant(lit, &all);
+    cog_gfx_shader variant = scene_shader_variant(lit, &all);
     CHECK(variant.id && variant.id != lit.id);
     // Each of the four locations makes a set of its own.
     for (int location = 1; location <= 4; location++) {
         cog_mesh_layout one = {{COG_GFX_VERTEX_FLOAT32X3}};
         one.formats[location] = COG_GFX_VERTEX_FLOAT32X4;
-        cog_gfx_shader made = cog_scene_shader_variant(lit, &one);
+        cog_gfx_shader made = scene_shader_variant(lit, &one);
         CHECK(made.id != lit.id && made.id != variant.id);
     }
     // Joints, weights and locations no built-in shader reads are left out.
@@ -37,7 +37,7 @@ TEST(lit_adapts_to_the_normal_uv_tangent_and_color_and_leaves_out_what_it_does_n
     more.formats[5] = COG_GFX_VERTEX_UINT16X4;
     more.formats[6] = COG_GFX_VERTEX_UNORM8X4;
     more.formats[9] = COG_GFX_VERTEX_FLOAT32;
-    CHECK_EQ_UINT(variant.id, cog_scene_shader_variant(lit, &more).id);
+    CHECK_EQ_UINT(variant.id, scene_shader_variant(lit, &more).id);
 }
 
 #include "offscreen.h"

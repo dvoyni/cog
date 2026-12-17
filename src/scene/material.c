@@ -38,7 +38,7 @@ typedef struct variant {
 
 static uint64_t pipelines_made;
 
-uint64_t cog_scene_pipelines_made(void) {
+uint64_t scene_pipelines_made(void) {
     return pipelines_made;
 }
 
@@ -144,9 +144,9 @@ static uint32_t binding_named(const material *m, const char *name) {
 // so a binding set later replaces one.
 static void add_defaults(material *m, const cog_wgsl_reflection *reflection) {
     uint32_t count;
-    const cog_scene_default_binding *defaults = cog_scene_shader_defaults(m->desc.shader, &count);
+    const scene_default_binding *defaults = scene_shader_defaults(m->desc.shader, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_scene_default_binding *d = &defaults[i];
+        const scene_default_binding *d = &defaults[i];
         const cog_wgsl_binding *declared = cog_wgsl_find_binding(reflection, d->name);
         if (!declared || declared->group != 1 || binding_named(m, d->name) < m->binding_count) continue;
         cog_gfx_bind bind = d->texture   ? (cog_gfx_bind){.texture = cog_gfx_texture_get(d->texture)}
@@ -295,7 +295,7 @@ static void hold(binding_set *b) {
     holding.items[holding.count++] = *b;
 }
 
-void cog_scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
+void scene_material_set_binding(cog_material material, const char *name, cog_gfx_bind bind, const char *call) {
     if (!material.id) return;
     binding_set b = {.handle = material.id, .set = copy_named(name, bind)};
     cog_resource_state state;
@@ -330,10 +330,10 @@ void cog_material_set_binding(cog_material material, const char *name, cog_gfx_b
         cog_fail_at_call(call, "name is NULL");
         return;
     }
-    if (bind_valid(call, bind)) cog_scene_material_set_binding(material, name, bind, call);
+    if (bind_valid(call, bind)) scene_material_set_binding(material, name, bind, call);
 }
 
-cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call) {
+cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call) {
     const struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
     for (uint32_t i = 0; m && i < m->binding_count; i++)
         if (strcmp(m->bindings[i].name, name) == 0) return m->bindings[i].bind;
@@ -364,7 +364,7 @@ static void name_component(cog_component component) {
     cog_mutex_unlock(&named_components.lock);
 }
 
-uint32_t cog_scene_instance_components(cog_component *components, uint32_t capacity) {
+uint32_t scene_instance_components(cog_component *components, uint32_t capacity) {
     cog_mutex_lock(&named_components.lock);
     uint32_t count = named_components.count;
     if (capacity)
@@ -373,7 +373,7 @@ uint32_t cog_scene_instance_components(cog_component *components, uint32_t capac
     return count;
 }
 
-cog_material cog_scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
+cog_material scene_material_create(cog_resource res, const cog_material_desc *desc, const char *call) {
     if (!res.id || !valid(call, desc)) return (cog_material){};
     name_component(desc->instance_component);
     material *m = cog_alloc_zero(sizeof *m);
@@ -394,12 +394,12 @@ cog_material cog_scene_material_create(cog_resource res, const cog_material_desc
 }
 
 cog_material cog_material_create(cog_resource res, const cog_material_desc *desc) {
-    cog_scene_embed();
-    return cog_scene_material_create(res, desc, "cog_material_create");
+    scene_embed();
+    return scene_material_create(res, desc, "cog_material_create");
 }
 
 cog_material cog_material_get(const char *id) {
-    cog_scene_embed();
+    scene_embed();
     return (cog_material){cog_resource_get(id, &material_type, __func__, nullptr).id};
 }
 
@@ -419,7 +419,7 @@ static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, 
 // The pipeline drawing mesh with m in pass into targets, from shader, the variant of m's for mesh, with m's render
 // state, or 0 where m is skipped in the pass.
 static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
-                                      const cog_scene_mesh *mesh, const cog_gfx_targets *targets) {
+                                      const scene_mesh *mesh, const cog_gfx_targets *targets) {
     const cog_wgsl_reflection *reflection = cog_gfx_shader_reflection(shader);
     char vertex[128], fragment[128];
     snprintf(vertex, sizeof vertex, "vs_%s", pass);
@@ -463,8 +463,8 @@ static cog_gfx_pipeline make_pipeline(const material *m, cog_gfx_shader shader, 
     return cog_gfx_pipeline_create(cog_new_resource_id(), &desc);
 }
 
-cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *pass, const cog_scene_mesh *mesh,
-                                             const cog_gfx_targets *targets, const char *call) {
+cog_gfx_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+                                         const cog_gfx_targets *targets, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return (cog_gfx_pipeline){};
@@ -483,7 +483,7 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
             return v->pipeline;
     }
     // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = cog_scene_shader_variant(m->desc.shader, &mesh->layout);
+    cog_gfx_shader shader = scene_shader_variant(m->desc.shader, &mesh->layout);
     if (cog_gfx_shader_get_state(shader) == COG_RESOURCE_PENDING) return (cog_gfx_pipeline){};
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
@@ -512,8 +512,8 @@ static struct {
     uint32_t count, capacity;
 } kept;
 
-cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
-                                      const char *call) {
+cog_material scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
+                                  const char *call) {
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].atlas.id == atlas.id && kept.entries[i].shader.id == shader.id)
             return kept.entries[i].material;
@@ -528,9 +528,9 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
                                                                             .no_depth_write = true,
                                                                             .instance_component = instance_component,
                                                                         });
-    cog_scene_material_set_binding(material, "atlas_texture",
-                                   (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
-    cog_scene_material_set_binding(material, "atlas_sampler", (cog_gfx_bind){.sampler = sampler}, call);
+    scene_material_set_binding(material, "atlas_texture",
+                               (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)}, call);
+    scene_material_set_binding(material, "atlas_sampler", (cog_gfx_bind){.sampler = sampler}, call);
     if (kept.count == kept.capacity) {
         kept.capacity = kept.capacity ? kept.capacity * 2 : 8;
         kept.entries = cog_realloc(kept.entries, kept.capacity * sizeof *kept.entries);
@@ -539,19 +539,19 @@ cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader
     return material;
 }
 
-bool cog_scene_material_kept(cog_material material) {
+bool scene_material_kept(cog_material material) {
     for (uint32_t i = 0; i < kept.count; i++)
         if (kept.entries[i].material.id == material.id) return true;
     return false;
 }
 
-bool cog_scene_material_desc(cog_material material, cog_material_desc *desc, const char *call) {
+bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call) {
     struct material *m = cog_resource_object(material.id, &material_type, call, nullptr, nullptr);
     if (m) *desc = m->desc;
     return m;
 }
 
-bool cog_scene_material_ready(cog_material material, cog_component *instance_component, const char *call) {
+bool scene_material_ready(cog_material material, cog_component *instance_component, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return false;
@@ -563,7 +563,7 @@ bool cog_scene_material_ready(cog_material material, cog_component *instance_com
 
 // Group 1.
 
-void cog_scene_material_set_group_1(cog_material material, const char *call) {
+void scene_material_set_group_1(cog_material material, const char *call) {
     cog_resource_state state;
     struct material *m = cog_resource_object(material.id, &material_type, call, &state, nullptr);
     if (!m || state != COG_RESOURCE_READY) return;

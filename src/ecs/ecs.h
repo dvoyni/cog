@@ -1,5 +1,5 @@
-// ecs's private header: what the rest of ecs, scene and ecs's tests read worlds, entities, components, tables,
-// chunks, their versions and queries through (architecture.md, ECS).
+// ecs's private header: what the rest of ecs, the modules over it and ecs's tests read worlds, entities, components,
+// tables, chunks, their versions and queries through (architecture.md, ECS).
 
 #ifndef COG_ECS_H
 #define COG_ECS_H
@@ -14,11 +14,8 @@ constexpr uint32_t ECS_CHUNK_HEADER_SIZE = 64;
 constexpr uint32_t ECS_COLUMN_ALIGN = 64;
 constexpr uint32_t ECS_COMPONENT_MAX_SIZE = ECS_CHUNK_SIZE - ECS_CHUNK_HEADER_SIZE - ECS_COLUMN_ALIGN;
 
-// Components (architecture.md, ECS, Components): the built-ins at ids 1 to ECS_BUILTIN_COUNT, then the game's, in
-// registration order. ecs_component_count gives the highest id registered; ecs_component_size an id's size, 0 for an id
-// not registered.
-constexpr uint32_t ECS_BUILTIN_COUNT = COG_TEXT_DATA;
-
+// Components (architecture.md, ECS, Components): ids from 1, in registration order. ecs_component_count gives the
+// highest id registered; ecs_component_size an id's size, 0 for an id not registered.
 uint32_t ecs_component_count(void);
 uint32_t ecs_component_size(cog_component component);
 
@@ -126,8 +123,8 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 void ecs_command_buffers_destroy(ecs_world *world);
 
 // Applies a taken buffer's commands at once, as a drain would apply it alone, leaving the world's queue as it is, and
-// empties it, still taken: scene's own buffer, which scene's calls on entities apply as they record. The number of
-// commands dropped; 0, failing call, for a stale buffer.
+// empties it, still taken: for a module whose calls on entities must act at once, applying its own buffer as it
+// records. The number of commands dropped; 0, failing call, for a stale buffer.
 uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
 
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
@@ -158,10 +155,9 @@ typedef struct ecs_removals {
     bool handed_out;         // its rows were handed out, to be emptied before any is buffered or handed out again
 } ecs_removals;
 
-// A query's removal buffer; NULL for 0, a stale query or one of no REMOVED term. Code in ecs that consumes departed
-// rows itself, as the tree does for COG_NODE, makes a query of a REMOVED term with cog_query_create, reads each group's
-// used chunks here, then empties the buffer with ecs_removals_empty, its blocks kept, rather than walking it with
-// cog_query_chunks.
+// A query's removal buffer; NULL for 0, a stale query or one of no REMOVED term. Code over ecs that consumes departed
+// rows itself makes a query of a REMOVED term with cog_query_create, reads each group's used chunks here, then empties
+// the buffer with ecs_removals_empty, its blocks kept, rather than walking it with cog_query_chunks.
 ecs_removals *ecs_query_removals(cog_query query);
 void ecs_removals_empty(ecs_removals *removals);
 
@@ -229,14 +225,6 @@ struct ecs_world {
     bool stamps_pending;     // a query's handed-out chunks or a write wait to be stamped
     ecs_stamp *writes;       // cog_entity_write's pending stamps
     uint32_t write_count, write_capacity;
-
-    cog_entity first_root, last_root; // the tree's, {0} for none
-    cog_query tree_removals, tree_arrivals; // ecs_tree_create's
-
-    // The scene over the world, NULL for none, and what destroys it as the world goes, given it as its payload
-    // (architecture.md, Scene): ecs knows nothing else of it.
-    void *scene;
-    void (*scene_destroy)(void *payload);
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
@@ -257,15 +245,5 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
-
-// The tree (architecture.md, ECS, The tree), which tree.c defines. ecs_tree_create makes world's queries of a REMOVED
-// and a CHANGED term on COG_NODE, as the world is made, so no node's arrival or departure is missed. ecs_tree_settle
-// brings the links up to what the drains since its last call did: each departed node, destroyed or stripped of
-// cog_node, is spliced out of its siblings, its children becoming roots in order; then each node not yet linked, in
-// the chunks stamped since, where a drain's arrivals are, is linked last under the parent its value names, in the order
-// of the generations of their ids. It stamps cog_node where links change, and links nothing where no node arrived or
-// left. The node functions settle first; so does the scene update.
-void ecs_tree_create(ecs_world *world, cog_world handle);
-void ecs_tree_settle(ecs_world *world);
 
 #endif

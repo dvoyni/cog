@@ -1187,7 +1187,7 @@ COG_THREADSAFE void cog_set_listener(cog_vec3 position, cog_quat orientation);
 
 ## ecs
 
-Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. `cog_chunk_column` is `static inline`. See architecture.md, ECS.
+Worlds of entities and their components, stored in archetype tables of 16 KiB chunks, walked by queries a chunk at a time, and changed in batches through command buffers. ecs knows nothing of drawing, of scenes or of scene's components, which scene registers and whose tree it keeps. A world is not thread-safe: no world call runs beside another on the same world, nor beside a walk or a render that reads it; taking, discarding and submitting a command buffer are the exceptions, sharing a mutex per world with draining. `cog_chunk_column` is `static inline`. See architecture.md, ECS.
 
 ```c
 typedef struct cog_world          { uint64_t id; } cog_world;
@@ -1198,7 +1198,8 @@ typedef struct cog_command_buffer { uint64_t id; } cog_command_buffer;
 
 // Worlds
 cog_world cog_world_create(void);
-void      cog_world_destroy(cog_world world);   // and everything it holds; its queries and command buffers go stale
+void      cog_world_destroy(cog_world world);   // and everything it holds; its queries and command buffers go stale;
+                                                // a scene over it, which it leaves, is destroyed first
 void      cog_world_shrink(cog_world world);    // frees the pooled chunks and the empty tables, moving nothing live
 
 // Entities: an id of another world, or a stale one, is never alive, nor one a command buffer reserved until a drain
@@ -1206,24 +1207,6 @@ void      cog_world_shrink(cog_world world);    // frees the pooled chunks and t
 bool cog_entity_is_alive(cog_world world, cog_entity entity);
 
 // Components, registered once per process, so any world may hold any of them; registering is not thread-safe.
-// Built-in components, registered before any of the game's, at these ids:
-enum {
-    COG_TRANSFORM = 1,
-    COG_NODE,
-    COG_VISIBILITY,
-    COG_MESH,
-    COG_MATERIAL,
-    COG_CAMERA,
-    COG_LIGHT,
-    COG_SPRITE,
-    COG_TEXT,
-    COG_SOUND_EMITTER,
-    COG_ANIMATION_STATE,
-    COG_WORLD_TRANSFORM,
-    COG_BOUNDS,
-    COG_SPRITE_DATA,
-    COG_TEXT_DATA,
-};
 // name: unique, copied, for logs, tools and saves; size: bytes, 0 for a tag, at most what a chunk holds beside its
 // ids. Columns start 64 bytes aligned, so no alignment is given. 0 if the name is NULL, empty or taken, or the size
 // does not fit.
@@ -1290,38 +1273,6 @@ void cog_command_buffer_set(cog_command_buffer buffer, const cog_entity *entitie
 void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count, cog_component component, const void *values);
 COG_THREADSAFE void cog_world_submit(cog_world world, cog_command_buffer buffer);   // queues it for the next drain
 uint32_t            cog_world_drain_buffers(cog_world world);   // applies every queued buffer; the number of commands dropped, one per entity
-
-// The tree: a node is an entity carrying cog_node, plain links the game writes only through the cog_node_* calls,
-// which run on the game thread, act at once, and are not thread-safe. A buffer creates or gives a node with its parent
-// alone filled; once drained, it is linked last under that parent, in the order of the ids' generations, which is the
-// order of recording, but for an entity given cog_node by an add: it keeps its older generation, going ahead of the
-// nodes created in the same drain, and cog_node_set_parent_after reorders it. A node a buffer
-// destroys, or strips of cog_node, leaves its siblings, and its children become roots in order. Overwriting an existing
-// node's cog_node, by set, set_or_add or a pointer, is the game's error. A parent that is no node, or the node or below
-// it, leaves a node a buffer gave a root, and logs.
-typedef struct cog_node {
-    cog_entity parent;                       // {0} for a root
-    cog_entity first_child, last_child;
-    cog_entity prev_sibling, next_sibling;   // among the roots, for a root
-} cog_node;
-
-// Both apply at once, rewriting links, not rows, stamp cog_node where links change, and keep the node's local
-// transform. Each does nothing, and logs, for a node or parent that is no node, a parent that is the node or below it,
-// or an after that is not parent's child.
-void cog_node_set_parent(cog_world world, cog_entity node, cog_entity parent);   // last under parent; {0} = a root
-void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);   // just after parent's child after; first for {0}
-// Records into buffer the destruction of node's whole subtree, children first, as the tree stands at the call; logs
-// for an entity that is no node
-void cog_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
-// The node's links; {0} for none, and for an entity that is no node
-cog_entity cog_node_get_parent(cog_world world, cog_entity node);
-cog_entity cog_node_get_first_child(cog_world world, cog_entity node);
-cog_entity cog_node_get_last_child(cog_world world, cog_entity node);
-cog_entity cog_node_get_next_sibling(cog_world world, cog_entity node);
-cog_entity cog_node_get_prev_sibling(cog_world world, cog_entity node);
-// The tree's roots, in order; {0} if none
-cog_entity cog_world_first_root(cog_world world);
-cog_entity cog_world_last_root(cog_world world);
 ```
 
 ## scene
@@ -1336,7 +1287,8 @@ typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
 
 // Scenes
-// One scene per world; 0 for a world that has one. Destroying the world destroys its scene.
+// One scene per world; 0 for a world that has one. The world knows nothing of it: whoever creates it destroys it,
+// before its world. Once its world is gone, every call on it but cog_scene_destroy does nothing and logs.
 cog_scene cog_scene_create(cog_world world);
 void      cog_scene_destroy(cog_scene scene);   // leaves its world's entities
 // The frame's CPU work: advances the clock by the real time since the previous update, or since the scene was made
@@ -1494,7 +1446,25 @@ typedef struct cog_light {
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
-// Scene's components, at the built-in ids, public structs at fixed sizes and offsets, which a binding mirrors:
+// Scene's components' ids, which scene registers before main(), so before any of the game's:
+enum {
+    COG_TRANSFORM = 1,
+    COG_NODE,
+    COG_VISIBILITY,
+    COG_MESH,
+    COG_MATERIAL,
+    COG_CAMERA,
+    COG_LIGHT,
+    COG_SPRITE,
+    COG_TEXT,
+    COG_SOUND_EMITTER,
+    COG_ANIMATION_STATE,
+    COG_WORLD_TRANSFORM,
+    COG_BOUNDS,
+    COG_SPRITE_DATA,
+    COG_TEXT_DATA,
+};
+// Scene's components, at these ids, public structs at fixed sizes and offsets, which a binding mirrors:
 // COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material;
 // an entity with a mesh and no material draws with "cog:materials/default".
 // Written by the game:
@@ -1557,6 +1527,39 @@ typedef struct cog_text {
     cog_color    outline_color;
     float        outline_width;   // SDF fonts only: ems, clamped to the font's max_outline; 0 = none
 } cog_text;
+
+// The tree, which the scene over a world keeps: a node is an entity carrying cog_node, plain links the game writes only
+// through the cog_node_* calls, which run on the game thread, act at once, and are not thread-safe; on a world with no
+// scene over it they do nothing and log. A buffer creates or gives a node with its parent alone filled; once drained,
+// it is linked last under that parent, in the order of the ids' generations, which is the order of recording, but for
+// an entity given cog_node by an add: it keeps its older generation, going ahead of the nodes created in the same
+// drain, and cog_node_set_parent_after reorders it. A node a buffer destroys, or strips of cog_node, leaves its
+// siblings, and its children become roots in order. Overwriting an existing node's cog_node, by set, set_or_add or a
+// pointer, is the game's error. A parent that is no node, or the node or below it, leaves a node a buffer gave a root,
+// and logs.
+typedef struct cog_node {
+    cog_entity parent;                       // {0} for a root
+    cog_entity first_child, last_child;
+    cog_entity prev_sibling, next_sibling;   // among the roots, for a root
+} cog_node;
+
+// Both apply at once, rewriting links, not rows, stamp cog_node where links change, and keep the node's local
+// transform. Each does nothing, and logs, for a node or parent that is no node, a parent that is the node or below it,
+// or an after that is not parent's child.
+void cog_node_set_parent(cog_world world, cog_entity node, cog_entity parent);   // last under parent; {0} = a root
+void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);   // just after parent's child after; first for {0}
+// Records into buffer the destruction of node's whole subtree, children first, as the tree stands at the call; logs
+// for an entity that is no node
+void cog_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
+// The node's links; {0} for none, and for an entity that is no node
+cog_entity cog_node_get_parent(cog_world world, cog_entity node);
+cog_entity cog_node_get_first_child(cog_world world, cog_entity node);
+cog_entity cog_node_get_last_child(cog_world world, cog_entity node);
+cog_entity cog_node_get_next_sibling(cog_world world, cog_entity node);
+cog_entity cog_node_get_prev_sibling(cog_world world, cog_entity node);
+// The tree's roots, in order; {0} if none
+cog_entity cog_world_first_root(cog_world world);
+cog_entity cog_world_last_root(cog_world world);
 
 // Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
 // entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.

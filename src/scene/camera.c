@@ -13,26 +13,26 @@
 constexpr float default_fov_y_degrees = 60, default_near = 0.1f, default_far = 1000.0f;
 constexpr float default_ortho_near = -1000.0f, default_ortho_far = 1000.0f;
 
-void cog_scene_cameras_free(cog_scene_cameras *cameras) {
+void scene_cameras_free(scene_cameras *cameras) {
     if (cameras->arena) cog_arena_destroy(cameras->arena);
     cog_free(cameras->rendered);
 }
 
 // The index of camera among those rendered so far, rendered_count for none.
-static uint32_t rendered_index(const cog_scene_cameras *cameras, cog_entity camera) {
+static uint32_t rendered_index(const scene_cameras *cameras, cog_entity camera) {
     uint32_t i = 0;
-    while (i < cameras->rendered_count && !cog_scene_same_entity(cameras->rendered[i].camera, camera)) i++;
+    while (i < cameras->rendered_count && !scene_same_entity(cameras->rendered[i].camera, camera)) i++;
     return i;
 }
 
 // Whether camera is among the count entities of list.
 static bool listed(cog_entity camera, const cog_entity *list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        if (cog_scene_same_entity(list[i], camera)) return true;
+        if (scene_same_entity(list[i], camera)) return true;
     return false;
 }
 
-void cog_scene_cameras_sort(cog_scene_cameras *cameras, cog_query query, bool reset) {
+void scene_cameras_sort(scene_cameras *cameras, cog_query query, bool reset) {
     if (reset) {
         if (cameras->arena) cog_arena_reset(cameras->arena);
         cameras->entities = nullptr;
@@ -80,12 +80,12 @@ void cog_scene_cameras_sort(cog_scene_cameras *cameras, cog_query query, bool re
     cameras->rendered_count = kept;
 }
 
-cog_size cog_scene_camera_rendered(const cog_scene_cameras *cameras, cog_entity camera) {
+cog_size scene_camera_rendered(const scene_cameras *cameras, cog_entity camera) {
     uint32_t i = rendered_index(cameras, camera);
     return i < cameras->rendered_count ? cameras->rendered[i].size : (cog_size){};
 }
 
-void cog_scene_camera_set_rendered(cog_scene_cameras *cameras, cog_entity camera, cog_size size) {
+void scene_camera_set_rendered(scene_cameras *cameras, cog_entity camera, cog_size size) {
     uint32_t i = rendered_index(cameras, camera);
     if (i == cameras->rendered_count) {
         if (cameras->rendered_count == cameras->rendered_capacity) {
@@ -94,20 +94,20 @@ void cog_scene_camera_set_rendered(cog_scene_cameras *cameras, cog_entity camera
         }
         cameras->rendered_count++;
     }
-    cameras->rendered[i] = (struct cog_scene_rendered){camera, size};
+    cameras->rendered[i] = (struct scene_rendered){camera, size};
 }
 
 const cog_entity *cog_scene_get_cameras(cog_scene scene, uint32_t *count) {
     static const char call[] = "cog_scene_get_cameras";
     if (count) *count = 0;
-    cog_scene_cameras *cameras = cog_scene_get_camera_list(scene, call);
+    scene_cameras *cameras = scene_get_camera_list(scene, call);
     if (!cameras) return nullptr;
-    cog_scene_cameras_sort(cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), false);
+    scene_cameras_sort(cameras, scene_get_query(scene, SCENE_QUERY_CAMERAS, call), false);
     if (count) *count = cameras->count;
     return cameras->entities;
 }
 
-cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size) {
+cog_rect scene_camera_viewport(const cog_camera *camera, cog_size size) {
     cog_rect v = camera->viewport;
     if (!v.x && !v.y && !v.w && !v.h) return (cog_rect){0, 0, (float)size.w, (float)size.h};
     float left = roundf(fminf(fmaxf(v.x, 0), 1) * size.w), top = roundf(fminf(fmaxf(v.y, 0), 1) * size.h);
@@ -116,7 +116,7 @@ cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size) {
     return (cog_rect){left, top, fmaxf(right - left, 0), fmaxf(bottom - top, 0)};
 }
 
-cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height) {
+cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height) {
     if (camera->projection == COG_CAMERA_ORTHOGRAPHIC) {
         float visible_height = camera->height ? camera->height : height;
         float half_width = visible_height * width / height / 2, half_height = visible_height / 2;
@@ -129,10 +129,10 @@ cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, floa
                                 camera->far_plane ? camera->far_plane : default_far);
 }
 
-const cog_camera *cog_scene_camera_of(cog_scene scene, cog_entity camera, const char *name, cog_world *world,
-                                      const char *call) {
+const cog_camera *scene_camera_of(cog_scene scene, cog_entity camera, const char *name, cog_world *world,
+                                  const char *call) {
     if (!scene.id || !camera.index) return nullptr;
-    *world = cog_scene_get_world(scene, call);
+    *world = scene_get_world(scene, call);
     if (!world->id) return nullptr;
     const cog_camera *found = cog_entity_read(*world, camera, COG_CAMERA);
     if (!found) cog_fail_at_call(call, "%s has no camera", name);
@@ -140,16 +140,16 @@ const cog_camera *cog_scene_camera_of(cog_scene scene, cog_entity camera, const 
 }
 
 // camera's viewport in the target of its last render, its projection over that viewport, and its world transform now:
-// false as cog_scene_camera_of gives none, and before its first render or while its viewport there has no size.
+// false as scene_camera_of gives none, and before its first render or while its viewport there has no size.
 static bool rendered_view(cog_scene scene, cog_entity camera_entity, const char *call, cog_rect *viewport,
                           cog_mat4 *projection, cog_mat4 *world) {
     cog_world scene_world;
-    const cog_camera *camera = cog_scene_camera_of(scene, camera_entity, "camera", &scene_world, call);
+    const cog_camera *camera = scene_camera_of(scene, camera_entity, "camera", &scene_world, call);
     if (!camera) return false;
-    const cog_scene_cameras *cameras = cog_scene_get_camera_list(scene, call);
-    *viewport = cog_scene_camera_viewport(camera, cog_scene_camera_rendered(cameras, camera_entity));
+    const scene_cameras *cameras = scene_get_camera_list(scene, call);
+    *viewport = scene_camera_viewport(camera, scene_camera_rendered(cameras, camera_entity));
     if (viewport->w <= 0 || viewport->h <= 0) return false;
-    *projection = cog_scene_camera_projection(camera, viewport->w, viewport->h);
+    *projection = scene_camera_projection(camera, viewport->w, viewport->h);
     *world = cog_entity_world_transform(scene_world, camera_entity);
     return true;
 }

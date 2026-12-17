@@ -145,9 +145,10 @@ static void counting_free(void *, void *ptr) {
 
 TEST_CHILD(destroys_a_full_world) {
     cog_set_allocator(&(cog_allocator){counting_alloc, counting_realloc, counting_free, nullptr});
-    // What lasts for the process: a registered component, the handles' tables of worlds, command buffers and queries,
+    // What lasts for the process: registered components, the handles' tables of worlds, command buffers and queries,
     // made by the first of each, and the thread's arena, which recording sorts in.
     cog_component allocated = cog_component_register("allocated", 16);
+    cog_component other = cog_component_register("allocated_other", 8);
     cog_arena *arena = cog_get_thread_arena();
     size_t mark = cog_arena_mark(arena);
     cog_arena_alloc(arena, 1, 1);
@@ -185,7 +186,7 @@ TEST_CHILD(destroys_a_full_world) {
     cog_query_destroy(cog_query_create(world, (cog_term[]){{allocated, COG_TERM_WITHOUT}}, 1));
     cog_query_create(world, nullptr, 0);
     buffer = cog_world_get_command_buffer(world);
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM}, nullptr, 1, nullptr);
+    cog_command_buffer_create_entities(buffer, 1, &other, nullptr, 1, nullptr);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
     CHECK(live > before + 3);
