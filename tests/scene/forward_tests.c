@@ -3,7 +3,7 @@
 // process; then, each in a child stepping an offscreen cog_test_run, a stale scene logged inside it, every scene drawn
 // in creation order with no render callback from the first frame, a callback replacing that until it is set to NULL,
 // a destroyed scene dropping out, one color pass per camera in order with no group 2, a game's own pipeline giving the
-// forward pipeline's pixels, and a custom and a forward pipeline drawing one frame, each scene prepared once.
+// forward pipeline's pixels, and a custom and a forward pipeline drawing one frame, each scene's GPU work done once.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -36,36 +36,46 @@ TEST(rendering_scene_0_forward_logs_nothing_and_keeps_the_last_error) {
 
 #include "offscreen.h"
 
-// ---- what the children share: scenes of quads in their instance data's colour, seen by orthographic cameras
+// ---- what the children share: scenes of quads in their instance component's colour, seen by orthographic cameras
 
 static cog_gfx_shader colored_shader;
 static cog_material colored_material;
 
-// The shader and the material drawing each node in its instance data's linear colour, settling once there is a device.
+// The shader and the material drawing each entity in its instance component's linear colour, settling once there is
+// a device.
 static void make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
-    colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
-                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
+    colored_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
+                                                                      .shader = colored_shader,
+                                                                      .instance_component = sized_component(16),
+                                                                  });
 }
 
-// A node of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.
-static cog_legacy_node quad(cog_scene in, float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
-    cog_legacy_node node = cog_legacy_node_create(in, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_legacy_node_set_material(node, colored_material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, y, z}, cog_quat_identity(), (cog_vec3){w, h, 1});
+// An entity of in made with count components of values, through a buffer drained at once.
+static cog_entity entity_of(cog_world in, const cog_component *components, const void *const *values, uint32_t count) {
+    cog_entity entity;
+    cog_command_buffer buffer = cog_world_get_command_buffer(in);
+    cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
+    drain(in, buffer);
+    return entity;
+}
+
+// An entity of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.
+static cog_entity quad(cog_world in, float x, float y, float z, float w, float h, cog_color color, uint32_t layers) {
+    const cog_transform transform = {{x, y, z}, cog_quat_identity(), {w, h, 1}};
+    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
-    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(linear));
-    cog_legacy_node_set_layers(node, layers);
-    return node;
+    const cog_visibility visibility = {true, layers};
+    return entity_of(
+        in, (const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16), COG_VISIBILITY},
+        (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
 }
 
-// A camera node of in at the origin, looking down -Z, with camera.
-static cog_legacy_node camera_of(cog_scene in, cog_camera camera) {
-    cog_legacy_node node = cog_legacy_node_create(in, (cog_legacy_node){});
-    cog_legacy_node_set_camera(node, &camera);
-    return node;
+// A camera entity of in at the origin, looking down -Z, with camera.
+static cog_entity camera_of(cog_world in, cog_camera camera) {
+    const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    return entity_of(in, (const cog_component[]){COG_TRANSFORM, COG_CAMERA}, (const void *const[]){&transform, &camera},
+                     2);
 }
 
 // An orthographic camera, one unit a pixel of the target.
@@ -74,31 +84,40 @@ static cog_legacy_node camera_of(cog_scene in, cog_camera camera) {
 static const cog_color red = {255, 0, 0, 255}, green = {0, 255, 0, 255}, blue = {0, 0, 255, 255},
                        black = {0, 0, 0, 255};
 
-// The world, in layer 1 over blue: a red node 200 by 100 at the centre.
-static void make_world(cog_scene in) {
+// The world, in layer 1 over blue: a red entity 200 by 100 at the centre.
+static void make_world(cog_world in) {
     camera_of(in, (cog_camera){PIXELS, .clear_color = blue});
     quad(in, 0, 0, -10, 200, 100, red, 1);
 }
 
-// A UI of layers, keeping the colour under it: green nodes 50 by 50 behind the world's red one and beside it.
-static void make_ui(cog_scene in, uint32_t layers, int32_t order, bool keep_depth) {
+// A UI of layers, keeping the colour under it: green entities 50 by 50 behind the world's red one and beside it.
+static void make_ui(cog_world in, uint32_t layers, int32_t order, bool keep_depth) {
     camera_of(in, (cog_camera){PIXELS, .layers = layers, .order = order, .keep_color = true, .keep_depth = keep_depth,
                                .clear_color = black});
     quad(in, 0, 0, -20, 50, 50, green, layers);
     quad(in, 200, 0, -20, 50, 50, green, layers);
 }
 
-// The world, then a UI scene created after it, drawn over it.
+// The world, then a UI scene created after it, drawn over it, and their worlds.
 static cog_scene world, ui;
+static cog_world world_world, ui_world;
 
 static void make_world_then_ui(void) {
-    world = cog_scene_create(cog_world_create());
-    make_world(world);
-    ui = cog_scene_create(cog_world_create());
-    make_ui(ui, 1, 0, false);
+    world_world = cog_world_create();
+    world = cog_scene_create(world_world);
+    make_world(world_world);
+    ui_world = cog_world_create();
+    ui = cog_scene_create(ui_world);
+    make_ui(ui_world, 1, 0, false);
 }
 
-// The UI over the world: its depth cleared, its node behind the world's shows over it.
+// The update callback: both scenes' updates, as a game's ends with; the UI's while it lives.
+static void update_both(void *) {
+    cog_scene_update(world);
+    cog_scene_update(ui);
+}
+
+// The UI over the world: its depth cleared, its entity behind the world's shows over it.
 #define UI_OVER_WORLD {AT(0, 0), GREEN}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
 // ---- with no render callback, every scene with the forward pipeline, in the order they were created
@@ -144,15 +163,17 @@ static void rendering_by_default(void) {
     PROBE(UI_OVER_WORLD);
     // A destroyed scene drops out.
     cog_scene_destroy(ui);
+    ui = (cog_scene){};
     PROBE({AT(0, 0), RED}, {AT(200, 0), BLUE}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE});
 }
 
 BODY(rendering_by_default)
 
 TEST_CHILD(renders_by_default) {
-    // Set up as a game's main() does before cog_run: the world, then a UI scene created after it.
+    // Set up as a game's main() does before cog_run: the world, then a UI scene created after it, updated each update.
     make_colored();
     make_world_then_ui();
+    cog_on_update(update_both, nullptr);
     run_offscreen(body_rendering_by_default);
 }
 
@@ -167,27 +188,31 @@ TEST(with_no_render_callback_scenes_made_before_the_loop_draw_in_creation_order_
 static cog_scene cameraless;
 
 static void render_with_cameraless(void *, cog_gfx_texture target) {
+    cog_scene_update(cameraless);
+    cog_scene_update(scene);
     cog_scene_render_forward(cameraless, target);
     cog_scene_render_forward(scene, target);
 }
 
 static void passing_per_camera(void) {
-    scene = cog_scene_create(cog_world_create());
-    cameraless = cog_scene_create(cog_world_create());
-    quad(cameraless, 0, 0, -10, 100, 100, red, 1);
+    scene_world = cog_world_create();
+    scene = cog_scene_create(scene_world);
+    cog_world cameraless_world = cog_world_create();
+    cameraless = cog_scene_create(cameraless_world);
+    quad(cameraless_world, 0, 0, -10, 100, 100, red, 1);
     // Made in another order than they draw in.
-    cog_legacy_node third = camera_of(scene, (cog_camera){PIXELS, .order = 2, .keep_color = true});
-    cog_legacy_node first = camera_of(scene, (cog_camera){PIXELS, .order = -1});
-    cog_legacy_node second = camera_of(scene, (cog_camera){PIXELS, .order = 1, .keep_color = true});
+    cog_entity third = camera_of(scene_world, (cog_camera){PIXELS, .order = 2, .keep_color = true});
+    cog_entity first = camera_of(scene_world, (cog_camera){PIXELS, .order = -1});
+    cog_entity second = camera_of(scene_world, (cog_camera){PIXELS, .order = 1, .keep_color = true});
     cog_scene_inspect(true);
     CHECK(cog_test_step());
     const cog_scene_inspected_pass *p = passes_drawn(3);
     if (!p) return;
-    const cog_legacy_node expected[] = {first, second, third};
+    const cog_entity expected[] = {first, second, third};
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_STR("color", p[i].name);
         CHECK_EQ_UINT(scene.id, p[i].scene.id);
-        CHECK_EQ_UINT(expected[i].id, cog_scene_entity_node(p[i].camera).id);
+        CHECK(same_entity(expected[i], p[i].camera));
         CHECK_EQ_UINT(0, p[i].binding_count);
     }
 }
@@ -211,14 +236,13 @@ TEST(the_forward_pipeline_draws_one_color_pass_per_camera_in_order_with_no_group
 // The game's own depth texture, the target's size.
 static cog_gfx_texture own_depth;
 
-// The forward pipeline as a game would write it: prepared, then a color pass per camera in order, into the camera's
-// own target or the one given, through own_depth.
-static void render_own_pipeline(cog_scene drawn, cog_gfx_texture target) {
-    cog_scene_prepare(drawn);
+// The forward pipeline as a game would write it: a color pass per camera of drawn, over in, in order, into the
+// camera's own target or the one given, through own_depth.
+static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture target) {
     uint32_t count;
     const cog_entity *cameras = cog_scene_get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = cog_legacy_node_get_camera(cog_scene_entity_node(cameras[i]));
+        const cog_camera *camera = cog_entity_read(in, cameras[i], COG_CAMERA);
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",
@@ -236,8 +260,9 @@ static void render_own_pipeline(cog_scene drawn, cog_gfx_texture target) {
 static bool own_pipeline;
 
 static void render_forward_or_own(void *, cog_gfx_texture target) {
+    cog_scene_update(scene);
     if (own_pipeline)
-        render_own_pipeline(scene, target);
+        render_own_pipeline(scene, scene_world, target);
     else
         cog_scene_render_forward(scene, target);
     probe_read(target);
@@ -250,13 +275,15 @@ static void make_own_depth(void) {
                                                                .render_target = true});
 }
 
-// The world and a UI in layer 2 of one scene, the UI keeping the world's depth, so its node behind the red one hides.
+// The world and a UI in layer 2 of one scene, the UI keeping the world's depth, so its entity behind the red one
+// hides.
 #define WORLD_UNDER_UI {AT(0, 0), RED}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
 static void drawing_own_pipeline(void) {
-    scene = cog_scene_create(cog_world_create());
-    make_world(scene);
-    make_ui(scene, 2, 1, true);
+    scene_world = cog_world_create();
+    scene = cog_scene_create(scene_world);
+    make_world(scene_world);
+    make_ui(scene_world, 2, 1, true);
     make_own_depth();
     CHECK(settle_shader(colored_shader));
     PROBE(WORLD_UNDER_UI);
@@ -272,16 +299,18 @@ TEST_CHILD(forward_draws_own_pipeline) {
     run_offscreen(body_drawing_own_pipeline);
 }
 
-TEST(a_games_own_pipeline_of_prepare_get_cameras_get_camera_and_draw_with_its_own_depth_gives_the_forward_pipelines_pixels) {
+TEST(a_games_own_pipeline_of_get_cameras_its_cameras_and_draw_with_its_own_depth_gives_the_forward_pipelines_pixels) {
     struct test_child child;
     SPAWN(forward_draws_own_pipeline, &child);
     check_child(&child);
 }
 
-// ---- one frame: a scene drawn by a game's own pipeline and another by the forward one, each prepared once
+// ---- one frame: a scene drawn by a game's own pipeline and another by the forward one, each's GPU work done once
 
 static void render_own_then_forward(void *, cog_gfx_texture target) {
-    render_own_pipeline(world, target);
+    cog_scene_update(world);
+    cog_scene_update(ui);
+    render_own_pipeline(world, world_world, target);
     cog_scene_render_forward(ui, target);
     probe_read(target);
 }
@@ -291,7 +320,7 @@ static void mixing_pipelines(void) {
     make_own_depth();
     CHECK(settle_shader(colored_shader));
     PROBE(UI_OVER_WORLD);
-    // A step's frame prepares each scene once, and uploads group 0 once for each one's camera.
+    // A step's frame does each scene's GPU work once, and uploads group 0 once for each one's camera.
     uint64_t prepared = cog_scene_frames_prepared(), uploads = cog_scene_group_0_uploads();
     CHECK(cog_test_step());
     CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
@@ -306,7 +335,7 @@ TEST_CHILD(mixes_pipelines) {
     run_offscreen(body_mixing_pipelines);
 }
 
-TEST(in_one_frame_a_scene_drawn_by_a_games_own_pipeline_and_another_by_the_forward_one_both_appear_each_prepared_once) {
+TEST(in_one_frame_a_scene_drawn_by_a_games_own_pipeline_and_another_by_the_forward_one_both_appear_each_done_once) {
     struct test_child child;
     SPAWN(mixes_pipelines, &child);
     check_child(&child);

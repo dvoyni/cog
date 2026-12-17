@@ -722,7 +722,7 @@ Text:
 
 Time and animation:
 
-- Each scene has a clock. `cog_scene_update` advances it by the real time since its previous update, multiplied by the scene's time scale. A time scale of 0 pauses the scene. A scene not updated keeps its time.
+- Each scene has a clock. `cog_scene_update` advances it by the real time since its previous update, or since the scene was made for its first, multiplied by the scene's time scale. A time scale of 0 pauses the scene. A scene not updated keeps its time.
 - An animation is a resource: a block of data on the GPU plus a duration. Scene does not interpret the data; the material's shader does. So built-in and user animations are the same thing: `cog:shaders/sprite` reads the flipbook format, `cog:shaders/lit` will read the skeletal format, and a user shader can define its own, such as vertex animation textures or a waving flag.
 - An animation's data also stays in CPU memory, since keyframes are small: each `cog_scene_update` packs the data of every animation its entities play, each once, which the frame's first draw uploads into group 0's `animation_data`, and again after a device loss. An entity's `data_offset` is where its animation's data starts there, in `u32`s.
 - Playing an animation only stores its start time, taken from the scene clock, with its speed and whether it loops. Shaders get the scene time and each entity's animation fields, and compute the frame or pose from the time since the start. Nothing changes on the CPU while an animation plays.

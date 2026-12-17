@@ -17,10 +17,9 @@
 // chunk.
 //
 // Each instance component a material names has a buffer too, of its size per slot, which a sync copies a chunk's into
-// where the chunk is new to its range or its value was stamped since: the chunk's column of the component, else the
-// first bytes of its column of the legacy instance data's stand-in, where its stamp counts instead, else zeros, which
-// only a row arriving or leaving changes. A component named for the first time makes the buffers again, so every chunk
-// is copied into its buffer as into the others'.
+// where the chunk is new to its range or its value was stamped since: the chunk's column of the component, else zeros,
+// which only a row arriving or leaving changes. A component named for the first time makes the buffers again, so every
+// chunk is copied into its buffer as into the others'.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -272,9 +271,7 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
     ecs_chunk *block = chunk->base;
     ecs_table *table = r->table;
     const char *own = ecs_chunk_column(table, block, column->component);
-    cog_component standin = cog_scene_legacy_instance();
-    const char *legacy = own ? nullptr : ecs_chunk_column(table, block, standin);
-    uint64_t version = stamped(table, block, own ? column->component : legacy ? standin : COG_MESH);
+    uint64_t version = stamped(table, block, own ? column->component : COG_MESH);
     if (r->copied && version <= r->copied) return;
     if (own) {
         copy_into(column->buffer, column->size, &column->upload, r, chunk->count, own);
@@ -282,9 +279,6 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
     }
     unsigned char *bytes = memset(cog_arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
                                   (size_t)chunk->count * column->size);
-    uint32_t cut = column->size < cog_scene_legacy_instance_size ? column->size : cog_scene_legacy_instance_size;
-    for (uint32_t row = 0; legacy && row < chunk->count; row++)
-        memcpy(bytes + (size_t)row * column->size, legacy + (size_t)row * cog_scene_legacy_instance_size, cut);
     copy_into(column->buffer, column->size, &column->upload, r, chunk->count, bytes);
 }
 

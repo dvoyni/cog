@@ -13,14 +13,6 @@
 constexpr float default_fov_y_degrees = 60, default_near = 0.1f, default_far = 1000.0f;
 constexpr float default_ortho_near = -1000.0f, default_ortho_far = 1000.0f;
 
-void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera) {
-    cog_scene_node_write(node, COG_CAMERA, camera, __func__);
-}
-
-const cog_camera *cog_legacy_node_get_camera(cog_legacy_node node) {
-    return cog_scene_node_get(node, COG_CAMERA, __func__);
-}
-
 void cog_scene_cameras_free(cog_scene_cameras *cameras) {
     if (cameras->arena) cog_arena_destroy(cameras->arena);
     cog_free(cameras->rendered);
@@ -222,18 +214,4 @@ bool cog_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixe
 
 bool cog_camera_get_target_pixel(cog_scene scene, cog_entity camera, cog_vec3 world_position, cog_vec2 *pixel) {
     return target_pixel_of(scene, camera, world_position, pixel, __func__);
-}
-
-bool cog_legacy_node_get_camera_ray(cog_legacy_node camera_node, cog_vec2 target_pixel, cog_ray *ray) {
-    if (ray) *ray = (cog_ray){};
-    if (!cog_scene_node_usable(camera_node, __func__)) return false;
-    return ray_of(cog_legacy_node_get_scene(camera_node), cog_scene_node_entity(camera_node), target_pixel, ray,
-                  __func__);
-}
-
-bool cog_legacy_node_get_camera_target_pixel(cog_legacy_node camera_node, cog_vec3 world_position, cog_vec2 *pixel) {
-    if (pixel) *pixel = (cog_vec2){};
-    if (!cog_scene_node_usable(camera_node, __func__)) return false;
-    return target_pixel_of(cog_legacy_node_get_scene(camera_node), cog_scene_node_entity(camera_node), world_position,
-                           pixel, __func__);
 }
