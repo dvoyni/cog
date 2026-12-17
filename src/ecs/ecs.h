@@ -47,6 +47,14 @@ typedef struct ecs_chunk {
 
 static_assert(sizeof(ecs_chunk) <= ECS_CHUNK_HEADER_SIZE, "a chunk's header fits before its ids");
 
+typedef struct ecs_query ecs_query;
+
+// A removal query watching a table: rows leaving the table go to its buffer's group.
+typedef struct ecs_watcher {
+    ecs_query *query;
+    uint32_t group;
+} ecs_watcher;
+
 struct ecs_table {
     cog_component *components; // ascending
     uint32_t *offsets;         // each component's column from its chunk's start, in components' order; 0 for a tag
@@ -58,6 +66,8 @@ struct ecs_table {
     ecs_table *next_in_bucket; // in its world's hash
     ecs_edge *edges;           // in the order first used
     uint32_t edge_count, edge_capacity;
+    ecs_watcher *watchers;     // the removal queries matching it, in no order
+    uint32_t watcher_count, watcher_capacity;
 };
 
 static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
@@ -66,6 +76,15 @@ static inline cog_entity *ecs_chunk_ids(ecs_chunk *chunk) {
 
 // Whether a row of these components fits a chunk beside its id.
 bool ecs_row_fits(const cog_component *components, uint32_t count);
+
+// The rows a chunk of these components holds, in this order, each column after the ids' ECS_COLUMN_ALIGN bytes
+// aligned; 0 where one row does not fit. offsets gets each component's column's, 0 for a tag.
+uint32_t ecs_chunk_layout(const cog_component *components, uint32_t count, uint32_t *offsets);
+
+// A block of ECS_CHUNK_SIZE bytes, ECS_COLUMN_ALIGN bytes aligned, its header zeroed but for its allocation, and its
+// release.
+ecs_chunk *ecs_chunk_alloc(void);
+void ecs_chunk_free(ecs_chunk *chunk);
 
 typedef struct ecs_world ecs_world;
 
@@ -109,11 +128,41 @@ void ecs_command_buffers_destroy(ecs_world *world);
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
 // makes their handles stale.
-typedef struct ecs_query ecs_query;
-
 void ecs_queries_match(ecs_world *world, ecs_table *table);
 void ecs_queries_forget(ecs_world *world, ecs_table *table);
 void ecs_queries_destroy(ecs_world *world);
+
+// Removal buffers (architecture.md, ECS, Changes). A query of a COG_TERM_REMOVED term watches every table it matches;
+// a row leaving one and losing any of its REMOVED terms' components, by a destruction or a move, is copied first into
+// the query's buffer, its id and its terms' values. The buffer's chunks are laid out as the query's terms are: the ids'
+// column at ECS_CHUNK_HEADER_SIZE, then each term's but excluded ones', its capacity fitting them all. Its rows are
+// grouped by the optional terms they had, a group's offset of one they lacked being COG_NO_COLUMN, so each group's
+// chunks are ordinary cog_chunks of its offsets. cog_query_chunks hands out every group's rows, and its next call, or
+// the first row buffered after, empties the groups, keeping their blocks.
+typedef struct ecs_removal_group {
+    uint32_t *offsets;  // as cog_chunk gives them: the ids' column's, then each term's
+    ecs_chunk **chunks; // the first used hold rows, every one but the last used full; the rest are blocks kept
+    uint32_t used, chunk_count;
+} ecs_removal_group;
+
+typedef struct ecs_removals {
+    uint32_t capacity;       // rows per chunk
+    uint32_t *term_offsets;  // each term's column in the layout, COG_NO_COLUMN for an excluded one, 0 for a tag
+    ecs_removal_group *groups;
+    uint32_t group_count;
+    bool handed_out;         // its rows were handed out, to be emptied before any is buffered or handed out again
+} ecs_removals;
+
+// A query's removal buffer; NULL for 0, a stale query or one of no REMOVED term. Code in ecs that consumes departed
+// rows itself, as the tree does for COG_NODE, makes a query of a REMOVED term with cog_query_create, reads each group's
+// used chunks here, then empties the buffer with ecs_removals_empty, its blocks kept, rather than walking it with
+// cog_query_chunks.
+ecs_removals *ecs_query_removals(cog_query query);
+void ecs_removals_empty(ecs_removals *removals);
+
+// Buffers row of chunk, a chunk of table, for each removal query watching table whose REMOVED components target does
+// not all have, before the row leaves; target is NULL for a destruction. Nothing is paid where none watches.
+void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const ecs_table *target);
 
 // Stamps (architecture.md, ECS, Changes). A world's version goes up at each cog_query_chunks, cog_entity_write and
 // drain; a stamp sets a chunk's column to the version of the call that made it, never lowering it, so a query whose
