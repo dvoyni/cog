@@ -9,7 +9,8 @@
 //
 // A chunk new to its range copies every column. After that, its world transforms are copied where its
 // cog_world_transform was stamped since its last copy, and its layers where its cog_visibility was, or, without one,
-// where its COG_MESH was, as a row arriving or leaving stamps every column. An entity's animations are packed into
+// where its COG_MESH was, as a row arriving or leaving stamps every column, and its sprites' cog_sprite_data, as it is,
+// where it was stamped, in the chunks carrying it. An entity's animations are packed into
 // the frame's animation data, which moves their data offsets as what plays changes, so each sync computes every
 // chunk's, keeps a copy of what it uploaded, and copies a chunk's where they differ. A still entity thus uploads
 // nothing after its first frame. A device loss, or the buffers outgrown, makes the buffers again and copies every
@@ -18,9 +19,8 @@
 // Each instance component a material names has a buffer too, of its size per slot, which a sync copies a chunk's into
 // where the chunk is new to its range or its value was stamped since: the chunk's column of the component, else the
 // first bytes of its column of the legacy instance data's stand-in, where its stamp counts instead, else zeros, which
-// only a row arriving or leaving changes. A legacy sprite node's CogSprite read from the stand-in is given its slot,
-// so cog:wgsl/sprite finds its animation. A component named for the first time makes the buffers again, so every
-// chunk is copied into its buffer as into the others'.
+// only a row arriving or leaving changes. A component named for the first time makes the buffers again, so every chunk
+// is copied into its buffer as into the others'.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -28,7 +28,6 @@
 #include "scene/scene.h"
 #include "cog.h"
 
-#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -37,6 +36,7 @@ static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {
     [COG_SCENE_COLUMN_WORLD] = sizeof(cog_mat4),
     [COG_SCENE_COLUMN_LAYERS] = sizeof(uint32_t),
     [COG_SCENE_COLUMN_ANIMATION] = sizeof(cog_scene_gpu_animations),
+    [COG_SCENE_COLUMN_SPRITE] = sizeof(cog_sprite_data),
 };
 
 static_assert(sizeof(cog_scene_gpu_animations) == 48);
@@ -100,6 +100,7 @@ static const cog_term terms[] = {
     [COG_SCENE_MIRROR_VISIBILITY] = {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     [COG_SCENE_MIRROR_BOUNDS] = {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     [COG_SCENE_MIRROR_ANIMATION] = {COG_ANIMATION_STATE, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    [COG_SCENE_MIRROR_SPRITE] = {COG_SPRITE_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
 };
 
 cog_scene_mirror *cog_scene_mirror_make(cog_world world) {
@@ -265,8 +266,7 @@ static void copy(cog_scene_mirror *mirror, cog_scene_column column, const range 
 
 // Copies what of chunk, r's, column holds where it changed since r's last copy, gathered in arena where it is not
 // chunk's own column of the component.
-static void copy_instances(instance_column *column, const range *r, const cog_chunk *chunk, cog_arena *arena,
-                           const char *call) {
+static void copy_instances(instance_column *column, const range *r, const cog_chunk *chunk, cog_arena *arena) {
     ecs_chunk *block = chunk->base;
     ecs_table *table = r->table;
     const char *own = ecs_chunk_column(table, block, column->component);
@@ -281,16 +281,8 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
     unsigned char *bytes = memset(cog_arena_alloc(arena, (size_t)chunk->count * column->size, 16), 0,
                                   (size_t)chunk->count * column->size);
     uint32_t cut = column->size < cog_scene_legacy_instance_size ? column->size : cog_scene_legacy_instance_size;
-    for (uint32_t row = 0; legacy && row < chunk->count; row++) {
-        unsigned char *slot = bytes + (size_t)row * column->size;
-        memcpy(slot, legacy + (size_t)row * cog_scene_legacy_instance_size, cut);
-        cog_legacy_node node = cog_scene_entity_node(ecs_chunk_ids(block)[row]);
-        if (column->size < sizeof(cog_scene_sprite) || !cog_scene_node_carries(node, COG_SCENE_SPRITE) ||
-            !cog_scene_sprite_whole(node, call))
-            continue;
-        uint32_t at = r->start + row;
-        memcpy(slot + offsetof(cog_scene_sprite, node), &at, sizeof at);
-    }
+    for (uint32_t row = 0; legacy && row < chunk->count; row++)
+        memcpy(bytes + (size_t)row * column->size, legacy + (size_t)row * cog_scene_legacy_instance_size, cut);
     copy_into(column->buffer, column->size, &column->upload, r, chunk->count, bytes);
 }
 
@@ -313,6 +305,10 @@ static void copy_chunk(cog_scene_mirror *mirror, range *r, const cog_chunk *chun
         for (uint32_t row = 0; row < chunk->count; row++) layers[row] = visibilities ? visibilities[row].layers : 1;
         copy(mirror, COG_SCENE_COLUMN_LAYERS, r, chunk->count, layers);
     }
+    // Only chunks that carry cog_sprite_data copy it, read as the C struct lays it out.
+    const cog_sprite_data *sprites = cog_chunk_column(chunk, COG_SCENE_MIRROR_SPRITE);
+    if (sprites && (fresh || stamped(r->table, block, COG_SPRITE_DATA) > r->copied))
+        copy(mirror, COG_SCENE_COLUMN_SPRITE, r, chunk->count, sprites);
     const cog_animation_state *states = cog_chunk_column(chunk, COG_SCENE_MIRROR_ANIMATION);
     // Without cog_animation_state, its rows are zero, as uploaded already.
     if (!states && chunk->count <= r->animated) return;
@@ -371,7 +367,7 @@ void cog_scene_mirror_sync(cog_scene_mirror *mirror, const cog_scene_animation_d
         size_t mark = cog_arena_mark(arena);
         copy_chunk(mirror, r, &chunks[at], data, arena, call);
         for (uint32_t c = 0; c < mirror->instance_count; c++)
-            copy_instances(&mirror->instances[c], r, &chunks[at], arena, call);
+            copy_instances(&mirror->instances[c], r, &chunks[at], arena);
         cog_arena_reset_to(arena, mark);
         r->copied = world->version;
         mirror->starts[at] = r->start;

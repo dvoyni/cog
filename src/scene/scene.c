@@ -40,7 +40,6 @@ static const struct {
 // Each kind's record, beside the component that holds what the game gave, if any.
 static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
-    [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
 };
 
 static const cog_component kind_components[COG_SCENE_KIND_COUNT] = {
@@ -77,6 +76,7 @@ typedef struct scene {
     uint32_t node_capacity;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_derived *derived;
+    cog_scene_sprites *sprites;
     cog_scene_sounds *sounds;
     cog_query queries[COG_SCENE_QUERY_COUNT];
     cog_scene_render *render;
@@ -253,6 +253,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
+    s->sprites = cog_scene_sprites_make(world);
     s->sounds = cog_scene_sounds_make(world);
     for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++)
         s->queries[which] = cog_query_create(world, query_terms[which].terms, query_terms[which].count);
@@ -286,6 +287,7 @@ void cog_scene_destroy(cog_scene id) {
     cog_free(s->nodes);
     cog_command_buffer_discard(s->buffer);
     cog_scene_derived_free(s->derived);
+    cog_scene_sprites_free(s->sprites);
     cog_scene_sounds_free(s->sounds);
     for (cog_scene_query which = 0; which < COG_SCENE_QUERY_COUNT; which++) cog_query_destroy(s->queries[which]);
     s->ecs->scene = nullptr;
@@ -297,6 +299,11 @@ void cog_scene_destroy(cog_scene id) {
 void cog_scene_tree_settle(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) ecs_tree_settle(s->ecs);
+}
+
+void cog_scene_sprites_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) cog_scene_sprites_update(s->sprites, s->buffer);
 }
 
 void cog_scene_derive(cog_scene id, const char *call) {
