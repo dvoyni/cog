@@ -104,7 +104,8 @@ static bool draw_post(void *payload, uint32_t index) {
 // The ray's origin, at the left of the meshes at their middle's height.
 static const cog_vec3 ray_origin = {-6.5f, 0.6f, -1.5f};
 
-static void update(void *) {
+static void update(void *payload) {
+    (void)payload;
     seconds += 1.0f / RATE;
 
     // Axes at the origin, 1.5 long.
@@ -193,13 +194,13 @@ int main(void) {
     cog_camera view = {.projection = COG_CAMERA_PERSPECTIVE, .fov_y = cog_deg_to_rad(50), .layers = PICKED | GROUND,
                        .clear_color = {14, 16, 24, 255}};
     cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_CAMERA},
-                                       (const void *[]){&eye, &view}, 2, nullptr);
+                                       (const void *[]){&eye, &view}, 2, NULL);
 
     // A directional light slanting from the front left, lighting both layers.
     cog_transform sun_transform = {{0}, cog_quat_from_euler(cog_deg_to_rad(-50), cog_deg_to_rad(-35), 0), one};
     cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = PICKED | GROUND};
     cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_LIGHT},
-                                       (const void *[]){&sun_transform, &sun}, 2, nullptr);
+                                       (const void *[]){&sun_transform, &sun}, 2, NULL);
 
     // The ground: the plane stretched to 40 by 30, in the layer the ray leaves out, a little below the axes, so they
     // are not lost in it. It has no name, so no label or box.
@@ -216,7 +217,7 @@ int main(void) {
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 
-    cog_on_update(update, nullptr);
+    cog_on_update(update, NULL);
     cog_run();
     return 0;
 }
