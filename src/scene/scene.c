@@ -9,11 +9,8 @@
 // creation, which a reparented node's place among its siblings follows.
 //
 // What a node keeps beyond its components, and each attachment kind's table, are the scene's own, by entity index: its
-// user data and material instance data, its world transform once computed, its records, and which kinds it carries.
-//
-// Each node keeps its world transform once computed. A change to a node's local transform or parent marks it and its
-// subtree, and a read computes the marked nodes from its node up to the first unmarked one, top down; the rest of a
-// subtree waits for its own reads. A marked node's subtree is always marked too, so marking stops where it finds one.
+// user data and material instance data, its records, and which kinds it carries. Its world transform is composed on
+// request, as cog_entity_world_transform's; the update derives cog_world_transform (transform.c).
 //
 // Node and scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and
 // render reads them, never at once. So nothing here locks, and a call from a background job's item does nothing.
@@ -54,11 +51,9 @@ static void (*const record_releases[COG_SCENE_KIND_COUNT])(void *record) = {
 // A node's own: its entity's generation, 0 at an index holding no node of the scene.
 typedef struct node {
     uint32_t generation;
-    bool marked; // its world transform is to be computed again
     uint64_t user_data;
     uint32_t kinds;                         // a bit per cog_scene_kind it carries
     uint32_t records[COG_SCENE_KIND_COUNT]; // its record's index in each kind's table it carries
-    cog_mat4 world; // its world transform, unless marked
     // Its material instance data as written so far, from offset 0; what was never written reads zero.
     unsigned char *instance;
     uint32_t instance_size;
@@ -73,6 +68,7 @@ typedef struct scene {
     node *nodes; // by entity index
     uint32_t node_capacity;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
+    cog_scene_derived *derived;
     cog_scene_render *render;
     cog_scene_debug debug;
 } scene;
@@ -87,8 +83,6 @@ static struct {
 
 // For core's stale-handle message only.
 static const cog_handles nodes_named = {.name = "node"};
-
-static uint64_t computed; // world transforms computed so far
 
 static bool same(cog_entity a, cog_entity b) {
     return a.index == b.index && a.generation == b.generation;
@@ -180,7 +174,7 @@ static cog_entity new_node(scene *s, cog_entity parent) {
         memset(s->nodes + s->node_capacity, 0, (capacity - s->node_capacity) * sizeof *s->nodes);
         s->node_capacity = capacity;
     }
-    s->nodes[entity.index] = (node){.generation = entity.generation, .marked = true};
+    s->nodes[entity.index] = (node){.generation = entity.generation};
     return entity;
 }
 
@@ -213,56 +207,16 @@ static void forget(scene *s, node *n) {
     *n = (node){};
 }
 
-// The node after entity in a walk of top's subtree, depth first, {0} past it: entity's first child, unless skip, else
-// the next sibling of entity or of the nearest node above it, below top.
-static cog_entity walk_next(const scene *s, cog_entity entity, cog_entity top, bool skip) {
-    cog_entity next = skip ? (cog_entity){} : links_of(s, entity)->first_child;
+// The node after entity in a walk of top's subtree, depth first, {0} past it: entity's first child, else the next
+// sibling of entity or of the nearest node above it, below top.
+static cog_entity walk_next(const scene *s, cog_entity entity, cog_entity top) {
+    cog_entity next = links_of(s, entity)->first_child;
     while (!next.index && !same(entity, top)) {
         const cog_node *links = links_of(s, entity);
         next = links->next_sibling;
         if (!next.index) entity = links->parent;
     }
     return next;
-}
-
-// Marks top's world transform and its subtree's to be computed again, skipping subtrees already marked, and those of
-// nodes not s's.
-static void mark(scene *s, cog_entity top) {
-    for (cog_entity entity = top; entity.index;) {
-        node *n = node_of(s, entity);
-        bool skip = !n || n->marked;
-        if (n) n->marked = true;
-        entity = walk_next(s, entity, top, skip);
-    }
-}
-
-// entity's world transform, computing it and the marked nodes above it first.
-static cog_mat4 world_of(scene *s, cog_entity entity) {
-    node *n = node_of(s, entity);
-    if (!n->marked) return n->world;
-    uint32_t depth = 0;
-    for (cog_entity above = entity; above.index; above = links_of(s, above)->parent) {
-        const node *at = node_of(s, above);
-        if (!at || !at->marked) break;
-        depth++;
-    }
-    cog_arena *arena = cog_get_thread_arena();
-    size_t start = cog_arena_mark(arena);
-    cog_entity *path = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, depth);
-    path[0] = entity;
-    for (uint32_t i = 1; i < depth; i++) path[i] = links_of(s, path[i - 1])->parent;
-    while (depth) {
-        cog_entity at = path[--depth];
-        const cog_transform *t = component_of(s, at, COG_TRANSFORM);
-        cog_mat4 local = cog_mat4_trs(t->position, t->rotation, t->scale);
-        const node *parent = node_of(s, links_of(s, at)->parent);
-        node *child = node_of(s, at);
-        child->world = parent ? cog_mat4_mul(parent->world, local) : local;
-        child->marked = false;
-        computed++;
-    }
-    cog_arena_reset_to(arena, start);
-    return n->world;
 }
 
 // Scenes.
@@ -288,6 +242,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->ecs = ecs;
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
+    s->derived = cog_scene_derived_make(world);
     s->render = cog_scene_render_make();
     s->debug.layers = UINT32_MAX;
     ecs->scene = s;
@@ -317,6 +272,7 @@ void cog_scene_destroy(cog_scene id) {
     for (uint32_t i = 0; i < s->node_capacity; i++) cog_free(s->nodes[i].instance);
     cog_free(s->nodes);
     cog_command_buffer_discard(s->buffer);
+    cog_scene_derived_free(s->derived);
     s->ecs->scene = nullptr;
     cog_scene_render_free(s->render);
     cog_scene_debug_free(&s->debug);
@@ -326,6 +282,11 @@ void cog_scene_destroy(cog_scene id) {
 void cog_scene_tree_settle(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) ecs_tree_settle(s->ecs);
+}
+
+void cog_scene_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) cog_scene_derived_update(s->derived, s->buffer);
 }
 
 cog_legacy_node cog_scene_get_root(cog_scene id) {
@@ -362,7 +323,7 @@ void cog_legacy_node_destroy(cog_legacy_node id) {
         cog_fail_at_call(__func__, "node 0x%016" PRIx64 " is its scene's root, which cannot be destroyed", id.id);
         return;
     }
-    for (cog_entity entity = top; entity.index; entity = walk_next(s, entity, top, false)) {
+    for (cog_entity entity = top; entity.index; entity = walk_next(s, entity, top)) {
         node *below = node_of(s, entity);
         if (below) forget(s, below);
     }
@@ -420,7 +381,6 @@ void cog_legacy_node_set_parent(cog_legacy_node id, cog_legacy_node parent_id) {
     cog_entity after = links_of(s, parent)->last_child;
     while (after.index && after.generation > entity.generation) after = links_of(s, after)->prev_sibling;
     cog_node_set_parent_after(s->world, entity, parent, after);
-    mark(s, entity);
 }
 
 cog_legacy_node cog_legacy_node_get_parent(cog_legacy_node id) {
@@ -506,7 +466,7 @@ bool cog_scene_node_drawn(cog_legacy_node id, uint32_t layers) {
 
 // Transforms.
 
-// Sets the node id names' local transform, its parts given, and marks its subtree.
+// Sets the node id names' local transform, its parts given.
 static void set_transform(cog_legacy_node id, const cog_vec3 *position, const cog_quat *rotation, const cog_vec3 *scale,
                           const char *call) {
     node *n;
@@ -518,7 +478,6 @@ static void set_transform(cog_legacy_node id, const cog_vec3 *position, const co
     if (rotation) t.rotation = *rotation;
     if (scale) t.scale = *scale;
     put(s, entity, COG_TRANSFORM, &t);
-    mark(s, entity);
 }
 
 // The node id names' local transform, {0} for one that cannot be used.
@@ -558,11 +517,7 @@ cog_vec3 cog_legacy_node_get_scale(cog_legacy_node id) {
 cog_mat4 cog_legacy_node_get_world_transform(cog_legacy_node id) {
     node *n;
     scene *s = find(id, __func__, &n);
-    return s ? world_of(s, cog_scene_node_entity(id)) : (cog_mat4){};
-}
-
-uint64_t cog_scene_world_transforms_computed(void) {
-    return computed;
+    return s ? cog_entity_world_transform(s->world, cog_scene_node_entity(id)) : (cog_mat4){};
 }
 
 // Components and attachments.

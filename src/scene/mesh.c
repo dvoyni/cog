@@ -83,6 +83,7 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     mesh *m = object;
     __atomic_store_n(&m->destroyed, true, __ATOMIC_RELEASE);
+    cog_scene_bounds_changed();
     cog_loop_queue(let_go_queued, &m, sizeof m);
 }
 
@@ -140,6 +141,7 @@ static bool settle(mesh *m) {
         if (!first) cog_loop_queue(destroy_parts_queued, &m->drawn, sizeof m->drawn);
         m->drawn = v.drawn;
         m->bounds = v.bounds;
+        cog_scene_bounds_changed();
         if (!first) continue;
         cog_gfx_made_add(&m->made, m->handle, m, lose);
         cog_resource_ready(m->handle, m);
@@ -552,6 +554,16 @@ bool cog_scene_mesh_lost(cog_mesh mesh) {
     bool lost = m && m->lost;
     cog_mutex_unlock(&lock);
     return lost;
+}
+
+bool cog_scene_mesh_bounds(cog_mesh mesh, cog_box *bounds) {
+    cog_resource_state state;
+    cog_mutex_lock(&lock);
+    struct mesh *m = cog_resource_object(mesh.id, &cog_scene_mesh_resource, nullptr, &state, nullptr);
+    bool ready = m && state == COG_RESOURCE_READY;
+    if (ready) *bounds = m->bounds;
+    cog_mutex_unlock(&lock);
+    return ready;
 }
 
 const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call) {

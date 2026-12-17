@@ -33,6 +33,10 @@ void cog_scene_node_write(cog_legacy_node node, cog_component component, const v
 // Brings scene's world's tree up to the nodes its drains placed and removed: each update's first step.
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
+// Derives scene's world's world transforms, shown and bounds below what changed, through scene's own buffer, with
+// cog_scene_derived_update: the update's step after its sprites and texts set their meshes.
+void cog_scene_derive(cog_scene scene, const char *call);
+
 // Attachments. Each kind keeps a table of its own per scene, packed, of the nodes carrying it and the record scene
 // keeps for each beside the component that holds what the game gave: removing one moves the last into its place. A
 // node holds a bit per kind it carries and its index in that kind's table. Adding a kind is a new entry here and its
@@ -86,9 +90,26 @@ bool cog_scene_node_shown(cog_legacy_node node);
 // layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
 bool cog_scene_node_drawn(cog_legacy_node node, uint32_t layers);
 
-// How many world transforms have been computed so far, across every scene: for tests, which see a read of an unchanged
-// node compute none.
-uint64_t cog_scene_world_transforms_computed(void);
+// Derivation (transform.c; architecture.md, Scene, Transforms and visibility): the queries a scene keeps to derive
+// cog_world_transform, with shown, and cog_bounds below what changed, made with the scene and freed with it.
+typedef struct cog_scene_derived cog_scene_derived;
+
+cog_scene_derived *cog_scene_derived_make(cog_world world);
+void cog_scene_derived_free(cog_scene_derived *derived);
+
+// The update's derivation, after its tree is settled and its meshes set: gives cog_world_transform to each entity with
+// cog_transform and cog_bounds to each of those whose mesh is ready, takes them from those that no longer qualify,
+// through buffer, applied at once, then computes them top down for the entities in the chunks whose cog_transform,
+// cog_node or cog_visibility were stamped since its last call, and their subtrees, and the bounds of those whose mesh
+// changed, or of every one where a mesh's bounds or a flipbook's frames changed since.
+void cog_scene_derived_update(cog_scene_derived *derived, cog_command_buffer buffer);
+
+// Tells every scene's next derivation that a mesh's bounds or a flipbook's frames changed outside it, so each entity's
+// bounds are derived again. Any thread.
+void cog_scene_bounds_changed(void);
+
+// A ready mesh's bounds in *bounds: false, silently, while it is not ready, and for 0 or a stale handle.
+bool cog_scene_mesh_bounds(cog_mesh mesh, cog_box *bounds);
 
 // The axis-aligned box around box's eight corners under m, computed by Arvo's method.
 static inline cog_box cog_scene_box_transform(cog_box box, cog_mat4 m) {
