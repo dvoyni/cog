@@ -47,7 +47,7 @@ cog_world cog_scene_world(cog_scene scene, const char *call);
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
 // Derives scene's world's world transforms, shown and bounds below what changed, through scene's own buffer, with
-// cog_scene_derived_update: the update's step after its sprites are derived and its texts set their meshes.
+// cog_scene_derived_update: the update's step after its sprites and texts are derived.
 void cog_scene_derive(cog_scene scene, const char *call);
 
 // Attachments. Each kind keeps a table of its own per scene, packed, of the nodes carrying it and the record scene
@@ -106,8 +106,8 @@ typedef enum cog_scene_query {
 constexpr uint32_t cog_scene_legacy_instance_size = 128;
 cog_component cog_scene_legacy_instance(void);
 
-// A component of size bytes for legacy materials to name as their instance component, such as the sprite and text
-// materials' and v0.1.0 tests', registered at the first call for size, until the node API goes.
+// A component of size bytes for legacy materials to name as their instance component, such as v0.1.0 tests',
+// registered at the first call for size, until the node API goes.
 cog_component cog_scene_legacy_instance_component(uint32_t size);
 
 // scene's world, {0} if scene cannot be used.
@@ -338,11 +338,11 @@ cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 // "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
-// The mesh kind's record: on a text node, its text, which owns the glyph mesh its COG_MESH names once its first text is
-// whole (text.c). Removing the record lets go of the text, mesh and all.
-typedef struct cog_scene_text cog_scene_text;
+// The mesh kind's record: on a legacy text node, the text it owns, laid out by font, which its entity's cog_text
+// shows (text.c). Removing the record destroys the text.
 typedef struct cog_scene_node_mesh {
-    cog_scene_text *text; // NULL but on a text node
+    cog_gfx_text text; // 0 but on a text node
+    cog_gfx_font font;
 } cog_scene_node_mesh;
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
@@ -458,7 +458,7 @@ cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name,
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
 // blending, writing no depth, instance_component as its instance component, and the atlas's texture, with the embedded
 // sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite entity's
-// for its sprite's atlas, with none, a text node's for its font's (architecture.md, Scene, Sprites and Text). The
+// for its sprite's atlas, with none, a text entity's for its font's (architecture.md, Scene, Sprites and Text). The
 // update's.
 cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
                                       const char *call);
@@ -524,14 +524,15 @@ cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *reco
 // range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
 // cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
 // without one; its cog_scene_gpu_animations, a CogAnimations, zero playing nothing; and, as cog:wgsl/sprite reads it,
-// its cog_sprite_data, a CogSprite, copied only for the chunks that carry it. Beside them, a buffer per instance
+// its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it, its cog_text_data, a CogText, of the same size,
+// copied only for the chunks that carry either. Beside them, a buffer per instance
 // component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
 // component, else the first bytes of its legacy instance data's stand-in, else zeros.
 typedef enum cog_scene_column {
     COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
     COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
     COG_SCENE_COLUMN_ANIMATION, // @group(0) @binding(7) animations
-    COG_SCENE_COLUMN_SPRITE,    // @group(0) @binding(8) sprites, cog:wgsl/sprite's
+    COG_SCENE_COLUMN_SPRITE_OR_TEXT, // @group(0) @binding(8) sprites, cog:wgsl/sprite's, or texts, cog:wgsl/text's
     COG_SCENE_COLUMN_COUNT,
 } cog_scene_column;
 
@@ -544,6 +545,7 @@ typedef enum cog_scene_mirror_term {
     COG_SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
     COG_SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
     COG_SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
+    COG_SCENE_MIRROR_TEXT,       // cog_text_data, optional
 } cog_scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes.
@@ -628,6 +630,23 @@ static inline uint32_t cog_scene_flipbook_frame_at(const cog_scene_flipbook_fram
 const cog_scene_flipbook_frame *cog_scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
                                                       const char *call);
 
+// Entities waiting for what they show to be ready, each listed once (scene.c): the sprites' and the texts'.
+typedef struct cog_scene_waiting {
+    cog_entity *entities;
+    uint32_t count, capacity;
+    uint32_t *listed; // by entity index: the generation of the entity listed there, 0 for none
+    uint32_t listed_capacity;
+} cog_scene_waiting;
+
+// Lists entity, of a world of index_count entity indices, unless it is listed.
+void cog_scene_waiting_add(cog_scene_waiting *waiting, uint32_t index_count, cog_entity entity);
+
+// Unlists every entity listed, giving their count: they stay in waiting->entities, in order, each until an add takes
+// its place, so a walk over them may list each again as it goes.
+uint32_t cog_scene_waiting_take(cog_scene_waiting *waiting);
+
+void cog_scene_waiting_free(cog_scene_waiting *waiting);
+
 // Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites): the queries and the waiting entities a scene keeps
 // to derive what its world's cog_sprite components need, made with the scene and freed with it.
 typedef struct cog_scene_sprites cog_scene_sprites;
@@ -654,24 +673,32 @@ cog_box cog_scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animati
 // of a flipbook it plays keeps its own.
 constexpr uint32_t cog_scene_sprite_pixel_size = 1u << 31;
 
-// Text nodes (text.c; api.md, scene; architecture.md, Scene, Text). A text node's mesh record keeps the text, font and
-// style asked for, laid out once its font is ready, at once or by a prepare; the layout's glyph mesh replaces the one
-// drawn, with the font's material and CogText, once every glyph it needs is rasterized, so a text appears whole.
+// Texts (text.c; api.md, scene; architecture.md, Scene, Text): the queries, the glyph meshes and the waiting entities
+// a scene keeps to derive what its world's cog_text components need, made with the scene and freed with it, its glyph
+// meshes destroyed with it.
+typedef struct cog_scene_texts cog_scene_texts;
 
-// Lets go of record's text, destroying the mesh it owns, as the record goes or takes a mesh of the game's.
-void cog_scene_text_release(cog_scene_node_mesh *record);
+cog_scene_texts *cog_scene_texts_make(cog_world world);
+void cog_scene_texts_free(cog_scene_texts *texts);
 
-// Brings the text nodes among the mesh table's records up to date for a prepare: each laid out once its font is
-// ready, and its layout drawn once its glyphs are rasterized. The render callback's.
-void cog_scene_text_prepare(const cog_scene_table *meshes, const char *call);
+// The update's texts, after its sprites and before its derivation, through buffer, applied at once: each entity whose
+// cog_text changed since the last update, or whose text was waiting for its glyph mesh, given its text's glyph mesh,
+// its font's text material unless it has its own, and its cog_text_data once the text is whole, its mesh taken until
+// then; each entity that lost its cog_text stripped of what scene derived, a material of its own staying; and each
+// glyph mesh brought up to its text's last whole layout, made again after a device loss once its glyphs are back.
+void cog_scene_texts_update(cog_scene_texts *texts, cog_command_buffer buffer);
 
-// After a device loss, before the prepare: each text node among the mesh table's records whose glyph mesh went with the
-// device is laid out again, so it draws nothing until its font has rasterized its glyphs again and its mesh is made
-// again, whole, in the same handle. The render callback's.
-void cog_scene_text_lose(const cog_scene_table *meshes);
+// The texts step of scene's update (scene.c), with scene's own buffer.
+void cog_scene_texts_derive(cog_scene scene, const char *call);
 
-// How many glyph meshes text nodes have built so far, each once its glyphs are rasterized, across every scene: for
-// tests, which see a mesh rebuilt once per change of text, font or style and on no other frame.
+// Destroys the text of mesh_record, a cog_scene_node_mesh, as the record goes.
+void cog_scene_text_release(void *mesh_record);
+
+// Ends node's text, as it takes a mesh of the game's or none: its record's text destroyed and its cog_text removed.
+void cog_scene_text_end(cog_legacy_node node, const char *call);
+
+// How many glyph meshes scenes have built so far, each once its text's glyphs are all there: for tests, which see a
+// mesh built once per whole layout of its text and on no other frame.
 uint64_t cog_scene_text_meshes_built(void);
 
 // An sRGB-encoded channel made linear, as colours reach shaders.

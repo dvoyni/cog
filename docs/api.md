@@ -269,7 +269,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
-| `cog:wgsl/text` | WGSL source | `CogText`, the text instance data, and functions for SDF, bitmap and pixel glyphs |
+| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, and functions for SDF, bitmap and pixel glyphs |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by a node with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
@@ -284,6 +284,7 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
 - A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv, atlas_texture, atlas_sampler)`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `atlas_texture` at the glyph's UV and page, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, a node's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
@@ -1412,8 +1413,9 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
 //                                                                 // offset, start, speed, duration (0 = none), loop;
 //                                                                 // fade start and length
-//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data; declared
-//                                                                 // by #include cog:wgsl/sprite
+//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
+//                                                                 // by #include cog:wgsl/sprite; or, sharing it,
+//   @group(0) @binding(8) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
@@ -1537,6 +1539,21 @@ typedef struct cog_sprite {
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
+// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline
+// of the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one
+// of per text and shares between every entity showing it, the text material of the text's font unless it has a
+// material of its own, which stays, and cog_text_data; on its removal, it takes them away, a material of its own
+// staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
+// first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
+// text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
+// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 8.
+typedef struct cog_text {
+    cog_gfx_text text;
+    cog_color    color;           // multiplies the text: white shows it as it is
+    cog_color    outline_color;
+    float        outline_width;   // SDF fonts only: ems, clamped to the font's max_outline; 0 = none
+} cog_text;
+
 // Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
 // entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
 typedef struct cog_world_transform {
@@ -1561,6 +1578,17 @@ typedef struct cog_sprite_data {
     uint32_t   reserved;
 } cog_sprite_data;
 
+// A text's CogText in "cog:wgsl/text", which the text shader reads, on each entity carrying cog_text whose text has
+// been whole.
+typedef struct cog_text_data {
+    float    color[4];           // linear RGB and alpha
+    float    outline_color[4];   // linear RGB and alpha
+    float    outline_width;      // ems, up to max_outline
+    float    max_outline;        // the font's widest outline in ems; 0 for bitmap and pixel fonts
+    uint32_t rendering;          // the font's cog_gfx_font_rendering
+    uint32_t reserved[5];        // so it fills a slot of group 0's binding 8, as cog_sprite_data does
+} cog_text_data;
+
 COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
                   offsetof(cog_camera, layers) == 48 && offsetof(cog_camera, clear_color) == 56 &&
                   offsetof(cog_camera, keep_depth) == 61, "cog_camera's layout");
@@ -1584,6 +1612,11 @@ COG_STATIC_ASSERT(sizeof(cog_sprite_data) == 64 && offsetof(cog_sprite_data, nin
                   offsetof(cog_sprite_data, size) == 32 && offsetof(cog_sprite_data, pivot) == 40 &&
                   offsetof(cog_sprite_data, page) == 48 && offsetof(cog_sprite_data, flags) == 52 &&
                   offsetof(cog_sprite_data, color) == 56, "cog_sprite_data's layout");
+COG_STATIC_ASSERT(sizeof(cog_text) == 24 && offsetof(cog_text, color) == 8 && offsetof(cog_text, outline_color) == 12 &&
+                  offsetof(cog_text, outline_width) == 16, "cog_text's layout");
+COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline_color) == 16 &&
+                  offsetof(cog_text_data, outline_width) == 32 && offsetof(cog_text_data, rendering) == 40,
+                  "cog_text_data's layout");
 
 // Animation on entities: each call takes the entity's scene, whose clock it plays by, and writes its
 // cog_animation_state at once, adding it where the entity has none, which moves the entity's row as a drain does,
@@ -1726,14 +1759,13 @@ void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color);   
 // size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
 //   cog_animation_get_flipbook_frame(run, cog_legacy_node_get_animation_time(node))
-// Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
-// destroyed with the node or once it is given another mesh; and the scene's text material for the font
-// ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
-// ("cog:wgsl/text": color, outline color and width); a custom text material's fields follow it, from offset
-// COG_TEXT_INSTANCE_SIZE.
-// The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
-// before. A font whose id still loads is no error: the text is laid out once it is ready.
-#define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16
+// Text: gives the node's entity cog_text, of a cog_gfx_text the node owns, laid out by font in style, in the colour and
+// outline kept, white and none until set, which the scene's update turns into the glyph mesh, the text material and
+// cog_text_data as for any entity. The same font lays the node's text out again, its glyphs drawn before kept until the
+// new layout is whole; another font takes a text of its own, the node drawing nothing until it is whole. The text goes
+// with the node, or once the node is given another mesh. A custom text material reads CogText through "cog:wgsl/text",
+// and its own fields are its instance component, as any material's. A font whose id still loads is no error: the text
+// is laid out once it is ready.
 void cog_legacy_node_set_text(cog_legacy_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style);
 // Kept through changes of text; a node with no text logs.
 void cog_legacy_node_set_text_color(cog_legacy_node node, cog_color color);                  // default white

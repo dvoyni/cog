@@ -1,10 +1,9 @@
-// cog:shaders/text: a text node's glyph quads, from its font's atlas, in its colour and outline (api.md, scene;
+// cog:shaders/text: a text entity's glyph quads, from its font's atlas, in its colour and outline (api.md, scene;
 // architecture.md, Scene, Text), as cog:wgsl/text lays them out.
 
 #include cog:wgsl/scene
 #include cog:wgsl/text
 
-@group(0) @binding(2) var<storage> instances: array<CogText>;
 @group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;
 @group(1) @binding(1) var atlas_sampler: sampler;
 
@@ -23,5 +22,5 @@ struct Glyph {
 
 @fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {
     let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;
-    return cog_text_color(instances[cog_slot(glyph.instance)], sample);
+    return cog_text_color(cog_text(glyph.instance), sample);
 }
