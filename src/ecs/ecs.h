@@ -225,13 +225,8 @@ struct ecs_world {
     ecs_stamp *writes;       // cog_entity_write's pending stamps
     uint32_t write_count, write_capacity;
 
-    // The entities drains placed, created or moved to another table, in the order applied, ids only, the same for
-    // every component; ecs_tree_settle reads and empties it.
-    cog_entity *placed;
-    uint32_t placed_count, placed_capacity;
-
     cog_entity first_root, last_root; // the tree's, {0} for none
-    cog_query tree_removals;          // ecs_tree_create's
+    cog_query tree_removals, tree_arrivals; // ecs_tree_create's
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.
@@ -253,13 +248,13 @@ void ecs_entity_free(ecs_world *world, cog_entity entity);
 // The record of a reserved or alive entity; NULL for {0}, a stale id or another world's.
 ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity);
 
-// The tree (architecture.md, ECS, The tree), which tree.c defines. ecs_tree_create makes world's query of a REMOVED term
-// on COG_NODE, as the world is made, so no node's departure is missed. ecs_tree_settle brings the links up to what the
-// drains since its last call did: each departed node, destroyed or stripped of cog_node, is spliced out of its siblings,
-// its children becoming roots in order; then each entity on the placed list carrying a cog_node not yet linked is
-// linked last under the parent its value names, in the list's order, and the list is emptied. It stamps cog_node where
-// links change, and does nothing where no node arrived or left. The node functions settle first; so does the scene
-// update.
+// The tree (architecture.md, ECS, The tree), which tree.c defines. ecs_tree_create makes world's queries of a REMOVED
+// and a CHANGED term on COG_NODE, as the world is made, so no node's arrival or departure is missed. ecs_tree_settle
+// brings the links up to what the drains since its last call did: each departed node, destroyed or stripped of
+// cog_node, is spliced out of its siblings, its children becoming roots in order; then each node not yet linked, in
+// the chunks stamped since, where a drain's arrivals are, is linked last under the parent its value names, in the order
+// of the generations of their ids. It stamps cog_node where links change, and links nothing where no node arrived or
+// left. The node functions settle first; so does the scene update.
 void ecs_tree_create(ecs_world *world, cog_world handle);
 void ecs_tree_settle(ecs_world *world);
 

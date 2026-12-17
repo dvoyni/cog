@@ -118,20 +118,65 @@ TEST(a_node_given_cog_node_by_a_command_goes_last_under_its_parent_its_links_ign
     CHECK_EQ_UINT(0, drain(world, buffer));
     CHECK(!cog_node_get_parent(world, plains[0]).index);
 
-    // Added in the order 1, 0: placed, and so linked, in that order. Links in a value are the settle's to write.
+    // Added in the order 1, 0, but linked by their generations, 0 first. Links in a value are the settle's to write.
     buffer = cog_world_get_command_buffer(world);
     cog_node value = {.parent = parent, .first_child = first, .next_sibling = first, .prev_sibling = parent};
     cog_command_buffer_add(buffer, &plains[1], 1, COG_NODE, &value);
     cog_command_buffer_add(buffer, &plains[0], 1, COG_NODE, &value);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHILDREN_ARE(world, parent, first, plains[1], plains[0]);
-    NO_CHILDREN(world, plains[1]);
+    CHILDREN_ARE(world, parent, first, plains[0], plains[1]);
+    NO_CHILDREN(world, plains[0]);
 
     // A linked node moved to another table stays where it is.
     buffer = cog_world_get_command_buffer(world);
     cog_command_buffer_add(buffer, &first, 1, score_component, nullptr);
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHILDREN_ARE(world, parent, first, plains[1], plains[0]);
+    CHILDREN_ARE(world, parent, first, plains[0], plains[1]);
+    cog_world_destroy(world);
+}
+
+TEST(an_entity_given_cog_node_by_an_add_beside_new_nodes_is_linked_by_its_older_generation) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity root = create_node(world, none);
+    cog_entity old;
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, &score_component, nullptr, 1, &old);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+
+    cog_entity before, after;
+    buffer = cog_world_get_command_buffer(world);
+    record_nodes(buffer, root, 1, 0, &before);
+    cog_command_buffer_add(buffer, &old, 1, COG_NODE, &(cog_node){.parent = root});
+    record_nodes(buffer, root, 1, tag_component, &after);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    CHILDREN_ARE(world, root, old, before, after);
+
+    cog_node_set_parent_after(world, old, root, before);
+    CHILDREN_ARE(world, root, before, old, after);
+    cog_world_destroy(world);
+}
+
+TEST(a_drain_touching_no_node_table_makes_the_settle_link_nothing) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity root = create_node(world, none);
+    cog_entity child = create_node(world, root);
+    cog_world_first_root(world); // settled
+    cog_query changed = cog_query_create(world, &(cog_term){COG_NODE, COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
+    uint32_t count;
+    cog_query_chunks(changed, &count);
+    CHECK_EQ_UINT(1, count);
+
+    cog_entity plain;
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(buffer, 1, &score_component, nullptr, 1, &plain);
+    CHECK_EQ_UINT(0, drain(world, buffer));
+    CHILDREN_ARE(world, none, root);
+    CHILDREN_ARE(world, root, child);
+    cog_query_chunks(changed, &count); // nothing the settles stamped
+    CHECK_EQ_UINT(0, count);
+    cog_query_destroy(changed);
     cog_world_destroy(world);
 }
 
