@@ -20,14 +20,14 @@
 // ---- calls refused, stale scenes and handle 0
 
 TEST(a_new_scene_is_at_time_0) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     CHECK_EQ_FLOAT(0, cog_scene_get_time(scene), 0);
     cog_scene_destroy(scene);
 }
 
 TEST(preparing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_prepare: valid only inside the render callback");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     uint64_t prepared = cog_scene_frames_prepared();
     cog_scene_prepare(scene);
     CHECK_EQ_STR("cog_scene_prepare: valid only inside the render callback", cog_get_last_error());
@@ -39,7 +39,7 @@ TEST(preparing_a_scene_outside_the_render_callback_does_nothing_and_sets_the_las
 TEST(a_time_scale_that_is_not_a_finite_number_is_refused_and_keeps_the_scale) {
     EXPECT_ERROR("cog_scene_set_time_scale: scale is nan, not a finite number");
     EXPECT_ERROR("cog_scene_set_time_scale: scale is inf, not a finite number");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_set_time_scale(scene, NAN);
     CHECK_EQ_STR("cog_scene_set_time_scale: scale is nan, not a finite number", cog_get_last_error());
     cog_scene_set_time_scale(scene, INFINITY);
@@ -51,7 +51,7 @@ TEST(a_stale_scene_is_logged_by_the_clock_and_ambient_calls_and_handle_0_is_igno
     EXPECT_ERROR("cog_scene_set_time_scale: scene 0x");
     EXPECT_ERROR("cog_scene_get_time: scene 0x");
     EXPECT_ERROR("cog_scene_set_ambient_light: scene 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_destroy(scene);
     char expected[96];
     snprintf(expected, sizeof expected, "cog_scene_set_time_scale: scene 0x%016llx is stale",
@@ -176,6 +176,44 @@ TEST(a_scene_prepared_twice_and_drawn_by_two_pipelines_in_a_frame_advances_its_c
     check_child(&child);
 }
 
+// ---- updated by the game in each update: the clock advanced once a frame, the prepare running no update of its
+// own
+
+static uint32_t scene_updates;
+
+static void update_scene(void *) {
+    cog_scene_update(scene);
+    scene_updates++;
+}
+
+static void updating(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_on_update(update_scene, nullptr);
+    double time = cog_scene_get_time(scene);
+    uint64_t prepared = cog_scene_frames_prepared();
+    STEP_TO(time + 0.25);
+    STEP_TO(time + 0.5);
+    // Each step ran several updates at the default rate, each updating the scene, and one prepare.
+    CHECK(scene_updates > 2);
+    CHECK_EQ_UINT(prepared + 2, cog_scene_frames_prepared());
+    cog_on_update(nullptr, nullptr);
+    // With the updates stopped, the prepare updates the scene itself.
+    STEP_TO(time + 0.75);
+}
+
+BODY(updating)
+
+TEST_CHILD(updates_once) {
+    cog_on_render(render, nullptr);
+    run_in_quarters(body_updating);
+}
+
+TEST(a_scene_updated_in_each_of_a_frames_updates_advances_its_clock_once_a_frame_and_a_prepare_updates_one_left_alone) {
+    struct test_child child;
+    SPAWN(updates_once, &child);
+    check_child(&child);
+}
+
 // ---- a stale scene prepared in the render callback is logged
 
 static cog_scene stale;
@@ -185,7 +223,7 @@ static void render_stale(void *, cog_gfx_texture) {
 }
 
 static int preparing_stale(void *) {
-    stale = cog_scene_create();
+    stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     return cog_test_step() ? 0 : 1;
 }

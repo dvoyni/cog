@@ -54,7 +54,7 @@ TEST(an_animation_with_no_data_is_created_into_a_new_resource_id_and_destroyed) 
 // ---- playing outside a render: the scene's time stays 0
 
 TEST(a_node_playing_nothing_or_an_animation_on_a_scene_never_rendered_reads_time_0) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(node), 0);
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
@@ -71,7 +71,7 @@ TEST(a_fade_or_speed_that_is_not_a_finite_number_of_0_or_more_is_refused_and_set
     EXPECT_ERROR("cog_legacy_node_play_animation: fade_seconds is -1, not a finite number of 0 or more");
     EXPECT_ERROR("cog_legacy_node_play_animation: fade_seconds is nan, not a finite number of 0 or more");
     EXPECT_ERROR("cog_legacy_node_set_animation_speed: speed is inf, not a finite number");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
     cog_legacy_node_play_animation(node, animation, true, -1);
@@ -92,7 +92,7 @@ TEST(a_stale_animation_or_node_played_does_nothing_and_is_logged_and_handle_0_is
     EXPECT_ERROR("cog_legacy_node_set_animation_speed: node 0x");
     EXPECT_ERROR("cog_legacy_node_stop_animation: node 0x");
     EXPECT_ERROR("cog_legacy_node_get_animation_time: node 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_animation stale = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
     cog_animation_destroy(stale);
@@ -102,7 +102,7 @@ TEST(a_stale_animation_or_node_played_does_nothing_and_is_logged_and_handle_0_is
              (unsigned long long)stale.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
     // Nothing was attached: the node plays nothing.
-    CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
+    CHECK(!cog_scene_node_read(node, COG_ANIMATION_STATE));
     cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
     cog_legacy_node gone = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(gone);
@@ -123,14 +123,14 @@ TEST(a_stale_animation_or_node_played_does_nothing_and_is_logged_and_handle_0_is
     cog_legacy_node_stop_animation((cog_legacy_node){});
     CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time((cog_legacy_node){}), 0);
     CHECK_EQ_STR(expected, cog_get_last_error());
-    CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
+    CHECK(!cog_scene_node_read(node, COG_ANIMATION_STATE));
     cog_animation_destroy(animation);
     cog_scene_destroy(scene);
 }
 
 TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_logged) {
     EXPECT_ERROR("cog_legacy_node_play_animation: resource 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_resource empty = cog_new_resource_id();
     cog_legacy_node_play_animation(node, (cog_animation){empty.id}, true, 0);
@@ -138,7 +138,7 @@ TEST(an_animation_handle_holding_another_type_or_nothing_is_not_played_and_is_lo
     snprintf(expected, sizeof expected, "cog_legacy_node_play_animation: resource 0x%016llx holds no animation",
              (unsigned long long)empty.id);
     CHECK_EQ_STR(expected, cog_get_last_error());
-    CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
+    CHECK(!cog_scene_node_read(node, COG_ANIMATION_STATE));
     cog_scene_destroy(scene);
 }
 
@@ -157,12 +157,12 @@ TEST(animation_node_calls_from_a_background_job_do_nothing_and_log_it) {
     EXPECT_ERROR("cog_legacy_node_set_animation_speed: scene and node calls do nothing in a background job");
     EXPECT_ERROR("cog_legacy_node_stop_animation: scene and node calls do nothing in a background job");
     EXPECT_ERROR("cog_legacy_node_get_animation_time: scene and node calls do nothing in a background job");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_job job = cog_job_run(animate_node, &node, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
     cog_job_release(job);
-    CHECK(!cog_scene_get_record(node, COG_SCENE_ANIMATION, "test"));
+    CHECK(!cog_scene_node_read(node, COG_ANIMATION_STATE));
     cog_scene_destroy(scene);
 }
 

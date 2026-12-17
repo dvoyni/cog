@@ -125,6 +125,11 @@ typedef struct ecs_command_buffer ecs_command_buffer;
 
 void ecs_command_buffers_destroy(ecs_world *world);
 
+// Applies a taken buffer's commands at once, as a drain would apply it alone, leaving the world's queue as it is, and
+// empties it, still taken: scene's own buffer, which the legacy node calls apply as they record. The number of
+// commands dropped; 0, failing call, for a stale buffer.
+uint32_t ecs_command_buffer_apply(cog_command_buffer buffer, const char *call);
+
 // Queries, which query.c defines. ecs_queries_match matches a table just made against world's queries;
 // ecs_queries_forget drops a table about to be freed from those that matched it; ecs_queries_destroy frees world's and
 // makes their handles stale.
@@ -227,6 +232,11 @@ struct ecs_world {
 
     cog_entity first_root, last_root; // the tree's, {0} for none
     cog_query tree_removals, tree_arrivals; // ecs_tree_create's
+
+    // The scene over the world, NULL for none, and what destroys it as the world goes, given it as its payload
+    // (architecture.md, Scene): ecs knows nothing else of it.
+    void *scene;
+    void (*scene_destroy)(void *payload);
 };
 
 // The world a handle holds: NULL for {0}, silently, and for a stale world, failing call.

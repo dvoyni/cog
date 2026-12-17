@@ -85,7 +85,7 @@ static void check_draws(const expected_draw *expected, uint32_t count) {
         const cog_scene_inspected_draw *draw = &pass->draws[i];
         CHECK_EQ_UINT(expected[i].material.id, draw->material.id);
         CHECK_EQ_UINT(expected[i].count, draw->instance_count);
-        for (uint32_t j = 0; j < expected[i].count; j++) CHECK_EQ_UINT(expected[i].nodes[j].id, draw->nodes[j].id);
+        for (uint32_t j = 0; j < expected[i].count; j++) CHECK_EQ_UINT(expected[i].nodes[j].id, cog_scene_entity_node(draw->entities[j]).id);
     }
     CHECK_EQ_UINT(0, pass->culled_count);
 }
@@ -157,7 +157,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_STR("color", pass->name);
     CHECK_EQ_UINT(scene.id, pass->scene.id);
     uint32_t count;
-    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].id, pass->camera_node.id);
+    CHECK_EQ_UINT(cog_scene_get_cameras(scene, &count)[0].id, cog_scene_entity_node(pass->camera).id);
     CHECK_EQ_UINT(1, pass->layers);
     CHECK_EQ_UINT(0, pass->binding_count);
     CHECK_EQ_UINT(1, pass->draw_count);
@@ -167,7 +167,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_UINT(material.id, draw->material.id);
     CHECK_EQ_UINT(columns * rows, draw->instance_count);
     // All at one depth: in tree order.
-    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, draw->nodes[i].id);
+    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, cog_scene_entity_node(draw->entities[i]).id);
 }
 
 BODY(drawing_a_thousand)
@@ -186,9 +186,9 @@ TEST(a_thousand_nodes_sharing_a_mesh_and_a_material_are_one_draw_each_at_its_pla
 // ---- culled to the frustum, the next frame after a move in or out
 
 // Whether node is among the count nodes of list.
-static bool listed(cog_legacy_node node, const cog_legacy_node *list, uint32_t count) {
+static bool listed(cog_legacy_node node, const cog_entity *list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        if (list[i].id == node.id) return true;
+        if (cog_scene_entity_node(list[i]).id == node.id) return true;
     return false;
 }
 
@@ -206,12 +206,12 @@ static void culling(void) {
     const cog_scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(2, pass->culled_count);
-    CHECK_EQ_UINT(outside.id, pass->culled[0].id);
-    CHECK_EQ_UINT(deep.id, pass->culled[1].id);
+    CHECK_EQ_UINT(outside.id, cog_scene_entity_node(pass->culled[0]).id);
+    CHECK_EQ_UINT(deep.id, cog_scene_entity_node(pass->culled[1]).id);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(2, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(inside.id, pass->draws[0].nodes[0].id);
-    CHECK_EQ_UINT(crossing.id, pass->draws[0].nodes[1].id);
+    CHECK_EQ_UINT(inside.id, cog_scene_entity_node(pass->draws[0].entities[0]).id);
+    CHECK_EQ_UINT(crossing.id, cog_scene_entity_node(pass->draws[0].entities[1]).id);
     // Moved in and out in an update: so drawn and culled the next frame.
     cog_legacy_node_set_position(outside, (cog_vec3){0, 0, 0});
     cog_legacy_node_set_position(inside, (cog_vec3){-1000, 0, 0});
@@ -222,8 +222,8 @@ static void culling(void) {
     CHECK(listed(inside, pass->culled, 2));
     CHECK(listed(deep, pass->culled, 2));
     CHECK_EQ_UINT(2, pass->draws[0].instance_count);
-    CHECK_EQ_UINT(outside.id, pass->draws[0].nodes[0].id);
-    CHECK_EQ_UINT(crossing.id, pass->draws[0].nodes[1].id);
+    CHECK_EQ_UINT(outside.id, cog_scene_entity_node(pass->draws[0].entities[0]).id);
+    CHECK_EQ_UINT(crossing.id, cog_scene_entity_node(pass->draws[0].entities[1]).id);
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE});
     // A perspective camera 500 above the plane sees 923 to each side at its distance: one node crosses that edge,
     // one lies past it, and one is behind the camera.
@@ -243,8 +243,8 @@ static void culling(void) {
     CHECK(listed(crossing, pass->culled, 2));
     CHECK_EQ_UINT(2, pass->draws[0].instance_count);
     // At one depth: in tree order.
-    CHECK_EQ_UINT(inside.id, pass->draws[0].nodes[0].id);
-    CHECK_EQ_UINT(deep.id, pass->draws[0].nodes[1].id);
+    CHECK_EQ_UINT(inside.id, cog_scene_entity_node(pass->draws[0].entities[0]).id);
+    CHECK_EQ_UINT(deep.id, cog_scene_entity_node(pass->draws[0].entities[1]).id);
 }
 
 BODY(culling)

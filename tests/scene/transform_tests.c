@@ -42,7 +42,7 @@ static cog_mat4 expected_world(cog_legacy_node node) {
 }
 
 TEST(a_new_node_has_position_0_the_identity_rotation_and_scale_1_and_its_parents_world_transform) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_transform(parent, (cog_vec3){1, 2, 3}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.7f),
                            (cog_vec3){2, 3, 4});
@@ -56,7 +56,7 @@ TEST(a_new_node_has_position_0_the_identity_rotation_and_scale_1_and_its_parents
 }
 
 TEST(each_parts_setter_changes_only_its_part_and_the_getters_return_what_was_set_also_after_set_transform) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_quat turn = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 0.5f);
     cog_quat tilt = cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -0.3f);
@@ -91,7 +91,7 @@ TEST(each_parts_setter_changes_only_its_part_and_the_getters_return_what_was_set
 }
 
 TEST(after_a_parent_moves_or_a_node_moves_to_another_parent_its_subtree_reads_new_world_transforms_at_once) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node b = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node moved = cog_legacy_node_create(scene, a);
@@ -132,7 +132,7 @@ static uint64_t read_subtree(cog_legacy_node top) {
 }
 
 TEST(reading_unchanged_world_transforms_computes_nothing_and_a_change_computes_only_the_node_and_its_subtree) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node root = cog_scene_get_root(scene);
     cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node a1 = cog_legacy_node_create(scene, a);
@@ -187,7 +187,7 @@ static void remember(void *, cog_log_level level, const char *message) {
     } while (0)
 
 TEST(the_parts_setters_given_a_stale_node_change_nothing_and_log_and_the_getters_log) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node stale = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(stale);
     cog_legacy_node reused = cog_legacy_node_create(scene, (cog_legacy_node){});
@@ -239,7 +239,7 @@ static bool set_parts(void *payload, uint32_t) {
 }
 
 TEST(the_parts_setters_from_a_background_job_do_nothing_and_log_it) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_on_log(remember, nullptr);
     logged_count = 0;

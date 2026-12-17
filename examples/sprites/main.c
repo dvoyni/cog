@@ -384,7 +384,7 @@ int main(void) {
     run = cog_animation_get(RUN_SHEET);
 
     // One unit is one screen pixel, the origin at the window's centre, +Y up; the stage scales art pixels by the zoom.
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}});
     stage = cog_legacy_node_create(scene, (cog_legacy_node){});

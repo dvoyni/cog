@@ -66,7 +66,8 @@ void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog
     // A stale sprite fails the call; one that failed was logged where it failed.
     bool now = cog_gfx_sprite_placed(sprite, call, &info, &state);
     if (!now && state == COG_RESOURCE_FAILED) return;
-    cog_scene_sprite_node *record = cog_scene_attach(node, COG_SCENE_SPRITE, call);
+    cog_scene_attach(node, COG_SCENE_SPRITE, call);
+    cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, call);
     record->waiting = now ? (cog_gfx_sprite){} : sprite;
     record->size = size;
     if (now)
@@ -76,8 +77,8 @@ void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog
 }
 
 void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color) {
-    cog_scene_sprite_node *record = cog_scene_attach(node, COG_SCENE_SPRITE, __func__);
-    if (!record) return;
+    if (!cog_scene_attach(node, COG_SCENE_SPRITE, __func__)) return;
+    cog_scene_sprite_node *record = cog_scene_get_record(node, COG_SCENE_SPRITE, __func__);
     // R, G, B and A a byte each from the lowest, as CogSprite's colour holds them.
     cog_legacy_node_set_material_instance_data(node, color_at, COG_BYTES(color));
     if (record->holds < COG_SCENE_SPRITE_COLOR) record->holds = COG_SCENE_SPRITE_COLOR;

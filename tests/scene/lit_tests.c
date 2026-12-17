@@ -196,7 +196,7 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers,
                                               .clear_color = {0, 0, 255, 255}});

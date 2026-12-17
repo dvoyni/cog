@@ -22,7 +22,7 @@ static const cog_color white = {255, 255, 255, 255};
 
 TEST(drawing_debug_shapes_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_draw_debug: valid only inside the render callback");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, 0);
     uint64_t draws = cog_scene_debug_draws();
     cog_scene_draw_debug(scene, &(cog_scene_pass){.name = "color"});
@@ -57,7 +57,7 @@ TEST(debug_shapes_on_a_stale_scene_are_logged_from_the_main_thread_and_from_jobs
     EXPECT_ERROR("cog_scene_debug_box: scene 0x");
     EXPECT_ERROR("cog_scene_debug_sphere: scene 0x");
     EXPECT_ERROR("cog_scene_set_debug_layers: scene 0x");
-    stale = cog_scene_create();
+    stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     cog_scene_set_debug_layers(stale, 2);
     CHECK(strstr(cog_get_last_error(), " is stale"));
@@ -74,7 +74,7 @@ TEST(debug_shapes_on_a_stale_scene_are_logged_from_the_main_thread_and_from_jobs
 TEST(debug_shapes_with_seconds_or_a_radius_not_a_finite_number_at_least_0_are_refused) {
     EXPECT_ERROR("cog_scene_debug_line: seconds is -1, not a finite number at least 0");
     EXPECT_ERROR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_line(scene, (cog_vec3){0, 0, 0}, (cog_vec3){1, 0, 0}, white, -1);
     cog_scene_debug_sphere(scene, (cog_vec3){0, 0, 0}, __builtin_nanf(""), white, 0);
     CHECK_EQ_STR("cog_scene_debug_sphere: radius is nan, not a finite number at least 0", cog_get_last_error());
@@ -105,7 +105,7 @@ static void set_camera_layers(uint32_t layers) {
 
 // The scene, its camera seeing layers.
 static void make_debug_scene(uint32_t layers) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     camera_node = cog_legacy_node_create(scene, (cog_legacy_node){});
     set_camera_layers(layers);
 }
@@ -485,7 +485,7 @@ static void render_stale(void *, cog_gfx_texture) {
 }
 
 static int drawing_stale(void *) {
-    stale = cog_scene_create();
+    stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     return cog_test_step() ? 0 : 1;
 }

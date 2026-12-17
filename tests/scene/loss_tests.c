@@ -248,14 +248,14 @@ static void describe_draws(char *out, size_t size, uint32_t *instances) {
     *instances = 0;
     for (uint32_t p = 0; p < count; p++) {
         at += (size_t)snprintf(out + at, size - at, "%s %llx:", passes[p].name,
-                               (unsigned long long)passes[p].camera_node.id);
+                               (unsigned long long)cog_scene_entity_node(passes[p].camera).id);
         for (uint32_t d = 0; d < passes[p].draw_count; d++) {
             const cog_scene_inspected_draw *draw = &passes[p].draws[d];
             at += (size_t)snprintf(out + at, size - at, " [%llx %llx %u %d", (unsigned long long)draw->mesh.id,
                                    (unsigned long long)draw->material.id, draw->instance_count,
                                    draw->pipeline.id != 0);
             for (uint32_t i = 0; i < draw->instance_count; i++)
-                at += (size_t)snprintf(out + at, size - at, " %llx", (unsigned long long)draw->nodes[i].id);
+                at += (size_t)snprintf(out + at, size - at, " %llx", (unsigned long long)cog_scene_entity_node(draw->entities[i]).id);
             at += (size_t)snprintf(out + at, size - at, "]");
             *instances += draw->instance_count;
         }

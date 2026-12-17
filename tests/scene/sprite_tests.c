@@ -50,7 +50,7 @@ static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
 // ---- material instance data
 
 TEST(instance_data_written_at_an_offset_starts_zeroed_and_later_writes_change_only_their_own_bytes) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK_EQ_UINT(0, cog_scene_node_instance_data(node).size);
     const uint8_t first[] = {1, 2, 3, 4}, second[] = {9, 9};
@@ -74,7 +74,7 @@ TEST(instance_data_written_at_an_offset_starts_zeroed_and_later_writes_change_on
 TEST(instance_data_from_a_null_pointer_or_ending_past_4_gib_is_refused) {
     EXPECT_ERROR("cog_legacy_node_set_material_instance_data: data.ptr is NULL with a size of 4");
     EXPECT_ERROR("cog_legacy_node_set_material_instance_data: offset 4294967295 and data.size 4 end past 4 GiB");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_material_instance_data(node, 0, (cog_bytes){nullptr, 4});
     const uint8_t bytes[] = {1, 2, 3, 4};
@@ -92,7 +92,7 @@ TEST(a_sprite_sets_the_quad_the_sprite_material_and_its_cog_sprite_at_offset_0_i
     cog_gfx_sprite sprite =
         cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 6}, &desc);
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, sprite, (cog_vec2){0, 0});
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, cog_legacy_node_get_mesh(node).id);
@@ -120,7 +120,7 @@ TEST(a_sprite_sets_the_quad_the_sprite_material_and_its_cog_sprite_at_offset_0_i
 
 TEST(two_sprite_nodes_of_one_atlas_share_a_material_and_a_sprite_of_another_atlas_has_another) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){}), b = cog_legacy_node_create(scene, (cog_legacy_node){}),
              c = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(a, quadrants(first), (cog_vec2){0, 0});
@@ -131,7 +131,7 @@ TEST(two_sprite_nodes_of_one_atlas_share_a_material_and_a_sprite_of_another_atla
     CHECK(cog_legacy_node_get_material(c).id != 0);
     CHECK(cog_legacy_node_get_material(c).id != cog_legacy_node_get_material(a).id);
     // A second scene shares them too.
-    cog_scene other = cog_scene_create();
+    cog_scene other = cog_scene_create(cog_world_create());
     cog_legacy_node d = cog_legacy_node_create(other, (cog_legacy_node){});
     cog_legacy_node_set_sprite(d, quadrants(second), (cog_vec2){0, 0});
     CHECK_EQ_UINT(cog_legacy_node_get_material(c).id, cog_legacy_node_get_material(d).id);
@@ -143,7 +143,7 @@ TEST(two_sprite_nodes_of_one_atlas_share_a_material_and_a_sprite_of_another_atla
 
 TEST(a_nodes_own_material_is_kept_while_a_sprite_material_of_another_atlas_is_replaced) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node custom = cog_legacy_node_create(scene, (cog_legacy_node){}), moved = cog_legacy_node_create(scene, (cog_legacy_node){}),
              reference = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_material own = cog_material_create(
@@ -170,7 +170,7 @@ TEST(a_stale_sprite_or_node_logs_the_stale_use_and_changes_nothing_and_handle_0_
     cog_gfx_atlas atlas = make_atlas(), doomed = make_atlas();
     cog_gfx_sprite sprite = quadrants(atlas), stale = quadrants(doomed);
     cog_gfx_atlas_destroy(doomed);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){}), bare = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, sprite, (cog_vec2){0, 0});
     cog_material material = cog_legacy_node_get_material(node);
@@ -207,7 +207,7 @@ TEST(a_stale_sprite_or_node_logs_the_stale_use_and_changes_nothing_and_handle_0_
 }
 
 TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
-    cog_scene_destroy(cog_scene_create());
+    cog_scene_destroy(cog_scene_create(cog_world_create()));
     CHECK(cog_gfx_shader_get("cog:shaders/sprite").id != 0);
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:shaders/sprite"));
 }
@@ -225,7 +225,7 @@ static uint32_t color_of(cog_legacy_node node) {
 TEST(a_sprite_never_given_a_colour_is_white_and_a_colour_set_before_or_after_it_is_kept_when_the_sprite_changes) {
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite first = quadrants(atlas), second = quadrants(atlas);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){}), after = cog_legacy_node_create(scene, (cog_legacy_node){}),
              before = cog_legacy_node_create(scene, (cog_legacy_node){});
     // Bytes R, G, B and A from the lowest, as unpack4x8unorm reads them.
@@ -252,7 +252,7 @@ TEST(a_sprite_never_given_a_colour_is_white_and_a_colour_set_before_or_after_it_
 
 TEST(a_custom_materials_fields_after_the_sprite_and_the_material_survive_a_change_of_sprite) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_material own = cog_material_create(
         cog_new_resource_id(), &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/sprite"),
@@ -279,7 +279,7 @@ TEST(a_custom_materials_fields_after_the_sprite_and_the_material_survive_a_chang
 
 TEST(a_sprite_of_another_atlas_takes_its_atlass_material_and_a_mesh_set_afterwards_replaces_only_the_quad) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){}), reference = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(reference, quadrants(second), (cog_vec2){0, 0});
     cog_legacy_node_set_sprite(node, quadrants(first), (cog_vec2){0, 0});
@@ -304,7 +304,7 @@ TEST(a_sprite_of_another_atlas_takes_its_atlass_material_and_a_mesh_set_afterwar
 
 TEST(a_sprite_colour_on_a_stale_node_logs_and_changes_nothing_and_handle_0_is_ignored_silently) {
     EXPECT_ERROR("cog_legacy_node_set_sprite_color: node 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node gone = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(gone);
     cog_legacy_node_set_sprite_color(gone, (cog_color){255, 0, 0, 255});
@@ -325,7 +325,7 @@ static bool color_node(void *payload, uint32_t) {
 
 TEST(a_sprite_colour_from_a_background_job_does_nothing_and_logs_it) {
     EXPECT_ERROR("cog_legacy_node_set_sprite_color: scene and node calls do nothing in a background job");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_job job = cog_job_run(color_node, &node, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
@@ -340,7 +340,7 @@ TEST(a_sprite_whose_image_is_decoding_sets_nothing_yet_lets_the_nodes_mesh_go_an
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite decoding =
         cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, decoding, (cog_vec2){0, 0});
     CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
@@ -372,7 +372,7 @@ TEST(a_sprite_nodes_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) {
     uint8_t pixels[4 * 4 * 4] = {};
     cog_gfx_sprite sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){4, 4},
                                                  &(cog_gfx_sprite_desc){.pivot = {0.5f, -0.5f}});
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){}), bare = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, sprite, (cog_vec2){20, -10});
     cog_box bounds = cog_scene_sprite_bounds(node, (cog_box){{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}}, "test");
@@ -536,11 +536,11 @@ static void pivoting(void) {
     const cog_scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->culled_count);
-    CHECK_EQ_UINT(away.id, pass->culled[0].id);
+    CHECK_EQ_UINT(away.id, cog_scene_entity_node(pass->culled[0]).id);
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(3, pass->draws[0].instance_count);
     bool drawn = false;
-    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++) drawn |= pass->draws[0].nodes[i].id == edge.id;
+    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++) drawn |= cog_scene_entity_node(pass->draws[0].entities[i]).id == edge.id;
     CHECK(drawn);
 }
 
@@ -741,7 +741,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, draw->mesh.id);
     CHECK_EQ_UINT(cog_legacy_node_get_material(nodes[0]).id, draw->material.id);
     CHECK_EQ_UINT(columns * rows, draw->instance_count);
-    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, draw->nodes[i].id);
+    for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(nodes[i].id, cog_scene_entity_node(draw->entities[i]).id);
 }
 
 BODY(drawing_a_thousand)
