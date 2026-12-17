@@ -19,7 +19,7 @@
 
 TEST(rendering_forward_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
     EXPECT_ERROR("cog_scene_render_forward: valid only inside the render callback");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     uint64_t prepared = cog_scene_frames_prepared();
     cog_scene_render_forward(scene, (cog_gfx_texture){});
     CHECK_EQ_STR("cog_scene_render_forward: valid only inside the render callback", cog_get_last_error());
@@ -91,9 +91,9 @@ static void make_ui(cog_scene in, uint32_t layers, int32_t order, bool keep_dept
 static cog_scene world, ui;
 
 static void make_world_then_ui(void) {
-    world = cog_scene_create();
+    world = cog_scene_create(cog_world_create());
     make_world(world);
-    ui = cog_scene_create();
+    ui = cog_scene_create(cog_world_create());
     make_ui(ui, 1, 0, false);
 }
 
@@ -171,8 +171,8 @@ static void render_with_cameraless(void *, cog_gfx_texture target) {
 }
 
 static void passing_per_camera(void) {
-    scene = cog_scene_create();
-    cameraless = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
+    cameraless = cog_scene_create(cog_world_create());
     quad(cameraless, 0, 0, -10, 100, 100, red, 1);
     // Made in another order than they draw in.
     cog_legacy_node third = camera_of(scene, (cog_camera){PIXELS, .order = 2, .keep_color = true});
@@ -186,7 +186,7 @@ static void passing_per_camera(void) {
     for (int i = 0; i < 3; i++) {
         CHECK_EQ_STR("color", p[i].name);
         CHECK_EQ_UINT(scene.id, p[i].scene.id);
-        CHECK_EQ_UINT(expected[i].id, p[i].camera_node.id);
+        CHECK_EQ_UINT(expected[i].id, cog_scene_entity_node(p[i].camera).id);
         CHECK_EQ_UINT(0, p[i].binding_count);
     }
 }
@@ -253,7 +253,7 @@ static void make_own_depth(void) {
 #define WORLD_UNDER_UI {AT(0, 0), RED}, {AT(200, 0), GREEN}, {AT(-70, 0), RED}, {AT(-300, 0), BLUE}
 
 static void drawing_own_pipeline(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     make_world(scene);
     make_ui(scene, 2, 1, true);
     make_own_depth();
@@ -321,7 +321,7 @@ static void render_stale_and_0(void *, cog_gfx_texture target) {
 }
 
 static int rendering_stale(void *) {
-    stale = cog_scene_create();
+    stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     return cog_test_step() ? 0 : 1;
 }

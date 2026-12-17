@@ -1,4 +1,4 @@
-// Lights: an attachment kind whose record is a copy of the game's cog_light, collected by each prepare into world space
+// Lights: an attachment kind whose component is the game's cog_light, collected by each prepare into world space
 // with its defaults applied, unless a hidden node switches it off, and culled per view by range (api.md, scene; architecture.md, Scene, Lights). Shading by
 // them is the shaders'; a light's layers apply per node there, since one array serves every node of a view.
 
@@ -16,12 +16,11 @@ void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light) {
         cog_scene_detach(node, COG_SCENE_LIGHT, __func__);
         return;
     }
-    cog_light *record = cog_scene_attach(node, COG_SCENE_LIGHT, __func__);
-    if (record) *record = *light;
+    if (cog_scene_attach(node, COG_SCENE_LIGHT, __func__)) cog_scene_node_write(node, COG_LIGHT, light, __func__);
 }
 
 const cog_light *cog_legacy_node_get_light(cog_legacy_node node) {
-    return cog_scene_get_record(node, COG_SCENE_LIGHT, __func__);
+    return cog_scene_node_get(node, COG_LIGHT, __func__);
 }
 
 const cog_legacy_node *cog_scene_get_visible_lights(cog_scene scene, cog_legacy_node camera_node, uint32_t *count) {
@@ -95,12 +94,12 @@ void cog_scene_lights_collect(cog_scene_lights *l, const cog_scene_table *table,
     }
     l->count = 0;
     l->camera_count = 0;
-    const cog_light *records = (const cog_light *)table->records;
     for (uint32_t i = 0; i < table->count; i++) {
         // A hidden node, or one under a hidden node, switches its light off.
-        if (!cog_scene_node_shown(table->nodes[i])) continue;
+        const cog_light *light = cog_scene_node_read(table->nodes[i], COG_LIGHT);
+        if (!light || !cog_scene_node_shown(table->nodes[i])) continue;
         l->nodes[l->count] = table->nodes[i];
-        l->lights[l->count++] = in_world(&records[i], cog_legacy_node_get_world_transform(table->nodes[i]));
+        l->lights[l->count++] = in_world(light, cog_legacy_node_get_world_transform(table->nodes[i]));
     }
 }
 

@@ -1,6 +1,6 @@
-// Cameras: an attachment kind whose record is a copy of the game's cog_camera with the size of its last render's
-// target, a scene's cameras sorted by order, a camera's viewport and projection over a target, and its rays and target
-// pixels over the target of its last render (api.md, scene; architecture.md, Scene, Cameras).
+// Cameras: an attachment kind whose component is the game's cog_camera and whose record is the size of its last
+// render's target, a scene's cameras sorted by order, a camera's viewport and projection over a target, and its rays
+// and target pixels over the target of its last render (api.md, scene; architecture.md, Scene, Cameras).
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -17,14 +17,13 @@ void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera) 
         cog_scene_detach(node, COG_SCENE_CAMERA, __func__);
         return;
     }
-    cog_scene_camera *record = cog_scene_attach(node, COG_SCENE_CAMERA, __func__);
-    if (record) record->camera = *camera;
+    if (cog_scene_attach(node, COG_SCENE_CAMERA, __func__)) cog_scene_node_write(node, COG_CAMERA, camera, __func__);
 }
 
 const cog_camera *cog_legacy_node_get_camera(cog_legacy_node node) {
-    const cog_scene_camera *record = cog_scene_get_record(node, COG_SCENE_CAMERA, __func__);
-    return record ? &record->camera : nullptr;
+    return cog_scene_node_get(node, COG_CAMERA, __func__);
 }
+
 
 void cog_scene_cameras_free(cog_scene_cameras *cameras) {
     if (cameras->arena) cog_arena_destroy(cameras->arena);
@@ -38,11 +37,13 @@ void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *t
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);
     // An insertion sort, stable, as cameras are few.
-    const cog_scene_camera *records = (const cog_scene_camera *)table->records;
     uint32_t *order = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, table->count);
+    int32_t *orders = COG_ARENA_ALLOC_ARRAY(arena, int32_t, table->count);
     for (uint32_t i = 0; i < table->count; i++) {
+        const cog_camera *camera = cog_scene_node_read(table->nodes[i], COG_CAMERA);
+        orders[i] = camera ? camera->order : 0;
         uint32_t at = i;
-        for (; at > 0 && records[order[at - 1]].camera.order > records[i].camera.order; at--) order[at] = order[at - 1];
+        for (; at > 0 && orders[order[at - 1]] > orders[i]; at--) order[at] = order[at - 1];
         order[at] = i;
     }
     cog_legacy_node *sorted = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, table->count);
@@ -97,9 +98,10 @@ static bool rendered_view(cog_legacy_node camera_node, const char *call, cog_rec
         if (cog_legacy_node_is_valid(camera_node)) cog_fail_at_call(call, "camera_node has no camera");
         return false;
     }
-    *viewport = cog_scene_camera_viewport(&record->camera, record->rendered);
+    const cog_camera *camera = cog_scene_node_read(camera_node, COG_CAMERA);
+    *viewport = cog_scene_camera_viewport(camera, record->rendered);
     if (viewport->w <= 0 || viewport->h <= 0) return false;
-    *projection = cog_scene_camera_projection(&record->camera, viewport->w, viewport->h);
+    *projection = cog_scene_camera_projection(camera, viewport->w, viewport->h);
     *world = cog_legacy_node_get_world_transform(camera_node);
     return true;
 }

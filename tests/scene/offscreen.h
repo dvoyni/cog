@@ -41,7 +41,7 @@ static inline void render_scene(void *, cog_gfx_texture target) {
 
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear});
 }
@@ -170,7 +170,7 @@ static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
     for (uint32_t p = 0; p < count; p++)
         for (uint32_t d = 0; d < passes[p].draw_count; d++)
             for (uint32_t i = 0; i < passes[p].draws[d].instance_count; i++)
-                if (passes[p].draws[d].nodes[i].id == node.id) return true;
+                if (cog_scene_entity_node(passes[p].draws[d].entities[i]).id == node.id) return true;
     return false;
 }
 

@@ -44,7 +44,7 @@ int main(void) {
     cog_sound_play(make_tone(), nullptr);   // starts once the tone is decoded
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
     cog_legacy_node sprite = cog_legacy_node_create(scene, (cog_legacy_node){});

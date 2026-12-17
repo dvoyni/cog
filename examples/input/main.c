@@ -305,7 +305,7 @@ int main(void) {
     cog_set_update_rate(RATE, 0);
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
                         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background});
     font = cog_gfx_font_get("cog:fonts/default");

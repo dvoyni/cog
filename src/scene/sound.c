@@ -1,6 +1,6 @@
-// Sound: emitters, an attachment kind whose record is the voice following its node, and the listener, which follows the
-// one node last made it, in any scene, since audio has one listener. Each prepare moves them to their nodes in its
-// scene, visible or not, so a scene that is not rendered leaves its sounds where they were (api.md, scene;
+// Sound: emitters, an attachment kind whose component is the voice following its node, and the listener, which follows
+// the one node last made it, in any scene, since audio has one listener. Each update moves them to their nodes in its
+// scene, visible or not, so a scene that is not updated leaves its sounds where they were (api.md, scene;
 // architecture.md, Scene, Threads and sound).
 
 #include "core/core.h"
@@ -15,8 +15,9 @@ void cog_legacy_node_set_sound_emitter(cog_legacy_node node, cog_voice voice) {
         cog_scene_detach(node, COG_SCENE_EMITTER, __func__);
         return;
     }
-    cog_scene_emitter *record = cog_scene_attach(node, COG_SCENE_EMITTER, __func__);
-    if (record) *record = (cog_scene_emitter){.voice = voice};
+    if (!cog_scene_attach(node, COG_SCENE_EMITTER, __func__)) return;
+    *(cog_scene_emitter *)cog_scene_get_record(node, COG_SCENE_EMITTER, __func__) = (cog_scene_emitter){};
+    cog_scene_node_write(node, COG_SOUND_EMITTER, &(cog_sound_emitter){voice}, __func__);
 }
 
 void cog_legacy_node_set_sound_listener(cog_legacy_node node, bool is_listener) {
@@ -46,13 +47,15 @@ void cog_scene_sounds_follow(cog_scene scene, const char *call) {
     for (uint32_t i = emitters->count; i-- > 0;) {
         cog_legacy_node node = emitters->nodes[i];
         cog_scene_emitter *e = (cog_scene_emitter *)emitters->records + i;
-        if (!cog_voice_is_playing(e->voice)) {
+        const cog_sound_emitter *emitter = cog_scene_node_read(node, COG_SOUND_EMITTER);
+        cog_voice voice = emitter ? emitter->voice : (cog_voice){};
+        if (!cog_voice_is_playing(voice)) {
             cog_scene_detach(node, COG_SCENE_EMITTER, call);
             continue;
         }
         cog_vec3 position = world_position(node);
         if (e->placed && position.x == e->sent.x && position.y == e->sent.y && position.z == e->sent.z) continue;
-        cog_voice_set_position(e->voice, position);
+        cog_voice_set_position(voice, position);
         e->placed = true;
         e->sent = position;
     }

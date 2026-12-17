@@ -25,7 +25,7 @@ static const cog_color white = {255, 255, 255, 255};
 TEST(debug_text_given_a_null_text_does_nothing_sets_the_last_error_and_logs_it) {
     EXPECT_ERROR("cog_scene_debug_text: text is NULL");
     EXPECT_ERROR("cog_scene_debug_text_2d: text is NULL");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_text(scene, (cog_vec3){0, 0, 0}, nullptr, white, 0);
     CHECK_EQ_STR("cog_scene_debug_text: text is NULL", cog_get_last_error());
     cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, nullptr, white, 0);
@@ -55,7 +55,7 @@ static bool write_on_stale(void *, uint32_t) {
 TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
     EXPECT_ERROR("cog_scene_debug_text: scene 0x");
     EXPECT_ERROR("cog_scene_debug_text_2d: scene 0x");
-    stale = cog_scene_create();
+    stale = cog_scene_create(cog_world_create());
     cog_scene_destroy(stale);
     write_on_stale(nullptr, 0);
     CHECK(strstr(cog_get_last_error(), "cog_scene_debug_text_2d: scene 0x"));
@@ -69,7 +69,7 @@ TEST(debug_text_on_a_stale_scene_is_logged_from_the_main_thread_and_from_jobs) {
 
 TEST(debug_text_with_seconds_not_a_finite_number_at_least_0_is_refused) {
     EXPECT_ERROR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_debug_text_2d(scene, (cog_vec2){0, 0}, "text", white, -1);
     CHECK_EQ_STR("cog_scene_debug_text_2d: seconds is -1, not a finite number at least 0", cog_get_last_error());
     cog_scene_destroy(scene);
@@ -88,7 +88,7 @@ static void set_camera(cog_camera camera) {
 }
 
 static void make_debug_scene(cog_camera camera) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     camera_node = cog_legacy_node_create(scene, (cog_legacy_node){});
     set_camera(camera);
 }

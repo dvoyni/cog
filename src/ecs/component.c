@@ -14,19 +14,19 @@ typedef struct component {
 // The built-ins, by id less 1. Until its struct lands, each holds the size its struct is planned at; the ticket that
 // adds the struct to cog.h replaces the size with its sizeof.
 static const component builtins[ECS_BUILTIN_COUNT] = {
-    [COG_TRANSFORM - 1] = {"cog_transform", 40},             // position, rotation, scale
+    [COG_TRANSFORM - 1] = {"cog_transform", sizeof(cog_transform)},
     [COG_NODE - 1] = {"cog_node", sizeof(cog_node)},
-    [COG_VISIBILITY - 1] = {"cog_visibility", 8},            // visible, layers
+    [COG_VISIBILITY - 1] = {"cog_visibility", sizeof(cog_visibility)},
     [COG_MESH - 1] = {"cog_mesh", sizeof(cog_mesh)},
     [COG_MATERIAL - 1] = {"cog_material", sizeof(cog_material)},
     [COG_CAMERA - 1] = {"cog_camera", sizeof(cog_camera)},
     [COG_LIGHT - 1] = {"cog_light", sizeof(cog_light)},
     [COG_SPRITE - 1] = {"cog_sprite", 24},                   // sprite, size, color
     [COG_TEXT - 1] = {"cog_text", 24},                       // text, color, outline color and width
-    [COG_SOUND_EMITTER - 1] = {"cog_sound_emitter", sizeof(cog_voice)},
-    [COG_ANIMATION_STATE - 1] = {"cog_animation_state", 48}, // two animations and their fade, as WGSL reads them
-    [COG_WORLD_TRANSFORM - 1] = {"cog_world_transform", 68}, // the matrix, shown
-    [COG_BOUNDS - 1] = {"cog_bounds", sizeof(cog_box)},
+    [COG_SOUND_EMITTER - 1] = {"cog_sound_emitter", sizeof(cog_sound_emitter)},
+    [COG_ANIMATION_STATE - 1] = {"cog_animation_state", sizeof(cog_animation_state)},
+    [COG_WORLD_TRANSFORM - 1] = {"cog_world_transform", sizeof(cog_world_transform)},
+    [COG_BOUNDS - 1] = {"cog_bounds", sizeof(cog_bounds)},
     [COG_SPRITE_DATA - 1] = {"cog_sprite_data", 64},         // as the sprite shader reads it
     [COG_TEXT_DATA - 1] = {"cog_text_data", 48},             // as the text shader reads it
 };

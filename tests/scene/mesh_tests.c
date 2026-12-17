@@ -57,7 +57,7 @@ TEST(a_stale_mesh_in_update_get_bounds_or_set_mesh_changes_nothing_and_is_logged
     EXPECT_ERROR("cog_legacy_node_set_mesh: resource 0x");
     cog_mesh stale = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     cog_mesh_destroy(stale);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     cog_legacy_node_set_mesh(node, quad);

@@ -23,7 +23,13 @@
 +#define COG_BYTES(x) (cog_bytes{ &(x), sizeof(x) })
 +#endif
 @@
+-#define COG_STATIC_ASSERT(condition, message) // _Static_assert in C, static_assert in C++: locks scene's components' layouts
 -typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
++#ifndef __cplusplus
++#define COG_STATIC_ASSERT(condition, message) _Static_assert(condition, message) // _Static_assert in C, static_assert in C++: locks scene's components' layouts
++#else
++#define COG_STATIC_ASSERT(condition, message) static_assert(condition, message)
++#endif
 +// typedef struct cog_<name> { uint64_t id; } cog_<name>; // the pattern every handle type follows
 @@
 +#ifndef __cplusplus

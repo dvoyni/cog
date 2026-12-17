@@ -171,7 +171,7 @@ TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_
                    wide = solid(atlas, 32, 8, green_rgba, (cog_vec2){0.5f, 0});
     cog_animation run =
         cog_animation_create_flipbook(cog_new_resource_id(), (cog_gfx_sprite[]){small, wide}, 2, nullptr, 4);
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, small, (cog_vec2){0, 0});
     const cog_box quad = {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}};
@@ -269,9 +269,9 @@ TEST(a_flipbook_shows_each_frame_for_exactly_its_duration_wraps_when_looping_hol
 
 // ---- each frame at its own size and pivot, and culled by its largest frame
 
-static bool listed(cog_legacy_node node, const cog_legacy_node *list, uint32_t count) {
+static bool listed(cog_legacy_node node, const cog_entity *list, uint32_t count) {
     for (uint32_t i = 0; i < count; i++)
-        if (list[i].id == node.id) return true;
+        if (cog_scene_entity_node(list[i]).id == node.id) return true;
     return false;
 }
 
@@ -301,7 +301,7 @@ static void sizing(void) {
     CHECK(!listed(edge, pass->culled, pass->culled_count));
     CHECK(listed(still, pass->culled, pass->culled_count));
     CHECK_EQ_UINT(1, pass->draw_count);
-    CHECK(listed(edge, pass->draws[0].nodes, pass->draws[0].instance_count));
+    CHECK(listed(edge, pass->draws[0].entities, pass->draws[0].instance_count));
 }
 
 BODY(sizing)
