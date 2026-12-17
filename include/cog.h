@@ -1069,6 +1069,10 @@ COG_API cog_mat4  cog_entity_world_transform(cog_world world, cog_entity entity)
 COG_API void      cog_scene_set_time_scale(cog_scene scene, float scale);      // 0 = paused; default 1
 COG_API double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 COG_API void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
+// Audio's one listener follows entity, at each update of scene, to its world position and rotation, over what
+// cog_set_listener gave: taken from whichever scene had it; {0} gives up scene's, if scene has it. Logs for an entity
+// not alive in scene's world. A listener entity destroyed, or a scene not updated, leaves the listener where it was.
+COG_API void      cog_scene_set_listener(cog_scene scene, cog_entity entity);
 
 // Meshes. Vertex attribute i is read in the shader as @location(i); location 0 is the position.
 typedef struct cog_mesh_layout {
@@ -1201,6 +1205,8 @@ typedef struct cog_visibility {
     uint32_t layers;    // drawn by cameras whose layers share a bit
 } cog_visibility;
 
+// Each update moves its voice to its entity's world position, visible or not, and removes it once the voice has ended;
+// on an entity without cog_transform the voice stays where it is.
 typedef struct cog_sound_emitter {
     cog_voice voice;   // follows the entity
 } cog_sound_emitter;
