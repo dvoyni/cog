@@ -163,20 +163,79 @@ TEST(setting_overwrites_values_in_place_without_moving) {
     cog_world_destroy(world);
 }
 
-TEST(adding_a_component_an_entity_has_sets_its_value) {
+TEST(adding_a_component_an_entity_has_keeps_its_value) {
     register_components();
     cog_world world = cog_world_create();
     cog_entity entities[2];
     create_scored(world, 2, entities);
-    ecs_table *scored = table_of(world, entities[0]);
+    ecs_record before = *ecs_entity_record(ecs_world_get(world, "test"), entities[0]);
 
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_command_buffer_add(buffer, entities, 2, score_component, (uint32_t[]){7, 8});
+    CHECK_EQ_UINT(0, drain(world, buffer)); // nothing done, nothing dropped
+
+    ecs_record after = *ecs_entity_record(ecs_world_get(world, "test"), entities[0]);
+    CHECK(after.table == before.table);
+    CHECK(after.chunk == before.chunk);
+    CHECK_EQ_UINT(before.row, after.row);
+    CHECK_EQ_UINT(1, score_of(world, entities[0]));
+    CHECK_EQ_UINT(2, score_of(world, entities[1]));
+    CHECK_EQ_UINT(1, ecs_world_get(world, "test")->table_count);
+    cog_world_destroy(world);
+}
+
+TEST(setting_or_adding_sets_a_component_an_entity_has_in_place) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity entities[2];
+    create_scored(world, 2, entities);
+    ecs_record before = *ecs_entity_record(ecs_world_get(world, "test"), entities[1]);
+
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_set_or_add(buffer, entities, 2, score_component, (uint32_t[]){7, 8});
     CHECK_EQ_UINT(0, drain(world, buffer));
-    CHECK(table_of(world, entities[0]) == scored);
+
+    ecs_record after = *ecs_entity_record(ecs_world_get(world, "test"), entities[1]);
+    CHECK(after.table == before.table);
+    CHECK(after.chunk == before.chunk);
+    CHECK_EQ_UINT(before.row, after.row);
     CHECK_EQ_UINT(7, score_of(world, entities[0]));
     CHECK_EQ_UINT(8, score_of(world, entities[1]));
     CHECK_EQ_UINT(1, ecs_world_get(world, "test")->table_count);
+    cog_world_destroy(world);
+}
+
+TEST(setting_or_adding_adds_a_component_an_entity_lacks_moving_its_row) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity entities[3];
+    create_scored(world, 3, entities);
+    ecs_table *scored = table_of(world, entities[0]);
+
+    // The first gains speed by an addition; then set_or_add sets it there and adds it to the others.
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_add(buffer, &entities[0], 1, speed_component, &(float){1});
+    cog_command_buffer_set_or_add(buffer, entities, 3, speed_component, (float[]){4, 5, 6});
+    CHECK_EQ_UINT(0, drain(world, buffer));
+
+    ecs_table *moved = table_of(world, entities[0]);
+    CHECK(moved != scored);
+    for (uint32_t i = 0; i < 3; i++) {
+        CHECK(table_of(world, entities[i]) == moved);
+        CHECK_EQ_UINT(i + 1, score_of(world, entities[i]));
+        CHECK(speed_of(world, entities[i]) == (float)(i + 4));
+    }
+    check_rows(world, moved, 3);
+    check_rows(world, scored, 0);
+
+    // Dropped like any other command on an entity not alive.
+    cog_entity stale;
+    cog_command_buffer discarded = cog_world_get_command_buffer(world);
+    cog_command_buffer_create_entities(discarded, 1, &score_component, nullptr, 1, &stale);
+    cog_command_buffer_discard(discarded);
+    buffer = cog_world_get_command_buffer(world);
+    cog_command_buffer_set_or_add(buffer, (cog_entity[]){stale, {}}, 2, speed_component, nullptr);
+    CHECK_EQ_UINT(2, drain(world, buffer));
     cog_world_destroy(world);
 }
 
