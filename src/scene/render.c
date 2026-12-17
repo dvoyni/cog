@@ -5,12 +5,12 @@
 //
 // A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
 // scale, once per frame, sets the sprites its nodes waited for that are placed now and the texts whose layouts are
-// whole, sorts its cameras, collects its lights in world space, and moves its sound emitters and the listener to their
-// nodes. A prepare runs it first where none ran in the frame, then walks its tree in order, depth first, past hidden
-// subtrees, and keeps each
-// node with a mesh and a material both ready: its world transform and bounds, its group 0 fields, the data of each
-// animation it plays, packed once, and its material instance data, cut to its material's instance_size. It also keeps
-// each camera's visible lights.
+// whole, derives world transforms, shown and bounds below what changed (transform.c), sorts its cameras, collects its
+// lights in world space, and moves its sound emitters and the listener to their nodes. A prepare runs it first where
+// none ran in the frame, then walks its tree in order, depth first, past subtrees not shown, and keeps each node with a
+// derived world transform and a mesh and a material both ready: that world transform and its bounds, its group 0
+// fields, the data of each animation it plays, packed once, and its material instance data, cut to its material's
+// instance_size. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the nodes in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
@@ -245,7 +245,7 @@ static cog_material default_material(void) {
 // Keeps node in r if it has layers, a mesh and a material, its own or the default, both ready. One not ready, such as
 // one whose id still loads, is left out silently, and a stale one failing call. A sprite node's bounds are its mesh's
 // as its sprite's size and pivot place it, or its flipbook's frames', and its CogSprite is given its index in its draw.
-static void keep(cog_scene_render *r, cog_legacy_node node, const char *call) {
+static void keep(cog_scene_render *r, cog_legacy_node node, cog_mat4 world, const char *call) {
     const cog_mesh *carried = cog_scene_node_read(node, COG_MESH);
     uint32_t layers = cog_legacy_node_get_layers(node);
     // No view draws a node of no layers, nor one with no mesh, such as a text node's before its text is whole.
@@ -262,7 +262,6 @@ static void keep(cog_scene_render *r, cog_legacy_node node, const char *call) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
         r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
-    cog_mat4 world = cog_legacy_node_get_world_transform(node);
     cog_bytes instance = cog_scene_node_instance_data(node);
     if (instance.size > size) instance.size = size;
     r->nodes[r->count++] = (prepared){
@@ -281,12 +280,14 @@ static void keep(cog_scene_render *r, cog_legacy_node node, const char *call) {
     };
 }
 
-// Keeps scene's nodes in r in tree order, depth first, leaving out hidden subtrees.
+// Keeps scene's nodes in r in tree order, depth first, at the world transforms the last update derived, leaving out
+// subtrees not shown and the nodes made since.
 static void gather(cog_scene scene, cog_scene_render *r, const char *call) {
     for (cog_legacy_node node = cog_scene_get_root(scene); node.id;) {
         cog_legacy_node next = {};
-        if (cog_legacy_node_is_visible(node)) {
-            keep(r, node, call);
+        const cog_world_transform *world = cog_scene_node_read(node, COG_WORLD_TRANSFORM);
+        if (!world || world->shown) {
+            if (world) keep(r, node, world->matrix, call);
             next = cog_legacy_node_get_first_child(node);
         }
         // Past the last child, the next of the nearest ancestor that has one; past the root's subtree, none.
@@ -341,7 +342,7 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
 }
 
 // scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, the sprites
-// and texts it waited for set, its cameras sorted, its lights collected, and its sounds moved.
+// and texts it waited for set, its world transforms, shown and bounds derived, its cameras sorted, its lights collected, and its sounds moved.
 static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     cog_scene_tree_settle(scene, call);
@@ -349,6 +350,7 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     r->updated = frame;
     cog_scene_sprites_resolve(scene);
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
+    cog_scene_derive(scene, call);
     const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
     cog_scene_cameras_sort(&r->cameras, cameras, true);
     cog_scene_lights_collect(&r->lights, cog_scene_get_table(scene, COG_SCENE_LIGHT, call), cameras->count);

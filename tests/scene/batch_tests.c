@@ -564,3 +564,75 @@ TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of
     SPAWN(draws_sprites_in_order, &child);
     check_child(&child);
 }
+
+// ---- two sprites at one z: tree order, swapped by reordering their nodes
+
+static void reordering_sprites(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite red = solid(atlas, 255, 0, 0), green = solid(atlas, 0, 255, 0);
+    // 40 wide each, overlapping from -10 to 10.
+    cog_legacy_node a = sprite_at((cog_legacy_node){}, red, -10);
+    cog_legacy_node b = sprite_at((cog_legacy_node){}, green, 10);
+    cog_scene_inspect(true);
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    PROBE({AT(-25, 0), RED}, {AT(0, 0), GREEN}, {AT(25, 0), GREEN});
+    cog_material material = cog_legacy_node_get_material(a);
+    CHECK_DRAWS({material, 2, {a, b}});
+    // b first among the root's children, so before a in tree order.
+    cog_node_set_parent_after(scene_world, cog_scene_node_entity(b), cog_scene_node_entity(cog_scene_get_root(scene)),
+                              (cog_entity){});
+    PROBE({AT(-25, 0), RED}, {AT(0, 0), RED}, {AT(25, 0), GREEN});
+    CHECK_DRAWS({material, 2, {b, a}});
+}
+
+BODY(reordering_sprites)
+
+TEST_CHILD(reorders_sprites) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_reordering_sprites);
+}
+
+TEST(two_sprites_at_one_z_draw_in_tree_order_and_reordering_their_nodes_swaps_them) {
+    struct test_child child;
+    SPAWN(reorders_sprites, &child);
+    check_child(&child);
+}
+
+// ---- a parent hidden through cog_visibility: its subtree not shown and not drawn
+
+static void hiding_a_parent(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_material material = unlit(COG_GFX_BLEND_NONE);
+    cog_legacy_node parent = square((cog_legacy_node){}, -150, 0, material);
+    // Its child is 100 to the right of it in its parent's units, whose scale is 100.
+    cog_legacy_node child = square(parent, 3, 0, material);
+    cog_legacy_node_set_scale(child, (cog_vec3){1, 1, 1});
+    cog_scene_inspect(true);
+    CHECK(settle_unlit());
+    PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
+    CHECK_DRAWS({material, 2, {parent, child}});
+
+    ((cog_visibility *)cog_entity_write(scene_world, cog_scene_node_entity(parent), COG_VISIBILITY))->visible = false;
+    PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
+    const cog_scene_inspected_pass *pass = only_pass();
+    CHECK(pass);
+    CHECK_EQ_UINT(0, pass->draw_count);
+    const cog_world_transform *derived = cog_entity_read(scene_world, cog_scene_node_entity(child), COG_WORLD_TRANSFORM);
+    CHECK(!derived->shown);
+    CHECK(cog_legacy_node_is_visible(child));
+}
+
+BODY(hiding_a_parent)
+
+TEST_CHILD(hides_a_parent) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_hiding_a_parent);
+}
+
+TEST(a_parent_hidden_through_cog_visibility_leaves_its_subtree_not_shown_and_undrawn) {
+    struct test_child child;
+    SPAWN(hides_a_parent, &child);
+    check_child(&child);
+}
