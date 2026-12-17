@@ -246,10 +246,13 @@ void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 
 static const char drain_call[] = "cog_world_drain_buffers";
 
-// Writes value over an alive entity's component in place, where it has it with data.
-static void value_set(ecs_record *record, cog_component component, const uint8_t *value, uint32_t size) {
+// Writes value over an alive entity's component in place, where it has it with data, stamping its chunk.
+static void value_set(ecs_world *world, ecs_record *record, cog_component component, const uint8_t *value,
+                      uint32_t size) {
     uint8_t *column = ecs_chunk_column(record->table, record->chunk, component);
-    if (column) memcpy(column + record->row * size, value, size);
+    if (!column) return;
+    memcpy(column + record->row * size, value, size);
+    ecs_chunk_stamp(world, record->table, record->chunk);
 }
 
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
@@ -280,7 +283,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
             } else if (target != record->table) {
                 ecs_entity_move(world, entity, target, value);
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
-                value_set(record, component, value, size);
+                value_set(world, record, component, value, size);
             }
             break;
         }
@@ -290,7 +293,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
             break;
         }
         case COMMAND_SET:
-            value_set(record, component, value, size);
+            value_set(world, record, component, value, size);
             break;
         }
     }
@@ -314,10 +317,11 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
 }
 
 uint32_t cog_world_drain_buffers(cog_world handle) {
-    ecs_world *world = ecs_world_get(handle, drain_call);
+    ecs_world *world = ecs_world_use(handle, drain_call);
     if (!world) return 0;
     uint32_t dropped = 0;
     cog_mutex_lock(&world->mutex);
+    world->version++; // the version this drain stamps the chunks it changes with
     while (world->queue_first) {
         ecs_command_buffer *buffer = world->queue_first;
         world->queue_first = buffer->next;
