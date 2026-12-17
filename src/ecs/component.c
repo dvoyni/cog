@@ -15,7 +15,7 @@ typedef struct component {
 // adds the struct to cog.h replaces the size with its sizeof.
 static const component builtins[ECS_BUILTIN_COUNT] = {
     [COG_TRANSFORM - 1] = {"cog_transform", 40},             // position, rotation, scale
-    [COG_NODE - 1] = {"cog_node", 40},                       // parent, first and last child, next and previous sibling
+    [COG_NODE - 1] = {"cog_node", sizeof(cog_node)},
     [COG_VISIBILITY - 1] = {"cog_visibility", 8},            // visible, layers
     [COG_MESH - 1] = {"cog_mesh", sizeof(cog_mesh)},
     [COG_MATERIAL - 1] = {"cog_material", sizeof(cog_material)},

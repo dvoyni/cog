@@ -189,11 +189,12 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - **One entity:** `cog_entity_read` and `cog_entity_write`.
   - **Command buffers:**
     - `cog_command_buffer`; `cog_world_get_command_buffer` and `cog_command_buffer_discard`;
-    - `cog_command_buffer_create_entities`, `_destroy_entities`, `_destroy_nodes`, `_add`, `_remove`, `_set` and `_set_or_add`, each over arrays;
+    - `cog_command_buffer_create_entities`, `_destroy_entities`, `_add`, `_remove`, `_set` and `_set_or_add`, each over arrays;
     - `cog_world_submit`;
     - `cog_world_drain_buffers`, returning the number of commands dropped.
   - **The tree:**
     - `cog_node_set_parent(world, node, parent)` and `cog_node_set_parent_after(world, node, parent, after)`;
+    - `cog_node_destroy_subtree(world, buffer, node)`;
     - `cog_node_get_parent`, `_first_child`, `_last_child`, `_next_sibling` and `_prev_sibling`;
     - `cog_world_first_root` and `cog_world_last_root`.
 - **gfx:** `cog_gfx_text`, with `cog_gfx_text_create(res, font, string, style)`, `cog_gfx_text_update`, `cog_gfx_text_destroy` and `cog_gfx_text_get_state`, all thread-safe and queued.
