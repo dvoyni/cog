@@ -1277,8 +1277,7 @@ COG_THREADSAFE void               cog_command_buffer_discard(cog_command_buffer 
 // entities {0}, for a component not registered or given twice, or a row of them more than a chunk holds beside its id.
 void cog_command_buffer_create_entities(cog_command_buffer buffer, uint32_t count, const cog_component *components,
                                                 const void *const *values, uint32_t component_count, cog_entity *entities);
-void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);   // children become roots
-void cog_command_buffer_destroy_nodes(cog_command_buffer buffer, const cog_entity *nodes, uint32_t count);   // with their subtrees, children first
+void cog_command_buffer_destroy_entities(cog_command_buffer buffer, const cog_entity *entities, uint32_t count);   // rows only; a node's children become roots
 // values: count values packed at the component's size; NULL = zeroed. Each touches only what it names: adding a
 // component an entity has, or removing or setting one it lacks, does nothing; set_or_add sets it where the entity has
 // it and adds it where it lacks it. An addition making a row more than a chunk holds beside its id is left undone,
@@ -1290,20 +1289,26 @@ void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *
 COG_THREADSAFE void cog_world_submit(cog_world world, cog_command_buffer buffer);   // queues it for the next drain
 uint32_t            cog_world_drain_buffers(cog_world world);   // applies every queued buffer; the number of commands dropped, one per entity
 
-// The tree: a node is an entity carrying cog_node, whose links cog keeps and the game never writes. A command that
-// creates an entity with cog_node, or gives or sets it, puts the node last under the parent its value names; a parent
-// that is no node, or the node or below it, leaves a node made or given it a root, and one set where it was, and logs.
-// Removing cog_node takes the node out of the tree, its children becoming roots in order.
+// The tree: a node is an entity carrying cog_node, plain links the game writes only through the cog_node_* calls,
+// which run on the game thread, act at once, and are not thread-safe. A buffer creates or gives a node with its parent
+// alone filled; once drained, it is linked last under that parent, in the order the buffer placed it. A node a buffer
+// destroys, or strips of cog_node, leaves its siblings, and its children become roots in order. Overwriting an existing
+// node's cog_node, by set, set_or_add or a pointer, is the game's error. A parent that is no node, or the node or below
+// it, leaves a node a buffer gave a root, and logs.
 typedef struct cog_node {
     cog_entity parent;                       // {0} for a root
     cog_entity first_child, last_child;
     cog_entity prev_sibling, next_sibling;   // among the roots, for a root
 } cog_node;
 
-// Both apply at once, rewriting links, not rows, and keep the node's local transform. Each does nothing, and logs, for
-// a node or parent that is no node, a parent that is the node or below it, or an after that is not parent's child.
+// Both apply at once, rewriting links, not rows, stamp cog_node where links change, and keep the node's local
+// transform. Each does nothing, and logs, for a node or parent that is no node, a parent that is the node or below it,
+// or an after that is not parent's child.
 void cog_node_set_parent(cog_world world, cog_entity node, cog_entity parent);   // last under parent; {0} = a root
 void cog_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);   // just after parent's child after; first for {0}
+// Records into buffer the destruction of node's whole subtree, children first, as the tree stands at the call; logs
+// for an entity that is no node
+void cog_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
 // The node's links; {0} for none, and for an entity that is no node
 cog_entity cog_node_get_parent(cog_world world, cog_entity node);
 cog_entity cog_node_get_first_child(cog_world world, cog_entity node);
