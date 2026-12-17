@@ -213,11 +213,11 @@ static const char dissolve_wgsl[] =
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct F { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) i: u32 }\n"
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f) -> F {\n"
-    "    let at = cog_sprite_position(instances[i].sprite, p);\n"
+    "    let at = cog_sprite_position(instances[cog_slot(i)].sprite, p);\n"
     "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), uv, i);\n"
     "}\n"
     "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
-    "    let d = instances[f.i];\n"
+    "    let d = instances[cog_slot(f.i)];\n"
     "    let color = cog_sprite_sample(d.sprite, f.uv, atlas_texture, atlas_sampler) * cog_sprite_color(d.sprite);\n"
     "    if f.uv.x < d.threshold { discard; }\n"
     "    return color;\n"
@@ -231,7 +231,7 @@ static void dissolving(void) {
     cog_material_desc desc = {.shader = shader,
                               .blend = COG_GFX_BLEND_ALPHA,
                               .no_depth_write = true,
-                              .instance_size = COG_SPRITE_INSTANCE_SIZE + 16};
+                              .instance_component = cog_scene_legacy_instance_component(COG_SPRITE_INSTANCE_SIZE + 16)};
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &desc);
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",

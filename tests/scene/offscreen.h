@@ -153,7 +153,7 @@ static inline bool settle_id(const char *id) {
     "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"
     "    return Out(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
     "}\n"
-    "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[in.i]; }\n";
+    "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[cog_slot(in.i)]; }\n";
 
 // The passes the last frame that drew any drew, read through scene's inspection hook, failing the test unless there
 // are count.

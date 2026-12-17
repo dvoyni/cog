@@ -19,7 +19,7 @@ struct Fragment {
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f)
     -> Fragment {
-    let sprite = instances[instance];
+    let sprite = instances[cog_slot(instance)];
     var out: Fragment;
     let at = cog_sprite_position(sprite, position);
     out.position = scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0);
@@ -30,5 +30,5 @@ struct Fragment {
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
-    return cog_sprite_sample(instances[in.instance], in.uv, atlas_texture, atlas_sampler) * in.color;
+    return cog_sprite_sample(instances[cog_slot(in.instance)], in.uv, atlas_texture, atlas_sampler) * in.color;
 }

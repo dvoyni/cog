@@ -45,7 +45,8 @@ static cog_material colored_material;
 static void make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader, .instance_size = 16});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
 }
 
 // A node of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.
@@ -215,13 +216,13 @@ static cog_gfx_texture own_depth;
 static void render_own_pipeline(cog_scene drawn, cog_gfx_texture target) {
     cog_scene_prepare(drawn);
     uint32_t count;
-    const cog_legacy_node *cameras = cog_scene_get_cameras(drawn, &count);
+    const cog_entity *cameras = cog_scene_get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = cog_legacy_node_get_camera(cameras[i]);
+        const cog_camera *camera = cog_legacy_node_get_camera(cog_scene_entity_node(cameras[i]));
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",
-            .camera_node = cameras[i],
+            .camera = cameras[i],
             .targets.color[0] = {.texture = camera->target.id ? camera->target : target,
                                  .keep = camera->keep_color,
                                  .clear = {cog_scene_linear(clear.r), cog_scene_linear(clear.g),
