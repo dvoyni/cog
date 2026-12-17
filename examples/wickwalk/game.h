@@ -91,11 +91,31 @@ enum { LAYER_SPRITES = 1, LAYER_FLOOR = 2, LAYER_STONES = 4 };
 #define APP_NAME "wickwalk"
 #define SAVE_PATH "saves/progress.txt"
 
-// Something in the yard: its node, its place in art pixels and its velocity in art pixels a second.
+// The game's own components, beside scene's on the entities. A thing is in the yard: its place in art pixels and its
+// velocity in art pixels a second; the lamplighter, the lanterns, the wisps and the spark are each one. A hitbox is
+// half a thing's size either side of its place, for what it touches, and the colour H draws it in. A lantern says
+// whether it is lit; a wisp is a tag; and a stone carries its level's stone.
 typedef struct thing {
-    cog_legacy_node node;
     cog_vec2 at, velocity;
 } thing;
+
+typedef struct hitbox {
+    cog_vec2 half;
+    cog_color color;
+} hitbox;
+
+typedef struct lantern {
+    bool lit;
+} lantern;
+
+// A chunk's entity ids, the column before its terms'.
+static inline const cog_entity *chunk_entities(const cog_chunk *chunk) {
+    return (const cog_entity *)((const char *)chunk->base + chunk->offsets[0]);
+}
+
+// A thing's component, for the game and its tests: NULL for an entity without one, a stale one among them. Valid
+// until the world's next drain or scene update, as cog_entity_write's.
+thing *thing_of(cog_entity entity);
 
 // controls.c: what the player asks of an update, from the keys and the mouse, any gamepad and the touch controls.
 //
@@ -136,11 +156,14 @@ typedef struct touch_controls {
     float radius;               // in window pixels
     bool stick_held, button_held;
     uint64_t stick_finger, button_finger;   // the ids of the fingers holding them
-    cog_legacy_node stick, knob, button;
+    cog_entity stick, knob, button;
 } touch_controls;
 
-// Creates the touch controls' nodes, hidden until the first touch but on phones.
-void controls_create(void);
+// Records the touch controls' entities into buffer, hidden until the first touch but on phones, where they show once
+// it is drained.
+void controls_create(cog_command_buffer buffer);
+// Shows the touch controls, or hides them; their entities alive.
+void controls_show_touch(bool shown);
 // Reads what the player asks of this update, placing the touch controls in the window's safe area first.
 controls controls_read(void);
 // The line of help naming the controls of the input last used, and the close prompt's and the pause menu's messages.
@@ -151,9 +174,22 @@ const char *controls_close_message(void);
 void controls_feel_hit(void);
 
 typedef struct game_state {
+    // The world holds everything the game shows and the things in its yard; the scene draws it.
+    cog_world world;
     cog_scene scene;
-    cog_legacy_node camera, stage;   // the stage is scaled by the zoom; everything in the yard is under it
-    cog_legacy_node floor_camera, stone_camera;
+    struct {
+        cog_component thing, hitbox, lantern, wisp, stone;
+    } components;
+    // Its kept queries: every thing's transform, placed from it; the wisps, the lanterns and the stones; and every
+    // hitbox.
+    struct {
+        cog_query placed, wisps, lanterns, stones, hitboxes;
+    } queries;
+    cog_entity camera, stage;   // the stage is scaled by the zoom; everything in the yard is a node under it
+    cog_entity floor_camera, stone_camera;
+    // Nodes under the stage, each the parent of what is spawned into it, in the order they draw: the lanterns, the
+    // wisps and the spark, the lamplighter between the first two.
+    cog_entity lanterns, wisps, sparks;
     int zoom;
     cog_size fitted_size;     // the window's size the cameras and the stage were last fitted to
     uint32_t yard;            // which yard, from 1: each cleared moves on to the next level
@@ -167,35 +203,29 @@ typedef struct game_state {
     bool resources_loading;   // as the last progress event gave it
     float resources_progress;
 
-    cog_legacy_node stones[MOST_STONES];
-    cog_legacy_node moon, lantern_light;
+    cog_entity moon, lantern_light;
 
-    thing player;
+    cog_entity player;        // a thing, from the start
     bool walking, facing_left;
     int lives, hurt;          // hurt: the updates left during which a hit tints the player and wisps pass through
     cog_animation walk;
 
-    thing lanterns[LANTERNS];
-    bool lit[LANTERNS];
     int lit_count, cleared;   // cleared: the updates left before the next yard, once every lantern is lit
 
-    thing wisps[MOST_WISPS];
-    int wisp_count;
-
-    thing spark;              // thrown at the cursor; its crackle follows it
+    cog_entity spark;         // thrown at the cursor, a thing while it flies, its crackle following it; {0} while none
     int spark_left;           // updates before it fizzles; 0 while none flies
     cog_voice crackle;
 
-    cog_legacy_node life_icons[LIVES];
+    cog_entity life_icons[LIVES];
     bool hitboxes;            // H draws every hitbox
 
     cog_gfx_font font;               // HELP_FONT
-    cog_legacy_node goal, controls;  // the help's two lines
+    cog_gfx_text controls;           // the help's line of controls, which names the input last used
 
     cog_gfx_font hud_font;    // HUD_FONT
     uint32_t score;           // 10 a lantern lit
     bool walked;              // since the yard was laid out; until then the message prompts the keys that walk
-    cog_legacy_node level_name, score_text, message;
+    cog_gfx_text level_name, score_text, message;
     char score_line[32], message_line[96];   // what score_text and message show; message_line is empty while hidden
 
     cog_bus effects, music_bus;
