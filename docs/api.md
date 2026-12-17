@@ -1242,7 +1242,7 @@ typedef struct cog_term {
     uint32_t      flags;   // COG_TERM_*
 } cog_term;
 
-cog_query cog_query_create(cog_world world, const cog_term *terms, uint32_t count);   // terms copied; 0 for a component not registered
+cog_query cog_query_create(cog_world world, const cog_term *terms, uint32_t count);   // terms copied; 0 for a component not registered, or a REMOVED term's query whose terms but excluded ones do not fit a chunk's row
 void      cog_query_destroy(cog_query query);
 
 #define COG_NO_COLUMN UINT32_MAX   // a term's offset where the chunk's table lacks it, or excludes it
@@ -1257,7 +1257,9 @@ typedef struct cog_chunk {
 } cog_chunk;
 
 // Every matching chunk that holds rows, in one call, in no promised order; stamps them in each term without
-// COG_TERM_READONLY. The array and what it points to stay valid until the world's next drain or scene update, this
+// COG_TERM_READONLY. A query of a COG_TERM_REMOVED term hands out instead the rows that lost its component since its
+// previous call, or any of its components with several, from a buffer of its own, stamping nothing; one never called
+// grows without bound. The array and what it points to stay valid until the world's next drain or scene update, this
 // query's next call, or the query's or world's destruction.
 cog_chunk *cog_query_chunks(cog_query query, uint32_t *count);
 void *cog_chunk_column(const cog_chunk *chunk, uint32_t term);   // the term's column; NULL for COG_NO_COLUMN

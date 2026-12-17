@@ -1,7 +1,7 @@
 // Queries (architecture.md, ECS, Queries): kept queries, each holding the tables it matches, matched again as a drain
 // makes a table, and handing out their chunks in one call, stamping them at the world's next call; queries of a CHANGED
-// term handing out only the chunks stamped since their previous call; and one entity's component read or written in
-// place.
+// term handing out only the chunks stamped since their previous call; queries of a REMOVED term buffering the rows
+// that lose its component and handing those out instead; and one entity's component read or written in place.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -28,6 +28,7 @@ struct ecs_query {
     uint32_t chunk_count, chunk_capacity;
     uint64_t version;       // the world's at the query's last cog_query_chunks, 0 before
     bool stamping;          // the chunks handed out wait to be stamped
+    ecs_removals *removals; // for a query of a REMOVED term, NULL otherwise
 };
 
 // The column of component in table, or UINT32_MAX where the table lacks it.
@@ -40,6 +41,170 @@ static uint32_t column_of(const ecs_table *table, cog_component component) {
     }
     return low < table->component_count && table->components[low] == component ? low : UINT32_MAX;
 }
+
+// ---- removal buffers
+
+// The group of query's buffer holding rows with these columns of its terms, made on first use.
+static uint32_t group_of(ecs_query *query, const uint32_t *columns) {
+    ecs_removals *removals = query->removals;
+    size_t stride = query->term_count + 1;
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    uint32_t *offsets = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, stride);
+    offsets[0] = ECS_CHUNK_HEADER_SIZE;
+    for (uint32_t i = 0; i < query->term_count; i++) {
+        bool kept = columns[i] != UINT32_MAX && !(query->terms[i].flags & COG_TERM_WITHOUT);
+        offsets[i + 1] = kept ? removals->term_offsets[i] : COG_NO_COLUMN;
+    }
+    uint32_t group = 0;
+    while (group < removals->group_count &&
+           memcmp(removals->groups[group].offsets, offsets, stride * sizeof *offsets) != 0) {
+        group++;
+    }
+    if (group == removals->group_count) {
+        removals->groups = cog_realloc(removals->groups, (group + 1) * sizeof *removals->groups);
+        removals->groups[group] = (ecs_removal_group){.offsets = cog_alloc(stride * sizeof *offsets)};
+        memcpy(removals->groups[group].offsets, offsets, stride * sizeof *offsets);
+        removals->group_count++;
+    }
+    cog_arena_reset_to(arena, mark);
+    return group;
+}
+
+// Makes removal query watch table, which it just matched with these columns.
+static void watch(ecs_query *query, ecs_table *table, const uint32_t *columns) {
+    if (table->watcher_count == table->watcher_capacity) {
+        table->watcher_capacity = table->watcher_capacity ? table->watcher_capacity * 2 : 4;
+        table->watchers = cog_realloc(table->watchers, table->watcher_capacity * sizeof *table->watchers);
+    }
+    table->watchers[table->watcher_count++] = (ecs_watcher){query, group_of(query, columns)};
+}
+
+static void unwatch(ecs_query *query, ecs_table *table) {
+    for (uint32_t i = 0; i < table->watcher_count; i++) {
+        if (table->watchers[i].query != query) continue;
+        table->watchers[i] = table->watchers[--table->watcher_count];
+        return;
+    }
+}
+
+// A buffer for a query of these terms, of which one is REMOVED; NULL where the terms kept do not fit one row.
+static ecs_removals *removals_make(const cog_term *terms, uint32_t count) {
+    cog_arena *arena = cog_get_thread_arena();
+    size_t mark = cog_arena_mark(arena);
+    cog_component *kept = COG_ARENA_ALLOC_ARRAY(arena, cog_component, count);
+    uint32_t *kept_offsets = COG_ARENA_ALLOC_ARRAY(arena, uint32_t, count);
+    uint32_t kept_count = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (!(terms[i].flags & COG_TERM_WITHOUT)) kept[kept_count++] = terms[i].component;
+    }
+    uint32_t capacity = ecs_chunk_layout(kept, kept_count, kept_offsets);
+    ecs_removals *removals = nullptr;
+    if (capacity) {
+        removals = cog_alloc_zero(sizeof *removals);
+        removals->capacity = capacity;
+        removals->term_offsets = cog_alloc(count * sizeof *removals->term_offsets);
+        for (uint32_t i = 0, at = 0; i < count; i++) {
+            removals->term_offsets[i] = terms[i].flags & COG_TERM_WITHOUT ? COG_NO_COLUMN : kept_offsets[at++];
+        }
+    }
+    cog_arena_reset_to(arena, mark);
+    return removals;
+}
+
+static void removals_free(ecs_removals *removals) {
+    if (!removals) return;
+    for (uint32_t group = 0; group < removals->group_count; group++) {
+        for (uint32_t at = 0; at < removals->groups[group].chunk_count; at++) {
+            ecs_chunk_free(removals->groups[group].chunks[at]);
+        }
+        cog_free(removals->groups[group].chunks);
+        cog_free(removals->groups[group].offsets);
+    }
+    cog_free(removals->groups);
+    cog_free(removals->term_offsets);
+    cog_free(removals);
+}
+
+void ecs_removals_empty(ecs_removals *removals) {
+    removals->handed_out = false;
+    for (uint32_t group = 0; group < removals->group_count; group++) {
+        ecs_removal_group *emptied = &removals->groups[group];
+        for (uint32_t at = 0; at < emptied->used; at++) emptied->chunks[at]->count = 0;
+        emptied->used = 0;
+    }
+}
+
+// The chunk of group with room for a row: its last used, else the next block, kept or new.
+static ecs_chunk *group_room(ecs_removal_group *group, uint32_t capacity) {
+    if (group->used && group->chunks[group->used - 1]->count < capacity) return group->chunks[group->used - 1];
+    if (group->used == group->chunk_count) {
+        group->chunks = cog_realloc(group->chunks, (group->chunk_count + 1) * sizeof *group->chunks);
+        group->chunks[group->chunk_count++] = ecs_chunk_alloc();
+    }
+    return group->chunks[group->used++];
+}
+
+// Whether a row moving to target, NULL for none, loses one of query's REMOVED terms' components.
+static bool loses_removed(const ecs_query *query, const ecs_table *target) {
+    if (!target) return true;
+    for (uint32_t i = 0; i < query->term_count; i++) {
+        if ((query->terms[i].flags & COG_TERM_REMOVED) && column_of(target, query->terms[i].component) == UINT32_MAX) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ecs_removals_buffer(ecs_table *table, ecs_chunk *chunk, uint32_t row, const ecs_table *target) {
+    for (uint32_t i = 0; i < table->watcher_count; i++) {
+        ecs_query *query = table->watchers[i].query;
+        if (!loses_removed(query, target)) continue;
+        ecs_removals *removals = query->removals;
+        if (removals->handed_out) ecs_removals_empty(removals);
+        ecs_removal_group *group = &removals->groups[table->watchers[i].group];
+        ecs_chunk *buffered = group_room(group, removals->capacity);
+        uint32_t to = buffered->count++;
+        ecs_chunk_ids(buffered)[to] = ecs_chunk_ids(chunk)[row];
+        for (uint32_t term = 0; term < query->term_count; term++) {
+            uint32_t offset = group->offsets[term + 1];
+            uint32_t size = ecs_component_size(query->terms[term].component);
+            if (offset == COG_NO_COLUMN || !size) continue;
+            uint32_t column = column_of(table, query->terms[term].component);
+            memcpy((char *)buffered + offset + to * size, (char *)chunk + table->offsets[column] + row * size, size);
+        }
+    }
+}
+
+// Hands out every row query's buffer holds, as cog_query_chunks does, and marks them to be emptied.
+static cog_chunk *removals_hand_out(ecs_query *query, uint32_t *count) {
+    ecs_removals *removals = query->removals;
+    if (removals->handed_out) ecs_removals_empty(removals);
+    uint32_t total = 0;
+    for (uint32_t group = 0; group < removals->group_count; group++) total += removals->groups[group].used;
+    if (total > query->chunk_capacity) {
+        query->chunk_capacity = total;
+        cog_free(query->chunks);
+        query->chunks = cog_alloc(total * sizeof *query->chunks);
+    }
+    uint32_t given = 0;
+    for (uint32_t group = 0; group < removals->group_count; group++) {
+        const ecs_removal_group *handed = &removals->groups[group];
+        for (uint32_t at = 0; at < handed->used; at++) {
+            query->chunks[given++] = (cog_chunk){handed->chunks[at], handed->chunks[at]->count, handed->offsets, 0};
+        }
+    }
+    removals->handed_out = given > 0;
+    if (count) *count = given;
+    return query->chunks;
+}
+
+ecs_removals *ecs_query_removals(cog_query handle) {
+    ecs_query *query = cog_handle_get(&queries, handle.id, "ecs_query_removals", nullptr);
+    return query ? query->removals : nullptr;
+}
+
+// ---- matching
 
 // Matches table against query, keeping it with its offsets where it matches. Its offsets are written into the next
 // free slot, which it takes only once every term matches.
@@ -64,6 +229,7 @@ static void match(ecs_query *query, ecs_table *table) {
         columns[i] = column;
     }
     query->tables[query->table_count++] = table;
+    if (query->removals) watch(query, table, columns);
 }
 
 void ecs_queries_match(ecs_world *world, ecs_table *table) {
@@ -101,8 +267,17 @@ cog_query cog_query_create(cog_world world_handle, const cog_term *terms, uint32
         }
     }
 
+    bool removal = false;
+    for (uint32_t i = 0; i < count; i++) removal |= (terms[i].flags & COG_TERM_REMOVED) != 0;
+    ecs_removals *removals = removal ? removals_make(terms, count) : nullptr;
+    if (removal && !removals) {
+        cog_fail_at_call(call, "the %u terms' row is more than a chunk holds beside its id", count);
+        return (cog_query){};
+    }
+
     ecs_query *query = cog_alloc_zero(sizeof *query);
     query->world = world;
+    query->removals = removals;
     query->terms = cog_alloc(count * sizeof *terms);
     if (count) memcpy(query->terms, terms, count * sizeof *terms);
     query->term_count = count;
@@ -124,6 +299,7 @@ static void query_free(ecs_query *query) {
     cog_free(query->columns);
     cog_free(query->chunks);
     cog_free(query->chunk_tables);
+    removals_free(query->removals);
     cog_free(query);
 }
 
@@ -136,6 +312,9 @@ void cog_query_destroy(cog_query handle) {
         if (world->queries[i] != query) continue;
         world->queries[i] = world->queries[--world->query_count];
         break;
+    }
+    if (query->removals) {
+        for (uint32_t i = 0; i < query->table_count; i++) unwatch(query, query->tables[i]);
     }
     query_free(query);
 }
@@ -198,6 +377,7 @@ cog_chunk *cog_query_chunks(cog_query handle, uint32_t *count) {
     ecs_stamps_land(world);
     uint64_t previous = query->version;
     query->version = ++world->version;
+    if (query->removals) return removals_hand_out(query, count);
 
     uint32_t total = 0;
     for (uint32_t i = 0; i < query->table_count; i++) total += query->tables[i]->chunk_count;
