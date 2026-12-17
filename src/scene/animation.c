@@ -272,8 +272,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
     return cog_scene_flipbook_frame_at(table_of(a), a->frames, time);
 }
 
-// What an entity plays: its cog_animation_state, written through its scene's buffer, and the legacy node calls over
-// the same, a node being its entity.
+// What an entity plays: its cog_animation_state, written through its scene's buffer.
 
 // entity's state in *state, playing nothing at speed 1 where it has none, and in *carried, its component, NULL for
 // none: false if scene or entity cannot be used.
@@ -378,31 +377,6 @@ void cog_animation_stop(cog_scene scene, cog_entity entity) {
 
 float cog_animation_get_time(cog_scene scene, cog_entity entity) {
     return time_of(scene, entity, __func__);
-}
-
-// The scene of node, usable by call, which handle 0 is not, silently: {0} if it is not.
-static cog_scene node_scene(cog_legacy_node node, const char *call) {
-    return cog_scene_node_usable(node, call) ? cog_legacy_node_get_scene(node) : (cog_scene){};
-}
-
-void cog_legacy_node_play_animation(cog_legacy_node node, cog_animation id, bool loop, float fade_seconds) {
-    static const char call[] = "cog_legacy_node_play_animation";
-    if (id.id) play(node_scene(node, call), cog_scene_node_entity(node), id, loop, fade_seconds, call);
-}
-
-void cog_legacy_node_set_animation_speed(cog_legacy_node node, float speed) {
-    static const char call[] = "cog_legacy_node_set_animation_speed";
-    set_speed(node_scene(node, call), cog_scene_node_entity(node), speed, call);
-}
-
-void cog_legacy_node_stop_animation(cog_legacy_node node) {
-    static const char call[] = "cog_legacy_node_stop_animation";
-    stop(node_scene(node, call), cog_scene_node_entity(node), call);
-}
-
-float cog_legacy_node_get_animation_time(cog_legacy_node node) {
-    static const char call[] = "cog_legacy_node_get_animation_time";
-    return time_of(node_scene(node, call), cog_scene_node_entity(node), call);
 }
 
 // Packing.

@@ -1,12 +1,11 @@
-// Sprite entities and material instance data (api.md, scene; architecture.md, Scene, Sprites and Instancing): instance
-// data written at offsets and read back; what an update derives from cog_sprite, the quad, the material shared per
-// atlas and cog_sprite_data, and takes away with it, a material of the entity's own staying; a sprite still decoding,
-// stale or 0 sprites, and the legacy sprite nodes over cog_sprite, in this process; then, each in a child stepping an
-// offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite with nearest filtering at its
-// pixel size, twice it and mirrored, a half-transparent sprite blended in linear space, instance data cut to each
-// material's instance component reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand sprites
-// given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding, all read back at
-// probe pixels.
+// Sprite entities and instance components (api.md, scene; architecture.md, Scene, Sprites and Instancing): what an
+// update derives from cog_sprite, the quad, the material shared per atlas and cog_sprite_data, and takes away with it,
+// a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, in this process; then, each in a
+// child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite with nearest
+// filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space, an entity's
+// instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand
+// sprites given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding, all read
+// back at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -51,42 +50,6 @@ static cog_gfx_sprite quadrants_pivoted(cog_gfx_atlas atlas, cog_vec2 pivot) {
 // The quadrants sprite, pivoted at its centre.
 static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
     return quadrants_pivoted(atlas, (cog_vec2){0, 0});
-}
-
-// ---- material instance data
-
-TEST(instance_data_written_at_an_offset_starts_zeroed_and_later_writes_change_only_their_own_bytes) {
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    CHECK_EQ_UINT(0, cog_scene_node_instance_data(node).size);
-    const uint8_t first[] = {1, 2, 3, 4}, second[] = {9, 9};
-    cog_legacy_node_set_material_instance_data(node, 8, COG_BYTES(first));
-    cog_bytes data = cog_scene_node_instance_data(node);
-    const uint8_t after_first[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4};
-    CHECK_EQ_UINT(sizeof after_first, data.size);
-    CHECK(memcmp(after_first, data.ptr, data.size) == 0);
-    cog_legacy_node_set_material_instance_data(node, 2, COG_BYTES(second));
-    cog_legacy_node_set_material_instance_data(node, 9, COG_BYTES(second));
-    data = cog_scene_node_instance_data(node);
-    const uint8_t after_all[] = {0, 0, 9, 9, 0, 0, 0, 0, 1, 9, 9, 4};
-    CHECK_EQ_UINT(sizeof after_all, data.size);
-    CHECK(memcmp(after_all, data.ptr, data.size) == 0);
-    // Nothing written changes nothing.
-    cog_legacy_node_set_material_instance_data(node, 100, (cog_bytes){});
-    CHECK_EQ_UINT(sizeof after_all, cog_scene_node_instance_data(node).size);
-    cog_scene_destroy(scene);
-}
-
-TEST(instance_data_from_a_null_pointer_or_ending_past_4_gib_is_refused) {
-    EXPECT_ERROR("cog_legacy_node_set_material_instance_data: data.ptr is NULL with a size of 4");
-    EXPECT_ERROR("cog_legacy_node_set_material_instance_data: offset 4294967295 and data.size 4 end past 4 GiB");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_material_instance_data(node, 0, (cog_bytes){nullptr, 4});
-    const uint8_t bytes[] = {1, 2, 3, 4};
-    cog_legacy_node_set_material_instance_data(node, UINT32_MAX, COG_BYTES(bytes));
-    CHECK_EQ_UINT(0, cog_scene_node_instance_data(node).size);
-    cog_scene_destroy(scene);
 }
 
 // ---- sprites derived by an update, with no device
@@ -334,117 +297,6 @@ TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:shaders/sprite"));
 }
 
-// ---- legacy sprite nodes, writing cog_sprite, with no device
-
-// node's cog_sprite, zero where it has none.
-static cog_sprite sprite_of(cog_legacy_node node) {
-    const cog_sprite *sprite = cog_scene_node_read(node, COG_SPRITE);
-    return sprite ? *sprite : (cog_sprite){};
-}
-
-TEST(a_legacy_sprite_node_writes_its_cog_sprite_white_until_given_a_colour_kept_when_the_sprite_changes) {
-    cog_gfx_atlas atlas = make_atlas();
-    cog_gfx_sprite first = quadrants(atlas), second = quadrants(atlas);
-    cog_world world = cog_world_create();
-    cog_scene scene = cog_scene_create(world);
-    cog_legacy_node plain = cog_legacy_node_create(scene, (cog_legacy_node){}),
-                    after = cog_legacy_node_create(scene, (cog_legacy_node){}),
-                    before = cog_legacy_node_create(scene, (cog_legacy_node){});
-    const cog_color tint = {0x10, 0x20, 0x40, 0x80}, white = {255, 255, 255, 255};
-    cog_legacy_node_set_sprite(plain, first, (cog_vec2){3, 4});
-    cog_sprite written = sprite_of(plain);
-    CHECK_EQ_UINT(first.id, written.sprite.id);
-    CHECK_EQ_FLOAT(3, written.size.x, 0);
-    CHECK_EQ_FLOAT(4, written.size.y, 0);
-    CHECK(memcmp(&white, &written.color, sizeof white) == 0);
-    cog_legacy_node_set_sprite(after, first, (cog_vec2){0, 0});
-    cog_legacy_node_set_sprite_color(after, tint);
-    cog_legacy_node_set_sprite_color(before, tint);
-    cog_legacy_node_set_sprite(before, first, (cog_vec2){0, 0});
-    cog_legacy_node_set_sprite(after, second, (cog_vec2){0, 0});
-    cog_legacy_node_set_sprite(before, second, (cog_vec2){0, 0});
-    for (int i = 0; i < 2; i++) {
-        written = sprite_of(i ? before : after);
-        CHECK_EQ_UINT(second.id, written.sprite.id);
-        CHECK(memcmp(&tint, &written.color, sizeof tint) == 0);
-    }
-    // The update derives the rest, as for any entity.
-    cog_scene_update(scene);
-    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, cog_legacy_node_get_mesh(plain).id);
-    CHECK(memcmp(&tint, &data_of(world, cog_scene_node_entity(after))->color, sizeof tint) == 0);
-    cog_world_destroy(world);
-    cog_gfx_atlas_destroy(atlas);
-}
-
-TEST(a_stale_sprite_or_node_logs_the_stale_use_and_changes_nothing_and_handle_0_is_ignored_silently) {
-    EXPECT_ERROR("cog_legacy_node_set_sprite: resource 0x");
-    EXPECT_ERROR("cog_legacy_node_set_sprite: node 0x");
-    cog_gfx_atlas atlas = make_atlas(), doomed = make_atlas();
-    cog_gfx_sprite sprite = quadrants(atlas), stale = quadrants(doomed);
-    cog_gfx_atlas_destroy(doomed);
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){}),
-                    bare = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_sprite(node, sprite, (cog_vec2){0, 0});
-    cog_sprite before = sprite_of(node);
-
-    char expected[96];
-    snprintf(expected, sizeof expected, "cog_legacy_node_set_sprite: resource 0x%016llx is stale",
-             (unsigned long long)stale.id);
-    cog_legacy_node_set_sprite(node, stale, (cog_vec2){5, 5});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_legacy_node_set_sprite(bare, stale, (cog_vec2){5, 5});
-    CHECK(!cog_scene_node_read(bare, COG_SPRITE));
-
-    cog_legacy_node gone = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_destroy(gone);
-    snprintf(expected, sizeof expected, "cog_legacy_node_set_sprite: node 0x%016llx is stale",
-             (unsigned long long)gone.id);
-    cog_legacy_node_set_sprite(gone, sprite, (cog_vec2){0, 0});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-
-    // Handle 0 logs nothing, which the harness would fail, and leaves the last error as it was.
-    cog_legacy_node_set_sprite(node, (cog_gfx_sprite){}, (cog_vec2){5, 5});
-    cog_legacy_node_set_sprite((cog_legacy_node){}, sprite, (cog_vec2){5, 5});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_sprite after = sprite_of(node);
-    CHECK(memcmp(&before, &after, sizeof before) == 0);
-    cog_scene_destroy(scene);
-    cog_gfx_atlas_destroy(atlas);
-}
-
-TEST(a_sprite_colour_on_a_stale_node_logs_and_changes_nothing_and_handle_0_is_ignored_silently) {
-    EXPECT_ERROR("cog_legacy_node_set_sprite_color: node 0x");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node gone = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_destroy(gone);
-    cog_legacy_node_set_sprite_color(gone, (cog_color){255, 0, 0, 255});
-    char expected[96];
-    snprintf(expected, sizeof expected, "cog_legacy_node_set_sprite_color: node 0x%016llx is stale",
-             (unsigned long long)gone.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_legacy_node_set_sprite_color((cog_legacy_node){}, (cog_color){255, 0, 0, 255});
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_scene_destroy(scene);
-}
-
-// Sets the node in payload a red colour, from a background job's item.
-static bool color_node(void *payload, uint32_t) {
-    cog_legacy_node_set_sprite_color(*(cog_legacy_node *)payload, (cog_color){255, 0, 0, 255});
-    return true;
-}
-
-TEST(a_sprite_colour_from_a_background_job_does_nothing_and_logs_it) {
-    EXPECT_ERROR("cog_legacy_node_set_sprite_color: scene and node calls do nothing in a background job");
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_job job = cog_job_run(color_node, &node, 1, COG_JOB_BACKGROUND);
-    cog_job_wait(job);
-    cog_job_release(job);
-    CHECK(!cog_scene_node_read(node, COG_SPRITE));
-    cog_scene_destroy(scene);
-}
-
 // ---- drawn offscreen, read back at probe pixels
 
 
@@ -510,9 +362,9 @@ TEST(a_half_transparent_sprite_blends_over_the_clear_colour_in_linear_space_with
     check_child(&child);
 }
 
-// ---- instance data cut to the size of each material's instance component, the rest reaching the shader
+// ---- an entity's instance component reaching the shader, whatever its size, zero for one lacking it
 
-// Reads its node's instance data as a vec4f and draws its x, y and w as red, green and blue.
+// Reads its entity's instance component as a vec4f and draws its x, y and w as red, green and blue.
 static const char instance_wgsl[] = "#include cog:wgsl/scene\n"
                                     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
                                     "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
@@ -524,7 +376,7 @@ static const char instance_wgsl[] = "#include cog:wgsl/scene\n"
                                     "    return vec4f(c.x, c.y, c.w, 1.0);\n"
                                     "}\n";
 
-// Reads its node's instance data as three f32s, 12 bytes, and draws them as red, green and blue.
+// Reads its entity's instance component as three f32s, 12 bytes, and draws them as red, green and blue.
 static const char three_wgsl[] = "#include cog:wgsl/scene\n"
                                  "struct Three { x: f32, y: f32, z: f32 }\n"
                                  "@group(0) @binding(2) var<storage> instances: array<Three>;\n"
@@ -537,45 +389,41 @@ static const char three_wgsl[] = "#include cog:wgsl/scene\n"
                                  "    return vec4f(c.x, c.y, c.z, 1.0);\n"
                                  "}\n";
 
-static void cutting_instance_data(void) {
+static void reading_instance_components(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), instance_wgsl, nullptr, 0),
                    three = cog_gfx_shader_create(cog_new_resource_id(), three_wgsl, nullptr, 0);
     cog_material twelve = cog_material_create(
                      cog_new_resource_id(),
-                     &(cog_material_desc){.shader = three,
-                                          .instance_component = cog_scene_legacy_instance_component(12)}),
+                     &(cog_material_desc){.shader = three, .instance_component = sized_component(12)}),
                  sixteen = cog_material_create(
                      cog_new_resource_id(),
-                     &(cog_material_desc){.shader = shader,
-                                          .instance_component = cog_scene_legacy_instance_component(16)});
-    const float written[] = {1, 1, 0, 1}, zero = 0;
-    // w lies past 12 bytes: dropped, so it reaches no slot, and blue reads z, 0.
-    cog_legacy_node cut = square((cog_legacy_node){}, -225, 0, twelve);
-    cog_legacy_node_set_material_instance_data(cut, 0, COG_BYTES(written));
-    // All 16 reach the shader.
-    cog_legacy_node whole = square((cog_legacy_node){}, -75, 0, sixteen);
-    cog_legacy_node_set_material_instance_data(whole, 0, COG_BYTES(written));
-    // Nothing written reads zero.
-    square((cog_legacy_node){}, 75, 0, sixteen);
-    // A later write at an offset changes only its own bytes: y.
-    cog_legacy_node patched = square((cog_legacy_node){}, 225, 0, sixteen);
-    cog_legacy_node_set_material_instance_data(patched, 0, COG_BYTES(written));
-    cog_legacy_node_set_material_instance_data(patched, 4, COG_BYTES(zero));
+                     &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
+    const float written[] = {1, 1, 0, 1};
+    // 12 bytes, blue reading z, 0.
+    put(scene_world, square((cog_entity){}, -225, 0, twelve), sized_component(12), written);
+    // All 16.
+    put(scene_world, square((cog_entity){}, -75, 0, sixteen), sized_component(16), written);
+    // An entity lacking the component reads zero.
+    square((cog_entity){}, 75, 0, sixteen);
+    // A write in place reaches the shader: y.
+    cog_entity patched = square((cog_entity){}, 225, 0, sixteen);
+    put(scene_world, patched, sized_component(16), written);
+    ((float *)cog_entity_write(scene_world, patched, sized_component(16)))[1] = 0;
     CHECK(settle_shader(shader) && settle_shader(three));
     PROBE({AT(-225, 0), YELLOW}, {AT(-75, 0), WHITE}, {AT(75, 0), BLACK}, {AT(225, 0), MAGENTA}, {AT(-150, 0), BLUE});
 }
 
-BODY(cutting_instance_data)
+BODY(reading_instance_components)
 
-TEST_CHILD(cuts_instance_data) {
+TEST_CHILD(reads_instance_components) {
     cog_on_render(render_scene, nullptr);
-    run_offscreen(body_cutting_instance_data);
+    run_offscreen(body_reading_instance_components);
 }
 
-TEST(instance_data_past_a_materials_instance_component_is_dropped_and_the_rest_reaches_the_shader) {
+TEST(an_entitys_instance_component_of_12_or_16_bytes_reaches_the_shader_written_in_place_and_one_lacking_it_reads_0) {
     struct test_child child;
-    SPAWN(cuts_instance_data, &child);
+    SPAWN(reads_instance_components, &child);
     check_child(&child);
 }
 
@@ -671,7 +519,7 @@ TEST(a_colour_multiplies_a_white_sprite_white_draws_it_as_it_is_and_a_change_of_
 
 // ---- a custom sprite material's own fields, kept with the material when the sprite changes
 
-// Places each entity's mesh as its sprite does, in the colour of its own field, its instance data.
+// Places each entity's mesh as its sprite does, in the colour of its own field, its instance component.
 static const char custom_wgsl[] = "#include cog:wgsl/scene\n"
                                   "#include cog:wgsl/sprite\n"
                                   "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
@@ -687,21 +535,21 @@ static void customizing(void) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material own = cog_material_create(
         cog_new_resource_id(),
-        &(cog_material_desc){.shader = shader, .instance_component = cog_scene_legacy_instance_component(16)});
+        &(cog_material_desc){.shader = shader, .instance_component = sized_component(16)});
     cog_gfx_sprite small = solid(make_atlas(), 255, 0, 0), large = quadrants(make_atlas());
-    // A node's entity, for its instance data, given its material and cog_sprite through buffers.
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_entity entity = cog_scene_node_entity(node);
+    // An entity with its own field, given its material and cog_sprite through buffers.
+    const float green[4] = {0, 1, 0, 1};
+    cog_entity entity = make_entity((const cog_component[]){COG_TRANSFORM, sized_component(16)},
+                                    (const void *const[]){&(cog_transform){.rotation.w = 1, .scale = {1, 1, 1}}, green},
+                                    2);
     change_component(scene_world, entity, COG_MATERIAL, &own, true);
     change_component(scene_world, entity, COG_SPRITE, &(cog_sprite){small, {0, 0}, {255, 255, 255, 255}}, true);
-    const float green[4] = {0, 1, 0, 1};
-    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(green));
     CHECK(settle_sprite(small) && settle_shader(shader));
     // 4 by 4 pixels about the origin.
     PROBE({AT(1, 1), GREEN}, {AT(-2, -1), GREEN}, {AT(4, 0), BLACK}, {AT(0, 6), BLACK});
     write_sprite(scene_world, entity, large, (cog_vec2){0, 0});
     CHECK(settle_sprite(large));
-    CHECK_EQ_UINT(own.id, cog_legacy_node_get_material(node).id);
+    CHECK_EQ_UINT(own.id, material_of(scene_world, entity).id);
     // 16 by 16 now, still green.
     PROBE({AT(1, 1), GREEN}, {AT(6, -6), GREEN}, {AT(-7, 7), GREEN}, {AT(10, 0), BLACK});
 }

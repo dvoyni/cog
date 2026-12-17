@@ -1,18 +1,18 @@
 // Drawing a scene (api.md, scene; architecture.md, Scene, Render pipelines, Time and animation, Materials, Instancing
-// and Cameras): a scene's update, the frame's CPU work, the work all pipelines share, done by cog_scene_prepare once
-// per frame per scene, and the forward pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in
-// one gfx pass, in the render callback.
+// and Cameras): a scene's update, the frame's CPU work, the work all pipelines share, done at the frame's first draw of
+// the scene, and the forward pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx
+// pass, in the render callback.
 //
-// A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
-// scale, once per frame, derives what its sprite and text entities need (sprite.c, text.c),
+// A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
+// made, by cog_loop_time, times its time scale, derives what its sprite and text entities need (sprite.c, text.c),
 // derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
 // entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its sound
-// emitters and the listener to their nodes. A prepare runs it first where none ran in the frame, then uploads the
-// animation data its last update packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each
-// entity of the mirror's chunks that is shown, in some layer, with a mesh and a material both ready: its slot in the
-// mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform,
-// and its material's instance component. They are kept in tree order, depth first over the forest with its roots in
-// order, then those outside the tree by entity index. It also keeps each camera's visible lights.
+// emitters and the listener to their entities. The frame's first draw uploads the animation data the last update
+// packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each entity of the mirror's chunks that
+// is shown, in some layer, with a mesh and a material both ready: its slot in the mirror, its world bounds, its
+// cog_bounds or, before its update gave it one, its mesh's under its world transform, and its material's instance
+// component. They are kept in tree order, depth first over the forest with its roots in order, then those outside the
+// tree by entity index. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to
@@ -38,11 +38,11 @@
 // own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
-// makes the shader variants again and lets go of the scene's depth buffers, made again as each camera draws; the
-// update makes each glyph mesh that went again once its glyphs are back, its entities drawing nothing until then; the mirror copies
-// every chunk again into buffers made again, group 0's other buffers are made each frame anyway, the materials'
-// pipelines and the viewport clears' are made again as they are first drawn
-// with, and debug's buffers and pipelines as they are first drawn.
+// makes the shader variants again and lets go of the scene's depth buffers, made again as each camera draws; the update
+// makes each glyph mesh that went again once its glyphs are back, its entities drawing nothing until then; the mirror
+// copies every chunk again into buffers made again, group 0's other buffers are made each frame anyway, the materials'
+// pipelines and the viewport clears' are made again as they are first drawn with, and debug's buffers and pipelines as
+// they are first drawn.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -142,7 +142,7 @@ struct cog_scene_render {
     double time; // on the scene clock
     float time_scale;
     cog_vec3 ambient_light;
-    uint64_t updated; // the loop's frame it was last updated in, 0 for none
+    double updated_at; // by cog_loop_time, when it was last updated, or made before its first update
     uint64_t frame;   // the loop's frame it was last prepared in, 0 for none
     // What that prepare kept, in tree order, and the views laid out since, their arrays kept for the next frame's.
     prepared *nodes;
@@ -173,6 +173,7 @@ cog_scene_render *cog_scene_render_make(cog_world world) {
                                         {COG_MESH, COG_TERM_READONLY}};
     r->animated = cog_query_create(world, animated, 3);
     r->time_scale = 1;
+    r->updated_at = cog_loop_time();
     return r;
 }
 
@@ -403,14 +404,14 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
     r->depth_count = kept;
 }
 
-// scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, what its
-// sprites and texts need derived, its world transforms, shown and bounds derived, its animations'
-// data packed, its cameras sorted, its lights collected, and its sounds moved.
-static void update(cog_scene scene, cog_scene_render *r, const char *call) {
-    uint64_t frame = cog_loop_frames();
+void cog_scene_update(cog_scene scene) {
+    static const char call[] = "cog_scene_update";
+    cog_scene_render *r = cog_scene_get_render(scene, call);
+    if (!r) return;
     cog_scene_tree_settle(scene, call);
-    if (r->updated != frame) r->time += cog_loop_frame_delta() * r->time_scale;
-    r->updated = frame;
+    double now = cog_loop_time();
+    r->time += (now - r->updated_at) * r->time_scale;
+    r->updated_at = now;
     cog_scene_sprites_derive(scene, call);
     cog_scene_texts_derive(scene, call);
     cog_scene_derive(scene, call);
@@ -418,11 +419,6 @@ static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     cog_scene_cameras_sort(&r->cameras, cog_scene_get_query(scene, COG_SCENE_QUERY_CAMERAS, call), true);
     cog_scene_lights_collect(&r->lights, cog_scene_get_query(scene, COG_SCENE_QUERY_LIGHTS, call));
     cog_scene_sounds_follow(scene, call);
-}
-
-void cog_scene_update(cog_scene scene) {
-    cog_scene_render *r = cog_scene_get_render(scene, __func__);
-    if (r) update(scene, r, __func__);
 }
 
 // data, as group 0's animation_data binds it, zero-filled to room_for its size: 0 if the device refused it.
@@ -433,9 +429,9 @@ static cog_gfx_buffer upload_animation_data(const cog_scene_animation_data *data
     return buffer;
 }
 
-// scene's work for the frame, unless done already: its update, unless one ran in the frame, its nodes kept, the last
-// frame's layouts let go, with the depth buffers no camera drew into, and its cameras' visible lights kept. After a
-// device loss, scene's own objects are made again first.
+// scene's GPU work for the frame, unless done already: its entities kept, the last frame's layouts let go, with the
+// depth buffers no camera drew into, and its cameras' visible lights kept. After a device loss, scene's own objects are
+// made again first.
 static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     if (r->frame == frame) return;
@@ -446,7 +442,6 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     }
     drop_depths(r, r->frame);
     r->frame = frame;
-    if (r->updated != frame) update(scene, r, call);
     frames_prepared++;
     for (uint32_t i = 0; i < r->layout_count; i++) {
         cog_gfx_buffer_destroy(r->layouts[i].buffer);
@@ -792,13 +787,6 @@ static bool rendering(const char *call) {
     return false;
 }
 
-void cog_scene_prepare(cog_scene scene) {
-    static const char call[] = "cog_scene_prepare";
-    if (!scene.id || !rendering(call)) return;
-    cog_scene_render *r = cog_scene_get_render(scene, call);
-    if (r) prepare(scene, r, call);
-}
-
 // Whether pass can be drawn, failing call with why if not.
 static bool pass_valid(const cog_scene_pass *pass, const char *call) {
     const char *wrong = !pass            ? "pass is NULL"
@@ -883,7 +871,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     cog_rect viewport;
     if (!r || !view_of(scene, pass, call, &v, &viewport)) return;
     bool partial = viewport.w > 0;
-    // A pipeline that did not prepare the scene first draws what a prepare would have.
+    // The frame's first draw of the scene does its GPU work.
     prepare(scene, r, call);
     cog_arena *arena = cog_get_thread_arena();
     size_t start = cog_arena_mark(arena);

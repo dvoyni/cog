@@ -1,5 +1,5 @@
 // Sprites (api.md, scene; architecture.md, Scene, Sprites and Flipbooks): what each scene update derives from the
-// cog_sprite components of its world, through scene's own buffer, and the legacy sprite nodes over them.
+// cog_sprite components of its world, through scene's own buffer.
 //
 // A CHANGED query hands out the chunks whose cog_sprite was stamped since the last update, rows arriving among them.
 // Each of their entities whose sprite is placed gets the quad, the sprite material of the sprite's atlas unless its
@@ -20,9 +20,6 @@
 // A sprite entity playing a flipbook keeps its cog_sprite_data: cog:wgsl/sprite takes the current frame's page, UV,
 // size and pivot from the flipbook's table, the size only where the data's flags hold cog_scene_sprite_pixel_size, and
 // the entity's bounds cover every frame.
-//
-// A legacy sprite node is an entity of the scene's world: cog_legacy_node_set_sprite and
-// cog_legacy_node_set_sprite_color write its cog_sprite, and the update derives the rest as for any entity.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -88,7 +85,6 @@ static cog_gfx_shader sprite_shader(void) {
     if (!shader.id) shader = cog_gfx_shader_get("cog:shaders/sprite");
     return shader;
 }
-
 
 // Records into buffer the removal of what scene derived for entity's sprite, of what it has: true where it has any.
 static bool strip(cog_command_buffer buffer, cog_entity entity, derived has) {
@@ -230,32 +226,4 @@ cog_box cog_scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animati
         widen(bounds.min.y, bounds.max.y, size.y, pivot.y, &placed.min.y, &placed.max.y);
     }
     return placed;
-}
-
-// Legacy sprite nodes.
-
-// The node's cog_sprite, a white one of no sprite where it has none.
-static cog_sprite sprite_of(cog_legacy_node node, const char *call) {
-    const cog_sprite *sprite = cog_scene_node_get(node, COG_SPRITE, call);
-    return sprite ? *sprite : (cog_sprite){.color = {255, 255, 255, 255}};
-}
-
-void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog_vec2 size) {
-    static const char call[] = "cog_legacy_node_set_sprite";
-    if (!cog_scene_node_usable(node, call) || !sprite.id) return;
-    cog_resource_state state;
-    cog_gfx_sprite_info info;
-    // A stale sprite fails the call; one that failed was logged where it failed.
-    if (!cog_gfx_sprite_placed(sprite, call, &info, &state) && state == COG_RESOURCE_FAILED) return;
-    cog_sprite value = sprite_of(node, call);
-    value.sprite = sprite;
-    value.size = size;
-    cog_scene_node_write(node, COG_SPRITE, &value, call);
-}
-
-void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color) {
-    if (!cog_scene_node_usable(node, __func__)) return;
-    cog_sprite value = sprite_of(node, __func__);
-    value.color = color;
-    cog_scene_node_write(node, COG_SPRITE, &value, __func__);
 }

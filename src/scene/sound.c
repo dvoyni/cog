@@ -106,7 +106,7 @@ void cog_scene_sounds_update(cog_scene_sounds *sounds, cog_scene scene, cog_comm
 }
 
 void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
-    cog_world world = cog_scene_world(scene, __func__);
+    cog_world world = cog_scene_get_world(scene, __func__);
     if (!world.id) return;
     if (!entity.index) {
         if (listener.scene.id == scene.id) listener = (listening){};
@@ -118,21 +118,4 @@ void cog_scene_set_listener(cog_scene scene, cog_entity entity) {
         return;
     }
     listener = (listening){scene, entity};
-}
-
-// The legacy node calls, over the components and the listener above.
-
-void cog_legacy_node_set_sound_emitter(cog_legacy_node node, cog_voice voice) {
-    cog_scene_node_write(node, COG_SOUND_EMITTER, voice.id ? &(cog_sound_emitter){voice} : nullptr, __func__);
-}
-
-void cog_legacy_node_set_sound_listener(cog_legacy_node node, bool is_listener) {
-    if (!cog_scene_node_usable(node, __func__)) return;
-    cog_scene scene = cog_legacy_node_get_scene(node);
-    cog_entity entity = cog_scene_node_entity(node);
-    if (is_listener)
-        listener = (listening){scene, entity};
-    else if (listener.scene.id == scene.id && listener.entity.index == entity.index &&
-             listener.entity.generation == entity.generation)
-        listener = (listening){};
 }

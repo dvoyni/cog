@@ -1,5 +1,5 @@
 // Texts (api.md, scene; architecture.md, Scene, Text): what each scene update derives from the cog_text components of
-// its world, through scene's own buffer, and the legacy text nodes over them.
+// its world, through scene's own buffer.
 //
 // A scene keeps one glyph mesh per cog_gfx_text its entities show, sorted by the text's handle, counting the entities
 // holding it: made from the text's first whole layout, updated in place for each later one, and only then, an update
@@ -21,9 +21,6 @@
 //
 // Scene keeps one text material per font, cog_scene_atlas_material's for the font's atlas: "cog:shaders/text", alpha
 // blending, the atlas's texture and a sampler of its filter, which is nearest for a pixel font.
-//
-// A legacy text node owns a cog_gfx_text, laid out by the font it was given, and writes its entity's cog_text: the
-// same font updates the text, and another takes a text of its own.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -383,78 +380,4 @@ void cog_scene_texts_update(cog_scene_texts *system, cog_command_buffer buffer) 
         if (waits) cog_scene_waiting_add(&system->waiting, world->next_index, entity);
     }
     if (recorded) ecs_command_buffer_apply(buffer, call);
-}
-
-// Legacy text nodes.
-
-void cog_scene_text_release(void *mesh_record) {
-    cog_scene_node_mesh *record = mesh_record;
-    cog_gfx_text_destroy(record->text);
-    *record = (cog_scene_node_mesh){};
-}
-
-// font's state: READY to lay out with, PENDING while its id still loads, and FAILED for one that failed, and for a
-// stale font, failing call.
-static cog_resource_state font_state(cog_gfx_font font, const char *call) {
-    cog_resource_state state;
-    cog_resource_object(font.id, &cog_gfx_font_resource, call, &state, nullptr);
-    return state;
-}
-
-void cog_legacy_node_set_text(cog_legacy_node node, cog_gfx_font font, const char *text, const cog_gfx_text_style *style) {
-    static const char call[] = "cog_legacy_node_set_text";
-    if (!font.id || !cog_scene_node_usable(node, call)) return;
-    if (!text || !style) {
-        cog_fail_at_call(call, "%s is NULL", !text ? "text" : "style");
-        return;
-    }
-    // A stale or failed font changes nothing; one whose id still loads is laid out once it is ready.
-    if (font_state(font, call) == COG_RESOURCE_FAILED) return;
-    cog_scene_attach(node, COG_SCENE_MESH, call);
-    cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
-    // The same font lays the text out again, which the same text and style leave as it is; another font takes a text
-    // of its own.
-    if (record->text.id && record->font.id == font.id) {
-        cog_gfx_text_update(record->text, text, style);
-        return;
-    }
-    cog_gfx_text_destroy(record->text);
-    record->text = cog_gfx_text_create(cog_new_resource_id(), font, text, style);
-    record->font = font;
-    const cog_text *was = cog_scene_node_get(node, COG_TEXT, call);
-    cog_text value = was ? *was : (cog_text){.color = {255, 255, 255, 255}};
-    value.text = record->text;
-    cog_scene_node_write(node, COG_TEXT, &value, call);
-}
-
-// node's cog_text, NULL for 0 silently, and, failing call, for a node that cannot be used or has no text.
-static const cog_text *text_of(cog_legacy_node node, const char *call) {
-    if (!cog_scene_node_usable(node, call)) return nullptr;
-    const cog_text *text = cog_scene_node_get(node, COG_TEXT, call);
-    if (!text) cog_fail_at_call(call, "node 0x%016" PRIx64 " has no text", node.id);
-    return text;
-}
-
-void cog_legacy_node_set_text_color(cog_legacy_node node, cog_color color) {
-    const cog_text *text = text_of(node, __func__);
-    if (!text) return;
-    cog_text value = *text;
-    value.color = color;
-    cog_scene_node_write(node, COG_TEXT, &value, __func__);
-}
-
-void cog_legacy_node_set_text_outline(cog_legacy_node node, cog_color color, float width) {
-    const cog_text *text = text_of(node, __func__);
-    if (!text) return;
-    cog_text value = *text;
-    value.outline_color = color;
-    value.outline_width = width;
-    cog_scene_node_write(node, COG_TEXT, &value, __func__);
-}
-
-void cog_scene_text_end(cog_legacy_node node, const char *call) {
-    cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
-    if (!record || !record->text.id) return;
-    cog_scene_text_release(record);
-    cog_scene_node_write(node, COG_TEXT, nullptr, call);
 }

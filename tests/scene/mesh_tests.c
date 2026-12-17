@@ -51,34 +51,23 @@ TEST(an_update_of_vertices_not_whole_strides_or_indices_not_in_threes_or_past_th
     cog_mesh_destroy(mesh);
 }
 
-TEST(a_stale_mesh_in_update_get_bounds_or_set_mesh_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
+TEST(a_stale_mesh_in_update_or_get_bounds_changes_nothing_and_is_logged_and_0_is_ignored_silently) {
     EXPECT_ERROR("cog_mesh_update: resource 0x");
     EXPECT_ERROR("cog_mesh_get_bounds: resource 0x");
-    EXPECT_ERROR("cog_legacy_node_set_mesh: resource 0x");
     cog_mesh stale = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(triangle), (cog_bytes){});
     cog_mesh_destroy(stale);
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_legacy_node_set_mesh(node, quad);
     cog_mesh_update(stale, COG_BYTES(triangle), (cog_bytes){});
     CHECK(strstr(cog_get_last_error(), "cog_mesh_update: resource 0x") && strstr(cog_get_last_error(), " is stale"));
     cog_box bounds = cog_mesh_get_bounds(stale);
     CHECK_EQ_FLOAT(0, bounds.min.x, 0);
     CHECK_EQ_FLOAT(0, bounds.max.x, 0);
-    cog_legacy_node_set_mesh(node, stale);
-    CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_mesh: resource 0x") && strstr(cog_get_last_error(), " is stale"));
-    CHECK_EQ_UINT(quad.id, cog_legacy_node_get_mesh(node).id);
-    // Handle 0: nothing, and nothing logged; on a node it removes the mesh.
+    // Handle 0: nothing, and nothing logged.
     char last[256];
     snprintf(last, sizeof last, "%s", cog_get_last_error());
     cog_mesh_update((cog_mesh){}, COG_BYTES(triangle), (cog_bytes){});
     bounds = cog_mesh_get_bounds((cog_mesh){});
     CHECK_EQ_FLOAT(0, bounds.max.y, 0);
-    cog_legacy_node_set_mesh(node, (cog_mesh){});
     CHECK_EQ_STR(last, cog_get_last_error());
-    CHECK_EQ_UINT(0, cog_legacy_node_get_mesh(node).id);
-    cog_scene_destroy(scene);
 }
 
 TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
@@ -93,22 +82,19 @@ TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
 
 #include "offscreen.h"
 
-// A node picks which attribute a test material outputs by its instance data: a u32 at offset 0.
-static cog_legacy_node pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(node, mesh);
-    cog_legacy_node_set_material(node, material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){size, size, size});
-    cog_legacy_node_set_material_instance_data(node, 0, COG_BYTES(which));
-    return node;
+// An entity picks which attribute a test material outputs by its instance component: a u32.
+static cog_entity pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
+    const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {size, size, size}};
+    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(4)},
+                       (const void *const[]){&transform, &mesh, &material, &which}, 4);
 }
 
-// A material of a test shader's source, reading a u32 of instance data, settled.
+// A material of a test shader's source, reading a u32 instance component, settled.
 static cog_material settled_material(const char *source) {
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), source, nullptr, 0);
     cog_material material =
         cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader,
-                                                                        .instance_component = cog_scene_legacy_instance_component(4)});
+                                                                        .instance_component = sized_component(4)});
     settle_shader(shader);
     return material;
 }
@@ -343,7 +329,7 @@ TEST(a_mesh_using_all_16_locations_in_every_kind_of_format_draws_each_attributes
 constexpr uint32_t many = 65537;
 static float positions[many * 3];
 
-// A square of side 1 centred at (x, 0) in its node, its four corners at the end of count positions, indexed: its
+// A square of side 1 centred at (x, 0) in its entity, its four corners at the end of count positions, indexed: its
 // positions and indices into the arrays given.
 static void square_at(float x, uint32_t count, float *vertices, uint32_t *indices) {
     static const float corner_x[] = {-0.5f, 0.5f, 0.5f, -0.5f}, corner_y[] = {-0.5f, -0.5f, 0.5f, 0.5f};
@@ -470,7 +456,7 @@ static void updating(void) {
     uint32_t indices[6];
     square_at(-2, 4, vertices, indices);
     updated = cog_mesh_create(cog_new_resource_id(), position_only, COG_BYTES(vertices), COG_BYTES(indices));
-    cog_legacy_node node = pick(updated, unlit, 0, 0, 100, 0);
+    cog_entity entity = pick(updated, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     CHECK(step_until_ready(updated));
     PROBE({AT(-200, 0), WHITE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
@@ -480,7 +466,7 @@ static void updating(void) {
     square_at(0, many, positions, indices);
     cog_mesh_update(updated, (cog_bytes){positions, sizeof positions}, COG_BYTES(indices));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(40, -40), WHITE}, {AT(200, 0), BLUE});
-    CHECK_EQ_UINT(updated.id, cog_legacy_node_get_mesh(node).id);
+    CHECK_EQ_UINT(updated.id, mesh_of(scene_world, entity).id);
     const cog_scene_mesh *drawn = cog_scene_mesh_ready(updated, "test");
     CHECK_EQ_INT(COG_GFX_INDEX_U32, drawn->index_format);
     CHECK_EQ_UINT(many, drawn->vertex_count);
@@ -544,7 +530,7 @@ static void load_managed(void *, cog_resource res, const char *, cog_bytes, bool
 }
 
 // Updates mesh to a square at x.
-static void move_to(cog_mesh mesh, float x) {
+static void move_mesh_to(cog_mesh mesh, float x) {
     float vertices[12];
     uint32_t indices[6];
     square_at(x, 4, vertices, indices);
@@ -556,15 +542,15 @@ static void managing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material unlit = cog_material_create(cog_new_resource_id(),
                                              &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/unlit")});
-    // Given to a node before it is ready: nothing drawn, nothing logged.
+    // Given to an entity before it is ready: nothing drawn, nothing logged.
     cog_mesh mesh = cog_mesh_get(managed);
     CHECK(mesh.id != 0);
     pick(mesh, unlit, 0, 0, 100, 0);
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/unlit")));
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), BLUE}, {AT(200, 0), BLUE});
     // Updates while it loads: held, and made after its loader's data, in order.
-    move_to(mesh, 0);
-    move_to(mesh, 2);
+    move_mesh_to(mesh, 0);
+    move_mesh_to(mesh, 2);
     CHECK(release_managed());
     while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state(managed));
@@ -573,7 +559,7 @@ static void managing(void) {
     // Lost, as with the device, and reloading: the update waits for the reload's data.
     cog_resource_lost(mesh.id, cog_resource_object(mesh.id, &cog_scene_mesh_resource, "test", nullptr, nullptr));
     cog_resource_reload(managed);
-    move_to(mesh, 0);
+    move_mesh_to(mesh, 0);
     CHECK(release_managed());
     while (cog_get_resource_state(managed) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     PROBE({AT(-200, 0), BLUE}, {AT(0, 0), WHITE}, {AT(200, 0), BLUE});
@@ -602,7 +588,7 @@ TEST(a_managed_mesh_is_in_its_ids_handle_holds_updates_while_it_loads_and_reload
 
 // ---- the built-in meshes
 
-// Back faces discarded; the normal, the UV or the tangent, picked by the instance data, as a colour.
+// Back faces discarded; the normal, the UV or the tangent, picked by the instance component, as a colour.
 static const char faces_wgsl[] =
     "#include cog:wgsl/scene\n"
     "struct Pick { which: u32 }\n"
@@ -671,17 +657,17 @@ static void showing_built_ins(void) {
     }
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_material material = settled_material(faces_wgsl);
-    cog_legacy_node nodes[face_count];
+    cog_entity entities[face_count];
     for (uint32_t i = 0; i < face_count; i++) {
-        nodes[i] = pick(cog_mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
-        cog_legacy_node_set_rotation(nodes[i], cog_quat_from_axis_angle(faces[i].axis, faces[i].angle));
+        entities[i] = pick(cog_mesh_get(faces[i].id), material, shown_x(i), 0, 60, 0);
+        transform_of(scene_world, entities[i])->rotation = cog_quat_from_axis_angle(faces[i].axis, faces[i].angle);
     }
     CHECK(cog_test_step());
     // The normals and the tangents at each centre; the UVs up and left of it, from the top left of the face.
     probe_point points[face_count];
     for (uint32_t which = 0; which < 3; which++) {
         for (uint32_t i = 0; i < face_count; i++) {
-            cog_legacy_node_set_material_instance_data(nodes[i], 0, COG_BYTES(which));
+            put(scene_world, entities[i], sized_component(4), &which);
             int32_t x = (int32_t)shown_x(i), y = 0;
             cog_vec4 expected = encoded(which == 2 ? faces[i].tangent : faces[i].normal);
             if (which == 1 && i < face_count - 1) {

@@ -3,8 +3,8 @@
 // squares against a CPU evaluation of the same model, glTF's metallic-roughness BRDF and KHR_lights_punctual's falloff
 // and cone: under a directional light for metallic 0 and 1 and roughness 0.2 and 1, a point light inside and beyond its
 // range, a spot light inside, between and outside its cones, the ambient light and emission, every type of light
-// adding up and a light's layers leaving nodes outside them unlit by it, the textures, meshes without UV, tangents or
-// normals, the default material, and a custom shader including cog:wgsl/lighting.
+// adding up and a light's layers leaving entities outside them unlit by it, the textures, meshes without UV, tangents
+// or normals, the default material, and a custom shader including cog:wgsl/lighting.
 
 #include "gfx/gfx.h"
 #include "scene/scene.h"
@@ -128,7 +128,7 @@ static d3 radiance(const light *l, d3 position, d3 *to_light) {
     return scaled(color, falloff);
 }
 
-// What the orthographic camera looking down -Z sees of s, a node of layers: ambient times its base colour, and the
+// What the orthographic camera looking down -Z sees of s, an entity of layers: ambient times its base colour, and the
 // count lights sharing a layer with it.
 static d3 shade(surface s, uint32_t layers, d3 ambient, const light *lights, int count) {
     const d3 view = {0, 0, 1};
@@ -176,11 +176,10 @@ static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, 
     return material;
 }
 
-// A node carrying light l, at position, turned by rotation; and l as the shader reads it.
+// An entity carrying light l, at position, turned by rotation; and l as the shader reads it.
 static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_transform(node, position, rotation, (cog_vec3){1, 1, 1});
-    cog_legacy_node_set_light(node, l);
+    const cog_transform transform = {position, rotation, {1, 1, 1}};
+    make_entity((const cog_component[]){COG_TRANSFORM, COG_LIGHT}, (const void *const[]){&transform, l}, 2);
     return (light){
         .type = l->type,
         .position = of(position),
@@ -196,19 +195,17 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
-    scene = cog_scene_create(cog_world_create());
-    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = layers,
-                                              .clear_color = {0, 0, 255, 255}});
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    ((cog_camera *)cog_entity_write(scene_world, scene_camera, COG_CAMERA))->layers = layers;
     cog_scene_set_ambient_light(scene, ambient);
 }
 
 // A square of the built-in quad, size across, at x, y, in layers, with material.
-static cog_legacy_node square_of(float x, float y, float size, uint32_t layers, cog_material material) {
-    cog_legacy_node node = square((cog_legacy_node){}, x, y, material);
-    cog_legacy_node_set_scale(node, (cog_vec3){size, size, 1});
-    cog_legacy_node_set_layers(node, layers);
-    return node;
+static cog_entity square_of(float x, float y, float size, uint32_t layers, cog_material material) {
+    cog_entity entity = square((cog_entity){}, x, y, material);
+    transform_of(scene_world, entity)->scale = (cog_vec3){size, size, 1};
+    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){true, layers});
+    return entity;
 }
 
 // Steps until lit and its variants are ready, so the next render draws through them.
@@ -230,7 +227,7 @@ static d3 sunlit(const light *sun, d3 normal, d3 base_color, double metallic, do
 
 // ---- metallic 0 and 1, roughness 0.2 and 1, under one directional light
 
-// The point of a vector given in the frame of a node turned by rotation, in world space.
+// The point of a vector given in the frame of an entity turned by rotation, in world space.
 static d3 turned(cog_quat rotation, d3 v) {
     return of(cog_quat_rotate(rotation, (cog_vec3){(float)v.x, (float)v.y, (float)v.z}));
 }
@@ -250,9 +247,8 @@ static void under_a_directional_light(void) {
         float x = -240.0f + 160 * (float)i;
         cog_material material = lit(base, (cog_vec3){}, metallic[i], roughness[i]);
         square_of(x, 50, 80, 1, material);
-        cog_legacy_node turned_square = square((cog_legacy_node){}, x, -50, material);
-        cog_legacy_node_set_layers(turned_square, 2);
-        cog_legacy_node_set_transform(turned_square, (cog_vec3){x, -50, 0}, grazing, (cog_vec3){240, 80, 1});
+        cog_entity turned_square = square_of(x, -50, 1, 2, material);
+        *transform_of(scene_world, turned_square) = (cog_transform){{x, -50, 0}, grazing, {240, 80, 1}};
         surface s = {{}, mapped_normal(flat_texel), of(base), metallic[i], roughness[i]};
         points[i * 2] = expect((int32_t)x, 50, shade(s, 1, (d3){}, &facing_sun, 1));
         s.normal = turned(grazing, s.normal);
@@ -342,7 +338,7 @@ TEST_CHILD(lights_ambiently) {
     run_offscreen(body_in_ambient_light);
 }
 
-TEST(with_no_lights_a_lit_node_shows_the_ambient_light_times_its_base_color_black_by_default_plus_its_emission) {
+TEST(with_no_lights_a_lit_entity_shows_the_ambient_light_times_its_base_color_black_by_default_plus_its_emission) {
     struct test_child child;
     SPAWN(lights_ambiently, &child);
     check_child(&child);
@@ -381,7 +377,7 @@ static void adding_up(void) {
     }
     CHECK(settle_lit());
     CHECK(probe_check(points, n, __FILE__, __LINE__));
-    // The point and spot lights do reach the square in layer 2's place: on a node in layer 1 there, it is brighter.
+    // The point and spot lights do reach the square in layer 2's place: on an entity in layer 1 there, it is brighter.
     surface s = {pixel_centre(150, 0), mapped_normal(flat_texel), of(base), 0, 0.5};
     d3 outside = shade(s, 2, (d3){0.05, 0.05, 0.05}, lights, 3);
     d3 inside = shade(s, 1, (d3){0.05, 0.05, 0.05}, lights, 3);
@@ -395,7 +391,7 @@ TEST_CHILD(adds_up) {
     run_offscreen(body_adding_up);
 }
 
-TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_a_nodes_leaves_it_unlit_by_it) {
+TEST(lights_of_every_type_add_up_and_one_whose_layers_share_no_bit_with_an_entitys_leaves_it_unlit_by_it) {
     struct test_child child;
     SPAWN(adds_up, &child);
     check_child(&child);
@@ -410,9 +406,9 @@ static cog_gfx_texture texture_of(int32_t size, const uint8_t *pixels) {
                                                                                  .data = {pixels, size * size * 4}});
 }
 
-// A node of a mesh, 80 by 80, at x, with material: a square from -1 to 1 in XY facing +Z, of layout, its vertices
+// An entity of a mesh, 80 by 80, at x, with material: a square from -1 to 1 in XY facing +Z, of layout, its vertices
 // given each corner's position, normal and UV from the top left.
-static cog_legacy_node square_mesh(float x, cog_mesh_layout layout, cog_material material) {
+static cog_entity square_mesh(float x, cog_mesh_layout layout, cog_material material) {
     static const float corner_x[4] = {-1, 1, 1, -1}, corner_y[4] = {-1, -1, 1, 1};
     static const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
     float vertices[4 * 8];
@@ -433,11 +429,9 @@ static cog_legacy_node square_mesh(float x, cog_mesh_layout layout, cog_material
     }
     cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
                                     COG_BYTES(indices));
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_mesh(node, mesh);
-    cog_legacy_node_set_material(node, material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, 0, 0}, cog_quat_identity(), (cog_vec3){40, 40, 1});
-    return node;
+    const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {40, 40, 1}};
+    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+                       (const void *const[]){&transform, &mesh, &material}, 3);
 }
 
 static void texturing(void) {
@@ -510,8 +504,8 @@ TEST(base_color_metallic_roughness_and_normal_textures_shade_as_gltf_defines_and
 static void by_default(void) {
     make_scene(1, (cog_vec3){});
     const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
-    cog_legacy_node node = square_of(0, 0, 100, 1, (cog_material){});
-    CHECK_EQ_UINT(0, cog_legacy_node_get_material(node).id);
+    cog_entity entity = square_of(0, 0, 100, 1, (cog_material){});
+    CHECK(!cog_entity_read(scene_world, entity, COG_MATERIAL));
     CHECK(settle_lit());
     PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
@@ -524,7 +518,7 @@ TEST_CHILD(lights_by_default) {
     run_offscreen(body_by_default);
 }
 
-TEST(a_node_with_a_mesh_and_no_material_draws_white_and_lit_through_the_default_material) {
+TEST(an_entity_with_a_mesh_and_no_material_draws_white_and_lit_through_the_default_material) {
     struct test_child child;
     SPAWN(lights_by_default, &child);
     check_child(&child);
@@ -532,7 +526,7 @@ TEST(a_node_with_a_mesh_and_no_material_draws_white_and_lit_through_the_default_
 
 // ---- a custom shader including cog:wgsl/lighting
 
-// Lights its node as a rough, half-metallic, orange surface, with the normal its mesh gives.
+// Lights its entity as a rough, half-metallic, orange surface, with the normal its mesh gives.
 static const char custom_wgsl[] =
     "#include cog:wgsl/lighting\n"
     "struct Out {\n"
@@ -567,7 +561,7 @@ static void customizing(void) {
     cog_gfx_shader custom = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material custom_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
-    cog_legacy_node_set_layers(square_mesh(100, layout, custom_material), 2);
+    put(scene_world, square_mesh(100, layout, custom_material), COG_VISIBILITY, &(cog_visibility){true, 2});
     probe_point points[10];
     int n = 0;
     for (int32_t dx = -30; dx <= 30; dx += 15) {

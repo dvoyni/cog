@@ -1,5 +1,4 @@
-// scene's private header: its nodes as entities, its attachment kinds' tables and what each kind offers the rest of
-// scene (architecture.md, Scene).
+// scene's private header: what each part of scene offers the rest of it (architecture.md, Scene).
 
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
@@ -9,26 +8,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-
-// A node's handle is its entity, its index in bits 0 to 31 and its generation in bits 32 to 63.
-static inline cog_entity cog_scene_node_entity(cog_legacy_node node) {
-    return (cog_entity){(uint32_t)node.id, (uint32_t)(node.id >> 32)};
-}
-
-static inline cog_legacy_node cog_scene_entity_node(cog_entity entity) {
-    return (cog_legacy_node){(uint64_t)entity.generation << 32 | entity.index};
-}
-
-// node's component: a pointer into its chunk, valid until the next node call or structural change of its world; NULL,
-// silently, where it lacks it or cannot be used. Render reads it, so it never logs.
-const void *cog_scene_node_read(cog_legacy_node node, cog_component component);
-
-// cog_scene_node_read for a node call, failing call for a node that cannot be used.
-const void *cog_scene_node_get(cog_legacy_node node, cog_component component, const char *call);
-
-// Sets node's component to value, adding it where node lacks it, or removes it for a NULL value, through its scene's
-// own buffer, applied at once.
-void cog_scene_node_write(cog_legacy_node node, cog_component component, const void *value, const char *call);
 
 // Whether entity is alive in scene's world, with its component in *value, a pointer into its chunk valid as
 // cog_entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale scene
@@ -40,57 +19,12 @@ bool cog_scene_entity_get(cog_scene scene, cog_entity entity, cog_component comp
 // buffer, applied at once.
 void cog_scene_entity_put(cog_scene scene, cog_entity entity, cog_component component, const void *value);
 
-// scene's world, {0} if scene cannot be used: silently for 0, failing call otherwise.
-cog_world cog_scene_world(cog_scene scene, const char *call);
-
 // Brings scene's world's tree up to the nodes its drains placed and removed: each update's first step.
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
 // Derives scene's world's world transforms, shown and bounds below what changed, through scene's own buffer, with
 // cog_scene_derived_update: the update's step after its sprites and texts are derived.
 void cog_scene_derive(cog_scene scene, const char *call);
-
-// Attachments. Each kind keeps a table of its own per scene, packed, of the nodes carrying it and the record scene
-// keeps for each beside the component that holds what the game gave: removing one moves the last into its place. A
-// node holds a bit per kind it carries and its index in that kind's table. Adding a kind is a new entry here and its
-// record's size and component in scene.c.
-typedef enum cog_scene_kind {
-    COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
-    COG_SCENE_KIND_COUNT,
-} cog_scene_kind;
-
-typedef struct cog_scene_table {
-    unsigned char *records; // count records of the kind's size, packed; NULL for a kind of no record
-    cog_legacy_node *nodes; // each record's node
-    uint32_t count, capacity;
-} cog_scene_table;
-
-// Each of these is a node or scene call, named call in its messages. Handle 0 does nothing silently. A stale handle, or
-// a call from a background job's item, does nothing and fails call.
-
-// Puts node in kind's table, its record zero-filled, unless it is there already: false if node cannot be used.
-bool cog_scene_attach(cog_legacy_node node, cog_scene_kind kind, const char *call);
-
-// Takes node out of kind's table, if it is there, removing the kind's component.
-void cog_scene_detach(cog_legacy_node node, cog_scene_kind kind, const char *call);
-
-// node's record of kind: NULL if it has none, the kind has no record, or node cannot be used.
-void *cog_scene_get_record(cog_legacy_node node, cog_scene_kind kind, const char *call);
-
-// Whether node is in kind's table; false, silently, for a node that cannot be used.
-bool cog_scene_node_carries(cog_legacy_node node, cog_scene_kind kind);
-
-// scene's table of kind, NULL if scene cannot be used.
-const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
-
-// Whether node can be used by call: false for 0 silently, and for a stale node or a call from a background job's item,
-// failing call.
-bool cog_scene_node_usable(cog_legacy_node node, const char *call);
-
-// node's material instance data as written so far by cog_legacy_node_set_material_instance_data, from offset 0: what was
-// never written reads zero, and empty for none. Empty, silently, for a node that cannot be used. It stays valid until
-// a node call.
-cog_bytes cog_scene_node_instance_data(cog_legacy_node node);
 
 // The queries cameras, lights and picking keep (camera.c, light.c, pick.c), made with the scene and freed with it.
 typedef enum cog_scene_query {
@@ -100,17 +34,7 @@ typedef enum cog_scene_query {
     COG_SCENE_QUERY_COUNT,
 } cog_scene_query;
 
-// The legacy instance data's stand-in (scene.c): a component of cog_scene_legacy_instance_size bytes, which
-// cog_legacy_node_set_material_instance_data writes the node's first bytes into, and which the mirror reads, cut to
-// the size of a material's instance component, for an entity lacking that component. Registered at its first call.
-constexpr uint32_t cog_scene_legacy_instance_size = 128;
-cog_component cog_scene_legacy_instance(void);
-
-// A component of size bytes for legacy materials to name as their instance component, such as v0.1.0 tests',
-// registered at the first call for size, until the node API goes.
-cog_component cog_scene_legacy_instance_component(uint32_t size);
-
-// scene's world, {0} if scene cannot be used.
+// scene's world, {0} if scene cannot be used: silently for 0, failing call otherwise.
 cog_world cog_scene_get_world(cog_scene scene, const char *call);
 
 // scene's query of which, {0} if scene cannot be used.
@@ -170,8 +94,8 @@ bool cog_scene_frustum_reaches_sphere(const cog_scene_frustum *f, cog_vec3 cente
 // Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
 bool cog_scene_frustum_reaches_box(const cog_scene_frustum *f, cog_box box);
 
-// Rendering (render.c): each scene's clock, ambient light and what its prepare made for the frame, kept with the scene
-// from its create to its destroy.
+// Rendering (render.c): each scene's clock, ambient light and what its frame's first draw made for the frame, kept
+// with the scene from its create to its destroy.
 typedef struct cog_scene_render cog_scene_render;
 
 cog_scene_render *cog_scene_render_make(cog_world world);
@@ -184,9 +108,9 @@ void cog_scene_render_default(cog_gfx_texture target);
 // scene's rendering state, NULL if scene cannot be used.
 cog_scene_render *cog_scene_get_render(cog_scene scene, const char *call);
 
-// How often scenes' per-frame work has run so far, across every scene, and how often group 0 was uploaded, once per
-// view a frame draws: for tests, which see a scene prepared twice in a frame, or drawn by two pipelines through one
-// camera, do each once.
+// How often scenes' per-frame GPU work has run so far, across every scene, and how often group 0 was uploaded, once
+// per view a frame draws: for tests, which see a scene drawn twice in a frame, or by two pipelines through one camera,
+// do each once.
 uint64_t cog_scene_frames_prepared(void);
 uint64_t cog_scene_group_0_uploads(void);
 
@@ -337,13 +261,6 @@ cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 // that may need them: a scene's create, a mesh's get, or a material's create or get. "cog:wgsl/scene",
 // "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
-
-// The mesh kind's record: on a legacy text node, the text it owns, laid out by font, which its entity's cog_text
-// shows (text.c). Removing the record destroys the text.
-typedef struct cog_scene_node_mesh {
-    cog_gfx_text text; // 0 but on a text node
-    cog_gfx_font font;
-} cog_scene_node_mesh;
 
 // The built-in shaders (api.md, scene: the locations they read). "cog:shaders/unlit" and "cog:shaders/lit" draw a mesh
 // through their variant for the set of those locations the mesh has in a float, unorm or snorm format, from defines
@@ -527,7 +444,7 @@ cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *reco
 // its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it, its cog_text_data, a CogText, of the same size,
 // copied only for the chunks that carry either. Beside them, a buffer per instance
 // component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
-// component, else the first bytes of its legacy instance data's stand-in, else zeros.
+// component, else zeros.
 typedef enum cog_scene_column {
     COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
     COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
@@ -690,12 +607,6 @@ void cog_scene_texts_update(cog_scene_texts *texts, cog_command_buffer buffer);
 
 // The texts step of scene's update (scene.c), with scene's own buffer.
 void cog_scene_texts_derive(cog_scene scene, const char *call);
-
-// Destroys the text of mesh_record, a cog_scene_node_mesh, as the record goes.
-void cog_scene_text_release(void *mesh_record);
-
-// Ends node's text, as it takes a mesh of the game's or none: its record's text destroyed and its cog_text removed.
-void cog_scene_text_end(cog_legacy_node node, const char *call);
 
 // How many glyph meshes scenes have built so far, each once its text's glyphs are all there: for tests, which see a
 // mesh built once per whole layout of its text and on no other frame.

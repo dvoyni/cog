@@ -573,27 +573,3 @@ const cog_scene_mesh *cog_scene_mesh_ready(cog_mesh mesh, const char *call) {
 }
 
 // ---- the attachment
-
-void cog_legacy_node_set_mesh(cog_legacy_node node, cog_mesh mesh) {
-    if (!mesh.id) {
-        cog_scene_text_end(node, __func__);
-        cog_scene_detach(node, COG_SCENE_MESH, __func__);
-        return;
-    }
-    // A stale handle, or one holding another type, is logged by the read, which leaves why empty; one whose id still
-    // loads, or is not loaded, is set silently, and draws once it holds a ready mesh.
-    cog_resource_state state;
-    char why[cog_resource_why_size];
-    if (!cog_resource_object_why(mesh.id, &cog_scene_mesh_resource, __func__, &state, why) &&
-        state == COG_RESOURCE_FAILED && !why[0])
-        return;
-    if (!cog_scene_attach(node, COG_SCENE_MESH, __func__) || cog_legacy_node_get_mesh(node).id == mesh.id) return;
-    // Another mesh than its text's ends a text node.
-    cog_scene_text_end(node, __func__);
-    cog_scene_node_write(node, COG_MESH, &mesh, __func__);
-}
-
-cog_mesh cog_legacy_node_get_mesh(cog_legacy_node node) {
-    const cog_mesh *mesh = cog_scene_node_get(node, COG_MESH, __func__);
-    return mesh ? *mesh : (cog_mesh){};
-}

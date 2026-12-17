@@ -1,10 +1,10 @@
 // Animations (api.md, scene; architecture.md, Scene, Time and animation): creates refused; the calls on entities with
-// stale animations, entities and scenes, handle 0, and from a background job, in this process; a legacy node's calls
-// being its entity's; then, each in a child stepping an offscreen cog_test_run a quarter of a second at a time, whose
-// update callback updates the scene, a test shader reading each entity's animation data, its time and its fade through
-// cog:wgsl/scene, read back at probe pixels: the time advanced by the frame time times the time scale, looped or held,
-// continued at a new speed, a fade halfway, a cut, a stop, an animation created in a background job, and a managed
-// animation gone with its id; and a scene not updated keeping its time.
+// stale animations, entities and scenes, handle 0, and from a background job, in this process; then, each in a child
+// stepping an offscreen cog_test_run a quarter of a second at a time, whose update callback updates the scene, a test
+// shader reading each entity's animation data, its time and its fade through cog:wgsl/scene, read back at probe pixels:
+// the time advanced by the real time times the time scale, looped or held, continued at a new speed, a fade halfway, a
+// cut, a stop, an animation created in a background job, and a managed animation gone with its id; and a scene not
+// updated keeping its time until its next update.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -224,10 +224,10 @@ static bool animate_entity(void *, uint32_t) {
 }
 
 TEST(animation_calls_from_a_background_job_do_nothing_and_log_it) {
-    EXPECT_ERROR("cog_animation_play: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_animation_set_speed: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_animation_stop: scene and node calls do nothing in a background job");
-    EXPECT_ERROR("cog_animation_get_time: scene and node calls do nothing in a background job");
+    EXPECT_ERROR("cog_animation_play: scene calls do nothing in a background job");
+    EXPECT_ERROR("cog_animation_set_speed: scene calls do nothing in a background job");
+    EXPECT_ERROR("cog_animation_stop: scene calls do nothing in a background job");
+    EXPECT_ERROR("cog_animation_get_time: scene calls do nothing in a background job");
     cog_world world;
     played.scene = bare_entity(&world, &played.entity);
     cog_job job = cog_job_run(animate_entity, nullptr, 1, COG_JOB_BACKGROUND);
@@ -235,37 +235,6 @@ TEST(animation_calls_from_a_background_job_do_nothing_and_log_it) {
     cog_job_release(job);
     CHECK(!cog_entity_read(world, played.entity, COG_ANIMATION_STATE));
     cog_scene_destroy(played.scene);
-}
-
-TEST(a_legacy_nodes_animation_calls_are_its_entitys_and_name_themselves_in_their_errors) {
-    EXPECT_ERROR("cog_legacy_node_play_animation: node 0x");
-    EXPECT_ERROR("cog_legacy_node_get_animation_time: node 0x");
-    cog_world world = cog_world_create();
-    cog_scene made = cog_scene_create(world);
-    cog_legacy_node node = cog_legacy_node_create(made, (cog_legacy_node){});
-    cog_entity entity = cog_scene_node_entity(node);
-    cog_animation animation = cog_animation_create(cog_new_resource_id(), COG_BYTES(red), 1);
-    cog_legacy_node_set_animation_speed(node, 3);
-    cog_legacy_node_play_animation(node, animation, false, 0);
-    const cog_animation_state *state = cog_entity_read(world, entity, COG_ANIMATION_STATE);
-    CHECK_EQ_UINT(animation.id, state->current.animation.id);
-    CHECK_EQ_FLOAT(3, state->current.speed, 0);
-    cog_animation_stop(made, entity);
-    CHECK_EQ_UINT(0, ((const cog_animation_state *)cog_entity_read(world, entity, COG_ANIMATION_STATE))
-                         ->current.animation.id);
-    cog_legacy_node gone = cog_legacy_node_create(made, (cog_legacy_node){});
-    cog_legacy_node_destroy(gone);
-    cog_legacy_node_play_animation(gone, animation, true, 0);
-    char expected[96];
-    snprintf(expected, sizeof expected, "cog_legacy_node_play_animation: node 0x%016llx is stale",
-             (unsigned long long)gone.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    CHECK_EQ_FLOAT(0, cog_legacy_node_get_animation_time(gone), 0);
-    snprintf(expected, sizeof expected, "cog_legacy_node_get_animation_time: node 0x%016llx is stale",
-             (unsigned long long)gone.id);
-    CHECK_EQ_STR(expected, cog_get_last_error());
-    cog_animation_destroy(animation);
-    cog_scene_destroy(made);
 }
 
 #include "offscreen.h"
@@ -549,7 +518,7 @@ TEST(an_animation_made_in_a_background_job_shows_once_uploaded_and_a_managed_one
     check_child(&child);
 }
 
-// ---- a scene not updated keeps its time
+// ---- a scene not updated keeps its time, and its next update counts the time since its last
 
 // Whether the update callback updates the scene, which no render draws.
 static bool updating;
@@ -572,10 +541,10 @@ static void keeping_time(void) {
     STEP_TO(entity, 0.25f);
     STEP_TO(entity, 0.25f);
     CHECK_EQ_FLOAT(0.25, cog_scene_get_time(scene), 0);
-    // Updated again, it goes on by the one frame it was updated in.
+    // Updated again, it goes on by the real time since its last update: the three steps since.
     updating = true;
-    STEP_TO(entity, 0.5f);
-    CHECK_EQ_FLOAT(0.5, cog_scene_get_time(scene), 0);
+    STEP_TO(entity, 1);
+    CHECK_EQ_FLOAT(1, cog_scene_get_time(scene), 0);
 }
 
 BODY(keeping_time)
@@ -586,7 +555,7 @@ TEST_CHILD(keeps_time) {
     run_in_quarters(body_keeping_time);
 }
 
-TEST(a_scene_not_updated_keeps_its_time_and_its_entities_their_animation_times) {
+TEST(a_scene_not_updated_keeps_its_time_and_its_next_update_counts_the_real_time_since_its_last) {
     struct test_child child;
     SPAWN(keeps_time, &child);
     check_child(&child);

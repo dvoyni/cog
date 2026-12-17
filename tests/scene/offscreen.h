@@ -1,8 +1,9 @@
-// What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback renders one
-// scene through the forward pipeline and reads the target for PROBE, the scene's camera, a node drawing the quad, a
-// sprite node, sprite and text entities and the writes and buffers that change them, settling a shader, its variants, a
-// sprite or an id, reads held until released, a shader drawing each node in its instance data's colour, the passes the
-// inspection hook kept and whether it saw a node drawn, and the whole target read.
+// What scene's drawing tests share: an offscreen cog_test_run of a 640 by 200 target, whose render callback updates
+// one scene and renders it through the forward pipeline and reads the target for PROBE, the scene's camera entity, an
+// entity drawing the quad, sprite and text entities and the writes and buffers that change them, settling a shader,
+// its variants, a sprite or an id, reads held until released, a shader drawing each entity in its instance
+// component's colour, the passes the inspection hook kept and whether it saw an entity drawn, and the whole target
+// read.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 #include "scene/scene.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "entities.h"
 #include "probe.h"
 #include "test.h"
 
@@ -31,30 +33,41 @@ static inline void run_offscreen(cog_test_fn body) {
                                  nullptr));
 }
 
-// The scene drawn by the render callback, through the forward pipeline, and its world.
+// The scene the render callback updates, then draws through the forward pipeline, its world and its camera.
 static cog_scene scene;
 static cog_world scene_world;
+static cog_entity scene_camera;
 
 static inline void render_scene(void *, cog_gfx_texture target) {
+    cog_scene_update(scene);
     cog_scene_render_forward(scene, target);
     probe_read(target);
+}
+
+// An entity of scene_world made with count components of values.
+static inline cog_entity make_entity(const cog_component *components, const void *const *values, uint32_t count) {
+    return entity_in(scene_world, components, values, count);
 }
 
 // Makes the scene, with an orthographic camera of height 0 at the origin clearing to clear.
 static inline void make_scene_clearing_to(cog_color clear) {
     scene_world = cog_world_create();
     scene = cog_scene_create(scene_world);
-    cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear});
+    const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = clear};
+    scene_camera = make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+                               (const void *const[]){&transform, &camera}, 2);
 }
 
-// A node under parent drawing the quad, 100 by 100, at x, y, with material.
-static inline cog_legacy_node square(cog_legacy_node parent, float x, float y, cog_material material) {
-    cog_legacy_node node = cog_legacy_node_create(scene, parent);
-    cog_legacy_node_set_mesh(node, cog_mesh_get("cog:meshes/quad"));
-    cog_legacy_node_set_material(node, material);
-    cog_legacy_node_set_transform(node, (cog_vec3){x, y, 0}, cog_quat_identity(), (cog_vec3){100, 100, 1});
-    return node;
+// A node under parent, a root for {0}, last among its children, drawing the quad, 100 by 100, at x, y, with material,
+// the default for {0}.
+static inline cog_entity square(cog_entity parent, float x, float y, cog_material material) {
+    const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {100, 100, 1}};
+    const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
+    const cog_node node = {.parent = parent};
+    cog_component components[4] = {COG_NODE, COG_TRANSFORM, COG_MESH, COG_MATERIAL};
+    const void *values[4] = {&node, &transform, &mesh, &material};
+    return make_entity(components, values, material.id ? 4 : 3);
 }
 
 // Steps while the device's answers about the shaders and pipelines made are unread: on the web, whose device answers
@@ -130,14 +143,6 @@ static inline bool settle_sprite(cog_gfx_sprite sprite) {
     return settle_shader(cog_gfx_shader_get("cog:shaders/sprite"));
 }
 
-// A sprite node drawing sprite at size, {0, 0} its pixel size, at x, y.
-static inline cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
-    cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_sprite(node, sprite, size);
-    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
-    return node;
-}
-
 // A sprite entity of world, outside the tree, drawing sprite at size, {0, 0} its pixel size, in white, at x, y: created
 // through a buffer drained at once.
 static inline cog_entity sprite_entity(cog_world world, cog_gfx_sprite sprite, cog_vec2 size, float x, float y) {
@@ -202,7 +207,7 @@ static inline bool settle_id(const char *id) {
     return true;
 }
 
-// Draws each node of the color pass in the linear colour of its instance data, a vec4f.
+// Draws each entity of the color pass in the linear colour of its instance component, a vec4f.
 [[maybe_unused]] static const char colored_wgsl[] =
     "#include cog:wgsl/scene\n"
     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
@@ -222,14 +227,16 @@ static inline const cog_scene_inspected_pass *passes_drawn(uint32_t count) {
     return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
 }
 
-// Whether node was drawn by the last frame, as the inspection hook saw it.
-[[maybe_unused]] static bool was_drawn(cog_legacy_node node) {
+// Whether entity was drawn by the last frame, as the inspection hook saw it.
+[[maybe_unused]] static bool was_drawn(cog_entity entity) {
     uint32_t count;
     const cog_scene_inspected_pass *passes = cog_scene_inspection(&count);
     for (uint32_t p = 0; p < count; p++)
         for (uint32_t d = 0; d < passes[p].draw_count; d++)
             for (uint32_t i = 0; i < passes[p].draws[d].instance_count; i++)
-                if (cog_scene_entity_node(passes[p].draws[d].entities[i]).id == node.id) return true;
+                if (passes[p].draws[d].entities[i].index == entity.index &&
+                    passes[p].draws[d].entities[i].generation == entity.generation)
+                    return true;
     return false;
 }
 
