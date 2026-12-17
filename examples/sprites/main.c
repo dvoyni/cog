@@ -1,20 +1,28 @@
-// The sprites and flipbooks example: one window, a pixel-perfect orthographic camera, and one atlas whose sprites are
-// all made from pixels in code, so it reads no files. Everything is pixel art at a whole-number zoom, as large as fits
-// the window. It is drawn by the default render, since it sets no render callback of its own. What to look for:
+// The sprites and flipbooks example, on the world, its frame shaped as a binding's: thousands of sprites moved by one
+// query walk, spawned and despawned a wave at a time through one command buffer, one drain and one cog_scene_update,
+// whatever their number. One window, a pixel-perfect orthographic camera, and one atlas whose sprites are all made from
+// pixels in code, so it reads no files. Everything is pixel art at a whole-number zoom, as large as fits the window. It
+// is drawn by the default render, since it sets no render callback of its own. What to look for:
 //
+// - Waves of 400 sparks, each tinted its own colour, bursting out from a point and drifting about the window above the
+//   ground strip, bouncing off its sides. A new wave comes every 1.5 seconds and the oldest goes once 8 are out, so
+//   about 3200 are on screen.
 // - A crowd of 40 critters across the top, each tinted its own colour, walking left or right and mirrored to face the
-//   way it walks (a negative node scale), turning at the window's sides. Their pixels stay square and sharp.
+//   way it walks (a negative scale), turning at the window's sides. Their pixels stay square and sharp.
+// - At the top left, the calls this example made into cog at its last update, with the sprites alive: about ten,
+//   whatever their number. Each wave also logs it: "wave <n>: <s> sprites, <c> calls into cog at the last update".
 // - A 9-slice panel at the left, stretched to a wide size and a tall one: its rounded corners, their light rivets and
 //   its gold frame keep their pixel size in both, and only its edges and middle stretch.
 // - A grass and dirt tile wrapped along the ground strip at the bottom, repeating at its own pixel size with no seam.
 // - At the right, three critters and a runner under a custom sprite material, a dissolve: each crumbles away pixel by
-//   pixel behind a glowing orange edge and comes back, at its own pace. The runner shows that a custom material plays a
-//   flipbook unchanged.
+//   pixel behind a glowing orange edge and comes back, at its own pace, the shader timing it from the scene's clock,
+//   so the game writes nothing to them a frame. The runner shows that a custom material plays a flipbook unchanged.
 // - A runner on the ground strip playing a run cycle, a flipbook of 8 frames of uneven durations and sizes, standing on
 //   its feet in each. Its speed eases from 0.4 to 1.6 times and back every 8 seconds, its legs and its pace along the
-//   strip together, and it turns at the strip's ends. Each time a foot lands, frames 0 and 4, the log reads
+//   strip together, moved by the same walk as the sparks and the critters, and it turns at the strip's ends. Each time
+//   a foot lands, frames 0 and 4, the log reads
 //   "run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>".
-// - Every node above but the dissolving ones shares the atlas's sprite material, the runner too, so they draw as one
+// - Every sprite above but the dissolving ones shares the atlas's sprite material, the runner too, so they draw as one
 //   instanced draw; the four dissolving ones share theirs, and draw as a second.
 // - No error in the log, even while the run cycle's frames still load.
 //
@@ -36,6 +44,9 @@ enum { RATE = 60 };
 
 // The world in art pixels, +Y up, the origin at the window's centre; the zoom makes it as large as fits the window.
 enum { VIEW_WIDTH = 400, VIEW_HEIGHT = 225 };
+
+// White: a tint showing a sprite as it is.
+static constexpr cog_color WHITE = {255, 255, 255, 255};
 
 // ---- pixels drawn in code
 
@@ -111,6 +122,13 @@ static cog_gfx_sprite make_critter(void) {
     static const cog_color palette[] = {{240, 240, 240, 255}, {176, 176, 190, 255}, {255, 255, 255, 255},
                                         {20, 20, 30, 255},    {255, 214, 140, 255}, {90, 90, 104, 255}};
     return insert_art(ROWS(rows), "#swk>f", palette, nullptr);
+}
+
+// A 4 by 4 spark, white so its tint colours it.
+static cog_gfx_sprite make_spark(void) {
+    static const char *const rows[] = {".##.", "####", "####", ".##."};
+    static const cog_color palette[] = {WHITE};
+    return insert_art(ROWS(rows), "#", palette, nullptr);
 }
 
 // A 24 by 24 panel whose 6-pixel border keeps its size: a dark outline with rounded corners, a gold frame with a light
@@ -237,15 +255,21 @@ static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, bo
     cog_animation_create_flipbook(res, frames, RUN_FRAMES, run_durations, 0);
 }
 
-// ---- the dissolve: a custom sprite material extending the sprite with a field of its own
+// ---- the dissolve: a custom sprite material extending the sprite with fields of its own
 
-// How far the sprite has crumbled, the material's own instance data beside the sprite's: below 0 whole, 1 and above
-// gone. Each of the sprite's pixels goes once the amount passes its own noise, the ones about to go glowing, so the
-// edge moves across the sprite.
+// The dissolve's own fields, its instance component, as WGSL lays out Dissolve: the pace and phase of its crumbling,
+// which the shader times from the scene's clock.
+typedef struct dissolve_fields {
+    float pace, phase;
+} dissolve_fields;
+
+// How far the sprite has crumbled, from its fields and the scene's time: below 0 whole, 1 and above gone. Each of the
+// sprite's pixels goes once the amount passes its own noise, the ones about to go glowing, so the edge moves across the
+// sprite.
 static const char dissolve_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/sprite\n"
-    "struct Dissolve { amount: f32 }\n"
+    "struct Dissolve { pace: f32, phase: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Dissolve>;\n"
     "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
@@ -264,110 +288,164 @@ static const char dissolve_wgsl[] =
     "}\n"
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
     "    let dissolve = instances[cog_slot(in.instance)];\n"
+    "    let amount = 1.2 * (0.5 - 0.5 * cos(scene.time * dissolve.pace + dissolve.phase)) - 0.15;\n"
     "    let color = cog_sprite_sample(in.instance, in.uv, atlas_texture, atlas_sampler)\n"
     "              * cog_sprite_color(cog_sprite(in.instance));\n"
     "    let shown = cog_sprite_frame(in.instance);\n"
     "    let pixel = cog_sprite_pixel(shown, in.uv, shown.uv.zw * vec2f(textureDimensions(atlas_texture))).xy;\n"
     "    let n = noise(pixel);\n"
-    "    if n < dissolve.amount { discard; }\n"
-    "    if n < dissolve.amount + 0.12 { return vec4f(1.0, 0.35, 0.05, color.a); }\n"
+    "    if n < amount { discard; }\n"
+    "    if n < amount + 0.12 { return vec4f(1.0, 0.35, 0.05, color.a); }\n"
     "    return color;\n"
     "}\n";
 
-// The dissolve's own field, its instance data, as WGSL lays out Dissolve.
-typedef struct dissolve_fields {
-    float amount;
-} dissolve_fields;
+// ---- the frame: every call into cog an update makes is counted, as a binding pays for each crossing of its border
 
-// ---- the scene
+static uint32_t calls;   // into cog at this update so far
+#define CALL(...) (calls++, __VA_ARGS__)
 
-static cog_legacy_node stage;   // scaled by the zoom; everything else is under it
-static int zoom;
+// cog's random numbers are a call each, so the waves' many come from the example's own: xorshift32.
+static uint32_t random_state = 1569;
 
-// Something walking along X and turning at either end of its way: its node, its place in art pixels, and its direction,
-// 1 walking right and -1 left.
-typedef struct walker {
-    cog_legacy_node node;
-    float x, y, direction;
-} walker;
+static float random_between(float min, float max) {
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 17;
+    random_state ^= random_state << 5;
+    return min + (max - min) * (float)(random_state >> 8) / (float)(1u << 24);
+}
 
-// The crowd's walkers and their speeds, in art pixels a second; they turn at the view's sides.
-enum { CROWD = 40, CROWD_TURN = VIEW_WIDTH / 2 - 8 };
-static struct {
-    walker walker;
-    float speed;
-} crowd[CROWD];
+static cog_world world;
+static cog_scene scene;
+static cog_entity camera;
+static cog_size framed;   // the window's size the camera was last fitted to
 
-enum { DISSOLVING = 4 };
-static cog_legacy_node dissolving[DISSOLVING];
+// The game's own component: a velocity, in art pixels a second, on every walker: the sparks, the critters and the
+// runner.
+static cog_component velocity_component;
+// The walk: each walker moved by its velocity, bouncing off the walkers' area's sides.
+static cog_query walkers;
 
+// The walkers' area, in art pixels: their centres stay between the view's sides and between the ground strip and the
+// view's top. The critters and the runner, with no velocity along Y, only turn at its sides.
+enum { GROUND_TOP = -76, WALK_SIDE = VIEW_WIDTH / 2 - 8, WALK_BOTTOM = GROUND_TOP + 6, WALK_TOP = VIEW_HEIGHT / 2 - 6 };
+
+// Depths, back to front: the panels and the ground strip, the sparks, the critters and the runner, then the dissolving
+// ones, so the atlas's sprites are one run of a material and the dissolving ones another.
+static const float BACK = -3, DRIFTING = -2, WALKING = -1, FRONT = 0;
+
+// A transform at x, y, z, mirrored for a negative x_scale.
+static cog_transform placed(float x, float y, float z, float x_scale) {
+    return (cog_transform){{x, y, z}, cog_quat_identity(), {x_scale, 1, 1}};
+}
+
+// The waves: WAVES of WAVE sparks at most, the newest replacing the oldest, one every WAVE_SECONDS.
+enum { WAVE = 400, WAVES = 8 };
+static const float WAVE_SECONDS = 1.5f;
+static cog_entity waves[WAVES][WAVE];
+static uint32_t wave_count;   // waves spawned
+static cog_gfx_sprite spark;
+
+static const cog_color tints[] = {{255, 120, 120, 255}, {255, 200, 90, 255}, {140, 230, 120, 255},
+                                  {110, 200, 255, 255}, {200, 140, 255, 255}, WHITE};
+enum { TINTS = sizeof tints / sizeof tints[0] };
+
+// The sprites besides the waves: the crowd, the panels, the ground strip, the runner and the dissolving ones.
+enum { CROWD = 40, FIXED = CROWD + 8 };
+
+// Records the next wave into buffer: WAVE sparks bursting out from one point, each its own way and tint, and the
+// oldest wave's destruction where WAVES are out.
+static void record_wave(cog_command_buffer buffer) {
+    static cog_transform transforms[WAVE];
+    static cog_sprite sprites[WAVE];
+    static cog_vec2 velocities[WAVE];
+    float x = random_between(-WALK_SIDE, WALK_SIDE), y = random_between(WALK_BOTTOM, WALK_TOP);
+    for (int i = 0; i < WAVE; i++) {
+        float angle = random_between(0, 6.2831853f), speed = random_between(10, 40);
+        velocities[i] = (cog_vec2){speed * cosf(angle), speed * sinf(angle)};
+        transforms[i] = placed(x, y, DRIFTING, 1);
+        sprites[i] = (cog_sprite){spark, {0, 0}, tints[(int)random_between(0, TINTS)]};
+    }
+    cog_entity *wave = waves[wave_count % WAVES];
+    if (wave_count >= WAVES) CALL(cog_command_buffer_destroy_entities(buffer, wave, WAVE));
+    const cog_component components[] = {COG_TRANSFORM, COG_SPRITE, velocity_component};
+    const void *const values[] = {transforms, sprites, velocities};
+    CALL(cog_command_buffer_create_entities(buffer, WAVE, components, values, 3, wave));
+    wave_count++;
+}
+
+static cog_entity runner;
+enum { RUNNER_PACE = 70 };   // art pixels a second at the run cycle's speed 1
 static cog_animation run;
-// The runner runs on the ground strip's top, turning short of its ends.
-enum { RUNNER_TURN = 180, GROUND_TOP = -76 };
-static walker runner = {.y = GROUND_TOP, .direction = 1};
 static uint32_t runner_frame;   // the frame shown at the last update
 static float seconds;           // the updates' time
 
-// A sprite node under stage at x, y, drawing sprite at size ({0, 0} its pixel size), under material unless {0}.
-static cog_legacy_node sprite_node(cog_gfx_sprite sprite, cog_vec2 size, float x, float y, cog_material material) {
-    cog_legacy_node node = cog_legacy_node_create(cog_legacy_node_get_scene(stage), stage);
-    if (material.id) cog_legacy_node_set_material(node, material);   // before the sprite, so the sprite keeps it
-    cog_legacy_node_set_sprite(node, sprite, size);
-    cog_legacy_node_set_position(node, (cog_vec3){x, y, 0});
-    return node;
-}
-
-// Faces a walker the way it walks, mirrored by a negative scale walking left.
-static void face(const walker *w) {
-    cog_legacy_node_set_scale(w->node, (cog_vec3){w->direction, 1, 1});
-}
-
-// Moves a walker on by pixels, turning it where it passes turn either side of the middle, and places its node on a whole
-// art pixel.
-static void walk(walker *w, float pixels, float turn) {
-    w->x += w->direction * pixels;
-    if (fabsf(w->x) > turn) {
-        w->x = copysignf(turn, w->x);
-        w->direction = -w->direction;
-        face(w);
-    }
-    cog_legacy_node_set_position(w->node, (cog_vec3){roundf(w->x), w->y, 0});
-}
-
 static void update(void *) {
     const float step = 1.0f / RATE;
+    uint32_t last = calls;   // the last update's calls into cog
+    calls = 0;
     seconds += step;
 
-    // The largest whole zoom at which the view fits the window, so every art pixel is a square of screen pixels.
-    cog_size window = cog_get_window_size();
-    int fits = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
-    if (fits < 1) fits = 1;
-    if (fits != zoom) {
-        zoom = fits;
-        cog_legacy_node_set_scale(stage, (cog_vec3){(float)zoom, (float)zoom, 1});
-    }
-
-    // The crowd walks, turning at the sides, placed on whole art pixels.
-    for (int i = 0; i < CROWD; i++) walk(&crowd[i].walker, crowd[i].speed * step, CROWD_TURN);
-
-    // The dissolving ones crumble and come back, each at its own pace.
-    for (int i = 0; i < DISSOLVING; i++) {
-        float wave = 0.5f - 0.5f * cosf(seconds * (0.9f + 0.25f * (float)i) + (float)i);
-        dissolve_fields fields = {1.2f * wave - 0.15f};
-        cog_legacy_node_set_material_instance_data(dissolving[i], 0, COG_BYTES(fields));
+    // The largest whole zoom at which the view fits the window, so every art pixel is a square of screen pixels: the
+    // camera shows the window's height over the zoom, in art pixels.
+    cog_size window = CALL(cog_get_window_size());
+    if (window.w != framed.w || window.h != framed.h) {
+        framed = window;
+        int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
+        cog_camera *shown = CALL(cog_entity_write(world, camera, COG_CAMERA));
+        shown->height = (float)window.h / (float)(zoom < 1 ? 1 : zoom);
     }
 
     // The runner's speed eases between 0.4 and 1.6 every 8 seconds; its legs and its pace keep together.
     float speed = 1 + 0.6f * sinf(6.2831853f * seconds / 8);
-    cog_legacy_node_set_animation_speed(runner.node, speed);
-    walk(&runner, 70 * speed * step, RUNNER_TURN);
+    CALL(cog_animation_set_speed(scene, runner, speed));
+    cog_vec2 *pace = CALL(cog_entity_write(world, runner, velocity_component));
+    pace->x = copysignf(RUNNER_PACE * speed, pace->x);
+
+    // One walk moves every walker, turning the ones that pass a side of their area back, mirrored to face their way.
+    uint32_t chunk_count;
+    cog_chunk *chunks = CALL(cog_query_chunks(walkers, &chunk_count));
+    for (cog_chunk *chunk = chunks; chunk < chunks + chunk_count; chunk++) {
+        cog_transform *transforms = cog_chunk_column(chunk, 0);
+        cog_vec2 *velocities = cog_chunk_column(chunk, 1);
+        for (uint32_t row = 0; row < chunk->count; row++) {
+            cog_vec3 *at = &transforms[row].position;
+            cog_vec2 *velocity = &velocities[row];
+            at->x += velocity->x * step;
+            at->y += velocity->y * step;
+            if ((at->x < -WALK_SIDE && velocity->x < 0) || (at->x > WALK_SIDE && velocity->x > 0)) {
+                velocity->x = -velocity->x;
+                transforms[row].scale.x = velocity->x < 0 ? -1 : 1;
+            }
+            if ((at->y < WALK_BOTTOM && velocity->y < 0) || (at->y > WALK_TOP && velocity->y > 0))
+                velocity->y = -velocity->y;
+        }
+    }
+
+    // A wave through one buffer, now and then; one drain applies it, and one update derives what drawing needs.
+    bool spawning = seconds >= WAVE_SECONDS * (float)wave_count;
+    if (spawning) {
+        cog_command_buffer buffer = CALL(cog_world_get_command_buffer(world));
+        record_wave(buffer);
+        CALL(cog_world_submit(world, buffer));
+    }
+    CALL(cog_world_drain_buffers(world));
+    CALL(cog_scene_update(scene));
 
     // Footfalls, from the frame shown at this update's time into the cycle: 0 until the run cycle is ready.
-    float time = cog_legacy_node_get_animation_time(runner.node);
-    uint32_t frame = cog_animation_get_flipbook_frame(run, time);
+    float time = CALL(cog_animation_get_time(scene, runner));
+    uint32_t frame = CALL(cog_animation_get_flipbook_frame(run, time));
     if (frame != runner_frame && (frame == FOOT_DOWN_A || frame == FOOT_DOWN_B))
-        cog_log(COG_LOG_INFO, "run cycle: foot down, frame %u at %.3f s into the cycle, speed %.2f", frame, time, speed);
+        CALL(cog_log(COG_LOG_INFO, "run cycle: foot down, frame %u at %.3f s into the cycle, speed %.2f", frame, time,
+                 speed));
     runner_frame = frame;
+
+    // The count, shown and, once a wave, logged.
+    uint32_t alive = FIXED + WAVE * (wave_count < WAVES ? wave_count : WAVES);
+    char text[64];
+    snprintf(text, sizeof text, "%u sprites, %u calls into cog an update", alive, last);
+    CALL(cog_scene_debug_text_2d(scene, (cog_vec2){8, 8}, text, WHITE, 0));
+    if (spawning)
+        CALL(cog_log(COG_LOG_INFO, "wave %u: %u sprites, %u calls into cog at the last update", wave_count, alive, last));
 }
 
 int main(void) {
@@ -376,6 +454,7 @@ int main(void) {
 
     atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
+    spark = make_spark();
     cog_gfx_sprite critter = make_critter(), panel = make_panel(), ground = make_ground();
 
     // The sheet's loader, then its first frame and its animation by id, while they still load.
@@ -383,51 +462,81 @@ int main(void) {
     cog_gfx_sprite standing = cog_gfx_sprite_get(RUN_SHEET "#frame/0");
     run = cog_animation_get(RUN_SHEET);
 
-    // One unit is one screen pixel, the origin at the window's centre, +Y up; the stage scales art pixels by the zoom.
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node_set_camera(cog_legacy_node_create(scene, (cog_legacy_node){}),
-                        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}});
-    stage = cog_legacy_node_create(scene, (cog_legacy_node){});
-
-    // Nodes at one depth draw in the order they were made, and a run of one material is one draw: so the crowd, the
-    // panels, the ground and the runner, all of the atlas's sprite material, come first and draw as one, and the
-    // dissolving ones last, as another.
-    static const cog_color tints[] = {{255, 120, 120, 255}, {255, 200, 90, 255}, {140, 230, 120, 255},
-                                      {110, 200, 255, 255}, {200, 140, 255, 255}, {255, 255, 255, 255}};
-    cog_rng rng = cog_rng_seed(1569);
-    for (int i = 0; i < CROWD; i++) {
-        walker *w = &crowd[i].walker;
-        w->x = (float)cog_rng_range(&rng, -CROWD_TURN, CROWD_TURN);
-        w->y = (float)cog_rng_range(&rng, 30, 100);
-        w->direction = cog_rng_range(&rng, 0, 1) ? 1 : -1;
-        crowd[i].speed = (float)cog_rng_range(&rng, 10, 36);
-        w->node = sprite_node(critter, (cog_vec2){0, 0}, w->x, w->y, (cog_material){});
-        cog_legacy_node_set_sprite_color(w->node, tints[i % (sizeof tints / sizeof tints[0])]);
-        face(w);
-    }
-
-    sprite_node(panel, (cog_vec2){128, 40}, -120, -14, (cog_material){});
-    sprite_node(panel, (cog_vec2){48, 72}, -20, -14, (cog_material){});
-    sprite_node(ground, (cog_vec2){384, 8}, 0, -80, (cog_material){});
-
-    // The runner stands on the ground strip's top, showing its first frame once placed, then the run cycle once ready.
-    runner.node = sprite_node(standing, (cog_vec2){0, 0}, runner.x, runner.y, (cog_material){});
-    cog_legacy_node_play_animation(runner.node, run, true, 0);
+    world = cog_world_create();
+    scene = cog_scene_create(world);
+    velocity_component = cog_component_register("velocity", sizeof(cog_vec2));
+    walkers = cog_query_create(world, (cog_term[]){{COG_TRANSFORM, 0}, {velocity_component, 0}}, 2);
 
     // The dissolve binds the atlas itself, as a custom sprite material does.
+    cog_component dissolve_component = cog_component_register("dissolve", sizeof(dissolve_fields));
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0),
-        .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
-        .instance_component = cog_component_register("dissolve", sizeof(dissolve_fields))});
+        .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = dissolve_component});
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
-    for (int i = 0; i < DISSOLVING - 1; i++) {
-        dissolving[i] = sprite_node(critter, (cog_vec2){0, 0}, 80 + 32 * (float)i, -10, dissolve);
-        cog_legacy_node_set_sprite_color(dissolving[i], tints[i + 2]);
+
+    // Everything but the waves, through one buffer. One unit is one art pixel, the origin at the window's centre, +Y up,
+    // once the first update gives the camera its height.
+    cog_command_buffer buffer = cog_world_get_command_buffer(world);
+    cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, &camera);
+
+    // The panels and the ground strip, behind the rest.
+    cog_transform transforms[] = {placed(-120, -14, BACK, 1), placed(-20, -14, BACK, 1), placed(0, -80, BACK, 1)};
+    cog_sprite sprites[] = {{panel, {128, 40}, WHITE},
+                            {panel, {48, 72}, WHITE},
+                            {ground, {VIEW_WIDTH, 8}, WHITE}};
+    cog_command_buffer_create_entities(buffer, 3, (cog_component[]){COG_TRANSFORM, COG_SPRITE},
+                                       (const void *[]){transforms, sprites}, 2, nullptr);
+
+    // The crowd walks across the top, each critter its own way, at its own pace.
+    cog_transform crowd_transforms[CROWD];
+    cog_sprite crowd_sprites[CROWD];
+    cog_vec2 crowd_velocities[CROWD];
+    for (int i = 0; i < CROWD; i++) {
+        float speed = random_between(10, 36) * (random_between(0, 1) < 0.5f ? -1 : 1);
+        crowd_velocities[i] = (cog_vec2){speed, 0};
+        crowd_transforms[i] =
+            placed(random_between(-WALK_SIDE, WALK_SIDE), random_between(30, 100), WALKING, speed < 0 ? -1 : 1);
+        crowd_sprites[i] = (cog_sprite){critter, {0, 0}, tints[i % TINTS]};
     }
-    dissolving[DISSOLVING - 1] = sprite_node(standing, (cog_vec2){0, 0}, 176, -20, dissolve);
-    cog_legacy_node_play_animation(dissolving[DISSOLVING - 1], run, true, 0);
+    cog_command_buffer_create_entities(buffer, CROWD, (cog_component[]){COG_TRANSFORM, COG_SPRITE, velocity_component},
+                                       (const void *[]){crowd_transforms, crowd_sprites, crowd_velocities}, 3,
+                                       nullptr);
+
+    // The runner stands on the ground strip's top, showing its first frame once placed, then the run cycle once ready,
+    // walked by the walk at the run cycle's pace.
+    cog_transform runner_transform = placed(0, GROUND_TOP, WALKING, 1);
+    cog_sprite runner_sprite = {standing, {0, 0}, WHITE};
+    cog_vec2 runner_velocity = {RUNNER_PACE, 0};
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_SPRITE, velocity_component},
+                                       (const void *[]){&runner_transform, &runner_sprite, &runner_velocity}, 3,
+                                       &runner);
+
+    // The dissolving ones, in front: three critters and a runner, each crumbling at its own pace.
+    enum { DISSOLVING = 4 };
+    cog_transform dissolving_transforms[DISSOLVING];
+    cog_sprite dissolving_sprites[DISSOLVING];
+    cog_material materials[DISSOLVING];
+    dissolve_fields fields[DISSOLVING];
+    for (int i = 0; i < DISSOLVING; i++) {
+        bool running = i == DISSOLVING - 1;
+        dissolving_transforms[i] = placed(running ? 176 : 80 + 32 * (float)i, running ? -20 : -10, FRONT, 1);
+        dissolving_sprites[i] = (cog_sprite){running ? standing : critter, {0, 0},
+                                             running ? WHITE : tints[i + 2]};
+        materials[i] = dissolve;
+        fields[i] = (dissolve_fields){0.9f + 0.25f * (float)i, (float)i};
+    }
+    cog_entity dissolving[DISSOLVING];
+    cog_command_buffer_create_entities(
+        buffer, DISSOLVING, (cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_MATERIAL, dissolve_component},
+        (const void *[]){dissolving_transforms, dissolving_sprites, materials, fields}, 4, dissolving);
+
+    cog_world_submit(world, buffer);
+    cog_world_drain_buffers(world);
+    cog_animation_play(scene, runner, run, true, 0);
+    cog_animation_play(scene, dissolving[DISSOLVING - 1], run, true, 0);
 
     cog_on_update(update, nullptr);
     cog_run();
