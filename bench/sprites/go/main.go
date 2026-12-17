@@ -1,0 +1,109 @@
+// The proof's benchmark from Go through cgo: the driver bench.c is from C, offscreen, one frame at a time, printing the
+// same rows. zig build bench-sprites builds this folder beside cog's headers in include/ and the static library in
+// lib/, the world's or v0.1.0's, the latter with the tag nodes. Every call into cog an update makes is counted, as each
+// crossing of cgo's border costs.
+package main
+
+/*
+#cgo CFLAGS: -I${SRCDIR}/include
+#cgo LDFLAGS: ${SRCDIR}/lib/libcog.a -lm
+#cgo linux LDFLAGS: -lgcc_s -lpthread -ldl
+#cgo darwin LDFLAGS: -framework Metal -framework QuartzCore -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AppKit -framework CoreVideo -framework IOKit -framework CoreGraphics -framework Carbon -framework GameController -framework CoreHaptics
+#include <cog_test.h>
+#include <stdlib.h>
+#include <string.h>
+extern int benchBody(void *payload);
+extern void benchUpdate(void *payload);
+*/
+import "C"
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"runtime"
+	"time"
+	"unsafe"
+)
+
+// The scenario's sizes, as bench.h has them.
+const (
+	viewWidth, viewHeight = 400, 225
+	side, top             = viewWidth/2 - 4, viewHeight/2 - 4
+	waves, waveUpdates    = 4, 30
+	rate                  = 60
+	frames                = 8 * waveUpdates
+)
+
+var (
+	calls uint32 // into cog at this update so far
+	spark C.cog_gfx_sprite
+	state uint32 = 1569
+)
+
+// randomBetween is bench.h's xorshift32.
+func randomBetween(min, max float32) float32 {
+	state ^= state << 13
+	state ^= state >> 17
+	state ^= state << 5
+	return min + (max-min)*float32(state>>8)/float32(1<<24)
+}
+
+func burst() (speed, cos, sin float32) {
+	angle, speed := randomBetween(0, 6.2831853), randomBetween(10, 40)
+	return speed, float32(math.Cos(float64(angle))), float32(math.Sin(float64(angle)))
+}
+
+var measured struct {
+	calls   uint64
+	most    uint32
+	seconds float64
+}
+
+//export benchUpdate
+func benchUpdate(unsafe.Pointer) {
+	calls = 0
+	start := time.Now()
+	scenarioUpdate()
+	measured.seconds += time.Since(start).Seconds()
+	measured.calls += uint64(calls)
+	measured.most = max(measured.most, calls)
+}
+
+//export benchBody
+func benchBody(unsafe.Pointer) C.int {
+	pixels := C.malloc(16 * 4)
+	C.memset(pixels, 255, 16*4)
+	atlas := C.cog_gfx_atlas_create(C.cog_new_resource_id(), &C.cog_gfx_atlas_desc{
+		format: C.COG_GFX_FORMAT_RGBA8_SRGB, filter: C.COG_GFX_FILTER_NEAREST})
+	spark = C.cog_gfx_atlas_insert(C.cog_new_resource_id(), atlas, C.cog_bytes{ptr: pixels, size: 16 * 4}, C.cog_size{w: 4, h: 4}, nil)
+	C.free(pixels)
+
+	fmt.Printf("%-12s %8s %14s %6s %10s %10s\n", "side", "sprites", "calls a frame", "most", "update ms", "frame ms")
+	for _, count := range []uint32{100, 1000, 10000} {
+		scenarioStart(count / waves)
+		C.cog_on_update(C.cog_update_fn(C.benchUpdate), nil)
+		for range waves*waveUpdates + 1 {
+			C.cog_test_step()
+		}
+		measured.calls, measured.most, measured.seconds = 0, 0, 0
+		start := time.Now()
+		for range frames {
+			C.cog_test_step()
+		}
+		elapsed := time.Since(start).Seconds()
+		C.cog_on_update(nil, nil)
+		scenarioEnd()
+		fmt.Printf("%-12s %8d %14.1f %6d %10.3f %10.3f\n", sideName, count, float64(measured.calls)/frames,
+			measured.most, 1e3*measured.seconds/frames, 1e3*elapsed/frames)
+	}
+	return 0
+}
+
+func main() {
+	// cog runs its frames on the thread that started it, main's.
+	runtime.LockOSThread()
+	C.cog_set_update_rate(rate, 0)
+	desc := C.cog_test_desc{offscreen: true, no_audio: true}
+	os.Exit(int(C.cog_test_run(&desc, C.cog_test_fn(C.benchBody), nil)))
+}

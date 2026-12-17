@@ -250,6 +250,7 @@ pub fn build(b: *std.Build) !void {
     addDex(b);
     webBuild(b, options);
     addExamples(b, options, static, cogtool);
+    addBench(b, options);
     // Last, since it reaches every compile step the ones above made.
     if (options.apple_sdk) |sdk| sdk.useInCompiles(b, t);
 }
@@ -2212,6 +2213,79 @@ fn addExamples(b: *std.Build, o: Options, libcog: std.Build.LazyPath, cogtool: ?
         }
     }
     addApkTest(b, t, libraries.items, packer);
+}
+
+/// `zig build bench-sprites`: v0.2.0's proof (spec-v0.2.0.md, The proof),
+/// outside the suite. `bench/sprites/` is built for the host in ReleaseFast
+/// from C and from Go through cgo, each on the world, against this tree's
+/// libcog.a, and on v0.1.0's node API, against the library its tag builds:
+/// `git archive` takes the tag's tree from this repository and its own build
+/// builds it. The four run one after another, so none times another's work,
+/// each printing a row a count of sprites. Go comes from PATH.
+fn addBench(b: *std.Build, o: Options) void {
+    const step = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
+    if (!o.target.query.isNative()) {
+        step.dependOn(&b.addFail("bench-sprites runs on the host: leave out -Dtarget").step);
+        return;
+    }
+    var fast = o;
+    fast.optimize = .fast;
+    const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
+
+    const archive = b.addSystemCommand(&.{ "git", "archive", "--format=tar" });
+    archive.setCwd(b.path("."));
+    const tar = archive.addPrefixedOutputFileArg("--output=", "v0.1.0.tar");
+    archive.addArg("v0.1.0");
+    const extract = b.addSystemCommand(&.{ "tar", "-xf" });
+    extract.addFileArg(tar);
+    extract.addArg("-C");
+    const tree = extract.addOutputDirectoryArg("v0.1.0");
+    const build_v010 = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "-Doptimize=ReleaseFast", "--prefix" });
+    build_v010.setCwd(tree);
+    const prefix = build_v010.addOutputDirectoryArg("zig-out");
+    build_v010.addArg("--cache-dir");
+    _ = build_v010.addOutputDirectoryArg("zig-cache");
+    const libcog_v010 = prefix.path(b, "lib/libcog.a");
+
+    const programs = [_]std.Build.LazyPath{
+        benchExe(b, fast, "world", b.path("include"), libcog),
+        benchExe(b, fast, "nodes", tree.path(b, "include"), libcog_v010),
+        goBench(b, "world", b.path("include"), libcog),
+        goBench(b, "nodes", tree.path(b, "include"), libcog_v010),
+    };
+    var last: ?*std.Build.Step = null;
+    for (programs) |program| {
+        const run = std.Build.Step.Run.create(b, "run the sprites benchmark");
+        run.addFileArg(program);
+        run.stdio = .inherit;
+        if (last) |before| run.step.dependOn(before);
+        last = &run.step;
+    }
+    step.dependOn(last.?);
+}
+
+/// The C side of the sprites benchmark, `bench.c` with `<side>.c`, against
+/// `include`'s headers and the static library `libcog`.
+fn benchExe(b: *std.Build, o: Options, side: []const u8, include: std.Build.LazyPath, libcog: std.Build.LazyPath) std.Build.LazyPath {
+    const mod = b.createModule(.{ .target = o.target, .optimize = o.optimize, .link_libc = true });
+    mod.addIncludePath(include);
+    mod.addCSourceFiles(.{ .root = b.path("bench/sprites"), .files = &.{ "bench.c", b.fmt("{s}.c", .{side}) }, .flags = &example_flags });
+    mod.addObjectFile(libcog);
+    linkWgpuNeeds(mod, o.target.result);
+    return b.addExecutable(.{ .name = b.fmt("sprites-{s}", .{side}), .root_module = mod }).getEmittedBin();
+}
+
+/// The Go side of the sprites benchmark, built by `go build` from a copy of
+/// `bench/sprites/go/` beside `include` and `libcog`, which its cgo lines
+/// name, with `side` its tag: `nodes` builds v0.1.0's.
+fn goBench(b: *std.Build, side: []const u8, include: std.Build.LazyPath, libcog: std.Build.LazyPath) std.Build.LazyPath {
+    const folder = b.addWriteFiles();
+    _ = folder.addCopyDirectory(b.path("bench/sprites/go"), "", .{});
+    _ = folder.addCopyDirectory(include, "include", .{});
+    _ = folder.addCopyFile(libcog, "lib/libcog.a");
+    const go = b.addSystemCommand(&.{ "go", "build", b.fmt("-tags={s}", .{side}), "-o" });
+    go.setCwd(folder.getDirectory());
+    return go.addOutputFileArg(b.fmt("sprites-go-{s}", .{side}));
 }
 
 /// The examples: the folders under `examples/` with C files, by name, read
