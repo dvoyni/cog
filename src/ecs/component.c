@@ -21,13 +21,13 @@ static const component builtins[ECS_BUILTIN_COUNT] = {
     [COG_MATERIAL - 1] = {"cog_material", sizeof(cog_material)},
     [COG_CAMERA - 1] = {"cog_camera", sizeof(cog_camera)},
     [COG_LIGHT - 1] = {"cog_light", sizeof(cog_light)},
-    [COG_SPRITE - 1] = {"cog_sprite", 24},                   // sprite, size, color
+    [COG_SPRITE - 1] = {"cog_sprite", sizeof(cog_sprite)},
     [COG_TEXT - 1] = {"cog_text", 24},                       // text, color, outline color and width
     [COG_SOUND_EMITTER - 1] = {"cog_sound_emitter", sizeof(cog_sound_emitter)},
     [COG_ANIMATION_STATE - 1] = {"cog_animation_state", sizeof(cog_animation_state)},
     [COG_WORLD_TRANSFORM - 1] = {"cog_world_transform", sizeof(cog_world_transform)},
     [COG_BOUNDS - 1] = {"cog_bounds", sizeof(cog_bounds)},
-    [COG_SPRITE_DATA - 1] = {"cog_sprite_data", 64},         // as the sprite shader reads it
+    [COG_SPRITE_DATA - 1] = {"cog_sprite_data", sizeof(cog_sprite_data)},
     [COG_TEXT_DATA - 1] = {"cog_text_data", 48},             // as the text shader reads it
 };
 

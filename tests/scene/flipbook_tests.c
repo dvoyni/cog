@@ -165,6 +165,13 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
     cog_gfx_atlas_destroy(atlas);
 }
 
+// node's bounds as its sprite places quad's, at the scene's update, from its cog_sprite_data and what it plays.
+static cog_box sprite_bounds(cog_scene scene, cog_legacy_node node, cog_box quad) {
+    cog_scene_update(scene);
+    return cog_scene_sprite_bounds(cog_scene_node_read(node, COG_SPRITE_DATA),
+                                   cog_scene_node_read(node, COG_ANIMATION_STATE), quad, "test");
+}
+
 TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_and_pivot_or_at_the_nodes_size) {
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite small = solid(atlas, 4, 4, red_rgba, (cog_vec2){0, 0}),
@@ -175,26 +182,26 @@ TEST(a_sprite_node_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_sprite(node, small, (cog_vec2){0, 0});
     const cog_box quad = {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}};
-    cog_box bounds = cog_scene_sprite_bounds(node, quad, "test");
+    cog_box bounds = sprite_bounds(scene, node, quad);
     CHECK_EQ_FLOAT(-2, bounds.min.x, 1e-5f);
     CHECK_EQ_FLOAT(2, bounds.max.x, 1e-5f);
     // The small frame about the node, the wide one to its left, its right edge at the node.
     cog_legacy_node_play_animation(node, run, true, 0);
-    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    bounds = sprite_bounds(scene, node, quad);
     CHECK_EQ_FLOAT(-32, bounds.min.x, 1e-5f);
     CHECK_EQ_FLOAT(2, bounds.max.x, 1e-5f);
     CHECK_EQ_FLOAT(-4, bounds.min.y, 1e-5f);
     CHECK_EQ_FLOAT(4, bounds.max.y, 1e-5f);
     // A size given: every frame at it, around its own pivot.
     cog_legacy_node_set_sprite(node, small, (cog_vec2){10, 10});
-    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    bounds = sprite_bounds(scene, node, quad);
     CHECK_EQ_FLOAT(-10, bounds.min.x, 1e-5f);
     CHECK_EQ_FLOAT(5, bounds.max.x, 1e-5f);
     CHECK_EQ_FLOAT(-5, bounds.min.y, 1e-5f);
     CHECK_EQ_FLOAT(5, bounds.max.y, 1e-5f);
     // Stopped, its own sprite's.
     cog_legacy_node_stop_animation(node);
-    bounds = cog_scene_sprite_bounds(node, quad, "test");
+    bounds = sprite_bounds(scene, node, quad);
     CHECK_EQ_FLOAT(-5, bounds.min.x, 1e-5f);
     CHECK_EQ_FLOAT(5, bounds.max.x, 1e-5f);
     cog_scene_destroy(scene);

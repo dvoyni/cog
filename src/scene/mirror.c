@@ -9,7 +9,8 @@
 //
 // A chunk new to its range copies every column. After that, its world transforms are copied where its
 // cog_world_transform was stamped since its last copy, and its layers where its cog_visibility was, or, without one,
-// where its COG_MESH was, as a row arriving or leaving stamps every column. An entity's animations are packed into
+// where its COG_MESH was, as a row arriving or leaving stamps every column, and its sprites' cog_sprite_data, as it is,
+// where it was stamped, in the chunks carrying it. An entity's animations are packed into
 // the frame's animation data, which moves their data offsets as what plays changes, so each sync computes every
 // chunk's, keeps a copy of what it uploaded, and copies a chunk's where they differ. A still entity thus uploads
 // nothing after its first frame. A device loss, or the buffers outgrown, makes the buffers again and copies every
@@ -29,6 +30,7 @@ static const uint32_t slot_sizes[COG_SCENE_COLUMN_COUNT] = {
     [COG_SCENE_COLUMN_WORLD] = sizeof(cog_mat4),
     [COG_SCENE_COLUMN_LAYERS] = sizeof(uint32_t),
     [COG_SCENE_COLUMN_ANIMATION] = sizeof(cog_scene_gpu_animations),
+    [COG_SCENE_COLUMN_SPRITE] = sizeof(cog_sprite_data),
 };
 
 static_assert(sizeof(cog_scene_gpu_animations) == 48);
@@ -82,6 +84,7 @@ static const cog_term terms[] = {
     [COG_SCENE_MIRROR_VISIBILITY] = {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     [COG_SCENE_MIRROR_BOUNDS] = {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     [COG_SCENE_MIRROR_ANIMATION] = {COG_ANIMATION_STATE, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    [COG_SCENE_MIRROR_SPRITE] = {COG_SPRITE_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
 };
 
 cog_scene_mirror *cog_scene_mirror_make(cog_world world) {
@@ -251,6 +254,10 @@ static void copy_chunk(cog_scene_mirror *mirror, range *r, const cog_chunk *chun
         for (uint32_t row = 0; row < chunk->count; row++) layers[row] = visibilities ? visibilities[row].layers : 1;
         copy(mirror, COG_SCENE_COLUMN_LAYERS, r, chunk->count, layers);
     }
+    // Only chunks that carry cog_sprite_data copy it, read as the C struct lays it out.
+    const cog_sprite_data *sprites = cog_chunk_column(chunk, COG_SCENE_MIRROR_SPRITE);
+    if (sprites && (fresh || stamped(r->table, block, COG_SPRITE_DATA) > r->copied))
+        copy(mirror, COG_SCENE_COLUMN_SPRITE, r, chunk->count, sprites);
     const cog_animation_state *states = cog_chunk_column(chunk, COG_SCENE_MIRROR_ANIMATION);
     // Without cog_animation_state, its rows are zero, as uploaded already.
     if (!states && chunk->count <= r->animated) return;

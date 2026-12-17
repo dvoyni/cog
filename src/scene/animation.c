@@ -351,9 +351,9 @@ static const animation *playing_now(cog_legacy_node node, const cog_animation_st
     return *record && (*record)->current.animation.id ? ready((*record)->current.animation, call) : nullptr;
 }
 
-const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_legacy_node node, uint32_t *count, const char *call) {
-    const cog_animation_state *record;
-    const animation *a = playing_now(node, &record, call);
+const cog_scene_flipbook_frame *cog_scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
+                                                      const char *call) {
+    const animation *a = playing->current.animation.id ? ready(playing->current.animation, call) : nullptr;
     *count = a ? a->frames : 0;
     return *count ? table_of(a) : nullptr;
 }

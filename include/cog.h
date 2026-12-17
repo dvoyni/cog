@@ -1124,6 +1124,8 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
 //                                                                 // offset, start, speed, duration (0 = none), loop;
 //                                                                 // fade start and length
+//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data; declared
+//                                                                 // by #include cog:wgsl/sprite
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
@@ -1223,6 +1225,19 @@ typedef struct cog_animation_state {
     float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
 } cog_animation_state;
 
+// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, the sprite material of
+// the sprite's atlas unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes
+// them away, a material of its own staying. A sprite not placed yet, decoding or its id loading, leaves the entity no
+// mesh until the first update after it is placed. A 9-slice sprite stretches to its size, its borders at their pixel
+// size, shrunk alike to meet where the size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
+// size, only its edges and centre between its corners when it is 9-slice too; others scale. The pivot, from the
+// sprite's desc, is where the entity is. A mesh the game sets holds until a change of cog_sprite changes what it shows.
+typedef struct cog_sprite {
+    cog_gfx_sprite sprite;
+    cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
+    cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
+} cog_sprite;
+
 // Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
 // entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
 typedef struct cog_world_transform {
@@ -1233,6 +1248,19 @@ typedef struct cog_world_transform {
 typedef struct cog_bounds {
     cog_box box;   // its mesh's bounds under its world transform
 } cog_bounds;
+
+// A sprite's CogSprite in "cog:wgsl/sprite", which the sprite shader reads, on each entity carrying cog_sprite whose
+// sprite is placed.
+typedef struct cog_sprite_data {
+    cog_rect   uv;           // its place on its page, 0..1
+    cog_insets nine_slice;   // pixels
+    cog_vec2   size;         // world units
+    cog_vec2   pivot;        // from its centre, in sprite sizes, +Y up
+    uint32_t   page;         // the layer of its atlas's texture
+    uint32_t   flags;        // cog_gfx_sprite_flags; bit 31: size is the sprite's pixel size, and a flipbook's frames' own
+    cog_color  color;
+    uint32_t   reserved;
+} cog_sprite_data;
 
 COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
                   offsetof(cog_camera, layers) == 48 && offsetof(cog_camera, clear_color) == 56 &&
@@ -1251,6 +1279,12 @@ COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_st
 COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
                   "cog_world_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
+COG_STATIC_ASSERT(sizeof(cog_sprite) == 24 && offsetof(cog_sprite, size) == 8 && offsetof(cog_sprite, color) == 16,
+                  "cog_sprite's layout");
+COG_STATIC_ASSERT(sizeof(cog_sprite_data) == 64 && offsetof(cog_sprite_data, nine_slice) == 16 &&
+                  offsetof(cog_sprite_data, size) == 32 && offsetof(cog_sprite_data, pivot) == 40 &&
+                  offsetof(cog_sprite_data, page) == 48 && offsetof(cog_sprite_data, flags) == 52 &&
+                  offsetof(cog_sprite_data, color) == 56, "cog_sprite_data's layout");
 
 // Render pipelines: main thread, inside the render callback. A pipeline is a function that calls cog_scene_prepare, then draws passes.
 // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
@@ -1364,31 +1398,25 @@ COG_API float cog_legacy_node_get_animation_time(cog_legacy_node node);   // sec
                                                     // computed on the CPU; 0 while the animation is not ready
 
 // Helpers: set several attachments at once; each can still be changed alone afterwards.
-// Sprite: mesh "cog:meshes/quad"; the sprite as instance data at offset 0 (CogSprite in "cog:wgsl/sprite":
-// page, UV, size, pivot, 9-slice, flags, color); and the scene's sprite material for the sprite's atlas, unless
-// the node has a custom material, which is kept. A custom sprite material declares
-// instance_size = COG_SPRITE_INSTANCE_SIZE + its own, and the game writes its fields from that offset; its shader
-// draws the sprite with cog_sprite_sample, so 9-slice and wrapping work in it too.
-// size: world units; {0, 0} = the sprite's pixel size. A 9-slice sprite stretches to size, its borders at their pixel
-// size, shrunk alike to meet where size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
-// size, only its edges and centre between its corners when it is 9-slice too; others scale.
-// The pivot, from the sprite's desc, is where the node is. A change of sprite rewrites only the sprite's part, color kept.
-// A sprite not placed yet, its image decoding or its id loading, is set once it is, at its own pixel size for {0, 0},
-// with no further call; until then the node has no mesh, so draws nothing.
-#define COG_SPRITE_INSTANCE_SIZE 64   // a multiple of 16, so fields after it stay aligned
+// Sprite: gives the node's entity cog_sprite, the sprite at size in the colour kept, white until set, which the
+// scene's update turns into the quad, the sprite material and cog_sprite_data as for any entity; size as cog_sprite's.
+// A custom sprite material draws the sprite through "cog:wgsl/sprite", so 9-slice and wrapping work in it too, and
+// its own fields are its instance data, from offset 0. The pivot, from the sprite's desc, is where the node is.
 COG_API void cog_legacy_node_set_sprite(cog_legacy_node node, cog_gfx_sprite sprite, cog_vec2 size);
 COG_API void cog_legacy_node_set_sprite_color(cog_legacy_node node, cog_color color);   // multiplies the sprite; default white
 // Flipbook: a sprite node of the frames' atlas playing a flipbook animation, with no helper of its own:
 //   cog_legacy_node_set_sprite(node, frames[0], (cog_vec2){0, 0});
 //   cog_legacy_node_play_animation(node, run, true, 0);
-// While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color, 9-slice and
-// custom fields still come from the instance data. Size {0, 0} = each frame's pixel size. Flipbooks cut:
+// While it plays, the sprite shader takes page, UV, size and pivot from the current frame; color and 9-slice still
+// come from its cog_sprite, and a custom material's fields from its instance data. Size {0, 0} = each frame's pixel
+// size. Flipbooks cut:
 // fade_seconds is ignored. Culling uses the largest frame. The frame at a point in game logic:
 //   cog_animation_get_flipbook_frame(run, cog_legacy_node_get_animation_time(node))
 // Text: a mesh of glyph quads owned by the node, rebuilt when the text, font or style changes, and only then, and
 // destroyed with the node or once it is given another mesh; and the scene's text material for the font
 // ("cog:shaders/text"), unless the node has a custom one, which is kept. CogText at instance offset 0
-// ("cog:wgsl/text": color, outline color and width); custom text materials extend it as sprites do.
+// ("cog:wgsl/text": color, outline color and width); a custom text material's fields follow it, from offset
+// COG_TEXT_INSTANCE_SIZE.
 // The text appears once all its glyphs are rasterized, never half drawn; until then the node draws what it drew
 // before. A font whose id still loads is no error: the text is laid out once it is ready.
 #define COG_TEXT_INSTANCE_SIZE 48   // a multiple of 16

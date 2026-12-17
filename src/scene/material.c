@@ -460,8 +460,8 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
     return v->pipeline;
 }
 
-// The materials scene keeps, each drawing one atlas with one shader. Node calls are the update's, and sprites waiting
-// to be placed are set by render, never at once with it, so the table takes no lock. A destroyed atlas's material is
+// The materials scene keeps, each drawing one atlas with one shader. The update asks for them, sprites' and text's,
+// and render's prepare runs the update only when none ran, never at once with it, so the table takes no lock. A destroyed atlas's material is
 // not let go yet.
 static struct {
     struct atlas_material {
