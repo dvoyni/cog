@@ -58,12 +58,14 @@ static bool set_listener(void *payload, uint32_t) {
 
 TEST(cog_scene_set_listener_from_a_background_job_does_nothing_and_logs_it) {
     EXPECT_ERROR("cog_scene_set_listener: scene calls do nothing in a background job");
-    cog_scene scene = cog_scene_create(cog_world_create());
+    // The item's error is its own thread's last error, and any thread may run it, so the log alone is checked.
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
     cog_job job = cog_job_run(set_listener, &scene, 1, COG_JOB_BACKGROUND);
     cog_job_wait(job);
     cog_job_release(job);
-    CHECK_EQ_STR("cog_scene_set_listener: scene calls do nothing in a background job", cog_get_last_error());
     cog_scene_destroy(scene);
+    cog_world_destroy(world);
 }
 
 #include "../audio/mix.h"
