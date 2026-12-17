@@ -45,7 +45,8 @@ static cog_material colored_material;
 static void make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader, .instance_size = 16});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
 }
 
 // A node of in drawing the quad in color, a colour of whole channels, w by h, at x, y, z, in layers.

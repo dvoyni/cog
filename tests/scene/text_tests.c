@@ -667,7 +667,7 @@ static const char tinted_text_wgsl[] =
     "}\n"
     "@fragment fn fs_color(g: Glyph) -> @location(0) vec4f {\n"
     "    let sample = textureSample(atlas_texture, atlas_sampler, g.uv, g.page).r;\n"
-    "    let t = instances[g.instance];\n"
+    "    let t = instances[cog_slot(g.instance)];\n"
     "    return vec4f(t.tint.rgb, cog_text_color(t.text, sample).a);\n"
     "}\n";
 
@@ -678,7 +678,7 @@ static void drawing_custom(void) {
     cog_material custom = cog_material_create(
         cog_new_resource_id(), &(cog_material_desc){.shader = shader,
                                                     .blend = COG_GFX_BLEND_ALPHA,
-                                                    .instance_size = COG_TEXT_INSTANCE_SIZE + 16});
+                                                    .instance_component = cog_scene_legacy_instance_component(COG_TEXT_INSTANCE_SIZE + 16)});
     cog_material_set_binding(custom, "atlas_texture",
                              (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
     cog_material_set_binding(custom, "atlas_sampler",

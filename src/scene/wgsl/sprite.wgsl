@@ -5,6 +5,8 @@
 // cog_sprite_sample and cog_sprite_color:
 //     struct Dissolve { sprite: CogSprite, threshold: f32 }
 //     @group(0) @binding(2) var<storage> instances: array<Dissolve>;
+// read as instances[cog_slot(instance)], its material's instance component being COG_SPRITE_INSTANCE_SIZE bytes and
+// the Dissolve's own.
 // A node playing a flipbook (architecture.md, Scene, Flipbooks) shows its current frame: cog_sprite_position and
 // cog_sprite_sample take its page, UV, size and pivot through cog_sprite_frame, so a custom shader draws flipbooks
 // unchanged.
@@ -20,7 +22,7 @@ struct CogSprite {
     flags: u32,        // cog_gfx_sprite_flags, and COG_SPRITE_PIXEL_SIZE
     color: u32,        // multiplies it: sRGB-encoded R, G, B with linear alpha, one byte each from the lowest, as
                        // unpack4x8unorm reads them; white by default
-    node: u32,         // its instance in its draw, which scene writes as it draws
+    node: u32,         // its slot in the mirror, which scene writes as it mirrors it
 }
 
 // COG_GFX_SPRITE_WRAP: the sprite repeats to fill its size.
@@ -46,7 +48,7 @@ fn cog_animation_f32(index: u32) -> f32 {
 // where the sprite takes its pixel size; the frame is the first whose end lies past the time into the flipbook, else
 // the last. Colour, 9-slice and flags stay the sprite's. Any other animation, or none, leaves the sprite as it is.
 fn cog_sprite_frame(sprite: CogSprite) -> CogSprite {
-    let animation = cog_animations(sprite.node).animation;
+    let animation = animations[sprite.node].animation;
     let offset = animation.data_offset;
     if animation.duration <= 0.0 || animation_data[offset] != COG_FLIPBOOK { return sprite; }
     let time = cog_animation_time(animation);
