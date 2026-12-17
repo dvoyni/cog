@@ -271,6 +271,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
         const uint8_t *value = command_values(recorded) + (size_t)i * size;
         switch (recorded->kind) {
         case COMMAND_DESTROY:
+            ecs_removals_buffer(record->table, record->chunk, record->row, nullptr);
             ecs_table_remove(world, record->table, record->chunk, record->row);
             ecs_entity_free(world, entity);
             break;
