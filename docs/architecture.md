@@ -597,7 +597,8 @@ Scene's components, public structs in `cog.h` at fixed ids, which a binding mirr
 
 Transforms and visibility:
 
-- An entity's world transform combines its ancestors' local transforms with its own; one outside the tree has its local transform.
+- An entity's world transform combines its ancestors' local transforms with its own; one outside the tree has its local transform. An ancestor without `cog_transform` moves nothing, its visibility still counting.
+- Each entity carrying `cog_transform` gets `cog_world_transform` at the update, and each of those whose mesh is ready gets `cog_bounds`; one that no longer qualifies loses them there. A mesh's bounds, or a flipbook's frames, changing outside the update, as a mesh becomes ready or a flipbook's frames are placed, make the next update derive every entity's bounds again.
 - `cog_scene_update` recomputes world transforms, shown and bounds only below what changed, top down: it walks the chunks whose `cog_transform`, `cog_node` or `cog_visibility` were stamped since its last update, and the subtrees below their rows, and skips the rest. `cog_entity_world_transform` composes one entity's current world transform from its own and its ancestors' local transforms on the spot, writing nothing, at a cost of its depth, for code that needs one current value between updates.
 - Shown is visible, with every ancestor visible: a hidden node hides those below it. Layers are each entity's own; a camera draws only entities whose layers share a bit with its own mask.
 - Hiding is a write of `cog_visibility`, no row move, so it costs nothing.

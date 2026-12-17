@@ -1,6 +1,5 @@
-// Local transforms set whole or in parts, and world transforms computed on request: only for nodes whose own or an
-// ancestor's transform or parent changed since they were last computed (api.md, scene; architecture.md, Scene and
-// Errors).
+// Local transforms set whole or in parts, and world transforms composed on request (api.md, scene; architecture.md,
+// Scene and Errors). What the update derives, below what changed, is update_tests.c's.
 
 #include "core/core.h"
 #include "scene/scene.h"
@@ -119,51 +118,6 @@ TEST(after_a_parent_moves_or_a_node_moves_to_another_parent_its_subtree_reads_ne
     check_vec3((cog_vec3){0, 5, 0}, cog_legacy_node_get_position(moved));
     for (int i = 2; i >= 0; i--) check_mat4(expected_world(subtree[i]), cog_legacy_node_get_world_transform(subtree[i]));
     check_mat4(cog_mat4_mul(cog_legacy_node_get_world_transform(b), before), cog_legacy_node_get_world_transform(moved));
-    cog_scene_destroy(scene);
-}
-
-// Reads every world transform in the subtree under top, top included, returning how many were computed.
-static uint64_t read_subtree(cog_legacy_node top) {
-    uint64_t computed = cog_scene_world_transforms_computed();
-    cog_legacy_node_get_world_transform(top);
-    for (cog_legacy_node child = cog_legacy_node_get_first_child(top); child.id; child = cog_legacy_node_get_next_sibling(child))
-        read_subtree(child);
-    return cog_scene_world_transforms_computed() - computed;
-}
-
-TEST(reading_unchanged_world_transforms_computes_nothing_and_a_change_computes_only_the_node_and_its_subtree) {
-    cog_scene scene = cog_scene_create(cog_world_create());
-    cog_legacy_node root = cog_scene_get_root(scene);
-    cog_legacy_node a = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node a1 = cog_legacy_node_create(scene, a);
-    cog_legacy_node a1x = cog_legacy_node_create(scene, a1);
-    cog_legacy_node_create(scene, a); // a2
-    cog_legacy_node b = cog_legacy_node_create(scene, (cog_legacy_node){});
-    CHECK_EQ_UINT(6, read_subtree(root));
-    CHECK_EQ_UINT(0, read_subtree(root));
-
-    cog_legacy_node_set_position(a1, (cog_vec3){1, 0, 0});
-    CHECK_EQ_UINT(2, read_subtree(root)); // a1 and a1x
-    CHECK_EQ_UINT(0, read_subtree(root));
-
-    cog_legacy_node_set_scale(a, (cog_vec3){2, 2, 2});
-    cog_legacy_node_set_rotation(a1, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, 1)); // already marked with a
-    CHECK_EQ_UINT(4, read_subtree(root)); // a, a1, a1x and a2
-    CHECK_EQ_UINT(0, read_subtree(root));
-
-    cog_legacy_node_set_transform(b, (cog_vec3){0, 1, 0}, cog_quat_identity(), one);
-    CHECK_EQ_UINT(1, read_subtree(root));
-
-    cog_legacy_node_set_parent(a1, b);
-    CHECK_EQ_UINT(2, read_subtree(root)); // a1 and a1x
-    CHECK_EQ_UINT(0, read_subtree(root));
-
-    // A read computes only the path down to its node, the rest when they are read.
-    cog_legacy_node_set_position(root, (cog_vec3){0, 0, -1});
-    uint64_t computed = cog_scene_world_transforms_computed();
-    cog_legacy_node_get_world_transform(a1x);
-    CHECK_EQ_UINT(4, cog_scene_world_transforms_computed() - computed); // root, b, a1 and a1x
-    CHECK_EQ_UINT(2, read_subtree(root));                                // a and a2
     cog_scene_destroy(scene);
 }
 

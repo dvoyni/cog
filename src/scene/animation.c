@@ -54,6 +54,8 @@ static void let_go_queued(void *data) {
 static void destroy(void *object) {
     animation *a = object;
     __atomic_store_n(&a->destroyed, true, __ATOMIC_RELEASE);
+    // A flipbook's frames bound the sprites playing it.
+    cog_scene_bounds_changed();
     cog_loop_queue(let_go_queued, &a, sizeof a);
 }
 
@@ -172,6 +174,7 @@ static void settle_queued(void *data) {
         cog_loop_queue(settle_queued, &a, sizeof a);
         return;
     }
+    cog_scene_bounds_changed();
     cog_free(a->waiting);
     let_go(a);
 }

@@ -1062,6 +1062,10 @@ COG_API void      cog_scene_destroy(cog_scene scene);   // leaves its world's en
 // and derives what drawing reads; a structural point of the world, through scene's own buffer, but never drains the
 // game's queue. The frame's first draw does the GPU work.
 COG_API void      cog_scene_update(cog_scene scene);
+// One entity's world transform now: its local transform and its ancestors', one lacking cog_transform counting as
+// none, composed at a cost of its depth, writing nothing, so it is what the next update derives. The identity for a
+// stale entity.
+COG_API cog_mat4  cog_entity_world_transform(cog_world world, cog_entity entity);
 COG_API void      cog_scene_set_time_scale(cog_scene scene, float scale);      // 0 = paused; default 1
 COG_API double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 COG_API void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
@@ -1214,7 +1218,8 @@ typedef struct cog_animation_state {
     float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
 } cog_animation_state;
 
-// Derived by cog_scene_update; the game reads them but never writes them:
+// Derived by cog_scene_update below what changed, which the game reads but never writes: cog_world_transform on each
+// entity carrying cog_transform, and cog_bounds on each of those whose mesh is ready.
 typedef struct cog_world_transform {
     cog_mat4 matrix;
     bool     shown;   // visible, and every node above it visible
