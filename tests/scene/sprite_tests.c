@@ -4,7 +4,7 @@
 // stale or 0 sprites, and the legacy sprite nodes over cog_sprite, in this process; then, each in a child stepping an
 // offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite with nearest filtering at its
 // pixel size, twice it and mirrored, a half-transparent sprite blended in linear space, instance data cut to each
-// material's instance_size reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand sprites
+// material's instance component reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand sprites
 // given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding, all read back at
 // probe pixels.
 
@@ -519,7 +519,7 @@ TEST(a_half_transparent_sprite_blends_over_the_clear_colour_in_linear_space_with
     check_child(&child);
 }
 
-// ---- instance data cut to each material's instance_size, the rest reaching the shader
+// ---- instance data cut to the size of each material's instance component, the rest reaching the shader
 
 // Reads its node's instance data as a vec4f and draws its x, y and w as red, green and blue.
 static const char instance_wgsl[] = "#include cog:wgsl/scene\n"
@@ -529,19 +529,37 @@ static const char instance_wgsl[] = "#include cog:wgsl/scene\n"
                                     "    return F(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
                                     "}\n"
                                     "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
-                                    "    let c = instances[f.i];\n"
+                                    "    let c = instances[cog_slot(f.i)];\n"
                                     "    return vec4f(c.x, c.y, c.w, 1.0);\n"
                                     "}\n";
 
+// Reads its node's instance data as three f32s, 12 bytes, and draws them as red, green and blue.
+static const char three_wgsl[] = "#include cog:wgsl/scene\n"
+                                 "struct Three { x: f32, y: f32, z: f32 }\n"
+                                 "@group(0) @binding(2) var<storage> instances: array<Three>;\n"
+                                 "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+                                 "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
+                                 "    return F(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
+                                 "}\n"
+                                 "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
+                                 "    let c = instances[cog_slot(f.i)];\n"
+                                 "    return vec4f(c.x, c.y, c.z, 1.0);\n"
+                                 "}\n";
+
 static void cutting_instance_data(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), instance_wgsl, nullptr, 0);
-    cog_material twelve = cog_material_create(cog_new_resource_id(),
-                                              &(cog_material_desc){.shader = shader, .instance_size = 12}),
-                 sixteen = cog_material_create(cog_new_resource_id(),
-                                               &(cog_material_desc){.shader = shader, .instance_size = 16});
+    cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), instance_wgsl, nullptr, 0),
+                   three = cog_gfx_shader_create(cog_new_resource_id(), three_wgsl, nullptr, 0);
+    cog_material twelve = cog_material_create(
+                     cog_new_resource_id(),
+                     &(cog_material_desc){.shader = three,
+                                          .instance_component = cog_scene_legacy_instance_component(12)}),
+                 sixteen = cog_material_create(
+                     cog_new_resource_id(),
+                     &(cog_material_desc){.shader = shader,
+                                          .instance_component = cog_scene_legacy_instance_component(16)});
     const float written[] = {1, 1, 0, 1}, zero = 0;
-    // w lies past 12 bytes: dropped, so blue reads 0.
+    // w lies past 12 bytes: dropped, so it reaches no slot, and blue reads z, 0.
     cog_legacy_node cut = square((cog_legacy_node){}, -225, 0, twelve);
     cog_legacy_node_set_material_instance_data(cut, 0, COG_BYTES(written));
     // All 16 reach the shader.
@@ -553,7 +571,7 @@ static void cutting_instance_data(void) {
     cog_legacy_node patched = square((cog_legacy_node){}, 225, 0, sixteen);
     cog_legacy_node_set_material_instance_data(patched, 0, COG_BYTES(written));
     cog_legacy_node_set_material_instance_data(patched, 4, COG_BYTES(zero));
-    CHECK(settle_shader(shader));
+    CHECK(settle_shader(shader) && settle_shader(three));
     PROBE({AT(-225, 0), YELLOW}, {AT(-75, 0), WHITE}, {AT(75, 0), BLACK}, {AT(225, 0), MAGENTA}, {AT(-150, 0), BLUE});
 }
 
@@ -564,7 +582,7 @@ TEST_CHILD(cuts_instance_data) {
     run_offscreen(body_cutting_instance_data);
 }
 
-TEST(instance_data_past_a_materials_instance_size_is_dropped_and_the_rest_reaches_the_shader) {
+TEST(instance_data_past_a_materials_instance_component_is_dropped_and_the_rest_reaches_the_shader) {
     struct test_child child;
     SPAWN(cuts_instance_data, &child);
     check_child(&child);
@@ -671,13 +689,14 @@ static const char custom_wgsl[] = "#include cog:wgsl/scene\n"
                                   "    let at = cog_sprite_position(i, p);\n"
                                   "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), i);\n"
                                   "}\n"
-                                  "@fragment fn fs_color(f: F) -> @location(0) vec4f { return instances[f.i]; }\n";
+                                  "@fragment fn fs_color(f: F) -> @location(0) vec4f { return instances[cog_slot(f.i)]; }\n";
 
 static void customizing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     cog_gfx_shader shader = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
-    cog_material own =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = shader, .instance_size = 16});
+    cog_material own = cog_material_create(
+        cog_new_resource_id(),
+        &(cog_material_desc){.shader = shader, .instance_component = cog_scene_legacy_instance_component(16)});
     cog_gfx_sprite small = solid(make_atlas(), 255, 0, 0), large = quadrants(make_atlas());
     // A node's entity, for its instance data, given its material and cog_sprite through buffers.
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});

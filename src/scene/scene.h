@@ -30,6 +30,9 @@ const void *cog_scene_node_get(cog_legacy_node node, cog_component component, co
 // own buffer, applied at once.
 void cog_scene_node_write(cog_legacy_node node, cog_component component, const void *value, const char *call);
 
+// scene's world, {0} if scene cannot be used: silently for 0, failing call otherwise.
+cog_world cog_scene_world(cog_scene scene, const char *call);
+
 // Brings scene's world's tree up to the nodes its drains placed and removed: each update's first step.
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
@@ -42,10 +45,7 @@ void cog_scene_derive(cog_scene scene, const char *call);
 // node holds a bit per kind it carries and its index in that kind's table. Adding a kind is a new entry here and its
 // record's size and component in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,  // a cog_scene_camera, beside COG_CAMERA
     COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
-    COG_SCENE_LIGHT,   // no record, beside COG_LIGHT
-    COG_SCENE_EMITTER, // a cog_scene_emitter, beside COG_SOUND_EMITTER
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -78,16 +78,37 @@ const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind,
 bool cog_scene_node_usable(cog_legacy_node node, const char *call);
 
 // node's material instance data as written so far by cog_legacy_node_set_material_instance_data, from offset 0: what was
-// never written reads zero, and empty for none. Bytes past its material's instance_size are kept, for render to drop.
-// Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
+// never written reads zero, and empty for none. Empty, silently, for a node that cannot be used. It stays valid until
+// a node call.
 cog_bytes cog_scene_node_instance_data(cog_legacy_node node);
 
-// Whether node and every node above it are visible. False, silently, for a node that cannot be used.
-bool cog_scene_node_shown(cog_legacy_node node);
+// The queries cameras, lights and picking keep (camera.c, light.c, pick.c), made with the scene and freed with it.
+typedef enum cog_scene_query {
+    COG_SCENE_QUERY_CAMERAS, // COG_CAMERA, read-only
+    COG_SCENE_QUERY_LIGHTS,  // COG_LIGHT and COG_WORLD_TRANSFORM, read-only
+    COG_SCENE_QUERY_PICKS,   // COG_BOUNDS and COG_WORLD_TRANSFORM, read-only, and COG_VISIBILITY where there is one
+    COG_SCENE_QUERY_COUNT,
+} cog_scene_query;
 
-// Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
-// layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
-bool cog_scene_node_drawn(cog_legacy_node node, uint32_t layers);
+// The legacy instance data's stand-in (scene.c): a component of cog_scene_legacy_instance_size bytes, which
+// cog_legacy_node_set_material_instance_data writes the node's first bytes into, and which the mirror reads, cut to
+// the size of a material's instance component, for an entity lacking that component. Registered at its first call.
+constexpr uint32_t cog_scene_legacy_instance_size = 128;
+cog_component cog_scene_legacy_instance(void);
+
+// A component of size bytes for legacy materials to name as their instance component, such as the sprite and text
+// materials' and v0.1.0 tests', registered at the first call for size, until the node API goes.
+cog_component cog_scene_legacy_instance_component(uint32_t size);
+
+// scene's world, {0} if scene cannot be used.
+cog_world cog_scene_get_world(cog_scene scene, const char *call);
+
+// scene's query of which, {0} if scene cannot be used.
+cog_query cog_scene_get_query(cog_scene scene, cog_scene_query which, const char *call);
+
+static inline bool cog_scene_same_entity(cog_entity a, cog_entity b) {
+    return a.index == b.index && a.generation == b.generation;
+}
 
 // Derivation (transform.c; architecture.md, Scene, Transforms and visibility): the queries a scene keeps to derive
 // cog_world_transform, with shown, and cog_bounds below what changed, made with the scene and freed with it.
@@ -192,28 +213,24 @@ const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
 // Cameras (camera.c).
 
-// The camera kind's record: the size of the target its camera last rendered into, {0, 0} before its first render,
-// which a camera's rays and target pixels read between renders.
-typedef struct cog_scene_camera {
-    cog_size rendered;
-} cog_scene_camera;
-
 // camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
 // viewport's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
 
-// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): emitters, an attachment kind whose record
-// is the voice following its node, and the listener, which at most one node, in any scene, is at a time.
+// Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): the queries a scene keeps to move its
+// world's emitters, made with the scene and freed with it, and the listener, which at most one entity, in any scene, is
+// at a time.
+typedef struct cog_scene_sounds cog_scene_sounds;
 
-// The emitter kind's record: the position last sent the voice following the node, so a voice whose node stays put is
-// sent none.
-typedef struct cog_scene_emitter {
-    bool placed; // a position was sent
-    cog_vec3 sent;
-} cog_scene_emitter;
+cog_scene_sounds *cog_scene_sounds_make(cog_world world);
+void cog_scene_sounds_free(cog_scene_sounds *sounds);
 
-// Moves the voice of each of scene's emitters to its node's world position, dropping silently those whose voice has
-// ended, and the listener to its node's world position and rotation if its node is in scene. Each prepare's.
+// Removes, through buffer, applied at once, the emitters whose voice has ended, moves the voice of each emitter whose
+// chunk's cog_sound_emitter or cog_world_transform changed since to its world position, and the listener to its
+// entity's world position and rotation if that entity is scene's and alive.
+void cog_scene_sounds_update(cog_scene_sounds *sounds, cog_scene scene, cog_command_buffer buffer);
+
+// scene's sounds updated, through its own buffer: each update's last step.
 void cog_scene_sounds_follow(cog_scene scene, const char *call);
 
 // camera's viewport in a target of size pixels: its fractions of the target from its top left, each edge rounded to a
@@ -221,19 +238,38 @@ void cog_scene_sounds_follow(cog_scene scene, const char *call);
 // for all zero. Its width or height may be 0.
 cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size);
 
-// A scene's cameras sorted by order, as cog_scene_get_cameras lists them, kept with its rendering state: each list
-// made since its last prepare stays valid until the next.
+// A scene's camera entities sorted by order, as cog_scene_get_cameras lists them, and the size of the target each
+// last rendered into, which its rays and target pixels read between renders, kept with its rendering state: each list
+// made since its last update stays valid until the next.
 typedef struct cog_scene_cameras {
-    cog_arena *arena;             // the lists made since the last prepare, NULL until the first
-    const cog_legacy_node *nodes; // the last list made, NULL for none
+    cog_arena *arena;           // the lists made since the last update, NULL until the first
+    const cog_entity *entities; // the last list made, NULL for none
     uint32_t count;
+    // The cameras rendered so far, each with the size of the target it last rendered into.
+    struct cog_scene_rendered {
+        cog_entity camera;
+        cog_size size;
+    } *rendered;
+    uint32_t rendered_count, rendered_capacity;
 } cog_scene_cameras;
 
 void cog_scene_cameras_free(cog_scene_cameras *cameras);
 
-// table's cameras sorted by order, those of one order in the table's order, into cameras: its last list where that
-// holds the same nodes, else a new one. An update first lets every list go with reset.
-void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *table, bool reset);
+// The entities query, the scene's cameras query, hands out, sorted by order, those of one order by entity index, into
+// cameras: its last list where that holds the same entities, else a new one. An update first lets every list go with
+// reset, and the target sizes of the entities no longer cameras.
+void cog_scene_cameras_sort(cog_scene_cameras *cameras, cog_query query, bool reset);
+
+// The size of the target camera last rendered into, {0, 0} before its first render.
+cog_size cog_scene_camera_rendered(const cog_scene_cameras *cameras, cog_entity camera);
+
+// Keeps size as the size of the target camera last rendered into.
+void cog_scene_camera_set_rendered(cog_scene_cameras *cameras, cog_entity camera, cog_size size);
+
+// camera's cog_camera in scene's world, the world in *world: NULL, silently, for scene 0 or camera 0, and for a scene
+// that cannot be used, or an entity without a camera there, a stale one included, failing call, naming it name.
+const cog_camera *cog_scene_camera_of(cog_scene scene, cog_entity camera, const char *name, cog_world *world,
+                                      const char *call);
 
 // scene's cameras (render.c), NULL if scene cannot be used.
 cog_scene_cameras *cog_scene_get_camera_list(cog_scene scene, const char *call);
@@ -254,33 +290,33 @@ typedef struct cog_scene_light {
 
 static_assert(sizeof(cog_scene_light) == 64);
 
-// A scene's lights as its prepare collected them, and each camera's visible ones, kept until its next prepare with its
+// A scene's lights as its update collected them, and each camera's visible ones, kept until its next update with its
 // rendering state, from the scene's create to its destroy.
 typedef struct cog_scene_lights {
-    cog_scene_light *lights; // in the light table's order
-    cog_legacy_node *nodes;  // each light's node
+    cog_scene_light *lights; // in the order the lights query hands them out
+    cog_entity *entities;    // each light's entity
     uint32_t count, capacity;
-    // Each camera's visible lights' nodes: cameras[i]'s are the visible_counts[i] from visible + i * count.
-    cog_legacy_node *cameras;
+    // Each camera's visible lights' entities: cameras[i]'s are the visible_counts[i] from visible + i * count.
+    cog_entity *cameras;
     uint32_t *visible_counts;
     uint32_t camera_count, camera_capacity;
-    cog_legacy_node *visible;
+    cog_entity *visible;
     uint32_t visible_capacity;
 } cog_scene_lights;
 
 void cog_scene_lights_free(cog_scene_lights *lights);
 
-// Collects the lights of table into lights, from their nodes' world transforms, but for those cog_scene_node_shown
-// hides, with room for camera_count cameras' visible lights, those kept before dropped.
-void cog_scene_lights_collect(cog_scene_lights *lights, const cog_scene_table *table, uint32_t camera_count);
+// Collects the lights query, the scene's lights query, hands out into lights, from the world transforms the update
+// derived, but for those it derived not shown, the cameras' visible lights kept before dropped.
+void cog_scene_lights_collect(cog_scene_lights *lights, cog_query query);
 
 // The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
 // count: every directional light, and each point and spot light whose range reaches the view's frustum.
 uint32_t cog_scene_lights_cull(const cog_scene_lights *lights, cog_mat4 view_projection, uint32_t *indices);
 
-// Keeps the lights camera_node's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after
-// a collect, up to its camera_count.
-void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_legacy_node camera_node, cog_mat4 view_projection);
+// Keeps the lights camera's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after a
+// collect.
+void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_entity camera, cog_mat4 view_projection);
 
 // scene's lights (render.c), NULL if scene cannot be used.
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
@@ -386,9 +422,13 @@ cog_gfx_pipeline cog_scene_material_pipeline(cog_material material, const char *
 // frames reuse them.
 uint64_t cog_scene_pipelines_made(void);
 
-// Whether material is ready, with the instance_size its desc gave in *instance_size: false for 0 silently, and for a
-// stale handle, failing call. The render callback's.
-bool cog_scene_material_ready(cog_material material, uint32_t *instance_size, const char *call);
+// Whether material is ready, with the instance component its desc named in *instance_component: false for 0
+// silently, and for a stale handle, failing call. The render callback's.
+bool cog_scene_material_ready(cog_material material, cog_component *instance_component, const char *call);
+
+// The instance components every material made so far names, each once, in the order first named: up to capacity of
+// them into components, giving how many there are. From any thread.
+COG_THREADSAFE uint32_t cog_scene_instance_components(cog_component *components, uint32_t capacity);
 
 // Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
 // name: for the materials scene keeps, such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md,
@@ -406,11 +446,11 @@ COG_THREADSAFE void cog_scene_material_set_binding(cog_material material, const 
 cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name, const char *call);
 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
-// blending, writing no depth, instance_size bytes of instance data, and the atlas's texture, with the embedded sampler
-// of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite entity's for its
-// sprite's atlas, with no instance data, a text node's for its font's (architecture.md, Scene, Sprites and Text). The
+// blending, writing no depth, instance_component as its instance component, and the atlas's texture, with the embedded
+// sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite entity's
+// for its sprite's atlas, with none, a text node's for its font's (architecture.md, Scene, Sprites and Text). The
 // update's.
-cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, uint32_t instance_size,
+cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
                                       const char *call);
 
 // Whether material is one of those cog_scene_atlas_material made, which a node's own material is not.
@@ -459,7 +499,9 @@ cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *reco
 // range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
 // cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
 // without one; its cog_scene_gpu_animations, a CogAnimations, zero playing nothing; and, as cog:wgsl/sprite reads it,
-// its cog_sprite_data, a CogSprite, copied only for the chunks that carry it.
+// its cog_sprite_data, a CogSprite, copied only for the chunks that carry it. Beside them, a buffer per instance
+// component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
+// component, else the first bytes of its legacy instance data's stand-in, else zeros.
 typedef enum cog_scene_column {
     COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
     COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
@@ -503,12 +545,23 @@ const cog_chunk *cog_scene_mirror_chunks(const cog_scene_mirror *mirror, const u
 // column's buffer, whole, for group 0.
 cog_gfx_bind cog_scene_mirror_binding(const cog_scene_mirror *mirror, cog_scene_column column);
 
+// The buffer of instance component component, whole, for group 0's instances; for 0, or a component the last sync
+// kept none of, the world transforms', which a material naming none never reads.
+cog_gfx_bind cog_scene_mirror_instance_binding(const cog_scene_mirror *mirror, cog_component component);
+
 // What the last sync uploaded, per column, all zero for none yet.
 const cog_scene_upload *cog_scene_mirror_uploads(const cog_scene_mirror *mirror);
+
+// What the last sync uploaded to the column of instance component component, all zero for none.
+cog_scene_upload cog_scene_mirror_instance_uploads(const cog_scene_mirror *mirror, cog_component component);
 
 // The inspection hook's uploads: what scene's last frame's first draw uploaded to its mirror, per column; NULL if scene
 // cannot be used. For tests.
 const cog_scene_upload *cog_scene_uploads(cog_scene scene);
+
+// The inspection hook's uploads to the column of instance component component, as cog_scene_uploads gives the others';
+// all zero if scene cannot be used. For tests.
+cog_scene_upload cog_scene_instance_uploads(cog_scene scene, cog_component component);
 
 // Flipbooks (animation.c; api.md, scene; architecture.md, Scene, Flipbooks): an animation whose data, which
 // cog:wgsl/sprite reads, is a cog_scene_flipbook followed by its frames' table, and whose duration is its last frame's

@@ -92,7 +92,8 @@ static cog_material colored_material;
 static void make_colored(void) {
     colored_shader = cog_gfx_shader_create(cog_new_resource_id(), colored_wgsl, nullptr, 0);
     colored_material =
-        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader, .instance_size = 16});
+        cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = colored_shader,
+                                                                        .instance_component = cog_scene_legacy_instance_component(16)});
 }
 
 static cog_legacy_node camera_node;
@@ -430,7 +431,7 @@ static void render_own_with_debug(void *, cog_gfx_texture target) {
     cog_scene_prepare(scene);
     cog_scene_pass pass = {
         .name = "color",
-        .camera_node = camera_node,
+        .camera = cog_scene_node_entity(camera_node),
         .targets.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
         .targets.depth = {.texture = own_depth, .clear = {1}},
     };

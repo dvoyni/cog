@@ -2,9 +2,10 @@
 // scene; architecture.md, Scene, Sprites), its binding in group 0, the mirror by slot, and its place, colour, UV,
 // 9-slice and wrapping (architecture.md, Graphics (gfx), Atlases). A custom sprite material's shader draws the sprite
 // as the built-in one does, through cog_sprite_position, cog_sprite_sample and cog_sprite_color, each finding the
-// draw's instance's sprite by its instance index; its own fields are its instance data, from offset 0:
+// draw's instance's sprite by its instance index; its own fields are its material's instance component:
 //     struct Dissolve { threshold: f32 }
 //     @group(0) @binding(2) var<storage> instances: array<Dissolve>;
+// read as instances[cog_slot(instance)].
 // An entity playing a flipbook (architecture.md, Scene, Flipbooks) shows its current frame: cog_sprite_position and
 // cog_sprite_sample take its page, UV, size and pivot through cog_sprite_frame, so a custom shader draws flipbooks
 // unchanged.
@@ -28,7 +29,7 @@ struct CogSprite {
 
 // The sprite of the draw's instance, as its cog_sprite gives it.
 fn cog_sprite(instance: u32) -> CogSprite {
-    return sprites[indices[instance]];
+    return sprites[cog_slot(instance)];
 }
 
 // COG_GFX_SPRITE_WRAP: the sprite repeats to fill its size.

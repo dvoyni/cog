@@ -207,7 +207,7 @@ TEST(plain_9_slice_and_wrapped_sprites_of_one_atlas_tinted_differently_are_one_d
 // ---- a dissolve material including cog:wgsl/sprite: slices and repeats intact, its own field applied, one draw
 
 // Draws each entity's sprite as cog:shaders/sprite does, from the sprite's data, dissolving the part of its quad left
-// of the threshold its own instance data holds.
+// of the threshold its own component, its material's instance component, holds.
 static const char dissolve_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/sprite\n"
@@ -222,9 +222,16 @@ static const char dissolve_wgsl[] =
     "}\n"
     "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
     "    let color = cog_sprite_sample(f.i, f.uv, atlas_texture, atlas_sampler) * cog_sprite_color(cog_sprite(f.i));\n"
-    "    if f.uv.x < instances[f.i].threshold { discard; }\n"
+    "    if f.uv.x < instances[cog_slot(f.i)].threshold { discard; }\n"
     "    return color;\n"
     "}\n";
+
+// The dissolve's own component: how far across its sprite, 0..1, it is gone.
+static cog_component threshold_component(void) {
+    static cog_component component;
+    if (!component) component = cog_component_register("sprite_slice_tests:threshold", sizeof(float));
+    return component;
+}
 
 static void dissolving(void) {
     make_scene_clearing_to(navy);
@@ -234,29 +241,23 @@ static void dissolving(void) {
     cog_material_desc desc = {.shader = shader,
                               .blend = COG_GFX_BLEND_ALPHA,
                               .no_depth_write = true,
-                              .instance_size = sizeof(float)};
+                              .instance_component = threshold_component()};
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &desc);
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
     // The frame 48 by 48 from -124 to -76, its left quarter dissolved; the quadrants 24 by 24 from 88 to 112, top at
     // 13, the left half dissolved.
-    // Nodes' entities, for their instance data, given their material and cog_sprite through buffers.
-    cog_legacy_node sliced_node = cog_legacy_node_create(scene, (cog_legacy_node){}),
-                    wrapped_node = cog_legacy_node_create(scene, (cog_legacy_node){});
-    cog_legacy_node_set_position(sliced_node, (cog_vec3){-100, 0, 0});
-    cog_legacy_node_set_position(wrapped_node, (cog_vec3){100, 1, 0});
-    cog_entity entities[] = {cog_scene_node_entity(sliced_node), cog_scene_node_entity(wrapped_node)};
-    const cog_sprite sprites[] = {{sliced, {48, 48}, {255, 255, 255, 255}}, {wrapped, {24, 24}, {255, 255, 255, 255}}};
+    // Entities given their sprite, then their material and their own thresholds in one buffer.
+    cog_entity entities[] = {sprite_entity(scene_world, sliced, (cog_vec2){48, 48}, -100, 0),
+                             sprite_entity(scene_world, wrapped, (cog_vec2){24, 24}, 100, 1)};
     const cog_material materials[] = {dissolve, dissolve};
+    const float thresholds[] = {0.25f, 0.5f};
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
     cog_command_buffer_add(buffer, entities, 2, COG_MATERIAL, materials);
-    cog_command_buffer_add(buffer, entities, 2, COG_SPRITE, sprites);
+    cog_command_buffer_add(buffer, entities, 2, threshold_component(), thresholds);
     cog_world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
-    const float quarter = 0.25f, half = 0.5f;
-    cog_legacy_node_set_material_instance_data(sliced_node, 0, COG_BYTES(quarter));
-    cog_legacy_node_set_material_instance_data(wrapped_node, 0, COG_BYTES(half));
     cog_scene_inspect(true);
     CHECK(settle_sprite(wrapped) && settle_shader(shader));
     // The frame: gone up to 12 pixels in, its corners, edges and stretched centre past it.
