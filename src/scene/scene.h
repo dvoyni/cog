@@ -45,9 +45,7 @@ void cog_scene_derive(cog_scene scene, const char *call);
 // node holds a bit per kind it carries and its index in that kind's table. Adding a kind is a new entry here and its
 // record's size and component in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,  // a cog_scene_camera, beside COG_CAMERA
     COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
-    COG_SCENE_LIGHT,   // no record, beside COG_LIGHT
     COG_SCENE_SPRITE,  // a cog_scene_sprite_node: no component, but what sprite.c keeps for a node
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
@@ -85,12 +83,23 @@ bool cog_scene_node_usable(cog_legacy_node node, const char *call);
 // Empty, silently, for a node that cannot be used. Render reads it; it stays valid until a node call.
 cog_bytes cog_scene_node_instance_data(cog_legacy_node node);
 
-// Whether node and every node above it are visible. False, silently, for a node that cannot be used.
-bool cog_scene_node_shown(cog_legacy_node node);
+// The queries cameras, lights and picking keep (camera.c, light.c, pick.c), made with the scene and freed with it.
+typedef enum cog_scene_query {
+    COG_SCENE_QUERY_CAMERAS, // COG_CAMERA, read-only
+    COG_SCENE_QUERY_LIGHTS,  // COG_LIGHT and COG_WORLD_TRANSFORM, read-only
+    COG_SCENE_QUERY_PICKS,   // COG_BOUNDS and COG_WORLD_TRANSFORM, read-only, and COG_VISIBILITY where there is one
+    COG_SCENE_QUERY_COUNT,
+} cog_scene_query;
 
-// Whether a view whose layers are layers, 0 meaning 1, draws node: node and every node above it are visible, and its
-// layers share a bit with layers. False, silently, for a node that cannot be used. Render calls it, so it never logs.
-bool cog_scene_node_drawn(cog_legacy_node node, uint32_t layers);
+// scene's world, {0} if scene cannot be used.
+cog_world cog_scene_get_world(cog_scene scene, const char *call);
+
+// scene's query of which, {0} if scene cannot be used.
+cog_query cog_scene_get_query(cog_scene scene, cog_scene_query which, const char *call);
+
+static inline bool cog_scene_same_entity(cog_entity a, cog_entity b) {
+    return a.index == b.index && a.generation == b.generation;
+}
 
 // Derivation (transform.c; architecture.md, Scene, Transforms and visibility): the queries a scene keeps to derive
 // cog_world_transform, with shown, and cog_bounds below what changed, made with the scene and freed with it.
@@ -195,12 +204,6 @@ const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
 // Cameras (camera.c).
 
-// The camera kind's record: the size of the target its camera last rendered into, {0, 0} before its first render,
-// which a camera's rays and target pixels read between renders.
-typedef struct cog_scene_camera {
-    cog_size rendered;
-} cog_scene_camera;
-
 // camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
 // viewport's height, so one unit is one pixel.
 cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, float height);
@@ -226,19 +229,38 @@ void cog_scene_sounds_follow(cog_scene scene, const char *call);
 // for all zero. Its width or height may be 0.
 cog_rect cog_scene_camera_viewport(const cog_camera *camera, cog_size size);
 
-// A scene's cameras sorted by order, as cog_scene_get_cameras lists them, kept with its rendering state: each list
-// made since its last prepare stays valid until the next.
+// A scene's camera entities sorted by order, as cog_scene_get_cameras lists them, and the size of the target each
+// last rendered into, which its rays and target pixels read between renders, kept with its rendering state: each list
+// made since its last update stays valid until the next.
 typedef struct cog_scene_cameras {
-    cog_arena *arena;             // the lists made since the last prepare, NULL until the first
-    const cog_legacy_node *nodes; // the last list made, NULL for none
+    cog_arena *arena;           // the lists made since the last update, NULL until the first
+    const cog_entity *entities; // the last list made, NULL for none
     uint32_t count;
+    // The cameras rendered so far, each with the size of the target it last rendered into.
+    struct cog_scene_rendered {
+        cog_entity camera;
+        cog_size size;
+    } *rendered;
+    uint32_t rendered_count, rendered_capacity;
 } cog_scene_cameras;
 
 void cog_scene_cameras_free(cog_scene_cameras *cameras);
 
-// table's cameras sorted by order, those of one order in the table's order, into cameras: its last list where that
-// holds the same nodes, else a new one. An update first lets every list go with reset.
-void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *table, bool reset);
+// The entities query, the scene's cameras query, hands out, sorted by order, those of one order by entity index, into
+// cameras: its last list where that holds the same entities, else a new one. An update first lets every list go with
+// reset, and the target sizes of the entities no longer cameras.
+void cog_scene_cameras_sort(cog_scene_cameras *cameras, cog_query query, bool reset);
+
+// The size of the target camera last rendered into, {0, 0} before its first render.
+cog_size cog_scene_camera_rendered(const cog_scene_cameras *cameras, cog_entity camera);
+
+// Keeps size as the size of the target camera last rendered into.
+void cog_scene_camera_set_rendered(cog_scene_cameras *cameras, cog_entity camera, cog_size size);
+
+// camera's cog_camera in scene's world, the world in *world: NULL, silently, for scene 0 or camera 0, and for a scene
+// that cannot be used, or an entity without a camera there, a stale one included, failing call, naming it name.
+const cog_camera *cog_scene_camera_of(cog_scene scene, cog_entity camera, const char *name, cog_world *world,
+                                      const char *call);
 
 // scene's cameras (render.c), NULL if scene cannot be used.
 cog_scene_cameras *cog_scene_get_camera_list(cog_scene scene, const char *call);
@@ -259,33 +281,33 @@ typedef struct cog_scene_light {
 
 static_assert(sizeof(cog_scene_light) == 64);
 
-// A scene's lights as its prepare collected them, and each camera's visible ones, kept until its next prepare with its
+// A scene's lights as its update collected them, and each camera's visible ones, kept until its next update with its
 // rendering state, from the scene's create to its destroy.
 typedef struct cog_scene_lights {
-    cog_scene_light *lights; // in the light table's order
-    cog_legacy_node *nodes;  // each light's node
+    cog_scene_light *lights; // in the order the lights query hands them out
+    cog_entity *entities;    // each light's entity
     uint32_t count, capacity;
-    // Each camera's visible lights' nodes: cameras[i]'s are the visible_counts[i] from visible + i * count.
-    cog_legacy_node *cameras;
+    // Each camera's visible lights' entities: cameras[i]'s are the visible_counts[i] from visible + i * count.
+    cog_entity *cameras;
     uint32_t *visible_counts;
     uint32_t camera_count, camera_capacity;
-    cog_legacy_node *visible;
+    cog_entity *visible;
     uint32_t visible_capacity;
 } cog_scene_lights;
 
 void cog_scene_lights_free(cog_scene_lights *lights);
 
-// Collects the lights of table into lights, from their nodes' world transforms, but for those cog_scene_node_shown
-// hides, with room for camera_count cameras' visible lights, those kept before dropped.
-void cog_scene_lights_collect(cog_scene_lights *lights, const cog_scene_table *table, uint32_t camera_count);
+// Collects the lights query, the scene's lights query, hands out into lights, from the world transforms the update
+// derived, but for those it derived not shown, the cameras' visible lights kept before dropped.
+void cog_scene_lights_collect(cog_scene_lights *lights, cog_query query);
 
 // The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
 // count: every directional light, and each point and spot light whose range reaches the view's frustum.
 uint32_t cog_scene_lights_cull(const cog_scene_lights *lights, cog_mat4 view_projection, uint32_t *indices);
 
-// Keeps the lights camera_node's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after
-// a collect, up to its camera_count.
-void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_legacy_node camera_node, cog_mat4 view_projection);
+// Keeps the lights camera's view of view_projection sees, for cog_scene_get_visible_lights: once per camera after a
+// collect.
+void cog_scene_lights_keep_visible(cog_scene_lights *lights, cog_entity camera, cog_mat4 view_projection);
 
 // scene's lights (render.c), NULL if scene cannot be used.
 cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
