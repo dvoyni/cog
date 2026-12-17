@@ -17,12 +17,12 @@ struct ecs_command_buffer {
     ecs_command_buffer *next;  // in the pool or the queue
 };
 
-enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET };
+enum { COMMAND_CREATE = 1, COMMAND_DESTROY, COMMAND_ADD, COMMAND_REMOVE, COMMAND_SET, COMMAND_SET_OR_ADD };
 
 // A command, followed by its arrays, each starting 8 bytes aligned. A creation's: its components, ascending; the ids
 // it reserved; then each component's count values in the components' order, back to back at its size. A destruction's:
-// its ids. An addition's, a removal's or a setting's: its one component; the entities given; then, but for a removal,
-// their count values.
+// its ids. An addition's, a removal's, a setting's or a setting or adding's: its one component; the entities given;
+// then, but for a removal, their count values.
 typedef struct command {
     uint64_t size; // with its arrays, up to the next command
     uint32_t kind;
@@ -237,6 +237,11 @@ void cog_command_buffer_set(cog_command_buffer buffer, const cog_entity *entitie
     record_change(buffer, COMMAND_SET, entities, count, component, values, "cog_command_buffer_set");
 }
 
+void cog_command_buffer_set_or_add(cog_command_buffer buffer, const cog_entity *entities, uint32_t count,
+                                   cog_component component, const void *values) {
+    record_change(buffer, COMMAND_SET_OR_ADD, entities, count, component, values, "cog_command_buffer_set_or_add");
+}
+
 // ---- draining
 
 static const char drain_call[] = "cog_world_drain_buffers";
@@ -247,7 +252,7 @@ static void value_set(ecs_record *record, cog_component component, const uint8_t
     if (column) memcpy(column + record->row * size, value, size);
 }
 
-// Applies a destruction, an addition, a removal or a setting to each of its entities alive: a destroyed one's row is
+// Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
 // filled by its table's last, and its id goes stale. The number of its entities not alive, whose part is dropped.
 static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
     cog_component component = recorded->component_count ? command_components(recorded)[0] : 0;
@@ -266,15 +271,16 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
             ecs_table_remove(world, record->table, record->chunk, record->row);
             ecs_entity_free(world, entity);
             break;
-        case COMMAND_ADD: {
+        case COMMAND_ADD:
+        case COMMAND_SET_OR_ADD: {
             ecs_table *target = ecs_table_with(world, record->table, component);
             if (!target) {
                 cog_fail_at_call(drain_call, "adding component %u to entity %u makes a row more than a chunk holds "
                                  "beside its id", component, entity.index);
-            } else if (target == record->table) {
-                value_set(record, component, value, size);
-            } else {
+            } else if (target != record->table) {
                 ecs_entity_move(world, entity, target, value);
+            } else if (recorded->kind == COMMAND_SET_OR_ADD) {
+                value_set(record, component, value, size);
             }
             break;
         }

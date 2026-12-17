@@ -189,7 +189,7 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - **One entity:** `cog_entity_read` and `cog_entity_write`.
   - **Command buffers:**
     - `cog_command_buffer`; `cog_world_get_command_buffer` and `cog_command_buffer_discard`;
-    - `cog_command_buffer_create_entities`, `_destroy_entities`, `_destroy_nodes`, `_add`, `_remove` and `_set`, each over arrays;
+    - `cog_command_buffer_create_entities`, `_destroy_entities`, `_destroy_nodes`, `_add`, `_remove`, `_set` and `_set_or_add`, each over arrays;
     - `cog_world_submit`;
     - `cog_world_drain_buffers`, returning the number of commands dropped.
   - **The tree:**
