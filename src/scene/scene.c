@@ -28,7 +28,6 @@ static const size_t record_sizes[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_CAMERA] = sizeof(cog_scene_camera),
     [COG_SCENE_MESH] = sizeof(cog_scene_node_mesh),
     [COG_SCENE_LIGHT] = 0,
-    [COG_SCENE_EMITTER] = sizeof(cog_scene_emitter),
     [COG_SCENE_SPRITE] = sizeof(cog_scene_sprite_node),
 };
 
@@ -36,7 +35,6 @@ static const cog_component kind_components[COG_SCENE_KIND_COUNT] = {
     [COG_SCENE_CAMERA] = COG_CAMERA,
     [COG_SCENE_MESH] = COG_MESH,
     [COG_SCENE_LIGHT] = COG_LIGHT,
-    [COG_SCENE_EMITTER] = COG_SOUND_EMITTER,
 };
 
 static void release_mesh(void *record) {
@@ -69,6 +67,7 @@ typedef struct scene {
     uint32_t node_capacity;
     cog_scene_table tables[COG_SCENE_KIND_COUNT];
     cog_scene_derived *derived;
+    cog_scene_sounds *sounds;
     cog_scene_render *render;
     cog_scene_debug debug;
 } scene;
@@ -243,6 +242,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     s->root = new_node(s, (cog_entity){});
     s->derived = cog_scene_derived_make(world);
+    s->sounds = cog_scene_sounds_make(world);
     s->render = cog_scene_render_make();
     s->debug.layers = UINT32_MAX;
     ecs->scene = s;
@@ -273,6 +273,7 @@ void cog_scene_destroy(cog_scene id) {
     cog_free(s->nodes);
     cog_command_buffer_discard(s->buffer);
     cog_scene_derived_free(s->derived);
+    cog_scene_sounds_free(s->sounds);
     s->ecs->scene = nullptr;
     cog_scene_render_free(s->render);
     cog_scene_debug_free(&s->debug);
@@ -287,6 +288,16 @@ void cog_scene_tree_settle(cog_scene id, const char *call) {
 void cog_scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) cog_scene_derived_update(s->derived, s->buffer);
+}
+
+void cog_scene_sounds_follow(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) cog_scene_sounds_update(s->sounds, id, s->buffer);
+}
+
+cog_world cog_scene_world(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    return s ? s->world : (cog_world){};
 }
 
 cog_legacy_node cog_scene_get_root(cog_scene id) {
