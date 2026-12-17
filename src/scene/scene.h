@@ -1,5 +1,5 @@
-// scene's private header: its attachment kinds' tables and what each kind offers the rest of scene (architecture.md,
-// Scene).
+// scene's private header: its nodes as entities, its attachment kinds' tables and what each kind offers the rest of
+// scene (architecture.md, Scene).
 
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
@@ -10,22 +10,44 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Attachments. Each kind keeps its records in a table of its own per scene, packed: removing a record moves the last
-// into its place. A node holds a bit per kind it carries and the index of its record in that kind's table. Adding a
-// kind is a new entry here and its record's size in scene.c.
+// A node's handle is its entity, its index in bits 0 to 31 and its generation in bits 32 to 63.
+static inline cog_entity cog_scene_node_entity(cog_legacy_node node) {
+    return (cog_entity){(uint32_t)node.id, (uint32_t)(node.id >> 32)};
+}
+
+static inline cog_legacy_node cog_scene_entity_node(cog_entity entity) {
+    return (cog_legacy_node){(uint64_t)entity.generation << 32 | entity.index};
+}
+
+// node's component: a pointer into its chunk, valid until the next node call or structural change of its world; NULL,
+// silently, where it lacks it or cannot be used. Render reads it, so it never logs.
+const void *cog_scene_node_read(cog_legacy_node node, cog_component component);
+
+// cog_scene_node_read for a node call, failing call for a node that cannot be used.
+const void *cog_scene_node_get(cog_legacy_node node, cog_component component, const char *call);
+
+// Sets node's component to value, adding it where node lacks it, or removes it for a NULL value, through its scene's
+// own buffer, applied at once.
+void cog_scene_node_write(cog_legacy_node node, cog_component component, const void *value, const char *call);
+
+// Brings scene's world's tree up to the nodes its drains placed and removed: each update's first step.
+void cog_scene_tree_settle(cog_scene scene, const char *call);
+
+// Attachments. Each kind keeps a table of its own per scene, packed, of the nodes carrying it and the record scene
+// keeps for each beside the component that holds what the game gave: removing one moves the last into its place. A
+// node holds a bit per kind it carries and its index in that kind's table. Adding a kind is a new entry here and its
+// record's size and component in scene.c.
 typedef enum cog_scene_kind {
-    COG_SCENE_CAMERA,    // a cog_scene_camera
-    COG_SCENE_MESH,      // a cog_scene_node_mesh
-    COG_SCENE_MATERIAL,  // a cog_material
-    COG_SCENE_ANIMATION, // a cog_scene_animations
-    COG_SCENE_LIGHT,     // a cog_light
-    COG_SCENE_EMITTER,   // a cog_scene_emitter
-    COG_SCENE_SPRITE,    // a cog_scene_sprite_node: no attachment of the game's, but what sprite.c keeps for a node
+    COG_SCENE_CAMERA,  // a cog_scene_camera, beside COG_CAMERA
+    COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
+    COG_SCENE_LIGHT,   // no record, beside COG_LIGHT
+    COG_SCENE_EMITTER, // a cog_scene_emitter, beside COG_SOUND_EMITTER
+    COG_SCENE_SPRITE,  // a cog_scene_sprite_node: no component, but what sprite.c keeps for a node
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
 typedef struct cog_scene_table {
-    unsigned char *records; // count records of the kind's size, packed
+    unsigned char *records; // count records of the kind's size, packed; NULL for a kind of no record
     cog_legacy_node *nodes; // each record's node
     uint32_t count, capacity;
 } cog_scene_table;
@@ -33,14 +55,17 @@ typedef struct cog_scene_table {
 // Each of these is a node or scene call, named call in its messages. Handle 0 does nothing silently. A stale handle, or
 // a call from a background job's item, does nothing and fails call.
 
-// node's record of kind, added zero-filled if it had none. NULL if node cannot be used.
-void *cog_scene_attach(cog_legacy_node node, cog_scene_kind kind, const char *call);
+// Puts node in kind's table, its record zero-filled, unless it is there already: false if node cannot be used.
+bool cog_scene_attach(cog_legacy_node node, cog_scene_kind kind, const char *call);
 
-// Removes node's record of kind, if it has one.
+// Takes node out of kind's table, if it is there, removing the kind's component.
 void cog_scene_detach(cog_legacy_node node, cog_scene_kind kind, const char *call);
 
-// node's record of kind: NULL if it has none or cannot be used.
+// node's record of kind: NULL if it has none, the kind has no record, or node cannot be used.
 void *cog_scene_get_record(cog_legacy_node node, cog_scene_kind kind, const char *call);
+
+// Whether node is in kind's table; false, silently, for a node that cannot be used.
+bool cog_scene_node_carries(cog_legacy_node node, cog_scene_kind kind);
 
 // scene's table of kind, NULL if scene cannot be used.
 const cog_scene_table *cog_scene_get_table(cog_scene scene, cog_scene_kind kind, const char *call);
@@ -122,20 +147,20 @@ typedef struct cog_scene_inspected_draw {
     cog_material material;
     cog_gfx_pipeline pipeline; // the material's for the pass, its mesh's layout and the pass's targets
     uint32_t instance_count;
-    const cog_legacy_node *nodes; // each instance's node, in instance order
+    const cog_entity *entities; // each instance's, in instance order
 } cog_scene_inspected_draw;
 
 typedef struct cog_scene_inspected_pass {
     const char *name;
     cog_scene scene;
-    cog_legacy_node camera_node; // {0} for a pass's own view
+    cog_entity camera;           // {0} for a pass's own view
     cog_mat4 view, projection;   // the view drawn from
     uint32_t layers;             // the layers it drew, 0 read as 1
     cog_gfx_bind bindings[8];    // group 2, as the pass gave them
     uint32_t binding_count;
     const cog_scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
-    const cog_legacy_node *culled; // in its layers, but with world bounds outside its frustum
+    const cog_entity *culled; // in its layers, but with world bounds outside its frustum
     uint32_t culled_count;
 } cog_scene_inspected_pass;
 
@@ -147,10 +172,9 @@ const cog_scene_inspected_pass *cog_scene_inspection(uint32_t *count);
 
 // Cameras (camera.c).
 
-// The camera kind's record: the game's camera, and the size of the target it last rendered into, {0, 0} before its
-// first render, which a camera's rays and target pixels read between renders.
+// The camera kind's record: the size of the target its camera last rendered into, {0, 0} before its first render,
+// which a camera's rays and target pixels read between renders.
 typedef struct cog_scene_camera {
-    cog_camera camera;
     cog_size rendered;
 } cog_scene_camera;
 
@@ -161,10 +185,9 @@ cog_mat4 cog_scene_camera_projection(const cog_camera *camera, float width, floa
 // Sound (sound.c; api.md, scene; architecture.md, Scene, Threads and sound): emitters, an attachment kind whose record
 // is the voice following its node, and the listener, which at most one node, in any scene, is at a time.
 
-// The emitter kind's record: the voice following the node, and the position last sent it, so a voice whose node stays
-// put is sent none.
+// The emitter kind's record: the position last sent the voice following the node, so a voice whose node stays put is
+// sent none.
 typedef struct cog_scene_emitter {
-    cog_voice voice;
     bool placed; // a position was sent
     cog_vec3 sent;
 } cog_scene_emitter;
@@ -189,7 +212,7 @@ typedef struct cog_scene_cameras {
 void cog_scene_cameras_free(cog_scene_cameras *cameras);
 
 // table's cameras sorted by order, those of one order in the table's order, into cameras: its last list where that
-// holds the same nodes, else a new one. A prepare first lets every list go with reset.
+// holds the same nodes, else a new one. An update first lets every list go with reset.
 void cog_scene_cameras_sort(cog_scene_cameras *cameras, const cog_scene_table *table, bool reset);
 
 // scene's cameras (render.c), NULL if scene cannot be used.
@@ -249,11 +272,10 @@ cog_scene_lights *cog_scene_get_lights(cog_scene scene, const char *call);
 // "cog:wgsl/lighting", "cog:wgsl/sprite" and "cog:wgsl/text" are registered before main().
 COG_THREADSAFE void cog_scene_embed(void);
 
-// The mesh kind's record: the mesh a node draws and, on a text node, its text, which owns that mesh (text.c). Removing
-// the record lets go of the text, mesh and all.
+// The mesh kind's record: on a text node, its text, which owns the glyph mesh its COG_MESH names once its first text is
+// whole (text.c). Removing the record lets go of the text, mesh and all.
 typedef struct cog_scene_text cog_scene_text;
 typedef struct cog_scene_node_mesh {
-    cog_mesh mesh;        // 0 for none: a text node's until its first text is whole
     cog_scene_text *text; // NULL but on a text node
 } cog_scene_node_mesh;
 
@@ -382,23 +404,9 @@ void cog_scene_material_set_group_1(cog_material material, const char *call);
 // Animations (api.md, scene; architecture.md, Scene, Time and animation): a resource holding its data and duration in
 // CPU memory, READY at its create, from any thread.
 
-// An animation a node plays, from when it was at 0: the time into it is scene_time * speed - start, so a change of
-// speed moves start and the time continues from where it was.
-typedef struct cog_scene_playing {
-    cog_animation animation; // 0 for none
-    double start;
-    float speed;
-    bool loop;
-} cog_scene_playing;
-
-// The animation kind's record: what a node plays, and what it fades from, from fade_start on the scene clock over
-// fade_length seconds, 0 for none. current.speed is the node's, kept while nothing plays, which the next animation
-// played takes.
-typedef struct cog_scene_animations {
-    cog_scene_playing current, previous;
-    double fade_start;
-    float fade_length;
-} cog_scene_animations;
+// What a node plays is its cog_animation_state: the time into a track is scene_time * speed - start, so a change of
+// speed moves start and the time continues from where it was; current.speed is the node's, kept while nothing plays,
+// which the next animation played takes.
 
 // cog:wgsl/scene's CogNodeAnimation and the animation fields of CogNode, as WGSL lays them out.
 typedef struct cog_scene_gpu_animation {

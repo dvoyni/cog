@@ -144,7 +144,7 @@ int main(void) {
     blip = make_sound(BLIP_FRAMES, false, blip_sample);
 
     // One unit is one pixel, the origin at the window's centre, +Y up. The camera is the listener.
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}});
     cog_legacy_node_set_sound_listener(camera, true);

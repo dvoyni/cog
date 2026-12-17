@@ -1,13 +1,16 @@
 // Drawing a scene (api.md, scene; architecture.md, Scene, Render pipelines, Time and animation, Materials, Instancing
-// and Cameras): the work all pipelines share, done by cog_scene_prepare once per frame per scene, and the forward
-// pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in one gfx pass, in the render callback.
+// and Cameras): a scene's update, the frame's CPU work, the work all pipelines share, done by cog_scene_prepare once
+// per frame per scene, and the forward pipeline, a "color" pass per camera in order, each drawn by cog_scene_draw in
+// one gfx pass, in the render callback.
 //
-// A scene's prepare advances its clock by the time since the previous frame times its time scale, sets the sprites its
-// nodes waited for that are placed now, then walks its tree in order, depth first, past hidden subtrees, and keeps each
+// A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
+// scale, once per frame, sets the sprites its nodes waited for that are placed now and the texts whose layouts are
+// whole, sorts its cameras, collects its lights in world space, and moves its sound emitters and the listener to their
+// nodes. A prepare runs it first where none ran in the frame, then walks its tree in order, depth first, past hidden
+// subtrees, and keeps each
 // node with a mesh and a material both ready: its world transform and bounds, its group 0 fields, the data of each
-// animation it plays, packed once, and its material instance data, cut to its material's instance_size. It also
-// collects the lights in world space and keeps each camera's visible ones, and moves the scene's sound emitters and the
-// listener to their nodes.
+// animation it plays, packed once, and its material instance data, cut to its material's instance_size. It also keeps
+// each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
 // it: the nodes in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
@@ -144,7 +147,8 @@ struct cog_scene_render {
     double time; // on the scene clock
     float time_scale;
     cog_vec3 ambient_light;
-    uint64_t frame; // the loop's frame it was last prepared in, 0 for none
+    uint64_t updated; // the loop's frame it was last updated in, 0 for none
+    uint64_t frame;   // the loop's frame it was last prepared in, 0 for none
     // What that prepare kept, and the views laid out since, their arrays kept for the next frame's.
     prepared *nodes;
     uint32_t count, capacity;
@@ -242,11 +246,11 @@ static cog_material default_material(void) {
 // one whose id still loads, is left out silently, and a stale one failing call. A sprite node's bounds are its mesh's
 // as its sprite's size and pivot place it, or its flipbook's frames', and its CogSprite is given its index in its draw.
 static void keep(cog_scene_render *r, cog_legacy_node node, const char *call) {
-    const cog_scene_node_mesh *record = cog_scene_get_record(node, COG_SCENE_MESH, call);
+    const cog_mesh *carried = cog_scene_node_read(node, COG_MESH);
     uint32_t layers = cog_legacy_node_get_layers(node);
-    // No view draws a node of no layers, nor a record with no mesh, such as a text node's before its text is whole.
-    if (!record || !record->mesh.id || !layers) return;
-    cog_mesh mesh = record->mesh;
+    // No view draws a node of no layers, nor one with no mesh, such as a text node's before its text is whole.
+    if (!carried || !carried->id || !layers) return;
+    cog_mesh mesh = *carried;
     cog_material material = cog_legacy_node_get_material(node);
     if (!material.id) material = default_material();
     const cog_scene_mesh *drawn = cog_scene_mesh_ready(mesh, call);
@@ -310,18 +314,17 @@ static bool camera_view(cog_legacy_node camera_node, const cog_camera *camera, c
     return true;
 }
 
-// Collects scene's lights into r, and keeps each camera's visible ones, each seen over its own target, or the render
-// callback's.
-static void prepare_lights(cog_scene scene, cog_scene_render *r, const char *call) {
-    const cog_scene_table *lights = cog_scene_get_table(scene, COG_SCENE_LIGHT, call);
-    const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
-    cog_scene_lights_collect(&r->lights, lights, cameras->count);
-    for (uint32_t i = 0; i < cameras->count; i++) {
-        const cog_camera *camera = &((const cog_scene_camera *)cameras->records)[i].camera;
+// Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
+// target, or the render callback's.
+static void keep_visible_lights(cog_scene_render *r) {
+    r->lights.camera_count = 0;
+    for (uint32_t i = 0; i < r->cameras.count; i++) {
+        const cog_camera *camera = cog_scene_node_read(r->cameras.nodes[i], COG_CAMERA);
+        if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
-        if (camera_view(cameras->nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
-            cog_scene_lights_keep_visible(&r->lights, cameras->nodes[i], cog_mat4_mul(v.projection, v.view));
+        if (camera_view(r->cameras.nodes[i], camera, cog_scene_camera_viewport(camera, size), &v))
+            cog_scene_lights_keep_visible(&r->lights, r->cameras.nodes[i], cog_mat4_mul(v.projection, v.view));
     }
 }
 
@@ -337,8 +340,28 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
     r->depth_count = kept;
 }
 
-// scene's work for the frame, unless done already: its clock advanced, its nodes kept, the last frame's layouts let go,
-// with the depth buffers no camera drew into, its cameras sorted, its lights collected, and its sounds moved. After a
+// scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, the sprites
+// and texts it waited for set, its cameras sorted, its lights collected, and its sounds moved.
+static void update(cog_scene scene, cog_scene_render *r, const char *call) {
+    uint64_t frame = cog_loop_frames();
+    cog_scene_tree_settle(scene, call);
+    if (r->updated != frame) r->time += cog_loop_frame_delta() * r->time_scale;
+    r->updated = frame;
+    cog_scene_sprites_resolve(scene);
+    cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
+    const cog_scene_table *cameras = cog_scene_get_table(scene, COG_SCENE_CAMERA, call);
+    cog_scene_cameras_sort(&r->cameras, cameras, true);
+    cog_scene_lights_collect(&r->lights, cog_scene_get_table(scene, COG_SCENE_LIGHT, call), cameras->count);
+    cog_scene_sounds_follow(scene, call);
+}
+
+void cog_scene_update(cog_scene scene) {
+    cog_scene_render *r = cog_scene_get_render(scene, __func__);
+    if (r) update(scene, r, __func__);
+}
+
+// scene's work for the frame, unless done already: its update, unless one ran in the frame, its nodes kept, the last
+// frame's layouts let go, with the depth buffers no camera drew into, and its cameras' visible lights kept. After a
 // device loss, scene's own objects are made again first.
 static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
@@ -351,7 +374,7 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     }
     drop_depths(r, r->frame);
     r->frame = frame;
-    r->time += cog_loop_frame_delta() * r->time_scale;
+    if (r->updated != frame) update(scene, r, call);
     frames_prepared++;
     for (uint32_t i = 0; i < r->layout_count; i++) {
         cog_gfx_buffer_destroy(r->layouts[i].buffer);
@@ -361,12 +384,8 @@ static void prepare(cog_scene scene, cog_scene_render *r, const char *call) {
     r->count = 0;
     r->animation_data.size = 0;
     r->animation_data.pack = frames_prepared;
-    cog_scene_sprites_resolve(scene);
-    cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     gather(scene, r, call);
-    cog_scene_cameras_sort(&r->cameras, cog_scene_get_table(scene, COG_SCENE_CAMERA, call), true);
-    prepare_lights(scene, r, call);
-    cog_scene_sounds_follow(scene, call);
+    keep_visible_lights(r);
 }
 
 // Culling, sorting and batching.
@@ -593,7 +612,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
         cog_fail_at_call(call, "pass->camera_node is in another scene");
         return false;
     }
-    const cog_camera *camera = &record->camera;
+    const cog_camera *camera = cog_scene_node_read(pass->camera_node, COG_CAMERA);
     cog_size size = targets_size(&pass->targets, call);
     *viewport = cog_scene_camera_viewport(camera, size);
     if (!camera_view(pass->camera_node, camera, *viewport, v)) return false;
@@ -682,7 +701,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const cog_scene
     *in = (cog_scene_inspected_pass){
         .name = memcpy(cog_arena_alloc(arena, name_size, 1), pass->name, name_size),
         .scene = scene,
-        .camera_node = pass->camera_node,
+        .camera = cog_scene_node_entity(pass->camera_node),
         .view = l->v.view,
         .projection = l->v.projection,
         .layers = l->v.layers,
@@ -694,14 +713,15 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const cog_scene
         if (!pipelines[i].id) continue;
         const batch *b = &l->batches[i];
         const prepared *first = &r->nodes[l->order[b->first]];
-        cog_legacy_node *nodes = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, b->count);
-        for (uint32_t j = 0; j < b->count; j++) nodes[j] = r->nodes[l->order[b->first + j]].node;
+        cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, b->count);
+        for (uint32_t j = 0; j < b->count; j++)
+            entities[j] = cog_scene_node_entity(r->nodes[l->order[b->first + j]].node);
         draws[in->draw_count++] =
-            (cog_scene_inspected_draw){first->mesh, first->material, pipelines[i], b->count, nodes};
+            (cog_scene_inspected_draw){first->mesh, first->material, pipelines[i], b->count, entities};
     }
     in->draws = draws;
-    cog_legacy_node *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_legacy_node, l->culled_count);
-    for (uint32_t i = 0; i < l->culled_count; i++) culled[i] = r->nodes[l->culled[i]].node;
+    cog_entity *culled = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, l->culled_count);
+    for (uint32_t i = 0; i < l->culled_count; i++) culled[i] = cog_scene_node_entity(r->nodes[l->culled[i]].node);
     in->culled = culled;
     in->culled_count = l->culled_count;
 }
@@ -907,7 +927,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     const cog_scene_cameras *cameras = &r->cameras;
     for (uint32_t i = 0; i < cameras->count; i++) {
         cog_legacy_node camera_node = cameras->nodes[i];
-        const cog_camera *camera = cog_scene_get_record(camera_node, COG_SCENE_CAMERA, call);
+        const cog_camera *camera = cog_scene_node_read(camera_node, COG_CAMERA);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;

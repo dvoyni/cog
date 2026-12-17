@@ -29,6 +29,7 @@ typedef struct cog_bytes { const void *ptr; size_t size; } cog_bytes;   // a vie
 
 #define COG_BYTES(x)  ((cog_bytes){ &(x), sizeof(x) })
 // COG_BYTES and COG_GFX_SET_GROUP work in C and in C++, MSVC included: under __cplusplus, cog.h gives them forms C++ accepts.
+#define COG_STATIC_ASSERT(condition, message)   // _Static_assert in C, static_assert in C++: locks scene's components' layouts
 ```
 
 ### Handles
@@ -1324,21 +1325,26 @@ cog_entity cog_world_last_root(cog_world world);
 
 ## scene
 
-A tree of nodes per scene, with a fixed set of attachments, and all rendering. Game logic lives outside scene; the game mirrors what should be seen into nodes. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads them, never at the same time. A node function called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
+A scene over a world, one per world, and all rendering: its nodes are entities of the world, a tree under the scene's root, their attachments stored as scene's components, which the node calls write and apply at once through scene's own command buffer. Game logic lives outside scene; the game mirrors what should be seen into nodes. `cog_scene_update` does a frame's CPU work and the frame's first draw its GPU work; until the node API goes, `cog_scene_prepare` runs the update where none ran in the frame. Resource functions (meshes, materials, animations) are thread-safe and queued, like gfx's, so loaders can create them. Node functions are not thread-safe: the game calls them from `main()` before `cog_run`, or from its update, and render reads them, never at the same time. A node function called from a background job's item, or from an item of a job one started, does nothing and is logged. See architecture.md.
 
 ```c
 typedef struct cog_scene { uint64_t id; } cog_scene;
-typedef struct cog_legacy_node { uint64_t id; } cog_legacy_node;   // 32-bit slot index + 32-bit counter; {0} = none
+typedef struct cog_legacy_node { uint64_t id; } cog_legacy_node;   // its entity: 32-bit index + 32-bit generation; {0} = none
 
 typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
 
 // Scenes
-cog_scene cog_scene_create(void);
-void      cog_scene_destroy(cog_scene scene);                     // and all its nodes
+// One scene per world; 0 for a world that has one. Destroying the world destroys its scene.
+cog_scene cog_scene_create(cog_world world);
+void      cog_scene_destroy(cog_scene scene);   // leaves its world's entities, its nodes' too
+// The frame's CPU work: advances the clock by the frame's time, once per frame, moves sound emitters and the listener,
+// and derives what drawing reads; a structural point of the world, through scene's own buffer, but never drains the
+// game's queue. The frame's first draw does the GPU work.
+void      cog_scene_update(cog_scene scene);
 void      cog_scene_set_time_scale(cog_scene scene, float scale);      // 0 = paused; default 1
-double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_prepare
+double    cog_scene_get_time(cog_scene scene);                         // seconds; advanced by cog_scene_update
 void      cog_scene_set_ambient_light(cog_scene scene, cog_vec3 color); // linear RGB; default black
 
 // Meshes. Vertex attribute i is read in the shader as @location(i); location 0 is the position.
@@ -1457,13 +1463,73 @@ typedef struct cog_light {
     uint32_t layers;          // lights nodes whose layers share a bit; 0 = default 1
 } cog_light;
 
+// Scene's components, at the built-in ids, public structs at fixed sizes and offsets, which a binding mirrors:
+// COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material.
+// Written by the game:
+typedef struct cog_transform {
+    cog_vec3 position;   // relative to the parent
+    cog_quat rotation;
+    cog_vec3 scale;
+} cog_transform;
+
+// An entity without it is visible, on layer 1.
+typedef struct cog_visibility {
+    bool     visible;   // hidden also hides the nodes below it
+    uint32_t layers;    // drawn by cameras whose layers share a bit
+} cog_visibility;
+
+typedef struct cog_sound_emitter {
+    cog_voice voice;   // follows the entity
+} cog_sound_emitter;
+
+// What an entity plays, written through the animation calls, laid out as WGSL reads it.
+typedef struct cog_animation_track {
+    cog_animation animation;   // 0 = none
+    float         start;       // the scene time times speed at which its time was 0
+    float         speed;       // 1 by default, kept for the animations played next
+    uint32_t      loop;        // nonzero wraps it at its duration
+} cog_animation_track;
+
+typedef struct cog_animation_state {
+    cog_animation_track current, previous;    // previous: what current fades from
+    float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
+} cog_animation_state;
+
+// Derived by cog_scene_update; the game reads them but never writes them:
+typedef struct cog_world_transform {
+    cog_mat4 matrix;
+    bool     shown;   // visible, and every node above it visible
+} cog_world_transform;
+
+typedef struct cog_bounds {
+    cog_box box;   // its mesh's bounds under its world transform
+} cog_bounds;
+
+COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
+                  offsetof(cog_camera, layers) == 48 && offsetof(cog_camera, clear_color) == 56 &&
+                  offsetof(cog_camera, keep_depth) == 61, "cog_camera's layout");
+COG_STATIC_ASSERT(sizeof(cog_light) == 40 && offsetof(cog_light, color) == 4 && offsetof(cog_light, range) == 20 &&
+                  offsetof(cog_light, cast_shadows) == 32 && offsetof(cog_light, layers) == 36, "cog_light's layout");
+COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotation) == 12 &&
+                  offsetof(cog_transform, scale) == 28, "cog_transform's layout");
+COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
+COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
+COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
+                  offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
+COG_STATIC_ASSERT(sizeof(cog_animation_state) == 56 && offsetof(cog_animation_state, previous) == 24 &&
+                  offsetof(cog_animation_state, fade_start) == 48, "cog_animation_state's layout");
+COG_STATIC_ASSERT(sizeof(cog_world_transform) == 68 && offsetof(cog_world_transform, shown) == 64,
+                  "cog_world_transform's layout");
+COG_STATIC_ASSERT(sizeof(cog_bounds) == 24, "cog_bounds' layout");
+
 // Render pipelines: main thread, inside the render callback. A pipeline is a function that calls cog_scene_prepare, then draws passes.
 // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
 void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target);
 // Forward pipeline: one "color" pass per camera, in order; no group 2. Shadows come later (see the roadmap).
 
-// Shared work, done once per frame per scene however often it is called: advances the scene clock, computes
-// world transforms, moves sound emitters and the listener, culls and uploads lights.
+// Shared work, done once per frame per scene however often it is called: runs cog_scene_update if none ran in the
+// frame, then computes world transforms, culls and uploads lights.
 void cog_scene_prepare(cog_scene scene);
 
 typedef struct cog_scene_pass {
@@ -1482,13 +1548,15 @@ typedef struct cog_scene_pass {
 void                   cog_scene_draw(cog_scene scene, const cog_scene_pass *pass);
 const cog_legacy_node *cog_scene_get_cameras(cog_scene scene, uint32_t *count);   // sorted by order; valid until the next prepare
 const cog_legacy_node *cog_scene_get_visible_lights(cog_scene scene, cog_legacy_node camera_node, uint32_t *count);   // same; in no particular order
-const cog_camera      *cog_legacy_node_get_camera(cog_legacy_node node);   // NULL if none
-const cog_light       *cog_legacy_node_get_light(cog_legacy_node node);    // NULL if none
+const cog_camera      *cog_legacy_node_get_camera(cog_legacy_node node);   // NULL if none; valid until the next node call
+const cog_light       *cog_legacy_node_get_light(cog_legacy_node node);    // NULL if none; valid until the next node call
 // Debug shapes for one camera, with "cog:shaders/debug"; cog_scene_render_forward draws them last in each color pass.
 // Draws in a gfx pass of its own over what pass's targets hold, so call it after the pass's cog_scene_draw, outside a gfx pass.
 void                   cog_scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 
-// Nodes. Every scene has a root node, which cannot be destroyed or moved.
+// Nodes: each an entity of the scene's world, its attachments stored as scene's components, under the scene's root,
+// a node of the world's tree, which cannot be destroyed or moved. A node's handle is its entity's index in bits 0 to
+// 31 and its generation in bits 32 to 63.
 cog_legacy_node cog_scene_get_root(cog_scene scene);
 cog_legacy_node cog_legacy_node_create(cog_scene scene, cog_legacy_node parent);      // {0} = the root
 void            cog_legacy_node_destroy(cog_legacy_node node);                        // and its children
@@ -1552,8 +1620,8 @@ cog_material cog_legacy_node_get_material(cog_legacy_node node);
 void cog_legacy_node_set_material_instance_data(cog_legacy_node node, uint32_t offset, cog_bytes data);
 void cog_legacy_node_set_light(cog_legacy_node node, const cog_light *light);    // copied
 void cog_legacy_node_set_camera(cog_legacy_node node, const cog_camera *camera); // copied
-// Sound: each cog_scene_prepare moves the scene's emitters' voices to their nodes' world positions, and the listener
-// to its node's world position and rotation, visible or not; a scene not rendered leaves them where they were, as
+// Sound: each cog_scene_update moves the scene's emitters' voices to their nodes' world positions, and the listener
+// to its node's world position and rotation, visible or not; a scene not updated leaves them where they were, as
 // does removing them. An emitter whose voice has ended is dropped silently. Audio has one listener, so one node, in
 // any scene, is the listener at a time: setting it takes it from the node that had it; false on another does nothing.
 void cog_legacy_node_set_sound_emitter(cog_legacy_node node, cog_voice voice);   // the voice follows the node

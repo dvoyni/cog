@@ -38,19 +38,19 @@ TEST(the_built_ins_hold_their_names_and_sizes) {
         const char *name;
         uint32_t size;
     } expected[] = {
-        {COG_TRANSFORM, "cog_transform", 40},
+        {COG_TRANSFORM, "cog_transform", sizeof(cog_transform)},
         {COG_NODE, "cog_node", 40},
-        {COG_VISIBILITY, "cog_visibility", 8},
+        {COG_VISIBILITY, "cog_visibility", sizeof(cog_visibility)},
         {COG_MESH, "cog_mesh", sizeof(cog_mesh)},
         {COG_MATERIAL, "cog_material", sizeof(cog_material)},
         {COG_CAMERA, "cog_camera", sizeof(cog_camera)},
         {COG_LIGHT, "cog_light", sizeof(cog_light)},
         {COG_SPRITE, "cog_sprite", 24},
         {COG_TEXT, "cog_text", 24},
-        {COG_SOUND_EMITTER, "cog_sound_emitter", sizeof(cog_voice)},
-        {COG_ANIMATION_STATE, "cog_animation_state", 48},
-        {COG_WORLD_TRANSFORM, "cog_world_transform", 68},
-        {COG_BOUNDS, "cog_bounds", sizeof(cog_box)},
+        {COG_SOUND_EMITTER, "cog_sound_emitter", sizeof(cog_sound_emitter)},
+        {COG_ANIMATION_STATE, "cog_animation_state", sizeof(cog_animation_state)},
+        {COG_WORLD_TRANSFORM, "cog_world_transform", sizeof(cog_world_transform)},
+        {COG_BOUNDS, "cog_bounds", sizeof(cog_bounds)},
         {COG_SPRITE_DATA, "cog_sprite_data", 64},
         {COG_TEXT_DATA, "cog_text_data", 48},
     };

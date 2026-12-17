@@ -96,7 +96,7 @@ int main(void) {
     cog_set_window_title("cog: lit meshes");
     cog_set_update_rate(RATE, 0);
 
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_scene_set_ambient_light(scene, (cog_vec3){0.04f, 0.045f, 0.06f});
 
     // Above and in front of the scene, looking down on it by 22 degrees. Layer 2 holds the sphere the directional and

@@ -17,7 +17,7 @@
 // ---- copies, stale nodes and handle 0
 
 TEST(get_light_returns_a_copy_of_what_was_set_or_null) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK(!cog_legacy_node_get_light(node));
     cog_light light = {.type = COG_LIGHT_SPOT, .color = {1, 0.5f, 0}, .range = 4, .layers = 6, .cast_shadows = true};
@@ -38,7 +38,7 @@ TEST(get_light_returns_a_copy_of_what_was_set_or_null) {
 }
 
 TEST(the_light_table_holds_a_record_only_for_nodes_with_a_light_and_stays_packed) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node nodes[3];
     for (int i = 0; i < 3; i++) {
         nodes[i] = cog_legacy_node_create(scene, (cog_legacy_node){});
@@ -48,7 +48,7 @@ TEST(the_light_table_holds_a_record_only_for_nodes_with_a_light_and_stays_packed
     const cog_scene_table *table = cog_scene_get_table(scene, COG_SCENE_LIGHT, "test");
     CHECK_EQ_UINT(2, table->count);
     for (uint32_t i = 0; i < table->count; i++)
-        CHECK_EQ_PTR(table->records + i * sizeof(cog_light), cog_legacy_node_get_light(table->nodes[i]));
+        CHECK_EQ_PTR(cog_scene_node_read(table->nodes[i], COG_LIGHT), cog_legacy_node_get_light(table->nodes[i]));
     CHECK_EQ_FLOAT(2, cog_legacy_node_get_light(nodes[1])->range, 0);
     CHECK_EQ_FLOAT(3, cog_legacy_node_get_light(nodes[2])->range, 0);
     cog_scene_destroy(scene);
@@ -57,7 +57,7 @@ TEST(the_light_table_holds_a_record_only_for_nodes_with_a_light_and_stays_packed
 TEST(a_stale_node_is_logged_by_the_light_calls_and_handle_0_is_ignored_silently) {
     EXPECT_ERROR("cog_legacy_node_set_light: node 0x");
     EXPECT_ERROR("cog_legacy_node_get_light: node 0x");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(node);
     char expected[96];
@@ -77,7 +77,7 @@ TEST(a_stale_node_is_logged_by_the_light_calls_and_handle_0_is_ignored_silently)
 
 TEST(visible_lights_of_a_node_without_a_camera_are_null_and_0_and_set_the_last_error) {
     EXPECT_ERROR("cog_scene_get_visible_lights: camera_node has no camera");
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_light(node, &(cog_light){});
     uint32_t count = 7;
@@ -93,7 +93,7 @@ TEST(visible_lights_of_a_node_without_a_camera_are_null_and_0_and_set_the_last_e
 
 TEST(visible_lights_of_a_camera_in_another_scene_are_null_and_0_and_set_the_last_error) {
     EXPECT_ERROR("cog_scene_get_visible_lights: camera_node is in another scene");
-    cog_scene scene = cog_scene_create(), other = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create()), other = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(other, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){});
     uint32_t count = 7;
@@ -105,7 +105,7 @@ TEST(visible_lights_of_a_camera_in_another_scene_are_null_and_0_and_set_the_last
 }
 
 TEST(a_camera_never_prepared_has_no_visible_lights_yet) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){});
     cog_legacy_node_set_light(cog_legacy_node_create(scene, (cog_legacy_node){}), &(cog_light){});
@@ -281,7 +281,7 @@ static cog_legacy_node light_at(cog_light_type type, float intensity, cog_vec3 p
 
 static void culling(void) {
     // Camera ahead looks down -Z and draws layer 1; camera behind, turned to look down +Z, draws layer 2 over it.
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node ahead = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(ahead, &(cog_camera){.clear_color = {0, 0, 0, 255}});
     cog_legacy_node behind = cog_legacy_node_create(scene, (cog_legacy_node){});
@@ -348,7 +348,7 @@ TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directio
 // ---- hiding a light's node, or a node above it, switches the light off until it is shown again
 
 static void hiding(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {0, 0, 255, 255}});
     cog_material material = settled_material(summing_wgsl, 0);
@@ -393,7 +393,7 @@ TEST(a_light_on_a_hidden_node_or_under_one_gives_no_light_and_is_not_listed_unti
 // ---- a light's layers: a node outside them is unlit by it
 
 static void layering(void) {
-    scene = cog_scene_create();
+    scene = cog_scene_create(cog_world_create());
     cog_legacy_node camera = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_set_camera(camera, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 7,
                                               .clear_color = {0, 0, 255, 255}});

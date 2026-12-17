@@ -46,7 +46,7 @@ static cog_gfx_font font_of(cog_bytes file, cog_gfx_font_rendering rendering, fl
 TEST(set_text_given_a_null_text_or_style_does_nothing_and_logs_it) {
     EXPECT_ERROR("cog_legacy_node_set_text: text is NULL");
     EXPECT_ERROR("cog_legacy_node_set_text: style is NULL");
-    cog_scene world = cog_scene_create();
+    cog_scene world = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(world, (cog_legacy_node){});
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
     cog_legacy_node_set_text(node, font, nullptr, &size_32);
@@ -54,14 +54,14 @@ TEST(set_text_given_a_null_text_or_style_does_nothing_and_logs_it) {
     cog_legacy_node_set_text(node, font, "Hello", nullptr);
     CHECK(strstr(cog_get_last_error(), "cog_legacy_node_set_text: style is NULL"));
     // Neither made it a text node.
-    CHECK(!cog_scene_get_record(node, COG_SCENE_MESH, "test"));
+    CHECK(!cog_scene_node_carries(node, COG_SCENE_MESH));
     cog_scene_destroy(world);
 }
 
 TEST(text_colour_and_outline_ignore_node_0_silently_and_log_a_stale_node_and_one_with_no_text) {
     EXPECT_ERROR("cog_legacy_node_set_text_color: node 0x");
     EXPECT_ERROR("cog_legacy_node_set_text_outline: node 0x");
-    cog_scene world = cog_scene_create();
+    cog_scene world = cog_scene_create(cog_world_create());
     cog_legacy_node plain = cog_legacy_node_create(world, (cog_legacy_node){});
     cog_legacy_node_set_text_color(plain, (cog_color){255, 0, 0, 255});
     CHECK(strstr(cog_get_last_error(), "has no text"));
@@ -93,7 +93,7 @@ static bool colour_text(void *payload, uint32_t) {
 TEST(text_colour_and_outline_from_a_background_job_leave_the_text_as_it_was_and_log_it) {
     EXPECT_ERROR("cog_legacy_node_set_text_color: scene and node calls do nothing in a background job");
     EXPECT_ERROR("cog_legacy_node_set_text_outline: scene and node calls do nothing in a background job");
-    cog_scene world = cog_scene_create();
+    cog_scene world = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(world, (cog_legacy_node){});
     cog_legacy_node_set_text(node, cog_gfx_font_get("cog:fonts/default"), "Hello", &size_32);
     cog_legacy_node_set_text_color(node, (cog_color){0, 0, 255, 255});

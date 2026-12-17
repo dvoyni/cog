@@ -15,7 +15,7 @@ static void check_mat4(cog_mat4 expected, cog_mat4 actual) {
 static const cog_vec3 one = {1, 1, 1};
 
 TEST(a_node_two_levels_down_has_its_parents_transforms_times_its_own_as_its_world_transform) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node root = cog_scene_get_root(scene);
     cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node child = cog_legacy_node_create(scene, parent);
@@ -32,7 +32,7 @@ TEST(a_node_two_levels_down_has_its_parents_transforms_times_its_own_as_its_worl
 }
 
 TEST(a_new_node_has_no_translation_or_rotation_and_scale_1_and_belongs_to_its_scene_under_the_root) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     CHECK(node.id);
     CHECK(cog_legacy_node_is_valid(node));
@@ -44,7 +44,7 @@ TEST(a_new_node_has_no_translation_or_rotation_and_scale_1_and_belongs_to_its_sc
 }
 
 TEST(a_destroyed_nodes_slot_is_reused_by_another_handle_and_calls_with_the_old_one_do_nothing_and_log_it) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node old = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node_destroy(old);
     CHECK(!cog_legacy_node_is_valid(old));
@@ -65,7 +65,7 @@ TEST(a_destroyed_nodes_slot_is_reused_by_another_handle_and_calls_with_the_old_o
 }
 
 TEST(destroying_a_node_destroys_its_children) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node parent = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_legacy_node first = cog_legacy_node_create(scene, parent);
     cog_legacy_node grandchild = cog_legacy_node_create(scene, first);
@@ -81,7 +81,7 @@ TEST(destroying_a_node_destroys_its_children) {
 }
 
 TEST(destroying_the_root_is_logged_and_does_nothing) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node root = cog_scene_get_root(scene);
     cog_legacy_node child = cog_legacy_node_create(scene, (cog_legacy_node){});
     EXPECT_ERROR("root, which cannot be destroyed");
@@ -92,7 +92,7 @@ TEST(destroying_the_root_is_logged_and_does_nothing) {
 }
 
 TEST(destroying_a_scene_destroys_its_nodes_and_leaves_other_scenes_alone) {
-    cog_scene doomed = cog_scene_create(), kept = cog_scene_create();
+    cog_scene doomed = cog_scene_create(cog_world_create()), kept = cog_scene_create(cog_world_create());
     cog_legacy_node root = cog_scene_get_root(doomed);
     cog_legacy_node node = cog_legacy_node_create(doomed, (cog_legacy_node){});
     cog_legacy_node other = cog_legacy_node_create(kept, (cog_legacy_node){});
@@ -106,7 +106,7 @@ TEST(destroying_a_scene_destroys_its_nodes_and_leaves_other_scenes_alone) {
 }
 
 TEST(a_node_cannot_be_created_under_a_parent_in_another_scene) {
-    cog_scene a = cog_scene_create(), b = cog_scene_create();
+    cog_scene a = cog_scene_create(cog_world_create()), b = cog_scene_create(cog_world_create());
     cog_legacy_node in_a = cog_legacy_node_create(a, (cog_legacy_node){});
     EXPECT_ERROR("is in another scene");
     CHECK_EQ_UINT(0, cog_legacy_node_create(b, in_a).id);
@@ -142,7 +142,7 @@ static bool move_node(void *payload, uint32_t) {
 }
 
 TEST(set_transform_from_a_background_job_leaves_the_node_as_it_was_and_logs_it) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     EXPECT_ERROR("cog_legacy_node_set_transform: scene and node calls do nothing in a background job");
     cog_job job = cog_job_run(move_node, &node, 1, COG_JOB_BACKGROUND);
@@ -160,7 +160,7 @@ static bool move_node_in_a_high_priority_job(void *payload, uint32_t) {
 }
 
 TEST(set_transform_from_a_high_priority_job_a_background_job_started_leaves_the_node_as_it_was_and_logs_it) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     EXPECT_ERROR("cog_legacy_node_set_transform: scene and node calls do nothing in a background job");
     cog_job job = cog_job_run(move_node_in_a_high_priority_job, &node, 1, COG_JOB_BACKGROUND);
@@ -171,7 +171,7 @@ TEST(set_transform_from_a_high_priority_job_a_background_job_started_leaves_the_
 }
 
 TEST(set_transform_from_a_high_priority_job_applies) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_job job = cog_job_run(move_node, &node, 1, COG_JOB_HIGH);
     cog_job_wait(job);
@@ -181,7 +181,7 @@ TEST(set_transform_from_a_high_priority_job_applies) {
 }
 
 TEST(set_transform_before_the_engine_starts_applies) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     cog_legacy_node node = cog_legacy_node_create(scene, (cog_legacy_node){});
     move_node(&node, 0);
     check_mat4(cog_mat4_translate((cog_vec3){1, 2, 3}), cog_legacy_node_get_world_transform(node));
@@ -199,7 +199,7 @@ static double zero_clock(void) {
 }
 
 TEST_CHILD(moves_a_node_in_the_update) {
-    cog_scene scene = cog_scene_create();
+    cog_scene scene = cog_scene_create(cog_world_create());
     updated = cog_legacy_node_create(scene, (cog_legacy_node){});
     cog_hooks = (cog_loop_hooks){.clock = zero_clock};
     cog_on_update(move_in_update, nullptr);
