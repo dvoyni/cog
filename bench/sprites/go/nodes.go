@@ -26,7 +26,7 @@ var (
 
 func scenarioStart(size uint32) {
 	waveSize, updates = size, 0
-	sprites = make([]walker, waves*size)
+	walkers = make([]walker, waves*size)
 	scene = C.cog_scene_create()
 	camera := C.cog_node_create(scene, C.cog_node{})
 	C.cog_node_set_camera(camera, &C.cog_camera{projection: C.COG_CAMERA_ORTHOGRAPHIC, height: viewHeight})
