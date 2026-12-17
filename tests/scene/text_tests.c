@@ -689,7 +689,7 @@ static h_points h_points_of(cog_gfx_font font, cog_rect rect) {
 #define AT_POINT(p) (p)[0], (p)[1]
 
 // Writes entity's cog_text's outline: its colour and width.
-static void outline(cog_entity entity, cog_color color, float width) {
+static void set_outline(cog_entity entity, cog_color color, float width) {
     cog_text *text = text_component(scene_world, entity);
     text->outline_color = color;
     text->outline_width = width;
@@ -719,11 +719,11 @@ static void colouring(void) {
     cog_gfx_text_update(text, "H", &size_64);
     CHECK(settle_text(3));
     // An outline of the font's widest reaches 2 pixels out and not the gap's middle; one wider is clamped to it.
-    outline(entity, (cog_color){0, 255, 0, 255}, 1.0f / 16);
+    set_outline(entity, (cog_color){0, 255, 0, 255}, 1.0f / 16);
     PROBE({AT_POINT(h.stem), RED, 8}, {AT_POINT(h.outside), GREEN, 8}, {AT_POINT(h.gap), BLUE});
-    outline(entity, (cog_color){0, 255, 0, 255}, 1);
+    set_outline(entity, (cog_color){0, 255, 0, 255}, 1);
     PROBE({AT_POINT(h.stem), RED, 8}, {AT_POINT(h.outside), GREEN, 8}, {AT_POINT(h.gap), BLUE});
-    outline(entity, (cog_color){0, 255, 0, 255}, 0);
+    set_outline(entity, (cog_color){0, 255, 0, 255}, 0);
     PROBE({AT_POINT(h.stem), RED, 8}, {AT_POINT(h.outside), BLUE, 8}, {AT_POINT(h.gap), BLUE});
 
     // On a bitmap font at its raster size, an outline changes nothing.
@@ -732,7 +732,7 @@ static void colouring(void) {
     CHECK(settle_text(4));
     CHECK_EQ_UINT(1, cog_gfx_font_layout_text(bitmap, "H", &size_64, &glyph, 1));
     h = h_points_of(bitmap, glyph.rect);
-    outline(entity, (cog_color){0, 255, 0, 255}, 1.0f / 16);
+    set_outline(entity, (cog_color){0, 255, 0, 255}, 1.0f / 16);
     PROBE({AT_POINT(h.stem), RED, 8}, {AT_POINT(h.outside), BLUE, 8}, {AT_POINT(h.gap), BLUE});
 }
 
