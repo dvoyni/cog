@@ -4,10 +4,10 @@
 // one gfx pass, in the render callback.
 //
 // A scene's update settles its world's tree, advances its clock by the time since the previous frame times its time
-// scale, once per frame, sets the sprites its nodes waited for that are placed now and the texts whose layouts are
-// whole, derives world transforms, shown and bounds below what changed (transform.c), packs the data of each
-// animation its entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its
-// sound emitters and the listener to their nodes. A prepare runs it first where none ran in the frame, then uploads the
+// scale, once per frame, derives what its sprite entities need (sprite.c), sets the texts whose layouts are whole,
+// derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
+// entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its sound
+// emitters and the listener to their nodes. A prepare runs it first where none ran in the frame, then uploads the
 // animation data its last update packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each
 // entity of the mirror's chunks that is shown, in some layer, with a mesh and a material both ready: its slot in the
 // mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform,
@@ -287,12 +287,15 @@ static void keep(cog_scene_render *r, const cog_chunk *chunk, uint32_t row, uint
         r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
     cog_entity entity = ecs_chunk_ids(chunk->base)[row];
-    cog_legacy_node node = cog_scene_entity_node(entity);
-    bool sprite = cog_scene_node_carries(node, COG_SCENE_SPRITE) && cog_scene_sprite_whole(node, call);
     // Bounds its update derived, or its mesh's, placed as its sprite places them, under its world transform.
     const cog_bounds *bounds = cog_chunk_column(chunk, COG_SCENE_MIRROR_BOUNDS);
     cog_box box = bounds ? bounds[row].box : cog_mesh_get_bounds(mesh);
-    if (!bounds) box = cog_scene_box_transform(sprite ? cog_scene_sprite_bounds(node, box, call) : box, world->matrix);
+    if (!bounds) {
+        const cog_sprite_data *sprites = cog_chunk_column(chunk, COG_SCENE_MIRROR_SPRITE);
+        const cog_animation_state *playing = cog_chunk_column(chunk, COG_SCENE_MIRROR_ANIMATION);
+        if (sprites) box = cog_scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, box, call);
+        box = cog_scene_box_transform(box, world->matrix);
+    }
     uint32_t order = entity.index < r->tree_capacity ? r->tree[entity.index] : UINT32_MAX;
     r->nodes[r->count++] = (prepared){
         .entity = entity,
@@ -400,15 +403,15 @@ static void drop_depths(cog_scene_render *r, uint64_t frame) {
     r->depth_count = kept;
 }
 
-// scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, the sprites
-// and texts it waited for set, its world transforms, shown and bounds derived, its animations' data packed, its
-// cameras sorted, its lights collected, and its sounds moved.
+// scene's CPU work for the frame: its world's tree settled, its clock advanced, unless it was in the frame, what its
+// sprites need derived, the texts it waited for set, its world transforms, shown and bounds derived, its animations'
+// data packed, its cameras sorted, its lights collected, and its sounds moved.
 static void update(cog_scene scene, cog_scene_render *r, const char *call) {
     uint64_t frame = cog_loop_frames();
     cog_scene_tree_settle(scene, call);
     if (r->updated != frame) r->time += cog_loop_frame_delta() * r->time_scale;
     r->updated = frame;
-    cog_scene_sprites_resolve(scene);
+    cog_scene_sprites_derive(scene, call);
     cog_scene_text_prepare(cog_scene_get_table(scene, COG_SCENE_MESH, call), call);
     cog_scene_derive(scene, call);
     cog_scene_animations_pack(&r->animation_data, r->animated, call);

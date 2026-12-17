@@ -239,12 +239,13 @@ static void load_run_sheet(void *, cog_resource res, const char *, cog_bytes, bo
 
 // ---- the dissolve: a custom sprite material extending the sprite with a field of its own
 
-// CogSprite followed by how far the sprite has crumbled: below 0 whole, 1 and above gone. Each of the sprite's pixels
-// goes once the amount passes its own noise, the ones about to go glowing, so the edge moves across the sprite.
+// How far the sprite has crumbled, the material's own instance data beside the sprite's: below 0 whole, 1 and above
+// gone. Each of the sprite's pixels goes once the amount passes its own noise, the ones about to go glowing, so the
+// edge moves across the sprite.
 static const char dissolve_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/sprite\n"
-    "struct Dissolve { sprite: CogSprite, amount: f32 }\n"
+    "struct Dissolve { amount: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Dissolve>;\n"
     "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
     "@group(1) @binding(1) var atlas_sampler: sampler;\n"
@@ -255,7 +256,7 @@ static const char dissolve_wgsl[] =
     "}\n"
     "@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f,\n"
     "                    @location(2) uv: vec2f) -> Fragment {\n"
-    "    let at = cog_sprite_position(instances[cog_slot(instance)].sprite, position);\n"
+    "    let at = cog_sprite_position(instance, position);\n"
     "    return Fragment(scene.projection * scene.view * cog_world(instance) * vec4f(at, 1.0), uv, instance);\n"
     "}\n"
     "fn noise(pixel: vec2f) -> f32 {\n"
@@ -263,9 +264,9 @@ static const char dissolve_wgsl[] =
     "}\n"
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
     "    let dissolve = instances[cog_slot(in.instance)];\n"
-    "    let color = cog_sprite_sample(dissolve.sprite, in.uv, atlas_texture, atlas_sampler)\n"
-    "              * cog_sprite_color(dissolve.sprite);\n"
-    "    let shown = cog_sprite_frame(dissolve.sprite);\n"
+    "    let color = cog_sprite_sample(in.instance, in.uv, atlas_texture, atlas_sampler)\n"
+    "              * cog_sprite_color(cog_sprite(in.instance));\n"
+    "    let shown = cog_sprite_frame(in.instance);\n"
     "    let pixel = cog_sprite_pixel(shown, in.uv, shown.uv.zw * vec2f(textureDimensions(atlas_texture))).xy;\n"
     "    let n = noise(pixel);\n"
     "    if n < dissolve.amount { discard; }\n"
@@ -273,10 +274,9 @@ static const char dissolve_wgsl[] =
     "    return color;\n"
     "}\n";
 
-// The dissolve's own field, after the sprite's part of the instance data, padded as WGSL lays out Dissolve.
+// The dissolve's own field, its instance data, as WGSL lays out Dissolve.
 typedef struct dissolve_fields {
     float amount;
-    float padding[3];
 } dissolve_fields;
 
 // ---- the scene
@@ -353,8 +353,8 @@ static void update(void *) {
     // The dissolving ones crumble and come back, each at its own pace.
     for (int i = 0; i < DISSOLVING; i++) {
         float wave = 0.5f - 0.5f * cosf(seconds * (0.9f + 0.25f * (float)i) + (float)i);
-        dissolve_fields fields = {1.2f * wave - 0.15f, {}};
-        cog_legacy_node_set_material_instance_data(dissolving[i], COG_SPRITE_INSTANCE_SIZE, COG_BYTES(fields));
+        dissolve_fields fields = {1.2f * wave - 0.15f};
+        cog_legacy_node_set_material_instance_data(dissolving[i], 0, COG_BYTES(fields));
     }
 
     // The runner's speed eases between 0.4 and 1.6 every 8 seconds; its legs and its pace keep together.
@@ -418,7 +418,7 @@ int main(void) {
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true,
-        .instance_component = cog_component_register("dissolve", COG_SPRITE_INSTANCE_SIZE + sizeof(dissolve_fields))});
+        .instance_component = cog_component_register("dissolve", sizeof(dissolve_fields))});
     cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
     cog_material_set_binding(dissolve, "atlas_sampler",
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});

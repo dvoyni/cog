@@ -341,6 +341,13 @@ static void stop(cog_scene scene, cog_entity entity, const char *call) {
                              &(cog_animation_state){.current.speed = record.current.speed});
 }
 
+const cog_scene_flipbook_frame *cog_scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
+                                                      const char *call) {
+    const animation *a = playing->current.animation.id ? ready(playing->current.animation, call) : nullptr;
+    *count = a ? a->frames : 0;
+    return *count ? table_of(a) : nullptr;
+}
+
 // The seconds into playing at time, wrapped at its duration when it loops, held between 0 and it otherwise, as
 // cog:wgsl/scene's cog_animation_time gives it.
 static double wrapped(const cog_animation_track *playing, double time, float duration) {
@@ -396,13 +403,6 @@ void cog_legacy_node_stop_animation(cog_legacy_node node) {
 float cog_legacy_node_get_animation_time(cog_legacy_node node) {
     static const char call[] = "cog_legacy_node_get_animation_time";
     return time_of(node_scene(node, call), cog_scene_node_entity(node), call);
-}
-
-const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_legacy_node node, uint32_t *count, const char *call) {
-    const cog_animation_state *record = cog_scene_node_read(node, COG_ANIMATION_STATE);
-    const animation *a = record && record->current.animation.id ? ready(record->current.animation, call) : nullptr;
-    *count = a ? a->frames : 0;
-    return *count ? table_of(a) : nullptr;
 }
 
 // Packing.

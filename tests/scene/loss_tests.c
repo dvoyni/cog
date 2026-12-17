@@ -303,11 +303,10 @@ static void drawing_again(bool twice) {
     CHECK(probe_near(pixel_in(before, AT(140, 40)), (uint8_t[])MAGENTA, 0));
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
-    // The tinted sprite's CogSprite, its colour among it.
-    uint8_t sprite_data[COG_SPRITE_INSTANCE_SIZE];
-    cog_bytes data = cog_scene_node_instance_data(tinted);
-    CHECK_EQ_UINT(sizeof sprite_data, data.size);
-    memcpy(sprite_data, data.ptr, sizeof sprite_data);
+    // The tinted sprite's cog_sprite_data, its colour among it.
+    const cog_sprite_data *data = cog_scene_node_read(tinted, COG_SPRITE_DATA);
+    CHECK(data);
+    cog_sprite_data sprite_data = *data;
 
     cog_test_lose_device();
     CHECK(cog_test_step());
@@ -327,7 +326,8 @@ static void drawing_again(bool twice) {
     CHECK(same_pixels(before, after));
     describe_draws(draws_after, sizeof draws_after, &instances);
     CHECK_EQ_STR(draws_before, draws_after);
-    CHECK(instance_data_is(tinted, (cog_bytes){sprite_data, sizeof sprite_data}));
+    data = cog_scene_node_read(tinted, COG_SPRITE_DATA);
+    CHECK(data && memcmp(data, &sprite_data, sizeof sprite_data) == 0);
     CHECK(instance_data_is(custom, COG_BYTES(custom_fields)));
     CHECK_EQ_STR("", cog_get_last_error());
 }

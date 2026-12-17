@@ -47,7 +47,7 @@ cog_world cog_scene_world(cog_scene scene, const char *call);
 void cog_scene_tree_settle(cog_scene scene, const char *call);
 
 // Derives scene's world's world transforms, shown and bounds below what changed, through scene's own buffer, with
-// cog_scene_derived_update: the update's step after its sprites and texts set their meshes.
+// cog_scene_derived_update: the update's step after its sprites are derived and its texts set their meshes.
 void cog_scene_derive(cog_scene scene, const char *call);
 
 // Attachments. Each kind keeps a table of its own per scene, packed, of the nodes carrying it and the record scene
@@ -56,7 +56,6 @@ void cog_scene_derive(cog_scene scene, const char *call);
 // record's size and component in scene.c.
 typedef enum cog_scene_kind {
     COG_SCENE_MESH,    // a cog_scene_node_mesh, beside COG_MESH, which a text node lacks until its text is whole
-    COG_SCENE_SPRITE,  // a cog_scene_sprite_node: no component, but what sprite.c keeps for a node
     COG_SCENE_KIND_COUNT,
 } cog_scene_kind;
 
@@ -458,9 +457,9 @@ cog_gfx_bind cog_scene_material_binding(cog_material material, const char *name,
 
 // The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
 // blending, writing no depth, instance_component as its instance component, and the atlas's texture, with the embedded
-// sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite node's for its
-// sprite's atlas, a text node's for its font's (architecture.md, Scene, Sprites and Text). The update's, as node calls
-// are, or render's prepare's, setting the sprites nodes waited for.
+// sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite entity's
+// for its sprite's atlas, with none, a text node's for its font's (architecture.md, Scene, Sprites and Text). The
+// update's.
 cog_material cog_scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
                                       const char *call);
 
@@ -524,14 +523,15 @@ cog_scene_gpu_animations cog_scene_animations_of(const cog_animation_state *reco
 // column, in which each chunk of the world's that draws, an entity carrying cog_world_transform and COG_MESH, has a
 // range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
 // cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
-// without one; and its cog_scene_gpu_animations, a CogAnimations, zero playing nothing. Beside them, a buffer per
-// instance component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's
-// value of the component, else the first bytes of its legacy instance data's stand-in, else zeros, with a legacy
-// sprite node's CogSprite given its slot.
+// without one; its cog_scene_gpu_animations, a CogAnimations, zero playing nothing; and, as cog:wgsl/sprite reads it,
+// its cog_sprite_data, a CogSprite, copied only for the chunks that carry it. Beside them, a buffer per instance
+// component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
+// component, else the first bytes of its legacy instance data's stand-in, else zeros.
 typedef enum cog_scene_column {
     COG_SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
     COG_SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
     COG_SCENE_COLUMN_ANIMATION, // @group(0) @binding(7) animations
+    COG_SCENE_COLUMN_SPRITE,    // @group(0) @binding(8) sprites, cog:wgsl/sprite's
     COG_SCENE_COLUMN_COUNT,
 } cog_scene_column;
 
@@ -543,6 +543,7 @@ typedef enum cog_scene_mirror_term {
     COG_SCENE_MIRROR_VISIBILITY, // cog_visibility, optional
     COG_SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
     COG_SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
+    COG_SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
 } cog_scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes.
@@ -622,57 +623,36 @@ static inline uint32_t cog_scene_flipbook_frame_at(const cog_scene_flipbook_fram
     return low;
 }
 
-// The frames of the flipbook node plays, and their count in *count: NULL and 0 where it plays none, or one not READY.
-// A stale animation fails call. The main thread's.
-const cog_scene_flipbook_frame *cog_scene_node_flipbook(cog_legacy_node node, uint32_t *count, const char *call);
+// The frames of the flipbook playing plays, and their count in *count: NULL and 0 where it plays none, or one not
+// READY. A stale animation fails call. The main thread's.
+const cog_scene_flipbook_frame *cog_scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
+                                                      const char *call);
 
-// Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites).
+// Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites): the queries and the waiting entities a scene keeps
+// to derive what its world's cog_sprite components need, made with the scene and freed with it.
+typedef struct cog_scene_sprites cog_scene_sprites;
 
-// What a sprite node's instance data holds of its CogSprite, in the order they come.
-typedef enum cog_scene_sprite_holds {
-    COG_SCENE_SPRITE_NOTHING, // white is written with the first sprite
-    COG_SCENE_SPRITE_COLOR,   // its colour, kept when a sprite is written
-    COG_SCENE_SPRITE_WHOLE,   // the whole CogSprite, whose size and pivot place its mesh
-} cog_scene_sprite_holds;
+cog_scene_sprites *cog_scene_sprites_make(cog_world world);
+void cog_scene_sprites_free(cog_scene_sprites *sprites);
 
-// The sprite kind's record, which cog_legacy_node_set_sprite and cog_legacy_node_set_sprite_color keep for their node, as the
-// animation kind keeps what a node plays: the sprite it waits for, and what its instance data holds.
-typedef struct cog_scene_sprite_node {
-    cog_gfx_sprite waiting; // given before it was placed, set once it is, the node's mesh let go until then; 0 for none
-    cog_vec2 size;          // what waiting was given with
-    cog_scene_sprite_holds holds;
-} cog_scene_sprite_node;
+// The update's sprites, after its tree is settled and before its derivation, through buffer, applied at once: each
+// entity whose cog_sprite changed since the last update, or whose sprite was waiting to be placed, given the quad, its
+// atlas's sprite material unless it has its own, and its cog_sprite_data once its sprite is placed, its mesh taken
+// until then; and each entity that lost its cog_sprite stripped of what scene derived, a material of its own staying.
+void cog_scene_sprites_update(cog_scene_sprites *sprites, cog_command_buffer buffer);
 
-// Sets each sprite node of scene that waits for its sprite as cog_legacy_node_set_sprite would, once the sprite is placed,
-// and stops waiting for one that failed or went stale, the stale one failing cog_legacy_node_set_sprite. Render's prepare
-// calls it first, as nodes change only while no update runs, so a sprite draws in the frame its placing is seen in.
-void cog_scene_sprites_resolve(cog_scene scene);
+// The sprites step of scene's update (scene.c), with scene's own buffer.
+void cog_scene_sprites_derive(cog_scene scene, const char *call);
 
-// node's mesh's bounds, bounds, placed as the sprite shaders place the mesh where node holds a whole CogSprite: scaled
-// to its size around its pivot, or, while it plays a flipbook, around every frame's, each at its own pixel size where
-// the CogSprite takes it, so the largest frame counts. For render's prepare.
-cog_box cog_scene_sprite_bounds(cog_legacy_node node, cog_box bounds, const char *call);
+// bounds, a sprite entity's mesh's, placed as the sprite shaders place the mesh for sprite: scaled to its size around
+// its pivot, or, while playing plays a flipbook, around every frame's, each at its own pixel size where sprite takes
+// it, so the largest frame counts. playing may be NULL.
+cog_box cog_scene_sprite_bounds(const cog_sprite_data *sprite, const cog_animation_state *playing, cog_box bounds,
+                                const char *call);
 
-// Whether node's instance data holds a whole CogSprite, whose node field the mirror sets to its slot. For render's
-// prepare and the mirror.
-bool cog_scene_sprite_whole(cog_legacy_node node, const char *call);
-
-// cog:wgsl/sprite's CogSprite, as WGSL lays it out: a sprite node's instance data at offset 0.
-typedef struct cog_scene_sprite {
-    cog_rect uv;           // on its page, 0..1
-    cog_insets nine_slice; // pixels
-    cog_vec2 size, pivot;
-    uint32_t page;
-    uint32_t flags; // cog_gfx_sprite_flags, and cog_scene_sprite_pixel_size
-    uint32_t color; // sRGB-encoded R, G, B and linear alpha, a byte each from the lowest
-    uint32_t node;  // its slot in the mirror, which the mirror writes as it copies it
-} cog_scene_sprite;
-
-// A flag of CogSprite: its size is its sprite's pixel size, given as {0, 0}, so each frame of a flipbook it plays
-// keeps its own.
+// A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's pixel size, given as {0, 0}, so each frame
+// of a flipbook it plays keeps its own.
 constexpr uint32_t cog_scene_sprite_pixel_size = 1u << 31;
-
-static_assert(sizeof(cog_scene_sprite) == COG_SPRITE_INSTANCE_SIZE);
 
 // Text nodes (text.c; api.md, scene; architecture.md, Scene, Text). A text node's mesh record keeps the text, font and
 // style asked for, laid out once its font is ready, at once or by a prepare; the layout's glyph mesh replaces the one
