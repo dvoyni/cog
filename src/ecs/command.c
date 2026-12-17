@@ -255,21 +255,8 @@ static void value_set(ecs_world *world, ecs_record *record, cog_component compon
     ecs_chunk_stamp(world, record->table, record->chunk);
 }
 
-// Appends count entities placed by this drain to its world's placed list.
-static void placed_add(ecs_world *world, const cog_entity *entities, uint32_t count) {
-    if (world->placed_count + count > world->placed_capacity) {
-        while (world->placed_count + count > world->placed_capacity) {
-            world->placed_capacity = world->placed_capacity ? world->placed_capacity * 2 : 64;
-        }
-        world->placed = cog_realloc(world->placed, world->placed_capacity * sizeof *world->placed);
-    }
-    memcpy(world->placed + world->placed_count, entities, count * sizeof *entities);
-    world->placed_count += count;
-}
-
 // Applies a destruction, an addition, a removal, a setting or a setting or adding to each of its entities alive: a destroyed one's row is
-// filled by its table's last, and its id goes stale; one moved to another table is placed. The number of its entities
-// not alive, whose part is dropped.
+// filled by its table's last, and its id goes stale. The number of its entities not alive, whose part is dropped.
 static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
     cog_component component = recorded->component_count ? command_components(recorded)[0] : 0;
     uint32_t size = ecs_component_size(component);
@@ -296,7 +283,6 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
                                  "beside its id", component, entity.index);
             } else if (target != record->table) {
                 ecs_entity_move(world, entity, target, value);
-                placed_add(world, &entity, 1);
             } else if (recorded->kind == COMMAND_SET_OR_ADD) {
                 value_set(world, record, component, value, size);
             }
@@ -304,9 +290,7 @@ static uint32_t apply_to_entities(ecs_world *world, command *recorded) {
         }
         case COMMAND_REMOVE: {
             ecs_table *target = ecs_table_without(world, record->table, component);
-            if (target == record->table) break;
-            ecs_entity_move(world, entity, target, nullptr);
-            placed_add(world, &entity, 1);
+            if (target != record->table) ecs_entity_move(world, entity, target, nullptr);
             break;
         }
         case COMMAND_SET:
@@ -325,7 +309,6 @@ static uint32_t apply(ecs_world *world, ecs_command_buffer *buffer) {
         if (recorded->kind == COMMAND_CREATE) {
             ecs_table *table = ecs_table_get(world, command_components(recorded), recorded->component_count);
             ecs_table_append(world, table, recorded->count, command_entities(recorded), command_values(recorded));
-            placed_add(world, command_entities(recorded), recorded->count);
         } else {
             dropped += apply_to_entities(world, recorded);
         }

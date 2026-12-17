@@ -1,12 +1,13 @@
 // The tree (architecture.md, ECS, The tree): nodes are entities carrying cog_node, whose links cog keeps, the roots
 // in order in their world. One invariant holds at every return of a tree call: each node's parent, siblings and
 // children name each other both ways, and a parent's first and last child, or the world's first and last root, end its
-// list. Drains know nothing of it: the settle brings the links up to the nodes they placed and removed, before any
-// tree call reads them. Moving a node rewrites links, never rows, and stamps cog_node where they change.
+// list. Drains know nothing of it: the settle brings the links up to the nodes they placed and removed, found through
+// the tree's own CHANGED and REMOVED queries on cog_node, before any tree call reads them. Moving a node rewrites links, never rows, and stamps cog_node where they change.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static bool same(cog_entity a, cog_entity b) {
@@ -168,24 +169,38 @@ static void splice_departed(tree *run, ecs_removals *removals) {
     }
 }
 
-// Links each placed entity carrying a cog_node not yet linked, last under the parent its value names, in order; one
-// whose parent left since the last settle is a root.
-static void link_placed(const tree *run) {
+// A node not yet linked, and the parent its value names.
+typedef struct arrival {
+    cog_entity entity, parent;
+} arrival;
+
+// Earlier generations first, by wrapping difference: generations come from one counter taken as ids are reserved.
+static int arrival_order(const void *a, const void *b) {
+    int32_t difference = (int32_t)(((const arrival *)a)->entity.generation - ((const arrival *)b)->entity.generation);
+    return (difference > 0) - (difference < 0);
+}
+
+// Links each node not yet linked in chunks, last under the parent its value names, in the order of their ids'
+// generations; one whose parent left since the last settle is a root.
+static void link_arrivals(const tree *run, const cog_chunk *chunks, uint32_t chunk_count) {
     ecs_world *world = run->world;
-    // Every new node's links are cleared before any is linked, so a parent's ancestors are walked through links alone.
-    cog_entity *parents = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), cog_entity, world->placed_count);
-    for (uint32_t i = 0; i < world->placed_count; i++) {
-        cog_node *node = node_of(world, world->placed[i]);
-        parents[i] = (cog_entity){};
-        if (!node || linked(run, world->placed[i], node)) continue;
-        parents[i] = node->parent;
-        *node = (cog_node){};
+    uint32_t rows = 0;
+    for (uint32_t i = 0; i < chunk_count; i++) rows += chunks[i].count;
+    arrival *arrivals = COG_ARENA_ALLOC_ARRAY(cog_get_thread_arena(), arrival, rows);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < chunk_count; i++) {
+        const cog_entity *ids = (const cog_entity *)((char *)chunks[i].base + chunks[i].offsets[0]);
+        const cog_node *nodes = cog_chunk_column(&chunks[i], 0);
+        for (uint32_t row = 0; row < chunks[i].count; row++) {
+            if (!linked(run, ids[row], &nodes[row])) arrivals[count++] = (arrival){ids[row], nodes[row].parent};
+        }
     }
-    for (uint32_t i = 0; i < world->placed_count; i++) {
-        cog_entity entity = world->placed[i];
-        cog_node *node = node_of(world, entity);
-        if (!node || linked(run, entity, node)) continue;
-        cog_entity parent = parents[i];
+    if (!count) return;
+    qsort(arrivals, count, sizeof *arrivals, arrival_order);
+    // Every new node's links are cleared before any is linked, so a parent's ancestors are walked through links alone.
+    for (uint32_t i = 0; i < count; i++) *node_of(world, arrivals[i].entity) = (cog_node){};
+    for (uint32_t i = 0; i < count; i++) {
+        cog_entity entity = arrivals[i].entity, parent = arrivals[i].parent;
         const char *refusal = parent_refusal(world, entity, parent);
         if (refusal && departed_find(run, parent)) {
             parent = (cog_entity){}; // its parent left before either was linked: a root, as its children become
@@ -201,20 +216,23 @@ void ecs_tree_settle(ecs_world *world) {
     ecs_removals *removals = ecs_query_removals(world->tree_removals);
     bool departures = false;
     for (uint32_t group = 0; group < removals->group_count; group++) departures |= removals->groups[group].used > 0;
-    if (!departures && !world->placed_count) return;
-    world->version++; // the version its stamps take
+    // The chunks stamped since the last settle, which hold every node a drain placed since. The query takes a new
+    // version, which the settle's stamps share, so it never sees them; the node functions' it sees once, all linked.
+    uint32_t chunk_count;
+    const cog_chunk *chunks = cog_query_chunks(world->tree_arrivals, &chunk_count);
+    if (!departures && !chunk_count) return;
     cog_arena *arena = cog_get_thread_arena();
     size_t mark = cog_arena_mark(arena);
     tree run = {world};
     if (departures) splice_departed(&run, removals);
-    if (world->placed_count) link_placed(&run);
+    link_arrivals(&run, chunks, chunk_count);
     ecs_removals_empty(removals);
-    world->placed_count = 0;
     cog_arena_reset_to(arena, mark);
 }
 
 void ecs_tree_create(ecs_world *world, cog_world handle) {
     world->tree_removals = cog_query_create(handle, &(cog_term){COG_NODE, COG_TERM_REMOVED}, 1);
+    world->tree_arrivals = cog_query_create(handle, &(cog_term){COG_NODE, COG_TERM_CHANGED | COG_TERM_READONLY}, 1);
 }
 
 // The world a tree call gets, settled.

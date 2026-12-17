@@ -1291,7 +1291,9 @@ uint32_t            cog_world_drain_buffers(cog_world world);   // applies every
 
 // The tree: a node is an entity carrying cog_node, plain links the game writes only through the cog_node_* calls,
 // which run on the game thread, act at once, and are not thread-safe. A buffer creates or gives a node with its parent
-// alone filled; once drained, it is linked last under that parent, in the order the buffer placed it. A node a buffer
+// alone filled; once drained, it is linked last under that parent, in the order of the ids' generations, which is the
+// order of recording, but for an entity given cog_node by an add: it keeps its older generation, going ahead of the
+// nodes created in the same drain, and cog_node_set_parent_after reorders it. A node a buffer
 // destroys, or strips of cog_node, leaves its siblings, and its children become roots in order. Overwriting an existing
 // node's cog_node, by set, set_or_add or a pointer, is the game's error. A parent that is no node, or the node or below
 // it, leaves a node a buffer gave a root, and logs.
