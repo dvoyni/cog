@@ -23,6 +23,7 @@ void cog_world_destroy(cog_world handle) {
     ecs_command_buffers_destroy(world);
     ecs_queries_destroy(world);
     ecs_tables_destroy(world);
+    cog_free(world->writes);
     for (uint32_t i = 0; i < world->page_count; i++) cog_free(world->pages[i]);
     cog_free(world->pages);
     cog_free(world);
@@ -30,6 +31,12 @@ void cog_world_destroy(cog_world handle) {
 
 ecs_world *ecs_world_get(cog_world world, const char *call) {
     return cog_handle_get(&worlds, world.id, call, nullptr);
+}
+
+ecs_world *ecs_world_use(cog_world handle, const char *call) {
+    ecs_world *world = ecs_world_get(handle, call);
+    if (world) ecs_stamps_land(world);
+    return world;
 }
 
 static ecs_record *record_at(ecs_world *world, uint32_t index) {
@@ -73,7 +80,7 @@ ecs_record *ecs_entity_record(ecs_world *world, cog_entity entity) {
 }
 
 bool cog_entity_is_alive(cog_world handle, cog_entity entity) {
-    ecs_world *world = ecs_world_get(handle, "cog_entity_is_alive");
+    ecs_world *world = ecs_world_use(handle, "cog_entity_is_alive");
     if (!world) return false;
     ecs_record *record = ecs_entity_record(world, entity);
     return record && record->table;
