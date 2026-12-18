@@ -17,6 +17,7 @@
 
 #include "core/core.h"
 #include "ecs/ecs.h"
+#include "platform/platform.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -74,11 +75,12 @@ static bool register_components(const char *call) {
         neighbours_component = cog_component_register("cog_ui_neighbours", sizeof(cog_ui_neighbours));
     if (!shown_component) shown_component = cog_component_register("cog_ui_shown", sizeof(ui_shown));
     if (!scroll_component) scroll_component = cog_component_register("cog_ui_scroll", sizeof(cog_ui_scroll));
+    bool fields = ui_field_register();
     if (element_component && box_component && state_component && looks_component && neighbours_component &&
-        shown_component && scroll_component)
+        shown_component && scroll_component && fields)
         return true;
-    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown or "
-                           "cog_ui_scroll is a component's name already");
+    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown, "
+                           "cog_ui_scroll, cog_ui_field or cog_ui_selection is a component's name already");
     return false;
 }
 
@@ -162,6 +164,7 @@ void cog_ui_destroy(cog_ui id) {
     cog_free(u->interactions);
     cog_free(u->glides);
     cog_free(u->into_view);
+    ui_field_destroy(u);
     cog_free(u);
 }
 
@@ -315,9 +318,7 @@ static cog_color multiply(cog_color a, cog_color b) {
                        multiply_byte(a.a, b.a)};
 }
 
-// The point of rect, +Y down, that pivot names: from its centre, in shares of its size, +Y up, as a sprite's or a
-// text's.
-static cog_vec2 pivot_in(cog_rect rect, cog_vec2 pivot) {
+cog_vec2 ui_pivot_in(cog_rect rect, cog_vec2 pivot) {
     return (cog_vec2){rect.x + (0.5f + pivot.x) * rect.w, rect.y + (0.5f - pivot.y) * rect.h};
 }
 
@@ -346,7 +347,7 @@ static cog_rect fitted(cog_rect box, cog_size size, uint8_t fit) {
 // whether it recorded any. Gives item its anchor, where the sprite's pivot lies.
 static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 pivot, cog_rect rect, cog_color color,
                           bool restamp) {
-    item->anchor = pivot_in(rect, pivot);
+    item->anchor = ui_pivot_in(rect, pivot);
     // A sprite of no area shows nothing, where a size of 0 would draw it at its pixels'.
     const cog_sprite derived = {sprite, {rect.w, rect.h}, rect.w > 0 && rect.h > 0 ? color : (cog_color){}};
     bool written = remove_present(u, item->entity, cog_text_component());
@@ -362,7 +363,7 @@ static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, co
 // Records into u's buffer item's cog_text showing text in color, where it changed or restamp is set: whether it
 // recorded any. Gives item its anchor, where the text's pivot lies on the block layout placed.
 static bool derive_text(ui_object *u, ui_item *item, cog_gfx_text text, cog_color color, bool restamp) {
-    item->anchor = pivot_in(item->text, ui_text_get_info(text).style.pivot);
+    item->anchor = ui_pivot_in(item->text, ui_text_get_info(text).style.pivot);
     const cog_text derived = {.text = text, .color = color};
     bool written = remove_present(u, item->entity, cog_sprite_component());
     const cog_text *text_now = cog_entity_read(u->world, item->entity, cog_text_component());
@@ -608,8 +609,10 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         const cog_ui_element *element = item->element;
         uint32_t parent = u->parents[i];
         item->root = root;
-        // What takes focus is a target.
-        item->flags = element->flags | (element->flags & COG_UI_FOCUSABLE ? COG_UI_TARGET : 0);
+        // A field takes focus, and what takes focus is a target.
+        item->field = cog_entity_read(u->world, item->entity, cog_ui_field_component());
+        item->flags = element->flags | (item->field ? COG_UI_FOCUSABLE : 0);
+        item->flags |= item->flags & COG_UI_FOCUSABLE ? COG_UI_TARGET : 0;
         item->cursor = element->cursor;
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;
@@ -633,13 +636,14 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
 // the pointer meets the root's plane where it lies from the layout's first hit tests, which come before write_back.
 static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
     const cog_ui_element *element = item->element;
-    if (element->text.id && !element->sprite.id) return pivot_in(item->text, ui_text_get_info(element->text).style.pivot);
+    if (element->text.id && !element->sprite.id)
+        return ui_pivot_in(item->text, ui_text_get_info(element->text).style.pivot);
     bool panel = !element->sprite.id && !is_zero(element->color);
     if (!element->sprite.id && !panel) return anchor_of(item, true);
     if (panel && !u->white.id) u->white = cog_gfx_sprite_get("cog:sprites/white");
     cog_gfx_sprite_info info = cog_gfx_sprite_get_info(panel ? u->white : element->sprite);
     cog_rect rect = panel ? item->box.rect : fitted(item->box.content, info.size, fit_of(u, item));
-    return pivot_in(rect, info.desc.pivot);
+    return ui_pivot_in(rect, info.desc.pivot);
 }
 
 // Whether item, cut by ui_clip, is wholly clipped away.
@@ -745,6 +749,7 @@ void cog_ui_update(cog_ui id) {
         }
     }
     lay_out_free_roots(u);
+    written |= ui_field_settle(u, cog_hooks.clock());
     ui_focus_settle(u);
     ui_settle_into_view(u);
     written |= ui_settle_states(u);

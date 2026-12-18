@@ -87,6 +87,7 @@ typedef struct ui_item {
     cog_vec2 slid;
     uint32_t flags;
     bool shows, disabled;
+    bool field; // whether it carries cog_ui_field
     int32_t draw_order;
     uint32_t root;
     uint32_t ui_states;
@@ -96,6 +97,9 @@ typedef struct ui_item {
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
 extern cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text);
 extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
+
+// How a field turns platform's text input on and off: platform's own call, unless a test puts a stand-in in place.
+extern void (*ui_set_text_input)(cog_text_input kind);
 
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
 // down from the top left of its viewport, with pixels to a unit: gives each its box, in the space area is in, on whole
@@ -250,6 +254,29 @@ typedef struct ui_glide {
     bool players;
     float position, destination, time_left, written;
 } ui_glide;
+// Editing a text field (field.c): the field edited, {0} for none, with its item in the last layout, a hint that may be
+// stale, and what the game was last told is edited; its selection, which ui writes onto the field written names once
+// dirty says it changed, recorded saying whether such a write waits in the object's buffer; when it was last typed into or started, from which its caret blinks; whether a click gave it
+// focus, and what had it before, which gets it back as editing ends; the keys held, those held as editing started,
+// which type nothing until they are released, and the last pressed or repeated, whose typed text follows it; whether
+// cog_ui_input runs, which tells what editing does at once, where between inputs it is told at the next; whether a
+// field was edited during this cog_ui_input; and the scratch strings an edit is built in.
+typedef struct ui_editing {
+    cog_entity entity;
+    uint32_t item;
+    cog_entity told;
+    cog_ui_selection selection;
+    cog_entity written;
+    bool dirty, recorded;
+    double typed_at;
+    bool gives_back;
+    cog_entity focus_back;
+    uint64_t held[(COG_KEY_COUNT + 63) / 64], used[(COG_KEY_COUNT + 63) / 64];
+    uint16_t last_key;
+    bool in_input, taken;
+    char *typed, *result;
+    uint32_t typed_capacity, result_capacity;
+} ui_editing;
 
 typedef struct ui_object {
     cog_ui handle;
@@ -278,7 +305,8 @@ typedef struct ui_object {
     ui_pointer pointer;
     cog_ui_interaction *interactions; // the last cog_ui_input's
     uint32_t interaction_count, interaction_capacity;
-    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 3]; // what the last cog_ui_update gave hovered, pressed or focused
+    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 4]; // what the last cog_ui_update gave hovered, pressed, focused or
+                                                  // editing
     uint32_t marked_count;
     ui_focus focus;
     // The cursor: whether ui shows a shape of its own, the shape it set, and the game's, which it gives back.
@@ -290,6 +318,7 @@ typedef struct ui_object {
     uint32_t glide_count, glide_capacity;
     cog_entity *into_view; // what cog_ui_scroll_into_view asked to show since the last cog_ui_update
     uint32_t into_view_count, into_view_capacity;
+    ui_editing editing;
 } ui_object;
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
@@ -332,6 +361,9 @@ void ui_focus_begin(ui_object *u);
 // Takes a key's event of the update's ordered ones, now, as the bindings say.
 void ui_focus_key(ui_object *u, const cog_input_event *event, double now);
 
+// Whether binding holds key.
+bool ui_binds_key(const cog_ui_binding *binding, uint16_t key);
+
 // Ends cog_ui_input's reading of the bindings, now: takes the gamepads' buttons and sticks, and their holds' repeats.
 void ui_focus_end(ui_object *u, double now);
 
@@ -345,10 +377,73 @@ void ui_focus_settle(ui_object *u);
 // Whether the focused look shows.
 bool ui_focus_shown(const ui_object *u);
 
+// Moves focus onto the item at i, UINT32_MAX for nothing, telling of it at once, as navigation does.
+void ui_focus_move(ui_object *u, uint32_t i);
+
+// Gives focus to the item at i, UINT32_MAX for nothing, told of at the next cog_ui_input, as cog_ui_focus does.
+void ui_focus_place(ui_object *u, uint32_t i);
+
+// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it.
+bool ui_focus_can_keep(const ui_object *u, uint32_t i);
+
+// ---- text fields (field.c)
+
+// Registers cog_ui_field and cog_ui_selection, once: false where a name is taken.
+bool ui_field_register(void);
+
+// Lets go of what editing holds as u is destroyed: text input turned off where a field is edited, and the scratch
+// strings.
+void ui_field_destroy(ui_object *u);
+
+// Begins cog_ui_input's editing: tells of what the game started and stopped since the last, ends editing where
+// the game or a layout moved focus off the field, and reads the selection the game may have written.
+void ui_field_begin(ui_object *u);
+
+// Takes a key's event of the update's ordered ones, now: whether the field edited takes it, which focus then does not.
+bool ui_field_key(ui_object *u, const cog_input_event *event, double now);
+
+// Takes typed text of the update's ordered events, now, into the field edited.
+void ui_field_text(ui_object *u, const cog_input_event *event, double now);
+
+// A press of button where the pointer is, on the target at item, UINT32_MAX for none or a disabled one, just told,
+// now: a press anywhere but on the field edited ends editing, and the left button's on a field starts it, placing the
+// caret.
+void ui_field_pressed(ui_object *u, uint32_t item, uint8_t button, double now);
+
+// The pointer's click of the target at item, just told, before focus moves onto it: a click on the field edited
+// keeps what had focus, to give it back as editing ends.
+void ui_field_clicked(ui_object *u, uint32_t item);
+
+// The press action's click of the target at item, now: a field starts being edited, the caret at its end.
+void ui_field_focus_clicked(ui_object *u, uint32_t item, double now);
+
+// action pressed, or repeated where repeat says, while a field is edited: whether editing takes it, which focus then
+// does not. The press action on the field edited submits and ends editing, and dismiss ends it.
+bool ui_field_act(ui_object *u, cog_ui_action action, bool repeat);
+
+// Focus moving onto the item at i, UINT32_MAX for nothing: editing ends unless i is the field edited.
+void ui_field_focus_moves(ui_object *u, uint32_t i);
+
+// Ends cog_ui_input's editing: writes the selection where it changed. Whether a field was edited during it.
+bool ui_field_end(ui_object *u);
+
+// Settles editing once the flat array is laid out, now, before focus is passed on: editing ends where the field is
+// gone, no field, disabled or out of sight, focus going back where a click gave it the field. Places the caret
+// children, of COG_UI_CARET, of the field edited at its caret, and hides the others and those of its blinking off.
+// Records into u's buffer the selection where it changed: whether it recorded it.
+bool ui_field_settle(ui_object *u, double now);
+
+// Whether the field edited is entity.
+bool ui_field_edits(const ui_object *u, cog_entity entity);
+
+// The point of rect, +Y down, that pivot names: from its centre, in shares of its size, +Y up, as a sprite's or a
+// text's.
+cog_vec2 ui_pivot_in(cog_rect rect, cog_vec2 pivot);
+
 // Gives the items of the flat array, just laid out, ui's own hovered, for the target under the pointer unless it is
-// disabled, pressed, for what holds a press, the pointer's or the press action's, unless it is disabled, and focused,
-// for what has focus while the focused look shows, beside ui's others, which it leaves: recorded into u's buffer where
-// cog_ui_state changes. Whether it recorded any.
+// disabled, pressed, for what holds a press, the pointer's or the press action's, unless it is disabled, focused, for
+// what has focus while the focused look shows, and editing, for the field edited unless it is disabled: recorded into
+// u's buffer where cog_ui_state changes. Whether it recorded any.
 bool ui_settle_states(ui_object *u);
 
 // Sets the cursor's shape that the elements give, through cog_set_cursor, where it changes: the first held target's,

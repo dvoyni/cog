@@ -1833,6 +1833,8 @@ cog_component cog_ui_state_component(void);     // holds a cog_ui_state
 cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
 cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
 cog_component cog_ui_scroll_component(void);    // holds a cog_ui_scroll
+cog_component cog_ui_field_component(void);      // holds a cog_ui_field
+cog_component cog_ui_selection_component(void);  // holds a cog_ui_selection
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1861,6 +1863,7 @@ enum {
     COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
     COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
     COG_UI_SCROLL_Y        = 1 << 20,
+    COG_UI_CARET           = 1 << 21,   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1988,12 +1991,16 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_DRAG_START,     // a COG_UI_DRAGGABLE target's hold first past the drag threshold, as an update ends or at its release
     COG_UI_DRAG,           // after COG_UI_DRAG_START, as each update ends until the release, though nothing moved
     COG_UI_DRAG_END,       // the release of a drag, before its COG_UI_UP, and no COG_UI_CLICK
+    COG_UI_EDIT_START,     // a text field starting to be edited
+    COG_UI_EDIT,           // a text field's string changed by editing
+    COG_UI_SUBMIT,         // a text field submitted, by Enter or the press action, before its COG_UI_EDIT_END
+    COG_UI_EDIT_END,       // a text field no longer edited
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
     cog_entity entity;     // the target
     uint8_t    kind;       // cog_ui_interaction_kind
-    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_IN and _FOCUS_OUT: 0
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_*, _EDIT_*, _EDIT and _SUBMIT: 0
     cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
     cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0
     cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
@@ -2016,9 +2023,9 @@ cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
 // cog_ui_update, by where that update places it; at once with instant. Nothing for one not laid out.
 void       cog_ui_scroll_into_view(cog_ui ui, cog_entity entity);
 
-// Moves focus to entity, an element with COG_UI_FOCUSABLE as the world holds it now, disabled or not, or clears it for
-// {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first at the next
-// cog_ui_input, as are those of focus passed on by a layout.
+// Moves focus to entity, an element with COG_UI_FOCUSABLE, or a text field, as the world holds it now, disabled or not,
+// or clears it for {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first
+// at the next cog_ui_input, as are those of focus passed on by a layout.
 void       cog_ui_focus(cog_ui ui, cog_entity entity);
 // What has focus, {0} for nothing. Each cog_ui_update passes focus on an element destroyed, without its flag, or out of
 // sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
@@ -2078,11 +2085,44 @@ typedef struct cog_ui_settings {
     float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
     float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
     bool  instant;                 // nothing glides: a scroll is where it is headed at once
+    float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
+    bool  steady_caret;            // the caret never blinks
 } cog_ui_settings;
 
 cog_ui_settings cog_ui_get_settings(cog_ui ui);
 // A setting below 0 or not finite fails the call, which then changes nothing.
 void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+
+// A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
+// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
+// cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
+// and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
+// at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
+// control characters and line and paragraph separators are never typed.
+typedef struct cog_ui_field {
+    uint32_t flags;        // its flags; 0 for one line
+    uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
+    uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
+    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
+    void    *allow_payload;
+} cog_ui_field;
+
+// Added by ui to a field as it starts being edited, and written by the game to set it: the selection, in bytes into
+// the string, equal for a bare caret. It is kept once editing ends, so editing resumes where it was. An offset past
+// the end stands for the end, and one inside a character for its start.
+typedef struct cog_ui_selection {
+    uint32_t anchor, caret;
+} cog_ui_selection;
+
+// Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
+// press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
+// and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
+// ends it, and a key held as it starts types nothing until it is released. Focus a click gave the field goes back as
+// editing ends. ui turns platform's text input on, of the field's kind, as editing starts, and off as it ends.
+// cog_ui_start_editing and cog_ui_stop_editing move no focus, and what they do is told at the next cog_ui_input.
+void       cog_ui_start_editing(cog_ui ui, cog_entity entity);   // a field the last cog_ui_update laid out in sight; nothing for a disabled one; fails for what is no field
+void       cog_ui_stop_editing(cog_ui ui);
+cog_entity cog_ui_get_editing(cog_ui ui);   // the field edited, {0} for none
 
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
@@ -2105,9 +2145,12 @@ COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 1
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 44 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
-                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40,
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 52 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
+                  offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48,
                   "cog_ui_settings' layout");
+COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
+                  sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
 ```
 
 Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
@@ -2118,11 +2161,13 @@ Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in it
 
 States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
 
-The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, a text field's the text shape without it, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
 
-Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`, and brings the newly focused element into view with `cog_ui_scroll_into_view`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it. See architecture.md, UI, Focus.
+Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it or the target is a text field. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`, and brings the newly focused element into view with `cog_ui_scroll_into_view`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it. See architecture.md, UI, Focus.
 
 Scroll areas: an element with `COG_UI_SCROLL_X` or `COG_UI_SCROLL_Y` shows its content moved by the `cog_ui_scroll` ui adds beside it, its `position` from the content's start in its root's units and its `range`, how far it can go, which ui writes. Along a scrolled axis its parent sees its content's size and its minimum is 0, and its content is never shrunk. The game writes `position` to jump, ending any glide along that axis; ui holds it within the range, a position past the end meaning the end, so a log follows its end by writing `FLT_MAX` as it adds a row. The wheel, in the update's ordered events, moves the innermost area from the topmost element under the pointer up that can still go that way and is not disabled, each axis on its own, a notch along Y going sideways where nothing there scrolls along Y, and Shift turning it sideways: a notch glides a `scroll_step` from where a glide is headed for `scroll_glide`, slowing by the square of the time left, and a precise turn applies at once. `cog_ui_scroll_into_view` brings an element into view at the next `cog_ui_update`, gliding every area around it from the innermost outwards just far enough; `instant` has nothing glide. Glides step by the time passed between `cog_ui_input`s. An element wholly out of sight keeps its transform, so a scroll uploads only the rows in sight and at the area's edges. See architecture.md, UI, Scroll areas.
+
+Text fields: a text field is an element that also carries the game's `cog_ui_field`, focusable as though it had `COG_UI_FOCUSABLE`. Its string is the game's own `cog_gfx_text` the element shows: `cog_ui_input` reads it through `cog_gfx_text_get_info`'s `string`, applies each edit of the update's ordered key and text events in their order, writes the result back with `cog_gfx_text_update(text, new, NULL)` and tells `COG_UI_EDIT`, so typing costs the game no calls; the game reads the string when it cares, usually on `COG_UI_EDIT` or `COG_UI_SUBMIT`, and may set it at any time, the caret's place kept until the text reaches it. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it, over the selection, `cog_ui_selection` in bytes, which ui adds as editing starts, writes as it edits and keeps once editing ends, and the game writes to set it. Control characters and line and paragraph separators are never typed; `allow`, where set, is asked of each code point typed, and `max_length` takes the whole characters that fit once the selection is gone, where none fit changing nothing and keeping the selection, so a text the game set longer takes nothing new. Editing is apart from focus, one field at a time: a left press on a field starts it, `COG_UI_EDIT_START`, placing the caret at the nearest place, and the press action on a focused field at its release, the caret at the end; a click on a field moves focus onto it though nothing has it, and that focus goes back to what had it as editing ends. Enter, or the press action on the field edited, submits and ends it, `COG_UI_SUBMIT` then `COG_UI_EDIT_END`, a repeat never submitting; dismiss, a press anywhere else, focus moving, and the field disabled, gone or out of sight end it without submitting. While a field is edited its keys are its own, so they move no focus, but for next and previous, which end editing and move focus, and a key held as editing starts types nothing until it is released; `cog_ui_is_navigation_taken` is true. ui turns platform's text input on as editing starts, of the field's `kind`, a masked text's a password's where it is `COG_TEXT_INPUT_OFF`, and off as it ends, and gives the field edited `COG_UI_EDITING`. `cog_ui_start_editing` and `cog_ui_stop_editing` move no focus, and what they do is told at the next `cog_ui_input`. A child of a field with `COG_UI_CARET` stands at the caret, from gfx's caret calls on the layout the text draws, as high as its line and as wide as the game set it, cut to the field's box, while the field is edited, blinking each `caret_blink_time` and solid while typing unless `steady_caret`; otherwise ui hides it with an empty `cog_clip`. See architecture.md, UI, Text fields.
 
 ## Tests
 
