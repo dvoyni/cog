@@ -4,13 +4,13 @@
 // tree under each orthographic camera into one flat array, depth first, lays each root out in its camera's viewport on
 // whole pixels, inside the window's safe area where the camera draws into the window unless the root covers the
 // screen, then each free root, an element with neither an element nor an orthographic camera for a parent, at its own
-// size, and writes back, through the object's own command buffer, applied at once, only the positions, boxes and what
-// the elements show that changed, so a still screen writes and stamps nothing. An element showing something is placed
-// where its sprite's or text's pivot lies, and its children around that point; what it shows ui marks, so it takes
-// away only what it derived. An element shows what the look for the highest of its states replaces, its own, ui's and
-// its parent's, with the material set nearest at or above it and a copy of its setter's instance component. A free
-// root's position is the game's. Its arrays are kept from update to update, grown only, so a still screen allocates
-// nothing either.
+// size, cuts each element to what those around it leave, and writes back, through the object's own command buffer,
+// applied at once, only the positions, boxes, clips and what the elements show that changed, so a still screen writes
+// and stamps nothing. An element showing something is placed where its sprite's or text's pivot lies, and its children
+// around that point; what it shows ui marks, so it takes away only what it derived. An element shows what the look for
+// the highest of its states replaces, its own, ui's and its parent's, with the material set nearest at or above it and
+// a copy of its setter's instance component. A free root's position is the game's. Its arrays are kept from update to
+// update, grown only, so a still screen allocates nothing either.
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
@@ -31,7 +31,7 @@ static cog_component element_component, box_component, state_component, looks_co
 // shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. Its own, which cog.h leaves out,
 // registered with the others.
 typedef struct ui_shown {
-    bool clipped;  // whether ui derived its cog_clip too, cutting a covering sprite to its content box
+    bool clipped;  // whether ui derived its cog_clip too
     bool material; // whether ui derived its cog_material, from a material set at or above it
     cog_component copied; // the instance component ui copied onto it from the element that set it, 0 for none
 } ui_shown;
@@ -346,11 +346,10 @@ static cog_rect fitted(cog_rect box, cog_size size, uint8_t fit) {
     return (cog_rect){box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
 }
 
-// Records into u's buffer item's cog_sprite showing sprite over rect in color, where it changed or restamp is set, cut
-// to item's content box where cover is set, its cog_clip in its own space: whether it recorded any. Gives item its
-// anchor, where the sprite's pivot lies.
+// Records into u's buffer item's cog_sprite showing sprite over rect in color, where it changed or restamp is set:
+// whether it recorded any. Gives item its anchor, where the sprite's pivot lies.
 static bool derive_sprite(ui *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 pivot, cog_rect rect, cog_color color,
-                          bool cover, bool restamp) {
+                          bool restamp) {
     item->anchor = pivot_in(rect, pivot);
     // A sprite of no area shows nothing, where a size of 0 would draw it at its pixels'.
     const cog_sprite derived = {sprite, {rect.w, rect.h}, rect.w > 0 && rect.h > 0 ? color : (cog_color){}};
@@ -359,15 +358,6 @@ static bool derive_sprite(ui *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 
     if (restamp || !sprite_now || sprite_now->sprite.id != derived.sprite.id || sprite_now->size.x != derived.size.x ||
         sprite_now->size.y != derived.size.y || memcmp(&sprite_now->color, &derived.color, sizeof derived.color)) {
         cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_sprite_component(), &derived);
-        written = true;
-    }
-    if (!cover) return written;
-    cog_rect content = item->box.content;
-    const cog_clip clip = {
-        {content.x - item->anchor.x, item->anchor.y - content.y - content.h, content.w, content.h}};
-    const cog_clip *clip_now = cog_entity_read(u->world, item->entity, cog_clip_component());
-    if (!clip_now || memcmp(clip_now, &clip, sizeof clip)) {
-        cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_clip_component(), &clip);
         written = true;
     }
     return written;
@@ -447,11 +437,31 @@ static bool derive_material(ui *u, const ui_item *item, uint32_t from, bool text
     return written;
 }
 
-// Records into u's buffer what item shows, where it changed, with ui's mark: its sprite in its content box as its fit
-// says, or a colour panel's white sprite over its box, or its text, in its colour times its tint, each as the look for
-// its states replaces them, and the material set nearest at or above it for what it shows; or, where it shows
-// nothing, taking away what ui derived. Whether it recorded any. Gives item its anchor: where what it shows has its
-// pivot, else anchor_of's, free_root saying whether it is a free root.
+// Records into u's buffer item's cog_clip, where it changed: what ui_clip left it, cut to its content box where cover
+// is set, in its own space around its anchor, +Y up, and empty where it is wholly clipped away, so it does not change
+// as the element moves; or, where it is not cut, taking away the clip ui derived, as *shown, ui's mark, says. Brings
+// *shown up to date. Whether it recorded any.
+static bool derive_clip(ui *u, ui_item *item, bool cover, ui_shown *shown) {
+    bool before = shown->clipped;
+    shown->clipped = item->clipped || cover;
+    if (!shown->clipped) return before && remove_present(u, item->entity, cog_clip_component());
+    cog_rect cut = !item->clipped ? item->box.content
+                   : cover        ? ui_intersection(item->box.content, item->clip)
+                                  : item->clip;
+    const cog_clip clip = {cut.w > 0 && cut.h > 0
+                               ? (cog_rect){cut.x - item->anchor.x, item->anchor.y - cut.y - cut.h, cut.w, cut.h}
+                               : (cog_rect){0}};
+    const cog_clip *clip_now = cog_entity_read(u->world, item->entity, cog_clip_component());
+    if (clip_now && !memcmp(clip_now, &clip, sizeof clip)) return false;
+    cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_clip_component(), &clip);
+    return true;
+}
+
+// Records into u's buffer what item shows, where it changed, with ui's mark and its clip: its sprite in its content box
+// as its fit says, or a colour panel's white sprite over its box, or its text, in its colour times its tint, each as
+// the look for its states replaces them, and the material set nearest at or above it for what it shows; or, where it
+// shows nothing, taking away what ui derived. Whether it recorded any. Gives item its anchor: where what it shows has
+// its pivot, else anchor_of's, free_root saying whether it is a free root.
 static bool derive_shown(ui *u, ui_item *item, bool free_root) {
     const cog_ui_element *element = item->element;
     item->anchor = anchor_of(item, free_root);
@@ -481,12 +491,11 @@ static bool derive_shown(ui *u, ui_item *item, bool free_root) {
         uint8_t fit = panel ? COG_UI_FIT_STRETCH : fit_of(u, item);
         cover = fit == COG_UI_FIT_COVER;
         cog_rect rect = fitted(panel ? item->box.rect : item->box.content, info.size, fit);
-        written |= derive_sprite(u, item, sprite, info.desc.pivot, rect, color, cover, restamp);
+        written |= derive_sprite(u, item, sprite, info.desc.pivot, rect, color, restamp);
     } else {
         written |= derive_text(u, item, element->text, color, restamp);
     }
-    if (shown.clipped && !cover) written |= remove_present(u, item->entity, cog_clip_component());
-    shown.clipped = cover;
+    written |= derive_clip(u, item, cover, &shown);
     if (!before || before->clipped != shown.clipped || before->material != shown.material ||
         before->copied != shown.copied) {
         cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, shown_component, &shown);
@@ -578,6 +587,7 @@ static bool lay_out_free_roots(ui *u) {
             uint32_t start = u->count;
             gather(u, ids[row]);
             ui_layout(&u->items[start], (cog_rect){}, 0, &u->logged);
+            ui_clip(&u->items[start]);
             for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, (root_view){}, true);
         }
     }
@@ -605,6 +615,7 @@ void cog_ui_update(cog_ui id) {
                 const cog_ui_element *element = u->items[start].element;
                 ui_layout(&u->items[start], element->flags & COG_UI_COVER_SCREEN ? view.whole : view.area,
                           view.pixels, &u->logged);
+                ui_clip(&u->items[start]);
                 for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, view, false);
                 root = element_from(u, node_of(u, root)->next_sibling);
             }
