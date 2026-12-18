@@ -1495,30 +1495,28 @@ typedef struct cog_light {
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
-// Scene's components' ids, which scene registers before main(), then one of its own, so before any of the game's,
-// whose first is COG_CLIP + 2:
-enum {
-    COG_TRANSFORM = 1,
-    COG_NODE,
-    COG_VISIBILITY,
-    COG_DRAW_ORDER,
-    COG_MESH,
-    COG_MATERIAL,
-    COG_CAMERA,
-    COG_LIGHT,
-    COG_SPRITE,
-    COG_TEXT,
-    COG_SOUND_EMITTER,
-    COG_ANIMATION_STATE,
-    COG_WORLD_TRANSFORM,
-    COG_BOUNDS,
-    COG_SPRITE_DATA,
-    COG_TEXT_DATA,
-    COG_CLIP,
-};
-// Scene's components, at these ids, public structs at fixed sizes and offsets, which a binding mirrors:
-// COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material;
-// an entity with a mesh and no material draws with "cog:materials/default".
+// Scene's components' ids, which scene registers at the first cog_scene_create in the process, after any the game
+// registered before it, then one of its own; 0 before it:
+cog_component cog_transform_component(void);         // holds a cog_transform
+cog_component cog_node_component(void);              // holds a cog_node
+cog_component cog_visibility_component(void);        // holds a cog_visibility
+cog_component cog_draw_order_component(void);        // holds a cog_draw_order
+cog_component cog_mesh_component(void);              // holds a bare cog_mesh
+cog_component cog_material_component(void);          // holds a bare cog_material
+cog_component cog_camera_component(void);            // holds a cog_camera
+cog_component cog_light_component(void);             // holds a cog_light
+cog_component cog_sprite_component(void);            // holds a cog_sprite
+cog_component cog_text_component(void);              // holds a cog_text
+cog_component cog_sound_emitter_component(void);     // holds a cog_sound_emitter
+cog_component cog_animation_state_component(void);   // holds a cog_animation_state
+cog_component cog_world_transform_component(void);   // holds a cog_world_transform
+cog_component cog_bounds_component(void);            // holds a cog_bounds
+cog_component cog_sprite_data_component(void);       // holds a cog_sprite_data
+cog_component cog_text_data_component(void);         // holds a cog_text_data
+cog_component cog_clip_component(void);              // holds a cog_clip
+
+// Scene's components, public structs at fixed sizes and offsets, which a binding mirrors; an entity with a mesh and no
+// material draws with "cog:materials/default".
 // Written by the game:
 typedef struct cog_transform {
     cog_vec3 position;   // relative to the parent
@@ -1673,7 +1671,7 @@ COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotatio
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
-COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
+COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");

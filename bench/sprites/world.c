@@ -29,10 +29,11 @@ void scenario_start(uint32_t size) {
     world = cog_world_create();
     scene = cog_scene_create(world);
     if (!velocity_component) velocity_component = cog_component_register("velocity", sizeof(cog_vec2));
-    walkers = cog_query_create(world, (cog_term[]){{COG_TRANSFORM, 0}, {velocity_component, 0}}, 2);
+    walkers = cog_query_create(world, (cog_term[]){{cog_transform_component(), 0}, {velocity_component, 0}}, 2);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = VIEW_HEIGHT};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, NULL);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                       NULL);
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);
 }
@@ -58,7 +59,7 @@ static void record_wave(cog_command_buffer buffer) {
     uint32_t wave = updates / WAVE_UPDATES;
     cog_entity *slot = waves + (size_t)(wave % WAVES) * wave_size;
     if (wave >= WAVES) CALL(cog_command_buffer_destroy_entities(buffer, slot, wave_size));
-    const cog_component components[] = {COG_TRANSFORM, COG_SPRITE, velocity_component};
+    const cog_component components[] = {cog_transform_component(), cog_sprite_component(), velocity_component};
     const void *const values[] = {transforms, sprites, velocities};
     CALL(cog_command_buffer_create_entities(buffer, wave_size, components, values, 3, slot));
 }

@@ -48,7 +48,8 @@ static const float left_column_x = -620;
 static cog_gfx_text line_at(cog_command_buffer buffer, float x, float y, cog_color color) {
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, "", &line_style), .color = color};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
@@ -81,11 +82,12 @@ static void square_at(cog_command_buffer buffer, cog_gfx_sprite sprite, cog_vec2
                       float y, float z, cog_component tag) {
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
     cog_sprite shown = {sprite, size, color};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE, tag},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_sprite_component(), tag},
                                        (const void *const[]){&transform, &shown, nullptr}, tag ? 3 : 2, nullptr);
 }
 
-// The local transforms of every entity query finds, its first term COG_TRANSFORM, through visit.
+// The local transforms of every entity query finds, its first term cog_transform, through visit.
 static void each_transform(cog_query query, void (*visit)(cog_transform *transform, void *payload), void *payload) {
     uint32_t count;
     cog_chunk *chunks = cog_query_chunks(query, &count);
@@ -336,7 +338,8 @@ int main(void) {
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *const[]){&origin, &camera}, 2, nullptr);
     font = cog_gfx_font_get("cog:fonts/default");
 
@@ -381,8 +384,8 @@ int main(void) {
     // it, and found by a query of the tag.
     steered = cog_component_register("input.steered", 0);
     turned = cog_component_register("input.turned", 0);
-    markers = cog_query_create(world, (const cog_term[]){{COG_TRANSFORM, 0}, {steered, 0}}, 2);
-    pointers = cog_query_create(world, (const cog_term[]){{COG_TRANSFORM, 0}, {turned, 0}}, 2);
+    markers = cog_query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {steered, 0}}, 2);
+    pointers = cog_query_create(world, (const cog_term[]){{cog_transform_component(), 0}, {turned, 0}}, 2);
     square_at(buffer, centred, field_size, dim, field_centre.x, field_centre.y, 0, 0);
     square_at(buffer, centred, (cog_vec2){MARKER, MARKER}, heading_color, field_centre.x, field_centre.y, 1, steered);
     square_at(buffer, centred, (cog_vec2){180, 180}, dim, dial_centre.x, dial_centre.y, 0, 0);

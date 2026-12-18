@@ -21,7 +21,7 @@ static bool same(cog_entity a, cog_entity b) {
 static cog_node *node_of(ecs_world *world, cog_entity entity) {
     ecs_record *record = ecs_entity_record(world, entity);
     if (!record || !record->table) return nullptr;
-    cog_node *column = ecs_chunk_column(record->table, record->chunk, COG_NODE);
+    cog_node *column = ecs_chunk_column(record->table, record->chunk, scene_components.node);
     return column ? column + record->row : nullptr;
 }
 
@@ -66,9 +66,9 @@ static cog_node *links_to_change(const relink *run, cog_entity entity) {
     ecs_record *record = ecs_entity_record(run->world, entity);
     const ecs_table *table = record->table;
     uint32_t column = 0;
-    while (table->components[column] != COG_NODE) column++;
+    while (table->components[column] != scene_components.node) column++;
     if (record->chunk->versions[column] < run->world->version) record->chunk->versions[column] = run->world->version;
-    return (cog_node *)ecs_chunk_column(record->table, record->chunk, COG_NODE) + record->row;
+    return (cog_node *)ecs_chunk_column(record->table, record->chunk, scene_components.node) + record->row;
 }
 
 // The ends of parent's children, or of the tree's roots for {0}.
@@ -141,7 +141,8 @@ static void splice_departed(relink *run, ecs_removals *removals) {
     cog_arena *arena = cog_get_thread_arena();
     uint32_t count = 0;
     for (uint32_t group = 0; group < removals->group_count; group++) {
-        for (uint32_t at = 0; at < removals->groups[group].used; at++) count += removals->groups[group].chunks[at]->count;
+        for (uint32_t at = 0; at < removals->groups[group].used; at++)
+            count += removals->groups[group].chunks[at]->count;
     }
     run->departed = COG_ARENA_ALLOC_ARRAY(arena, departed, count);
     uint32_t slot_count = 16;
@@ -236,8 +237,9 @@ void scene_tree_settle(scene_tree *tree, ecs_world *world) {
 
 void scene_tree_make(scene_tree *tree, cog_world world) {
     *tree = (scene_tree){
-        .removals = cog_query_create(world, &(cog_term){COG_NODE, COG_TERM_REMOVED}, 1),
-        .arrivals = cog_query_create(world, &(cog_term){COG_NODE, COG_TERM_CHANGED | COG_TERM_READONLY}, 1),
+        .removals = cog_query_create(world, &(cog_term){scene_components.node, COG_TERM_REMOVED}, 1),
+        .arrivals =
+            cog_query_create(world, &(cog_term){scene_components.node, COG_TERM_CHANGED | COG_TERM_READONLY}, 1),
     };
 }
 

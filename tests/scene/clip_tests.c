@@ -34,7 +34,7 @@ static cog_gfx_sprite white_sprite(void) {
 
 // Gives entity cog_clip of rect, or takes it away for NULL, drained at once.
 static void clip_to(cog_entity entity, const cog_rect *rect) {
-    put(scene_world, entity, COG_CLIP, rect ? &(cog_clip){*rect} : nullptr);
+    put(scene_world, entity, cog_clip_component(), rect ? &(cog_clip){*rect} : nullptr);
 }
 
 // ---- a sprite clipped to its left half draws that half alone, in one batch with an unclipped one
@@ -221,7 +221,7 @@ static void culling_by_clip(void) {
     CHECK(uploaded_nothing());
 
     // Moved wholly outside: its row alone uploaded, once, and it is not drawn.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, COG_CLIP))->rect = (cog_rect){50, -40, 40, 80};
+    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){50, -40, 40, 80};
     reset_uploads();
     PROBE({AT(-20, 0), BLACK}, {AT(20, 0), BLACK});
     CHECK(!was_drawn(sprite));
@@ -236,7 +236,7 @@ static void culling_by_clip(void) {
     CHECK(!was_drawn(sprite));
 
     // Empty, over its centre: not drawn either.
-    ((cog_clip *)cog_entity_write(scene_world, sprite, COG_CLIP))->rect = (cog_rect){0, -40, 0, 80};
+    ((cog_clip *)cog_entity_write(scene_world, sprite, cog_clip_component()))->rect = (cog_rect){0, -40, 0, 80};
     CHECK(cog_test_step());
     CHECK(!was_drawn(sprite));
 

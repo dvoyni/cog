@@ -66,7 +66,7 @@ typedef struct ui {
     cog_scene scene;
     cog_world world;
     cog_command_buffer buffer;
-    cog_query cameras; // COG_CAMERA and COG_NODE, read-only
+    cog_query cameras; // cog_camera and cog_node, read-only
     cog_query removed; // the rows that lost cog_ui_element
     ui_item *items;    // the flat array, every root's subtree after the one before
     uint32_t *parents; // each item's parent's index, UINT32_MAX for a root
@@ -103,7 +103,8 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->world = world;
     u->buffer = cog_world_get_command_buffer(world);
     u->cameras = cog_query_create(
-        world, (const cog_term[]){{COG_CAMERA, COG_TERM_READONLY}, {COG_NODE, COG_TERM_READONLY}}, 2);
+        world,
+        (const cog_term[]){{cog_camera_component(), COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}}, 2);
     u->removed = cog_query_create(world, (const cog_term[]){{element_component, COG_TERM_REMOVED}}, 1);
     created.objects = grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
     created.objects[created.count++] = u;
@@ -159,7 +160,7 @@ static bool forget_removed(ui *u) {
 
 // entity's cog_node, which every entity of the tree has.
 static const cog_node *node_of(const ui *u, cog_entity entity) {
-    return cog_entity_read(u->world, entity, COG_NODE);
+    return cog_entity_read(u->world, entity, cog_node_component());
 }
 
 // The first element among link and the siblings after it, {0} for none.
@@ -230,16 +231,16 @@ static bool write_back(ui *u, uint32_t i, root_view view) {
                             : (cog_vec3){item->box.rect.x - u->items[parent].box.rect.x,
                                          u->items[parent].box.rect.y - item->box.rect.y, 0};
     bool written = false;
-    const cog_transform *transform = cog_entity_read(u->world, item->entity, COG_TRANSFORM);
+    const cog_transform *transform = cog_entity_read(u->world, item->entity, cog_transform_component());
     if (!transform) {
         const cog_transform added = {position, cog_quat_identity(), {1, 1, 1}};
-        cog_command_buffer_add(u->buffer, &item->entity, 1, COG_TRANSFORM, &added);
+        cog_command_buffer_add(u->buffer, &item->entity, 1, cog_transform_component(), &added);
         written = true;
     } else if (transform->position.x != position.x || transform->position.y != position.y ||
                transform->position.z != position.z) {
         cog_transform moved = *transform;
         moved.position = position;
-        cog_command_buffer_set(u->buffer, &item->entity, 1, COG_TRANSFORM, &moved);
+        cog_command_buffer_set(u->buffer, &item->entity, 1, cog_transform_component(), &moved);
         written = true;
     }
     const cog_ui_box *box = cog_entity_read(u->world, item->entity, box_component);

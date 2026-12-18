@@ -27,7 +27,7 @@ TEST(cog_scene_set_listener_logs_a_stale_scene_and_an_entity_not_alive_in_its_wo
     cog_scene scene = cog_scene_create(world);
     // An entity of another world is not alive in this one.
     cog_command_buffer buffer = cog_world_get_command_buffer(other);
-    cog_component transform = COG_TRANSFORM;
+    cog_component transform = cog_transform_component();
     cog_entity foreign;
     cog_command_buffer_create_entities(buffer, 1, &transform, (const void *[]){&(cog_transform){}}, 1, &foreign);
     cog_world_submit(other, buffer);
@@ -127,7 +127,7 @@ static void drain(cog_world in, cog_command_buffer buffer) {
 
 // A node under parent, {0} for a root, at x, y, z.
 static cog_entity make_in(cog_world in, cog_entity parent, float x, float y, float z) {
-    static const cog_component components[] = {COG_NODE, COG_TRANSFORM};
+    const cog_component components[] = {cog_node_component(), cog_transform_component()};
     cog_node links = {.parent = parent};
     cog_transform transform = {{x, y, z}, cog_quat_identity(), {1, 1, 1}};
     cog_command_buffer buffer = cog_world_get_command_buffer(in);
@@ -150,21 +150,21 @@ static void put(cog_entity entity, cog_component component, const void *value) {
 }
 
 static void place(cog_entity entity, float x, float y, float z) {
-    ((cog_transform *)cog_entity_write(world, entity, COG_TRANSFORM))->position = (cog_vec3){x, y, z};
+    ((cog_transform *)cog_entity_write(world, entity, cog_transform_component()))->position = (cog_vec3){x, y, z};
 }
 
 static void turn_half_round(cog_entity entity) {
-    ((cog_transform *)cog_entity_write(world, entity, COG_TRANSFORM))->rotation =
+    ((cog_transform *)cog_entity_write(world, entity, cog_transform_component()))->rotation =
         cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, pi);
 }
 
 static void hide(cog_entity entity) {
-    put(entity, COG_VISIBILITY, &(cog_visibility){.visible = false, .layers = 1});
+    put(entity, cog_visibility_component(), &(cog_visibility){.visible = false, .layers = 1});
 }
 
 // entity's emitter's voice, 0 for none.
 static uint64_t voice_of(cog_entity entity) {
-    const cog_sound_emitter *emitter = cog_entity_read(world, entity, COG_SOUND_EMITTER);
+    const cog_sound_emitter *emitter = cog_entity_read(world, entity, cog_sound_emitter_component());
     return emitter ? emitter->voice.id : 0;
 }
 
@@ -180,7 +180,7 @@ static void make_scene(void) {
     parent = make((cog_entity){}, 5, 0, 5);
     emitter = make(parent, 2, 0, 0);
     cog_voice voice = cog_sound_play(constant(), &(cog_voice_desc){.spatial = true, .loop = true});
-    put(emitter, COG_SOUND_EMITTER, &(cog_sound_emitter){voice});
+    put(emitter, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
 }
 
 // ---- following: the falloff and the side, a turned listener, a scene not updated, hidden entities
@@ -228,7 +228,7 @@ static void removing(void) {
     make_scene();
     HEAR(0, level / 2);
     // The emitter removed, its entity moves without the voice.
-    put(emitter, COG_SOUND_EMITTER, nullptr);
+    put(emitter, cog_sound_emitter_component(), nullptr);
     place(emitter, 4, 0, 0);
     HEAR(0, level / 2);
     // The listener given up, its entity turns without it.
@@ -313,7 +313,7 @@ static void ending(void) {
     // The listener stays at the origin, facing -Z: an entity at 2, 0, 0 is heard on the right at half its level.
     cog_entity entity = make((cog_entity){}, 2, 0, 0);
     cog_voice voice = cog_voice_create(constant(), &(cog_voice_desc){.spatial = true});
-    put(entity, COG_SOUND_EMITTER, &(cog_sound_emitter){voice});
+    put(entity, cog_sound_emitter_component(), &(cog_sound_emitter){voice});
     HEAR(0, 0);
     cog_voice_play(voice);
     HEAR(0, level / 2);

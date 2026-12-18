@@ -47,7 +47,7 @@ static void update_ui(void *) {
 // A node under parent with count more components of values, drained at once.
 static cog_entity node_with(cog_entity parent, const cog_component *components, const void *const *values,
                             uint32_t count) {
-    cog_component all[4] = {COG_NODE};
+    cog_component all[4] = {cog_node_component()};
     const cog_node node = {.parent = parent};
     const void *all_values[4] = {&node};
     for (uint32_t i = 0; i < count; i++) all[i + 1] = components[i], all_values[i + 1] = values[i];
@@ -66,7 +66,7 @@ static cog_entity make_ui(float height) {
     cog_on_update(update_ui, nullptr);
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = height};
-    return node_with((cog_entity){}, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
                      (const void *const[]){&transform, &camera}, 2);
 }
 
@@ -90,7 +90,7 @@ static cog_ui_box box_of(cog_entity entity) {
 
 // entity's position, which it must have, and where the next scene update places it in the world.
 static void check_position(cog_vec3 local, cog_vec2 in_world, cog_entity entity) {
-    const cog_transform *transform = cog_entity_read(world, entity, COG_TRANSFORM);
+    const cog_transform *transform = cog_entity_read(world, entity, cog_transform_component());
     CHECK(transform);
     CHECK_EQ_FLOAT(local.x, transform->position.x, 0);
     CHECK_EQ_FLOAT(local.y, transform->position.y, 0);
@@ -133,7 +133,7 @@ TEST(ui_update_lays_a_root_out_in_the_safe_area) {
 
 static void laid_out_in_camera_units(void) {
     cog_entity camera = make_ui(400);
-    cog_camera *c = cog_entity_write(world, camera, COG_CAMERA);
+    cog_camera *c = cog_entity_write(world, camera, cog_camera_component());
     c->viewport = (cog_rect){0.5f, 0, 0.5f, 1};
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
     // A node that is no element is left out, with the element below it.
@@ -221,18 +221,18 @@ static void staying_still(void) {
     const cog_ui_element shown = {.width = 50, .height = 20};
     const cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     // An element that shows nothing, with a mesh of the game's own, which draws.
-    cog_entity child = node_with(root, (const cog_component[]){cog_ui_element_component(), COG_MESH},
+    cog_entity child = node_with(root, (const cog_component[]){cog_ui_element_component(), cog_mesh_component()},
                                  (const void *const[]){&shown, &quad}, 2);
     update_scene = true;
     cog_on_render(render_counting, nullptr);
     // Until the quad is ready and has bounds, then a frame more.
-    while (!cog_entity_read(world, child, COG_BOUNDS)) CHECK(cog_test_step());
+    while (!cog_entity_read(world, child, cog_bounds_component())) CHECK(cog_test_step());
     CHECK(cog_test_step());
     uint64_t allocated = ui_allocations();
     const cog_entity entities[] = {root, child};
     uint64_t versions[2][2];
     for (int i = 0; i < 2; i++) {
-        versions[i][0] = version_of(entities[i], COG_TRANSFORM);
+        versions[i][0] = version_of(entities[i], cog_transform_component());
         versions[i][1] = version_of(entities[i], cog_ui_box_component());
     }
     uploaded = 0;
@@ -240,7 +240,7 @@ static void staying_still(void) {
     CHECK_EQ_UINT(0, uploaded);
     CHECK_EQ_UINT(allocated, ui_allocations());
     for (int i = 0; i < 2; i++) {
-        CHECK_EQ_UINT(versions[i][0], version_of(entities[i], COG_TRANSFORM));
+        CHECK_EQ_UINT(versions[i][0], version_of(entities[i], cog_transform_component()));
         CHECK_EQ_UINT(versions[i][1], version_of(entities[i], cog_ui_box_component()));
     }
     check_rect((cog_rect){0, 0, 50, 20}, box_of(child).rect);

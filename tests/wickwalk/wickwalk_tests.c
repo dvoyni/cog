@@ -735,11 +735,13 @@ static void unloads(void) {
     cog_transform transform = {{empty_cell.x, empty_cell.y, 0}, cog_quat_identity(),
                                {STONE_SIZE, STONE_SIZE, STONE_SIZE}};
     cog_mesh mesh = cog_mesh_get("cog:meshes/cube");
-    cog_command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_NODE, COG_VISIBILITY, COG_MESH, COG_MATERIAL},
-        (const void *const[]){&transform, &(cog_node){.parent = game.stage}, &(cog_visibility){true, LAYER_STONES},
-                              &mesh, &granite},
-        5, nullptr);
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_node_component(),
+                                                               cog_visibility_component(), cog_mesh_component(),
+                                                               cog_material_component()},
+                                       (const void *const[]){&transform, &(cog_node){.parent = game.stage},
+                                                             &(cog_visibility){true, LAYER_STONES}, &mesh, &granite},
+                                       5, nullptr);
     cog_world_submit(game.world, buffer);
     cog_world_drain_buffers(game.world);
     if (!read_at(empty_cell, drawn)) return;
