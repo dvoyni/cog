@@ -708,8 +708,6 @@ typedef struct cog_gfx_text_glyph {
 } cog_gfx_text_glyph;
 
 COG_API COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-COG_API COG_THREADSAFE cog_vec2             cog_gfx_font_measure_text(cog_gfx_font font, const char *text,
-                                                                      const cog_gfx_text_style *style);
 // Glyph by glyph, for game-side UI: carets, selection, custom drawing. Returns the count, at most max_glyphs.
 COG_API COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                                      const cog_gfx_text_style *style,
@@ -723,10 +721,26 @@ typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 COG_API COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
                                                               const cog_gfx_text_style *style);
+// A NULL string keeps the text's own, as a NULL style keeps its style.
 COG_API COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
                                                               const cog_gfx_text_style *style);
 COG_API COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
 COG_API COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
+
+// A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
+// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
+// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+typedef struct cog_gfx_text_info {
+    cog_gfx_font       font;
+    cog_gfx_text_style style;            // as last asked for
+    cog_vec2           size;             // at its style: max_width wide when it wraps
+    cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
+    float              word_width;       // its widest word: the least it wraps to with no word broken
+    float              baseline;         // its first baseline, down from its top
+    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
+} cog_gfx_text_info;
+COG_API COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
 
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
