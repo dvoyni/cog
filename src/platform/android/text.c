@@ -1,10 +1,11 @@
 // Typed text on Android, through CogActivity's hidden field (architecture.md, Input and Platform code; api.md, Input).
 //
-// Text input turned on or off, as the window applies it at the next frame, asks the activity alive to follow it: its
-// followTextInput posts to the UI thread, where the field reads whether text input is on through textInputEnabled and
-// shows or hides the keyboard if it differs from what the field does. So the last post to run follows the last change
-// whatever the order the posts came in, and an activity Android makes again follows it as it is made, even after a
-// change made while no activity lived. Without CogActivity no call is made, and nothing is shown or logged.
+// Text input turned on, off or to another kind, as the window applies it at the next frame, asks the activity alive to
+// follow it: its followTextInput posts to the UI thread, where the field reads the kind's InputType through
+// textInputType, 0 while text input is off, and shows or hides the keyboard if that differs from what the field does,
+// or takes the type and restarts the keyboard's input where only the kind changed. So the last post to run follows the
+// last change whatever the order the posts came in, and an activity Android makes again follows it as it is made, even
+// after a change made while no activity lived. Without CogActivity no call is made, and nothing is shown or logged.
 //
 // The field's watcher, on the UI thread, hands C each edit of its committed text: the code points deleted from the end
 // of what C last saw, then the UTF-8 inserted. C records them, and the action key, under its own lock for the next
@@ -33,8 +34,31 @@ static struct {
     text_edits taken;    // the main thread's: the buffer the last take swapped out, reused by the next
 } edits = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-// Written by the main thread, read by the UI thread.
-static _Atomic bool text_input_enabled;
+// The field's InputType while text input is on, 0 while it is off: written by the main thread, read by the UI thread.
+static _Atomic int32_t text_input_type;
+
+// android.text.InputType's flags, as Android names them.
+enum {
+    TYPE_CLASS_TEXT = 0x1,
+    TYPE_CLASS_NUMBER = 0x2,
+    TYPE_NUMBER_FLAG_DECIMAL = 0x2000,
+    TYPE_TEXT_VARIATION_URI = 0x10,
+    TYPE_TEXT_VARIATION_EMAIL_ADDRESS = 0x20,
+    TYPE_TEXT_VARIATION_PASSWORD = 0x80,
+    TYPE_TEXT_FLAG_NO_SUGGESTIONS = 0x80000,
+};
+
+// Each kind's InputType. Text has no suggestions, so a Latin keyboard commits each letter as it is typed, and neither
+// has a password, which the keyboard so never learns.
+static const int32_t input_types[] = {
+    [COG_TEXT_INPUT_OFF] = 0,
+    [COG_TEXT_INPUT_TEXT] = TYPE_CLASS_TEXT | TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+    [COG_TEXT_INPUT_NUMBER] = TYPE_CLASS_NUMBER,
+    [COG_TEXT_INPUT_DECIMAL] = TYPE_CLASS_NUMBER | TYPE_NUMBER_FLAG_DECIMAL,
+    [COG_TEXT_INPUT_EMAIL] = TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL_ADDRESS | TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+    [COG_TEXT_INPUT_URL] = TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_URI | TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+    [COG_TEXT_INPUT_PASSWORD] = TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD | TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+};
 
 void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length) {
     pthread_mutex_lock(&edits.lock);
@@ -92,16 +116,16 @@ static void ask_to_follow(JNIEnv *env, jobject activity, void *) {
 
 void cog_android_apply_text_input(const cog_window_changes *changes) {
     if (!changes->text_input_set) return;
-    text_input_enabled = changes->text_input;
+    text_input_type = input_types[changes->text_input];
     cog_android_call_activity(ask_to_follow, nullptr);
 }
 
-bool cog_android_text_input_enabled(void) {
-    return text_input_enabled;
+int32_t cog_android_text_input_type(void) {
+    return text_input_type;
 }
 
-jboolean cog_android_native_text_input_enabled(JNIEnv *, jclass) {
-    return text_input_enabled;
+jint cog_android_native_text_input_type(JNIEnv *, jclass) {
+    return text_input_type;
 }
 
 void cog_android_native_text_edited(JNIEnv *env, jclass, jint deleted, jbyteArray inserted) {

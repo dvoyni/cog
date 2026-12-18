@@ -366,7 +366,7 @@ static void dispatch_at_the_input(const char *constructor, const char *type, con
 static void check_typing(void) {
     cog_test_step();
     CHECK(!hidden_input_focused());
-    cog_set_text_input_enabled(true);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     CHECK(hidden_input_focused());
     dispatch_at_the_input("InputEvent", "input", "{data: 'é', inputType: 'insertText'}");
@@ -401,7 +401,7 @@ TEST(on_the_web_text_input_types_the_hidden_inputs_text_and_a_composition_only_a
 
 static void check_enter(void) {
     watched_key = COG_KEY_ENTER;
-    cog_set_text_input_enabled(true);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     CHECK(hidden_input_focused());
     dispatch_key("keydown", "Enter", "Enter", false);
@@ -424,15 +424,55 @@ TEST(on_the_web_enter_in_the_hidden_input_is_a_key_never_text) {
     check_child(&child);
 }
 
+// Each kind gives the hidden input its inputmode and type from the next frame, changed while on too, the input keeping
+// the focus; a password's type is password, so the keyboard neither suggests nor learns it.
+
+// Whether the hidden input's inputmode and type are those given.
+static bool hidden_input_is(const char *input_mode, const char *type) {
+    char script[192];
+    snprintf(script, sizeof script,
+             "const input = document.querySelector('input'); return input.inputMode === '%s' && input.type === '%s';",
+             input_mode, type);
+    return test_web_run_script(script);
+}
+
+static void check_kinds(void) {
+    static const struct {
+        cog_text_input kind;
+        const char *input_mode, *type;
+    } kinds[] = {
+        {COG_TEXT_INPUT_NUMBER, "numeric", "text"}, {COG_TEXT_INPUT_TEXT, "text", "text"},
+        {COG_TEXT_INPUT_DECIMAL, "decimal", "text"}, {COG_TEXT_INPUT_EMAIL, "email", "text"},
+        {COG_TEXT_INPUT_URL, "url", "text"},         {COG_TEXT_INPUT_PASSWORD, "text", "password"},
+    };
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        cog_set_text_input(kinds[i].kind);
+        cog_test_step();
+        CHECK(hidden_input_focused());
+        CHECK(hidden_input_is(kinds[i].input_mode, kinds[i].type));
+    }
+}
+
+TEST_CHILD(web_keyboard_follows_the_kind) {
+    CHECK_EQ_INT(0, run_windowed(check_kinds));
+}
+
+TEST(on_the_web_the_hidden_inputs_inputmode_and_type_follow_the_kind_changed_while_on_too) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_keyboard_follows_the_kind, &child);
+    check_child(&child);
+}
+
 // Off: the hidden input loses focus to the canvas from the next frame, and typing there, keys still read, gives no
 // text; a composition open as it goes off is dropped.
 
 static void check_turning_off(void) {
-    cog_set_text_input_enabled(true);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
     dispatch_at_the_input("CompositionEvent", "compositionstart", "{data: ''}");
     dispatch_at_the_input("InputEvent", "input", "{data: 'に', inputType: 'insertCompositionText', isComposing: true}");
-    cog_set_text_input_enabled(false);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
     CHECK(hidden_input_focused());
     cog_test_step();
     CHECK(!hidden_input_focused());

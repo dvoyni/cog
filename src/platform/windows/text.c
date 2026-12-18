@@ -12,20 +12,46 @@
 // window, the WM_IME_* messages left to DefWindowProcW; only committed text is read. Off, the default, the window has
 // none, as the Go engine's host had it while no field was edited, so no IME takes a game's keys. Turning it off cancels
 // a composition not yet committed. Keys stay keys either way: keys.c reads a key the IME takes by its scancode.
+//
+// Each kind turned on sets the window's input scope, which the touch keyboard and the IME follow, through msctf.dll's
+// SetInputScope, loaded as text input first turns on, so a game links no Text Services library; where it is missing
+// the scope stays the default.
 
 #include "core/core.h"
 #include "platform/platform.h"
 #include "platform/windows/win32.h"
 
 #include <imm.h>
+#include <inputscope.h>
 
 static struct {
     bool on;
     wchar_t high_surrogate; // the first half of a character outside the BMP, waiting for its second; 0 for none
 } text_input;
 
-void cog_windows_set_text_input(bool on) {
+// The window's input scope set to the kind's: a password's keeps the touch keyboard from suggesting or learning it.
+static void set_input_scope(HWND hwnd, cog_text_input kind) {
+    static bool looked_up;
+    static HRESULT(WINAPI * set_scope)(HWND, InputScope);
+    if (!looked_up) {
+        looked_up = true;
+        HMODULE module = LoadLibraryExW(L"msctf.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (module) set_scope = (HRESULT(WINAPI *)(HWND, InputScope))(void *)GetProcAddress(module, "SetInputScope");
+    }
+    static const InputScope scopes[] = {
+        [COG_TEXT_INPUT_TEXT] = IS_DEFAULT,
+        [COG_TEXT_INPUT_NUMBER] = IS_DIGITS,
+        [COG_TEXT_INPUT_DECIMAL] = IS_NUMBER,
+        [COG_TEXT_INPUT_EMAIL] = IS_EMAIL_SMTPEMAILADDRESS,
+        [COG_TEXT_INPUT_URL] = IS_URL,
+        [COG_TEXT_INPUT_PASSWORD] = IS_PASSWORD,
+    };
+    if (set_scope) set_scope(hwnd, scopes[kind]);
+}
+
+void cog_windows_set_text_input(cog_text_input kind) {
     HWND hwnd = cog_windows_window();
+    bool on = kind != COG_TEXT_INPUT_OFF;
     if (text_input.on && !on) {
         HIMC context = ImmGetContext(hwnd);
         if (context) {
@@ -36,6 +62,7 @@ void cog_windows_set_text_input(bool on) {
     text_input.on = on;
     text_input.high_surrogate = 0;
     ImmAssociateContextEx(hwnd, nullptr, on ? IACE_DEFAULT : 0);
+    if (on) set_input_scope(hwnd, kind);
 }
 
 void cog_windows_receive_char(WPARAM wparam) {

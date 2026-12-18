@@ -445,7 +445,7 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Text input turned on or off takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
@@ -480,8 +480,15 @@ COG_THREADSAFE bool        cog_is_key_released(cog_key key);
 COG_THREADSAFE bool        cog_is_key_repeated(cog_key key);   // the system repeated the held key since the previous update; a repeat is never a press
 COG_THREADSAFE const char *cog_key_get_label(cog_key key);   // UTF-8 label in the current layout, or the US name, such as "F1", of a key typing nothing; valid until the next update
 
+// Text input's kinds: each chooses the on-screen keyboard and what the IME offers, where the system has kinds
+typedef enum cog_text_input {
+    COG_TEXT_INPUT_OFF,
+    COG_TEXT_INPUT_TEXT, COG_TEXT_INPUT_NUMBER, COG_TEXT_INPUT_DECIMAL, COG_TEXT_INPUT_EMAIL, COG_TEXT_INPUT_URL,
+    COG_TEXT_INPUT_PASSWORD
+} cog_text_input;
+
 // Text: UTF-8 typed since the previous update, without control keys; valid until the update returns
-COG_THREADSAFE void        cog_set_text_input_enabled(bool enabled);   // default off; enables the IME, shows the on-screen keyboard
+COG_THREADSAFE void        cog_set_text_input(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
 COG_THREADSAFE const char *cog_get_text_input(void);
 
 // Mouse: window pixels, origin at the top left
