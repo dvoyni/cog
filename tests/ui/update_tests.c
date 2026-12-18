@@ -13,6 +13,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 // A cog_test_run body running checks, whose CHECKs return from it.
@@ -295,6 +296,43 @@ TEST_CHILD(ui_removes_an_element) {
 TEST(ui_update_of_a_removed_element_keeps_its_transform_and_takes_its_box) {
     struct test_child child;
     SPAWN(ui_removes_an_element, &child);
+    check_child(&child);
+}
+
+// ---- a value not finite counts as 0, and the ui object logs only the first, with its entity, however many updates
+
+static uint32_t errors_heard;
+static char error_heard[256];
+
+static void hear(void *, cog_log_level level, const char *message) {
+    if (level < COG_LOG_ERROR) return;
+    errors_heard++;
+    snprintf(error_heard, sizeof error_heard, "%s", message);
+}
+
+static void logging_a_mistake_once(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
+    cog_entity child = element(root, (cog_ui_element){.width = NAN, .height = 20});
+    cog_on_log(hear, nullptr);
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    cog_on_log(nullptr, nullptr);
+    check_rect((cog_rect){0, 0, 0, 20}, box_of(child).rect);
+    CHECK_EQ_UINT(1, errors_heard);
+    char expected[64];
+    snprintf(expected, sizeof expected, "entity %u: width", child.index);
+    CHECK(strstr(error_heard, expected));
+}
+
+BODY(logging_a_mistake_once)
+
+TEST_CHILD(ui_logs_a_mistake_once) {
+    run_offscreen(body_logging_a_mistake_once);
+}
+
+TEST(ui_update_counts_a_size_not_finite_as_zero_and_logs_it_once_with_its_entity) {
+    struct test_child child;
+    SPAWN(ui_logs_a_mistake_once, &child);
     check_child(&child);
 }
 
