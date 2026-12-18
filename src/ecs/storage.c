@@ -235,6 +235,12 @@ ecs_table *ecs_table_without(ecs_world *world, ecs_table *table, cog_component c
     return neighbour(world, table, component, false);
 }
 
+void ecs_chunk_stamp_component(ecs_world *world, ecs_table *table, ecs_chunk *chunk, cog_component component) {
+    bool found;
+    uint32_t at = component_at(table, component, &found);
+    if (found) chunk->versions[at] = world->version;
+}
+
 void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component) {
     bool found;
     uint32_t at = component_at(table, component, &found);

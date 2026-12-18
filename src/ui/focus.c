@@ -211,10 +211,11 @@ static void place(ui_object *u, uint32_t i) {
     else let_go(f);
 }
 
-// Moves focus onto the item at i by navigation or a click, telling of it at once.
+// Moves focus onto the item at i by navigation or a click, telling of it at once, and brings it into view.
 static void move_to(ui_object *u, uint32_t i) {
     place(u, i);
     tell_moved(u);
+    cog_ui_scroll_into_view(u->handle, u->items[i].entity);
 }
 
 // The item navigation by action moves focus onto from the item at from: UINT32_MAX for none.
