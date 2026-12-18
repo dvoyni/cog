@@ -2,8 +2,8 @@
 // Render pipelines), read through scene's inspection hook (spec-v0.1.0.md, Testing Decisions) and at probe pixels: the
 // world bounds of boxes under transforms and the frustum's reach, in this process; then, each in a child stepping an
 // offscreen cog_test_run, a thousand entities as one draw, culling to the frustum, entities left out, the order by
-// blend and depth, draws per mesh and material, stale and loading meshes and materials, and blended sprites in tree
-// order.
+// blend and depth, draws per mesh and material, stale and loading meshes and materials, blended sprites in tree
+// order, and blended sprites by cog_draw_order before depth and the tree.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -302,7 +302,8 @@ TEST(hidden_entities_their_children_entities_outside_the_views_layers_and_entiti
     check_child(&child);
 }
 
-// ---- opaque draws first, nearest first; then the others farthest first, their instances back to front
+// ---- opaque draws first, nearest first, whatever their cog_draw_order; then the others farthest first, their
+// instances back to front
 
 // A square of material at depth z.
 static cog_entity at_depth(cog_material material, float z) {
@@ -326,6 +327,13 @@ static void sorting(void) {
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // Moving a's near entity back puts a's draw after c's.
     move_to(scene_world, a_near, (cog_vec3){0, 0, -40});
+    CHECK(cog_test_step());
+    CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
+                {d, 1, {d_mid}}, {f, 1, {f_near}});
+    // cog_draw_order on the opaque ones changes none of their draws.
+    put(scene_world, a_far, COG_DRAW_ORDER, &(cog_draw_order){-5});
+    put(scene_world, b_mid, COG_DRAW_ORDER, &(cog_draw_order){9});
+    put(scene_world, c_mid, COG_DRAW_ORDER, &(cog_draw_order){3});
     CHECK(cog_test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
@@ -607,6 +615,101 @@ TEST_CHILD(reorders_sprites) {
 TEST(two_sprites_at_one_z_draw_in_tree_order_and_reordering_their_nodes_swaps_them) {
     struct test_child child;
     SPAWN(reorders_sprites, &child);
+    check_child(&child);
+}
+
+// ---- cog_draw_order: before depth and the tree for blended entities
+
+// Gives entity a cog_draw_order of order.
+static void draw_order(cog_entity entity, int32_t order) {
+    put(scene_world, entity, COG_DRAW_ORDER, &(cog_draw_order){order});
+}
+
+static void ordering_sprites(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite red = solid(atlas, 255, 0, 0), green = solid(atlas, 0, 255, 0);
+    // 40 wide each, overlapping from -10 to 10, at one z: green, later in the tree, on top.
+    cog_entity a = sprite_at((cog_entity){}, red, -10);
+    cog_entity b = sprite_at((cog_entity){}, green, 10);
+    scene_inspect(true);
+    while (state_of(green.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    PROBE({AT(0, 0), GREEN});
+    cog_material material = material_of(scene_world, a);
+    CHECK_DRAWS({material, 2, {a, b}});
+    // A higher order puts the earlier in the tree on top.
+    draw_order(a, 1);
+    PROBE({AT(-25, 0), RED}, {AT(0, 0), RED}, {AT(25, 0), GREEN});
+    CHECK_DRAWS({material, 2, {b, a}});
+    // Equal orders leave it to the tree again.
+    draw_order(b, 1);
+    PROBE({AT(0, 0), GREEN});
+    CHECK_DRAWS({material, 2, {a, b}});
+    // Then to depth before the tree: the nearer, the higher z, on top.
+    move_to(scene_world, a, (cog_vec3){-10, 0, 1});
+    PROBE({AT(0, 0), RED});
+    CHECK_DRAWS({material, 2, {b, a}});
+    // An order below the other's puts it under, whatever its depth.
+    draw_order(a, -1);
+    PROBE({AT(0, 0), GREEN});
+    CHECK_DRAWS({material, 2, {a, b}});
+}
+
+BODY(ordering_sprites)
+
+TEST_CHILD(orders_sprites) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_ordering_sprites);
+}
+
+TEST(a_higher_draw_order_puts_a_blended_sprite_on_top_and_equal_orders_leave_it_to_depth_then_the_tree) {
+    struct test_child child;
+    SPAWN(orders_sprites, &child);
+    check_child(&child);
+}
+
+// ---- an isometric scene writing z = -y: its tiles sort by z
+
+// Moves tile to x, y, at z = -y, as an isometric game does.
+static void place_tile(cog_entity tile, float x, float y) {
+    move_to(scene_world, tile, (cog_vec3){x, y, -y});
+}
+
+static void sorting_tiles(void) {
+    make_scene_clearing_to((cog_color){255, 0, 255, 255});
+    cog_gfx_atlas atlas = make_atlas();
+    cog_gfx_sprite red = solid(atlas, 255, 0, 0), green = solid(atlas, 0, 255, 0), blue = solid(atlas, 0, 0, 255);
+    // Three 40 by 40 tiles, each overlapping the next, made from the lowest on screen to the highest, so the tree
+    // alone would put the highest on top.
+    cog_entity low = sprite_at((cog_entity){}, red, 0), mid = sprite_at((cog_entity){}, green, 0);
+    cog_entity high = sprite_at((cog_entity){}, blue, 0);
+    place_tile(low, 0, -20);
+    place_tile(mid, 10, 0);
+    place_tile(high, 20, 20);
+    scene_inspect(true);
+    while (state_of(blue.id, &cog_gfx_sprite_resource) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    // The lower on screen covers the higher where they overlap.
+    PROBE({AT(5, -5), RED}, {AT(15, 15), GREEN}, {AT(25, 35), BLUE});
+    cog_material material = material_of(scene_world, low);
+    CHECK_DRAWS({material, 3, {high, mid, low}});
+    // The highest moved lowest draws on top of the rest.
+    place_tile(high, 20, -40);
+    PROBE({AT(15, -25), BLUE}, {AT(5, -5), RED});
+    CHECK_DRAWS({material, 3, {mid, low, high}});
+}
+
+BODY(sorting_tiles)
+
+TEST_CHILD(sorts_tiles) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_sorting_tiles);
+}
+
+TEST(an_isometric_scene_writing_z_as_minus_y_draws_its_tiles_by_z) {
+    struct test_child child;
+    SPAWN(sorts_tiles, &child);
     check_child(&child);
 }
 

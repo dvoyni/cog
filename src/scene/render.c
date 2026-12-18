@@ -14,15 +14,16 @@
 // component. They are kept in tree order, depth first over the forest with its roots in order, then those outside the
 // tree by entity index. It also keeps each camera's visible lights.
 //
-// The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse
-// it: the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to
-// back, then the others back to front, those at one depth in tree order, and batched into instanced draws of entities
-// sharing a mesh and a material. Opaque entities batch whatever their order; the others only in runs, so their order
-// holds. The layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's
-// buffer writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then
-// each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind, so its shader finds its
-// instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its material's instance
-// component, beside the mirror's other columns, and its material's group 1 where the material changes.
+// The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
+// the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
+// then the others by cog_draw_order, then back to front, those at one order and depth in tree order, and batched into
+// instanced draws of entities sharing a mesh and a material. Opaque entities batch whatever their order; the others
+// only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next prepare,
+// since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient light, the
+// lights the view sees, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind,
+// so its shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its
+// material's instance component, beside the mirror's other columns, and its material's group 1 where the material
+// changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -92,7 +93,8 @@ typedef struct prepared {
     cog_mesh mesh;
     cog_material material;
     const scene_mesh *drawn;
-    bool blended;           // its material blends: drawn back to front
+    bool blended;           // its material blends: drawn by draw order, then back to front
+    int32_t draw_order;     // its cog_draw_order's, 0 without one
     cog_component instance; // its material's instance component, 0 for none
     cog_box bounds;
 } prepared;
@@ -297,6 +299,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
         if (sprites) box = scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, box, call);
         box = scene_box_transform(box, world->matrix);
     }
+    const cog_draw_order *draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER);
     uint32_t order = entity.index < r->tree_capacity ? r->tree[entity.index] : UINT32_MAX;
     r->nodes[r->count++] = (prepared){
         .entity = entity,
@@ -307,6 +310,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
         .material = material,
         .drawn = drawn,
         .blended = desc.blend != COG_GFX_BLEND_NONE,
+        .draw_order = draw_orders ? draw_orders[row].order : 0,
         .instance = instance,
         .bounds = box,
     };
@@ -500,10 +504,12 @@ bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
 }
 
 // A node in a view's layout, as it sorts: opaque first, by material and mesh, so those sharing both batch, then front
-// to back; then the others, back to front; those at one depth in tree order, its index in the prepared nodes.
+// to back; then the others, by draw order, then back to front; those at one order and depth in tree order, its index
+// in the prepared nodes.
 typedef struct entry {
     uint32_t index;
     bool blended;
+    int32_t draw_order;
     float depth; // along the view's -Z
     uint64_t material, mesh;
 } entry;
@@ -515,6 +521,8 @@ static int by_entry_order(const void *a_, const void *b_) {
         if (a->material != b->material) return a->material < b->material ? -1 : 1;
         if (a->mesh != b->mesh) return a->mesh < b->mesh ? -1 : 1;
         if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
+    } else if (a->draw_order != b->draw_order) {
+        return a->draw_order < b->draw_order ? -1 : 1;
     } else if (a->depth != b->depth) {
         return a->depth > b->depth ? -1 : 1;
     }
@@ -570,6 +578,7 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
         entries[count++] = (entry){
             .index = i,
             .blended = p->blended,
+            .draw_order = p->draw_order,
             .depth = -cog_mat4_transform_point(v->view, c).z,
             .material = p->material.id,
             .mesh = p->mesh.id,
