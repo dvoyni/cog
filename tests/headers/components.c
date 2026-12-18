@@ -1,6 +1,6 @@
 // A game that registers its components in main(), as a game does, linked statically and against the dynamic library:
-// scene's components hold their public ids, names and sizes, and the game's come after them, in its order. It prints
-// what differs and exits with 1.
+// scene's components hold their public ids, names and sizes, and the game's come after them and scene's one private
+// component, in its order. It prints what differs and exits with 1.
 
 #include "cog_test.h"
 
@@ -31,9 +31,9 @@ int main(void) {
     expect(COG_NODE, "cog_node", sizeof(cog_node));
     expect(COG_SPRITE, "cog_sprite", sizeof(cog_sprite));
     expect(COG_TEXT_DATA, "cog_text_data", sizeof(cog_text_data));
-    if (velocity != COG_TEXT_DATA + 1 || frozen != COG_TEXT_DATA + 2) {
-        printf("the game's components are %u and %u, not %u and %u\n", velocity, frozen, COG_TEXT_DATA + 1,
-               COG_TEXT_DATA + 2);
+    expect(COG_CLIP, "cog_clip", sizeof(cog_clip));
+    if (velocity != COG_CLIP + 2 || frozen != COG_CLIP + 3) {
+        printf("the game's components are %u and %u, not %u and %u\n", velocity, frozen, COG_CLIP + 2, COG_CLIP + 3);
         failures++;
     }
     if (failures) return 1;
