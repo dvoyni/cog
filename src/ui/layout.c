@@ -1,17 +1,19 @@
 // Layout over the flat array (architecture.md, UI, Layout): each element sized on each axis by Go's rules as cog
 // changes them, an overlay's children placed in its content box by their edges, pivots and alignment, a root in its
-// area as in an overlay, and a horizontal's or vertical's children one after another along its main axis, with its
-// gaps, stretched or shrunk to fit and spread by its alignment, and aligned across it, a horizontal's on a baseline.
+// area as in an overlay, a horizontal's or vertical's children one after another along its main axis, with its gaps,
+// stretched or shrunk to fit and spread by its alignment, and aligned across it, a horizontal's on a baseline, and a
+// grid's in its cells, its columns and rows as long as what they hold, its shape chosen where neither is set. A
+// wrapping horizontal breaks into lines at its final width, and a wrapping vertical of a set height into columns by
+// its children's heights with nothing wrapped, each line stretching, shrinking and aligning its own children.
 //
 // Five loops over the array, with no recursion, in Go's order: the first, parents before their children, finds each
 // element's room, its parent's content length where it is known before layout; then along X, and then along Y, so that
 // a height can follow the final width, one from the last item back finds what each counts towards its parent, and its
-// baseline along Y, and one with parents before their children again the final lengths and places.
-// What counts towards the parent and what is taken from it are kept apart: the exact value, or the content with AUTO,
-// counts; a share is of the parent once it is sized, and adds to the exact value. Mistakes stop nothing: a negative
-// size counts as 0 once its share is added, a negative limit, padding or weight as 0, and a value that is not finite,
-// or a layout or alignment that is none of cog's, as 0, the first logged.
-//
+// baseline along Y, and one with parents before their children again the final lengths and places. Counting along X
+// counts each height with nothing wrapped too, which a wrapping vertical breaks its columns by and a grid chooses its
+// shape by. What counts towards the parent and what is taken from it are kept apart: the exact value, or the content with AUTO, counts; a share is of the parent once it is sized, and adds to the
+// exact value. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit, padding or
+// weight as 0, and a value that is not finite, or a layout or alignment that is none of cog's, as 0, the first logged.//
 // A text an element shows is content as its children are (architecture.md, UI, Text in layout): its line, or wrapping
 // its whole line or the width its aspect chose, at least its widest word, and its height at its content box's final
 // width, which it is wrapped at; its block sits in the content box by the element's alignment.
@@ -26,6 +28,11 @@ enum { X, Y };
 
 cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text) = cog_gfx_text_get_info;
 void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) = cog_gfx_text_update;
+
+// What arithmetic leaves past a room and still fits it, Go's: a hundredth of a unit.
+#define STICK_OUT 0.01f
+// How far a grid's width may be from the one it asked for and still be it, Go's: a thousandth of a unit.
+#define HAIR 0.001f
 
 // An element's values along one axis, each finite and known.
 typedef struct axis {
@@ -89,8 +96,7 @@ static uint8_t alignment_of(const ui_item *item, uint8_t alignment, bool *logged
     return 0;
 }
 
-// The axis a layout puts its children one after another along, or -1 for none, an overlay's and, until it is built, a
-// grid's.
+// The axis a layout puts its children one after another along, or -1 for none, an overlay's and a grid's.
 static int main_axis(uint8_t layout) {
     return layout == COG_UI_HORIZONTAL ? X : layout == COG_UI_VERTICAL ? Y : -1;
 }
@@ -180,26 +186,28 @@ static float known_length(const axis *along, float room) {
     if (set == INFINITY) return -1;
     return limit(set, least_in(along, room), most_in(along, room));
 }
-
-// Records along the axis at axis_index what item counts towards its parent: its length with its set edges, and its
-// minimum with them: gives its length without them.
-static float count(ui_item *item, const axis *along, uint32_t axis_index) {
+// The length item asks for along the axis at axis_index, its set edges aside, and in *least the least it can be:
+// between two edges the length the game set, or its content with AUTO, and only the game's minimum.
+static float asked_length(const ui_item *item, const axis *along, uint32_t axis_index, float *least) {
     float room = item->room[axis_index], content = item->content[axis_index];
     float most = most_in(along, room);
-    // Between two edges the length the game set, or its content with AUTO, counts alone, and only the game's minimum.
     if (along->start && along->end) {
-        float least = least_in(along, room);
-        item->size[axis_index] = limit(along->automatic ? content : positive(along->exact), least, most);
-        item->least[axis_index] = least;
-        return item->size[axis_index];
+        *least = least_in(along, room);
+        return limit(along->automatic ? content : positive(along->exact), *least, most);
     }
     float set = set_length(along, room);
-    float least = minimum(along, room, item->content_least[axis_index], set);
+    *least = minimum(along, room, item->content_least[axis_index], set);
     float length = known_length(along, room);
-    if (length < 0) length = limit(set == INFINITY ? content : set, least, most);
-    float edge = 0;
-    if (along->start) edge = positive(edge_in(along->edge_start, along->edge_share_start, room));
-    if (along->end) edge = positive(edge_in(along->edge_end, along->edge_share_end, room));
+    return length >= 0 ? length : limit(set == INFINITY ? content : set, *least, most);
+}
+
+// Records along the axis at axis_index what item counts towards its parent: its length with its set edges, and its
+// minimum with them, between two edges the length alone: gives its length without them.
+static float count(ui_item *item, const axis *along, uint32_t axis_index) {
+    float least, length = asked_length(item, along, axis_index, &least);
+    float edge = 0, room = item->room[axis_index];
+    if (along->start && !along->end) edge = positive(edge_in(along->edge_start, along->edge_share_start, room));
+    if (along->end && !along->start) edge = positive(edge_in(along->edge_end, along->edge_share_end, room));
     item->size[axis_index] = length + edge;
     item->least[axis_index] = least + edge;
     return length;
@@ -213,6 +221,23 @@ static float base_length(const ui_item *item, const axis *along, uint32_t axis_i
     return limit(set == INFINITY ? item->content[axis_index] : set, *least, most_in(along, room));
 }
 
+// The length of item's content box along the axis at axis_index where it is known before layout, its padding taken
+// from the length it has then, or -1.
+static float set_content_length(const ui_item *item, const axis *along, uint32_t axis_index) {
+    float known = known_length(along, item->room[axis_index]);
+    return known < 0 ? -1 : positive(known - along->padding_start - along->padding_end);
+}
+
+// Whether items[i], of layout, breaks its children into lines, each with its own room across its main axis: a
+// wrapping horizontal, and a wrapping vertical whose height is known before layout.
+static bool breaks_lines(const ui_item *items, uint32_t i, uint8_t layout, bool *logged) {
+    if (!(items[i].element->flags & COG_UI_WRAP)) return false;
+    if (layout == COG_UI_HORIZONTAL) return true;
+    if (layout != COG_UI_VERTICAL) return false;
+    axis along = axis_of(&items[i], Y, logged);
+    return set_content_length(&items[i], &along, Y) >= 0;
+}
+
 // How an element sits along an axis along which it shares its room with no sibling: by its own alignment, or else
 // parent_align, its parent's for its children, start where neither is set. Space between is stretch, space around is
 // centre, and a baseline is centre but across a horizontal.
@@ -224,10 +249,10 @@ static uint8_t alignment_across(const axis *along, uint8_t parent_align, uint8_t
     return alignment;
 }
 
-// The final length of item across a line, in an overlay or as a root, where its parent's content box, or its area, is
-// containing long and room is what it has of that, less where it sits on a baseline: between two edges what they leave;
-// otherwise stretched to the room by its weight, or by stretch alignment where it is AUTO with no share, unless one
-// edge places it, and shrunk to the room unless KEEP; within its limits.
+// The final length of item across a line, in an overlay, in a grid's cell or as a root, where its parent's content
+// box, its cell or its area is containing long and room is what it has of that, less where it sits on a baseline:
+// between two edges what they leave; otherwise stretched to the room by its weight, or by stretch alignment where it
+// is AUTO with no share, unless one edge places it, and shrunk to the room unless KEEP; within its limits.
 static float across_length(const ui_item *item, const axis *along, uint32_t axis_index, float containing, float room,
                            uint8_t alignment) {
     float most = most_in(along, containing);
@@ -288,6 +313,26 @@ static float length_of(const ui_item *item, uint32_t axis_index) {
     for (uint32_t child = (i) + 1, child##_n = 0; child##_n < (items)[i].children;                                     \
          child += (items)[child].length, child##_n++)
 
+// The item after the last child of items[i]'s line that begins with the child at first: the next child that starts a
+// line, or the end of items[i]'s subtree.
+static uint32_t line_end(const ui_item *items, uint32_t i, uint32_t first) {
+    uint32_t end = i + items[i].length;
+    if (first >= end) return end;
+    for (uint32_t child = first + items[first].length; child < end; child += items[child].length)
+        if (items[child].starts_line) return child;
+    return end;
+}
+
+// Each line of items[i]'s children, from the child at first to before the item at end: all of them one line unless
+// items[i] breaks them into lines.
+#define EACH_LINE(items, i, first, end)                                                                                \
+    for (uint32_t first = (i) + 1, end = line_end(items, i, first); first < (i) + (items)[i].length;                   \
+         first = end, end = line_end(items, i, first))
+
+// Each child of a line, by index, from the child at first to before the item at end.
+#define EACH_IN_LINE(items, first, end, child)                                                                         \
+    for (uint32_t child = (first); child < (end); child += (items)[child].length)
+
 // The baseline a horizontal whose children align on baselines by parent_align sits child on, from its top, or -1 where
 // it sits it on none: one aligned on it that neither stretches across nor has a share of the height, and has one.
 static float sitting_baseline(const ui_item *child, uint8_t parent_align, bool *logged) {
@@ -298,15 +343,16 @@ static float sitting_baseline(const ui_item *child, uint8_t parent_align, bool *
     return child->first_baseline;
 }
 
-// How far the children of a horizontal reach from the baseline those sitting on it share, at the heights they count.
+// How far the children of a line of a horizontal reach from the baseline those sitting on it share, at the heights
+// they count.
 typedef struct extents {
     bool shared; // whether any sits on it
     float ascent, descent, least_descent;
 } extents;
 
-static extents find_extents(const ui_item *items, uint32_t i, uint8_t align_y, bool *logged) {
+static extents find_extents(const ui_item *items, uint32_t first, uint32_t end, uint8_t align_y, bool *logged) {
     extents found = {0};
-    EACH_CHILD(items, i, child) {
+    EACH_IN_LINE(items, first, end, child) {
         float baseline = sitting_baseline(&items[child], align_y, logged);
         if (baseline < 0) continue;
         found.shared = true;
@@ -317,12 +363,96 @@ static extents find_extents(const ui_item *items, uint32_t i, uint8_t align_y, b
     return found;
 }
 
-// items[i]'s first baseline from its top, at the height it counts, its children's found, along being its values along
-// Y and shared what its children reach from the baseline they share where it is a horizontal: its text's below its top
-// padding; else a vertical's first child's, or a horizontal's, the one its children sit on, or where none does its first
-// child's where that child will lie across it; -1 for none, as an overlay's and a grid's.
-static float find_baseline(const ui_item *items, uint32_t i, uint8_t layout, const axis *along_y,
-                           const extents *shared, bool *logged) {
+// How long the line from the child at first to before the item at end is along its parent's main axis, at the lengths
+// its children count, one after another with gap between, and in *least the least it can be: where the parent is a
+// wrapping horizontal its widest child's least, since a narrower one only breaks into more lines.
+static float line_along(const ui_item *items, uint32_t first, uint32_t end, uint32_t axis_index, float gap,
+                        bool wrapping_horizontal, float *least) {
+    // The sums are doubles, as Go's are: in a room of thousands, a float's sum of a long line's fractions is off by
+    // more than a line's break forgives.
+    double length = 0, sum_least = 0;
+    float widest = 0;
+    uint32_t count = 0;
+    EACH_IN_LINE(items, first, end, child) {
+        length += items[child].size[axis_index];
+        sum_least += items[child].least[axis_index];
+        widest = fmaxf(widest, items[child].least[axis_index]);
+        count++;
+    }
+    double gaps = count > 1 ? (double)gap * (count - 1) : 0;
+    *least = wrapping_horizontal ? widest : (float)(sum_least + gaps);
+    return (float)(length + gaps);
+}
+
+// How long the line from the child at first to before the item at end is across its parent's main axis, at the
+// lengths its children count, and in *least the least it can be: its longest child, or across a horizontal aligning on
+// baselines by align_y what those on its baseline need; where the horizontal wraps its least is its length, since its
+// lines never get shorter.
+static float line_across(const ui_item *items, uint32_t first, uint32_t end, uint32_t axis_index, uint8_t layout,
+                         uint8_t align_y, bool wraps, float *least, bool *logged) {
+    float length = 0;
+    *least = 0;
+    EACH_IN_LINE(items, first, end, child) {
+        length = fmaxf(length, items[child].size[axis_index]);
+        *least = fmaxf(*least, items[child].least[axis_index]);
+    }
+    if (layout != COG_UI_HORIZONTAL || axis_index != Y) return length;
+    extents shared = find_extents(items, first, end, align_y, logged);
+    length = fmaxf(length, shared.ascent + shared.descent);
+    *least = wraps ? length : fmaxf(*least, shared.ascent + shared.least_descent);
+    return length;
+}
+
+// What the lines of items[i]'s children, of layout, give it along the axis at axis_index, in *content, and the least
+// they let it be, in *least, its values along that axis being values: along its main axis its longest line, and
+// across it its lines one after another with its gap between.
+static void measure_lines(const ui_item *items, uint32_t i, uint8_t layout, const axis *values, uint32_t axis_index,
+                          float *content, float *least, bool *logged) {
+    bool wraps = items[i].element->flags & COG_UI_WRAP, along = (int)axis_index == main_axis(layout);
+    uint32_t lines = 0;
+    EACH_LINE(items, i, first, end) {
+        float line_least, length;
+        if (along) {
+            length = line_along(items, first, end, axis_index, values->gap, wraps && layout == COG_UI_HORIZONTAL,
+                                &line_least);
+            *content = fmaxf(*content, length);
+            *least = fmaxf(*least, line_least);
+        } else {
+            length = line_across(items, first, end, axis_index, layout, values->align, wraps, &line_least, logged);
+            *content += length;
+            *least += line_least;
+        }
+        lines++;
+    }
+    if (!along && lines > 1) {
+        *content += values->gap * (float)(lines - 1);
+        *least += values->gap * (float)(lines - 1);
+    }
+}
+
+// Marks which of items[i]'s children begin a line after the first, along the axis at axis_index, its main one: each
+// line holds as many as their lengths before stretching and shrinking and gap between them fit into room, its content
+// length, what sticks out by arithmetic's hair still fitting, and one at least.
+static void break_lines(ui_item *items, uint32_t i, uint32_t axis_index, float room, float gap, bool *logged) {
+    double used = 0;
+    uint32_t count = 0;
+    EACH_CHILD(items, i, child) {
+        axis along = axis_of(&items[child], axis_index, logged);
+        float least, length = base_length(&items[child], &along, axis_index, room, &least);
+        // Lengths are summed first and gaps after, in doubles, as a line is measured, so that what arithmetic leaves
+        // breaks no element sized to its own content.
+        items[child].starts_line = count > 0 && used + length + (double)gap * count > (double)room + STICK_OUT;
+        if (items[child].starts_line) used = 0, count = 0;
+        used += length;
+        count++;
+    }
+}
+
+// items[i]'s first baseline from its top, at the height it counts, its children's found, along_y being its values
+// along Y: its text's below its top padding; else a vertical's first child's, or a horizontal's, the one the children
+// of its first line sit on, or where none does its first child's where that child will lie across that line; -1 for
+// none, as an overlay's and a grid's.
+static float find_baseline(const ui_item *items, uint32_t i, uint8_t layout, const axis *along_y, bool *logged) {
     const ui_item *item = &items[i];
     const axis along = *along_y;
     if (item->baseline >= 0) return along.padding_start + item->baseline;
@@ -330,42 +460,247 @@ static float find_baseline(const ui_item *items, uint32_t i, uint8_t layout, con
     const ui_item *first = &items[i + 1];
     if (layout == COG_UI_VERTICAL)
         return first->first_baseline < 0 ? -1 : along.padding_start + first->first_baseline;
-    if (shared->shared) return along.padding_start + shared->ascent;
+    uint32_t end = line_end(items, i, i + 1);
+    extents shared = find_extents(items, i + 1, end, along.align, logged);
+    if (shared.shared) return along.padding_start + shared.ascent;
     if (first->first_baseline < 0) return -1;
-    float room = positive(item->size[Y] - along.padding_start - along.padding_end);
+    float room = positive(item->size[Y] - along.padding_start - along.padding_end), line = room, least;
+    if (item->element->flags & COG_UI_WRAP)
+        line = line_across(items, i + 1, end, Y, layout, along.align, true, &least, logged);
     axis first_along = axis_of(first, Y, logged);
     uint8_t alignment = alignment_across(&first_along, along.align, layout, Y);
-    float length = across_length(first, &first_along, Y, room, room, alignment);
-    return place(&first_along, along.padding_start, room, length, alignment) + first->first_baseline;
+    float length = across_length(first, &first_along, Y, room, line, alignment);
+    return place(&first_along, along.padding_start, line, length, alignment) + first->first_baseline;
 }
 
-// Grows the lengths of items[i]'s children along the axis at axis_index by spare, split by their weights, none past
-// its most, what one cannot take going to the others.
-static void stretch_line(ui_item *items, uint32_t i, uint32_t axis_index, float spare) {
+// ---- grids
+
+// Each cell of the grid items[i], by index: its children but those left out.
+static uint32_t cell_from(const ui_item *items, uint32_t i, uint32_t child) {
+    uint32_t end = i + items[i].length;
+    while (child < end && items[child].left_out) child += items[child].length;
+    return child;
+}
+
+#define EACH_CELL(items, i, child)                                                                                     \
+    for (uint32_t child = cell_from(items, i, (i) + 1); child < (i) + (items)[i].length;                               \
+         child = cell_from(items, i, child + (items)[child].length))
+
+// Each cell holding one of the first held strips of the grid items[i], by index: the strip's own first cell.
+#define EACH_HOLDER(items, i, held, holder)                                                                            \
+    for (uint32_t holder = cell_from(items, i, (i) + 1), holder##_n = 0; holder##_n < (held);                          \
+         holder = cell_from(items, i, holder + (items)[holder].length), holder##_n++)
+
+static uint32_t count_cells(const ui_item *items, uint32_t i) {
+    uint32_t cells = 0;
+    EACH_CELL(items, i, child) cells++;
+    return cells;
+}
+
+// Gives the grid item the shape of cells children in the columns and rows of given, those the game set or those it
+// chose: a count of 0 is as many as the children take, and with both 0 it has one column.
+static void make_shape(ui_item *item, const uint32_t given[2], uint32_t cells) {
+    uint32_t taken = cells > 0 ? cells - 1 : 0;
+    item->strips[X] = given[X], item->strips[Y] = given[Y];
+    item->fill_axis = X;
+    if (given[X] > 0 && given[Y] > 0) return;
+    if (given[Y] > 0) {
+        item->fill_axis = Y;
+        item->strips[X] = taken / given[Y] + 1;
+        return;
+    }
+    item->strips[X] = given[X] > 0 ? given[X] : 1;
+    item->strips[Y] = taken / item->strips[X] + 1;
+}
+
+// How many columns of cells children make a room's cells nearest the largest child's shape, as Go's: of the count
+// nearest the ideal one and two on either side of it, the gaps aside.
+static uint32_t best_fit_columns(uint32_t cells, const float room[2], const float largest[2]) {
+    double ideal = sqrt((double)cells * room[X] * largest[Y] / ((double)room[Y] * largest[X]));
+    // Every count past the children's is theirs, so an ideal one is held near them.
+    int64_t nearest = (int64_t)fmin(round(ideal), (double)cells + 2);
+    uint32_t best = 1;
+    double smallest = INFINITY;
+    for (int64_t candidate = nearest - 2; candidate <= nearest + 2; candidate++) {
+        uint32_t columns = (uint32_t)(candidate < 1 ? 1 : candidate > cells ? cells : candidate);
+        uint32_t rows = (cells > 0 ? cells - 1 : 0) / columns + 1;
+        double ratio = ((double)room[X] / columns) / ((double)room[Y] / rows);
+        double difference = fabs(log(ratio / ((double)largest[X] / largest[Y])));
+        if (difference < smallest) best = columns, smallest = difference;
+    }
+    return best;
+}
+
+// How many columns or rows length long fit side by side in room with gap between: what sticks out by arithmetic's
+// hair still fitting, one at least, and one for each child at most.
+static uint32_t fitting_strips(uint32_t cells, float room, float length, float gap) {
+    double fitting = cells;
+    // A gap as far below zero as the length is long lets any number fit.
+    if (length + gap > 0) fitting = fmin(((double)room + gap + STICK_OUT) / ((double)length + gap), fitting);
+    return fitting < 1 ? 1 : (uint32_t)fitting;
+}
+
+// Gives the grid items[i], with neither columns nor rows set, the shape it chooses going by width, its content box's,
+// or -1 for none, and by the height set on it, from its children's widths and heights as they count (Go's table):
+// cells shaped like its largest child where both are known, as many columns or rows of it as fit where one is, and
+// near square where neither is or its children give no size to go by.
+static void choose_shape(ui_item *items, uint32_t i, float width, bool *logged) {
+    uint32_t cells = 0;
+    float largest[2] = {0, 0};
+    EACH_CELL(items, i, child) {
+        largest[X] = fmaxf(largest[X], items[child].size[X]);
+        largest[Y] = fmaxf(largest[Y], items[child].size[Y]);
+        cells++;
+    }
+    axis along_x = axis_of(&items[i], X, logged), along_y = axis_of(&items[i], Y, logged);
+    float height = set_content_length(&items[i], &along_y, Y);
+    uint32_t chosen[2] = {0, 0};
+    if (width > 0 && height > 0 && largest[X] > 0 && largest[Y] > 0)
+        chosen[X] = best_fit_columns(cells, (float[2]){width, height}, largest);
+    else if (width >= 0 && height < 0 && largest[X] > 0)
+        chosen[X] = fitting_strips(cells, width, largest[X], along_x.gap);
+    else if (height >= 0 && width < 0 && largest[Y] > 0)
+        chosen[Y] = fitting_strips(cells, height, largest[Y], along_y.gap);
+    else
+        chosen[X] = (uint32_t)ceil(sqrt((double)cells));
+    make_shape(&items[i], chosen, cells);
+}
+
+// Gives the grid items[i] its shape for the children in it: the columns and rows set on it, or else those it chooses,
+// by the width of its content box set on it, or where none is its maximum.
+static void shape_grid(ui_item *items, uint32_t i, bool *logged) {
+    const cog_ui_element *element = items[i].element;
+    if (element->columns || element->rows) {
+        make_shape(&items[i], (uint32_t[2]){element->columns, element->rows}, count_cells(items, i));
+        return;
+    }
+    axis along = axis_of(&items[i], X, logged);
+    float width = set_content_length(&items[i], &along, X), most = most_in(&along, items[i].room[X]);
+    if (width < 0 && most < INFINITY) {
+        float set = limit(most, least_in(&along, items[i].room[X]), most);
+        width = positive(set - along.padding_start - along.padding_end);
+    }
+    choose_shape(items, i, width, logged);
+}
+
+// Which strip along the axis at axis_index, a column along X or a row along Y, the grid item's cellth cell lies in.
+static uint32_t strip_of(const ui_item *item, uint32_t axis_index, uint32_t cell) {
+    uint32_t along_fill = item->strips[item->fill_axis];
+    return axis_index == item->fill_axis ? cell % along_fill : cell / along_fill;
+}
+
+// How many of the grid item's strips along the axis at axis_index hold a cell of its cells.
+static uint32_t strips_held(const ui_item *item, uint32_t axis_index, uint32_t cells) {
+    if (cells == 0) return 0;
+    uint32_t along_fill = item->strips[item->fill_axis];
+    return axis_index == item->fill_axis ? (cells < along_fill ? cells : along_fill) : (cells - 1) / along_fill + 1;
+}
+
+// A walk over a grid's cells that finds, for each, the cell holding its strip: the strip's own first cell, whose index
+// is the strip's.
+typedef struct strip_walk {
+    uint32_t holder, held; // the holding cell, and the strip it holds
+} strip_walk;
+
+static uint32_t holder_of(const ui_item *items, uint32_t i, uint32_t axis_index, uint32_t cell, strip_walk *walk) {
+    uint32_t strip = strip_of(&items[i], axis_index, cell);
+    if (strip < walk->held) *walk = (strip_walk){cell_from(items, i, i + 1), 0};
+    while (walk->held < strip) {
+        walk->holder = cell_from(items, i, walk->holder + items[walk->holder].length);
+        walk->held++;
+    }
+    return walk->holder;
+}
+
+// Gives each strip of the grid items[i] along the axis at axis_index, through the cell holding it, the length of its
+// longest child and the largest least, as they count, and answers how many cells the grid has.
+static uint32_t fill_strips(ui_item *items, uint32_t i, uint32_t axis_index) {
+    uint32_t cells = 0;
+    EACH_CELL(items, i, child) {
+        items[child].strip_length = items[child].strip_least = 0;
+        cells++;
+    }
+    strip_walk walk = {cell_from(items, i, i + 1), 0};
+    uint32_t cell = 0;
+    EACH_CELL(items, i, child) {
+        ui_item *holder = &items[holder_of(items, i, axis_index, cell++, &walk)];
+        holder->strip_length = fmaxf(holder->strip_length, items[child].size[axis_index]);
+        holder->strip_least = fmaxf(holder->strip_least, items[child].least[axis_index]);
+    }
+    return cells;
+}
+
+// What the strips of the grid items[i] along the axis at axis_index give it, in *content, and the least they let it
+// be, in *least: all of them side by side, those no child reaches too, with gap between; a grid that chooses its
+// shape can be left with one column, so its least width is its widest column's.
+static void measure_strips(ui_item *items, uint32_t i, uint32_t axis_index, float gap, float *content, float *least) {
+    uint32_t cells = fill_strips(items, i, axis_index), held = strips_held(&items[i], axis_index, cells);
+    float gaps = gap * (float)(items[i].strips[axis_index] - 1), widest = 0;
+    *content = *least = gaps;
+    EACH_HOLDER(items, i, held, holder) {
+        *content += items[holder].strip_length;
+        *least += items[holder].strip_least;
+        widest = fmaxf(widest, items[holder].strip_least);
+    }
+    const cog_ui_element *element = items[i].element;
+    if (axis_index == X && !element->columns && !element->rows) *least = widest;
+}
+
+// Fits the strips of the grid items[i] along the axis at axis_index into room, its content length, with gap between,
+// and finds where each starts: room to spare is added to each by its length, in equal shares where none has any, and a
+// shortfall is taken from each by its room above its least.
+static void fit_strips(ui_item *items, uint32_t i, uint32_t axis_index, float room, float gap) {
+    uint32_t cells = fill_strips(items, i, axis_index), held = strips_held(&items[i], axis_index, cells);
+    uint32_t total = items[i].strips[axis_index];
+    float free = room - gap * (float)(total - 1), used = 0, above = 0;
+    EACH_HOLDER(items, i, held, index) {
+        used += items[index].strip_length;
+        above += items[index].strip_length - items[index].strip_least;
+    }
+    float start = 0;
+    EACH_HOLDER(items, i, held, index) {
+        ui_item *holder = &items[index];
+        if (used < free) holder->strip_length = used == 0 ? free / (float)total : holder->strip_length * free / used;
+        else if (used > free && above <= used - free) holder->strip_length = holder->strip_least;
+        else if (used > free)
+            holder->strip_length -= (holder->strip_length - holder->strip_least) * (used - free) / above;
+        holder->strip_start = start;
+        start += holder->strip_length + gap;
+    }
+}
+
+// ---- lines
+
+// Grows the lengths of the children of the line from first to before end along the axis at axis_index by spare, split
+// by their weights, none past its most, what one cannot take going to the others.
+static void stretch_line(ui_item *items, uint32_t first, uint32_t end, uint32_t axis_index, float spare) {
     while (spare > 0) {
         float total = 0;
-        EACH_CHILD(items, i, child) {
+        EACH_IN_LINE(items, first, end, child) {
             ui_item *line_item = &items[child];
-            if (line_item->line_weight > 0 && length_of(line_item, axis_index) < line_item->line_most) total += line_item->line_weight;
+            if (line_item->line_weight > 0 && length_of(line_item, axis_index) < line_item->line_most)
+                total += line_item->line_weight;
         }
         if (total == 0) return;
         float per_weight = spare / total;
         // Those whose part reaches past their most stop there, and the rest is split again among the others.
         bool reached = false;
-        EACH_CHILD(items, i, child) {
+        EACH_IN_LINE(items, first, end, child) {
             ui_item *line_item = &items[child];
             float *length = rect_length(&line_item->box.rect, axis_index);
-            if (line_item->line_weight > 0 && *length < line_item->line_most && line_item->line_most - *length <= per_weight * line_item->line_weight) {
+            if (line_item->line_weight > 0 && *length < line_item->line_most &&
+                line_item->line_most - *length <= per_weight * line_item->line_weight) {
                 spare -= line_item->line_most - *length;
                 *length = line_item->line_most;
                 reached = true;
             }
         }
         if (reached) continue;
-        EACH_CHILD(items, i, child) {
+        EACH_IN_LINE(items, first, end, child) {
             ui_item *line_item = &items[child];
             float *length = rect_length(&line_item->box.rect, axis_index);
-            if (line_item->line_weight > 0 && *length < line_item->line_most) *length += per_weight * line_item->line_weight;
+            if (line_item->line_weight > 0 && *length < line_item->line_most)
+                *length += per_weight * line_item->line_weight;
         }
         return;
     }
@@ -377,16 +712,17 @@ static float under(const ui_item *child, uint32_t axis_index, float ceiling) {
     return length <= ceiling || length <= child->line_least ? length : fmaxf(ceiling, child->line_least);
 }
 
-// Shrinks the lengths of items[i]'s children along the axis at axis_index, too long together for room, to fill it as
-// far as their minimums let them: the largest come down until they match the next, and so on, all alike.
-static void shrink_line(ui_item *items, uint32_t i, uint32_t axis_index, float room) {
+// Shrinks the lengths of the children of the line from first to before end along the axis at axis_index, too long
+// together for room, to fill it as far as their minimums let them: the largest come down until they match the next,
+// and so on, all alike.
+static void shrink_line(ui_item *items, uint32_t first, uint32_t end, uint32_t axis_index, float room) {
     // The ceiling all are held to comes down from the largest, past each length and minimum below it in turn: between
     // two of those, what they add up to falls by the ceiling's fall times the count of those held to it.
     float ceiling = 0;
-    EACH_CHILD(items, i, child) ceiling = fmaxf(ceiling, length_of(&items[child], axis_index));
+    EACH_IN_LINE(items, first, end, child) ceiling = fmaxf(ceiling, length_of(&items[child], axis_index));
     while (ceiling > 0) {
         float total = 0, next = 0, held = 0;
-        EACH_CHILD(items, i, child) {
+        EACH_IN_LINE(items, first, end, child) {
             const ui_item *line_item = &items[child];
             float length = length_of(line_item, axis_index);
             total += under(line_item, axis_index, ceiling);
@@ -401,19 +737,20 @@ static void shrink_line(ui_item *items, uint32_t i, uint32_t axis_index, float r
         }
         ceiling = next;
     }
-    EACH_CHILD(items, i, child) {
+    EACH_IN_LINE(items, first, end, child) {
         float *length = rect_length(&items[child].box.rect, axis_index);
         *length = under(&items[child], axis_index, ceiling);
     }
 }
 
-// Sizes and places items[i]'s children along its main axis, at axis_index, in its content box from origin, room long:
-// one after another with its gap between, stretched or shrunk to fit, and spread by its alignment there.
-static void lay_line(ui_item *items, uint32_t i, const axis *parent, uint32_t axis_index, float origin, float room,
-                     bool *logged) {
-    uint32_t count = items[i].children;
-    float gaps = parent->gap * (float)(count - 1), total = 0;
-    EACH_CHILD(items, i, child) {
+// Sizes and places the children of the line from first to before end along their parent's main axis, at axis_index,
+// in its content box from origin, room long, parent being the parent's values: one after another with its gap
+// between, stretched or shrunk to fit, and spread by its alignment there.
+static void lay_line(ui_item *items, uint32_t first, uint32_t end, const axis *parent, uint32_t axis_index,
+                     float origin, float room, bool *logged) {
+    uint32_t count = 0;
+    float total = 0;
+    EACH_IN_LINE(items, first, end, child) {
         ui_item *line_item = &items[child];
         axis along = axis_of(line_item, axis_index, logged);
         float least, length = base_length(line_item, &along, axis_index, room, &least);
@@ -423,34 +760,75 @@ static void lay_line(ui_item *items, uint32_t i, const axis *parent, uint32_t ax
         line_item->line_weight = along.stretch > 0 ? along.stretch : stretched ? 1 : 0;
         *rect_length(&line_item->box.rect, axis_index) = length;
         total += length;
+        count++;
     }
-    if (total < room - gaps) stretch_line(items, i, axis_index, room - gaps - total);
-    if (total > room - gaps) shrink_line(items, i, axis_index, room - gaps);
+    float gaps = parent->gap * (float)(count - 1);
+    if (total < room - gaps) stretch_line(items, first, end, axis_index, room - gaps - total);
+    if (total > room - gaps) shrink_line(items, first, end, axis_index, room - gaps);
     float used = gaps;
-    EACH_CHILD(items, i, child) used += length_of(&items[child], axis_index);
+    EACH_IN_LINE(items, first, end, child) used += length_of(&items[child], axis_index);
     float before, between;
     spread(parent->align ? parent->align : COG_UI_START, fmaxf(room - used, 0), count, &before, &between);
     float position = origin;
     uint32_t index = 0;
-    EACH_CHILD(items, i, child) {
+    EACH_IN_LINE(items, first, end, child) {
         cog_rect *rect = &items[child].box.rect;
         *rect_start(rect, axis_index) = position + before + (float)index++ * between;
         position += *rect_length(rect, axis_index) + parent->gap;
     }
 }
 
-// Sizes and places item along the axis at axis_index in its parent's content box, or a root's area, from origin and
-// containing long, where its parent of parent_layout aligns its children by parent_align; on a baseline shared at ascent
-// from origin where it sits on one at its own sitting.
-static void lay_across(ui_item *item, uint32_t axis_index, float origin, float containing, uint8_t parent_layout,
-                       uint8_t parent_align, float ascent, float sitting, bool *logged) {
+// Sizes and places item along the axis at axis_index where it shares its room with no sibling: in its parent's
+// content box, its cell or a root's area, from origin and containing long, its shares of that, and in its line, from
+// origin too and line long, its parent of parent_layout aligning its children by parent_align; on a baseline shared at
+// ascent from origin where it sits on one at its own sitting.
+static void lay_across(ui_item *item, uint32_t axis_index, float origin, float containing, float line,
+                       uint8_t parent_layout, uint8_t parent_align, float ascent, float sitting, bool *logged) {
     axis along = axis_of(item, axis_index, logged);
     uint8_t alignment = alignment_across(&along, parent_align, parent_layout, axis_index);
-    float room = sitting >= 0 ? containing - (ascent - sitting) : containing;
+    float room = sitting >= 0 ? line - (ascent - sitting) : line;
     float length = across_length(item, &along, axis_index, containing, room, alignment);
     *rect_length(&item->box.rect, axis_index) = length;
     *rect_start(&item->box.rect, axis_index) =
-        sitting >= 0 ? origin + ascent - sitting : place(&along, origin, containing, length, alignment);
+        sitting >= 0 ? origin + ascent - sitting : place(&along, origin, line, length, alignment);
+}
+
+// Sizes and places the children of items[i], of layout, across its lines, along the axis at axis_index, in its
+// content box from origin, room long, parent being its values there: where it breaks them into lines, each line as
+// long as its longest child, a wrapping vertical's columns narrowed by their room above their least where they are
+// too wide together, and the lines one after another from the start with its gap between; otherwise one line, room
+// long. A horizontal's line puts what sits on its baseline there.
+static void lay_lines_across(ui_item *items, uint32_t i, uint8_t layout, const axis *parent, uint32_t axis_index,
+                             float origin, float room, bool *logged) {
+    bool breaks = breaks_lines(items, i, layout, logged), wraps = items[i].element->flags & COG_UI_WRAP;
+    float shortfall = 0, above = 0, least;
+    if (breaks && layout == COG_UI_VERTICAL) {
+        // Columns never widen into room to spare, as a grid's do.
+        uint32_t lines = 0;
+        EACH_LINE(items, i, first, end) {
+            float length = line_across(items, first, end, axis_index, layout, parent->align, wraps, &least, logged);
+            shortfall += length;
+            above += length - least;
+            lines++;
+        }
+        shortfall += parent->gap * (float)(lines - 1) - room;
+    }
+    float position = origin;
+    EACH_LINE(items, i, first, end) {
+        float line = room;
+        if (breaks) {
+            line = line_across(items, first, end, axis_index, layout, parent->align, wraps, &least, logged);
+            if (shortfall > 0) line -= above <= shortfall ? line - least : (line - least) * shortfall / above;
+        }
+        extents shared = {0};
+        if (layout == COG_UI_HORIZONTAL) shared = find_extents(items, first, end, parent->align, logged);
+        EACH_IN_LINE(items, first, end, child) {
+            float sitting = shared.shared ? sitting_baseline(&items[child], parent->align, logged) : -1;
+            lay_across(&items[child], axis_index, position, room, line, layout, parent->align, shared.ascent, sitting,
+                       logged);
+        }
+        position += line + parent->gap;
+    }
 }
 
 // The text item shows, {0} for none: a sprite shows in its place.
@@ -519,13 +897,14 @@ static float ratio_width(ui_item *item, const axis *along, cog_gfx_text text, co
 
 // Adds to *content and *least, along the axis at axis_index, what the text item shows needs: along X its line, or
 // wrapping its whole line or the width its ratio chose, at least its widest word; along Y its height at its content
-// box's width, which it is wrapped at first, written only where that is new. Its block's size too, and along Y the
-// baseline it has at length, the height it counts, sitting in its content box by its alignment.
-static void count_text(ui_item *item, const axis *along, uint32_t axis_index, float *content, float *least,
-                       bool *logged) {
+// box's width, which it is wrapped at first, written only where that is new, or where unwrapped says no width is final
+// yet its height with nothing wrapped, writing nothing. Its block's size too, and along Y the baseline it has at length,
+// the height it counts, sitting in its content box by its alignment.
+static void count_text(ui_item *item, const axis *along, uint32_t axis_index, bool unwrapped, float *content,
+                       float *least, bool *logged) {
     cog_gfx_text text = text_of(item);
     item->text_size[axis_index] = 0;
-    if (axis_index == Y) item->wrapped = -1;
+    if (axis_index == Y && !unwrapped) item->wrapped = -1;
     if (!text.id) return;
     cog_gfx_text_info info = ui_text_get_info(text);
     float ratio = ratio_of(item, logged), length, at_least;
@@ -535,6 +914,9 @@ static void count_text(ui_item *item, const axis *along, uint32_t axis_index, fl
             at_least = info.word_width;
             length = ratio > 0 ? ratio_width(item, along, text, &info, ratio) : info.unwrapped_size.x;
         }
+    } else if (unwrapped) {
+        length = at_least = info.unwrapped_size.y;
+        item->baseline = length > 0 ? info.baseline : -1;
     } else {
         float width = item->box.content.w;
         if (wraps(item) && info.style.max_width != width) {
@@ -576,91 +958,110 @@ static void pad(ui_item *item, uint32_t axis_index, bool *logged) {
     *rect_length(&item->text, axis_index) = item->text_size[axis_index];
 }
 
-// Sizes and places items[i]'s children along the axis at axis_index in its content box, its box being final along it.
-static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, bool *logged) {
-    if (items[i].children == 0) return;
-    uint8_t layout = layout_of(&items[i], logged);
-    axis parent = axis_of(&items[i], axis_index, logged);
-    cog_rect content = items[i].box.content;
-    float origin = *rect_start(&content, axis_index), room = *rect_length(&content, axis_index);
-    if ((int)axis_index == main_axis(layout)) {
-        lay_line(items, i, &parent, axis_index, origin, room, logged);
-    } else {
-        extents shared = {0};
-        if (layout == COG_UI_HORIZONTAL) shared = find_extents(items, i, parent.align, logged);
-        EACH_CHILD(items, i, child) {
-            float sitting = shared.shared ? sitting_baseline(&items[child], parent.align, logged) : -1;
-            lay_across(&items[child], axis_index, origin, room, layout, parent.align, shared.ascent, sitting, logged);
-        }
-    }
-    EACH_CHILD(items, i, child) pad(&items[child], axis_index, logged);
-}
-
 // Records along the axis at axis_index what items[i] counts towards its parent, its children's counted: its content is
-// its children's largest, or along a line their sum with the gaps between, and across a horizontal what those on its
-// baseline need; with its padding. Along Y, its baseline too.
-static void count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool *logged) {
-    uint8_t layout = layout_of(&items[i], logged);
-    extents shared = {0};
-    if (layout == COG_UI_HORIZONTAL && axis_index == Y)
-        shared = find_extents(items, i, alignment_of(&items[i], items[i].element->align_y, logged), logged);
-    axis values = axis_of(&items[i], axis_index, logged);
+// what its lines, or a grid's strips, give it, with its padding. Along X a grid first finds its shape, and a wrapping
+// vertical breaks its columns, by its children's heights with nothing wrapped, which unwrapped asks for along Y before
+// any width is final. Along Y, its baseline too.
+static void count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool unwrapped, bool *logged) {
+    ui_item *item = &items[i];
+    uint8_t layout = layout_of(item, logged);
+    if (axis_index == X && layout == COG_UI_GRID) shape_grid(items, i, logged);
+    if (axis_index == X && layout == COG_UI_VERTICAL && breaks_lines(items, i, layout, logged)) {
+        axis along_y = axis_of(item, Y, logged);
+        break_lines(items, i, Y, set_content_length(item, &along_y, Y), along_y.gap, logged);
+    }
+    axis values = axis_of(item, axis_index, logged);
     float content = 0, content_least = 0;
-    if (!(items[i].element->flags & COG_UI_IGNORE_CHILDREN) && items[i].children > 0) {
-        bool along = (int)axis_index == main_axis(layout);
-        EACH_CHILD(items, i, child) {
-            float size = items[child].size[axis_index], least = items[child].least[axis_index];
-            content = along ? content + size : fmaxf(content, size);
-            content_least = along ? content_least + least : fmaxf(content_least, least);
-        }
-        if (along) {
-            content += values.gap * (float)(items[i].children - 1);
-            content_least += values.gap * (float)(items[i].children - 1);
-        }
-        if (layout == COG_UI_HORIZONTAL && axis_index == Y) {
-            content = fmaxf(content, shared.ascent + shared.descent);
-            content_least = fmaxf(content_least, shared.ascent + shared.least_descent);
-        }
+    if (!(item->element->flags & COG_UI_IGNORE_CHILDREN)) {
+        if (layout == COG_UI_GRID) measure_strips(items, i, axis_index, values.gap, &content, &content_least);
+        else measure_lines(items, i, layout, &values, axis_index, &content, &content_least, logged);
     }
     content = positive(content);
     content_least = positive(content_least);
-    count_text(&items[i], &values, axis_index, &content, &content_least, logged);
-    items[i].content[axis_index] = content + values.padding_start + values.padding_end;
-    items[i].content_least[axis_index] = content_least + values.padding_start + values.padding_end;
-    float length = count(&items[i], &values, axis_index);
-    if (axis_index == Y && items[i].text_size[Y] > 0) {
+    count_text(item, &values, axis_index, unwrapped, &content, &content_least, logged);
+    item->content[axis_index] = content + values.padding_start + values.padding_end;
+    item->content_least[axis_index] = content_least + values.padding_start + values.padding_end;
+    float length = count(item, &values, axis_index);
+    if (axis_index == Y && item->text_size[Y] > 0) {
         // Its text's baseline at the height it counts, its block sitting in its content box by its alignment.
-        items[i].baseline += text_before(&items[i], &values, Y, length - values.padding_start - values.padding_end);
+        item->baseline += text_before(item, &values, Y, length - values.padding_start - values.padding_end);
     }
-    if (axis_index == Y) items[i].first_baseline = find_baseline(items, i, layout, &values, &shared, logged);
+    if (axis_index == Y) item->first_baseline = find_baseline(items, i, layout, &values, logged);
+}
+
+// Sizes and places items[i]'s children along the axis at axis_index in its content box, its box being final there:
+// a grid's in their cells, choosing its shape again along X where it chose one and got another width than it asked
+// for; along a main axis line by line, a wrapping horizontal's broken into lines at its final width first; across one
+// by lay_lines_across.
+static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, bool *logged) {
+    uint8_t layout = layout_of(&items[i], logged);
+    const cog_ui_element *element = items[i].element;
+    axis parent = axis_of(&items[i], axis_index, logged);
+    float origin = *rect_start(&items[i].box.content, axis_index);
+    float room = *rect_length(&items[i].box.content, axis_index);
+    if (layout == COG_UI_GRID) {
+        float least;
+        if (axis_index == X && !element->columns && !element->rows &&
+            fabsf(items[i].box.rect.w - asked_length(&items[i], &parent, X, &least)) > HAIR)
+            choose_shape(items, i, room, logged);
+        fit_strips(items, i, axis_index, room, parent.gap);
+        strip_walk walk = {cell_from(items, i, i + 1), 0};
+        uint32_t cell = 0;
+        EACH_CELL(items, i, child) {
+            const ui_item *holder = &items[holder_of(items, i, axis_index, cell++, &walk)];
+            lay_across(&items[child], axis_index, origin + holder->strip_start, holder->strip_length,
+                       holder->strip_length, layout, parent.align, 0, -1, logged);
+        }
+    } else if ((int)axis_index == main_axis(layout)) {
+        if (layout == COG_UI_HORIZONTAL && breaks_lines(items, i, layout, logged))
+            break_lines(items, i, X, room, parent.gap, logged);
+        EACH_LINE(items, i, first, end) lay_line(items, first, end, &parent, axis_index, origin, room, logged);
+    } else {
+        lay_lines_across(items, i, layout, &parent, axis_index, origin, room, logged);
+    }
+    EACH_CHILD(items, i, child) if (!items[child].left_out) pad(&items[child], axis_index, logged);
 }
 
 void ui_layout(ui_item *items, cog_rect area, bool *logged) {
     uint32_t length = items[0].length;
-    // Rooms known before layout, parents first: a root's is its area.
+    // Rooms known before layout, parents first: a root's is its area, and a grid's cells are not known before layout.
+    // A grid with columns and rows set leaves out the children past its last cell, and all inside them.
     items[0].room[X] = area.w;
     items[0].room[Y] = area.h;
-    items[0].in_line = false;
+    items[0].in_line = items[0].left_out = items[0].starts_line = false;
     for (uint32_t i = 0; i < length; i++) {
-        bool lines = main_axis(layout_of(&items[i], logged)) >= 0;
+        uint8_t layout = layout_of(&items[i], logged);
+        const cog_ui_element *element = items[i].element;
+        uint32_t cells = layout == COG_UI_GRID && element->columns && element->rows
+                             ? (uint32_t)element->columns * element->rows
+                             : UINT32_MAX;
+        uint32_t cell = 0;
+        EACH_CHILD(items, i, child) {
+            items[child].in_line = layout != COG_UI_OVERLAY;
+            items[child].left_out = items[i].left_out || cell++ >= cells;
+            items[child].starts_line = false;
+            if (items[child].left_out) items[child].box = (cog_ui_box){0};
+        }
+        if (items[i].left_out) continue;
         for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
             axis values = axis_of(&items[i], axis_index, logged);
-            float known = known_length(&values, items[i].room[axis_index]);
-            float inside = known < 0 ? -1 : positive(known - values.padding_start - values.padding_end);
-            EACH_CHILD(items, i, child) {
-                items[child].room[axis_index] = inside;
-                items[child].in_line = lines;
-            }
+            float inside = layout == COG_UI_GRID ? -1 : set_content_length(&items[i], &values, axis_index);
+            EACH_CHILD(items, i, child) items[child].room[axis_index] = inside;
         }
     }
     // Then each axis, widths before heights, so a height can follow the final width: what each counts towards its
-    // parent, children first, then the final lengths and places, parents first, a root in its area as an overlay
-    // places a child.
+    // parent, children first, along X its height with nothing wrapped too, then the final lengths and places, parents
+    // first, a root in its area as an overlay places a child.
     for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
-        for (uint32_t i = length; i-- > 0;) count_item(items, i, axis_index, logged);
+        for (uint32_t i = length; i-- > 0;) {
+            if (items[i].left_out) continue;
+            count_item(items, i, axis_index, false, logged);
+            if (axis_index == X) count_item(items, i, Y, true, logged);
+        }
         float origin = axis_index == X ? area.x : area.y, room = axis_index == X ? area.w : area.h;
-        lay_across(&items[0], axis_index, origin, room, COG_UI_OVERLAY, 0, 0, -1, logged);
+        lay_across(&items[0], axis_index, origin, room, room, COG_UI_OVERLAY, 0, 0, -1, logged);
         pad(&items[0], axis_index, logged);
-        for (uint32_t i = 0; i < length; i++) lay_children(items, i, axis_index, logged);
+        for (uint32_t i = 0; i < length; i++)
+            if (!items[i].left_out && items[i].children > 0) lay_children(items, i, axis_index, logged);
     }
 }
