@@ -71,6 +71,7 @@ typedef struct ui {
     ui_item *items;    // the flat array, every root's subtree after the one before
     uint32_t *parents; // each item's parent's index, UINT32_MAX for a root
     uint32_t count, capacity, parent_capacity;
+    bool logged; // whether a mistake in an element was logged: only the first is
 } ui;
 
 static cog_handles objects = {.name = "ui"};
@@ -269,7 +270,7 @@ void cog_ui_update(cog_ui id) {
             for (cog_entity root = element_from(u, nodes[row].first_child); root.index;) {
                 uint32_t start = u->count;
                 gather(u, root);
-                ui_layout(&u->items[start], view.area);
+                ui_layout(&u->items[start], view.area, &u->logged);
                 for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, view);
                 root = element_from(u, node_of(u, root)->next_sibling);
             }
