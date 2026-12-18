@@ -684,6 +684,9 @@ typedef enum cog_macos_key_event {
 // Posts to the application's own queue, read at the next step, the event of the key of code with flags, repeating
 // where repeat, typing typed, UTF-8, or nothing where NULL; a change of the modifiers types nothing.
 void cog_macos_post_key(cog_macos_key_event type, uint16_t code, uint64_t flags, bool repeat, const char *typed);
+// The same event, with no flags and no repeat, made and read at once as the pump reads one, never posted, so it reaches
+// no other application nor the window server.
+void cog_macos_read_made_key(cog_macos_key_event type, uint16_t code, const char *typed);
 
 // The layout changes this process was told of, each counted once its labels were read.
 uint64_t cog_macos_layout_changes(void);
@@ -695,10 +698,16 @@ void cog_macos_unhide(void);
 // their NSStrings.
 bool cog_macos_text_view_responds(void);                       // whether the content view is the first responder
 void cog_macos_insert_text(const char *utf8, bool attributed); // insertText:, an NSAttributedString where attributed
-void cog_macos_mark_text(const char *utf8);                    // setMarkedText:, the caret at its end
+// insertText: replacing the range of location and length UTF-16 units, NSNotFound's location for none.
+void cog_macos_replace_text(const char *utf8, bool attributed, uint64_t location, uint64_t length);
+// setMarkedText:, its selected range location and length UTF-16 units.
+void cog_macos_mark_text(const char *utf8, uint64_t location, uint64_t length);
 void cog_macos_unmark_text(void);                              // unmarkText
 bool cog_macos_has_marked_text(void);                          // hasMarkedText
 uint32_t cog_macos_marked_text_discards(void); // the discardMarkedText calls turning text input off made
+// firstRectForCharacterRange:'s rectangle, and the window's content's, on the screen in points: x, y, width, height.
+void cog_macos_first_rect(double out[4]);
+void cog_macos_content_on_screen(double out[4]);
 #endif
 
 #if TARGET_OS_IOS
