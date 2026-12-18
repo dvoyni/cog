@@ -1563,6 +1563,8 @@ enum {
     COG_UI_KEEP_HEIGHT     = 1 << 11,
     COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
+    COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
+    COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1619,7 +1621,7 @@ typedef struct cog_ui_element {
     cog_insets     padding, edges, edges_share;
     float          gap_x, gap_y, stretch_x, stretch_y;
     float          aspect;                     // width to height; 0 = its sprite's
-    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it and all inside it after layout, unrounded
     cog_material   material;                   // for the sprites inside it, inherited down; 0 = its parent's
     cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
@@ -1658,6 +1660,54 @@ typedef struct cog_ui_looks {
     cog_ui_look looks[4];
 } cog_ui_looks;
 
+// What happened to a target, an element with COG_UI_TARGET, in the order it happened:
+typedef enum cog_ui_interaction_kind {
+    COG_UI_DOWN,           // a press on it
+    COG_UI_UP,             // the release of a press on it, wherever the pointer is
+    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press
+    COG_UI_DOUBLE_CLICK,   // after a COG_UI_CLICK: the second of two whose presses came within the double-click time and the drag threshold
+    COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
+    COG_UI_IN,             // the pointer coming onto it
+    COG_UI_OUT,            // the pointer leaving it, or it being disabled or gone under the pointer
+    COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, or the button pressed again
+    COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
+} cog_ui_interaction_kind;
+
+typedef struct cog_ui_interaction {
+    cog_entity entity;     // the target
+    uint8_t    kind;       // cog_ui_interaction_kind
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT and _DWELL: 0
+    cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box
+    cog_vec2   moved;      // drags: since the last report
+    cog_entity over;       // drags: the target under the pointer, the drop target
+} cog_ui_interaction;
+
+// This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
+// cog_ui_input. Each press and release is tested where it happened against the last layout, and the pointer's arriving
+// and leaving where it is once the update's input is taken.
+COG_API const cog_ui_interaction *cog_ui_get_interactions(cog_ui ui, uint32_t *count);
+// Whether the pointer is over something that blocks it, as the last cog_ui_input left it, or a press is held on a
+// target: the game then keeps the click and the wheel from its world.
+COG_API bool cog_ui_is_pointer_taken(cog_ui ui);
+// entity's visible box in window pixels, as the last cog_ui_update laid it out: its box cut by its clip and its camera's
+// viewport; {0} where it is out of sight, wholly clipped away, drawn into a texture, or no element laid out.
+COG_API cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
+// The target the pointer would hit at window_point, as the last cog_ui_update laid it out, disabled or not; {0} where
+// nothing takes the pointer there, or what does is in no target.
+COG_API cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
+
+// ui's settings, each 0 for its default.
+typedef struct cog_ui_settings {
+    float drag_threshold;      // points, times the window's scale; 0 = 4
+    float double_click_time;   // seconds from press to press; 0 = 0.5
+    float long_press_time;     // seconds; 0 = off
+    float dwell_time;          // seconds; 0 = off
+} cog_ui_settings;
+
+COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
+// A setting below 0 or not finite fails the call, which then changes nothing.
+COG_API void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
                   offsetof(cog_ui_element, layout) == 28 && offsetof(cog_ui_element, columns) == 34 &&
@@ -1670,6 +1720,11 @@ COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, colo
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
                   sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_interaction) == 36 && offsetof(cog_ui_interaction, kind) == 8 &&
+                  offsetof(cog_ui_interaction, button) == 9 && offsetof(cog_ui_interaction, position) == 12 &&
+                  offsetof(cog_ui_interaction, moved) == 20 && offsetof(cog_ui_interaction, over) == 28,
+                  "cog_ui_interaction's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 16, "cog_ui_settings' layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {
     uint32_t offset = chunk->offsets[term + 1];

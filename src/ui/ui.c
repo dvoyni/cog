@@ -73,8 +73,7 @@ uint64_t ui_allocations(void) {
     return allocations;
 }
 
-// Grows an array of capacity items of size to hold count, counting the allocation.
-static void *grow(void *items, uint32_t *capacity, uint32_t count, size_t size) {
+void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size) {
     if (count <= *capacity) return items;
     uint32_t grown = *capacity ? *capacity : 64;
     while (grown < count) grown *= 2;
@@ -83,42 +82,16 @@ static void *grow(void *items, uint32_t *capacity, uint32_t count, size_t size) 
     return cog_realloc(items, grown * size);
 }
 
-// Where a root's area lies: its camera's viewport, from its top left in the camera's units, the area within it, the
-// whole viewport, which a root that covers the screen has, half the viewport's size, which turns a root's box into its
-// position under the camera, and the pixels to a unit, by which boxes lie on whole pixels.
-typedef struct root_view {
-    cog_rect area, whole;
-    cog_vec2 half;
-    float pixels;
-} root_view;
-
-typedef struct ui {
-    cog_ui handle;
-    cog_scene scene;
-    cog_world world;
-    cog_command_buffer buffer;
-    cog_query cameras; // cog_camera and cog_node, read-only
-    cog_query removed; // the rows that lost cog_ui_element
-    cog_query elements; // cog_ui_element and cog_node, read-only, among which free roots are found
-    ui_item *items;    // the flat array, every root's subtree after the one before
-    uint32_t *parents; // each item's parent's index, UINT32_MAX for a root
-    uint32_t count, capacity, parent_capacity;
-    uint32_t kept; // the items the last update left in the array, whose widths wrapped to a ratio are kept
-    bool logged;   // whether a mistake in an element was logged: only the first is
-    bool logged_widths; // whether one text wrapped at two widths was logged: only the first is
-    cog_gfx_sprite white; // cog:sprites/white, which colour panels show, got at the first
-} ui;
-
 static cog_handles objects = {.name = "ui"};
 
 // The live objects, which a scene's is found among.
 static struct {
-    ui **objects;
+    ui_object **objects;
     uint32_t count, capacity;
 } created;
 
 // The object id names, NULL silently for 0, and for a stale one, failing call.
-static ui *find_ui(cog_ui id, const char *call) {
+static ui_object *find_ui(cog_ui id, const char *call) {
     return id.id ? cog_handle_get(&objects, id.id, call, nullptr) : nullptr;
 }
 
@@ -132,7 +105,7 @@ cog_ui cog_ui_create(cog_scene scene) {
             return (cog_ui){};
         }
     }
-    ui *u = cog_alloc_zero(sizeof *u);
+    ui_object *u = cog_alloc_zero(sizeof *u);
     allocations++;
     u->handle = (cog_ui){cog_handle_make(&objects, u)};
     u->scene = scene;
@@ -145,14 +118,14 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->elements = cog_query_create(
         world, (const cog_term[]){{element_component, COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}},
         2);
-    created.objects = grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
+    created.objects = ui_grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
     created.objects[created.count++] = u;
     return u->handle;
 }
 
 void cog_ui_destroy(cog_ui id) {
     if (!id.id) return;
-    ui *u = cog_handle_retire(&objects, id.id, __func__);
+    ui_object *u = cog_handle_retire(&objects, id.id, __func__);
     if (!u) return;
     uint32_t i = 0;
     while (created.objects[i] != u) i++;
@@ -166,21 +139,19 @@ void cog_ui_destroy(cog_ui id) {
     }
     cog_free(u->items);
     cog_free(u->parents);
+    cog_free(u->roots);
+    cog_free(u->interactions);
     cog_free(u);
 }
 
 // The object id names, with its scene usable: NULL otherwise, failing call.
-static ui *usable_ui(cog_ui id, const char *call) {
-    ui *u = find_ui(id, call);
+ui_object *ui_usable(cog_ui id, const char *call) {
+    ui_object *u = find_ui(id, call);
     return u && scene_get_world(u->scene, call).id ? u : nullptr;
 }
 
-void cog_ui_input(cog_ui id) {
-    usable_ui(id, __func__);
-}
-
 // Records into u's buffer the removal of entity's component, where it has it: whether it recorded it.
-static bool remove_present(ui *u, cog_entity entity, cog_component component) {
+static bool remove_present(ui_object *u, cog_entity entity, cog_component component) {
     if (!cog_entity_read(u->world, entity, component)) return false;
     cog_command_buffer_remove(u->buffer, &entity, 1, component);
     return true;
@@ -189,7 +160,7 @@ static bool remove_present(ui *u, cog_entity entity, cog_component component) {
 // Records into u's buffer taking away from entity what ui derived on it, where its mark says it did: its cog_sprite or
 // cog_text, its cog_clip, cog_material and the instance component it copied where ui derived those too, and the mark.
 // Whether it recorded any.
-static bool take_away(ui *u, cog_entity entity) {
+static bool take_away(ui_object *u, cog_entity entity) {
     const ui_shown *shown = cog_entity_read(u->world, entity, shown_component);
     if (!shown) return false;
     if (shown->clipped) remove_present(u, entity, cog_clip_component());
@@ -203,7 +174,7 @@ static bool take_away(ui *u, cog_entity entity) {
 
 // Records into u's buffer taking away the box, and what ui derived, of each entity that lost its element since the
 // last update, and still lacks it: whether it recorded any.
-static bool forget_removed(ui *u) {
+static bool forget_removed(ui_object *u) {
     uint32_t count;
     const cog_chunk *chunks = cog_query_chunks(u->removed, &count);
     bool written = false;
@@ -220,20 +191,20 @@ static bool forget_removed(ui *u) {
 }
 
 // entity's cog_node, which every entity of the tree has.
-static const cog_node *node_of(const ui *u, cog_entity entity) {
+static const cog_node *node_of(const ui_object *u, cog_entity entity) {
     return cog_entity_read(u->world, entity, cog_node_component());
 }
 
 // The first element among link and the siblings after it, {0} for none.
-static cog_entity element_from(const ui *u, cog_entity link) {
+static cog_entity element_from(const ui_object *u, cog_entity link) {
     while (link.index && !cog_entity_read(u->world, link, element_component)) link = node_of(u, link)->next_sibling;
     return link;
 }
 
 // Appends the item of an element under parent, UINT32_MAX for a root, giving its index.
-static uint32_t append(ui *u, cog_entity entity, uint32_t parent) {
-    u->items = grow(u->items, &u->capacity, u->count + 1, sizeof *u->items);
-    u->parents = grow(u->parents, &u->parent_capacity, u->count + 1, sizeof *u->parents);
+static uint32_t append(ui_object *u, cog_entity entity, uint32_t parent) {
+    u->items = ui_grow(u->items, &u->capacity, u->count + 1, sizeof *u->items);
+    u->parents = ui_grow(u->parents, &u->parent_capacity, u->count + 1, sizeof *u->parents);
     // The same entity at the same place as in the last update keeps the width it wrapped its text to a ratio at.
     const ui_item *before = &u->items[u->count];
     ui_ratio ratio = u->count < u->kept && before->entity.index == entity.index &&
@@ -257,7 +228,7 @@ static uint32_t append(ui *u, cog_entity entity, uint32_t parent) {
 
 // Gathers root's subtree of elements into the flat array, depth first, with no recursion: a node that is no element is
 // left out with everything below it.
-static void gather(ui *u, cog_entity root) {
+static void gather(ui_object *u, cog_entity root) {
     uint32_t start = u->count;
     for (uint32_t at = append(u, root, UINT32_MAX);;) {
         cog_entity next = element_from(u, node_of(u, u->items[at].entity)->first_child);
@@ -280,13 +251,14 @@ static void gather(ui *u, cog_entity root) {
 
 // The view of the roots under camera: its viewport in the window, or in its target texture, whose size gives its
 // pixels, in its units, and the window's safe area within it where it draws into the window.
-static root_view view_of(const cog_camera *camera) {
+static ui_view view_of(const cog_camera *camera) {
     cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : cog_get_window_size();
     cog_rect viewport = scene_camera_viewport(camera, size);
     float unit = camera->height && viewport.h ? camera->height / viewport.h : 1;
-    root_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
-                      .half = {viewport.w * unit / 2, viewport.h * unit / 2},
-                      .pixels = 1 / unit};
+    ui_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
+                    .half = {viewport.w * unit / 2, viewport.h * unit / 2},
+                    .pixels = 1 / unit,
+                    .viewport = viewport};
     view.area = view.whole;
     if (!camera->target.id) {
         cog_rect safe = cog_get_window_safe_area();
@@ -326,7 +298,7 @@ static cog_vec2 pivot_in(cog_rect rect, cog_vec2 pivot) {
 }
 
 // item's fit: an unknown one counts as stretch, and the first mistake an object meets is logged.
-static uint8_t fit_of(ui *u, const ui_item *item) {
+static uint8_t fit_of(ui_object *u, const ui_item *item) {
     uint8_t fit = item->element->fit;
     if (fit <= COG_UI_FIT_COVER) return fit;
     if (!u->logged) {
@@ -348,7 +320,7 @@ static cog_rect fitted(cog_rect box, cog_size size, uint8_t fit) {
 
 // Records into u's buffer item's cog_sprite showing sprite over rect in color, where it changed or restamp is set:
 // whether it recorded any. Gives item its anchor, where the sprite's pivot lies.
-static bool derive_sprite(ui *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 pivot, cog_rect rect, cog_color color,
+static bool derive_sprite(ui_object *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 pivot, cog_rect rect, cog_color color,
                           bool restamp) {
     item->anchor = pivot_in(rect, pivot);
     // A sprite of no area shows nothing, where a size of 0 would draw it at its pixels'.
@@ -365,7 +337,7 @@ static bool derive_sprite(ui *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 
 
 // Records into u's buffer item's cog_text showing text in color, where it changed or restamp is set: whether it
 // recorded any. Gives item its anchor, where the text's pivot lies on the block layout placed.
-static bool derive_text(ui *u, ui_item *item, cog_gfx_text text, cog_color color, bool restamp) {
+static bool derive_text(ui_object *u, ui_item *item, cog_gfx_text text, cog_color color, bool restamp) {
     item->anchor = pivot_in(item->text, ui_text_get_info(text).style.pivot);
     const cog_text derived = {.text = text, .color = color};
     bool written = remove_present(u, item->entity, cog_sprite_component());
@@ -401,7 +373,7 @@ static const cog_ui_look *look_for(const cog_ui_looks *looks, uint32_t states) {
 // text telling its text_material from its material, with a copy of the instance component the material's desc names
 // from that item, onto *shown, ui's mark, which it brings up to date: or, where none is set, taking away what ui
 // derived. Whether it recorded any.
-static bool derive_material(ui *u, const ui_item *item, uint32_t from, bool text, ui_shown *shown) {
+static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bool text, ui_shown *shown) {
     bool written = false;
     cog_component copy = 0;
     const void *source = nullptr;
@@ -441,7 +413,7 @@ static bool derive_material(ui *u, const ui_item *item, uint32_t from, bool text
 // is set, in its own space around its anchor, +Y up, and empty where it is wholly clipped away, so it does not change
 // as the element moves; or, where it is not cut, taking away the clip ui derived, as *shown, ui's mark, says. Brings
 // *shown up to date. Whether it recorded any.
-static bool derive_clip(ui *u, ui_item *item, bool cover, ui_shown *shown) {
+static bool derive_clip(ui_object *u, ui_item *item, bool cover, ui_shown *shown) {
     bool before = shown->clipped;
     shown->clipped = item->clipped || cover;
     if (!shown->clipped) return before && remove_present(u, item->entity, cog_clip_component());
@@ -462,7 +434,7 @@ static bool derive_clip(ui *u, ui_item *item, bool cover, ui_shown *shown) {
 // the look for its states replaces them, and the material set nearest at or above it for what it shows; or, where it
 // shows nothing, taking away what ui derived. Whether it recorded any. Gives item its anchor: where what it shows has
 // its pivot, else anchor_of's, free_root saying whether it is a free root.
-static bool derive_shown(ui *u, ui_item *item, bool free_root) {
+static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
     const cog_ui_element *element = item->element;
     item->anchor = anchor_of(item, free_root);
     bool panel = !element->sprite.id && !element->text.id;
@@ -508,14 +480,13 @@ static bool derive_shown(ui *u, ui_item *item, bool free_root) {
 // camera, from view, and any other's under its parent's anchor, +Y up, a transform added where it has none. The
 // position of a free root, where free_root says the subtree is under one, is the game's, a transform at the origin
 // added where it has none.
-static bool write_back(ui *u, uint32_t i, root_view view, bool free_root) {
+static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
     ui_item *item = &u->items[i];
     uint32_t parent = u->parents[i];
     const ui_item *above = parent == UINT32_MAX ? nullptr : &u->items[parent];
     item->tint = multiply(white_for_zero(item->element->tint), above ? above->tint : white);
     // Its own states, ui's, and its parent's, of which a floating element takes none.
-    const cog_ui_state *state = cog_entity_read(u->world, item->entity, state_component);
-    item->states = item->element->states | (state ? state->states : 0) |
+    item->states = item->element->states | item->ui_states |
                    (above && !(item->element->flags & COG_UI_FLOATING) ? above->states : 0);
     item->material_from = item->element->material.id ? i : above ? above->material_from : UINT32_MAX;
     item->text_material_from = item->element->text_material.id ? i : above ? above->text_material_from : UINT32_MAX;
@@ -546,7 +517,7 @@ static bool write_back(ui *u, uint32_t i, root_view view, bool free_root) {
 }
 
 // Logs, once an object, a text that two elements wrapped at two widths in this update, each overwriting the other's.
-static void check_widths(ui *u) {
+static void check_widths(ui_object *u) {
     for (uint32_t i = 0; i < u->count && !u->logged_widths; i++) {
         const ui_item *item = &u->items[i];
         if (item->wrapped < 0) continue;
@@ -566,15 +537,78 @@ static void check_widths(ui *u) {
 }
 
 // Whether parent, an element's, is an orthographic camera, which makes the element a root laid out in its viewport.
-static bool is_camera_root_parent(const ui *u, cog_entity parent) {
+static bool is_camera_root_parent(const ui_object *u, cog_entity parent) {
     const cog_camera *camera = parent.index ? cog_entity_read(u->world, parent, cog_camera_component()) : nullptr;
     return camera && camera->projection == COG_CAMERA_ORTHOGRAPHIC;
 }
 
+// item's offset, or 0 for one not finite, the first mistake an object meets logged.
+static cog_vec2 offset_of(ui_object *u, const ui_item *item) {
+    cog_vec2 offset = item->element->offset;
+    if (isfinite(offset.x) && isfinite(offset.y)) return offset;
+    if (!u->logged) {
+        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: an offset that is not finite counts as 0", item->entity.index);
+        u->logged = true;
+    }
+    return (cog_vec2){};
+}
+
+// Slides each item of the root at start, just laid out, by its offset and its ancestors', unrounded: its box, its
+// content box and its text's block. A free root's own offset does nothing, as the game places it.
+static void slide(ui_object *u, uint32_t start, bool free_root) {
+    for (uint32_t i = start; i < start + u->items[start].length; i++) {
+        ui_item *item = &u->items[i];
+        uint32_t parent = u->parents[i];
+        cog_vec2 own = free_root && parent == UINT32_MAX ? (cog_vec2){} : offset_of(u, item);
+        cog_vec2 above = parent == UINT32_MAX ? (cog_vec2){} : u->items[parent].slid;
+        item->slid = (cog_vec2){above.x + own.x, above.y + own.y};
+        if (!item->slid.x && !item->slid.y) continue;
+        cog_rect *rects[] = {&item->box.rect, &item->box.content, &item->text};
+        for (uint32_t r = 0; r < 3; r++) rects[r]->x += item->slid.x, rects[r]->y += item->slid.y;
+    }
+}
+
+// Reads for each item of the root at start, the root index'th, what cog_ui_input's hit tests need of it, a parent's
+// before its children's, and ui's states as cog_ui_state holds them.
+static void prepare(ui_object *u, uint32_t start, uint32_t root) {
+    for (uint32_t i = start; i < start + u->items[start].length; i++) {
+        ui_item *item = &u->items[i];
+        const cog_ui_element *element = item->element;
+        uint32_t parent = u->parents[i];
+        item->root = root;
+        item->flags = element->flags;
+        item->shows = element->sprite.id || element->text.id || !is_zero(element->color);
+        item->disabled = (element->states & COG_UI_DISABLED) ||
+                         (parent != UINT32_MAX && !(element->flags & COG_UI_FLOATING) && u->items[parent].disabled);
+        const cog_draw_order *order = cog_entity_read(u->world, item->entity, cog_draw_order_component());
+        item->draw_order = order ? order->order : 0;
+        const cog_ui_state *state = cog_entity_read(u->world, item->entity, state_component);
+        item->ui_states = state ? state->states : 0;
+    }
+}
+
+// Lays out the root gathered at start in view, slides and cuts each item, and records the root, which the window's
+// pointer reaches where takes_pointer says, under camera, an orthographic one's entity, {0} for a free root's.
+static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera, int32_t camera_order, bool takes_pointer) {
+    bool free_root = !camera.index;
+    const cog_ui_element *element = u->items[start].element;
+    ui_layout(&u->items[start],
+              free_root ? (cog_rect){} : element->flags & COG_UI_COVER_SCREEN ? view.whole : view.area,
+              free_root ? 0 : view.pixels, &u->logged);
+    slide(u, start, free_root);
+    ui_clip(&u->items[start]);
+    u->roots = ui_grow(u->roots, &u->root_capacity, u->root_count + 1, sizeof *u->roots);
+    u->roots[u->root_count] = (ui_root){.start = start,
+                                        .view = view,
+                                        .takes_pointer = takes_pointer,
+                                        .camera_order = camera_order,
+                                        .camera_index = camera.index};
+    prepare(u, start, u->root_count++);
+}
+
 // Gathers and lays out each free root, an element whose parent is neither an element nor an orthographic camera, at
-// its own size, recording into u's buffer what changed below it: whether it recorded any.
-static bool lay_out_free_roots(ui *u) {
-    bool written = false;
+// its own size.
+static void lay_out_free_roots(ui_object *u) {
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(u->elements, &chunk_count);
     for (uint32_t c = 0; c < chunk_count; c++) {
@@ -586,42 +620,44 @@ static bool lay_out_free_roots(ui *u) {
             if (is_camera_root_parent(u, parent)) continue;
             uint32_t start = u->count;
             gather(u, ids[row]);
-            ui_layout(&u->items[start], (cog_rect){}, 0, &u->logged);
-            ui_clip(&u->items[start]);
-            for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, (root_view){}, true);
+            lay_out(u, start, (ui_view){}, (cog_entity){}, 0, false);
         }
     }
-    return written;
 }
 
 void cog_ui_update(cog_ui id) {
-    ui *u = usable_ui(id, __func__);
+    ui_object *u = ui_usable(id, __func__);
     if (!u) return;
     scene_tree *tree = scene_get_tree(u->scene, __func__);
     scene_tree_settle(tree, ecs_world_get(u->world, __func__));
     bool written = forget_removed(u);
     u->count = 0;
+    u->root_count = 0;
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(u->cameras, &chunk_count);
     for (uint32_t c = 0; c < chunk_count; c++) {
+        const cog_entity *ids = (const cog_entity *)((const char *)chunks[c].base + chunks[c].offsets[0]);
         const cog_camera *cameras = cog_chunk_column(&chunks[c], 0);
         const cog_node *nodes = cog_chunk_column(&chunks[c], 1);
         for (uint32_t row = 0; row < chunks[c].count; row++) {
             if (cameras[row].projection != COG_CAMERA_ORTHOGRAPHIC) continue;
-            root_view view = view_of(&cameras[row]);
+            ui_view view = view_of(&cameras[row]);
             for (cog_entity root = element_from(u, nodes[row].first_child); root.index;) {
                 uint32_t start = u->count;
                 gather(u, root);
-                const cog_ui_element *element = u->items[start].element;
-                ui_layout(&u->items[start], element->flags & COG_UI_COVER_SCREEN ? view.whole : view.area,
-                          view.pixels, &u->logged);
-                ui_clip(&u->items[start]);
-                for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, view, false);
+                lay_out(u, start, view, ids[row], cameras[row].order, !cameras[row].target.id);
                 root = element_from(u, node_of(u, root)->next_sibling);
             }
         }
     }
-    written |= lay_out_free_roots(u);
+    lay_out_free_roots(u);
+    written |= ui_settle_states(u);
+    for (uint32_t r = 0; r < u->root_count; r++) {
+        const ui_root *root = &u->roots[r];
+        bool free_root = !root->camera_index;
+        for (uint32_t i = root->start; i < root->start + u->items[root->start].length; i++)
+            written |= write_back(u, i, root->view, free_root);
+    }
     u->kept = u->count;
     check_widths(u);
     if (written) ecs_command_buffer_apply(u->buffer, __func__);
