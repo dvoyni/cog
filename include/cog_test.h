@@ -53,6 +53,7 @@ COG_API void cog_test_window_close(void);                           // the user 
 COG_API void cog_test_window_minimize(bool minimized);
 COG_API void cog_test_window_scale(float scale);
 COG_API void cog_test_window_safe_area(cog_rect area);
+COG_API void cog_test_window_keyboard_area(cog_rect area);
 COG_API void cog_test_app_suspend(void);
 COG_API void cog_test_app_resume(void);
 COG_API void cog_test_app_low_memory(void);

@@ -144,6 +144,10 @@ void cog_test_window_safe_area(cog_rect area) {
     INJECT(__func__, state.safe_area = area);
 }
 
+void cog_test_window_keyboard_area(cog_rect area) {
+    INJECT(__func__, state.keyboard_area = area);
+}
+
 void cog_test_window_close(void) {
     if (in_body(__func__)) cog_event_record((cog_event){COG_EVENT_CLOSE});
 }
