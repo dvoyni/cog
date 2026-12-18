@@ -546,7 +546,7 @@ Worlds and entities:
 Components:
 
 - A component is a fixed-size value. The game registers its own with `cog_component_register`, by a name, unique, for logs, tools and later saves, and a size, 0 for a tag, which holds no data. No alignment is given: storage starts every component's array 64 bytes aligned, enough for any ordinary C type and SIMD up to AVX-512.
-- Components are registered once per process, so any world may hold any of them. Ids are dense from 1 in registration order, and ecs reserves none by name: scene registers its own before `main()`, at the fixed constants `cog.h` gives them, so they come before any of the game's, and the game's ids are the same on every run that registers them in the same order, linked statically or dynamically. The first components registered allocate nothing, so registering them before `main()` leaves `cog_set_allocator` first. Registering is not thread-safe: it is done from `main()` before `cog_run`, or from the update outside a walk.
+- Components are registered once per process, so any world may hold any of them. Ids are dense from 1 in registration order, and ecs reserves none by name: scene registers its own before `main()`, at the fixed constants `cog.h` gives them, then one of its own that `cog.h` leaves out, the merged row of the mirror (Scene, Instancing), so they come before any of the game's, whose first id is `COG_CLIP + 2`, and the game's ids are the same on every run that registers them in the same order, linked statically or dynamically. The first components registered allocate nothing, so registering them before `main()` leaves `cog_set_allocator` first. Registering is not thread-safe: it is done from `main()` before `cog_run`, or from the update outside a walk.
 - A component's bytes are moved with `memcpy` and cog never follows them, so a component may hold pointers into the game's memory, but none into itself.
 - `cog_component_info` gives any component's name and size. Scene's built-in components are public structs in `cog.h` at fixed sizes and offsets, which a binding mirrors (see Scene).
 - Data that varies in size lives in resources, such as meshes, animations and texts, or in the game's own memory, named by an id in a component. There is no store for it in the world.
@@ -632,7 +632,7 @@ Clips:
 
 - `cog_clip`'s `rect` is a rectangle in the entity's own local space, and cuts that entity alone, not those below it. Its shader keeps a fragment only where the fragment's local position falls inside, so clipped entities still batch with others, and a panel turned in 3D clips right. An entity without `cog_clip` is not clipped.
 - Scene culls an entity whose bounds lie wholly outside its clip.
-- Scene's sprite and text shaders clip, and so does a custom sprite shader through `cog_sprite_sample`. A custom text or mesh shader clips by calling scene's clip helper in `cog:wgsl/scene`.
+- Scene's sprite and text shaders clip, and so does a custom sprite shader through `cog_sprite_sample`. A custom text or mesh shader clips by calling scene's clip helper in `cog:wgsl/scene`, `cog_clip(instance, position)`, with the fragment's position in the entity's local space; it discards the fragment, so the fragment stage calls it after anything that takes derivatives.
 
 Picking:
 

@@ -7,8 +7,9 @@
 //     @group(0) @binding(2) var<storage> instances: array<Gradient>;
 // each read as instances[cog_slot(instance)].
 // The glyph mesh holds each corner's position at location 0, its UV on its atlas's page at location 2, and the page,
-// a u32, at location 7. Its material binds the font's atlas as atlas_texture, a texture_2d_array<f32> whose red
-// channel holds the glyphs, and atlas_sampler.
+// a u32, at location 7; a custom shader passes the position on to its fragment stage and clips with cog:wgsl/scene's
+// cog_clip(instance, position.xy) after cog_text_color. Its material binds the font's atlas as atlas_texture, a
+// texture_2d_array<f32> whose red channel holds the glyphs, and atlas_sampler.
 
 // A text's cog_text_data, 64 bytes, a slot of the binding it shares with sprites.
 struct CogText {
@@ -23,7 +24,7 @@ struct CogText {
 // The mirror's texts, by slot, for a shader including cog:wgsl/scene. cog:shaders/debug, which draws glyphs outside
 // the scene shader contract, defines COG_TEXT_COLOR_ONLY to leave them out.
 //#if !COG_TEXT_COLOR_ONLY
-@group(0) @binding(8) var<storage> texts: array<CogText>;
+@group(0) @binding(7) var<storage> texts: array<CogText>;
 
 // The text of the draw's instance, as its cog_text gives it.
 fn cog_text(instance: u32) -> CogText {

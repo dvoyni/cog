@@ -25,7 +25,7 @@ struct CogSprite {
 }
 
 // The mirror's sprites, by slot.
-@group(0) @binding(8) var<storage> sprites: array<CogSprite>;
+@group(0) @binding(7) var<storage> sprites: array<CogSprite>;
 
 // The sprite of the draw's instance, as its cog_sprite gives it.
 fn cog_sprite(instance: u32) -> CogSprite {
@@ -131,10 +131,14 @@ fn cog_sprite_uv(sprite: CogSprite, uv: vec2f, page: vec2f) -> vec4f {
 
 // The atlas of the draw's instance's sprite at uv on its quad, sliced and wrapped, choosing its mip from the unbroken
 // point so seams read the level their neighbours do; the atlas's padding, filled from the opposite edges for a sprite
-// that wraps, keeps filtering across them right. Its flipbook's current frame while its entity plays one. It takes
-// derivatives, so a fragment stage calls it in uniform control flow, before any discard.
+// that wraps, keeps filtering across them right. Its flipbook's current frame while its entity plays one. It discards
+// the fragment where uv's point, placed as cog_sprite_position places the quad, lies outside its entity's cog_clip. It
+// takes derivatives, so a fragment stage calls it in uniform control flow, before any discard.
 fn cog_sprite_sample(instance: u32, uv: vec2f, atlas: texture_2d_array<f32>, atlas_sampler: sampler) -> vec4f {
     let shown = cog_sprite_frame(instance);
     let at = cog_sprite_uv(shown, uv, vec2f(textureDimensions(atlas)));
-    return textureSampleGrad(atlas, atlas_sampler, at.xy, shown.page, dpdx(at.zw), dpdy(at.zw));
+    let sample = textureSampleGrad(atlas, atlas_sampler, at.xy, shown.page, dpdx(at.zw), dpdy(at.zw));
+    // The quad's point at uv, from (0, 0) at its top left: its corners at ±0.5, +Y up.
+    cog_clip(instance, (vec2f(uv.x - 0.5, 0.5 - uv.y) - shown.pivot) * shown.size);
+    return sample;
 }

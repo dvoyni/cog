@@ -456,37 +456,84 @@ void scene_animation_data_free(scene_animation_data *data);
 
 // What record, an entity's cog_animation_state, gives cog:wgsl/scene's CogAnimations, at the offsets data's pack gave
 // its animations. An animation data's pack left out, as one READY only since, reads as none until the next pack; a
-// stale one fails call. The render callback's.
+// stale one fails call. The update's.
 scene_gpu_animations scene_animations_of(const cog_animation_state *record,
                                          const scene_animation_data *data, const char *call);
 
+// An entity's row of the mirror's entities, cog:wgsl/scene's CogEntity, as WGSL lays it out: the corners of its
+// cog_clip's rectangle in its local space, lowest first, scene_unclipped's for none, what it plays, and its layers,
+// those of its cog_visibility, 1 without one.
+typedef struct scene_gpu_entity {
+    float clip[4];
+    scene_gpu_animations animations;
+    uint32_t layers;
+    uint32_t padding[3];
+} scene_gpu_entity;
+
+// The clip of an entity without cog_clip, which no position lies outside.
+#define scene_unclipped {-3.4e38f, -3.4e38f, 3.4e38f, 3.4e38f}
+
+// SCENE_ENTITY, scene's own component, registered after its public ones: on each entity carrying cog_transform and
+// COG_MESH, so cog_world_transform once derived, its scene_gpu_entity, which cog_scene_update derives after packing its
+// animations.
+enum { SCENE_ENTITY = COG_CLIP + 1 };
+
+// The version table's chunk last stamped component with, 0 where table lacks it.
+static inline uint64_t scene_stamped(const ecs_table *table, const ecs_chunk *chunk, cog_component component) {
+    for (uint32_t i = 0; i < table->component_count; i++)
+        if (table->components[i] == component) return chunk->versions[i];
+    return 0;
+}
+
+// The entity rows a scene derives (entity.c; architecture.md, Scene, Instancing and Clips): its queries, made with the
+// scene and freed with it.
+typedef struct scene_entities scene_entities;
+
+scene_entities *scene_entities_make(cog_world world);
+void scene_entities_free(scene_entities *entities);
+
+// The update's step before world transforms are derived: gives SCENE_ENTITY to each entity carrying cog_transform and
+// COG_MESH, and takes it from those that no longer do, through buffer, applied at once.
+void scene_entities_place(scene_entities *entities, cog_command_buffer buffer);
+
+// The update's step after its animations are packed into data: derives the rows of the chunks whose SCENE_ENTITY,
+// cog_visibility or cog_clip were stamped since its last call, and of those playing animations, whose offsets in data
+// a pack moves, writing and stamping a chunk's only where they differ, so a still entity's row is stamped once.
+void scene_entities_update(scene_entities *entities, const scene_animation_data *data);
+
+// scene_entities_place and scene_entities_update for scene's rows, through scene's own buffer.
+void scene_entities_settle(cog_scene scene, const char *call);
+void scene_entities_derive(cog_scene scene, const scene_animation_data *data, const char *call);
+
+// Whether an entity of row, its mesh's bounds box placed as its sprite places them, lies wholly outside its clip, or
+// its clip is empty: not drawn.
+bool scene_clipped_away(const scene_gpu_entity *row, cog_box box);
+
 // The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
-// column, in which each chunk of the world's that draws, an entity carrying cog_world_transform and COG_MESH, has a
-// range of slots, its row's slot being its range's start plus its row. Its columns, and what each slot holds, as
-// cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; the layers of the entity's cog_visibility, a u32, 1
-// without one; its scene_gpu_animations, a CogAnimations, zero playing nothing; and, as cog:wgsl/sprite reads it,
-// its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it, its cog_text_data, a CogText, of the same size,
-// copied only for the chunks that carry either. Beside them, a buffer per instance
+// column, in which each chunk of the world's that draws, an entity carrying cog_world_transform, COG_MESH and
+// SCENE_ENTITY, has a range of slots, its row's slot being its range's start plus its row. Its columns, and what each
+// slot holds, as cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; its SCENE_ENTITY, a CogEntity; and, as
+// cog:wgsl/sprite reads it, its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it, its cog_text_data, a
+// CogText, of the same size, copied only for the chunks that carry either. Beside them, a buffer per instance
 // component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
 // component, else zeros.
 typedef enum scene_column {
-    SCENE_COLUMN_WORLD,     // @group(0) @binding(5) world_transforms
-    SCENE_COLUMN_LAYERS,    // @group(0) @binding(6) layers
-    SCENE_COLUMN_ANIMATION, // @group(0) @binding(7) animations
-    SCENE_COLUMN_SPRITE_OR_TEXT, // @group(0) @binding(8) sprites, cog:wgsl/sprite's, or texts, cog:wgsl/text's
+    SCENE_COLUMN_WORLD,          // @group(0) @binding(5) world_transforms
+    SCENE_COLUMN_ENTITY,         // @group(0) @binding(6) entities
+    SCENE_COLUMN_SPRITE_OR_TEXT, // @group(0) @binding(7) sprites, cog:wgsl/sprite's, or texts, cog:wgsl/text's
     SCENE_COLUMN_COUNT,
 } scene_column;
 
 // The terms of the mirror's query, which its chunks give columns in.
 typedef enum scene_mirror_term {
-    SCENE_MIRROR_WORLD,      // cog_world_transform
-    SCENE_MIRROR_MESH,       // cog_mesh
-    SCENE_MIRROR_MATERIAL,   // cog_material, optional
-    SCENE_MIRROR_VISIBILITY, // cog_visibility, optional
-    SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
-    SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
-    SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
-    SCENE_MIRROR_TEXT,       // cog_text_data, optional
+    SCENE_MIRROR_WORLD,     // cog_world_transform
+    SCENE_MIRROR_MESH,      // cog_mesh
+    SCENE_MIRROR_ENTITY,    // SCENE_ENTITY
+    SCENE_MIRROR_MATERIAL,  // cog_material, optional
+    SCENE_MIRROR_BOUNDS,    // cog_bounds, optional
+    SCENE_MIRROR_ANIMATION, // cog_animation_state, optional
+    SCENE_MIRROR_SPRITE,    // cog_sprite_data, optional
+    SCENE_MIRROR_TEXT,      // cog_text_data, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes.
@@ -501,10 +548,9 @@ scene_mirror *scene_mirror_make(cog_world world);
 void scene_mirror_free(scene_mirror *mirror);
 
 // The frame's uploads, at its first draw, after the scene's update: gives each chunk that draws a range, and copies,
-// a copy per column per chunk, each column of a chunk new to its range, or stamped since its last copy, or, for the
-// animations, whose CogAnimations changed, as the update's packing of data, the frame's animation data, moves them.
-// Every chunk is copied again after a device loss, and when the buffers grow. The render callback's.
-void scene_mirror_sync(scene_mirror *mirror, const scene_animation_data *data, const char *call);
+// a copy per column per chunk, each column of a chunk new to its range, or stamped since its last copy. Every chunk is
+// copied again after a device loss, and when the buffers grow. The render callback's.
+void scene_mirror_sync(scene_mirror *mirror, const char *call);
 
 // The chunks the last sync mirrored, each with its range's first slot in *starts; valid until the world's next drain
 // or scene update.
