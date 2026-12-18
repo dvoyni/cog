@@ -1173,6 +1173,7 @@ enum {
     COG_TRANSFORM = 1,
     COG_NODE,
     COG_VISIBILITY,
+    COG_DRAW_ORDER,
     COG_MESH,
     COG_MATERIAL,
     COG_CAMERA,
@@ -1201,6 +1202,12 @@ typedef struct cog_visibility {
     bool     visible;   // hidden also hides the nodes below it
     uint32_t layers;    // drawn by cameras whose layers share a bit
 } cog_visibility;
+
+// An entity's place among blended entities, which draw by order, then back to front, then in tree order; an entity
+// without it has order 0. Opaque entities draw front to back whatever it says. Not a layer, which is a bitmask.
+typedef struct cog_draw_order {
+    int32_t order;   // a higher one draws later, on top
+} cog_draw_order;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -1327,6 +1334,7 @@ COG_STATIC_ASSERT(sizeof(cog_light) == 40 && offsetof(cog_light, color) == 4 && 
 COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotation) == 12 &&
                   offsetof(cog_transform, scale) == 28, "cog_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
+COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
