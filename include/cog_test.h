@@ -60,6 +60,11 @@ COG_API void cog_test_app_suspend(void);
 COG_API void cog_test_app_resume(void);
 COG_API void cog_test_app_low_memory(void);
 
+// Clicks entity's centre with the left button, as cog_ui_get_window_rect gives it from the last layout: injects a mouse
+// move there, a press and a release, which the next step's cog_ui_input takes as a click in one update. False, failing,
+// injecting nothing, where entity is out of sight, or the pointer would hit another target or none there.
+COG_API bool cog_test_ui_click(cog_ui ui, cog_entity entity);
+
 // With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
 // Silence while the app is suspended, its voices holding their places. Returns the frames written.
 COG_API uint32_t cog_test_audio_render(float *samples, uint32_t frames);
