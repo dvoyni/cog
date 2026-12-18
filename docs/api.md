@@ -1851,6 +1851,23 @@ enum {
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
 };
 
+// An element's layout, how it places its children: an overlay in its content box, a horizontal from left to right, a
+// vertical from top to bottom, a grid in cells.
+enum { COG_UI_OVERLAY, COG_UI_HORIZONTAL, COG_UI_VERTICAL, COG_UI_GRID };
+
+// An alignment, where children sit in the room their parent has to spare along an axis and how it is spread among
+// them; along a horizontal's or vertical's main axis its own, and across it, or in an overlay, each child's as a line
+// of one. 0 is start in align_x and align_y, and the parent's in align_self_x and align_self_y.
+enum {
+    COG_UI_START = 1,
+    COG_UI_CENTER,
+    COG_UI_END,
+    COG_UI_STRETCH,         // along: AUTO children with no share and no stretch weight stretch by 1; across: they fill
+    COG_UI_SPACE_BETWEEN,   // across: stretch
+    COG_UI_SPACE_AROUND,    // across: centre
+    COG_UI_BASELINE,        // across a horizontal: on one baseline, one with none centred; elsewhere: centre
+};
+
 // Written by the game, beside cog_node. Sizes are in the world units of the camera its root is under. Zero is zero:
 // with no COG_UI_AUTO_* flag a size of 0 is 0, so a zeroed element is 0×0. An element whose parent is an orthographic
 // camera is a root, laid out in that camera's viewport, inside the window's safe area where the camera draws into the
@@ -1860,9 +1877,9 @@ typedef struct cog_ui_element {
     cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
     cog_color      color;
     uint32_t       flags;                      // COG_UI_*
-    uint8_t        layout;                     // overlay, horizontal, vertical, grid; 0 = overlay
-    uint8_t        align_x, align_y;           // its children's
-    uint8_t        align_self_x, align_self_y; // its own; 0 = as its parent says
+    uint8_t        layout;                     // COG_UI_OVERLAY, _HORIZONTAL, _VERTICAL or _GRID; 0 = overlay
+    uint8_t        align_x, align_y;           // its children's, COG_UI_START to COG_UI_BASELINE; 0 = start
+    uint8_t        align_self_x, align_self_y; // its own across its parent's line; 0 = as its parent says
     uint16_t       columns, rows;              // a grid's; 0 = it chooses
     float          width, height, width_share, height_share;   // an exact value is added to its share of the parent
     float          min_width, min_height, min_width_share, min_height_share;   // 0 = its content's
