@@ -1,6 +1,6 @@
 // The mouse: moves the system measured itself, recorded with their own delta, and on macOS AppKit's events posted to
 // the application's own queue: the position in window pixels, the delta, also while the cursor is locked, five buttons
-// and wheel notches (api.md, Input; architecture.md, Input: Mouse).
+// and wheel notches, the moves and buttons listed in the ordered events (api.md, Input; architecture.md, Input: Mouse).
 // cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
@@ -8,30 +8,40 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
+
+#include <stdio.h>
+#include <string.h>
 
 static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
     CHECK_EQ_FLOAT(expected.x, actual.x, 1e-4f);
     CHECK_EQ_FLOAT(expected.y, actual.y, 1e-4f);
 }
 
-// A move the system measured places the mouse and adds its own delta, not the move from the last position; a delta
-// alone leaves the position.
+// A move the system measured places the mouse and adds its own delta, not the move from the last position, and is
+// listed; a delta alone, or a measured move where the mouse is, leaves the position and lists nothing.
 
 TEST_CHILD(records_measured_motion) {
+    char events[256];
     cog_input_mouse_motion((cog_vec2){10, 20}, (cog_vec2){7, -3});
     cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){3, 1});
     cog_input_snapshot();
     check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
     check_vec2((cog_vec2){10, -2}, cog_get_mouse_delta());
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("move left 10,20 mouse | move left 40,5 mouse", events);
     cog_input_mouse_delta((cog_vec2){2, 6});
+    cog_input_mouse_motion((cog_vec2){40, 5}, (cog_vec2){1, 1});
     cog_input_snapshot();
     check_vec2((cog_vec2){40, 5}, cog_get_mouse_position());
-    check_vec2((cog_vec2){2, 6}, cog_get_mouse_delta());
+    check_vec2((cog_vec2){3, 7}, cog_get_mouse_delta());
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("", events);
     cog_input_snapshot();
     check_vec2((cog_vec2){}, cog_get_mouse_delta());
 }
 
-TEST(a_measured_move_reads_its_position_and_its_own_delta_and_a_delta_alone_leaves_the_position) {
+TEST(a_measured_move_reads_its_position_and_its_own_delta_and_is_listed_and_a_delta_alone_leaves_the_position) {
     struct test_child child;
     SPAWN(records_measured_motion, &child);
     CHECK_EQ_STR("", child.output);
@@ -188,10 +198,11 @@ TEST(while_the_cursor_is_locked_posted_motion_reads_in_the_delta_and_the_positio
     check_child(&child);
 }
 
-// Each of the five buttons, posted down and up in one step: pressed and released, not down; then none of the three.
+// Each of the five buttons, posted down and up in one step: pressed and released, not down, and listed as a press and
+// a release at the mouse; then none of the three.
 
 static bool pressed[COG_MOUSE_BUTTON_COUNT], released[COG_MOUSE_BUTTON_COUNT], down[COG_MOUSE_BUTTON_COUNT],
-    others[COG_MOUSE_BUTTON_COUNT], later[COG_MOUSE_BUTTON_COUNT];
+    others[COG_MOUSE_BUTTON_COUNT], later[COG_MOUSE_BUTTON_COUNT], listed[COG_MOUSE_BUTTON_COUNT];
 
 static int body_clicking_each_button(void *) {
     cog_test_step();
@@ -202,6 +213,12 @@ static int body_clicking_each_button(void *) {
         pressed[button] = cog_is_mouse_button_pressed(button);
         released[button] = cog_is_mouse_button_released(button);
         down[button] = cog_is_mouse_button_down(button);
+        char events[256], expected[128];
+        describe_input_events(events, sizeof events);
+        cog_vec2 at = cog_get_mouse_position();
+        snprintf(expected, sizeof expected, "press %1$s %2$g,%3$g mouse | release %1$s %2$g,%3$g mouse",
+                 input_button_names[button], (double)at.x, (double)at.y);
+        listed[button] = strcmp(events, expected) == 0;
         for (cog_mouse_button other = COG_MOUSE_LEFT; other < COG_MOUSE_BUTTON_COUNT; other++)
             if (other != button) others[button] |= cog_is_mouse_button_pressed(other);
         cog_test_step();
@@ -215,6 +232,7 @@ TEST_CHILD(posts_each_button) {
     for (cog_mouse_button button = COG_MOUSE_LEFT; button < COG_MOUSE_BUTTON_COUNT; button++) {
         CHECK(pressed[button] && released[button]);
         CHECK(!down[button] && !others[button] && !later[button]);
+        CHECK(listed[button]);
     }
 }
 

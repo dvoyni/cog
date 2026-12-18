@@ -41,3 +41,7 @@ void cog_web_watch_pointer(void) {
 [[clang::export_name("cog_web_touch_up")]] void cog_web_touch_up(int32_t id) {
     cog_input_touch_up((uint32_t)id);
 }
+
+[[clang::export_name("cog_web_touch_cancel")]] void cog_web_touch_cancel(int32_t id) {
+    cog_input_touch_cancel((uint32_t)id);
+}

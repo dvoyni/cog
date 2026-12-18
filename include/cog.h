@@ -340,6 +340,24 @@ COG_API COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled)
 // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
+// Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
+// listed once, mouse set. A focus loss cancels every button and finger held, as does a cancelled touch its finger, and
+// turning touch driving the mouse off cancels the left button the finger held, touch 0.
+typedef enum cog_input_event_kind {
+    COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
+    COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
+} cog_input_event_kind;
+
+typedef struct cog_input_event {
+    uint8_t  kind;       // cog_input_event_kind
+    uint8_t  button;     // cog_mouse_button; a finger's is the left one
+    bool     mouse;      // the mouse's: its own, or the first finger's while it drives the mouse
+    uint64_t touch;      // the finger's cog_touch id; 0 for the mouse's own
+    cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
+} cog_input_event;
+
+COG_API COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
+
 // Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open; on the web, a pad
 // connects only once it has been used on the page, as browsers show it.
 #define COG_GAMEPAD_COUNT 4
