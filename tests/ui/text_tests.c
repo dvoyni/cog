@@ -4,9 +4,9 @@
 // text with an aspect wrapped at the narrowest width that ratio allows, searched again only once its string changes,
 // and its block placed in a larger box by the element's alignment. Measured with Go's stand-in font, each character 10
 // wide and a line 20 high, its baseline 15 below the line's top. Most are Go's tests at 6986f91c
-// (libs/ui/wrappedtext_test.go and baseline_test.go), with their numbers, but where cog's rules changed, which each
-// says: Go's labels were centred down their box where cog's sit at its top, and its elements were sized by their
-// content where cog's need AUTO.
+// (libs/ui/wrappedtext_test.go, baseline_test.go and gridpixel_test.go), with their numbers, but where cog's rules
+// changed, which each says: Go's labels were centred down their box where cog's sit at its top, and its elements were
+// sized by their content where cog's need AUTO.
 
 #include "ui/ui.h"
 #include "cog.h"
@@ -140,7 +140,7 @@ static uint32_t add_wrapped(tree *t, uint32_t parent, const char *string, cog_ui
 
 static void lay_out(tree *t, uint32_t root, cog_rect area) {
     bool logged = false;
-    ui_layout(&t->items[root], area, &logged);
+    ui_layout(&t->items[root], area, 1, &logged);
     CHECK(!logged);
 }
 
@@ -475,4 +475,29 @@ TEST(layout_shapes_a_grid_by_a_height_from_its_texts_unwrapped) {
     CHECK_EQ_FLOAT(t.items[cells[0]].box.rect.y, t.items[cells[2]].box.rect.y, 0);
     CHECK(t.items[cells[2]].box.rect.x > t.items[cells[0]].box.rect.x);
     CHECK_EQ_FLOAT(60, t.items[cells[0]].box.rect.h, 0);
+}
+
+// Go's TestAGridsCellsAreSizedByVisualsAtAScale, at 150% as at 100%: the text's column gives by its room above its
+// widest word, as the box's by all of it, and the text is as tall as it is at the width in units its column got; a
+// share of its cell, 16 by 10 units, which is 24 by 15 pixels, has a part of a pixel rounded up.
+TEST(layout_sizes_a_grids_cells_by_their_texts_at_a_scale) {
+    use_stand_ins();
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 2,
+                                         .width = 120});
+    uint32_t text = add_wrapped(&t, root, words(20), (cog_ui_element){});
+    uint32_t wide = add(&t, root, (cog_ui_element){.width = 40, .height = 10});
+    add(&t, root, (cog_ui_element){.width = 10, .height = 10});
+    uint32_t share = add(&t, root, (cog_ui_element){.width_share = 0.35f, .height_share = 1});
+    bool logged = false;
+    ui_layout(&t.items[root], screen, 1.5f, &logged);
+    CHECK(!logged);
+    check_rect((cog_rect){0, 0, 104, 40}, t.items[text].box.rect);
+    check_rect((cog_rect){104, 0, 16, 10}, t.items[wide].box.rect);
+    CHECK_EQ_FLOAT(104, t.items[share].box.rect.x, 1e-4f);
+    CHECK_EQ_FLOAT(40, t.items[share].box.rect.y, 1e-4f);
+    CHECK_EQ_FLOAT(9 / 1.5f, t.items[share].box.rect.w, 1e-4f);
+    CHECK_EQ_FLOAT(10, t.items[share].box.rect.h, 1e-4f);
+    check_rect((cog_rect){0, 0, 120, 50}, t.items[root].box.rect);
 }
