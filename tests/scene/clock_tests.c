@@ -220,7 +220,7 @@ static const char scene_wgsl[] =
 static void reading_the_scene(void) {
     // Two cameras, each a pass: the first draws layer 1 over blue, the second layer 2 over it.
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
                 (const void *const[]){&(cog_transform){.rotation.w = 1, .scale = {1, 1, 1}},
                                       &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .layers = 2, .order = 1,
                                                     .keep_color = true}},
@@ -231,7 +231,7 @@ static void reading_the_scene(void) {
                                                                      .instance_component = sized_component(16)});
     // The time in each pass, and the ambient light in the first.
     square((cog_entity){}, -150, 0, material);
-    put(scene_world, square((cog_entity){}, 150, 0, material), COG_VISIBILITY,
+    put(scene_world, square((cog_entity){}, 150, 0, material), cog_visibility_component(),
         &(cog_visibility){.visible = true, .layers = 2});
     const float ambient_mode[] = {1, 0, 0, 0};
     put(scene_world, square((cog_entity){}, 0, 0, material), sized_component(16), ambient_mode);

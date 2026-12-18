@@ -27,10 +27,9 @@ struct scene_sounds {
     cog_query moved; // the emitters with a world transform in chunks where either changed
 };
 
-static const cog_term moved_emitters[] = {{COG_SOUND_EMITTER, COG_TERM_READONLY | COG_TERM_CHANGED},
-                                          {COG_WORLD_TRANSFORM, COG_TERM_READONLY | COG_TERM_CHANGED}};
-
 scene_sounds *scene_sounds_make(cog_world world) {
+    const cog_term moved_emitters[] = {{scene_components.sound_emitter, COG_TERM_READONLY | COG_TERM_CHANGED},
+                                       {scene_components.world_transform, COG_TERM_READONLY | COG_TERM_CHANGED}};
     scene_sounds *sounds = cog_alloc_zero(sizeof *sounds);
     sounds->world = world;
     sounds->moved = cog_query_create(world, moved_emitters, 2);
@@ -59,9 +58,9 @@ static void move_emitters(scene_sounds *sounds) {
 static cog_quat world_rotation(cog_world world, cog_entity entity) {
     cog_quat rotation = cog_quat_identity();
     while (entity.index) {
-        const cog_transform *transform = cog_entity_read(world, entity, COG_TRANSFORM);
+        const cog_transform *transform = cog_entity_read(world, entity, scene_components.transform);
         if (transform) rotation = cog_quat_mul(transform->rotation, rotation);
-        const cog_node *links = cog_entity_read(world, entity, COG_NODE);
+        const cog_node *links = cog_entity_read(world, entity, scene_components.node);
         entity = links ? links->parent : (cog_entity){};
     }
     return rotation;

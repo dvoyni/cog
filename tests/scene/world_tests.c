@@ -15,21 +15,22 @@
 TEST(destroying_a_scene_leaves_its_worlds_entities_and_a_new_scene_may_be_made_over_it) {
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
-    cog_component components[] = {COG_NODE, COG_TRANSFORM, COG_CAMERA};
+    cog_component components[] = {cog_node_component(), cog_transform_component(), cog_camera_component()};
     cog_entity parent = entity_in(world, components, (const void *const[]){&(cog_node){}, nullptr, nullptr}, 1);
-    cog_entity entity = entity_in(
-        world, components,
-        (const void *const[]){&(cog_node){.parent = parent}, &(cog_transform){.position = {1, 2, 3}, .scale = {1, 1, 1}},
-                              &(cog_camera){.order = 2}},
-        3);
+    cog_entity entity = entity_in(world, components,
+                                  (const void *const[]){&(cog_node){.parent = parent},
+                                                        &(cog_transform){.position = {1, 2, 3}, .scale = {1, 1, 1}},
+                                                        &(cog_camera){.order = 2}},
+                                  3);
     cog_scene_update(scene);
     cog_scene_destroy(scene);
     CHECK(!scene_is_live(scene, nullptr));
     CHECK(cog_entity_is_alive(world, parent));
     CHECK(cog_entity_is_alive(world, entity));
-    CHECK_EQ_FLOAT(2, ((const cog_transform *)cog_entity_read(world, entity, COG_TRANSFORM))->position.y, 0);
-    CHECK_EQ_INT(2, ((const cog_camera *)cog_entity_read(world, entity, COG_CAMERA))->order);
-    CHECK(same_entity(parent, ((const cog_node *)cog_entity_read(world, entity, COG_NODE))->parent));
+    CHECK_EQ_FLOAT(2, ((const cog_transform *)cog_entity_read(world, entity, cog_transform_component()))->position.y,
+                   0);
+    CHECK_EQ_INT(2, ((const cog_camera *)cog_entity_read(world, entity, cog_camera_component()))->order);
+    CHECK(same_entity(parent, ((const cog_node *)cog_entity_read(world, entity, cog_node_component()))->parent));
     cog_scene again = cog_scene_create(world);
     CHECK(again.id);
     CHECK(scene_is_live(again, nullptr));
@@ -97,7 +98,7 @@ TEST(a_second_scene_over_a_world_is_refused_and_logged_and_handle_0_is_ignored_s
 TEST(an_update_settles_nodes_a_buffer_of_the_games_made_under_an_entity) {
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
-    cog_component components[] = {COG_NODE};
+    cog_component components[] = {cog_node_component()};
     cog_entity parent = entity_in(world, components, (const void *const[]){&(cog_node){}}, 1);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_entity child;
@@ -105,7 +106,7 @@ TEST(an_update_settles_nodes_a_buffer_of_the_games_made_under_an_entity) {
                                        &child);
     drain(world, buffer);
     cog_scene_update(scene);
-    CHECK(same_entity(child, ((const cog_node *)cog_entity_read(world, parent, COG_NODE))->first_child));
+    CHECK(same_entity(child, ((const cog_node *)cog_entity_read(world, parent, cog_node_component()))->first_child));
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }

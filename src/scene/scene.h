@@ -10,6 +10,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Scene's components' ids (architecture.md, ECS, Components), registered at the first cog_scene_create in the process,
+// in this order, its public ones, which cog.h's id functions give, then entity, its own: 0 before.
+typedef struct scene_component_ids {
+    cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
+        animation_state, world_transform, bounds, sprite_data, text_data, clip;
+    // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
+    // once derived, its scene_gpu_entity, which cog_scene_update derives after packing its animations.
+    cog_component entity;
+} scene_component_ids;
+
+extern scene_component_ids scene_components;
+
 // Whether entity is alive in scene's world, with its component in *value, a pointer into its chunk valid as
 // cog_entity_read's, NULL where it lacks it: false for scene 0 or an entity not alive, silently, and for a stale scene
 // or a call from a background job's item, failing call. The calls on entities' first step.
@@ -21,7 +33,7 @@ bool scene_entity_get(cog_scene scene, cog_entity entity, cog_component componen
 void scene_entity_put(cog_scene scene, cog_entity entity, cog_component component, const void *value);
 
 // The tree (tree.c; architecture.md, Scene, The tree): the roots of scene's world's nodes, in order, and the queries
-// of a REMOVED and a CHANGED term on COG_NODE its settle reads, made with the scene, so no node's arrival or departure
+// of a REMOVED and a CHANGED term on cog_node its settle reads, made with the scene, so no node's arrival or departure
 // after it is missed, and freed with it.
 typedef struct scene_tree {
     cog_entity first_root, last_root; // {0} for none
@@ -53,9 +65,9 @@ void scene_derive(cog_scene scene, const char *call);
 
 // The queries cameras, lights and picking keep (camera.c, light.c, pick.c), made with the scene and freed with it.
 typedef enum scene_query {
-    SCENE_QUERY_CAMERAS, // COG_CAMERA, read-only
-    SCENE_QUERY_LIGHTS,  // COG_LIGHT and COG_WORLD_TRANSFORM, read-only
-    SCENE_QUERY_PICKS,   // COG_BOUNDS and COG_WORLD_TRANSFORM, read-only, and COG_VISIBILITY where there is one
+    SCENE_QUERY_CAMERAS, // cog_camera, read-only
+    SCENE_QUERY_LIGHTS,  // cog_light and cog_world_transform, read-only
+    SCENE_QUERY_PICKS,   // cog_bounds and cog_world_transform, read-only, and cog_visibility where there is one
     SCENE_QUERY_COUNT,
 } scene_query;
 
@@ -473,11 +485,6 @@ typedef struct scene_gpu_entity {
 // The clip of an entity without cog_clip, which no position lies outside.
 #define scene_unclipped {-3.4e38f, -3.4e38f, 3.4e38f, 3.4e38f}
 
-// SCENE_ENTITY, scene's own component, registered after its public ones: on each entity carrying cog_transform and
-// COG_MESH, so cog_world_transform once derived, its scene_gpu_entity, which cog_scene_update derives after packing its
-// animations.
-enum { SCENE_ENTITY = COG_CLIP + 1 };
-
 // The version table's chunk last stamped component with, 0 where table lacks it.
 static inline uint64_t scene_stamped(const ecs_table *table, const ecs_chunk *chunk, cog_component component) {
     for (uint32_t i = 0; i < table->component_count; i++)
@@ -492,11 +499,11 @@ typedef struct scene_entities scene_entities;
 scene_entities *scene_entities_make(cog_world world);
 void scene_entities_free(scene_entities *entities);
 
-// The update's step before world transforms are derived: gives SCENE_ENTITY to each entity carrying cog_transform and
-// COG_MESH, and takes it from those that no longer do, through buffer, applied at once.
+// The update's step before world transforms are derived: gives cog_scene_entity to each entity carrying cog_transform
+// and cog_mesh, and takes it from those that no longer do, through buffer, applied at once.
 void scene_entities_place(scene_entities *entities, cog_command_buffer buffer);
 
-// The update's step after its animations are packed into data: derives the rows of the chunks whose SCENE_ENTITY,
+// The update's step after its animations are packed into data: derives the rows of the chunks whose cog_scene_entity,
 // cog_visibility or cog_clip were stamped since its last call, and of those playing animations, whose offsets in data
 // a pack moves, writing and stamping a chunk's only where they differ, so a still entity's row is stamped once.
 void scene_entities_update(scene_entities *entities, const scene_animation_data *data);
@@ -510,13 +517,13 @@ void scene_entities_derive(cog_scene scene, const scene_animation_data *data, co
 bool scene_clipped_away(const scene_gpu_entity *row, cog_box box);
 
 // The GPU mirror (mirror.c; architecture.md, Scene, Instancing): the per-entity data render reads, a storage buffer per
-// column, in which each chunk of the world's that draws, an entity carrying cog_world_transform, COG_MESH and
-// SCENE_ENTITY, has a range of slots, its row's slot being its range's start plus its row. Its columns, and what each
-// slot holds, as cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; its SCENE_ENTITY, a CogEntity; and, as
-// cog:wgsl/sprite reads it, its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it, its cog_text_data, a
-// CogText, of the same size, copied only for the chunks that carry either. Beside them, a buffer per instance
-// component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's value of the
-// component, else zeros.
+// column, in which each chunk of the world's that draws, an entity carrying cog_world_transform, cog_mesh and
+// cog_scene_entity, has a range of slots, its row's slot being its range's start plus its row. Its columns, and what
+// each slot holds, as cog:wgsl/scene reads it: a world transform's matrix, a mat4x4f; its cog_scene_entity, a
+// CogEntity; and, as cog:wgsl/sprite reads it, its cog_sprite_data, a CogSprite, or else, as cog:wgsl/text reads it,
+// its cog_text_data, a CogText, of the same size, copied only for the chunks that carry either. Beside them, a buffer
+// per instance component a material names, @group(0) @binding(2) instances for the materials naming it: the entity's
+// value of the component, else zeros.
 typedef enum scene_column {
     SCENE_COLUMN_WORLD,          // @group(0) @binding(5) world_transforms
     SCENE_COLUMN_ENTITY,         // @group(0) @binding(6) entities
@@ -528,7 +535,7 @@ typedef enum scene_column {
 typedef enum scene_mirror_term {
     SCENE_MIRROR_WORLD,      // cog_world_transform
     SCENE_MIRROR_MESH,       // cog_mesh
-    SCENE_MIRROR_ENTITY,     // SCENE_ENTITY
+    SCENE_MIRROR_ENTITY,     // cog_scene_entity
     SCENE_MIRROR_MATERIAL,   // cog_material, optional
     SCENE_MIRROR_BOUNDS,     // cog_bounds, optional
     SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
@@ -635,8 +642,8 @@ uint32_t scene_waiting_take(scene_waiting *waiting);
 
 void scene_waiting_free(scene_waiting *waiting);
 
-// Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites): the queries and the waiting entities a scene keeps
-// to derive what its world's cog_sprite components need, made with the scene and freed with it.
+// Sprites (sprite.c; api.md, scene; architecture.md, Scene, Sprites): the queries and the waiting entities a scene
+// keeps to derive what its world's cog_sprite components need, made with the scene and freed with it.
 typedef struct scene_sprites scene_sprites;
 
 scene_sprites *scene_sprites_make(cog_world world);

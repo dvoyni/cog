@@ -48,11 +48,11 @@ func scenarioStart(size uint32) {
 		C.free(unsafe.Pointer(name))
 	}
 	terms := cArray[C.cog_term](2)
-	terms[0].component, terms[1].component = C.COG_TRANSFORM, velocityID
+	terms[0].component, terms[1].component = C.cog_transform_component(), velocityID
 	walkers = C.cog_query_create(world, &terms[0], 2)
 	C.free(unsafe.Pointer(&terms[0]))
 	components = cArray[C.cog_component](3)
-	components[0], components[1], components[2] = C.COG_TRANSFORM, C.COG_SPRITE, velocityID
+	components[0], components[1], components[2] = C.cog_transform_component(), C.cog_sprite_component(), velocityID
 	values = cArray[unsafe.Pointer](3)
 	values[0], values[1], values[2] = unsafe.Pointer(&transforms[0]), unsafe.Pointer(&sprites[0]), unsafe.Pointer(&velocities[0])
 
@@ -61,7 +61,7 @@ func scenarioStart(size uint32) {
 	view[0].projection, view[0].height = C.COG_CAMERA_ORTHOGRAPHIC, viewHeight
 	viewValue := cArray[unsafe.Pointer](1)
 	viewValue[0] = unsafe.Pointer(&view[0])
-	camera := C.cog_component(C.COG_CAMERA)
+	camera := C.cog_camera_component()
 	C.cog_command_buffer_create_entities(buffer, 1, &camera, &viewValue[0], 1, nil)
 	C.cog_world_submit(world, buffer)
 	C.cog_world_drain_buffers(world)

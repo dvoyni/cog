@@ -84,7 +84,8 @@ static cog_entity colored(float x, float y, float z, cog_material material, floa
     const cog_transform transform = {{x, y, z}, cog_quat_identity(), {100, 100, 1}};
     const cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     const float color[4] = {r, g, b, a};
-    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)},
+    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
+                                               cog_material_component(), sized_component(16)},
                        (const void *const[]){&transform, &quad, &material, color}, 4);
 }
 
@@ -201,8 +202,8 @@ static void drawing_a_shadow(void) {
     // Nearer, drawn only by the shadow pass; and a wide one behind it, only by the color pass.
     colored(0, 0, -10, material_from(&(cog_material_desc){.shader = shadow}), 1, 1, 1, 1);
     cog_entity behind = colored(
-        0, 0, -50, material_from(&(cog_material_desc){.shader = color, .instance_component = sized_component(16)}), 1, 0,
-        0, 1);
+        0, 0, -50, material_from(&(cog_material_desc){.shader = color, .instance_component = sized_component(16)}), 1,
+        0, 0, 1);
     transform_of(scene_world, behind)->scale = (cog_vec3){400, 100, 1};
     scene_inspect(true);
     CHECK(settle_shader(shadow) && settle_shader(color));
@@ -412,8 +413,8 @@ static void drawing_with_state(void) {
     PROBE({AT(-250, 0), RED}, {AT(-150, 0), BLUE}, {AT(-50, 0), RED}, {AT(40, 0), RED}, {AT(90, 0), GREEN},
           {AT(140, 0), GREEN}, {AT(190, 0), RED}, {AT(240, 0), GREEN}, {AT(290, 0), GREEN});
     // With the default depth test and writes, the nearer red entities hide the green ones where they overlap.
-    put(scene_world, through, COG_MATERIAL, &farther);
-    put(scene_world, nearer, COG_MATERIAL, &plain);
+    put(scene_world, through, cog_material_component(), &farther);
+    put(scene_world, nearer, cog_material_component(), &plain);
     PROBE({AT(90, 0), RED}, {AT(140, 0), GREEN}, {AT(240, 0), RED}, {AT(290, 0), GREEN});
 }
 
@@ -545,8 +546,8 @@ static void render_refused(void *, cog_gfx_texture target) {
 
 static void refusing(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    refused.plain = make_entity((const cog_component[]){COG_TRANSFORM}, nullptr, 1);
-    refused.stale = make_entity((const cog_component[]){COG_TRANSFORM}, nullptr, 1);
+    refused.plain = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
+    refused.stale = make_entity((const cog_component[]){cog_transform_component()}, nullptr, 1);
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
     cog_command_buffer_destroy_entities(buffer, &refused.stale, 1);
     drain(scene_world, buffer);

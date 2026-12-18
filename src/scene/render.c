@@ -171,9 +171,9 @@ scene_render *scene_render_make(cog_world world) {
     r->world = world;
     r->mirror = scene_mirror_make(world);
     // Those that draw, as the mirror's.
-    static const cog_term animated[] = {{COG_ANIMATION_STATE, COG_TERM_READONLY},
-                                        {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
-                                        {COG_MESH, COG_TERM_READONLY}};
+    const cog_term animated[] = {{scene_components.animation_state, COG_TERM_READONLY},
+                                        {scene_components.world_transform, COG_TERM_READONLY},
+                                        {scene_components.mesh, COG_TERM_READONLY}};
     r->animated = cog_query_create(world, animated, 3);
     r->time_scale = 1;
     r->updated_at = cog_loop_time();
@@ -324,7 +324,8 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
 // The links of an alive entity of world, NULL for one outside the tree.
 static const cog_node *links_of(ecs_world *world, cog_entity entity) {
     const ecs_record *record = ecs_entity_record(world, entity);
-    const char *column = record && record->table ? ecs_chunk_column(record->table, record->chunk, COG_NODE) : nullptr;
+    const char *column =
+        record && record->table ? ecs_chunk_column(record->table, record->chunk, scene_components.node) : nullptr;
     return column ? (const cog_node *)(column + (size_t)record->row * sizeof(cog_node)) : nullptr;
 }
 
@@ -392,7 +393,7 @@ static void keep_visible_lights(cog_world world, scene_render *r) {
     r->lights.camera_count = 0;
     for (uint32_t i = 0; i < r->cameras.count; i++) {
         cog_entity entity = r->cameras.entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
+        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_size size = camera->target.id ? texture_size(camera->target, 0, nullptr) : cog_gfx_target_size();
         view v;
@@ -991,7 +992,7 @@ void cog_scene_render_forward(cog_scene scene, cog_gfx_texture target) {
     cog_world world = scene_get_world(scene, call);
     for (uint32_t i = 0; i < cameras->count; i++) {
         cog_entity entity = cameras->entities[i];
-        const cog_camera *camera = cog_entity_read(world, entity, COG_CAMERA);
+        const cog_camera *camera = cog_entity_read(world, entity, scene_components.camera);
         if (!camera) continue;
         cog_gfx_texture drawn = camera->target.id ? camera->target : target;
         cog_color clear = camera->clear_color;

@@ -56,7 +56,7 @@ static cog_gfx_sprite quadrants(cog_gfx_atlas atlas) {
 
 // entity's cog_sprite_data in world, NULL for none.
 static const cog_sprite_data *data_of(cog_world world, cog_entity entity) {
-    return cog_entity_read(world, entity, COG_SPRITE_DATA);
+    return cog_entity_read(world, entity, cog_sprite_data_component());
 }
 
 TEST(an_update_gives_a_sprite_entity_the_quad_its_atlass_material_and_its_cog_sprite_data_its_pixel_size_for_size_0) {
@@ -130,7 +130,7 @@ TEST(an_entitys_own_material_stays_while_a_sprite_material_of_another_atlas_is_r
     cog_entity custom = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                moved = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                reference = sprite_entity(world, quadrants(second), (cog_vec2){0, 0}, 0, 0);
-    change_component(world, custom, COG_MATERIAL, &own, true);
+    change_component(world, custom, cog_material_component(), &own, true);
     cog_scene_update(scene);
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, custom).id);
@@ -155,12 +155,12 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
                custom = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
                kept = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0),
                destroyed = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0);
-    change_component(world, custom, COG_MATERIAL, &own, true);
+    change_component(world, custom, cog_material_component(), &own, true);
     cog_scene_update(scene);
     cog_material sprite_material = material_of(world, plain);
     CHECK(sprite_material.id && sprite_material.id != own.id);
-    change_component(world, plain, COG_SPRITE, nullptr, false);
-    change_component(world, custom, COG_SPRITE, nullptr, false);
+    change_component(world, plain, cog_sprite_component(), nullptr, false);
+    change_component(world, custom, cog_sprite_component(), nullptr, false);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_command_buffer_destroy_entities(buffer, &destroyed, 1);
     cog_world_submit(world, buffer);
@@ -175,12 +175,13 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK(!data_of(world, custom));
     // Its transform stays; and the sprite entity left alone keeps all it had.
-    CHECK(cog_entity_read(world, plain, COG_TRANSFORM));
+    CHECK(cog_entity_read(world, plain, cog_transform_component()));
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, kept).id);
     CHECK_EQ_UINT(sprite_material.id, material_of(world, kept).id);
     CHECK(data_of(world, kept));
     // Given cog_sprite again, it draws again.
-    change_component(world, plain, COG_SPRITE, &(cog_sprite){quadrants(atlas), {0, 0}, {255, 255, 255, 255}}, true);
+    change_component(world, plain, cog_sprite_component(),
+                     &(cog_sprite){quadrants(atlas), {0, 0}, {255, 255, 255, 255}}, true);
     cog_scene_update(scene);
     CHECK_EQ_UINT(sprite_material.id, material_of(world, plain).id);
     CHECK(data_of(world, plain));
@@ -229,7 +230,7 @@ TEST(a_mesh_set_on_a_sprite_entity_holds_until_its_cog_sprite_next_changes) {
     cog_entity entity = sprite_entity(world, quadrants(atlas), (cog_vec2){0, 0}, 0, 0);
     cog_scene_update(scene);
     cog_mesh plane = cog_mesh_get("cog:meshes/plane");
-    *(cog_mesh *)cog_entity_write(world, entity, COG_MESH) = plane;
+    *(cog_mesh *)cog_entity_write(world, entity, cog_mesh_component()) = plane;
     cog_scene_update(scene);
     CHECK_EQ_UINT(plane.id, mesh_of(world, entity).id);
     write_sprite_color(world, entity, (cog_color){255, 0, 0, 255});
@@ -288,7 +289,7 @@ TEST(a_sprite_entitys_bounds_are_its_meshs_scaled_to_its_size_around_its_pivot) 
     CHECK_EQ_FLOAT(-10, bounds.min.y, 1e-5f);
     CHECK_EQ_FLOAT(0, bounds.max.y, 1e-5f);
     // Its cog_bounds, once the quad is ready, are those at its world transform.
-    const cog_bounds *derived = cog_entity_read(world, entity, COG_BOUNDS);
+    const cog_bounds *derived = cog_entity_read(world, entity, cog_bounds_component());
     if (derived) {
         CHECK_EQ_FLOAT(80, derived->box.min.x, 1e-4f);
         CHECK_EQ_FLOAT(100, derived->box.max.x, 1e-4f);
@@ -374,16 +375,17 @@ TEST(a_half_transparent_sprite_blends_over_the_clear_colour_in_linear_space_with
 // ---- an entity's instance component reaching the shader, whatever its size, zero for one lacking it
 
 // Reads its entity's instance component as a vec4f and draws its x, y and w as red, green and blue.
-static const char instance_wgsl[] = "#include cog:wgsl/scene\n"
-                                    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-                                    "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
-                                    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
-                                    "    return F(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
-                                    "}\n"
-                                    "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
-                                    "    let c = instances[cog_slot(f.i)];\n"
-                                    "    return vec4f(c.x, c.y, c.w, 1.0);\n"
-                                    "}\n";
+static const char instance_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+    "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
+    "    return F(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), i);\n"
+    "}\n"
+    "@fragment fn fs_color(f: F) -> @location(0) vec4f {\n"
+    "    let c = instances[cog_slot(f.i)];\n"
+    "    return vec4f(c.x, c.y, c.w, 1.0);\n"
+    "}\n";
 
 // Reads its entity's instance component as three f32s, 12 bytes, and draws them as red, green and blue.
 static const char three_wgsl[] = "#include cog:wgsl/scene\n"
@@ -468,7 +470,8 @@ static void pivoting(void) {
     CHECK_EQ_UINT(1, pass->draw_count);
     CHECK_EQ_UINT(3, pass->draws[0].instance_count);
     bool drawn = false;
-    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++) drawn |= pass->draws[0].entities[i].index == edge.index;
+    for (uint32_t i = 0; i < pass->draws[0].instance_count; i++)
+        drawn |= pass->draws[0].entities[i].index == edge.index;
     CHECK(drawn);
 }
 
@@ -529,15 +532,16 @@ TEST(a_colour_multiplies_a_white_sprite_white_draws_it_as_it_is_and_a_change_of_
 // ---- a custom sprite material's own fields, kept with the material when the sprite changes
 
 // Places each entity's mesh as its sprite does, in the colour of its own field, its instance component.
-static const char custom_wgsl[] = "#include cog:wgsl/scene\n"
-                                  "#include cog:wgsl/sprite\n"
-                                  "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-                                  "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
-                                  "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
-                                  "    let at = cog_sprite_position(i, p);\n"
-                                  "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), i);\n"
-                                  "}\n"
-                                  "@fragment fn fs_color(f: F) -> @location(0) vec4f { return instances[cog_slot(f.i)]; }\n";
+static const char custom_wgsl[] =
+    "#include cog:wgsl/scene\n"
+    "#include cog:wgsl/sprite\n"
+    "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
+    "struct F { @builtin(position) p: vec4f, @location(0) @interpolate(flat) i: u32 }\n"
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> F {\n"
+    "    let at = cog_sprite_position(i, p);\n"
+    "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), i);\n"
+    "}\n"
+    "@fragment fn fs_color(f: F) -> @location(0) vec4f { return instances[cog_slot(f.i)]; }\n";
 
 static void customizing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
@@ -548,11 +552,12 @@ static void customizing(void) {
     cog_gfx_sprite small = solid(make_atlas(), 255, 0, 0), large = quadrants(make_atlas());
     // An entity with its own field, given its material and cog_sprite through buffers.
     const float green[4] = {0, 1, 0, 1};
-    cog_entity entity = make_entity((const cog_component[]){COG_TRANSFORM, sized_component(16)},
+    cog_entity entity = make_entity((const cog_component[]){cog_transform_component(), sized_component(16)},
                                     (const void *const[]){&(cog_transform){.rotation.w = 1, .scale = {1, 1, 1}}, green},
                                     2);
-    change_component(scene_world, entity, COG_MATERIAL, &own, true);
-    change_component(scene_world, entity, COG_SPRITE, &(cog_sprite){small, {0, 0}, {255, 255, 255, 255}}, true);
+    change_component(scene_world, entity, cog_material_component(), &own, true);
+    change_component(scene_world, entity, cog_sprite_component(), &(cog_sprite){small, {0, 0}, {255, 255, 255, 255}},
+                     true);
     CHECK(settle_sprite(small) && settle_shader(shader));
     // 4 by 4 pixels about the origin.
     PROBE({AT(1, 1), GREEN}, {AT(-2, -1), GREEN}, {AT(4, 0), BLACK}, {AT(0, 6), BLACK});
@@ -647,8 +652,8 @@ static void drawing_a_thousand(void) {
             uint8_t pixels[4 * 3][4];
             for (int p = 0; p < size.w * size.h; p++)
                 memcpy(pixels[p], (uint8_t[]){CELL_RED(column), CELL_GREEN(row), 255, 255}, 4);
-            cog_gfx_sprite sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas,
-                                                         (cog_bytes){pixels, (size_t)size.w * size.h * 4}, size, nullptr);
+            cog_gfx_sprite sprite = cog_gfx_atlas_insert(
+                cog_new_resource_id(), atlas, (cog_bytes){pixels, (size_t)size.w * size.h * 4}, size, nullptr);
             uint32_t page = cog_gfx_sprite_get_info(sprite).layer;
             if (page + 1 > pages) pages = page + 1;
             transforms[i] = (cog_transform){{CELL_X(column), CELL_Y(row), 0}, cog_quat_identity(), {1, 1, 1}};
@@ -663,20 +668,20 @@ static void drawing_a_thousand(void) {
     CHECK(pages >= 3);
     // The entities first, then cog_sprite added to all of them in one buffer.
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_create_entities(buffer, columns * rows, (const cog_component[]){COG_TRANSFORM},
+    cog_command_buffer_create_entities(buffer, columns * rows, (const cog_component[]){cog_transform_component()},
                                        (const void *[]){transforms}, 1, entities);
     cog_world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
     buffer = cog_world_get_command_buffer(scene_world);
-    cog_command_buffer_add(buffer, entities, columns * rows, COG_SPRITE, sprites);
+    cog_command_buffer_add(buffer, entities, columns * rows, cog_sprite_component(), sprites);
     cog_world_submit(scene_world, buffer);
     CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
     // One update gives every one of them what it draws with.
     cog_scene_update(scene);
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
     for (int i = 0; i < columns * rows; i++) {
-        const cog_mesh *mesh = cog_entity_read(scene_world, entities[i], COG_MESH);
-        CHECK(mesh && mesh->id == quad.id && cog_entity_read(scene_world, entities[i], COG_SPRITE_DATA));
+        const cog_mesh *mesh = cog_entity_read(scene_world, entities[i], cog_mesh_component());
+        CHECK(mesh && mesh->id == quad.id && cog_entity_read(scene_world, entities[i], cog_sprite_data_component()));
     }
     scene_inspect(true);
     CHECK(probe_check(points, columns * rows, __FILE__, __LINE__));
@@ -686,7 +691,7 @@ static void drawing_a_thousand(void) {
     CHECK_EQ_UINT(0, pass->culled_count);
     const scene_inspected_draw *draw = &pass->draws[0];
     CHECK_EQ_UINT(quad.id, draw->mesh.id);
-    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, entities[0], COG_MATERIAL))->id,
+    CHECK_EQ_UINT(((const cog_material *)cog_entity_read(scene_world, entities[0], cog_material_component()))->id,
                   draw->material.id);
     CHECK_EQ_UINT(columns * rows, draw->instance_count);
     for (int i = 0; i < columns * rows; i++) CHECK_EQ_UINT(entities[i].index, draw->entities[i].index);
@@ -717,7 +722,7 @@ static void waiting(void) {
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_PENDING, cog_gfx_sprite_get_state(sprite));
     PROBE({AT(-4, 4), MAGENTA}, {AT(4, -4), MAGENTA}, {AT(0, 0), MAGENTA});
-    CHECK(!cog_entity_read(scene_world, entity, COG_MESH));
+    CHECK(!cog_entity_read(scene_world, entity, cog_mesh_component()));
     __atomic_store_n(&cog_gfx_image_decodes_held, false, __ATOMIC_RELEASE);
     while (cog_gfx_sprite_get_state(sprite) == COG_RESOURCE_PENDING) CHECK(cog_test_step());
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_gfx_sprite_get_state(sprite));

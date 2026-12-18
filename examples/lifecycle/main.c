@@ -225,7 +225,8 @@ static cog_gfx_text text_at(cog_command_buffer buffer, float x, float y, const c
     cog_transform transform = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_gfx_text_style style = {.size = size};
     cog_text text = {.text = cog_gfx_text_create(cog_new_resource_id(), font, string, &style), .color = color};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_TEXT},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *const[]){&transform, &text}, 2, nullptr);
     return text.text;
 }
@@ -245,15 +246,17 @@ static void texture_item(cog_command_buffer buffer, float x, const char *label, 
                              (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
     cog_transform transform = item(buffer, x, SHOWN, label);
     cog_mesh quad = cog_mesh_get("cog:meshes/quad");
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
-                                       (const void *const[]){&transform, &quad, &material}, 3, nullptr);
+    cog_command_buffer_create_entities(
+        buffer, 1, (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        (const void *const[]){&transform, &quad, &material}, 3, nullptr);
 }
 
 // An entity at x showing sprite SHOWN pixels wide; alive once buffer is drained.
 static void sprite_item(cog_command_buffer buffer, float x, const char *label, cog_gfx_sprite sprite) {
     cog_transform transform = item(buffer, x, 1, label);
     cog_sprite shown = {sprite, {SHOWN, SHOWN}, {255, 255, 255, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_sprite_component()},
                                        (const void *const[]){&transform, &shown}, 2, nullptr);
 }
 
@@ -270,7 +273,8 @@ int main(void) {
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_transform origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = background};
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_CAMERA},
+    cog_command_buffer_create_entities(buffer, 1,
+                                       (const cog_component[]){cog_transform_component(), cog_camera_component()},
                                        (const void *const[]){&origin, &camera}, 2, nullptr);
     run = cog_component_register("lifecycle.run", sizeof(run_counts));
     cog_command_buffer_create_entities(buffer, 1, &run, nullptr, 1, &run_entity);   // zeroed
