@@ -169,6 +169,15 @@ void cog_test_text(const char *utf8) {
     cog_input_text(utf8);
 }
 
+void cog_test_composition(const char *utf8, uint32_t start, uint32_t end) {
+    if (!in_body(__func__)) return;
+    if (!utf8) {
+        cog_fail_at_call(__func__, "utf8 is NULL");
+        return;
+    }
+    cog_input_composition(utf8, start, end);
+}
+
 void cog_test_mouse_move(cog_vec2 position) {
     if (in_body(__func__)) cog_input_mouse_move(position);
 }

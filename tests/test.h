@@ -164,6 +164,11 @@ int test_web_run_script(const char *script);
 void test_web_trusted_click(double x, double y);
 void test_web_trusted_key_press(const char *key);
 
+// Sends the DevTools protocol's method, such as "Input.imeSetComposition", with
+// params, a JSON object, through the runner's session with the page, and
+// returns once it has answered: Chromium's own input, as an IME's composition.
+void test_web_devtools(const char *method, const char *params);
+
 // Resizes the page's viewport, the runner's, to w by h CSS pixels, as a user
 // resizing the browser's window would, and returns once it has; a child's
 // page, which fills the viewport, follows it. The viewport stays so for the

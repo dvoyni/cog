@@ -59,6 +59,10 @@ static void apply_window_changes(const cog_window_changes *changes) {
     if (changes->fullscreen_set) cog_web_ask_fullscreen(changes->fullscreen);
     cog_web_apply_cursor(changes);
     if (changes->text_input_set) cog_web_set_text_input(changes->text_input);
+    if (changes->text_input_area_set) {
+        cog_rect area = changes->text_input_area;
+        cog_web_place_text_input(area.x, area.y, area.w, area.h, changes->text_input_caret_x);
+    }
 }
 
 // Without WebGPU the canvas cannot be drawn to. Once open, gfx asks for its device, unless a test put its own frames
