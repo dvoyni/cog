@@ -392,7 +392,7 @@ UI's order, a fourth stage, built on `main` once the first three were merged:
 4. **Interaction:** pointer and touch, then scroll areas, then focus and bindings.
 5. **Text fields,** then the composition and the on-screen keyboard, platform by platform; iOS's hidden `UITextField` is the largest piece.
 6. **Shown:** the `ui` example, `bench-ui`, and `wickwalk`'s menus with their tests.
-7. **The docs' last pass** and `checklist.md`, then the release.
+7. **The docs' last pass** and `checklist.md`.
 
 ### The proof
 
