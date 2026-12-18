@@ -910,7 +910,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `cog_gfx_text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces; a word too wide for a line of its own breaks between characters, and only a character wider than `max_width` reaches past it. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `cog_gfx_text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. A character is a code point with the combining marks (Mn) after it, which layout keeps together, letter spacing following the last; a text's caret calls stand between characters, on the layout it draws, once it is ready, and at its origin before. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -958,11 +958,12 @@ typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_
 typedef struct cog_gfx_text_glyph {
     cog_gfx_sprite sprite;        // 0 for spaces
     cog_rect       rect;          // in the block, in the units of size
-    uint32_t       byte_offset;   // into the text, for carets and selection
+    uint32_t       byte_offset;   // of its code point, into the text
 } cog_gfx_text_glyph;
 
 COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-// Glyph by glyph, for game-side UI: carets, selection, custom drawing. Returns the count, at most max_glyphs.
+// Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
+// most max_glyphs.
 COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                              const cog_gfx_text_style *style,
                                                              cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
@@ -995,6 +996,17 @@ typedef struct cog_gfx_text_info {
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
 COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
+
+// Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
+// each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
+// the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
+typedef struct cog_gfx_text_line {
+    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
+    uint32_t index;         // from 0 at the top
+} cog_gfx_text_line;
+COG_THREADSAFE cog_rect          cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
+COG_THREADSAFE uint32_t          cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
+COG_THREADSAFE cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
 ```
 
 ### Shaders

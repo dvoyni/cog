@@ -5,7 +5,9 @@
 // it goes: the block, the widest word as it would be laid out at a line's start, and the first baseline. Only metrics
 // are read, so it is exact at once, on any thread; placing a character asks for its glyph, which starts its
 // rasterizing the first time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the
-// lines' and the block's places, on whole design pixels.
+// lines' and the block's places, on whole design pixels. A character is a code point with its combining marks, laid
+// out together and never broken apart, and a text's layout records a caret place at each character's pen and at its
+// end, which the caret calls read.
 //
 // Texts (gfx.h, Texts): a font, a string and a style kept as a resource, laid out by the main thread's work, queued by
 // each create and update and again each frame while the font's id loads or the layout's glyphs are pending, which then
@@ -27,11 +29,14 @@ typedef struct layout {
     cog_gfx_text_glyph *glyphs; // written so far: the lines before at their places in the block, from its left, and
                                 // the line being laid out from its start
     uint32_t written;
+    cog_gfx_caret_place *places; // written so far as glyphs are, NULL for none: each character's start, at its pen
+    uint32_t placed;
     float pixels;     // a pixel font's design pixels to the em, 0 for any other font
     float align;      // the part of what the block's width leaves of a line that goes before it: 0, 1/2 or 1
     uint32_t lines;   // the lines before the one being laid out
     float widest;     // their widest
     uint32_t first;   // the first glyph of the line being laid out
+    uint32_t first_place; // and its first caret place
     float width;      // its width so far: where its last character other than a space ends
     bool inked;       // whether it has a character other than a space
     float pen;        // where its next character goes, from its start
@@ -47,6 +52,9 @@ typedef struct measures {
     cog_vec2 size;     // the block
     float word_width;  // its widest word, whole where none breaks between characters
     float baseline;    // its first baseline, down from its top
+    uint32_t placed;   // its caret places written
+    float top;         // its top, +Y up, from the origin
+    float line_height; // each line's height
 } measures;
 
 // v on whole design pixels of a pixel font, as it is otherwise.
@@ -59,9 +67,11 @@ static float snap(float v, float pixels) {
 static void end_line(layout *l) {
     float shift = -snap(l->align * l->width, l->pixels);
     for (uint32_t i = l->first; i < l->written; i++) l->glyphs[i].rect.x += shift;
+    for (uint32_t i = l->first_place; i < l->placed; i++) l->places[i].x += shift;
     l->lines++;
     l->widest = fmaxf(l->widest, l->width);
     l->first = l->written;
+    l->first_place = l->placed;
     l->width = 0;
     l->inked = false;
     l->pen = 0;
@@ -69,11 +79,18 @@ static void end_line(layout *l) {
     l->word = nullptr;
 }
 
-// font's text laid out for style: at most max of its glyphs written into glyphs, their count returned, and what it
-// measures in *measured. Nothing and all 0 for font 0, silently, and for a font not READY; a stale font, a NULL text
-// or style fails call.
+// A caret place on the line being laid out, at x from its start, if places are written.
+static void place(layout *l, uint32_t offset, float x) {
+    if (l->places) l->places[l->placed++] = (cog_gfx_caret_place){offset, l->lines, x};
+}
+
+// font's text laid out for style: at most max of its glyphs written into glyphs, their count returned; its caret places
+// into places, unless NULL, which has room for twice as many as text has bytes and one more, as each character may
+// add a line's end before its own; and what it measures, their count included, in *measured. Nothing and all 0 for
+// font 0, silently, and for a font not READY; a stale font, a NULL text or style fails call.
 static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_style *style,
-                        cog_gfx_text_glyph *glyphs, uint32_t max, measures *measured, const char *call) {
+                        cog_gfx_text_glyph *glyphs, uint32_t max, cog_gfx_caret_place *places, measures *measured,
+                        const char *call) {
     *measured = (measures){};
     if (!font.id) return 0;
     if (!text || !style) {
@@ -86,6 +103,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     cog_gfx_font_face how = cog_gfx_font_get_face(font);
     cog_gfx_font_metrics metrics = cog_gfx_font_get_metrics(font);
     layout l = {.glyphs = glyphs,
+                .places = places,
                 .pixels = how.rendering == COG_GFX_FONT_PIXEL ? how.raster_size : 0,
                 .align = style->align == COG_GFX_TEXT_ALIGN_CENTER  ? 0.5f
                          : style->align == COG_GFX_TEXT_ALIGN_RIGHT ? 1
@@ -97,22 +115,26 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     float baseline = (line_height - metrics.line_height) / 2 + metrics.ascent;
     bool wraps = style->max_width > 0 && style->size > 0;
     // Each character placed at the pen, on its line's baseline from the block's top, +Y up, after the character before
-    // it, which kerns it, unless it starts its line. A word that would end past max_width, and does not start its
-    // line, goes on to the next, laid out again from its start with the line as it was there: what the word wrote is
-    // written over, and the width it gave the line taken back. A word's own width is laid out beside it as it would be
-    // at a line's start, its first character kerned by none, so that a max_width of the widest word fits it. A word
-    // that starts its line and still does not fit breaks before the character that would end past max_width, which
-    // starts the next line, as a word of its own; only a character alone on its line, wider than max_width, reaches
-    // past it.
+    // it, which kerns it, unless it starts its line, its caret place at its pen, the kerning taken; its combining marks
+    // after it, each placed after the one before by its own advance, kerning nothing, and letter spacing after them
+    // all. A word that would end past max_width, and does not start its line, goes on to the next, laid out again from
+    // its start with the line as it was there: what the word wrote is written over, and the width it gave the line
+    // taken back. A word's own width is laid out beside it as it would be at a line's start, its first character
+    // kerned by none, so that a max_width of the widest word fits it. A word that starts its line and still does not
+    // fit breaks before the character that would end past max_width, which starts the next line, as a word of its own,
+    // the line it leaves ending with a caret place after its last character; only a character alone on its line,
+    // wider than max_width, reaches past it.
     layout at_word = l; // the line where its word started
     for (const char *at = text; *at;) {
         const char *start = at;
-        uint32_t codepoint = cog_gfx_next_codepoint(&at);
-        if (codepoint == '\n') {
-            end_line(&l);
+        uint32_t codepoint = cog_gfx_next_character(&at);
+        const char *end = at;
+        uint32_t offset = (uint32_t)(start - text);
+        if (codepoint < 0x20) {
+            place(&l, offset, l.pen);
+            if (codepoint == '\n') end_line(&l);
             continue;
         }
-        if (codepoint < 0x20) continue;
         bool space = codepoint == ' ';
         if (space) {
             l.word = nullptr;
@@ -121,32 +143,51 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
             l.word_end = 0;
             at_word = l;
         }
-        cog_vec2 at_pen = {l.pen, -(baseline + (float)l.lines * line_height)};
-        cog_gfx_font_char c = cog_gfx_font_place_char(font, codepoint, at_pen, call);
+        float y = -(baseline + (float)l.lines * line_height);
+        cog_gfx_font_char c = cog_gfx_font_place_char(font, codepoint, (cog_vec2){l.pen, y}, call);
         if (!c.font.id) break; // the font went while laid out
         float kern = cog_gfx_font_kern(font, l.before, c, call);
-        float end = c.pen.x + kern + c.advance + spacing;
-        if (!space && wraps && end * style->size > style->max_width && (at_word.inked || l.inked)) {
+        float pen = c.pen.x + kern;
+        uint32_t written = l.written, placed = l.placed; // what the character writes, taken back where it breaks
+        place(&l, offset, pen);
+        c.rect.x += kern;
+        if (l.written < max) glyphs[l.written++] = (cog_gfx_text_glyph){c.sprite, c.rect, offset};
+        float advance = c.advance; // the character's, its marks' included
+        const char *mark = start;
+        cog_gfx_next_codepoint(&mark);
+        while (mark < end) {
+            uint32_t mark_offset = (uint32_t)(mark - text);
+            cog_gfx_font_char placed_mark =
+                cog_gfx_font_place_char(font, cog_gfx_next_codepoint(&mark), (cog_vec2){pen + advance, y}, call);
+            if (!placed_mark.font.id) break;
+            if (l.written < max)
+                glyphs[l.written++] = (cog_gfx_text_glyph){placed_mark.sprite, placed_mark.rect, mark_offset};
+            advance += placed_mark.advance;
+        }
+        float end_x = pen + advance + spacing;
+        if (!space && wraps && end_x * style->size > style->max_width && (at_word.inked || l.inked)) {
             if (at_word.inked) {
                 l = at_word;
                 at = l.word;
             } else {
+                l.written = written;
+                l.placed = placed;
+                place(&l, offset, l.pen);
                 at = start;
             }
             end_line(&l);
             continue;
         }
         if (!space) {
-            l.width = end;
+            l.width = end_x;
             l.inked = true;
-            l.word_end = snap(l.word_end, l.pixels) + (start == l.word ? 0 : kern) + c.advance + spacing;
+            l.word_end = snap(l.word_end, l.pixels) + (start == l.word ? 0 : kern) + advance + spacing;
             l.widest_word = fmaxf(l.widest_word, l.word_end);
         }
-        c.rect.x += kern;
-        if (l.written < max) glyphs[l.written++] = (cog_gfx_text_glyph){c.sprite, c.rect, (uint32_t)(start - text)};
-        l.pen = end;
+        l.pen = end_x;
         l.before = c;
     }
+    if (places) place(&l, (uint32_t)strlen(text), l.pen);
     end_line(&l);
     // The block: max_width wide when it wraps, else its widest line, and its lines high; its top left from the origin
     // where its pivot puts it, from its centre in block sizes, and each line moved by the rest of its alignment.
@@ -158,10 +199,14 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         *r = (cog_rect){(corner.x + r->x) * style->size, (corner.y + r->y) * style->size, r->w * style->size,
                         r->h * style->size};
     }
+    for (uint32_t i = 0; i < l.placed; i++) places[i].x = (corner.x + places[i].x) * style->size;
     *measured = (measures){.ready = true,
                            .size = {wraps ? style->max_width : block.x * style->size, block.y * style->size},
                            .word_width = l.widest_word * style->size,
-                           .baseline = snap(baseline, l.pixels) * style->size};
+                           .baseline = snap(baseline, l.pixels) * style->size,
+                           .placed = l.placed,
+                           .top = corner.y * style->size,
+                           .line_height = line_height * style->size};
     return l.written;
 }
 
@@ -172,7 +217,7 @@ uint32_t cog_gfx_font_layout_text(cog_gfx_font font, const char *text, const cog
         return 0;
     }
     measures measured;
-    return lay_out(font, text, style, glyphs, max_glyphs, &measured, __func__);
+    return lay_out(font, text, style, glyphs, max_glyphs, nullptr, &measured, __func__);
 }
 
 // ---- texts as resources
@@ -240,14 +285,21 @@ static char *copy(const char *string) {
     return memcpy(cog_alloc(size), string, size);
 }
 
-// t's taken string laid out by its font, ready, as cog_gfx_font_layout_text lays it out: every glyph it asks for
-// starts rasterizing.
+// t's taken string laid out by its font, ready, as cog_gfx_font_layout_text lays it out, with its caret places: every
+// glyph it asks for starts rasterizing.
 static cog_gfx_text_layout *lay_out_taken(const text *t) {
     uint32_t max = (uint32_t)strlen(t->taken);
-    cog_gfx_text_layout *layout = cog_alloc_zero(sizeof *layout + max * sizeof *layout->glyphs);
+    cog_gfx_text_layout *layout = cog_alloc_zero(sizeof *layout + max * sizeof *layout->glyphs +
+                                                 (2 * max + 1) * sizeof *layout->places);
     layout->refs = 1;
     layout->font = t->font;
-    layout->count = cog_gfx_font_layout_text(t->font, t->taken, &t->taken_style, layout->glyphs, max);
+    layout->places = (cog_gfx_caret_place *)&layout->glyphs[max];
+    measures measured;
+    layout->count = lay_out(t->font, t->taken, &t->taken_style, layout->glyphs, max, layout->places, &measured,
+                            "cog_gfx_font_layout_text");
+    layout->place_count = measured.placed;
+    layout->top = measured.top;
+    layout->line_height = measured.line_height;
     return layout;
 }
 
@@ -400,9 +452,10 @@ cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text) {
         cog_gfx_text_style unwrapped = t->style;
         unwrapped.max_width = 0;
         measures whole, wrapped;
-        lay_out(t->font, t->string, &unwrapped, nullptr, 0, &whole, __func__);
+        lay_out(t->font, t->string, &unwrapped, nullptr, 0, nullptr, &whole, __func__);
         wrapped = whole;
-        if (t->style.max_width > 0) lay_out(t->font, t->string, &t->style, nullptr, 0, &wrapped, __func__);
+        if (t->style.max_width > 0)
+            lay_out(t->font, t->string, &t->style, nullptr, 0, nullptr, &wrapped, __func__);
         t->measured = whole.ready && wrapped.ready;
         t->measurement = (cog_gfx_text_info){.size = wrapped.size,
                                           .unwrapped_size = whole.size,
@@ -435,4 +488,79 @@ const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const cha
     *settled = !t->changed && !t->busy;
     cog_mutex_unlock(&lock);
     return layout;
+}
+
+// ---- carets
+
+// The caret place of layout standing for offset: the last at or before it, so an offset inside a character stands
+// for the character's start and one past the end for the end. Its first is at 0.
+static const cog_gfx_caret_place *place_of(const cog_gfx_text_layout *layout, uint32_t offset) {
+    uint32_t low = 1, high = layout->place_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (layout->places[middle].offset <= offset)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return &layout->places[low - 1];
+}
+
+// The first caret place of line in layout, as places run line by line.
+static uint32_t first_of_line(const cog_gfx_text_layout *layout, uint32_t line) {
+    uint32_t low = 0, high = layout->place_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (layout->places[middle].line < line)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// text's whole layout, held, if it has caret places: NULL before its first, and for 0, a failed text silently and a
+// stale one, failing call.
+static const cog_gfx_text_layout *hold_places(cog_gfx_text text, const char *call) {
+    bool settled;
+    const cog_gfx_text_layout *layout = cog_gfx_text_hold_layout(text, call, &settled);
+    if (layout && !layout->place_count) {
+        cog_gfx_text_layout_drop(layout);
+        return nullptr;
+    }
+    return layout;
+}
+
+cog_rect cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+    if (!layout) return (cog_rect){};
+    const cog_gfx_caret_place *at = place_of(layout, byte_offset);
+    cog_rect caret = {at->x, layout->top - (float)(at->line + 1) * layout->line_height, 0, layout->line_height};
+    cog_gfx_text_layout_drop(layout);
+    return caret;
+}
+
+uint32_t cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point) {
+    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+    if (!layout) return 0;
+    // The line point is on, or the nearest, and its place nearest across, the first of two as near.
+    float row = layout->line_height > 0 ? (layout->top - point.y) / layout->line_height : 0;
+    uint32_t last = layout->places[layout->place_count - 1].line;
+    uint32_t line = !(row > 0) ? 0 : row >= (float)last ? last : (uint32_t)row;
+    uint32_t nearest = first_of_line(layout, line);
+    for (uint32_t i = nearest + 1; i < layout->place_count && layout->places[i].line == line; i++)
+        if (fabsf(layout->places[i].x - point.x) < fabsf(layout->places[nearest].x - point.x)) nearest = i;
+    uint32_t offset = layout->places[nearest].offset;
+    cog_gfx_text_layout_drop(layout);
+    return offset;
+}
+
+cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset) {
+    const cog_gfx_text_layout *layout = hold_places(text, __func__);
+    if (!layout) return (cog_gfx_text_line){};
+    uint32_t line = place_of(layout, byte_offset)->line;
+    cog_gfx_text_line found = {layout->places[first_of_line(layout, line)].offset,
+                               layout->places[first_of_line(layout, line + 1) - 1].offset, line};
+    cog_gfx_text_layout_drop(layout);
+    return found;
 }
