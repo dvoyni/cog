@@ -1,9 +1,9 @@
 # cog v0.2.0 spec
 
 What v0.2.0 builds, framed for implementation.
-- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs) and [Scene](architecture.md#scene) sections above all.
+- Behaviour is in [architecture.md](architecture.md): its [ECS](architecture.md#ecs), [Scene](architecture.md#scene) and [UI](architecture.md#ui) sections above all.
 - The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. Until a ticket lands, the [API surface](#the-api-surface) below says what api.md will hold.
-- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md.
+- Every decision of the map [cog after v0.1.0: scene as a simple ECS, the game's components beside scene's, walked by chunks across the library's border](https://github.com/dvoyni/cog/issues/1677) is written into architecture.md, and so is every decision of the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723), which adds UI to v0.2.0. The first is built and merged; this spec now frames the second, and keeps the first's parts as the record of what was built.
 - This spec restates none of it. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -21,6 +21,11 @@ On v0.1.0, a game keeps its own state and mirrors what should be seen into scene
 - The game's state and scene's are two copies of one world, kept in step by hand.
 - Scene keeps each attachment kind in a packed table of its own already, close to an ECS, but the game cannot reach it except one node at a time.
 
+Once scene is a world, a game still has no interface: no layout, no buttons, no menus a gamepad can drive, no text fields.
+- Every game lays out its menus by hand from sprites and texts, hit-tests its own clicks, and keeps its own focus.
+- cog's text input gives committed text only. A Japanese or Chinese player composes in a window away from the game's field, and on iOS most input methods are not offered at all.
+- The Go engine had a full UI, which its games relied on; v0.1.0's Roadmap planned one as a separate library with elements of its own, beside a world it could not share.
+
 ## Solution
 
 cog v0.2.0: scene as a simple ECS.
@@ -32,6 +37,10 @@ cog v0.2.0: scene as a simple ECS.
 - **Scene draws a world.** It is an object over one. `cog_scene_update` derives what drawing needs, and only below what changed. The GPU mirrors the chunks and copies only the stamped ones, so a still entity costs nothing after its first frame.
 - **The node API removed at once,** with no compatibility layer. Every example and the release game move to the world.
 - **The proof:** a benchmark of many moving sprites, from C and from one binding, against v0.1.0's node API. The target is about ten calls a frame.
+- **UI on scene's tree.** An element is an entity, a `cog_ui_element` beside a `cog_node`, made through the game's own command buffers. The ui module lays the tree out each update and derives what scene draws, writing only what changed, so a still screen costs a few calls whatever its elements, and uploads nothing.
+- **What the Go engine's UI had,** in C: Go's layout rules, clips, looks for states, the pointer and touch, scroll areas, focus driven by a gamepad and the keyboard, dialogs, and text fields, with an IME's composition drawn in the field and its candidates placed beside it.
+- **Scene and platform grow for it,** in ways any game uses: clips, a draw order, materials free of atlases; an ordered list of input events, the composition, the on-screen keyboard's area, kinds of text input.
+- **Shown** by a `ui` example and the release game's menus, and measured by a benchmark of its own.
 
 ## User Stories
 
@@ -130,6 +139,90 @@ Migration:
 64. As cog's owner, I want the release game, `wickwalk`, rewritten on the world with its gameplay kept, so that the release is proven on a real game.
 65. As a game developer, I want v0.2.0's release notes to say that the node API is gone, so that I know an upgrade is a rewrite of my scene code.
 
+The interface, laid out:
+
+66. As a game developer, I want an element to be an entity beside its node, made through my command buffers, so that my interface lives in the same world as everything else and costs me no new object model.
+67. As a game developer, I want ui to lay out the whole tree each update and write only what changed, so that I change an element by writing its component and never call an update of my own.
+68. As a game developer, I want a click handled and shown in the same update, so that my interface never lags a frame behind the player.
+69. As a game developer, I want a screen under an orthographic camera to fill that camera's viewport, inside the safe area, so that a HUD needs no size of mine.
+70. As a game developer, I want a panel in the 3D world, sized in layout's units and scaled by its transform, so that a health bar or a terminal in the level is ordinary UI.
+71. As a game developer, I want layout's units to be the camera's world units, on whole pixels under an orthographic camera, so that I pick pixels, points or a screen that grows with the window by the camera alone.
+72. As a game developer moving from the Go engine, I want Go's sizing, shares, edges, stretch, shrink, wrapping and grid rules, so that my layouts behave as they did.
+73. As a game developer, I want a zeroed size to be zero, and a flag to size by content, so that nothing is sized by a rule I did not ask for.
+74. As a game developer, I want an exact value added to its share, so that "the parent less 40" is one element.
+75. As a game developer, I want two opposite edges to decide the size, so that a stretched panel never fights its own width.
+76. As a game developer, I want a label as large as its text, and a text that wraps at the width layout gives it, so that I never measure text myself.
+77. As a game developer, I want a wrapping text to choose a width by a ratio, so that a tooltip's paragraph is neither one long line nor a tall column.
+78. As a game developer, I want a word too wide for its box broken between characters, so that nothing sticks out of a narrow box.
+79. As a game developer, I want an element hidden through `cog_visibility` to take no room, so that opening a dialog is one write.
+80. As a game developer, I want a mistake in an element, such as a negative size, to count as zero and be logged once, so that a bug never stops the game.
+
+Drawn:
+
+81. As a game developer, I want every element to clip what is inside it, so that scrolled content and long labels stay in their box.
+82. As a game developer, I want clips that are scene's own, in an entity's local space, so that a panel turned in 3D clips right and my world sprites can clip too.
+83. As a game developer, I want a draw order before depth and the tree, so that a tooltip or an isometric tile draws where I say.
+84. As a game developer, I want hovered, pressed, focused and editing derived for me, and my own disabled, active and custom states beside them, so that looks follow without code of mine.
+85. As a game developer, I want a look per state, a sprite and a colour, so that a button's hover needs no write of mine each update.
+86. As a game developer, I want a material and a tint over a subtree, so that a whole window fades, dissolves or grays out at once.
+87. As a game developer, I want a custom sprite material to serve sprites of any atlas, so that one effect works on everything.
+88. As a game developer, I want a colour panel with no image of mine, and a sprite that stretches, fits inside or covers its box, so that common panels need no art.
+
+The pointer and touch:
+
+89. As a game developer, I want every interaction of an update in one list, in the order it happened, so that reading my interface is one call whatever its size.
+90. As a game developer, I want presses, releases, clicks, double clicks, long presses, drags and drops, enter and leave, cancels and dwells, so that I build any control from them.
+91. As a game developer, I want a button's label to give its press to the button, so that a click on the text is a click on the button.
+92. As a game developer, I want what draws on top to take the pointer, and content scrolled out of sight to take nothing, so that hits match what the player sees.
+93. As a game developer, I want a panel in the 3D world to take clicks by a ray, so that diegetic UI works.
+94. As a game developer, I want to know when the pointer is over my interface or held by it, so that a click on a button never also fires my weapon.
+95. As a mobile player, I want a tap to leave nothing hovered, so that buttons don't stay lit after I lift my finger.
+96. As a game developer, I want a cursor shape per element, inherited down, so that links, resize handles and fields show the right cursor.
+97. As a game developer, I want two clicks within one slow frame to count as two, so that a stutter never loses a press.
+
+Scrolling:
+
+98. As a player, I want lists to scroll by the wheel, a touchpad, a drag or a scrollbar, gliding and coasting as on Go's, so that scrolling feels native.
+99. As a game developer, I want an area's position on its entity, which I write to jump, so that "scroll to the end" is one write.
+100. As a game developer, I want to bring an element into view, so that a selected row or a new message shows.
+101. As a game developer, I want scrollbars as my own entities, which ui sizes and places, so that they look like my game.
+102. As a game developer, I want scrolling to upload only the rows that move into sight or cross the edges, so that a long list scrolls cheaply.
+
+Focus, the gamepad and the keyboard:
+
+103. As a gamepad player, I want to move between controls with the d-pad or the stick and press them with the south button, so that menus work without a mouse.
+104. As a keyboard player, I want arrows, Enter, Escape, Tab and the page keys to drive the same menus, so that I never reach for the mouse.
+105. As a game developer, I want dialogs that keep focus inside, give it back when they close and stack, so that navigation never wanders behind them.
+106. As an Android player, I want Back to dismiss the dialog on top, and close the game only when none is, so that Back behaves as on every app.
+107. As a game developer, I want sliders to take the directions themselves, so that they adjust in place.
+108. As a game developer, I want to name a control's neighbours where the geometry misleads, so that navigation goes where I mean.
+109. As a game developer, I want to rebind navigation at any time, so that a settings screen can change it.
+110. As a game developer, I want to know when ui used this update's buttons, so that the press that closes my menu does not also jump in play.
+111. As a player using a mouse, I want the focused look hidden until I use the keyboard or a gamepad, so that the screen shows no stray highlight.
+112. As a gamepad player, I want the right stick and the page buttons to scroll what is around the focus, so that long lists are reachable.
+
+Text fields:
+
+113. As a player, I want to type in single-line and multi-line fields with a caret and a selection, by keyboard and pointer, following my system's habits, so that editing feels native.
+114. As a game developer, I want the field's string to be my own `cog_gfx_text`, edited in place and told to me, so that my data is the truth and typing costs me no calls.
+115. As a game developer, I want length limits, a filter of characters and password masking, so that forms behave, and a password never reaches the log.
+116. As a game developer, I want to set the caret and the selection by writing a component, so that a field opens where I want.
+117. As a game developer, I want to drive a field from buttons of my own, so that a gamepad player can type on my on-screen keyboard.
+118. As a game developer, I want the caret and the selection drawn by my own entities, so that they look like my game.
+119. As a mobile player, I want the system's keyboard of the right kind, numbers, email or a password, and my field kept clear of it, so that I see what I type.
+120. As a Japanese, Chinese or Korean player, I want my composition drawn in the field, underlined, with candidates beside it, so that typing my language works as everywhere else.
+121. As a Korean player, I want leaving a field to keep the syllable I was typing, so that no character is lost.
+122. As a game developer, I want keys an input method takes kept from me, so that the Enter that ends a composition never submits my form.
+123. As an iPhone player, I want every keyboard and language offered in a field, so that I can type in my own.
+
+Proved and shown:
+
+124. As a game developer, I want to click an element from a test and fail if something covers it, so that my screens' regressions are caught.
+125. As cog's owner, I want a still screen proved to allocate, stamp and upload nothing, so that UI costs nothing at rest.
+126. As cog's owner, I want a benchmark of a screen's calls and layout time, from C and from Go, against Go's own numbers, so that ui is shown fast, not claimed.
+127. As a game developer, I want a `ui` example with every feature and the helpers I copy, so that I start from working code.
+128. As a player of the release game, I want a title screen, a pause menu and settings driven by mouse, touch, gamepad and keyboard, so that the release is proven on a real game.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -162,6 +255,22 @@ architecture.md holds every decision. The list below frames the build and says w
   - v0.2.0 is this work alone.
   - The node API is removed before the release, with no compatibility layer in it.
   - Every scene example and `wickwalk` are rewritten. `files` and `minimal` do not change.
+
+- **UI** is [UI](architecture.md#ui), with what it needs of the modules below in their own sections, from the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723):
+  - [The element](https://github.com/dvoyni/cog/issues/1728) and the [prototype](https://github.com/dvoyni/cog/issues/1729) of a changing screen;
+  - [Layout's rules](https://github.com/dvoyni/cog/issues/1730);
+  - [Text in layout](https://github.com/dvoyni/cog/issues/1731);
+  - [Drawing](https://github.com/dvoyni/cog/issues/1732), whose atlas is bound in group 3, as corrected at the handover;
+  - [Pointer and touch](https://github.com/dvoyni/cog/issues/1733);
+  - [Scroll areas](https://github.com/dvoyni/cog/issues/1734);
+  - [Focus](https://github.com/dvoyni/cog/issues/1735);
+  - [Text fields](https://github.com/dvoyni/cog/issues/1736);
+  - [IME composition and the on-screen keyboard](https://github.com/dvoyni/cog/issues/1737);
+  - [Testing, the example, wickwalk's menus and the benchmark](https://github.com/dvoyni/cog/issues/1738).
+
+  The research behind it is [the port's](https://github.com/dvoyni/cog/issues/1726) and [the IME's](https://github.com/dvoyni/cog/issues/1727), the latter in `docs/research/ime-composition.md` on `research/ime-composition`.
+- **ui is a module,** `src/ui/`, after scene, calling scene, gfx and platform directly. It has no elements of its own, no strings, no clipboard and no undo. Scene, gfx and platform know nothing of it: what they gain, clips, draw order, atlas-free materials, the text's measures and carets, ordered input, the composition and the keyboard's area, is general and tested on its own.
+- **Go's rules** carry over where the tickets say so, as `plugins/ui/docs/design.md` at `6986f91c` has them, with entities for its IDs.
 
 ### The API surface
 
@@ -220,6 +329,39 @@ Each ticket that lands changes api.md and `cog.h` for its part. Together they re
   - **Materials:** the material desc's `instance_component`.
   - **Static asserts** in `cog.h` lock every built-in struct's size and offsets.
 
+
+UI adds, in the same way:
+
+- **platform:**
+  - `cog_get_input_events(&count)`, the update's input in the order it happened: pointer presses, releases, moves and cancels, the wheel with its `precise` flag, key presses and repeats with their modifiers, typed text, and the composition;
+  - `cog_get_text_composition()`: its text and its caret or range in UTF-8 bytes;
+  - `cog_set_text_input(cog_text_input kind)`, in place of `cog_set_text_input_enabled`: `COG_TEXT_INPUT_OFF`, `_TEXT`, `_NUMBER`, `_DECIMAL`, `_EMAIL`, `_URL`, `_PASSWORD`;
+  - `cog_set_text_input_area(cog_rect area, float caret_x)`;
+  - `cog_get_window_keyboard_area()`;
+  - `cog_get_cursor()`, and the cursor shapes move and the two diagonal resizes.
+- **gfx:**
+  - `cog_gfx_text_info` and `cog_gfx_text_get_info`: font, style, size, unwrapped size, widest word, baseline, revision and string;
+  - `cog_gfx_text_update` taking a `NULL` string or style;
+  - `cog_gfx_text_get_caret`, `cog_gfx_text_get_offset_at` and `cog_gfx_text_get_line`;
+  - `cog_gfx_text_set_composition`;
+  - the style's `mask`;
+  - removed: `cog_gfx_font_measure_text`.
+- **scene:**
+  - `cog_clip { cog_rect rect; }` and `cog_draw_order { int32_t order; }`;
+  - `cog_atlas` and `cog_atlas_sampler` in group 3, and `cog_sprite_sample(instance, uv)`; the material desc's atlas goes;
+  - the built-in sprite `cog:sprites/white`.
+- **ui:**
+  - `cog_ui`; `cog_ui_create(scene)`, `cog_ui_destroy`, `cog_ui_input`, `cog_ui_update`, and its settings;
+  - game-written: `cog_ui_element` with its `COG_UI_*` flags, `cog_ui_looks`, `cog_ui_neighbours`, `cog_ui_field`;
+  - derived: `cog_ui_box`, `cog_ui_state`; derived and written by the game: `cog_ui_scroll`, `cog_ui_selection`;
+  - `cog_ui_interaction`, its kinds, and `cog_ui_get_interactions`;
+  - `cog_ui_is_pointer_taken`, `cog_ui_is_navigation_taken`, `cog_ui_is_focus_shown`;
+  - `cog_ui_get_window_rect` and `cog_ui_get_target_at`;
+  - `cog_ui_scroll_into_view`;
+  - `cog_ui_focus`, `cog_ui_get_focus`, `cog_ui_dismiss`, `cog_ui_bindings` with `cog_ui_get_bindings` and `cog_ui_set_bindings`;
+  - `cog_ui_start_editing`, `cog_ui_stop_editing`, `cog_ui_get_editing`, `cog_ui_insert_text`, `cog_ui_delete_backward`.
+- **Tests:** `cog_test_ui_click`, `cog_test_composition` and `cog_test_window_keyboard_area`.
+
 Exact signatures are settled by the ticket that adds each function, in api.md's style, within the decisions above.
 
 ### Build order
@@ -242,6 +384,16 @@ The order is [Testing and migration](https://github.com/dvoyni/cog/issues/1691)'
 
 The shim over the world is never released, so v0.2.0 has no compatibility layer.
 
+UI's order, a fourth stage, built on `main` once the first three were merged:
+
+1. **What the modules below give,** each tested on its own, in any order: scene's clips, draw order and atlas-free materials, with the `sprites` example's dissolve moved to group 3; gfx's text info, carets, mask and composition, with words broken inside; platform's ordered events, cursors, the wheel's flag and text input's kinds.
+2. **ui's skeleton:** the module, its object, the element, roots under cameras, and layout with Go's tests at its private seam.
+3. **Drawing:** derived sprites and texts, clips, states and looks, materials and tint, colour panels and fit.
+4. **Interaction:** pointer and touch, then scroll areas, then focus and bindings.
+5. **Text fields,** then the composition and the on-screen keyboard, platform by platform; iOS's hidden `UITextField` is the largest piece.
+6. **Shown:** the `ui` example, `bench-ui`, and `wickwalk`'s menus with their tests.
+7. **The docs' last pass** and `checklist.md`.
+
 ### The proof
 
 The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)), run by `zig build bench-<name>`, outside the suite.
@@ -251,6 +403,13 @@ The proof is a benchmark in `bench/` ([Repository](architecture.md#repository)),
 - **Where it runs:** from C, and from one binding, Go through cgo or C# through P/Invoke, chosen by its ticket.
 - **Target:** about ten calls a frame whatever the count.
 - **Result:** printed, then recorded in its ticket and the release notes. It gates nothing in CI.
+
+UI's proof is `bench/ui`, run by `zig build bench-ui`, as the first is:
+
+- **Scenario:** a still screen; Go's screen of 408 elements; a list of 1000 rows of three elements, laid out each update; a scroll of that list.
+- **What it measures:** the calls into cog a frame, layout's time, and what a scroll uploads.
+- **Where it runs:** from C, and from Go through cgo.
+- **Target:** about five calls a frame for a still screen whatever its elements, and layout no slower than Go's 56 µs for its 408.
 
 ## Testing Decisions
 
@@ -276,6 +435,14 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
   - `node_tests`, `tree_tests`, `transform_tests` and `prepare_tests` become update tests and the tree's checks: derivations, and world transforms and shown below what changed.
   - The rest keep their assertions, pixels and inspected draws, and build their scenes from entities: draw, batch, pass, pick, sprite, text, light, camera, animation, sound and the others.
   - New: the GPU mirror, a still entity uploading nothing after its first frame.
+- **ui's tests,** new in `tests/ui/`:
+  - Go's 306 layout tests at ui's private seam, its header `src/ui/ui.h`: the layout function over its flat array, measuring text with Go's stand-in, each character 10 wide and 20 high, with their numbers, +Y down, but where the rules changed;
+  - a smaller set through `cog.h` offscreen, with a real font: boxes, wrapping, and what is drawn through scene's inspection hook;
+  - Go's 404 interaction tests, and its focus, scrolling and text field tests, on entities, driven by injected events, `cog_test_ui_click` among them;
+  - a still screen, after its first frame, allocating nothing in ui by a counter in its private header, stamping nothing by ecs's versions, and uploading nothing by the mirror's per-column counts; a scroll uploading only the rows in sight and at the edges.
+- **What ui needs of the modules below** is tested in theirs first: scene's clips, order and atlas-free materials; gfx's text info, carets, mask logging nothing, and composition; platform's ordered events, cancels, cursors, wheel, text input's kinds, composition and keyboard area on every platform.
+- **The composition** is tested at each system's seam: Chromium's real composition through DevTools' `Input.imeSetComposition` in `tests/web/runner.js`'s session; the IBus stand-in sending the preedit and recording the area; Wayland's listener calls and recorded requests; macOS's client methods; a replaceable IMM32 reader on Windows; Android's C side. The checklist takes Japanese, for clauses, and Korean, for leaving a field, by hand, with candidates beside the field and no second composition drawn.
+- **Shown:** `examples/ui` runs in `run-ui`, `test-web` and `test-apk`, and a test drives it offscreen; `tests/wickwalk/` drives the menus with `cog_test_ui_click` and gamepad presses.
 - **Threads:** command buffers recorded and submitted from several threads at once are tested natively. In single-thread mode the same tests run inline. The web build is single-threaded, so those tests skip there and say why.
 - **CI** runs as on v0.1.0, with `tests/ecs/` in every job that runs unit tests.
 - **Before the release:** the full suite runs natively on the owner's machines, and `docs/checklist.md` runs per platform, as on v0.1.0.
@@ -293,18 +460,23 @@ As [Testing](architecture.md#testing), and as decided in [Testing and migration]
 - **Thread safety for world calls** beyond submitting buffers and draining, and any guard against misuse.
 - **Changing v0.1.0,** which shipped the node API as it is.
 - Everything the [Roadmap](architecture.md#roadmap) places in v0.3.0 or later:
-  - UI, localization, MCP and profiling;
+  - localization, MCP and profiling;
   - the model helper, glTF, skeletal animation, the deferred pipeline and particles;
   - shadows and the rest.
 
+- **For UI,** as the map [cog v0.2.0: UI in C on scene's tree](https://github.com/dvoyni/cog/issues/1723) rules out:
+  - the clipboard, undo, and a placeholder of ui's own;
+  - ready-made widgets, a default theme, tweens and transitions, virtualised lists, and focus per player;
+  - groups sorting a subtree as one, and an order on the element;
+  - right-to-left layout and shaping, which are localization's;
+  - a platform query for a gamepad's own labels;
+  - matching nodes to a tree declared anew each update, and Go's mux.
+
 ## Further Notes
 
-- **Landing:**
-  - These docs land on the branch `v0.2.0`, made from `main` at the v0.1.0 release.
-  - Implementation branches from `v0.2.0`, and each ticket merges back into it.
-  - The release merges `v0.2.0` into `main`, deletes the branch, and tags `v0.2.0` on `main`, as v0.1.0 did.
 - **Prior art:**
   - the Go engine's ecs at `6986f91c`, `plugins/ecs/docs/design.md`;
   - Unity's Entities, whose chunk model and change versions cog follows;
-  - Flecs.NET, whose one call per table is the binding shape cog's one call per query improves on.
-- **The map stays open** as the umbrella the implementation tickets hang from. Its Decisions-so-far is the design.
+  - Flecs.NET, whose one call per table is the binding shape cog's one call per query improves on;
+  - the Go engine's UI at `6986f91c`, `libs/ui/` and `plugins/ui/`, whose rules and tests UI ports.
+- **The UI map stays open** as the umbrella its implementation tickets hang from, and its Decisions-so-far is the design. The scene map, built, is closed.
