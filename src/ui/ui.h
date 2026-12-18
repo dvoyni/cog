@@ -215,13 +215,34 @@ typedef struct ui_action_hold {
     double due;
 } ui_action_hold;
 
+// What has focus, or has it again once a focus keeper goes: the element, {0} for nothing, its item in the last layout,
+// a hint that may be stale, and its box in window pixels where it was last laid out in sight, from which focus passes to
+// the nearest where it goes, placed saying whether there is one.
+typedef struct ui_followed {
+    cog_entity entity;
+    uint32_t item;
+    cog_rect rect;
+    bool placed;
+} ui_followed;
+
+// A focus keeper that has appeared: its element, its item in the last layout, and what had focus as it took it, which
+// has it again once it goes.
+typedef struct ui_keeper {
+    cog_entity entity;
+    uint32_t item;
+    ui_followed earlier;
+} ui_keeper;
+
 // Focus: what has it, {0} for nothing, with its item in the last layout, a hint that may be stale, and its box in window
 // pixels where it was last laid out in sight, from which focus passes to the nearest where it goes, placed saying
 // whether there is one; what the game was last told has it, with its item and how the pointer reached its root as last
 // found; whether
 // the focused look shows, ui's bindings having been the last input used; whether something had focus during this
 // update's cog_ui_input; the bindings and the gamepads' holds of their actions; the press the press action holds, its
-// entity {0} for none, at its target's centre in its root's units, and the last that clicked, for a double click.
+// entity {0} for none, at its target's centre in its root's units, and the last that clicked, for a double click; the
+// focus keepers, outermost first, whether the game moved focus by cog_ui_focus since the last layout and what had it
+// before, which a keeper appearing around what the game focused gives it back to, the dismissals cog_ui_dismiss asked
+// for since the last cog_ui_input, and the seconds that passed between the last two, by which the stick scrolls.
 typedef struct ui_focus {
     cog_entity entity;
     uint32_t item;
@@ -237,6 +258,12 @@ typedef struct ui_focus {
     cog_vec2 press_at;
     ui_hold last_click;
     bool clicked;
+    ui_keeper *keepers;
+    uint32_t keeper_count, keeper_capacity;
+    bool asked;
+    ui_followed asked_from;
+    uint32_t dismissals;
+    float passed;
 } ui_focus;
 
 // The flags that make a scroll area.
@@ -348,15 +375,17 @@ bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rec
 // entity's item in the last layout, at hint where it still is there, UINT32_MAX where it is gone.
 uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint);
 
-// Appends to this update's interactions one of kind on entity.
-void ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button, cog_vec2 position);
+// Appends to this update's interactions one of kind on entity, giving it, valid until the next is told.
+cog_ui_interaction *ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button,
+                            cog_vec2 position);
 
 // Gives f, a new object's focus, the default bindings.
 void ui_focus_init(ui_focus *f);
 
-// Begins cog_ui_input's reading of the bindings: tells first of focus the game or a layout moved since the last,
-// and cancels the press action's hold on a target gone, out of sight or disabled.
-void ui_focus_begin(ui_object *u);
+// Begins cog_ui_input's reading of the bindings, now: tells first of focus the game or a layout moved since the last,
+// and of the dismissals cog_ui_dismiss asked for, and cancels the press action's hold on a target gone, out of sight or
+// disabled.
+void ui_focus_begin(ui_object *u, double now);
 
 // Takes a key's event of the update's ordered ones, now, as the bindings say.
 void ui_focus_key(ui_object *u, const cog_input_event *event, double now);
@@ -370,8 +399,9 @@ void ui_focus_end(ui_object *u, double now);
 // The click of the target at item, just told: focus moves onto it where something has focus and it is focusable.
 void ui_focus_clicked(ui_object *u, uint32_t item);
 
-// Passes focus on, once the flat array is laid out, from an element gone, without its flag or out of sight, to the
-// nearest that navigation can move onto.
+// Settles focus once the flat array is laid out: the focus keepers that went give it back and those that appeared take
+// it, and it passes from an element gone, without its flag, out of sight or outside the innermost keeper to the nearest
+// that navigation can move onto.
 void ui_focus_settle(ui_object *u);
 
 // Whether the focused look shows.
@@ -383,7 +413,8 @@ void ui_focus_move(ui_object *u, uint32_t i);
 // Gives focus to the item at i, UINT32_MAX for nothing, told of at the next cog_ui_input, as cog_ui_focus does.
 void ui_focus_place(ui_object *u, uint32_t i);
 
-// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it.
+// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it, inside the
+// innermost focus keeper.
 bool ui_focus_can_keep(const ui_object *u, uint32_t i);
 
 // ---- text fields (field.c)
@@ -467,6 +498,14 @@ void ui_step_glides(ui_object *u, double now);
 
 // Has a turn of the wheel scroll what it was turned over, as the last layout left it.
 void ui_wheel(ui_object *u, const cog_input_event *event);
+
+// Has the player scroll the item at i, a scroll area, along axis by distance in its root's units: at once from where it
+// is, ending a glide, or where glides says gliding on from where a glide is headed, as a notch does. False, moving
+// nothing, where it has nowhere to go that way.
+bool ui_scroll_by(ui_object *u, uint32_t i, uint8_t axis, float distance, bool glides);
+
+// The units a notch of the wheel scrolls, by the settings.
+float ui_scroll_step(const ui_object *u);
 
 // Gives item, just gathered, its position: its cog_ui_scroll's where it is a scroll area, or where ui moves it, ui's,
 // unless the game wrote it since ui did, which ends ui's move along that axis. A position not finite counts as 0,

@@ -165,6 +165,7 @@ void cog_ui_destroy(cog_ui id) {
     cog_free(u->glides);
     cog_free(u->into_view);
     ui_field_destroy(u);
+    cog_free(u->focus.keepers);
     cog_free(u);
 }
 

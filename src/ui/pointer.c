@@ -386,7 +386,7 @@ void cog_ui_input(cog_ui id) {
     ui_pointer *pointer = &u->pointer;
     double now = cog_hooks.clock();
     ui_field_begin(u);
-    ui_focus_begin(u);
+    ui_focus_begin(u, now);
     ui_step_glides(u, now);
     for (uint32_t i = 0; i < pointer->hold_count;)
         if (follow(u, &pointer->holds[i])) i++;
@@ -621,7 +621,8 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
                             settings->long_press_time,    settings->dwell_time,
                             settings->focus_repeat_delay, settings->focus_repeat_interval,
                             settings->stick_threshold,    settings->scroll_step,
-                            settings->scroll_glide,      settings->caret_blink_time};
+                            settings->scroll_glide,       settings->caret_blink_time,
+                            settings->stick_scroll_speed};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
         cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
@@ -661,6 +662,7 @@ uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint) {
     return find_item(u, entity, hint);
 }
 
-void ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button, cog_vec2 position) {
-    tell(u, entity, kind, button, position);
+cog_ui_interaction *ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button,
+                            cog_vec2 position) {
+    return tell(u, entity, kind, button, position);
 }
