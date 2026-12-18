@@ -58,9 +58,13 @@ typedef struct ui_item {
     // line of a wrapping horizontal or vertical, the line's length across it and its least, while the lines are laid.
     float strip_length, strip_least, strip_start;
     // What ui.c derives once the root is laid out, a parent's before its children's: the colour its own tint and its
-    // ancestors' multiply to, and the point, in its root's space, its transform lies at.
+    // ancestors' multiply to, the point, in its root's space, its transform lies at, the states it is in, its own, ui's
+    // and its parent's, and the indices of the items nearest at or above it that set a material and a text material,
+    // UINT32_MAX for none.
     cog_color tint;
     cog_vec2 anchor;
+    uint32_t states;
+    uint32_t material_from, text_material_from;
 } ui_item;
 
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.

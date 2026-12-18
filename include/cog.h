@@ -1540,6 +1540,8 @@ COG_API void   cog_ui_update(cog_ui ui);
 // ui's components' ids, which ui registers at the first cog_ui_create in the process; 0 before it:
 COG_API cog_component cog_ui_element_component(void);   // holds a cog_ui_element
 COG_API cog_component cog_ui_box_component(void);       // holds a cog_ui_box
+COG_API cog_component cog_ui_state_component(void);     // holds a cog_ui_state
+COG_API cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1561,6 +1563,19 @@ enum {
     COG_UI_KEEP_HEIGHT     = 1 << 11,
     COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
+};
+
+// An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
+// in cog_ui_element's states, ui's in cog_ui_state; an element is in its own, ui's and its parent's, a COG_UI_FLOATING
+// one in none of its anchor's.
+enum {
+    COG_UI_DISABLED   = 1 << 0,   // the game's: switched off
+    COG_UI_ACTIVE     = 1 << 1,   // the game's: switched on or chosen, as an open tab
+    COG_UI_FOCUSED    = 1 << 2,   // ui's: what keys and gamepad buttons act on, while the focused look shows
+    COG_UI_HOVERED    = 1 << 3,   // ui's: under the pointer
+    COG_UI_PRESSED    = 1 << 4,   // ui's: held by a press
+    COG_UI_EDITING    = 1 << 5,   // ui's: a text field being typed into
+    COG_UI_GAME_STATE = 1 << 6,   // the lowest of the game's own; its others are the bits above it
 };
 
 // An element's layout, how it places its children: an overlay in its content box, a horizontal from left to right, a
@@ -1593,6 +1608,7 @@ typedef struct cog_ui_element {
     cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
     cog_color      color;                      // multiplies them, 0 = white; with neither, a colour panel over its box
     uint32_t       flags;                      // COG_UI_*
+    uint32_t       states;                     // the game's: COG_UI_DISABLED, COG_UI_ACTIVE and its own from COG_UI_GAME_STATE
     uint8_t        layout;                     // COG_UI_OVERLAY, _HORIZONTAL, _VERTICAL or _GRID; 0 = overlay
     uint8_t        align_x, align_y;           // its children's, COG_UI_START to COG_UI_BASELINE; 0 = start
     uint8_t        align_self_x, align_self_y; // its own across its parent's line; 0 = as its parent says
@@ -1604,6 +1620,8 @@ typedef struct cog_ui_element {
     float          gap_x, gap_y, stretch_x, stretch_y;
     float          aspect;                     // width to height; 0 = its sprite's
     cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+    cog_material   material;                   // for the sprites inside it, inherited down; 0 = its parent's
+    cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
     uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
 } cog_ui_element;
@@ -1619,15 +1637,39 @@ typedef struct cog_ui_box {
     cog_rect content;
 } cog_ui_box;
 
-COG_STATIC_ASSERT(sizeof(cog_ui_element) == 176 && offsetof(cog_ui_element, color) == 16 &&
-                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, layout) == 24 &&
-                  offsetof(cog_ui_element, columns) == 30 && offsetof(cog_ui_element, width) == 36 &&
-                  offsetof(cog_ui_element, min_width) == 52 && offsetof(cog_ui_element, max_width) == 68 &&
-                  offsetof(cog_ui_element, padding) == 84 && offsetof(cog_ui_element, gap_x) == 132 &&
-                  offsetof(cog_ui_element, aspect) == 148 && offsetof(cog_ui_element, pivot) == 152 &&
-                  offsetof(cog_ui_element, offset) == 160 && offsetof(cog_ui_element, tint) == 168 &&
-                  offsetof(cog_ui_element, fit) == 172, "cog_ui_element's layout");
+// Derived by cog_ui_update, which the game reads but never writes: the element's own COG_UI_FOCUSED, _HOVERED,
+// _PRESSED and _EDITING, stamped only where they change and kept out of the element, so a hover marks no element
+// changed; an element without it is in none. Removing cog_ui_element takes it away.
+typedef struct cog_ui_state {
+    uint32_t states;
+} cog_ui_state;
+
+// Written by the game beside an element: what it shows in its states. An entry counts for every state in its mask, and
+// the highest state the element is in with an entry wins, the last entry for it among several: its sprite replaces the
+// sprite ui derives, a sprite's or a colour panel's, and its colour the element's, 0 keeping the element's own. A look
+// never changes a size: layout reads the element's own sprite.
+typedef struct cog_ui_look {
+    uint32_t       states;   // COG_UI_DISABLED and the rest; 0 = an entry unused
+    cog_color      color;    // times the tints it is in, as the element's
+    cog_gfx_sprite sprite;   // nothing on a text
+} cog_ui_look;
+
+typedef struct cog_ui_looks {
+    cog_ui_look looks[4];
+} cog_ui_looks;
+
+COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
+                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
+                  offsetof(cog_ui_element, layout) == 28 && offsetof(cog_ui_element, columns) == 34 &&
+                  offsetof(cog_ui_element, width) == 40 && offsetof(cog_ui_element, min_width) == 56 &&
+                  offsetof(cog_ui_element, max_width) == 72 && offsetof(cog_ui_element, padding) == 88 &&
+                  offsetof(cog_ui_element, gap_x) == 136 && offsetof(cog_ui_element, aspect) == 152 &&
+                  offsetof(cog_ui_element, pivot) == 156 && offsetof(cog_ui_element, offset) == 164 &&
+                  offsetof(cog_ui_element, material) == 176 && offsetof(cog_ui_element, text_material) == 184 &&
+                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196, "cog_ui_element's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
+                  sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {
     uint32_t offset = chunk->offsets[term + 1];
