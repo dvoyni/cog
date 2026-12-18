@@ -71,7 +71,9 @@ typedef struct ui {
     ui_item *items;    // the flat array, every root's subtree after the one before
     uint32_t *parents; // each item's parent's index, UINT32_MAX for a root
     uint32_t count, capacity, parent_capacity;
-    bool logged; // whether a mistake in an element was logged: only the first is
+    uint32_t kept; // the items the last update left in the array, whose widths wrapped to a ratio are kept
+    bool logged;   // whether a mistake in an element was logged: only the first is
+    bool logged_widths; // whether one text wrapped at two widths was logged: only the first is
 } ui;
 
 static cog_handles objects = {.name = "ui"};
@@ -174,11 +176,19 @@ static cog_entity element_from(const ui *u, cog_entity link) {
 static uint32_t append(ui *u, cog_entity entity, uint32_t parent) {
     u->items = grow(u->items, &u->capacity, u->count + 1, sizeof *u->items);
     u->parents = grow(u->parents, &u->parent_capacity, u->count + 1, sizeof *u->parents);
+    // The same entity at the same place as in the last update keeps the width it wrapped its text to a ratio at.
+    const ui_item *before = &u->items[u->count];
+    ui_ratio ratio = u->count < u->kept && before->entity.index == entity.index &&
+                             before->entity.generation == entity.generation
+                         ? before->ratio
+                         : (ui_ratio){};
     u->items[u->count] = (ui_item){
         .entity = entity,
         .element = cog_entity_read(u->world, entity, element_component),
         .length = 1,
-        .baseline = -1};
+        .baseline = -1,
+        .ratio = ratio,
+        .wrapped = -1};
     u->parents[u->count] = parent;
     return u->count++;
 }
@@ -255,6 +265,26 @@ static bool write_back(ui *u, uint32_t i, root_view view) {
     return written;
 }
 
+// Logs, once an object, a text that two elements wrapped at two widths in this update, each overwriting the other's.
+static void check_widths(ui *u) {
+    for (uint32_t i = 0; i < u->count && !u->logged_widths; i++) {
+        const ui_item *item = &u->items[i];
+        if (item->wrapped < 0) continue;
+        for (uint32_t j = i + 1; j < u->count; j++) {
+            const ui_item *other = &u->items[j];
+            if (other->wrapped < 0 || other->element->text.id != item->element->text.id ||
+                other->wrapped == item->wrapped)
+                continue;
+            cog_log(COG_LOG_ERROR,
+                    "cog_ui_update: entities %u and %u wrap one text at %g and %g, each overwriting the other: two "
+                    "widths need two texts",
+                    item->entity.index, other->entity.index, (double)item->wrapped, (double)other->wrapped);
+            u->logged_widths = true;
+            break;
+        }
+    }
+}
+
 void cog_ui_update(cog_ui id) {
     ui *u = usable_ui(id, __func__);
     if (!u) return;
@@ -279,5 +309,7 @@ void cog_ui_update(cog_ui id) {
             }
         }
     }
+    u->kept = u->count;
+    check_widths(u);
     if (written) ecs_command_buffer_apply(u->buffer, __func__);
 }
