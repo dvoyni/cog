@@ -1543,6 +1543,7 @@ COG_API cog_component cog_ui_box_component(void);       // holds a cog_ui_box
 COG_API cog_component cog_ui_state_component(void);     // holds a cog_ui_state
 COG_API cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
 COG_API cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
+COG_API cog_component cog_ui_scroll_component(void);    // holds a cog_ui_scroll
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1569,6 +1570,8 @@ enum {
     COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
     COG_UI_DRAGGABLE       = 1 << 17,   // a target dragged past the drag threshold: COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
     COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
+    COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
+    COG_UI_SCROLL_Y        = 1 << 20,
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1671,6 +1674,14 @@ typedef struct cog_ui_looks {
 typedef struct cog_ui_neighbours {
     cog_entity up, down, left, right;
 } cog_ui_neighbours;
+// On a scroll area, an element with COG_UI_SCROLL_X or _SCROLL_Y, added by cog_ui_update as cog_ui_box is: how far its
+// content is scrolled from its start, in its root's units, and how far it can go, which ui writes. The game writes
+// position to jump, ending any glide along that axis; ui holds it within range, a position past the end meaning the
+// end, so FLT_MAX follows a log's end, and one not finite counts as 0, logged. Stamped only where it changed.
+typedef struct cog_ui_scroll {
+    cog_vec2 position;
+    cog_vec2 range;
+} cog_ui_scroll;
 
 // What happened to a target, an element with COG_UI_TARGET, in the order it happened:
 typedef enum cog_ui_interaction_kind {
@@ -1712,6 +1723,9 @@ COG_API cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
 // The target the pointer would hit at window_point, as the last cog_ui_update laid it out, disabled or not; {0} where
 // nothing takes the pointer there, or what does is in no target.
 COG_API cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
+// Glides every scroll area around entity, from the innermost outwards, just far enough for it to show, at the next
+// cog_ui_update, by where that update places it; at once with instant. Nothing for one not laid out.
+COG_API void       cog_ui_scroll_into_view(cog_ui ui, cog_entity entity);
 
 // Moves focus to entity, an element with COG_UI_FOCUSABLE as the world holds it now, disabled or not, or clears it for
 // {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first at the next
@@ -1772,6 +1786,9 @@ typedef struct cog_ui_settings {
     float focus_repeat_interval;   // seconds between its repeats; 0 = 0.1
     float stick_threshold;         // how far a stick is pushed to count as a direction, 0 to 1; 0 = 0.5
     bool  always_show_focus;       // the focused look shows while the pointer is in use too
+    float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
+    float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
+    bool  instant;                 // nothing glides: a scroll is where it is headed at once
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
@@ -1798,7 +1815,9 @@ COG_STATIC_ASSERT(sizeof(cog_ui_interaction) == 36 && offsetof(cog_ui_interactio
 COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 12 && sizeof(cog_ui_bindings) == 128 &&
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 32 && offsetof(cog_ui_settings, always_show_focus) == 28,
+COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 44 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40,
                   "cog_ui_settings' layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {

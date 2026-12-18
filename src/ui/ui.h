@@ -36,6 +36,15 @@ typedef struct ui_item {
     // and where clipped, that rectangle, in the space its box is in, of no area where it is wholly clipped away.
     bool clipped;
     cog_rect clip;
+    bool in_scroll;    // inside a scroll area that can move: it keeps a cog_clip, so scrolling moves no row (ui.c)
+    bool out_of_sight; // wholly clipped away, with all inside it: its transform is left as it is (ui.c)
+    // A scroll area's, one with COG_UI_SCROLL_X or _SCROLL_Y: how far it is scrolled from its content's start, in its
+    // root's units, which ui_layout is given and holds within its range, how far it can go, which ui_layout finds, 0
+    // along an axis it does not scroll, how far its content is moved, the position on whole pixels where its root
+    // rounds, and where what it shows itself lies: its content box, as long as what it holds along a scrolled axis and
+    // moved there.
+    cog_vec2 scroll, range, scrolled;
+    cog_rect inner;
     // The layout's own between its loops, along x, then y:
     float room[2];          // its parent's content length where known before layout, -1 where it waits for layout
     float content[2];       // what its children give it, with its padding
@@ -226,6 +235,22 @@ typedef struct ui_focus {
     bool clicked;
 } ui_focus;
 
+// The flags that make a scroll area.
+#define UI_SCROLLS (COG_UI_SCROLL_X | COG_UI_SCROLL_Y)
+
+// A scroll area's move along one axis that ui holds until a cog_ui_update writes it: a glide, or where time_left is 0 a
+// jump. The area, its item in the last layout, a hint that may be stale, the axis, whether the player set it off, by
+// the wheel, so that it stops while the area is disabled, where ui has the area now and where it is headed, in its
+// root's units, the seconds left, and the position ui last wrote along the axis, by which a write of the game's, which
+// ends it, is told.
+typedef struct ui_glide {
+    cog_entity entity;
+    uint32_t item;
+    uint8_t axis;
+    bool players;
+    float position, destination, time_left, written;
+} ui_glide;
+
 typedef struct ui_object {
     cog_ui handle;
     cog_scene scene;
@@ -259,6 +284,12 @@ typedef struct ui_object {
     // The cursor: whether ui shows a shape of its own, the shape it set, and the game's, which it gives back.
     bool showing_cursor;
     cog_cursor shown_cursor, game_cursor;
+    double time; // the clock at the last cog_ui_input, which glides step from
+    bool timed;  // whether there was one
+    ui_glide *glides; // at most one an area along an axis
+    uint32_t glide_count, glide_capacity;
+    cog_entity *into_view; // what cog_ui_scroll_into_view asked to show since the last cog_ui_update
+    uint32_t into_view_count, into_view_capacity;
 } ui_object;
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
@@ -327,6 +358,33 @@ void ui_settle_cursor(ui_object *u);
 
 // Gives the game's own cursor shape back where ui shows one of its own, unless the game set another since.
 void ui_give_cursor_back(ui_object *u);
+
+// The topmost item at point, in window pixels, through the window's cameras as the last layout left it, that takes the
+// pointer or is a scroll area, below any that lets the pointer through: what the wheel goes up from. UINT32_MAX for none.
+uint32_t ui_wheel_hit(ui_object *u, cog_vec2 point);
+
+// Lays out the root at index root of the flat array again where it is, slid and cut, for a scroll moved at once.
+void ui_place_root(ui_object *u, uint32_t root);
+
+// Scroll areas (scroll.c). Steps the glides to now, the clock of this cog_ui_input, those the player set off on an area
+// the last layout has disabled stopping, and those of an area gone or whose position the game wrote ending.
+void ui_step_glides(ui_object *u, double now);
+
+// Has a turn of the wheel scroll what it was turned over, as the last layout left it.
+void ui_wheel(ui_object *u, const cog_input_event *event);
+
+// Gives item, just gathered, its position: its cog_ui_scroll's where it is a scroll area, or where ui moves it, ui's,
+// unless the game wrote it since ui did, which ends ui's move along that axis. A position not finite counts as 0,
+// logged as a mistake.
+void ui_read_scroll(ui_object *u, ui_item *item);
+
+// Brings into view what cog_ui_scroll_into_view asked for, by the layout just made, laying out again the roots of an
+// area that moved at once.
+void ui_settle_into_view(ui_object *u);
+
+// Records into u's buffer the cog_ui_scroll of the item at i, a scroll area, where it changed, and settles ui's moves of
+// it, those that have arrived ending: whether it recorded any.
+bool ui_write_scroll(ui_object *u, uint32_t i);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.

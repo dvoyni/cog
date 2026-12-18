@@ -1,6 +1,7 @@
 // Stamps: each chunk's version per component, stamped by the chunks a query hands out in its writable terms and by
 // cog_entity_write, landing at the world's next call, skipped where the game set unchanged; queries of a CHANGED term
-// handing out only the chunks stamped since their previous call; and a drain stamping the chunks whose rows it changed.
+// handing out only the chunks stamped since their previous call; a set stamping its own column; and a drain stamping the
+// chunks whose rows it changed.
 
 #include "test.h"
 
@@ -232,6 +233,31 @@ TEST(creating_moving_in_setting_and_destroying_a_row_stamps_its_chunk) {
     CHECK(hands_out(observer, (cog_entity[]){middle, in_middle, in_last}, 3, world));
     CHECK_EQ_UINT(0, walk(observer));
     free(entities);
+    cog_world_destroy(world);
+}
+
+// A set changes no row, so it stamps the column it writes alone, as a query's term does.
+TEST(setting_a_component_in_place_stamps_its_column_alone) {
+    register_components();
+    cog_world world = cog_world_create();
+    cog_entity entity;
+    create(world, 1, (cog_component[]){position_component, velocity_component}, 2, &entity);
+    cog_query positions =
+        cog_query_create(world, (cog_term[]){{position_component, COG_TERM_CHANGED | COG_TERM_READONLY}}, 1);
+    cog_query velocities =
+        cog_query_create(world, (cog_term[]){{velocity_component, COG_TERM_CHANGED | COG_TERM_READONLY}}, 1);
+    CHECK_EQ_UINT(1, walk(positions));
+    CHECK_EQ_UINT(1, walk(velocities));
+    void (*const sets[])(cog_command_buffer, const cog_entity *, uint32_t, cog_component, const void *) = {
+        cog_command_buffer_set, cog_command_buffer_set_or_add};
+    for (int i = 0; i < 2; i++) {
+        cog_command_buffer buffer = cog_world_get_command_buffer(world);
+        sets[i](buffer, &entity, 1, position_component, &(float){(float)i + 1});
+        cog_world_submit(world, buffer);
+        CHECK_EQ_UINT(0, cog_world_drain_buffers(world));
+        CHECK(hands_out(positions, &entity, 1, world));
+        CHECK_EQ_UINT(0, walk(velocities));
+    }
     cog_world_destroy(world);
 }
 

@@ -559,6 +559,34 @@ static void navigating_onto_the_clipped(void) {
 
 FOCUS_TEST(ui_moves_focus_onto_what_is_clipped_away, navigating_onto_the_clipped)
 
+// ---- each move brings the newly focused element into view
+// cog's own: Go's scroll areas followed focus by its scrollIntoView too, which cog_ui_scroll_into_view is.
+
+static void bringing_into_view(void) {
+    cog_entity root = make_ui();
+    cog_entity list = element(root, (cog_ui_element){
+                                        .flags = COG_UI_AUTO_WIDTH | COG_UI_SCROLL_Y, .layout = COG_UI_VERTICAL, .height = 40});
+    cog_entity rows[5];
+    for (int i = 0; i < 5; i++)
+        rows[i] = element(list, (cog_ui_element){.flags = COG_UI_FOCUSABLE, .width = 20, .height = 20, .color = grey});
+    CHECK(cog_test_step());
+    navigate_from(rows[0]);
+    tap_step(COG_KEY_DOWN);
+    CHECK_FOCUS(rows[1]);
+    tap_step(COG_KEY_DOWN);
+    CHECK_FOCUS(rows[2]);
+    // The glide of 0.1 s is over by the next step's end.
+    CHECK(cog_test_step());
+    const cog_ui_scroll *scroll = cog_entity_read(scene_world, list, cog_ui_scroll_component());
+    CHECK(scroll);
+    CHECK_EQ_FLOAT(20, scroll->position.y, 0);
+    const cog_ui_box *box = cog_entity_read(scene_world, rows[2], cog_ui_box_component());
+    CHECK(box);
+    CHECK_EQ_FLOAT(20, box->rect.y, 0);
+}
+
+FOCUS_TEST(ui_brings_the_newly_focused_element_into_view_at_each_move, bringing_into_view)
+
 // ---- navigation compares rectangles in window pixels across cameras
 // Go's TestNavigationComparesRectanglesInWindowPointsAcrossScreens, its scaled screen a camera of two units a pixel
 // over the right half of the target, drawn after the first, and its other window left out.

@@ -26,7 +26,8 @@
 #include <string.h>
 
 // ui's components (api.md, ui; architecture.md, UI), registered at the first cog_ui_create in the process: 0 before.
-static cog_component element_component, box_component, state_component, looks_component, neighbours_component;
+static cog_component element_component, box_component, state_component, looks_component, neighbours_component,
+    scroll_component;
 
 // ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element
 // shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. Its own, which cog.h leaves out,
@@ -59,6 +60,10 @@ cog_component cog_ui_neighbours_component(void) {
     return neighbours_component;
 }
 
+cog_component cog_ui_scroll_component(void) {
+    return scroll_component;
+}
+
 // Registers ui's components, once: false, failing call, where a name is taken.
 static bool register_components(const char *call) {
     if (!element_component) element_component = cog_component_register("cog_ui_element", sizeof(cog_ui_element));
@@ -68,11 +73,12 @@ static bool register_components(const char *call) {
     if (!neighbours_component)
         neighbours_component = cog_component_register("cog_ui_neighbours", sizeof(cog_ui_neighbours));
     if (!shown_component) shown_component = cog_component_register("cog_ui_shown", sizeof(ui_shown));
+    if (!scroll_component) scroll_component = cog_component_register("cog_ui_scroll", sizeof(cog_ui_scroll));
     if (element_component && box_component && state_component && looks_component && neighbours_component &&
-        shown_component)
+        shown_component && scroll_component)
         return true;
-    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours or cog_ui_shown "
-                           "is a component's name already");
+    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours, cog_ui_shown or "
+                           "cog_ui_scroll is a component's name already");
     return false;
 }
 
@@ -154,6 +160,8 @@ void cog_ui_destroy(cog_ui id) {
     cog_free(u->window_cameras);
     cog_free(u->seen);
     cog_free(u->interactions);
+    cog_free(u->glides);
+    cog_free(u->into_view);
     cog_free(u);
 }
 
@@ -235,6 +243,7 @@ static uint32_t append(ui_object *u, cog_entity entity, uint32_t parent) {
         if (info.size.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
             u->items[u->count].visual_ratio = (float)info.size.w / (float)info.size.h;
     }
+    ui_read_scroll(u, &u->items[u->count]);
     u->parents[u->count] = parent;
     return u->count++;
 }
@@ -424,18 +433,23 @@ static bool derive_material(ui_object *u, const ui_item *item, uint32_t from, bo
     return written;
 }
 
+// The clip of what is inside a scroll area and not cut: one that cuts nothing.
+static const cog_rect uncut = {-1e30f, -1e30f, 2e30f, 2e30f};
+
 // Records into u's buffer item's cog_clip, where it changed: what ui_clip left it, cut to its content box where cover
-// is set, in its own space around its anchor, +Y up, and empty where it is wholly clipped away, so it does not change
-// as the element moves; or, where it is not cut, taking away the clip ui derived, as *shown, ui's mark, says. Brings
-// *shown up to date. Whether it recorded any.
+// is set, or to its box where it scrolls what it shows, in its own space around its anchor, +Y up, and empty where it
+// is wholly clipped away, so it does not change as the element moves; inside a scroll area, one that cuts nothing where
+// it is not cut, so a row that scrolls into or out of a cut keeps its archetype and its chunk; or, where it is not cut,
+// taking away the clip ui derived, as *shown, ui's mark, says. Brings *shown up to date. Whether it recorded any.
 static bool derive_clip(ui_object *u, ui_item *item, bool cover, ui_shown *shown) {
-    bool before = shown->clipped;
-    shown->clipped = item->clipped || cover;
+    bool before = shown->clipped, scrolled = item->range.x > 0 || item->range.y > 0;
+    shown->clipped = item->clipped || cover || scrolled || item->in_scroll;
     if (!shown->clipped) return before && remove_present(u, item->entity, cog_clip_component());
-    cog_rect cut = !item->clipped ? item->box.content
-                   : cover        ? ui_intersection(item->box.content, item->clip)
-                                  : item->clip;
-    const cog_clip clip = {cut.w > 0 && cut.h > 0
+    bool to_own = cover || scrolled;
+    cog_rect own = cover ? item->box.content : item->box.rect;
+    cog_rect cut = item->clipped ? (to_own ? ui_intersection(own, item->clip) : item->clip) : own;
+    const cog_clip clip = {!item->clipped && !to_own ? uncut
+                           : cut.w > 0 && cut.h > 0
                                ? (cog_rect){cut.x - item->anchor.x, item->anchor.y - cut.y - cut.h, cut.w, cut.h}
                                : (cog_rect){0}};
     const cog_clip *clip_now = cog_entity_read(u->world, item->entity, cog_clip_component());
@@ -477,7 +491,7 @@ static bool derive_shown(ui_object *u, ui_item *item, bool free_root) {
         cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
         uint8_t fit = panel ? COG_UI_FIT_STRETCH : fit_of(u, item);
         cover = fit == COG_UI_FIT_COVER;
-        cog_rect rect = fitted(panel ? item->box.rect : item->box.content, info.size, fit);
+        cog_rect rect = fitted(panel ? item->box.rect : item->inner, info.size, fit);
         written |= derive_sprite(u, item, sprite, info.desc.pivot, rect, color, restamp);
     } else {
         written |= derive_text(u, item, element->text, color, restamp);
@@ -507,6 +521,7 @@ static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
     item->text_material_from = item->element->text_material.id ? i : above ? above->text_material_from : UINT32_MAX;
     bool placed_by_the_game = free_root && parent == UINT32_MAX;
     bool written = derive_shown(u, item, placed_by_the_game);
+    if (item->flags & UI_SCROLLS) written |= ui_write_scroll(u, i);
     cog_vec2 origin = parent == UINT32_MAX ? view.half : u->items[parent].anchor;
     cog_vec3 position = {item->anchor.x - origin.x, origin.y - item->anchor.y, 0};
     const cog_transform *transform = cog_entity_read(u->world, item->entity, cog_transform_component());
@@ -515,9 +530,10 @@ static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
                                      {1, 1, 1}};
         cog_command_buffer_add(u->buffer, &item->entity, 1, cog_transform_component(), &added);
         written = true;
-    } else if (!placed_by_the_game &&
+    } else if (!placed_by_the_game && !item->out_of_sight &&
                (transform->position.x != position.x || transform->position.y != position.y ||
                 transform->position.z != position.z)) {
+        // What is out of sight keeps its transform until it shows again, so a scroll stamps none of it.
         cog_transform moved = *transform;
         moved.position = position;
         cog_command_buffer_set(u->buffer, &item->entity, 1, cog_transform_component(), &moved);
@@ -578,8 +594,8 @@ static void slide(ui_object *u, uint32_t start, bool free_root) {
         cog_vec2 above = parent == UINT32_MAX ? (cog_vec2){} : u->items[parent].slid;
         item->slid = (cog_vec2){above.x + own.x, above.y + own.y};
         if (!item->slid.x && !item->slid.y) continue;
-        cog_rect *rects[] = {&item->box.rect, &item->box.content, &item->text};
-        for (uint32_t r = 0; r < 3; r++) rects[r]->x += item->slid.x, rects[r]->y += item->slid.y;
+        cog_rect *rects[] = {&item->box.rect, &item->box.content, &item->text, &item->inner};
+        for (uint32_t r = 0; r < 4; r++) rects[r]->x += item->slid.x, rects[r]->y += item->slid.y;
     }
 }
 
@@ -626,10 +642,15 @@ static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
     return pivot_in(rect, info.desc.pivot);
 }
 
-// Lays out the root gathered at start in view, slides and cuts each item, and records the root, under camera, an
-// orthographic one's entity, {0} for a free root's.
-static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera) {
-    bool free_root = !camera.index;
+// Whether item, cut by ui_clip, is wholly clipped away.
+static bool clipped_away(const ui_item *item) {
+    return item->clipped && (item->clip.w <= 0 || item->clip.h <= 0);
+}
+
+void ui_place_root(ui_object *u, uint32_t root) {
+    uint32_t start = u->roots[root].start;
+    ui_view view = u->roots[root].view;
+    bool free_root = !u->roots[root].camera.index;
     const cog_ui_element *element = u->items[start].element;
     ui_layout(&u->items[start],
               free_root ? (cog_rect){} : element->flags & COG_UI_COVER_SCREEN ? view.whole : view.area,
@@ -637,10 +658,23 @@ static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camer
     slide(u, start, free_root);
     ui_clip(&u->items[start]);
     if (free_root) u->items[start].anchor = free_root_anchor(u, &u->items[start]);
+    // Out of sight, from the last item up: wholly clipped away with each child.
+    for (uint32_t i = start + u->items[start].length; i-- > start;) {
+        ui_item *item = &u->items[i];
+        item->out_of_sight = clipped_away(item);
+        for (uint32_t child = i + 1, n = 0; item->out_of_sight && n < item->children; n++, child += u->items[child].length)
+            item->out_of_sight = u->items[child].out_of_sight;
+    }
+}
+
+// Lays out the root gathered at start in view, slides and cuts each item, and records the root, under camera, an
+// orthographic one's entity, {0} for a free root's.
+static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera) {
     const cog_visibility *visibility = cog_entity_read(u->world, u->items[start].entity, cog_visibility_component());
     u->roots = ui_grow(u->roots, &u->root_capacity, u->root_count + 1, sizeof *u->roots);
     u->roots[u->root_count] = (ui_root){
         .start = start, .view = view, .camera = camera, .layers = visibility ? visibility->layers : 1};
+    ui_place_root(u, u->root_count);
     prepare(u, start, u->root_count++);
 }
 
@@ -712,6 +746,7 @@ void cog_ui_update(cog_ui id) {
     }
     lay_out_free_roots(u);
     ui_focus_settle(u);
+    ui_settle_into_view(u);
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];

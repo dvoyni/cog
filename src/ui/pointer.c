@@ -127,29 +127,41 @@ static uint32_t gather_seen(ui_object *u, cog_vec2 point) {
     return count;
 }
 
+// The topmost item of the roots gather_seen found, seen_count of them, that shows something or has any of flags,
+// below below where it is one: {UINT32_MAX, UINT32_MAX} for none.
+static ui_sighted topmost_seen(const ui_object *u, uint32_t seen_count, uint32_t flags, ui_sighted below) {
+    ui_sighted topmost = {UINT32_MAX, UINT32_MAX};
+    for (uint32_t s = 0; s < seen_count; s++) {
+        const ui_seen *seen = &u->seen[s];
+        uint32_t start = u->roots[seen->root].start;
+        for (uint32_t i = start; i < start + u->items[start].length; i++) {
+            const ui_item *item = &u->items[i];
+            if (!item->shows && !(item->flags & flags)) continue;
+            if (!holds_point(shown_of(item), seen->at)) continue;
+            ui_sighted candidate = {s, i};
+            if (below.item != UINT32_MAX && !draws_above(u, below, candidate)) continue;
+            if (topmost.item == UINT32_MAX || draws_above(u, candidate, topmost)) topmost = candidate;
+        }
+    }
+    return topmost;
+}
+
+// The nearest item at or around the one at i with any of flags or COG_UI_PASS_POINTER, UINT32_MAX for none.
+static uint32_t around(const ui_object *u, uint32_t i, uint32_t flags) {
+    while (i != UINT32_MAX && !(u->items[i].flags & (flags | COG_UI_PASS_POINTER))) i = u->parents[i];
+    return i;
+}
+
 uint32_t ui_hit(ui_object *u, cog_vec2 point, bool *blocked, uint32_t *topmost_item, ui_sight *sight) {
     if (blocked) *blocked = false;
     if (topmost_item) *topmost_item = UINT32_MAX;
     uint32_t seen_count = gather_seen(u, point);
     // The topmost that takes the pointer, below the last that let it through.
     for (ui_sighted below = {UINT32_MAX, UINT32_MAX};;) {
-        ui_sighted topmost = {UINT32_MAX, UINT32_MAX};
-        for (uint32_t s = 0; s < seen_count; s++) {
-            const ui_seen *seen = &u->seen[s];
-            uint32_t start = u->roots[seen->root].start;
-            for (uint32_t i = start; i < start + u->items[start].length; i++) {
-                const ui_item *item = &u->items[i];
-                if (!item->shows && !(item->flags & COG_UI_TARGET)) continue;
-                if (!holds_point(shown_of(item), seen->at)) continue;
-                ui_sighted candidate = {s, i};
-                if (below.item != UINT32_MAX && !draws_above(u, below, candidate)) continue;
-                if (topmost.item == UINT32_MAX || draws_above(u, candidate, topmost)) topmost = candidate;
-            }
-        }
+        ui_sighted topmost = topmost_seen(u, seen_count, COG_UI_TARGET, below);
         if (topmost.item == UINT32_MAX) return UINT32_MAX;
         // Its target is the nearest target at or around it, unless one that lets the pointer through comes first.
-        uint32_t at = topmost.item;
-        while (at != UINT32_MAX && !(u->items[at].flags & (COG_UI_TARGET | COG_UI_PASS_POINTER))) at = u->parents[at];
+        uint32_t at = around(u, topmost.item, COG_UI_TARGET);
         if (at != UINT32_MAX && u->items[at].flags & COG_UI_PASS_POINTER) {
             below = topmost;
             continue;
@@ -158,6 +170,16 @@ uint32_t ui_hit(ui_object *u, cog_vec2 point, bool *blocked, uint32_t *topmost_i
         if (topmost_item) *topmost_item = topmost.item;
         if (sight) *sight = u->seen[topmost.seen].sight;
         return at;
+    }
+}
+
+uint32_t ui_wheel_hit(ui_object *u, cog_vec2 point) {
+    uint32_t seen_count = gather_seen(u, point);
+    for (ui_sighted below = {UINT32_MAX, UINT32_MAX};;) {
+        ui_sighted topmost = topmost_seen(u, seen_count, COG_UI_TARGET | UI_SCROLLS, below);
+        uint32_t at = topmost.item == UINT32_MAX ? UINT32_MAX : around(u, topmost.item, COG_UI_TARGET | UI_SCROLLS);
+        if (at == UINT32_MAX || !(u->items[at].flags & COG_UI_PASS_POINTER)) return topmost.item;
+        below = topmost;
     }
 }
 
@@ -358,6 +380,7 @@ void cog_ui_input(cog_ui id) {
     ui_pointer *pointer = &u->pointer;
     double now = cog_hooks.clock();
     ui_focus_begin(u);
+    ui_step_glides(u, now);
     for (uint32_t i = 0; i < pointer->hold_count;)
         if (follow(u, &pointer->holds[i])) i++;
         else cancel(u, i);
@@ -377,6 +400,7 @@ void cog_ui_input(cog_ui id) {
                 u->focus.shown = false;
             pointer->known = true;
             pointer->position = event->position;
+            if (event->kind == COG_INPUT_WHEEL) ui_wheel(u, event);
             break;
         case COG_INPUT_POINTER_PRESS:
             u->focus.shown = false;
@@ -580,7 +604,8 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
     const float values[] = {settings->drag_threshold,     settings->double_click_time,
                             settings->long_press_time,    settings->dwell_time,
                             settings->focus_repeat_delay, settings->focus_repeat_interval,
-                            settings->stick_threshold};
+                            settings->stick_threshold,    settings->scroll_step,
+                            settings->scroll_glide};
     for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
         cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
