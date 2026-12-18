@@ -4,12 +4,17 @@
 //
 // Nothing waits on the bus. A connection is opened without its authentication, which goes on as each frame reads and
 // writes; Hello, then CreateInputContext, are queued behind it, and every answer is matched by its call's serial as a
-// later frame reads it. Keys are held in a queue, in typing order, with what IBus sends for them: its CommitText and
-// ForwardKeyEvent signals go before the first key still unanswered, since IBus sends what a key makes before it answers
-// the key. The queue gives what is settled from its head, up to the first key still unanswered, unless that key has
-// waited for cog_ibus_answer_timeout in the loop's time: then every held key goes through, and IBus counts as gone,
-// its connection closed, until text input next turns on, so the caller types through Compose meanwhile. A failed
-// lookup, an error answered to a key, and a lost connection do the same at once.
+// later frame reads it. Keys are held in a queue, in typing order, with what IBus sends for them: its CommitText,
+// ForwardKeyEvent and preedit signals go before the first key still unanswered, since IBus sends what a key makes
+// before it answers the key. The queue gives what is settled from its head, up to the first key still unanswered,
+// unless that key has waited for cog_ibus_answer_timeout in the loop's time: then every held key goes through, the
+// composition ends, and IBus counts as gone, its connection closed, until text input next turns on, so the caller
+// types through Compose meanwhile. A failed lookup, an error answered to a key, and a lost connection do the same at
+// once. A key is read only as it is given, so one IBus took never reads as pressed.
+//
+// Turning text input off with the focus sends FocusOut wanting an answer, and keeps the connection until it comes, or
+// for the timeout, so that the preedit IBus commits as the focus goes is typed before the held keys go through and the
+// connection closes.
 
 #include "platform/linux/ibus.h"
 #include "core/core.h"
@@ -29,8 +34,9 @@ typedef struct ibus_candidate {
     const char *service, *interface;
 } ibus_candidate;
 
-// What a held entry is: a key handed to ProcessKeyEvent, a key ForwardKeyEvent named, or CommitText's text.
-typedef enum held_kind { HELD_KEY, HELD_FORWARD, HELD_COMMIT } held_kind;
+// What a held entry is: a key handed to ProcessKeyEvent, a key ForwardKeyEvent named, CommitText's text, or the
+// preedit, as UpdatePreeditText or HidePreeditText leave it.
+typedef enum held_kind { HELD_KEY, HELD_FORWARD, HELD_COMMIT, HELD_PREEDIT } held_kind;
 
 typedef struct held_entry {
     held_kind kind;
@@ -42,7 +48,8 @@ typedef struct held_entry {
     uint32_t evdev_code;   // a key's and a forwarded key's
     uint32_t modifiers;    // a key's and a forwarded key's, IBus's, the release mask included
     char typed_text[16];   // a key's, typed in its state as it went down; "" for a release
-    char *committed_text;  // a commit's, from cog_alloc
+    char *text;            // a commit's, or a preedit's, from cog_alloc; NULL for a preedit's none
+    uint32_t selection_start, selection_end; // a preedit's caret or range, in bytes
 } held_entry;
 
 static struct {
@@ -57,6 +64,14 @@ static struct {
     const char *service;        // the candidate's name on it
     dbus_uint32_t create_call;  // CreateInputContext's serial, 0 once answered
     char context_path[256];     // the input context's object, "" until made
+    dbus_uint32_t closing_call; // the FocusOut text input's turning off sent, 0 while none is awaited
+    double closing_at;          // by cog_hooks.clock, as it was sent
+
+    bool caret_placed;          // the caret's rectangle, by which IBus places its candidates, is known
+    bool caret_relative;        // to the window, else to the root window
+    int32_t caret[4];           // its x, y, width and height in pixels
+
+    bool preedit_shown; // a preedit IBus sent is the composition, so that IBus ends only its own
 
     held_entry *held; // from cog_alloc, in typing order
     uint32_t held_count, held_capacity;
@@ -163,6 +178,20 @@ static void call_context(const char *member) {
     send_call(message);
 }
 
+// The caret's rectangle sent to SetCursorLocationRelative or SetCursorLocation.
+static void send_caret(void) {
+    DBusMessage *message = cog_dbus.dbus_message_new_method_call(
+        ibus.service, ibus.context_path, COG_IBUS_INPUT_CONTEXT_INTERFACE,
+        ibus.caret_relative ? "SetCursorLocationRelative" : "SetCursorLocation");
+    if (message) {
+        int32_t *at = ibus.caret;
+        cog_dbus.dbus_message_append_args(message, DBUS_TYPE_INT32, &at[0], DBUS_TYPE_INT32, &at[1], DBUS_TYPE_INT32,
+                                          &at[2], DBUS_TYPE_INT32, &at[3], DBUS_TYPE_INVALID);
+        cog_dbus.dbus_message_set_no_reply(message, true);
+    }
+    send_call(message);
+}
+
 // The kind's content type set on the input context's ContentType property, as IBusInputPurpose and IBusInputHints
 // number them: a password's private too, so that the engine neither learns it nor suggests from it.
 static void send_content_type(void) {
@@ -214,13 +243,19 @@ static void drop_connection(void) {
     ibus.connection = nullptr;
     ibus.service = nullptr;
     ibus.create_call = 0;
+    ibus.closing_call = 0;
     ibus.context_path[0] = '\0';
 }
 
-// Every held key settles, going through as IBus not answering it, and IBus counts as gone until text input next
-// turns on, its connection closed.
+static held_entry *insert_held(uint32_t at);
+
+// Every held key settles, going through as IBus not answering it, the composition ends after them, and IBus counts as
+// gone until text input next turns on, its connection closed.
 static void give_up(void) {
     for (uint32_t i = 0; i < ibus.held_count; i++) ibus.held[i].settled = true;
+    held_entry *ended = insert_held(ibus.held_count);
+    ended->kind = HELD_PREEDIT;
+    ended->settled = true;
     drop_connection();
     ibus.gone = ibus.kind != COG_TEXT_INPUT_OFF;
 }
@@ -266,12 +301,13 @@ static void use_context(const char *path) {
     DBusMessage *capabilities =
         cog_dbus.dbus_message_new_method_call(ibus.service, path, COG_IBUS_INPUT_CONTEXT_INTERFACE, "SetCapabilities");
     if (capabilities) {
-        uint32_t capability = cog_ibus_capability_focus;
+        uint32_t capability = cog_ibus_capability_preedit_text | cog_ibus_capability_focus;
         cog_dbus.dbus_message_append_args(capabilities, DBUS_TYPE_UINT32, &capability, DBUS_TYPE_INVALID);
         cog_dbus.dbus_message_set_no_reply(capabilities, true);
     }
     send_call(capabilities);
     send_content_type();
+    if (ibus.caret_placed) send_caret();
     if (ibus.focused) call_context("FocusIn");
     for (uint32_t i = 0; i < ibus.held_count; i++)
         if (ibus.held[i].kind == HELD_KEY && !ibus.held[i].settled) send_key(&ibus.held[i]);
@@ -312,9 +348,13 @@ static void type_keysym(uint32_t keysym, uint32_t modifiers) {
 // What a settled entry tells, given as input.
 static void give_entry(const held_entry *entry) {
     switch (entry->kind) {
-    case HELD_KEY:
-        if (!entry->consumed) cog_input_text(entry->typed_text);
+    case HELD_KEY: {
+        bool down = !(entry->modifiers & cog_ibus_release_mask);
+        if (entry->consumed && down) break;
+        cog_input_key(cog_linux_key_of_evdev_code(entry->evdev_code), down);
+        cog_input_text(entry->typed_text);
         break;
+    }
     case HELD_FORWARD: {
         bool down = !(entry->modifiers & cog_ibus_release_mask);
         cog_input_key(cog_linux_key_of_evdev_code(entry->evdev_code), down);
@@ -322,8 +362,14 @@ static void give_entry(const held_entry *entry) {
         break;
     }
     case HELD_COMMIT:
-        cog_input_text(entry->committed_text);
-        cog_free(entry->committed_text);
+        cog_input_text(entry->text);
+        cog_free(entry->text);
+        break;
+    case HELD_PREEDIT:
+        if (entry->text || ibus.preedit_shown)
+            cog_input_composition(entry->text ? entry->text : "", entry->selection_start, entry->selection_end);
+        ibus.preedit_shown = entry->text != nullptr;
+        cog_free(entry->text);
         break;
     }
 }
@@ -335,12 +381,12 @@ static void give_settled(void) {
     uint32_t given = 0;
     double now = cog_hooks.clock();
     for (; given < ibus.held_count; given++) {
-        held_entry *entry = &ibus.held[given];
-        if (!entry->settled) {
-            if (now - entry->held_at < cog_ibus_answer_timeout) break;
+        if (!ibus.held[given].settled) {
+            if (now - ibus.held[given].held_at < cog_ibus_answer_timeout) break;
+            // Which moves the queue, as it adds the composition's end.
             give_up();
         }
-        give_entry(entry);
+        give_entry(&ibus.held[given]);
     }
     if (!given) return;
     memmove(ibus.held, &ibus.held[given], (ibus.held_count - given) * sizeof *ibus.held);
@@ -370,6 +416,11 @@ static void settle_key(DBusMessage *message, dbus_uint32_t serial) {
 // A call answered: CreateInputContext's, which gives the input context or sends the lookup on, or a key's.
 static void read_answer(DBusMessage *message) {
     dbus_uint32_t serial = cog_dbus.dbus_message_get_reply_serial(message);
+    if (serial && serial == ibus.closing_call) {
+        // IBus has sent what the focus going made: what it committed is queued, and the rest goes through.
+        give_up();
+        return;
+    }
     if (!serial || serial != ibus.create_call) {
         settle_key(message, serial);
         return;
@@ -382,34 +433,112 @@ static void read_answer(DBusMessage *message) {
         look_at_next_candidate();
 }
 
-// CommitText's text, an IBusText in a variant, (sa{sv}sv), its text the third field: NULL where it is not one.
-static const char *committed_text(DBusMessage *message) {
-    DBusMessageIter variant, text, field;
-    if (!cog_dbus.dbus_message_iter_init(message, &variant) ||
-        cog_dbus.dbus_message_iter_get_arg_type(&variant) != DBUS_TYPE_VARIANT)
-        return nullptr;
-    cog_dbus.dbus_message_iter_recurse(&variant, &text);
-    if (cog_dbus.dbus_message_iter_get_arg_type(&text) != DBUS_TYPE_STRUCT) return nullptr;
-    cog_dbus.dbus_message_iter_recurse(&text, &field);
-    if (!cog_dbus.dbus_message_iter_next(&field) || !cog_dbus.dbus_message_iter_next(&field) ||
-        cog_dbus.dbus_message_iter_get_arg_type(&field) != DBUS_TYPE_STRING)
-        return nullptr;
-    const char *string = nullptr;
-    cog_dbus.dbus_message_iter_get_basic(&field, &string);
-    return string;
+// Enters at, a container of type, into inside: false where at is not one.
+static bool enter(DBusMessageIter *at, int type, DBusMessageIter *inside) {
+    if (cog_dbus.dbus_message_iter_get_arg_type(at) != type) return false;
+    cog_dbus.dbus_message_iter_recurse(at, inside);
+    return true;
 }
 
-// The input context's signals: CommitText and ForwardKeyEvent, queued; the rest, such as the preedit IBus draws itself,
-// ignored.
+// Moves at past count fields: false where it runs out.
+static bool skip(DBusMessageIter *at, int count) {
+    for (int i = 0; i < count; i++)
+        if (!cog_dbus.dbus_message_iter_next(at)) return false;
+    return true;
+}
+
+// The range the first background attribute of an IBusAttrList in a variant at list marks, in characters: an
+// IBusAttrList is (sa{sv}av), its attributes the third field, each an IBusAttribute in a variant, (sa{sv}uuuu), its
+// type, value, start and end from the third field. False where it marks none.
+static bool background_range(DBusMessageIter *list, uint32_t *start, uint32_t *end) {
+    DBusMessageIter variant, fields, attributes;
+    if (!enter(list, DBUS_TYPE_VARIANT, &variant) || !enter(&variant, DBUS_TYPE_STRUCT, &fields) || !skip(&fields, 2) ||
+        !enter(&fields, DBUS_TYPE_ARRAY, &attributes))
+        return false;
+    do {
+        DBusMessageIter attribute_variant, attribute;
+        if (!enter(&attributes, DBUS_TYPE_VARIANT, &attribute_variant) ||
+            !enter(&attribute_variant, DBUS_TYPE_STRUCT, &attribute) || !skip(&attribute, 2))
+            return false;
+        uint32_t numbers[4]; // type, value, start and end
+        for (int i = 0; i < 4; i++) {
+            if (cog_dbus.dbus_message_iter_get_arg_type(&attribute) != DBUS_TYPE_UINT32) return false;
+            cog_dbus.dbus_message_iter_get_basic(&attribute, &numbers[i]);
+            cog_dbus.dbus_message_iter_next(&attribute);
+        }
+        if (numbers[0] == cog_ibus_attribute_background) {
+            *start = numbers[2];
+            *end = numbers[3];
+            return true;
+        }
+    } while (cog_dbus.dbus_message_iter_next(&attributes));
+    return false;
+}
+
+// An IBusText in a variant at at, (sa{sv}sv): its text, the third field, NULL where at is not one; and, where range is
+// not NULL, whether its attributes, the fourth, mark a background range, put in start and end, in characters.
+static const char *ibus_text(DBusMessageIter *at, bool *range, uint32_t *start, uint32_t *end) {
+    DBusMessageIter variant, fields;
+    if (!enter(at, DBUS_TYPE_VARIANT, &variant) || !enter(&variant, DBUS_TYPE_STRUCT, &fields) || !skip(&fields, 2) ||
+        cog_dbus.dbus_message_iter_get_arg_type(&fields) != DBUS_TYPE_STRING)
+        return nullptr;
+    const char *text = nullptr;
+    cog_dbus.dbus_message_iter_get_basic(&fields, &text);
+    if (range) *range = skip(&fields, 1) && background_range(&fields, start, end);
+    return text;
+}
+
+// The byte offset of the character at index characters in text, its end past the last.
+static uint32_t byte_offset(const char *text, uint32_t characters) {
+    const unsigned char *bytes = (const unsigned char *)text;
+    uint32_t at = 0;
+    for (; bytes[at] && characters; characters--)
+        do at++;
+        while ((bytes[at] & 0xC0) == 0x80);
+    return at;
+}
+
+// The preedit UpdatePreeditText gives, (vub), an IBusText, its caret in characters and whether it is visible, queued
+// as the composition: its range the first background attribute's, else the caret; none where it is not visible.
+static void read_preedit(DBusMessage *message) {
+    DBusMessageIter arguments;
+    if (!cog_dbus.dbus_message_iter_init(message, &arguments)) return;
+    bool ranged = false;
+    uint32_t start = 0, end = 0, caret = 0;
+    dbus_bool_t visible = false;
+    const char *text = ibus_text(&arguments, &ranged, &start, &end);
+    if (!text || !skip(&arguments, 1) || cog_dbus.dbus_message_iter_get_arg_type(&arguments) != DBUS_TYPE_UINT32)
+        return;
+    cog_dbus.dbus_message_iter_get_basic(&arguments, &caret);
+    if (skip(&arguments, 1) && cog_dbus.dbus_message_iter_get_arg_type(&arguments) == DBUS_TYPE_BOOLEAN)
+        cog_dbus.dbus_message_iter_get_basic(&arguments, &visible);
+    held_entry *entry = insert_signal(HELD_PREEDIT);
+    if (!visible || !*text) return;
+    if (!ranged) start = end = caret;
+    size_t size = strlen(text) + 1;
+    entry->text = cog_alloc(size);
+    memcpy(entry->text, text, size);
+    entry->selection_start = byte_offset(text, start);
+    entry->selection_end = byte_offset(text, end);
+}
+
+// The input context's signals: CommitText, ForwardKeyEvent and the preedit's, queued; the rest ignored.
 static void read_signal(DBusMessage *message) {
     if (!ibus.context_path[0] || !cog_dbus.dbus_message_has_path(message, ibus.context_path)) return;
     if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "CommitText")) {
-        const char *text = committed_text(message);
+        DBusMessageIter arguments;
+        const char *text =
+            cog_dbus.dbus_message_iter_init(message, &arguments) ? ibus_text(&arguments, nullptr, nullptr, nullptr)
+                                                                 : nullptr;
         if (!text) return;
         size_t size = strlen(text) + 1;
         held_entry *entry = insert_signal(HELD_COMMIT);
-        entry->committed_text = cog_alloc(size);
-        memcpy(entry->committed_text, text, size);
+        entry->text = cog_alloc(size);
+        memcpy(entry->text, text, size);
+    } else if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "UpdatePreeditText")) {
+        read_preedit(message);
+    } else if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "HidePreeditText")) {
+        insert_signal(HELD_PREEDIT);
     } else if (cog_dbus.dbus_message_is_signal(message, COG_IBUS_INPUT_CONTEXT_INTERFACE, "ForwardKeyEvent")) {
         uint32_t keysym, code, modifiers;
         if (!cog_dbus.dbus_message_get_args(message, nullptr, DBUS_TYPE_UINT32, &keysym, DBUS_TYPE_UINT32, &code,
@@ -449,6 +578,13 @@ static void lose_connection(void) {
 
 // ---- ibus.h
 
+// Lets IBus go at once: what it sent is read, every held key goes through, and the composition ends.
+static void close_now(void) {
+    if (ibus.connection) receive_messages();
+    give_up();
+    give_settled();
+}
+
 void cog_ibus_turn_on(cog_text_input kind) {
     if (ibus.kind != COG_TEXT_INPUT_OFF) {
         if (kind == ibus.kind) return;
@@ -456,6 +592,7 @@ void cog_ibus_turn_on(cog_text_input kind) {
         if (ibus.context_path[0]) send_content_type();
         return;
     }
+    if (ibus.closing_call) close_now();
     ibus.kind = kind;
     ibus.gone = false;
     if (!cog_dbus_load() || cog_xkbcommon_load()) {
@@ -468,21 +605,37 @@ void cog_ibus_turn_on(cog_text_input kind) {
 
 void cog_ibus_turn_off(void) {
     if (ibus.kind == COG_TEXT_INPUT_OFF) return;
-    if (ibus.connection) receive_messages();
     ibus.kind = COG_TEXT_INPUT_OFF;
-    give_up();
-    give_settled();
     ibus.gone = false;
+    if (ibus.context_path[0] && ibus.focused) {
+        // Answered once IBus has committed or cleared the preedit.
+        ibus.closing_call = send_call(cog_dbus.dbus_message_new_method_call(
+            ibus.service, ibus.context_path, COG_IBUS_INPUT_CONTEXT_INTERFACE, "FocusOut"));
+        ibus.closing_at = cog_hooks.clock();
+        if (ibus.closing_call) return;
+    }
+    close_now();
 }
 
 void cog_ibus_set_focus(bool focused) {
     if (focused == ibus.focused) return;
     ibus.focused = focused;
-    if (ibus.context_path[0]) call_context(focused ? "FocusIn" : "FocusOut");
+    if (ibus.context_path[0] && ibus.kind != COG_TEXT_INPUT_OFF) call_context(focused ? "FocusIn" : "FocusOut");
+}
+
+void cog_ibus_place_candidates(int32_t x, int32_t y, int32_t w, int32_t h, bool relative) {
+    int32_t *at = ibus.caret;
+    if (ibus.caret_placed && ibus.caret_relative == relative && at[0] == x && at[1] == y && at[2] == w &&
+        at[3] == h)
+        return;
+    ibus.caret_placed = true;
+    ibus.caret_relative = relative;
+    at[0] = x, at[1] = y, at[2] = w, at[3] = h;
+    if (ibus.context_path[0] && ibus.kind != COG_TEXT_INPUT_OFF) send_caret();
 }
 
 bool cog_ibus_hold_key(struct xkb_state *state, xkb_keycode_t keycode, bool down) {
-    if (ibus.kind == COG_TEXT_INPUT_OFF || ibus.gone) return false;
+    if ((ibus.kind == COG_TEXT_INPUT_OFF && !ibus.closing_call) || ibus.gone) return false;
     held_entry *entry = insert_held(ibus.held_count);
     entry->kind = HELD_KEY;
     entry->held_at = cog_hooks.clock();
@@ -491,8 +644,10 @@ bool cog_ibus_hold_key(struct xkb_state *state, xkb_keycode_t keycode, bool down
     // The first eight modifiers are the core ones, as X11 numbers them, which IBus takes.
     entry->modifiers = (cog_xkbcommon.xkb_state_serialize_mods(state, XKB_STATE_MODS_EFFECTIVE) & 0xFF) |
                        (down ? 0 : cog_ibus_release_mask);
-    if (down) cog_xkbcommon.xkb_state_key_get_utf8(state, keycode, entry->typed_text, sizeof entry->typed_text);
-    if (ibus.context_path[0]) send_key(entry);
+    // Held while IBus answers text input's turning off, never sent, and typing nothing.
+    if (down && ibus.kind != COG_TEXT_INPUT_OFF)
+        cog_xkbcommon.xkb_state_key_get_utf8(state, keycode, entry->typed_text, sizeof entry->typed_text);
+    if (ibus.context_path[0] && !ibus.closing_call) send_key(entry);
     return true;
 }
 
@@ -502,11 +657,12 @@ bool cog_ibus_is_gone(void) {
 
 void cog_ibus_read(void) {
     if (ibus.connection && !receive_messages()) lose_connection();
+    if (ibus.closing_call && cog_hooks.clock() - ibus.closing_at >= cog_ibus_answer_timeout) give_up();
     give_settled();
 }
 
 bool cog_ibus_awaiting(void) {
-    if (ibus.create_call) return true;
+    if (ibus.create_call || ibus.closing_call) return true;
     for (uint32_t i = 0; i < ibus.held_count; i++)
         if (ibus.held[i].kind == HELD_KEY && !ibus.held[i].settled) return true;
     return false;
