@@ -741,9 +741,9 @@ uint32_t cog_ios_supported_orientations(cog_orientation orientation, uint32_t bu
 
 // ---- iOS's keys and typed text (architecture.md, Input): platform/ios/keys.c's
 //
-// The window's view, or the text view while text input is on, hands each UIPress with a UIKey here as pressesBegan,
-// pressesEnded and pressesCancelled give it, before UIKit's text system sees it; and the text view hands the edits the
-// on-screen keyboard and the text system make. All are the main thread's.
+// The window's view, or the hidden text field while text input is on, hands each UIPress with a UIKey here as
+// pressesBegan, pressesEnded and pressesCancelled give it, before UIKit's text system sees it; and the field hands the
+// edits the on-screen keyboard and the text system make. All are the main thread's.
 
 // The cog_key of a HID usage of the keyboard page, as a UIKey's keyCode gives it: by its place, as SDL's scancodes,
 // which are those usages, place it. COG_KEY_UNKNOWN for a usage cog names no key for.
@@ -758,12 +758,30 @@ constexpr uint32_t cog_ios_usage_count = 0xE8;
 // the form cog_apple_label_key gives.
 void cog_ios_read_press(uint32_t usage, bool down, const char *unmodified);
 
-// The text view's insertText:, UTF-8: typed, but for its newlines, which read as Enter pressed and released, unless
-// Return or the keypad's Enter is down, the key that typed it.
+// Text inserted, UTF-8: typed, but for its newlines, which read as Enter pressed and released, unless Return or the
+// keypad's Enter is down, the key that typed it. The field's Return, which inserts nothing, comes as "\n".
 void cog_ios_insert_text(const char *utf8);
 
-// The text view's deleteBackward: Backspace pressed and released, unless Backspace is down, the key that deleted.
+// The field's deleteBackward with nothing in it to delete: Backspace pressed and released, unless Backspace is down,
+// the key that deleted.
 void cog_ios_delete_backward(void);
+
+// A change of the field's text, text, UTF-8, and its marked text, marked, NULL or "" for none, with the selected range
+// in UTF-16 units from marked's start. With marked text, that is the composition, its range at the start of the
+// characters the units end inside, and text is not read. Without, the composition ends, and text is diffed against what
+// C was last told: the code points after their common start deleted, each a Backspace pressed and released unless
+// Backspace is down, then the rest inserted, as cog_ios_insert_text inserts it.
+void cog_ios_field_edited(const char *text, const char *marked, uint32_t selection_start, uint32_t selection_end);
+
+// The field emptied as text input turns on: C was last told "".
+void cog_ios_field_emptied(void);
+
+// The field's traits for text input's kind: its UIKeyboardType's value and whether its entry is secure.
+typedef struct cog_ios_text_traits {
+    uint32_t keyboard_type;
+    bool secure;
+} cog_ios_text_traits;
+cog_ios_text_traits cog_ios_text_traits_of(cog_text_input kind);
 #endif
 
 #if defined(__wasm__)

@@ -48,12 +48,13 @@ void *cog_ios_metal_layer(void);
 // The window's focus, which is the scene's being active: reported at once while the window is open.
 void cog_ios_window_focus(bool focused);
 
-// Text input, keyboard.m's. Applies text input's change asked, if any, to the open window: on, the hidden text view
-// becomes the first responder, showing the on-screen keyboard where no hardware keyboard is attached; off, the window's
-// view does, hiding it. Either takes the keys. As the window opens, it is applied as asked, off where it was not.
+// Text input, keyboard.m's. Applies text input's change asked, if any, to the open window: on, the hidden text
+// field, emptied and given the kind's traits, becomes the first responder, showing the on-screen keyboard where no
+// hardware keyboard is attached; off, its marked text committed, the window's view does, hiding it. Either takes the
+// keys. As the window opens, it is applied as asked, off where it was not.
 void cog_ios_apply_text_input(const cog_window_changes *changes);
 
-// Makes the responder text input asks for the first responder again, the text view while it is on and the window's
+// Makes the responder text input asks for the first responder again, the text field while it is on and the window's
 // view while off, as after the view moved to a new view controller, which took the first responder from it.
 void cog_ios_take_keys(void);
 
