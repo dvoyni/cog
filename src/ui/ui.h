@@ -17,11 +17,18 @@ typedef struct ui_item {
     uint32_t children;             // its children's count
     uint32_t length;               // its subtree's, itself included
     cog_ui_box box;                // what the layout gives it
+    // The layout's own between its loops, along x, then y:
+    float room[2];          // its parent's content length where known before layout, -1 where it waits for layout
+    float content[2];       // what its children give it, with its padding
+    float content_least[2]; // the least they can be, with its padding
+    float size[2];          // what it counts towards its parent: its length with its set edges
+    float least[2];         // the least it counts towards its parent's minimum
 } ui_item;
 
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
-// down: gives each its box, in the space area is in. Allocates nothing.
-void ui_layout(ui_item *items, cog_rect area);
+// down: gives each its box, in the space area is in. A value that is not finite counts as 0, and the first is logged
+// with its entity unless *logged says one was already, which it then does. Allocates nothing.
+void ui_layout(ui_item *items, cog_rect area, bool *logged);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.
