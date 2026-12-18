@@ -1182,6 +1182,9 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
+//   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
+//   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
+//                                                                 // cog:wgsl/sprite and by cog:wgsl/text
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.
@@ -1261,7 +1264,7 @@ typedef struct cog_light {
 } cog_light;
 
 // Scene's components' ids, which scene registers at the first cog_scene_create in the process, after any the game
-// registered before it, then one of its own; 0 before it:
+// registered before it, then its own private ones; 0 before it:
 COG_API cog_component cog_transform_component(void);         // holds a cog_transform
 COG_API cog_component cog_node_component(void);              // holds a cog_node
 COG_API cog_component cog_visibility_component(void);        // holds a cog_visibility
@@ -1330,27 +1333,29 @@ typedef struct cog_animation_state {
     float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
 } cog_animation_state;
 
-// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, the sprite material of
-// the sprite's atlas unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes
-// them away, a material of its own staying. A sprite not placed yet, decoding or its id loading, leaves the entity no
-// mesh until the first update after it is placed. A 9-slice sprite stretches to its size, its borders at their pixel
-// size, shrunk alike to meet where the size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
-// size, only its edges and centre between its corners when it is 9-slice too; others scale. The pivot, from the
-// sprite's desc, is where the entity is. A mesh the game sets holds until a change of cog_sprite changes what it shows.
+// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, scene's sprite material
+// unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes them away, a material
+// of its own staying. Whatever its material, scene binds the sprite's atlas in group 3. A sprite not placed yet,
+// decoding or its id loading, leaves the entity no mesh until the first update after it is placed. A 9-slice sprite
+// stretches to its size, its borders at their pixel size, shrunk alike to meet where the size is less than both
+// together; a COG_GFX_SPRITE_WRAP one repeats at its pixel size, only its edges and centre between its corners when it
+// is 9-slice too; others scale. The pivot, from the sprite's desc, is where the entity is. A mesh the game sets holds
+// until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
     cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
-// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline
-// of the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one
-// of per text and shares between every entity showing it, the text material of the text's font unless it has a
-// material of its own, which stays, and cog_text_data; on its removal, it takes them away, a material of its own
-// staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
-// first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
-// text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
-// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 7.
+// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline of
+// the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one of
+// per text and shares between every entity showing it, scene's text material unless it has a material of its own, which
+// stays, and cog_text_data; on its removal, it takes them away, a material of its own staying. Whatever its material,
+// scene binds the font's atlas in group 3. A text not yet whole, its glyphs rasterizing or its font's id loading,
+// leaves the entity no mesh until the first update after it is, and an update of the text keeps the glyphs drawn before
+// until the new layout is whole. The text's pivot places its block around the entity. A mesh the game sets holds until
+// a change of cog_text changes what it shows. An entity shows a sprite or a text, not both: their data share group 0's
+// binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is

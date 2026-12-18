@@ -524,7 +524,7 @@ TEST(an_entity_whose_mesh_still_loads_or_whose_material_was_unloaded_with_its_id
     check_child(&child);
 }
 
-// ---- blended sprites at one z: tree order, depth first, one draw per run of a material
+// ---- blended sprites at one z: tree order, depth first, one draw per run of an atlas
 
 // A 4 by 4 sprite of one colour, as the atlas's RGBA pixels take it, inserted into atlas.
 static cog_gfx_sprite solid(cog_gfx_atlas atlas, uint8_t r, uint8_t g, uint8_t b) {
@@ -567,9 +567,10 @@ static void drawing_sprites_in_order(void) {
     // Each later one covers the earlier where they overlap.
     PROBE({AT(-55, 0), RED}, {AT(-45, 0), YELLOW}, {AT(-35, 0), GREEN}, {AT(-15, 0), BLUE}, {AT(5, 0), RED},
           {AT(25, 0), GREEN}, {AT(55, 0), GREEN});
-    cog_material a = material_of(scene_world, s1), b = material_of(scene_world, s2);
-    CHECK(a.id != b.id);
-    CHECK_DRAWS({a, 1, {s1}}, {b, 2, {child, s2}}, {a, 2, {s3, s4}}, {b, 1, {s5}});
+    // Scene's one sprite material, each run of an atlas a draw.
+    cog_material material = material_of(scene_world, s1);
+    CHECK_EQ_UINT(material.id, material_of(scene_world, s2).id);
+    CHECK_DRAWS({material, 1, {s1}}, {material, 2, {child, s2}}, {material, 2, {s3, s4}}, {material, 1, {s5}});
 }
 
 BODY(drawing_sprites_in_order)
@@ -579,7 +580,7 @@ TEST_CHILD(draws_sprites_in_order) {
     run_offscreen(body_drawing_sprites_in_order);
 }
 
-TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of_a_material) {
+TEST(blended_sprites_at_one_z_draw_in_tree_order_depth_first_one_draw_per_run_of_an_atlas) {
     struct test_child child;
     SPAWN(draws_sprites_in_order, &child);
     check_child(&child);
