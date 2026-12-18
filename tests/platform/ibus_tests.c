@@ -1,9 +1,10 @@
 // Linux's committed text through IBus over D-Bus, as X11 and Wayland share it in ibus.c, on a keymap xkbcommon builds
-// from names and the loop's clock replaced by the test's: IBus looked up on its portal, at IBUS_ADDRESS and through
-// its address file, each key handed to ProcessKeyEvent with its keysym, evdev code and modifiers, CommitText committed
-// and passed keys typed in typing order, held keys going through after the timeout and Compose typing until text input
-// next turns on, the focus followed, and IBus looked up again as text input turns on again (api.md, Input;
-// architecture.md, Input). Nothing here needs an X server: what XTest types on X11 is in x11_keys_tests.c.
+// from names and the loop's clock replaced by the test's: IBus looked up on its portal, at IBUS_ADDRESS and through its
+// address file, each key handed to ProcessKeyEvent with its keysym, evdev code and modifiers, CommitText committed and
+// passed keys typed in typing order, held keys going through after the timeout and Compose typing until text input next
+// turns on, the focus followed, the kind's content type set, and IBus looked up again as text input turns on again
+// (api.md, Input; architecture.md, Input). Nothing here needs an X server: what XTest types on X11 is in
+// x11_keys_tests.c.
 //
 // Each test runs in a child, since ibus.c's state is the process's: under dbus-run-session, the session bus its
 // stand-in (ibus_standin.h) is served on, or with no session bus at all. Everything IBus answers is received before it
@@ -181,7 +182,7 @@ TEST_CHILD(ibus_without_session_bus) {
     bool started = start_typing(false);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         awaited_without_bus = cog_ibus_awaiting();
         tap(KEY_APOSTROPHE);
         tap(KEY_E);
@@ -209,7 +210,7 @@ TEST_CHILD(ibus_with_nothing_answering) {
     CHECK(started);
     CHECK(session_bus[0] != '\0');
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         tap(KEY_APOSTROPHE);
         tap(KEY_E);
@@ -236,7 +237,7 @@ TEST_CHILD(ibus_hands_keys) {
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         key(KEY_LEFTSHIFT, true);
         tap(KEY_H);
@@ -275,7 +276,7 @@ TEST_CHILD(ibus_commits) {
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMMITS);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         tap(KEY_A);
         tap(KEY_N);
@@ -302,7 +303,7 @@ TEST_CHILD(ibus_holds_keys_until_found) {
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         tap(KEY_A);
         cog_ibus_read();
         read_typed(typed_before_found, sizeof typed_before_found);
@@ -334,7 +335,7 @@ TEST_CHILD(ibus_never_answers) {
     bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_NEVER_ANSWERS);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         tap(KEY_A);
         tap(KEY_B);
@@ -351,7 +352,7 @@ TEST_CHILD(ibus_never_answers) {
         cog_ibus_read();
         read_typed(typed_after_timeout, sizeof typed_after_timeout);
         cog_ibus_turn_off();
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         held_after_turning_on_again = cog_ibus_hold_key(state, KEY_D + cog_linux_xkb_keycode_offset, true);
         cog_ibus_sync();
@@ -383,7 +384,7 @@ TEST_CHILD(ibus_follows_focus) {
     CHECK(started);
     if (started) {
         cog_ibus_set_focus(true);
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         cog_ibus_set_focus(false);
         cog_ibus_set_focus(true);
@@ -403,6 +404,36 @@ TEST(linux_ibus_input_context_follows_the_windows_focus_in_and_out) {
     check_quiet(&child);
 }
 
+// The kind's content type set as the input context is made, and again as the kind changes while on, a password's
+// private; turned on of the same kind, nothing is set again.
+
+static char content_types_seen[64];
+
+TEST_CHILD(ibus_sets_content_types) {
+    bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
+    CHECK(started);
+    if (started) {
+        cog_ibus_turn_on(COG_TEXT_INPUT_NUMBER);
+        settle();
+        cog_ibus_turn_on(COG_TEXT_INPUT_PASSWORD);
+        cog_ibus_turn_on(COG_TEXT_INPUT_PASSWORD);
+        cog_ibus_turn_on(COG_TEXT_INPUT_EMAIL);
+        cog_ibus_sync();
+        cog_ibus_turn_off();
+        standin_read(standin.content_types, content_types_seen, sizeof content_types_seen);
+    }
+    remove_home();
+    // IBUS_INPUT_PURPOSE_DIGITS, then _PASSWORD with IBUS_INPUT_HINT_PRIVATE, then _EMAIL.
+    CHECK_EQ_STR("2 0;8 800;6 0;", content_types_seen);
+}
+
+TEST(linux_ibus_input_context_gets_the_kinds_content_type_as_it_is_made_and_as_the_kind_changes) {
+    SKIP_WITHOUT_TYPING();
+    struct test_child child;
+    RUN_UNDER_DBUS(ibus_sets_content_types, &child);
+    check_quiet(&child);
+}
+
 // Turning text input off and on again looks IBus up again, finding a stand-in started in between.
 
 static char typed_before_start[32], typed_after_start[32], keys_after_start[128];
@@ -411,14 +442,14 @@ TEST_CHILD(ibus_found_again) {
     bool started = start_typing(true);
     CHECK(started);
     if (started) {
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         tap(KEY_APOSTROPHE);
         tap(KEY_E);
         read_typed(typed_before_start, sizeof typed_before_start);
         cog_ibus_turn_off();
         CHECK(standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES));
-        cog_ibus_turn_on();
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
         settle();
         tap(KEY_APOSTROPHE);
         tap(KEY_E);
@@ -461,7 +492,7 @@ static void read_machine_id(char *id, size_t size) {
 
 // Text input on and off, tapping the key of code between, once IBus is found.
 static void type_found(uint32_t code) {
-    cog_ibus_turn_on();
+    cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
     settle();
     tap(code);
     cog_ibus_sync();
