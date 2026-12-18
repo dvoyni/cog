@@ -3,9 +3,10 @@
 // area as in an overlay, and a horizontal's or vertical's children one after another along its main axis, with its
 // gaps, stretched or shrunk to fit and spread by its alignment, and aligned across it, a horizontal's on a baseline.
 //
-// Three loops over the array, with no recursion: the first, parents before their children, finds each element's room,
-// its parent's content length where it is known before layout; the second, from the last item back, what each counts
-// towards its parent, and its baseline; the third, parents before their children again, the final sizes and places.
+// Five loops over the array, with no recursion, in Go's order: the first, parents before their children, finds each
+// element's room, its parent's content length where it is known before layout; then along X, and then along Y, so that
+// a height can follow the final width, one from the last item back finds what each counts towards its parent, and its
+// baseline along Y, and one with parents before their children again the final lengths and places.
 // What counts towards the parent and what is taken from it are kept apart: the exact value, or the content with AUTO,
 // counts; a share is of the parent once it is sized, and adds to the exact value. Mistakes stop nothing: a negative
 // size counts as 0 once its share is added, a negative limit, padding or weight as 0, and a value that is not finite,
@@ -444,29 +445,24 @@ static void lay_across(ui_item *item, uint32_t axis_index, float origin, float c
         sitting >= 0 ? origin + ascent - sitting : place(&along, origin, containing, length, alignment);
 }
 
-// Gives item its content box, inside its padding, its box being final.
-static void pad(ui_item *item, bool *logged) {
-    cog_rect rect = item->box.rect, content;
-    for (uint32_t i = X; i <= Y; i++) {
-        axis along = axis_of(item, i, logged);
-        *rect_start(&content, i) = *rect_start(&rect, i) + along.padding_start;
-        *rect_length(&content, i) = positive(*rect_length(&rect, i) - along.padding_start - along.padding_end);
-    }
-    item->box.content = content;
+// Gives item its content box along the axis at axis_index, inside its padding, its box being final along it.
+static void pad(ui_item *item, uint32_t axis_index, bool *logged) {
+    axis along = axis_of(item, axis_index, logged);
+    float start = *rect_start(&item->box.rect, axis_index), length = *rect_length(&item->box.rect, axis_index);
+    *rect_start(&item->box.content, axis_index) = start + along.padding_start;
+    *rect_length(&item->box.content, axis_index) = positive(length - along.padding_start - along.padding_end);
 }
 
-// Sizes and places items[i]'s children in its content box, its box being final.
-static void lay_children(ui_item *items, uint32_t i, bool *logged) {
+// Sizes and places items[i]'s children along the axis at axis_index in its content box, its box being final along it.
+static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, bool *logged) {
     if (items[i].children == 0) return;
     uint8_t layout = layout_of(&items[i], logged);
+    axis parent = axis_of(&items[i], axis_index, logged);
     cog_rect content = items[i].box.content;
-    for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
-        axis parent = axis_of(&items[i], axis_index, logged);
-        float origin = *rect_start(&content, axis_index), room = *rect_length(&content, axis_index);
-        if ((int)axis_index == main_axis(layout)) {
-            lay_line(items, i, &parent, axis_index, origin, room, logged);
-            continue;
-        }
+    float origin = *rect_start(&content, axis_index), room = *rect_length(&content, axis_index);
+    if ((int)axis_index == main_axis(layout)) {
+        lay_line(items, i, &parent, axis_index, origin, room, logged);
+    } else {
         extents shared = {0};
         if (layout == COG_UI_HORIZONTAL) shared = find_extents(items, i, parent.align, logged);
         EACH_CHILD(items, i, child) {
@@ -474,7 +470,39 @@ static void lay_children(ui_item *items, uint32_t i, bool *logged) {
             lay_across(&items[child], axis_index, origin, room, layout, parent.align, shared.ascent, sitting, logged);
         }
     }
-    EACH_CHILD(items, i, child) pad(&items[child], logged);
+    EACH_CHILD(items, i, child) pad(&items[child], axis_index, logged);
+}
+
+// Records along the axis at axis_index what items[i] counts towards its parent, its children's counted: its content is
+// its children's largest, or along a line their sum with the gaps between, and across a horizontal what those on its
+// baseline need; with its padding. Along Y, its baseline too.
+static void count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool *logged) {
+    uint8_t layout = layout_of(&items[i], logged);
+    extents shared = {0};
+    if (layout == COG_UI_HORIZONTAL && axis_index == Y)
+        shared = find_extents(items, i, alignment_of(&items[i], items[i].element->align_y, logged), logged);
+    axis values = axis_of(&items[i], axis_index, logged);
+    float content = 0, content_least = 0;
+    if (!(items[i].element->flags & COG_UI_IGNORE_CHILDREN) && items[i].children > 0) {
+        bool along = (int)axis_index == main_axis(layout);
+        EACH_CHILD(items, i, child) {
+            float size = items[child].size[axis_index], least = items[child].least[axis_index];
+            content = along ? content + size : fmaxf(content, size);
+            content_least = along ? content_least + least : fmaxf(content_least, least);
+        }
+        if (along) {
+            content += values.gap * (float)(items[i].children - 1);
+            content_least += values.gap * (float)(items[i].children - 1);
+        }
+        if (layout == COG_UI_HORIZONTAL && axis_index == Y) {
+            content = fmaxf(content, shared.ascent + shared.descent);
+            content_least = fmaxf(content_least, shared.ascent + shared.least_descent);
+        }
+    }
+    items[i].content[axis_index] = positive(content) + values.padding_start + values.padding_end;
+    items[i].content_least[axis_index] = positive(content_least) + values.padding_start + values.padding_end;
+    count(&items[i], &values, axis_index);
+    if (axis_index == Y) items[i].first_baseline = find_baseline(items, i, layout, &values, &shared, logged);
 }
 
 void ui_layout(ui_item *items, cog_rect area, bool *logged) {
@@ -495,44 +523,14 @@ void ui_layout(ui_item *items, cog_rect area, bool *logged) {
             }
         }
     }
-    // What each counts towards its parent, children first: its content is its children's largest, or along a line
-    // their sum with the gaps between, and across a horizontal what those on its baseline need; with its padding.
-    for (uint32_t i = length; i-- > 0;) {
-        uint8_t layout = layout_of(&items[i], logged);
-        axis values;
-        extents shared = {0};
-        if (layout == COG_UI_HORIZONTAL)
-            shared = find_extents(items, i, alignment_of(&items[i], items[i].element->align_y, logged), logged);
-        for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
-            values = axis_of(&items[i], axis_index, logged);
-            float content = 0, content_least = 0;
-            if (!(items[i].element->flags & COG_UI_IGNORE_CHILDREN) && items[i].children > 0) {
-                bool along = (int)axis_index == main_axis(layout);
-                EACH_CHILD(items, i, child) {
-                    float size = items[child].size[axis_index], least = items[child].least[axis_index];
-                    content = along ? content + size : fmaxf(content, size);
-                    content_least = along ? content_least + least : fmaxf(content_least, least);
-                }
-                if (along) {
-                    content += values.gap * (float)(items[i].children - 1);
-                    content_least += values.gap * (float)(items[i].children - 1);
-                }
-                if (layout == COG_UI_HORIZONTAL && axis_index == Y) {
-                    content = fmaxf(content, shared.ascent + shared.descent);
-                    content_least = fmaxf(content_least, shared.ascent + shared.least_descent);
-                }
-            }
-            items[i].content[axis_index] = positive(content) + values.padding_start + values.padding_end;
-            items[i].content_least[axis_index] = positive(content_least) + values.padding_start + values.padding_end;
-            count(&items[i], &values, axis_index);
-        }
-        items[i].first_baseline = find_baseline(items, i, layout, &values, &shared, logged);
-    }
-    // Final sizes and places, parents first: a root in its area as an overlay places a child.
+    // Then each axis, widths before heights, so a height can follow the final width: what each counts towards its
+    // parent, children first, then the final lengths and places, parents first, a root in its area as an overlay
+    // places a child.
     for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
+        for (uint32_t i = length; i-- > 0;) count_item(items, i, axis_index, logged);
         float origin = axis_index == X ? area.x : area.y, room = axis_index == X ? area.w : area.h;
         lay_across(&items[0], axis_index, origin, room, COG_UI_OVERLAY, 0, 0, -1, logged);
+        pad(&items[0], axis_index, logged);
+        for (uint32_t i = 0; i < length; i++) lay_children(items, i, axis_index, logged);
     }
-    pad(&items[0], logged);
-    for (uint32_t i = 0; i < length; i++) lay_children(items, i, logged);
 }
