@@ -53,6 +53,8 @@ extern char **environ;
                                                                                                          double y);
 [[clang::import_module("test"), clang::import_name("trusted_key_press")]] void
 test_web_trusted_key_press_import(const char *key, size_t length);
+[[clang::import_module("test"), clang::import_name("devtools")]] void
+test_web_devtools_import(const char *method, size_t method_length, const char *params, size_t params_length);
 [[clang::import_module("test"), clang::import_name("resize_viewport")]] void
 test_web_resize_viewport_import(int w, int h);
 
@@ -71,6 +73,10 @@ void test_web_trusted_click(double x, double y) {
 
 void test_web_trusted_key_press(const char *key) {
     test_web_trusted_key_press_import(key, strlen(key));
+}
+
+void test_web_devtools(const char *method, const char *params) {
+    test_web_devtools_import(method, strlen(method), params, strlen(params));
 }
 
 void test_web_resize_viewport(int w, int h) {
