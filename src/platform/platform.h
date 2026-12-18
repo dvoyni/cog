@@ -893,13 +893,29 @@ typedef struct cog_windows_key_message {
 
 // Reads key into the input, as the window procedure does, with SDL's corrections; next is the message after it in the
 // thread's queue, or NULL. A left Ctrl going down with a right Alt going down next at the same time is AltGr's, dropped
-// with its repeats and its release; VK_PACKET, a character SendInput sends as Unicode, is no key. A down of a key read
+// with its repeats and its release; VK_PACKET, a character SendInput sends as Unicode, and VK_PROCESSKEY, a key an
+// IME takes, are no key. A down of a key read
 // down already is its repeat, whatever its previous state, and downs combined into one message, counted in its repeat
 // count, are a press, unless the key is down already, and its repeats.
 void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_key_message *next);
 
 // What layout, an HKL, types on each key, as cog_input_labels takes them, into the labels of the keys it labels.
 void cog_windows_read_layout_labels(void *layout, cog_key_label *labels);
+
+// IMM32's calls on the window's input context, from platform/windows/text.c, which a test may replace, each given the
+// window's HWND; with no context, the system's read nothing and do nothing.
+typedef struct cog_imm_calls {
+    // ImmGetCompositionStringW's: what index, a GCS_ value, names of the composition, copied into buffer, size bytes,
+    // and the bytes it takes, or with size 0 the bytes it would take; GCS_CURSORPOS's caret as the value itself.
+    // Negative where it cannot be read.
+    int32_t (*read)(void *hwnd, uint32_t index, void *buffer, uint32_t size);
+    // ImmNotifyIME's NI_COMPOSITIONSTR with CPS_COMPLETE: the IME commits its composition, as WM_IME_COMPOSITION.
+    void (*complete)(void *hwnd);
+    // ImmSetCandidateWindow's, form a CANDIDATEFORM *: where the IME's candidates go.
+    void (*place_candidates)(void *hwnd, const void *form);
+} cog_imm_calls;
+
+extern cog_imm_calls cog_windows_imm;
 
 // DirectInput's pads, from platform/windows/dinput.c: those XInput does not take, through DirectInput 8 from
 // dinput8.dll loaded at run time, mapped through SDL_GameControllerDB (the Gamepad mappings section), their code
