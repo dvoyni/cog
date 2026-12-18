@@ -12,8 +12,8 @@
 // known by the system's id only while down: a down with that id afterwards is a new finger, with an id of cog's own.
 // The first finger, one that goes down while no other is down, drives the mouse until it lifts, unless that is off.
 //
-// Beside the snapshot, the pointer's presses, releases, moves and cancels, the keys' presses, repeats and releases and
-// typed text are recorded in the order they happen, each with the modifiers the recorded keys hold, and each snapshot
+// Beside the snapshot, the pointer's presses, releases, moves and cancels, the keys' presses, repeats and releases,
+// typed text and the wheel's turns are recorded in the order they happen, each with the modifiers the recorded keys hold, and each snapshot
 // takes those recorded since the last as the update's ordered events. A finger driving the mouse is listed once, as
 // the mouse's and the finger's at once. A focus loss, a cancelled touch and touch driving the mouse turned off end a
 // hold with a cancel instead of a release. Typed text is kept beside the events, each piece terminated, and pointed to
@@ -26,6 +26,7 @@
 #include "platform/platform.h"
 #include "cog.h"
 
+#include <math.h>
 #include <string.h>
 
 // A key's or button's flags.
@@ -236,10 +237,19 @@ void cog_input_mouse_delta(cog_vec2 delta) {
     cog_mutex_unlock(&input.lock);
 }
 
-void cog_input_mouse_wheel(cog_vec2 notches) {
+void cog_input_mouse_wheel(cog_vec2 notches, bool precise) {
     cog_mutex_lock(&input.lock);
     input.recorded.wheel = cog_vec2_add(input.recorded.wheel, notches);
+    record((cog_input_event){.kind = COG_INPUT_WHEEL,
+                             .mouse = true,
+                             .position = input.recorded.position,
+                             .notches = notches,
+                             .precise = precise});
     cog_mutex_unlock(&input.lock);
+}
+
+bool cog_input_wheel_turned_a_fraction(cog_vec2 notches) {
+    return notches.x != truncf(notches.x) || notches.y != truncf(notches.y);
 }
 
 // The bytes of the control character utf8 starts with, C0, DEL or C1, or 0 where it starts with none.
