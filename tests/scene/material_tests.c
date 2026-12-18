@@ -401,14 +401,14 @@ static void drawing_by_default(void) {
     cog_material material = material_from(shader);
     cog_material_set_binding(material, "tint", (cog_gfx_bind){.data = COG_BYTES(red)});
     cog_entity entity = square((cog_entity){}, 0, 0, (cog_material){});
-    CHECK(!cog_entity_read(scene_world, entity, COG_MATERIAL));
+    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
     CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/lit")));
     CHECK(settle_shader(shader));
     PROBE({AT(0, 0), WHITE}, {AT(60, 0), BLUE});
-    put(scene_world, entity, COG_MATERIAL, &material);
+    put(scene_world, entity, cog_material_component(), &material);
     PROBE({AT(0, 0), RED});
-    put(scene_world, entity, COG_MATERIAL, nullptr);
-    CHECK(!cog_entity_read(scene_world, entity, COG_MATERIAL));
+    put(scene_world, entity, cog_material_component(), nullptr);
+    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
     PROBE({AT(0, 0), WHITE});
 }
 

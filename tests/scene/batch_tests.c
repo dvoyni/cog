@@ -156,7 +156,8 @@ static void drawing_a_thousand(void) {
         materials[i] = material;
     }
     cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
-    const cog_component components[] = {COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16)};
+    const cog_component components[] = {cog_transform_component(), cog_mesh_component(), cog_material_component(),
+                                        sized_component(16)};
     const void *values[] = {transforms, meshes, materials, colors};
     cog_command_buffer_create_entities(buffer, columns * rows, components, values, 4, entities);
     drain(scene_world, buffer);
@@ -240,7 +241,7 @@ static void culling(void) {
     // one lies past it, and one is behind the camera.
     uint32_t count;
     cog_entity camera = cog_scene_get_cameras(scene, &count)[0];
-    put(scene_world, camera, COG_CAMERA, &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
+    put(scene_world, camera, cog_camera_component(), &(cog_camera){.projection = COG_CAMERA_PERSPECTIVE});
     move_to(scene_world, camera, (cog_vec3){0, 0, 500});
     move_to(scene_world, inside, (cog_vec3){900, 0, 0});
     move_to(scene_world, outside, (cog_vec3){1100, 0, 0});
@@ -278,11 +279,11 @@ static void leaving_out(void) {
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity drawn = square((cog_entity){}, -200, 0, material);
     cog_entity hidden = square((cog_entity){}, -100, 0, material);
-    put(scene_world, hidden, COG_VISIBILITY, &(cog_visibility){false, 1});
+    put(scene_world, hidden, cog_visibility_component(), &(cog_visibility){false, 1});
     square(hidden, 1, 0, material);
-    put(scene_world, square((cog_entity){}, 100, 0, material), COG_VISIBILITY, &(cog_visibility){true, 2});
+    put(scene_world, square((cog_entity){}, 100, 0, material), cog_visibility_component(), &(cog_visibility){true, 2});
     cog_entity bare = square((cog_entity){}, 0, 0, material);
-    put(scene_world, bare, COG_MESH, nullptr);
+    put(scene_world, bare, cog_mesh_component(), nullptr);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-200, 0), WHITE}, {AT(-100, 0), BLUE}, {AT(0, 0), BLUE}, {AT(100, 0), BLUE});
@@ -331,9 +332,9 @@ static void sorting(void) {
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
     // cog_draw_order on the opaque ones changes none of their draws.
-    put(scene_world, a_far, COG_DRAW_ORDER, &(cog_draw_order){-5});
-    put(scene_world, b_mid, COG_DRAW_ORDER, &(cog_draw_order){9});
-    put(scene_world, c_mid, COG_DRAW_ORDER, &(cog_draw_order){3});
+    put(scene_world, a_far, cog_draw_order_component(), &(cog_draw_order){-5});
+    put(scene_world, b_mid, cog_draw_order_component(), &(cog_draw_order){9});
+    put(scene_world, c_mid, cog_draw_order_component(), &(cog_draw_order){3});
     CHECK(cog_test_step());
     CHECK_DRAWS({b, 1, {b_mid}}, {c, 1, {c_mid}}, {a, 2, {a_far, a_near}}, {e, 1, {e_far}}, {f, 2, {f_far, f_mid}},
                 {d, 1, {d_mid}}, {f, 1, {f_near}});
@@ -371,7 +372,7 @@ static void separating(void) {
     cog_mesh own = square_mesh(cog_new_resource_id());
     cog_entity a = square((cog_entity){}, -240, 0, first), b = square((cog_entity){}, -80, 0, first),
              c = square((cog_entity){}, 80, 0, second), d = square((cog_entity){}, 240, 0, first);
-    put(scene_world, d, COG_MESH, &own);
+    put(scene_world, d, cog_mesh_component(), &own);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
@@ -381,7 +382,7 @@ static void separating(void) {
     CHECK(pass);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, pass->draws[0].mesh.id);
     CHECK_EQ_UINT(own.id, pass->draws[2].mesh.id);
-    put(scene_world, b, COG_MATERIAL, &second);
+    put(scene_world, b, cog_material_component(), &second);
     CHECK(cog_test_step());
     CHECK_DRAWS({first, 1, {a}}, {second, 2, {b, c}}, {first, 1, {d}});
     PROBE({AT(-240, 0), WHITE}, {AT(-80, 0), WHITE}, {AT(80, 0), WHITE}, {AT(240, 0), WHITE});
@@ -411,7 +412,7 @@ static void drawing_a_destroyed_mesh(void) {
     good = square((cog_entity){}, -150, 0, material);
     cog_mesh mesh = square_mesh(cog_new_resource_id());
     stale_entity = square((cog_entity){}, 150, 0, material);
-    put(scene_world, stale_entity, COG_MESH, &mesh);
+    put(scene_world, stale_entity, cog_mesh_component(), &mesh);
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
@@ -489,7 +490,7 @@ static void drawing_what_loads(void) {
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity drawn = square((cog_entity){}, -200, 0, material);
     cog_entity loading = square((cog_entity){}, 0, 0, material);
-    put(scene_world, loading, COG_MESH, &(cog_mesh){cog_mesh_get("held/square.mesh").id});
+    put(scene_world, loading, cog_mesh_component(), &(cog_mesh){cog_mesh_get("held/square.mesh").id});
     static const char *const managed = "materials/white.mat";
     cog_material white = cog_material_get(managed);
     cog_entity unloaded = square((cog_entity){}, 200, 0, white);
@@ -543,7 +544,7 @@ static cog_entity sprite_at(cog_entity parent, cog_gfx_sprite sprite, float x) {
     const cog_node node = {.parent = parent};
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_sprite value = {sprite, {40, 40}, {255, 255, 255, 255}};
-    return make_entity((const cog_component[]){COG_NODE, COG_TRANSFORM, COG_SPRITE},
+    return make_entity((const cog_component[]){cog_node_component(), cog_transform_component(), cog_sprite_component()},
                        (const void *const[]){&node, &transform, &value}, 3);
 }
 
@@ -622,7 +623,7 @@ TEST(two_sprites_at_one_z_draw_in_tree_order_and_reordering_their_nodes_swaps_th
 
 // Gives entity a cog_draw_order of order.
 static void draw_order(cog_entity entity, int32_t order) {
-    put(scene_world, entity, COG_DRAW_ORDER, &(cog_draw_order){order});
+    put(scene_world, entity, cog_draw_order_component(), &(cog_draw_order){order});
 }
 
 static void ordering_sprites(void) {
@@ -719,24 +720,24 @@ static void hiding_a_parent(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_material material = unlit(COG_GFX_BLEND_NONE);
     cog_entity parent = square((cog_entity){}, -150, 0, material);
-    put(scene_world, parent, COG_VISIBILITY, &(cog_visibility){true, 1});
+    put(scene_world, parent, cog_visibility_component(), &(cog_visibility){true, 1});
     // Its child is 100 to the right of it in its parent's units, whose scale is 100.
     cog_entity child = square(parent, 3, 0, material);
     transform_of(scene_world, child)->scale = (cog_vec3){1, 1, 1};
-    put(scene_world, child, COG_VISIBILITY, &(cog_visibility){true, 1});
+    put(scene_world, child, cog_visibility_component(), &(cog_visibility){true, 1});
     scene_inspect(true);
     CHECK(settle_unlit());
     PROBE({AT(-150, 0), WHITE}, {AT(150, 0), WHITE});
     CHECK_DRAWS({material, 2, {parent, child}});
 
-    ((cog_visibility *)cog_entity_write(scene_world, parent, COG_VISIBILITY))->visible = false;
+    ((cog_visibility *)cog_entity_write(scene_world, parent, cog_visibility_component()))->visible = false;
     PROBE({AT(-150, 0), BLUE}, {AT(150, 0), BLUE});
     const scene_inspected_pass *pass = only_pass();
     CHECK(pass);
     CHECK_EQ_UINT(0, pass->draw_count);
-    const cog_world_transform *derived = cog_entity_read(scene_world, child, COG_WORLD_TRANSFORM);
+    const cog_world_transform *derived = cog_entity_read(scene_world, child, cog_world_transform_component());
     CHECK(!derived->shown);
-    CHECK(((const cog_visibility *)cog_entity_read(scene_world, child, COG_VISIBILITY))->visible);
+    CHECK(((const cog_visibility *)cog_entity_read(scene_world, child, cog_visibility_component()))->visible);
 }
 
 BODY(hiding_a_parent)

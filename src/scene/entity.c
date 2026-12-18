@@ -1,15 +1,15 @@
 // The entity rows of the mirror (api.md, scene; architecture.md, Scene, Clips and Instancing): an entity's layers,
-// what it plays and its clip, merged into one row, SCENE_ENTITY, which each scene update derives and the mirror copies
-// straight, as it copies every column.
+// what it plays and its clip, merged into one row, cog_scene_entity, which each scene update derives and the mirror
+// copies straight, as it copies every column.
 //
-// Each entity carrying cog_transform and COG_MESH, so cog_world_transform once the update derives it, has SCENE_ENTITY.
-// An update first gives it to the entities that lack it and takes it from those that no longer qualify, through scene's
-// buffer, applied at once, before world transforms are derived, so the rows those move are stamped before the
-// derivation's queries look and no later update sees them as changed. After the animations are packed it walks every
-// chunk carrying it, and derives the rows of those
-// whose SCENE_ENTITY, cog_visibility or cog_clip were stamped since its last walk, and of those playing animations,
-// whose offsets in the update's animation data move as what plays changes. It writes a chunk's rows and stamps them
-// only where they differ from what the chunk holds, so a still entity's row is stamped once and uploaded once.
+// Each entity carrying cog_transform and cog_mesh, so cog_world_transform once the update derives it, has
+// cog_scene_entity. An update first gives it to the entities that lack it and takes it from those that no longer
+// qualify, through scene's buffer, applied at once, before world transforms are derived, so the rows those move are
+// stamped before the derivation's queries look and no later update sees them as changed. After the animations are
+// packed it walks every chunk carrying it, and derives the rows of those whose cog_scene_entity, cog_visibility or
+// cog_clip were stamped since its last walk, and of those playing animations, whose offsets in the update's animation
+// data move as what plays changes. It writes a chunk's rows and stamps them only where they differ from what the chunk
+// holds, so a still entity's row is stamped once and uploaded once.
 
 #include "core/core.h"
 #include "ecs/ecs.h"
@@ -22,10 +22,10 @@ static const char call[] = "cog_scene_update";
 
 // The queries a scene keeps: what lacks or keeps its row wrongly, and every row.
 typedef enum query_kind {
-    UNDERIVED, // cog_transform and COG_MESH without SCENE_ENTITY
-    UNMESHED,  // SCENE_ENTITY without COG_MESH
-    UNPLACED,  // SCENE_ENTITY without cog_transform
-    ROWS,      // SCENE_ENTITY, with cog_visibility, cog_clip and cog_animation_state where there are
+    UNDERIVED, // cog_transform and cog_mesh without cog_scene_entity
+    UNMESHED,  // cog_scene_entity without cog_mesh
+    UNPLACED,  // cog_scene_entity without cog_transform
+    ROWS,      // cog_scene_entity, with cog_visibility, cog_clip and cog_animation_state where there are
     QUERY_COUNT,
 } query_kind;
 
@@ -44,19 +44,19 @@ struct scene_entities {
     entities add, drop;
 };
 
-static const cog_term terms[QUERY_COUNT][4] = {
-    [UNDERIVED] = {{COG_TRANSFORM, COG_TERM_READONLY},
-                   {COG_MESH, COG_TERM_READONLY},
-                   {SCENE_ENTITY, COG_TERM_WITHOUT}},
-    [UNMESHED] = {{SCENE_ENTITY, COG_TERM_READONLY}, {COG_MESH, COG_TERM_WITHOUT}},
-    [UNPLACED] = {{SCENE_ENTITY, COG_TERM_READONLY}, {COG_TRANSFORM, COG_TERM_WITHOUT}},
-    [ROWS] = {[ROW] = {SCENE_ENTITY, COG_TERM_READONLY},
-              [VISIBILITY] = {COG_VISIBILITY, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-              [CLIP] = {COG_CLIP, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-              [ANIMATION] = {COG_ANIMATION_STATE, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
-};
-
 scene_entities *scene_entities_make(cog_world world) {
+    const cog_term terms[QUERY_COUNT][4] = {
+        [UNDERIVED] = {{scene_components.transform, COG_TERM_READONLY},
+                       {scene_components.mesh, COG_TERM_READONLY},
+                       {scene_components.entity, COG_TERM_WITHOUT}},
+        [UNMESHED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.mesh, COG_TERM_WITHOUT}},
+        [UNPLACED] = {{scene_components.entity, COG_TERM_READONLY}, {scene_components.transform, COG_TERM_WITHOUT}},
+        [ROWS] = {[ROW] = {scene_components.entity, COG_TERM_READONLY},
+                  [VISIBILITY] = {scene_components.visibility, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                  [CLIP] = {scene_components.clip, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+                  [ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL}},
+    };
+
     scene_entities *e = cog_alloc_zero(sizeof *e);
     e->world = world;
     for (query_kind kind = 0; kind < QUERY_COUNT; kind++) {
@@ -89,10 +89,10 @@ static void collect(cog_query query, entities *list) {
     }
 }
 
-// Stamps SCENE_ENTITY's column of chunk, of table, with version.
+// Stamps cog_scene_entity's column of chunk, of table, with version.
 static void stamp(const ecs_table *table, ecs_chunk *chunk, uint64_t version) {
     uint32_t column = 0;
-    while (table->components[column] != SCENE_ENTITY) column++;
+    while (table->components[column] != scene_components.entity) column++;
     if (chunk->versions[column] < version) chunk->versions[column] = version;
 }
 
@@ -117,8 +117,9 @@ static void derive_chunk(scene_entities *e, ecs_world *world, const cog_chunk *c
     const cog_visibility *visibilities = cog_chunk_column(chunk, VISIBILITY);
     const cog_clip *clips = cog_chunk_column(chunk, CLIP);
     const cog_animation_state *playing = cog_chunk_column(chunk, ANIMATION);
-    if (!playing && scene_stamped(table, block, SCENE_ENTITY) <= e->walked &&
-        scene_stamped(table, block, COG_VISIBILITY) <= e->walked && scene_stamped(table, block, COG_CLIP) <= e->walked)
+    if (!playing && scene_stamped(table, block, scene_components.entity) <= e->walked &&
+        scene_stamped(table, block, scene_components.visibility) <= e->walked &&
+        scene_stamped(table, block, scene_components.clip) <= e->walked)
         return;
     scene_gpu_entity *rows = COG_ARENA_ALLOC_ARRAY(arena, scene_gpu_entity, chunk->count);
     for (uint32_t i = 0; i < chunk->count; i++)
@@ -137,8 +138,8 @@ void scene_entities_place(scene_entities *e, cog_command_buffer buffer) {
     collect(e->queries[UNDERIVED], &e->add);
     collect(e->queries[UNMESHED], &e->drop);
     collect(e->queries[UNPLACED], &e->drop);
-    if (e->add.count) cog_command_buffer_add(buffer, e->add.items, e->add.count, SCENE_ENTITY, nullptr);
-    if (e->drop.count) cog_command_buffer_remove(buffer, e->drop.items, e->drop.count, SCENE_ENTITY);
+    if (e->add.count) cog_command_buffer_add(buffer, e->add.items, e->add.count, scene_components.entity, nullptr);
+    if (e->drop.count) cog_command_buffer_remove(buffer, e->drop.items, e->drop.count, scene_components.entity);
     if (e->add.count || e->drop.count) ecs_command_buffer_apply(buffer, call);
 }
 

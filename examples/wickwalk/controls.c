@@ -102,8 +102,10 @@ static cog_entity control_entity(cog_command_buffer buffer, const char *sprite, 
     cog_sprite drawn = {cog_gfx_sprite_get(sprite), {0, 0}, {255, 255, 255, 255}};
     cog_visibility visibility = {shown, LAYER_SPRITES};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_VISIBILITY},
-                                       (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
+    cog_command_buffer_create_entities(
+        buffer, 1,
+        (const cog_component[]){cog_transform_component(), cog_sprite_component(), cog_visibility_component()},
+        (const void *const[]){&transform, &drawn, &visibility}, 3, &entity);
     return entity;
 }
 
@@ -111,7 +113,7 @@ void controls_show_touch(bool shown) {
     game.touch.shown = shown;
     const cog_entity controls[] = {game.touch.stick, game.touch.knob, game.touch.button};
     for (size_t i = 0; i < sizeof controls / sizeof controls[0]; i++) {
-        cog_visibility *visibility = cog_entity_write(game.world, controls[i], COG_VISIBILITY);
+        cog_visibility *visibility = cog_entity_write(game.world, controls[i], cog_visibility_component());
         visibility->visible = shown;
     }
 }
@@ -128,14 +130,14 @@ void controls_create(cog_command_buffer buffer) {
 
 // Draws a control's sprite at scale window pixels an art pixel, its art art_pixels square.
 static void size_control(cog_entity control, float art_pixels, float scale) {
-    cog_sprite *sprite = cog_entity_write(game.world, control, COG_SPRITE);
+    cog_sprite *sprite = cog_entity_write(game.world, control, cog_sprite_component());
     sprite->size = (cog_vec2){art_pixels * scale, art_pixels * scale};
 }
 
 // Places a control's middle at a window pixel, rounded to a whole one so its art pixels stay crisp.
 static void place_control(cog_entity control, cog_vec2 pixel) {
     cog_size window = cog_get_window_size();
-    cog_transform *transform = cog_entity_write(game.world, control, COG_TRANSFORM);
+    cog_transform *transform = cog_entity_write(game.world, control, cog_transform_component());
     transform->position = (cog_vec3){roundf(pixel.x) - (float)window.w / 2, (float)window.h / 2 - roundf(pixel.y), 0};
 }
 

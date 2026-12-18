@@ -23,13 +23,13 @@ static const cog_vec3 one = {1, 1, 1};
 // An entity of world with a transform, a node under parent where node is set, and a camera where given, drained at
 // once.
 static cog_entity make(cog_world world, bool node, cog_entity parent, const cog_camera *camera) {
-    cog_component components[3] = {COG_TRANSFORM};
+    cog_component components[3] = {cog_transform_component()};
     cog_transform transform = {{}, cog_quat_identity(), one};
     cog_node links = {.parent = parent};
     const void *values[3] = {&transform};
     uint32_t count = 1;
-    if (node) components[count] = COG_NODE, values[count++] = &links;
-    if (camera) components[count] = COG_CAMERA, values[count++] = camera;
+    if (node) components[count] = cog_node_component(), values[count++] = &links;
+    if (camera) components[count] = cog_camera_component(), values[count++] = camera;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_entity entity;
     cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
@@ -50,18 +50,19 @@ static void destroy(cog_world world, cog_entity entity) {
 }
 
 TEST(a_camera_on_an_entity_reads_back_as_set) {
+    register_scene_components();
     cog_world world = cog_world_create();
     cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 10, .order = 3, .keep_depth = true};
     cog_entity entity = camera_of(world, camera);
     camera.height = 20;
-    const cog_camera *got = cog_entity_read(world, entity, COG_CAMERA);
+    const cog_camera *got = cog_entity_read(world, entity, cog_camera_component());
     CHECK(got && got != &camera);
     CHECK_EQ_INT(COG_CAMERA_ORTHOGRAPHIC, got->projection);
     CHECK_EQ_FLOAT(10, got->height, 0);
     CHECK_EQ_INT(3, got->order);
     CHECK(got->keep_depth);
-    put(world, entity, COG_CAMERA, nullptr);
-    CHECK(!cog_entity_read(world, entity, COG_CAMERA));
+    put(world, entity, cog_camera_component(), nullptr);
+    CHECK(!cog_entity_read(world, entity, cog_camera_component()));
     cog_world_destroy(world);
 }
 
@@ -76,14 +77,14 @@ TEST(get_cameras_lists_the_entities_given_a_camera) {
     CHECK(!cog_scene_get_cameras(scene, &count));
     CHECK_EQ_UINT(0, count);
     cog_camera camera = {};
-    put(world, a, COG_CAMERA, &camera);
-    put(world, b, COG_CAMERA, &camera);
-    put(other_world, elsewhere, COG_CAMERA, &camera);
+    put(world, a, cog_camera_component(), &camera);
+    put(world, b, cog_camera_component(), &camera);
+    put(other_world, elsewhere, cog_camera_component(), &camera);
     const cog_entity *cameras = cog_scene_get_cameras(scene, &count);
     CHECK_EQ_UINT(2, count);
     CHECK(same_entity(a, cameras[0]));
     CHECK(same_entity(b, cameras[1]));
-    CHECK(!cog_entity_read(world, plain, COG_CAMERA));
+    CHECK(!cog_entity_read(world, plain, cog_camera_component()));
     cog_scene_destroy(scene);
     cog_scene_destroy(other_scene);
     cog_world_destroy(world);
@@ -107,14 +108,14 @@ TEST(get_cameras_sorts_them_by_order_then_index_and_drops_one_whose_camera_is_re
     check_cameras(sorted, count, (cog_entity[]){entities[1], entities[3], entities[2], entities[0]}, 4);
     // Asked again unchanged, the same list.
     CHECK_EQ_PTR(sorted, cog_scene_get_cameras(scene, nullptr));
-    put(world, entities[2], COG_CAMERA, nullptr);
+    put(world, entities[2], cog_camera_component(), nullptr);
     const cog_entity *after = cog_scene_get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[1], entities[3], entities[0]}, 3);
     // The earlier list stays as it was until the next update.
     check_cameras(sorted, 4, (cog_entity[]){entities[1], entities[3], entities[2], entities[0]}, 4);
     // A changed order sorts it again; cameras of one order go by entity index.
-    ((cog_camera *)cog_entity_write(world, entities[0], COG_CAMERA))->order = -5;
-    ((cog_camera *)cog_entity_write(world, entities[3], COG_CAMERA))->order = -1;
+    ((cog_camera *)cog_entity_write(world, entities[0], cog_camera_component()))->order = -5;
+    ((cog_camera *)cog_entity_write(world, entities[3], cog_camera_component()))->order = -1;
     after = cog_scene_get_cameras(scene, &count);
     check_cameras(after, count, (cog_entity[]){entities[0], entities[1], entities[3]}, 3);
     destroy(world, entities[1]);
@@ -365,12 +366,12 @@ TEST(a_position_outside_the_viewport_or_nearer_than_near_or_past_far_is_not_show
     check_vec2((cog_vec2){320, 0}, pixel, 1e-3);
     // Behind an entity in front of it, and in no layer of the camera's: geometry and layers do not apply to a position.
     cog_entity wall = make(world, false, (cog_entity){}, nullptr);
-    put(world, wall, COG_MESH, &(cog_mesh){cog_mesh_get("cog:meshes/quad").id});
+    put(world, wall, cog_mesh_component(), &(cog_mesh){cog_mesh_get("cog:meshes/quad").id});
     *transform_of(world, wall) = (cog_transform){{0, 0, -50}, cog_quat_identity(), {500, 500, 1}};
-    put(world, wall, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 2});
+    put(world, wall, cog_visibility_component(), &(cog_visibility){.visible = true, .layers = 2});
     cog_entity hidden = make(world, false, (cog_entity){}, nullptr);
     transform_of(world, hidden)->position = (cog_vec3){10, 10, -150};
-    put(world, hidden, COG_VISIBILITY, &(cog_visibility){.visible = true, .layers = 1});
+    put(world, hidden, cog_visibility_component(), &(cog_visibility){.visible = true, .layers = 1});
     cog_mat4 at = cog_entity_world_transform(world, hidden);
     CHECK(cog_camera_get_target_pixel(scene, eye, (cog_vec3){at.m[12], at.m[13], at.m[14]}, &pixel));
     check_vec2((cog_vec2){320 + 10 * 100 / 150.0f, 100 - 10 * 100 / 150.0f}, pixel, 1e-3);
@@ -422,9 +423,10 @@ static cog_entity quad(float x, float y, float z, float w, float h, cog_color co
     const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
     const cog_visibility visibility = {true, layers};
-    return make_entity(
-        (const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16), COG_VISIBILITY},
-        (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
+    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
+                                               cog_material_component(), sized_component(16),
+                                               cog_visibility_component()},
+                       (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
 }
 
 // A cameran entity of the scene's world at the origin, looking down -Z, with camera.
@@ -434,7 +436,7 @@ static cog_entity camera(cog_camera camera) {
 
 // Sets eye's camera to camera.
 static void set_camera(cog_entity eye, cog_camera camera) {
-    *(cog_camera *)cog_entity_write(scene_world, eye, COG_CAMERA) = camera;
+    *(cog_camera *)cog_entity_write(scene_world, eye, cog_camera_component()) = camera;
 }
 
 // The scene over a world of its own, with the colored material settled: false if the engine quits first.
@@ -538,7 +540,7 @@ static void splitting(void) {
     PROBE({160, 100, WHITE}, {480, 100, WHITE}, {20, 100, RED}, {300, 100, RED}, {340, 100, GREEN},
           {620, 100, GREEN}, {320, 100, GREEN}, {319, 100, RED});
     // All zero, the one camera left covers the whole target.
-    put(scene_world, right, COG_CAMERA, nullptr);
+    put(scene_world, right, cog_camera_component(), nullptr);
     set_camera(left, (cog_camera){PIXELS, .clear_color = red});
     PROBE({320, 100, WHITE}, {20, 100, RED}, {620, 100, RED}, {300, 100, WHITE}, {290, 100, RED});
 }
@@ -638,7 +640,7 @@ static void layering(void) {
         CHECK(same_entity(beside, p[1].draws[0].entities[1]));
     }
     // Keeping depth too, the UI tests against the world's: the red entity hides the green one behind it.
-    cog_camera kept = *(const cog_camera *)cog_entity_read(scene_world, ui, COG_CAMERA);
+    cog_camera kept = *(const cog_camera *)cog_entity_read(scene_world, ui, cog_camera_component());
     kept.keep_depth = true;
     set_camera(ui, kept);
     PROBE({320, 100, RED}, {520, 100, GREEN}, {20, 100, BLUE});
@@ -737,7 +739,8 @@ static void anchoring(void) {
     cog_entity eye = camera((cog_camera){.fov_y = right_angle, .viewport = {0.25f, 0, 0.75f, 1}, .clear_color = blue});
     *transform_of(scene_world, eye) = (cog_transform){{5, -3, 20}, turned, one};
     // 80 units ahead of the camera, up and to the left, a quad facing it, 10 pixels across.
-    cog_vec3 position = cog_mat4_transform_point(cog_entity_world_transform(scene_world, eye), (cog_vec3){-25, 10, -80});
+    cog_vec3 position =
+        cog_mat4_transform_point(cog_entity_world_transform(scene_world, eye), (cog_vec3){-25, 10, -80});
     cog_entity marker = quad(position.x, position.y, position.z, 8, 8, red, 1);
     transform_of(scene_world, marker)->rotation = turned;
     cog_gfx_texture image = cog_gfx_texture_create(
