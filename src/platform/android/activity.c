@@ -49,7 +49,8 @@ static const JNINativeMethod natives[] = {
     {"insetsChanged", "(IIIIIIIIIIIII)V", (void *)insets_changed},
     // The text field's (platform/android/text.c).
     {"textInputType", "()I", (void *)cog_android_native_text_input_type},
-    {"textEdited", "(I[B)V", (void *)cog_android_native_text_edited},
+    {"textInputCaret", "()[F", (void *)cog_android_native_text_input_caret},
+    {"textEdited", "(I[B[BII)V", (void *)cog_android_native_text_edited},
     {"actionKeyPressed", "()V", (void *)cog_android_native_action_key_pressed},
     // onTrimMemory's.
     {"trimMemory", "(I)V", (void *)trim_memory},
