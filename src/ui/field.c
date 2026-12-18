@@ -153,7 +153,7 @@ static bool editable(const ui_object *u, uint32_t i) {
 }
 
 // Gives focus back to what had it before a click gave it field, where field still has it: told at once where
-// cog_ui_input runs. Focus stays on field where what had it is gone or out of sight.
+// cog_ui_input runs. Focus stays on field where what had it is gone, out of sight or outside the innermost focus keeper.
 static void give_focus_back(ui_object *u, cog_entity field) {
     ui_editing *e = &u->editing;
     if (!e->gives_back) return;

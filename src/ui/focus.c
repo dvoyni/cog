@@ -8,6 +8,11 @@
 // system's timing; gamepads' buttons and sticks are read once an update, repeating on ui's. What the game or a layout
 // does to focus is told first at the next cog_ui_input, as the difference between what the game was last told has
 // focus and what has it.
+//
+// Focus keepers, dismissing, adjusting and scrolling by the bindings are Go's (libs/ui/focuskeeper.go,
+// settledfocus.go, windowfocus.go and interface.go's navigate, dismiss, scrollAroundFocus and scrollByPage): the
+// keepers are settled as each cog_ui_update lays the tree out, and the game's cog_ui_focus of an element outside the
+// innermost says what has focus once the keepers it is outside go, as Go's requests did.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -16,11 +21,14 @@
 #include "cog.h"
 
 #include <math.h>
+#include <string.h>
 
-// Go's defaults: a held gamepad action's repeat delay and interval in seconds, the stick's threshold, and the
-// double-click time in seconds, as the pointer's.
+// Go's defaults: a held gamepad action's repeat delay and interval in seconds, the stick's threshold, the double-click
+// time in seconds, as the pointer's, and the units a second the scroll stick scrolls at its end.
 static const float default_delay = 0.4f, default_interval = 0.1f, default_stick_threshold = 0.5f,
-                   default_double_click_time = 0.5f;
+                   default_double_click_time = 0.5f, default_stick_scroll_speed = 800;
+
+static const uint32_t adjustable_along[2] = {COG_UI_ADJUSTABLE_X, COG_UI_ADJUSTABLE_Y};
 
 // How far apart, in window pixels, two edges that layout put at one place may lie, as arithmetic leaves them: Go's.
 static const float even_edge_tolerance = 0.05f;
@@ -52,16 +60,37 @@ void ui_focus_init(ui_focus *f) {
 
 // ---- what navigation moves onto
 
-// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it, through a
-// camera drawing into the window that shows its root, a free root's included.
-static bool in_sight(const ui_object *u, uint32_t i) {
-    const ui_item *item = &u->items[i];
-    return item->flags & COG_UI_FOCUSABLE && !item->left_out && ui_root_rank(u, item->root, nullptr) != UINT32_MAX;
+// Whether the item at i is laid out where the window's pointer reaches it, through a camera drawing into the window
+// that shows its root, a free root's included.
+static bool shows(const ui_object *u, uint32_t i) {
+    return !u->items[i].left_out && ui_root_rank(u, u->items[i].root, nullptr) != UINT32_MAX;
 }
 
-// Whether navigation can move onto the item at i: one in sight and not disabled.
+// Whether the item at i can keep focus: a focusable element that shows.
+static bool in_sight(const ui_object *u, uint32_t i) {
+    return u->items[i].flags & COG_UI_FOCUSABLE && shows(u, i);
+}
+
+// The item of the innermost focus keeper, UINT32_MAX for none: one laid out in sight since the last cog_ui_update.
+static uint32_t innermost(const ui_object *u) {
+    const ui_focus *f = &u->focus;
+    return f->keeper_count ? f->keepers[f->keeper_count - 1].item : UINT32_MAX;
+}
+
+// Whether the item at i lies inside the one at around, not itself; true of every item where around is UINT32_MAX.
+static bool inside(const ui_object *u, uint32_t i, uint32_t around) {
+    return around == UINT32_MAX || (i > around && i < around + u->items[around].length);
+}
+
+// Whether navigation can move onto the item at i: one in sight, not disabled, and inside the innermost keeper.
 static bool navigable(const ui_object *u, uint32_t i) {
-    return in_sight(u, i) && !u->items[i].disabled;
+    return in_sight(u, i) && !u->items[i].disabled && inside(u, i, innermost(u));
+}
+
+// Whether the item at i, which has focus, shows as having it: in sight, or the innermost keeper itself, which has focus
+// with nothing inside to have it.
+static bool holds_focus(const ui_object *u, uint32_t i) {
+    return in_sight(u, i) || (i != UINT32_MAX && i == innermost(u));
 }
 
 // The item at i's box in window pixels, as the topmost camera that shows it shows it, uncut by its clip.
@@ -258,7 +287,7 @@ static void cancel_press(ui_object *u) {
 static void press_focused(ui_object *u, double now) {
     ui_focus *f = &u->focus;
     uint32_t item = ui_find_item(u, f->entity, f->item);
-    if (item == UINT32_MAX || !in_sight(u, item) || u->items[item].disabled) return;
+    if (item == UINT32_MAX || !holds_focus(u, item) || u->items[item].disabled) return;
     if (f->press.entity.index) cancel_press(u);
     // A press by the action comes between two of the pointer's, which then make no double click, as one of the
     // pointer's between two by the action does.
@@ -298,33 +327,153 @@ bool ui_focus_shown(const ui_object *u) {
     return u->focus.entity.index && (u->focus.shown || u->settings.always_show_focus);
 }
 
+// ---- dismissing, adjusting and scrolling
+
+// Tells the innermost keeper, unless there is none or it is disabled, of its dismissal, at the pointer.
+static void dismiss(ui_object *u) {
+    uint32_t keeper = innermost(u);
+    if (keeper == UINT32_MAX || u->items[keeper].disabled) return;
+    ui_tell(u, u->items[keeper].entity, COG_UI_DISMISS, 0, pointer_in(u, keeper, (ui_sight){}));
+}
+
+// The item of what has focus where it shows as having it, UINT32_MAX otherwise.
+static uint32_t shown_focus(const ui_object *u) {
+    uint32_t item = ui_find_item(u, u->focus.entity, u->focus.item);
+    return item != UINT32_MAX && holds_focus(u, item) ? item : UINT32_MAX;
+}
+
+// The innermost scroll area around the item at i, itself included, that the player can scroll along axis: not
+// disabled, with a range along it. UINT32_MAX for none.
+static uint32_t movable_area(const ui_object *u, uint32_t i, uint8_t axis) {
+    for (; i != UINT32_MAX; i = u->parents[i]) {
+        const ui_item *item = &u->items[i];
+        if (item->flags & UI_SCROLLS && !item->disabled && (axis ? item->range.y : item->range.x) > 0) return i;
+    }
+    return UINT32_MAX;
+}
+
+// Has the item at i, which has focus and is not disabled, scrolled a step along axis, backwards towards its start
+// where backwards says, where it is a scroll area with somewhere to go that way and nothing inside navigation could
+// move onto: whether it was.
+static bool scroll_focused(ui_object *u, uint32_t i, uint8_t axis, bool backwards) {
+    if (!(u->items[i].flags & UI_SCROLLS)) return false;
+    for (uint32_t j = i + 1; j < i + u->items[i].length; j++)
+        if (navigable(u, j)) return false;
+    float step = ui_scroll_step(u);
+    return ui_scroll_by(u, i, axis, backwards ? -step : step, true);
+}
+
+// Glides the area around what has focus by a page, its content box's length, along Y, or along X where none around
+// scrolls along Y; backwards towards its start where backwards says.
+static void page(ui_object *u, bool backwards) {
+    uint32_t from = shown_focus(u);
+    if (from == UINT32_MAX) return;
+    for (uint8_t axis = 2; axis-- > 0;) {
+        uint32_t area = movable_area(u, from, axis);
+        if (area == UINT32_MAX) continue;
+        cog_rect visible = u->items[area].box.content;
+        float length = axis ? visible.h : visible.w;
+        ui_scroll_by(u, area, axis, backwards ? -length : length, true);
+        return;
+    }
+}
+
+// Has the direction action adjust or scroll what has focus, at item, where it is adjustable or a scroll area along its
+// axis: whether it did.
+static bool adjust_or_scroll(ui_object *u, uint32_t item, cog_ui_action action) {
+    if (!holds_focus(u, item) || u->items[item].disabled) return false;
+    uint8_t axis = action == COG_UI_ACTION_UP || action == COG_UI_ACTION_DOWN;
+    bool backwards = action == COG_UI_ACTION_UP || action == COG_UI_ACTION_LEFT;
+    if (!(u->items[item].flags & adjustable_along[axis])) return scroll_focused(u, item, axis, backwards);
+    cog_vec2 *moved = &ui_tell(u, u->items[item].entity, COG_UI_ADJUST, 0, pointer_in(u, item, (ui_sight){}))->moved;
+    *(axis ? &moved->y : &moved->x) = backwards ? -1 : 1;
+    return true;
+}
+
+// How far a stick at value along an axis, 1 its end, is pushed past threshold, as a share of the way from there to the
+// end, negative the other way: 0 at the threshold and within it.
+static float pushed_past(float value, float threshold) {
+    if (value > threshold) return (value - threshold) / (1 - threshold);
+    if (value < -threshold) return (value + threshold) / (1 - threshold);
+    return 0;
+}
+
+// Has the scroll stick, pushed past the threshold on any bound gamepad, the one pushed furthest along each axis, move
+// the area around what has focus at once by the time passed since the last cog_ui_input, showing the focused look.
+static void scroll_by_stick(ui_object *u) {
+    ui_focus *f = &u->focus;
+    const cog_ui_bindings *bindings = &f->bindings;
+    if (!f->entity.index || bindings->scroll_stick == COG_UI_STICK_NONE) return;
+    float threshold = u->settings.stick_threshold ? u->settings.stick_threshold : default_stick_threshold;
+    bool left = bindings->scroll_stick == COG_UI_STICK_LEFT;
+    float push[2] = {};
+    for (uint32_t slot = 0; slot < COG_GAMEPAD_COUNT; slot++) {
+        if (bindings->gamepad != COG_UI_ANY_GAMEPAD && bindings->gamepad != slot) continue;
+        if (!cog_is_gamepad_connected(slot)) continue;
+        const float values[2] = {cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_X : COG_GAMEPAD_RIGHT_X),
+                                 cog_gamepad_get_axis(slot, left ? COG_GAMEPAD_LEFT_Y : COG_GAMEPAD_RIGHT_Y)};
+        for (uint8_t axis = 0; axis < 2; axis++) {
+            float value = pushed_past(values[axis], threshold);
+            if (fabsf(value) > fabsf(push[axis])) push[axis] = value;
+        }
+    }
+    if (!push[0] && !push[1]) return;
+    f->shown = true;
+    uint32_t from = shown_focus(u);
+    if (from == UINT32_MAX) return;
+    float speed = u->settings.stick_scroll_speed ? u->settings.stick_scroll_speed : default_stick_scroll_speed;
+    for (uint8_t axis = 0; axis < 2; axis++) {
+        uint32_t area = push[axis] ? movable_area(u, from, axis) : UINT32_MAX;
+        if (area != UINT32_MAX) ui_scroll_by(u, area, axis, push[axis] * speed * f->passed, false);
+    }
+}
+
 // action pressed, or repeated where repeat says, now, while something has focus, unless a field edited takes it. While
-// the focused look is hidden, the first direction, next, previous or press only shows it, but on the field edited,
-// whose caret shows where focus is.
+// the focused look is hidden, the first direction, next, previous or press only shows it and brings what has focus into
+// view, but on the field edited, whose caret shows where focus is; dismissing and the pages act at once. Press and
+// dismiss act on no repeat.
 static void act(ui_object *u, cog_ui_action action, bool repeat, double now) {
     ui_focus *f = &u->focus;
     if (ui_field_act(u, action, repeat)) return;
-    if (!f->entity.index || action > COG_UI_ACTION_PRESS || (action == COG_UI_ACTION_PRESS && repeat)) return;
+    if (!f->entity.index || (repeat && (action == COG_UI_ACTION_PRESS || action == COG_UI_ACTION_DISMISS))) return;
+    if (action == COG_UI_ACTION_DISMISS) {
+        // With no keeper, cancel is the game's, and shows nothing.
+        if (!f->keeper_count) return;
+        f->shown = true;
+        dismiss(u);
+        return;
+    }
     bool shown = ui_focus_shown(u);
     f->shown = true;
-    if (!shown && !ui_field_edits(u, f->entity)) return;
+    if (action == COG_UI_ACTION_PAGE_UP || action == COG_UI_ACTION_PAGE_DOWN) {
+        page(u, action == COG_UI_ACTION_PAGE_UP);
+        return;
+    }
+    if (!shown && !ui_field_edits(u, f->entity)) {
+        cog_ui_scroll_into_view(u->handle, f->entity);
+        return;
+    }
     if (action == COG_UI_ACTION_PRESS) {
         press_focused(u, now);
         return;
     }
     uint32_t from = ui_find_item(u, f->entity, f->item);
-    uint32_t to = from == UINT32_MAX ? UINT32_MAX : navigated(u, from, action);
+    if (from == UINT32_MAX) return;
+    if (action <= COG_UI_ACTION_RIGHT && adjust_or_scroll(u, from, action)) return;
+    uint32_t to = navigated(u, from, action);
     if (to != UINT32_MAX) move_to(u, to);
 }
 
-void ui_focus_begin(ui_object *u) {
+void ui_focus_begin(ui_object *u, double now) {
     ui_focus *f = &u->focus;
+    f->passed = u->timed ? (float)(now - u->time) : 0;
     tell_moved(u);
+    for (; f->dismissals; f->dismissals--) dismiss(u);
     f->taken = f->entity.index;
     if (!f->entity.index) let_go(f);
     if (!f->press.entity.index) return;
     uint32_t item = ui_find_item(u, f->press.entity, f->press.item);
-    if (item == UINT32_MAX || !in_sight(u, item) || u->items[item].disabled) {
+    if (item == UINT32_MAX || !holds_focus(u, item) || u->items[item].disabled) {
         cancel_press(u);
         return;
     }
@@ -421,6 +570,7 @@ void ui_focus_end(ui_object *u, double now) {
             if (now >= hold->due - repeat_tolerance) hold->due = now + interval;
         }
     }
+    scroll_by_stick(u);
     f->taken |= f->entity.index != 0;
 }
 
@@ -439,18 +589,126 @@ void ui_focus_place(ui_object *u, uint32_t i) {
 }
 
 bool ui_focus_can_keep(const ui_object *u, uint32_t i) {
-    return in_sight(u, i);
+    return in_sight(u, i) && inside(u, i, innermost(u));
+}
+
+// ---- focus keepers
+
+// The item at i as what has focus, or has it again once a keeper goes.
+static ui_followed followed_at(const ui_object *u, uint32_t i) {
+    return (ui_followed){.entity = u->items[i].entity, .item = i, .rect = window_rect(u, i), .placed = true};
+}
+
+// What has focus outside the keepers from the index'th on: what the first of them gives it back to, or where there is
+// none, what has it.
+static ui_followed outside_of(const ui_focus *f, uint32_t index) {
+    if (index < f->keeper_count) return f->keepers[index].earlier;
+    return (ui_followed){.entity = f->entity, .item = f->item, .rect = f->rect, .placed = f->placed};
+}
+
+// Has followed have focus outside the keepers from the index'th on, as outside_of reads it.
+static void set_outside(ui_focus *f, uint32_t index, ui_followed followed) {
+    if (index < f->keeper_count) {
+        f->keepers[index].earlier = followed;
+        return;
+    }
+    f->entity = followed.entity;
+    f->item = followed.item;
+    f->rect = followed.rect;
+    f->placed = followed.placed;
+}
+
+// Whether the item at i keeps focus inside it: one with the flag that shows.
+static bool keeps(const ui_object *u, uint32_t i) {
+    return u->items[i].flags & COG_UI_KEEP_FOCUS_INSIDE && shows(u, i);
+}
+
+// The index among the keepers of entity's, the keepers' count for none.
+static uint32_t keeper_of(const ui_focus *f, cog_entity entity) {
+    uint32_t k = 0;
+    while (k < f->keeper_count && !scene_same_entity(f->keepers[k].entity, entity)) k++;
+    return k;
+}
+
+// Brings the keepers in step with the flat array, just laid out: one that went gives focus back to what had it as it
+// took it, or has the keeper inside it give that back, and one that appeared goes inside those it is in and outside
+// those inside it, the later in the array inside of two, taking what had focus outside it, unless the game focused
+// something inside it since the last layout, which keeps focus, as Go met the game's requests once the keepers settled:
+// the keeper then gives back what had focus before the game asked. Whether one that appeared took focus.
+static bool settle_keepers(ui_object *u) {
+    ui_focus *f = &u->focus;
+    for (uint32_t k = 0; k < f->keeper_count;) {
+        ui_keeper *keeper = &f->keepers[k];
+        uint32_t item = ui_find_item(u, keeper->entity, keeper->item);
+        if (item != UINT32_MAX && keeps(u, item)) {
+            keeper->item = item;
+            k++;
+            continue;
+        }
+        ui_followed earlier = keeper->earlier;
+        f->keeper_count--;
+        memmove(keeper, keeper + 1, (f->keeper_count - k) * sizeof *keeper);
+        set_outside(f, k, earlier);
+    }
+    bool taken = false;
+    for (uint32_t i = 0; i < u->count; i++) {
+        if (!keeps(u, i) || keeper_of(f, u->items[i].entity) < f->keeper_count) continue;
+        uint32_t at = 0;
+        while (at < f->keeper_count && !inside(u, f->keepers[at].item, i)) at++;
+        ui_followed earlier = outside_of(f, at);
+        uint32_t focused = at == f->keeper_count ? ui_find_item(u, f->entity, f->item) : UINT32_MAX;
+        if (f->asked && focused != UINT32_MAX && inside(u, focused, i)) {
+            earlier = f->asked_from;
+        } else {
+            set_outside(f, at, followed_at(u, i));
+            taken |= at == f->keeper_count;
+        }
+        f->keepers = ui_grow(f->keepers, &f->keeper_capacity, f->keeper_count + 1, sizeof *f->keepers);
+        memmove(&f->keepers[at + 1], &f->keepers[at], (f->keeper_count - at) * sizeof *f->keepers);
+        f->keepers[at] = (ui_keeper){.entity = u->items[i].entity, .item = i, .earlier = earlier};
+        f->keeper_count++;
+    }
+    return taken;
+}
+
+// What inside the keeper at keeper has focus first: of what navigation can move onto, the first with
+// COG_UI_FOCUS_FIRST, else the first of all, in the tree's order; the keeper itself where there is none.
+static uint32_t first_inside(const ui_object *u, uint32_t keeper) {
+    uint32_t first = keeper;
+    for (uint32_t i = keeper + 1; i < keeper + u->items[keeper].length; i++) {
+        if (!navigable(u, i)) continue;
+        if (u->items[i].flags & COG_UI_FOCUS_FIRST) return i;
+        if (first == keeper) first = i;
+    }
+    return first;
 }
 
 void ui_focus_settle(ui_object *u) {
     ui_focus *f = &u->focus;
+    bool taken = settle_keepers(u);
     if (!f->entity.index) return;
+    uint32_t keeper = innermost(u);
     uint32_t item = ui_find_item(u, f->entity, f->item);
-    if (item != UINT32_MAX && in_sight(u, item)) {
+    if (item != UINT32_MAX && in_sight(u, item) && inside(u, item, keeper)) {
         place(u, item);
-        return;
+    } else {
+        // A keeper that has focus passes it to the first inside, not the nearest.
+        bool on_keeper = keeper != UINT32_MAX && scene_same_entity(f->entity, u->items[keeper].entity);
+        uint32_t to = f->placed && !on_keeper ? nearest(u, f->rect, false, COG_UI_ACTION_UP, UINT32_MAX) : UINT32_MAX;
+        if (to == UINT32_MAX && keeper != UINT32_MAX) to = first_inside(u, keeper);
+        place(u, to);
     }
-    place(u, f->placed ? nearest(u, f->rect, false, COG_UI_ACTION_UP, UINT32_MAX) : UINT32_MAX);
+    if (taken && f->entity.index) cog_ui_scroll_into_view(u->handle, f->entity);
+    f->asked = false;
+}
+
+// Whether entity is keeper or inside it, by the world's nodes.
+static bool kept_by(cog_world world, cog_entity entity, cog_entity keeper) {
+    while (entity.index && !scene_same_entity(entity, keeper)) {
+        const cog_node *node = cog_entity_read(world, entity, cog_node_component());
+        entity = node ? node->parent : (cog_entity){};
+    }
+    return entity.index != 0;
 }
 
 // ---- the calls
@@ -458,25 +716,28 @@ void ui_focus_settle(ui_object *u) {
 void cog_ui_focus(cog_ui id, cog_entity entity) {
     ui_object *u = ui_usable(id, __func__);
     if (!u) return;
-    if (!entity.index) {
-        place(u, UINT32_MAX);
-        return;
-    }
-    const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
-    if (!element ||
-        !(element->flags & COG_UI_FOCUSABLE || cog_entity_read(u->world, entity, cog_ui_field_component()))) {
-        cog_fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
-        return;
+    if (entity.index) {
+        const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
+        if (!element ||
+            !(element->flags & COG_UI_FOCUSABLE || cog_entity_read(u->world, entity, cog_ui_field_component()))) {
+            cog_fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
+            return;
+        }
     }
     // Placed where the last layout has it in sight; otherwise the next cog_ui_update places it, or clears it.
-    uint32_t item = ui_find_item(u, entity, UINT32_MAX);
-    if (item != UINT32_MAX && in_sight(u, item)) {
-        place(u, item);
-        return;
+    ui_focus *f = &u->focus;
+    uint32_t item = entity.index ? ui_find_item(u, entity, UINT32_MAX) : UINT32_MAX;
+    ui_followed followed = {.entity = entity, .item = UINT32_MAX};
+    if (item != UINT32_MAX && in_sight(u, item)) followed = followed_at(u, item);
+    // Outside a keeper it has focus once the keeper goes.
+    uint32_t k = f->keeper_count;
+    while (k > 0 && !(entity.index && kept_by(u->world, entity, f->keepers[k - 1].entity))) k--;
+    if (k == f->keeper_count && !f->asked) {
+        f->asked_from = outside_of(f, k);
+        f->asked = true;
     }
-    u->focus.entity = entity;
-    u->focus.item = UINT32_MAX;
-    u->focus.placed = false;
+    set_outside(f, k, followed);
+    if (!f->entity.index) let_go(f);
 }
 
 cog_entity cog_ui_get_focus(cog_ui id) {
@@ -492,6 +753,13 @@ bool cog_ui_is_navigation_taken(cog_ui id) {
 bool cog_ui_is_focus_shown(cog_ui id) {
     ui_object *u = ui_usable(id, __func__);
     return u && ui_focus_shown(u);
+}
+
+bool cog_ui_dismiss(cog_ui id) {
+    ui_object *u = ui_usable(id, __func__);
+    if (!u || !u->focus.keeper_count) return false;
+    u->focus.dismissals++;
+    return true;
 }
 
 cog_ui_bindings cog_ui_get_bindings(cog_ui id) {

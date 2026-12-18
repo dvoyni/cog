@@ -1575,6 +1575,10 @@ enum {
     COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
     COG_UI_SCROLL_Y        = 1 << 20,
     COG_UI_CARET           = 1 << 21,   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
+    COG_UI_FOCUS_FIRST     = 1 << 22,   // takes focus first inside the focus keeper around it
+    COG_UI_KEEP_FOCUS_INSIDE = 1 << 23, // a focus keeper, such as a dialog: navigation stays inside, and cancel dismisses it
+    COG_UI_ADJUSTABLE_X    = 1 << 24,   // takes left and right as COG_UI_ADJUST while focused, not focusable by itself
+    COG_UI_ADJUSTABLE_Y    = 1 << 25,   // takes up and down so
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1706,14 +1710,16 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_EDIT,           // a text field's string changed by editing
     COG_UI_SUBMIT,         // a text field submitted, by Enter or the press action, before its COG_UI_EDIT_END
     COG_UI_EDIT_END,       // a text field no longer edited
+    COG_UI_DISMISS,        // cancel, or cog_ui_dismiss, reaching it, the innermost focus keeper, not disabled
+    COG_UI_ADJUST,         // a direction it took, focused and adjustable along it, at the press and each repeat
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
     cog_entity entity;     // the target
     uint8_t    kind;       // cog_ui_interaction_kind
-    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_*, _EDIT_*, _EDIT and _SUBMIT: 0
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_*, _EDIT_*, _EDIT, _SUBMIT, _DISMISS and _ADJUST: 0
     cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
-    cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0
+    cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0; COG_UI_ADJUST: the direction, -1 or 1 along its axis
     cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
 } cog_ui_interaction;
 
@@ -1747,6 +1753,10 @@ COG_API bool       cog_ui_is_navigation_taken(cog_ui ui);
 // Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
 // bindings were the last input used, or always with always_show_focus.
 COG_API bool       cog_ui_is_focus_shown(cog_ui ui);
+// Sends COG_UI_DISMISS to the innermost focus keeper, told at the next cog_ui_input, which a cog_on_window_close
+// callback, as Android's Back calls, comes before: whether there is one, so the callback quits where there is none.
+// A disabled keeper counts, and is told nothing.
+COG_API bool       cog_ui_dismiss(cog_ui ui);
 
 // What a player asks of focus, by the keys and gamepad buttons bound to it:
 typedef enum cog_ui_action {
@@ -1798,6 +1808,7 @@ typedef struct cog_ui_settings {
     bool  instant;                 // nothing glides: a scroll is where it is headed at once
     float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
     bool  steady_caret;            // the caret never blinks
+    float stick_scroll_speed;      // units a second the scroll stick scrolls at, pushed to its end; 0 = 800
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
@@ -1856,9 +1867,10 @@ COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 1
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 52 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 56 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
                   offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
-                  offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48,
+                  offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48 &&
+                  offsetof(cog_ui_settings, stick_scroll_speed) == 52,
                   "cog_ui_settings' layout");
 COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
                   sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
