@@ -175,7 +175,10 @@ static uint32_t append(ui *u, cog_entity entity, uint32_t parent) {
     u->items = grow(u->items, &u->capacity, u->count + 1, sizeof *u->items);
     u->parents = grow(u->parents, &u->parent_capacity, u->count + 1, sizeof *u->parents);
     u->items[u->count] = (ui_item){
-        .entity = entity, .element = cog_entity_read(u->world, entity, element_component), .length = 1};
+        .entity = entity,
+        .element = cog_entity_read(u->world, entity, element_component),
+        .length = 1,
+        .baseline = -1};
     u->parents[u->count] = parent;
     return u->count++;
 }
