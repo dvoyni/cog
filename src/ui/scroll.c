@@ -1,7 +1,8 @@
 // Scroll areas (api.md, ui; architecture.md, UI, Scroll areas): where each area is, which is its cog_ui_scroll's, the
-// moves ui holds of it until a cog_ui_update writes them, glides and jumps, the wheel that sets them off, and bringing an
-// element into view. As the Go engine's ui at 6986f91c (libs/ui/interface.go, scrollstate.go and scrollglide.go), with
-// the entity for an area's ID and its cog_ui_scroll for the positions Go kept.
+// moves ui holds of it until a cog_ui_update writes them, glides, coasts and jumps, the wheel that sets them off, and
+// bringing an element into view. A coast is a glide past an end, which ends there. As the Go engine's ui at 6986f91c
+// (libs/ui/interface.go, scrollstate.go and scrollglide.go), with the entity for an area's ID and its cog_ui_scroll for
+// the positions Go kept.
 //
 // A glide steps at each cog_ui_input by the time passed since the last, so it has no part in the update that sets it
 // off: what is left of its way goes by the square of what is left of its time. ui writes where it has an area at each
@@ -20,10 +21,6 @@ static const float default_step = 60, default_glide = 0.1f;
 
 static const uint32_t scrolls_along[2] = {COG_UI_SCROLL_X, COG_UI_SCROLL_Y};
 
-static float *along(cog_vec2 *vector, uint8_t axis) {
-    return axis ? &vector->y : &vector->x;
-}
-
 // The index of the move ui holds of entity along axis, u->glide_count for none.
 static uint32_t find_glide(const ui_object *u, cog_entity entity, uint8_t axis) {
     uint32_t i = 0;
@@ -41,6 +38,20 @@ static bool disabled(const ui_object *u, uint32_t i) {
     return i != UINT32_MAX && u->items[i].disabled;
 }
 
+// Whether the pointer drags the scroll area entity along axis: its content, or a thumb of its bar along axis.
+static bool dragged(const ui_object *u, cog_entity entity, uint8_t axis) {
+    if (u->drag.dragged.index && scene_same_entity(u->drag.dragged, entity)) return true;
+    for (uint32_t i = 0; i < u->pointer.hold_count; i++) {
+        const ui_hold *hold = &u->pointer.holds[i];
+        uint8_t bar_axis;
+        uint32_t part = hold->thumb ? ui_find_item(u, hold->entity, hold->item) : UINT32_MAX;
+        uint32_t track = part == UINT32_MAX ? UINT32_MAX : ui_track_of(u, part, &bar_axis);
+        if (track != UINT32_MAX && bar_axis == axis && scene_same_entity(u->items[u->parents[track]].entity, entity))
+            return true;
+    }
+    return false;
+}
+
 void ui_step_glides(ui_object *u, double now) {
     float passed = u->timed ? (float)(now - u->time) : 0;
     u->time = now;
@@ -49,12 +60,12 @@ void ui_step_glides(ui_object *u, double now) {
         ui_glide *glide = &u->glides[i];
         const cog_ui_scroll *at = cog_entity_read(u->world, glide->entity, cog_ui_scroll_component());
         cog_vec2 position = at ? at->position : (cog_vec2){};
-        if (!at || *along(&position, glide->axis) != glide->written) {
+        if (!at || *ui_along(&position, glide->axis) != glide->written) {
             drop_glide(u, i);
             continue;
         }
         glide->item = ui_find_item(u, glide->entity, glide->item);
-        if (glide->players && disabled(u, glide->item)) {
+        if ((glide->players && disabled(u, glide->item)) || dragged(u, glide->entity, glide->axis)) {
             // It stops where it has got to.
             glide->destination = glide->position;
             glide->time_left = 0;
@@ -74,13 +85,13 @@ static ui_glide *glide_of(ui_object *u, uint32_t i, uint8_t axis) {
     u->glides = ui_grow(u->glides, &u->glide_capacity, u->glide_count + 1, sizeof *u->glides);
     const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
     cog_vec2 written = at ? at->position : item->scroll;
-    float position = *along(&item->scroll, axis);
+    float position = *ui_along(&item->scroll, axis);
     u->glides[u->glide_count] = (ui_glide){.entity = item->entity,
                                            .item = i,
                                            .axis = axis,
                                            .position = position,
                                            .destination = position,
-                                           .written = *along(&written, axis)};
+                                           .written = *ui_along(&written, axis)};
     return &u->glides[u->glide_count++];
 }
 
@@ -88,26 +99,34 @@ static ui_glide *glide_of(ui_object *u, uint32_t i, uint8_t axis) {
 static float position_of(const ui_object *u, uint32_t i, uint8_t axis) {
     ui_item item = u->items[i];
     uint32_t index = find_glide(u, item.entity, axis);
-    float position = index < u->glide_count ? u->glides[index].position : *along(&item.scroll, axis);
-    return cog_clamp(position, 0, *along(&item.range, axis));
+    float position = index < u->glide_count ? u->glides[index].position : *ui_along(&item.scroll, axis);
+    return cog_clamp(position, 0, *ui_along(&item.range, axis));
 }
 
-// Where a scroll of the item at i, a scroll area, along axis goes on from: where its glide is headed, else where it is,
-// within its range.
-static float start_of(const ui_object *u, uint32_t i, uint8_t axis) {
+// Where the item at i, a scroll area, is headed along axis: where its glide or coast ends, else where it is, within its
+// range; where coasts says not, where a coast, which a scroll from there ends, has got to.
+static float headed_for(const ui_object *u, uint32_t i, uint8_t axis, bool coasts) {
     ui_item item = u->items[i];
     uint32_t index = find_glide(u, item.entity, axis);
-    if (index < u->glide_count && u->glides[index].time_left > 0)
-        return cog_clamp(u->glides[index].destination, 0, *along(&item.range, axis));
+    if (index < u->glide_count && u->glides[index].time_left > 0 && (coasts || !u->glides[index].coast))
+        return cog_clamp(u->glides[index].destination, 0, *ui_along(&item.range, axis));
     return position_of(u, i, axis);
 }
 
-// Has the item at i, a scroll area, be at destination along axis at once: whether it moved there.
+// Where a scroll of the item at i, a scroll area, along axis goes on from: where its glide is headed, else where it is,
+// a coast having got there, within its range.
+static float start_of(const ui_object *u, uint32_t i, uint8_t axis) {
+    return headed_for(u, i, axis, false);
+}
+
+// Has the item at i, a scroll area, be at destination along axis at once, ending its glide or coast: whether it moved
+// there.
 static bool jump(ui_object *u, uint32_t i, uint8_t axis, float destination) {
     ui_glide *glide = glide_of(u, i, axis);
     bool moved = glide->position != destination;
     glide->position = glide->destination = destination;
     glide->time_left = 0;
+    glide->coast = false;
     return moved;
 }
 
@@ -120,6 +139,7 @@ static bool glide_to(ui_object *u, uint32_t i, uint8_t axis, float destination, 
     glide->destination = destination;
     glide->time_left = time;
     glide->players = players;
+    glide->coast = false;
     return false;
 }
 
@@ -127,7 +147,7 @@ static bool glide_to(ui_object *u, uint32_t i, uint8_t axis, float destination, 
 // says.
 static bool can_scroll(const ui_object *u, uint32_t i, uint8_t axis, float delta) {
     if (!(u->items[i].flags & scrolls_along[axis])) return false;
-    float start = start_of(u, i, axis), range = *along(&u->items[i].range, axis);
+    float start = start_of(u, i, axis), range = *ui_along(&u->items[i].range, axis);
     return (delta < 0 && start > 0) || (delta > 0 && start < range);
 }
 
@@ -165,7 +185,7 @@ void ui_wheel(ui_object *u, const cog_input_event *event) {
     uint32_t topmost = ui_wheel_hit(u, event->position);
     if (topmost == UINT32_MAX) return;
     for (uint8_t wanted = 0; wanted < 2; wanted++) {
-        float delta = *along(&distance, wanted);
+        float delta = *ui_along(&distance, wanted);
         uint8_t axis;
         uint32_t area = delta ? find_scrolled(u, topmost, wanted, delta, !event->precise, &axis) : UINT32_MAX;
         // Points are there at once, ending a glide where it is; a notch glides on from where it is headed.
@@ -181,8 +201,8 @@ void ui_read_scroll(ui_object *u, ui_item *item) {
     for (uint8_t axis = 0; axis < 2; axis++) {
         uint32_t index = find_glide(u, item->entity, axis);
         if (index == u->glide_count) continue;
-        if (*along(&position, axis) != u->glides[index].written) drop_glide(u, index);
-        else *along(&position, axis) = u->glides[index].position;
+        if (*ui_along(&position, axis) != u->glides[index].written) drop_glide(u, index);
+        else *ui_along(&position, axis) = u->glides[index].position;
     }
     if (!isfinite(position.x) || !isfinite(position.y)) {
         if (!u->logged) {
@@ -198,28 +218,30 @@ void ui_read_scroll(ui_object *u, ui_item *item) {
 
 // Moves each scroll area around the item at target, from the innermost outwards, just far enough for it to show: an
 // area shows as much of it as the one inside it does, and takes it to move as its content does, as Go's scrollIntoView.
-// What floats on an area, which it does not move, moves none of it. Whether any moved at once.
+// What floats on an area, which it does not move, moves none of it, nor does what is in its scrollbar. Whether any
+// moved at once.
 static bool bring_into_view(ui_object *u, uint32_t target) {
     bool moved = false;
     cog_rect rect = u->items[target].box.rect;
     for (uint32_t below = target, i = u->parents[target]; i != UINT32_MAX; below = i, i = u->parents[i]) {
         const ui_item *area = &u->items[i];
         if (!(area->flags & UI_SCROLLS) ||
-            (u->items[below].flags & (COG_UI_FLOATING | COG_UI_STAY_ON_SCREEN)))
+            ui_floats(&u->items[below]))
             continue;
         cog_rect visible = area->box.content;
         for (uint8_t axis = 0; axis < 2; axis++) {
             if (!(area->flags & scrolls_along[axis])) continue;
-            float *start = along((cog_vec2 *)&rect, axis), length = axis ? rect.h : rect.w;
-            float shown = axis ? visible.h : visible.w, scrolled = *along(&u->items[i].scrolled, axis);
+            float *start = ui_along((cog_vec2 *)&rect, axis), length = axis ? rect.h : rect.w;
+            float shown = axis ? visible.h : visible.w, scrolled = *ui_along(&u->items[i].scrolled, axis);
             // Where it lies in the content, from the content's start.
-            float in_content = *start - *along((cog_vec2 *)&visible, axis) + scrolled;
-            float earlier = start_of(u, i, axis), destination = earlier;
+            float in_content = *start - *ui_along((cog_vec2 *)&visible, axis) + scrolled;
+            // Where a coast would stop it counts as where a glide is headed.
+            float earlier = headed_for(u, i, axis, true), destination = earlier;
             if (length > shown || in_content < earlier) destination = in_content;
             else if (in_content + length > earlier + shown) destination = in_content + length - shown;
-            destination = cog_clamp(destination, 0, *along(&u->items[i].range, axis));
+            destination = cog_clamp(destination, 0, *ui_along(&u->items[i].range, axis));
             if (destination != earlier && glide_to(u, i, axis, destination, false)) {
-                *along(&u->items[i].scroll, axis) = destination;
+                *ui_along(&u->items[i].scroll, axis) = destination;
                 moved = true;
             }
             *start -= destination - scrolled;
@@ -247,14 +269,47 @@ bool ui_write_scroll(ui_object *u, uint32_t i) {
         if (index == u->glide_count) continue;
         ui_glide *glide = &u->glides[index];
         glide->item = i;
-        glide->position = glide->written = axis ? item->scroll.y : item->scroll.x;
-        if (glide->time_left <= 0) drop_glide(u, index);
+        float position = axis ? item->scroll.y : item->scroll.x;
+        // A coast held within the range has reached an end, where it stops.
+        bool ended = glide->coast && glide->position != position;
+        glide->position = glide->written = position;
+        if (glide->time_left <= 0 || ended) drop_glide(u, index);
     }
     const cog_ui_scroll scroll = {item->scroll, item->range};
     const cog_ui_scroll *at = cog_entity_read(u->world, item->entity, cog_ui_scroll_component());
     if (at && !memcmp(at, &scroll, sizeof scroll)) return false;
     cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_ui_scroll_component(), &scroll);
     return true;
+}
+
+float ui_scroll_position(const ui_object *u, uint32_t i, uint8_t axis) {
+    return position_of(u, i, axis);
+}
+
+void ui_scroll_jump(ui_object *u, uint32_t i, uint8_t axis, float position) {
+    jump(u, i, axis, cog_clamp(position, 0, *ui_along(&u->items[i].range, axis)));
+}
+
+void ui_scroll_coast(ui_object *u, uint32_t i, uint8_t axis, float distance, float time) {
+    ui_glide *glide = glide_of(u, i, axis);
+    glide->destination = position_of(u, i, axis) + distance;
+    glide->time_left = time;
+    glide->players = glide->coast = true;
+}
+
+bool ui_stop_coasts(ui_object *u, uint32_t topmost) {
+    bool stopped = false;
+    for (uint32_t i = topmost; i != UINT32_MAX; i = u->parents[i]) {
+        if (!(u->items[i].flags & UI_SCROLLS)) continue;
+        for (uint8_t axis = 0; axis < 2; axis++) {
+            uint32_t index = find_glide(u, u->items[i].entity, axis);
+            if (index == u->glide_count || !u->glides[index].coast) continue;
+            // It stops where it has got to.
+            jump(u, i, axis, u->glides[index].position);
+            stopped = true;
+        }
+    }
+    return stopped;
 }
 
 void cog_ui_scroll_into_view(cog_ui id, cog_entity entity) {
@@ -270,7 +325,7 @@ float ui_scroll_step(const ui_object *u) {
 
 bool ui_scroll_by(ui_object *u, uint32_t i, uint8_t axis, float distance, bool glides) {
     if (!can_scroll(u, i, axis, distance)) return false;
-    float range = *along(&u->items[i].range, axis);
+    float range = *ui_along(&u->items[i].range, axis);
     if (glides) glide_to(u, i, axis, cog_clamp(start_of(u, i, axis) + distance, 0, range), true);
     else jump(u, i, axis, cog_clamp(position_of(u, i, axis) + distance, 0, range));
     return true;
