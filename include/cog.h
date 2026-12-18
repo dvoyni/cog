@@ -1544,6 +1544,8 @@ COG_API cog_component cog_ui_state_component(void);     // holds a cog_ui_state
 COG_API cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
 COG_API cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
 COG_API cog_component cog_ui_scroll_component(void);    // holds a cog_ui_scroll
+COG_API cog_component cog_ui_field_component(void);      // holds a cog_ui_field
+COG_API cog_component cog_ui_selection_component(void);  // holds a cog_ui_selection
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1572,6 +1574,7 @@ enum {
     COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
     COG_UI_SCROLL_X        = 1 << 19,   // a scroll area along X, its content moved by its cog_ui_scroll
     COG_UI_SCROLL_Y        = 1 << 20,
+    COG_UI_CARET           = 1 << 21,   // a text field's caret: at its caret, as high as its line, while it is edited and not blinking off; hidden otherwise
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1699,12 +1702,16 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_DRAG_START,     // a COG_UI_DRAGGABLE target's hold first past the drag threshold, as an update ends or at its release
     COG_UI_DRAG,           // after COG_UI_DRAG_START, as each update ends until the release, though nothing moved
     COG_UI_DRAG_END,       // the release of a drag, before its COG_UI_UP, and no COG_UI_CLICK
+    COG_UI_EDIT_START,     // a text field starting to be edited
+    COG_UI_EDIT,           // a text field's string changed by editing
+    COG_UI_SUBMIT,         // a text field submitted, by Enter or the press action, before its COG_UI_EDIT_END
+    COG_UI_EDIT_END,       // a text field no longer edited
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
     cog_entity entity;     // the target
     uint8_t    kind;       // cog_ui_interaction_kind
-    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_IN and _FOCUS_OUT: 0
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_*, _EDIT_*, _EDIT and _SUBMIT: 0
     cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
     cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0
     cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
@@ -1727,9 +1734,9 @@ COG_API cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
 // cog_ui_update, by where that update places it; at once with instant. Nothing for one not laid out.
 COG_API void       cog_ui_scroll_into_view(cog_ui ui, cog_entity entity);
 
-// Moves focus to entity, an element with COG_UI_FOCUSABLE as the world holds it now, disabled or not, or clears it for
-// {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first at the next
-// cog_ui_input, as are those of focus passed on by a layout.
+// Moves focus to entity, an element with COG_UI_FOCUSABLE, or a text field, as the world holds it now, disabled or not,
+// or clears it for {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first
+// at the next cog_ui_input, as are those of focus passed on by a layout.
 COG_API void       cog_ui_focus(cog_ui ui, cog_entity entity);
 // What has focus, {0} for nothing. Each cog_ui_update passes focus on an element destroyed, without its flag, or out of
 // sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
@@ -1789,11 +1796,44 @@ typedef struct cog_ui_settings {
     float scroll_step;             // units a notch of the wheel scrolls; 0 = 60
     float scroll_glide;            // seconds a notch or cog_ui_scroll_into_view glides for, slowing by the square of the time left; 0 = 0.1
     bool  instant;                 // nothing glides: a scroll is where it is headed at once
+    float caret_blink_time;        // seconds a text field's caret shows, then hides, solid while typing; 0 = 0.53
+    bool  steady_caret;            // the caret never blinks
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
 // A setting below 0 or not finite fails the call, which then changes nothing.
 COG_API void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+
+// A text field: an element that also carries the game's cog_ui_field, focusable, and so a target, as though it had
+// COG_UI_FOCUSABLE, and showing the text cursor shape unless it has COG_UI_OWN_CURSOR. Its string is the game's cog_gfx_text the element shows: ui reads it through
+// cog_gfx_text_get_info's string, applies an edit, writes the result back with cog_gfx_text_update(text, new, NULL)
+// and tells COG_UI_EDIT, so typing costs the game no calls; the game reads the string when it cares and may set it
+// at any time. Typing, Backspace and Delete go by gfx's characters, a code point with the combining marks after it;
+// control characters and line and paragraph separators are never typed.
+typedef struct cog_ui_field {
+    uint32_t flags;        // its flags; 0 for one line
+    uint32_t max_length;   // in characters; 0 = none. An insert takes the whole characters that fit once the selection is gone; where none fit nothing changes
+    uint8_t  kind;         // the cog_text_input turned on while it is edited; COG_TEXT_INPUT_OFF = text, or password where its text's style has a mask
+    bool   (*allow)(void *payload, uint32_t code_point);   // asked of each code point typed, before ui writes; NULL allows everything
+    void    *allow_payload;
+} cog_ui_field;
+
+// Added by ui to a field as it starts being edited, and written by the game to set it: the selection, in bytes into
+// the string, equal for a bare caret. It is kept once editing ends, so editing resumes where it was. An offset past
+// the end stands for the end, and one inside a character for its start.
+typedef struct cog_ui_selection {
+    uint32_t anchor, caret;
+} cog_ui_selection;
+
+// Editing is apart from focus, one field at a time. A left press on a field starts it, placing the caret, and the
+// press action on a focused one at its release, the caret at the end. A press anywhere else, focus moving, dismiss,
+// and the field disabled, gone or out of sight end it; Enter, or the press action on the field edited, submits and
+// ends it, and a key held as it starts types nothing until it is released. Focus a click gave the field goes back as
+// editing ends. ui turns platform's text input on, of the field's kind, as editing starts, and off as it ends.
+// cog_ui_start_editing and cog_ui_stop_editing move no focus, and what they do is told at the next cog_ui_input.
+COG_API void       cog_ui_start_editing(cog_ui ui, cog_entity entity);   // a field the last cog_ui_update laid out in sight; nothing for a disabled one; fails for what is no field
+COG_API void       cog_ui_stop_editing(cog_ui ui);
+COG_API cog_entity cog_ui_get_editing(cog_ui ui);   // the field edited, {0} for none
 
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
@@ -1816,9 +1856,12 @@ COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 1
                   offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
                   "cog_ui_neighbours' and cog_ui_bindings' layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_scroll) == 16 && offsetof(cog_ui_scroll, range) == 8, "cog_ui_scroll's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 44 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
-                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40,
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 52 && offsetof(cog_ui_settings, always_show_focus) == 28 &&
+                  offsetof(cog_ui_settings, scroll_step) == 32 && offsetof(cog_ui_settings, instant) == 40 &&
+                  offsetof(cog_ui_settings, caret_blink_time) == 44 && offsetof(cog_ui_settings, steady_caret) == 48,
                   "cog_ui_settings' layout");
+COG_STATIC_ASSERT(offsetof(cog_ui_field, max_length) == 4 && offsetof(cog_ui_field, kind) == 8 &&
+                  sizeof(cog_ui_selection) == 8, "cog_ui_field's and cog_ui_selection's layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {
     uint32_t offset = chunk->offsets[term + 1];

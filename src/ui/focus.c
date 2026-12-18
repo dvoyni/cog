@@ -10,6 +10,7 @@
 // focus and what has it.
 
 #include "core/core.h"
+#include "platform/platform.h"
 #include "scene/scene.h"
 #include "ui/ui.h"
 #include "cog.h"
@@ -211,11 +212,13 @@ static void place(ui_object *u, uint32_t i) {
     else let_go(f);
 }
 
-// Moves focus onto the item at i by navigation or a click, telling of it at once, and brings it into view.
+// Moves focus onto the item at i by navigation or a click, or off for UINT32_MAX as editing gives it back, telling of
+// it at once, and brings what gets it into view. Editing another field ends first.
 static void move_to(ui_object *u, uint32_t i) {
+    ui_field_focus_moves(u, i);
     place(u, i);
     tell_moved(u);
-    cog_ui_scroll_into_view(u->handle, u->items[i].entity);
+    if (i != UINT32_MAX) cog_ui_scroll_into_view(u->handle, u->items[i].entity);
 }
 
 // The item navigation by action moves focus onto from the item at from: UINT32_MAX for none.
@@ -286,6 +289,7 @@ static void release_press(ui_object *u) {
     if (hold.clicks % 2 == 0) ui_tell(u, hold.entity, COG_UI_DOUBLE_CLICK, COG_MOUSE_LEFT, f->press_at);
     f->last_click = hold;
     f->clicked = true;
+    ui_field_focus_clicked(u, item, cog_hooks.clock());
 }
 
 // ---- the actions
@@ -294,14 +298,16 @@ bool ui_focus_shown(const ui_object *u) {
     return u->focus.entity.index && (u->focus.shown || u->settings.always_show_focus);
 }
 
-// action pressed, or repeated where repeat says, now, while something has focus. While the focused look is hidden, the
-// first direction, next, previous or press only shows it.
+// action pressed, or repeated where repeat says, now, while something has focus, unless a field edited takes it. While
+// the focused look is hidden, the first direction, next, previous or press only shows it, but on the field edited,
+// whose caret shows where focus is.
 static void act(ui_object *u, cog_ui_action action, bool repeat, double now) {
     ui_focus *f = &u->focus;
+    if (ui_field_act(u, action, repeat)) return;
     if (!f->entity.index || action > COG_UI_ACTION_PRESS || (action == COG_UI_ACTION_PRESS && repeat)) return;
     bool shown = ui_focus_shown(u);
     f->shown = true;
-    if (!shown) return;
+    if (!shown && !ui_field_edits(u, f->entity)) return;
     if (action == COG_UI_ACTION_PRESS) {
         press_focused(u, now);
         return;
@@ -326,8 +332,7 @@ void ui_focus_begin(ui_object *u) {
     f->press_at = centre_of(u, item);
 }
 
-// Whether binding holds key.
-static bool binds_key(const cog_ui_binding *binding, uint16_t key) {
+bool ui_binds_key(const cog_ui_binding *binding, uint16_t key) {
     for (uint32_t k = 0; k < 4; k++)
         if (binding->keys[k] == key) return true;
     return false;
@@ -337,7 +342,7 @@ void ui_focus_key(ui_object *u, const cog_input_event *event, double now) {
     if (event->key == COG_KEY_UNKNOWN) return;
     const cog_ui_binding *actions = u->focus.bindings.actions;
     for (uint32_t a = 0; a < COG_UI_ACTION_COUNT; a++) {
-        if (!binds_key(&actions[a], event->key)) continue;
+        if (!ui_binds_key(&actions[a], event->key)) continue;
         cog_ui_action action = a;
         // Shift held turns next into previous.
         if (action == COG_UI_ACTION_NEXT && event->modifiers & COG_MODIFIER_SHIFT) action = COG_UI_ACTION_PREVIOUS;
@@ -404,7 +409,8 @@ void ui_focus_end(ui_object *u, double now) {
             if (a == COG_UI_ACTION_PRESS && hold->live) release_press(u);
         } else if (!hold->held && (down || pressed)) {
             // Pressed, and released already where it is not down: a tap between two updates.
-            *hold = (ui_action_hold){.held = down, .live = f->entity.index, .due = now + delay};
+            *hold = (ui_action_hold){.held = down, .live = f->entity.index || u->editing.entity.index,
+                                     .due = now + delay};
             if (hold->live) act(u, a, false, now);
             if (!down && a == COG_UI_ACTION_PRESS && hold->live) release_press(u);
         } else if (hold->held && hold->live && a != COG_UI_ACTION_PRESS && a != COG_UI_ACTION_DISMISS &&
@@ -419,8 +425,21 @@ void ui_focus_end(ui_object *u, double now) {
 }
 
 void ui_focus_clicked(ui_object *u, uint32_t item) {
-    if (u->focus.entity.index && navigable(u, item) && !scene_same_entity(u->focus.entity, u->items[item].entity))
+    if ((u->focus.entity.index || u->items[item].field) && navigable(u, item) &&
+        !scene_same_entity(u->focus.entity, u->items[item].entity))
         move_to(u, item);
+}
+
+void ui_focus_move(ui_object *u, uint32_t i) {
+    move_to(u, i);
+}
+
+void ui_focus_place(ui_object *u, uint32_t i) {
+    place(u, i);
+}
+
+bool ui_focus_can_keep(const ui_object *u, uint32_t i) {
+    return in_sight(u, i);
 }
 
 void ui_focus_settle(ui_object *u) {
@@ -444,8 +463,9 @@ void cog_ui_focus(cog_ui id, cog_entity entity) {
         return;
     }
     const cog_ui_element *element = cog_entity_read(u->world, entity, cog_ui_element_component());
-    if (!element || !(element->flags & COG_UI_FOCUSABLE)) {
-        cog_fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE", entity.index);
+    if (!element ||
+        !(element->flags & COG_UI_FOCUSABLE || cog_entity_read(u->world, entity, cog_ui_field_component()))) {
+        cog_fail_at_call(__func__, "entity %u is no element with COG_UI_FOCUSABLE, or field", entity.index);
         return;
     }
     // Placed where the last layout has it in sight; otherwise the next cog_ui_update places it, or clears it.
