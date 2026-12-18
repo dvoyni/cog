@@ -2,17 +2,19 @@
 // walked down a subtree and past it; sizing, zero being zero, AUTO, shares added to exact values, limits, set edges and
 // fills with two opposite edges deciding, and the pivot; horizontals and verticals with their padding and gaps, all
 // seven alignments, a baseline among them, stretching by weights along and across a line, and shrinking from the
-// largest but for KEEP; and mistakes counted as 0, the first logged. Most are Go's tests at 6986f91c
-// (libs/ui/sizing_test.go, relativesize_test.go, placement_test.go, alignment_test.go, baseline_test.go and
-// layout_test.go), with their numbers, but where cog's rules changed, which each says. No size is rounded to whole
-// pixels yet, so where Go's tests rounded, these have the fractions. Those of wrapping, grids, text, floating, ratios and
-// rounding come with their own tickets.
+// largest but for KEEP; wrapping horizontals and verticals, grids in their cells and the shape a grid chooses; and
+// mistakes counted as 0, the first logged. Most are Go's tests at 6986f91c (libs/ui/sizing_test.go,
+// relativesize_test.go, placement_test.go, alignment_test.go, baseline_test.go, layout_test.go, wrapping_test.go,
+// grid_test.go and gridshape_test.go), with their numbers, but where cog's rules changed, which each says. No size is
+// rounded to whole pixels yet, so where Go's tests rounded, these have the fractions. Those of text, floating, ratios
+// and rounding come with their own tickets.
 
 #include "ui/ui.h"
 #include "cog.h"
 #include "test.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum { NONE = UINT32_MAX, MOST = 32 };
@@ -1457,6 +1459,1391 @@ TEST(layout_sits_no_child_whose_height_is_a_share_on_its_rows_baseline) {
     check_rect((cog_rect){0, 0, 20, 20}, t.items[unsized].box.rect);
     check_rect((cog_rect){0, 0, 10, 20}, t.items[only].box.rect);
     check_rect((cog_rect){10, 0, 10, 20}, t.items[whole].box.rect);
+}
+
+// ---- wrapping
+
+// Adds under parent an AUTO element showing content of a size it can shrink from to nothing, as a picture: Go's
+// declarePicture, the picture standing as a child of an exact size.
+static uint32_t add_picture(tree *t, uint32_t parent, float width, float height) {
+    uint32_t i = add(t, parent, (cog_ui_element){.flags = COG_UI_AUTO_SIZE});
+    add(t, i, box(width, height));
+    return i;
+}
+
+// Adds under parent an AUTO element of content of a size that can shrink to a least: Go's declareShrinkableBox.
+static uint32_t add_shrinkable(tree *t, uint32_t parent, float width, float height, float least_width,
+                               float least_height) {
+    uint32_t i = add(t, parent,
+                     (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .min_width = least_width, .min_height = least_height});
+    add(t, i, box(width, height));
+    return i;
+}
+
+static const cog_ui_element wrapping_row = {.flags = COG_UI_AUTO_SIZE | COG_UI_WRAP, .layout = COG_UI_HORIZONTAL};
+
+// Go's TestAWrappingHorizontalIsSizedAsOneLineForItsParent.
+TEST(layout_sizes_a_wrapping_horizontal_as_one_line_for_its_parent) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.gap_x = 10, row.gap_y = 5;
+    uint32_t root = add(&t, NONE, row);
+    add(&t, root, box(40, 10));
+    add(&t, root, box(40, 20));
+    uint32_t last = add(&t, root, box(40, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 140, 20}, t.items[root].box.rect);
+    check_rect((cog_rect){100, 0, 40, 10}, t.items[last].box.rect);
+}
+
+// Go's TestAWrappingHorizontalBreaksAtItsFinalWidthAndGrowsTaller: the first line holds two boxes and their gap, 90
+// of the 100, and the lines lie their gap apart.
+TEST(layout_breaks_a_wrapping_horizontal_at_its_final_width_and_grows_it_taller) {
+    tree t = {};
+    uint32_t root =
+        add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 100});
+    cog_ui_element row = wrapping_row;
+    row.gap_x = 10, row.gap_y = 5;
+    uint32_t wrapping = add(&t, root, row);
+    uint32_t a = add(&t, wrapping, box(40, 10)), b = add(&t, wrapping, box(40, 20)), c = add(&t, wrapping, box(40, 10));
+    uint32_t below = add(&t, root, box(100, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 100, 35}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 0, 40, 10}, t.items[a].box.rect);
+    check_rect((cog_rect){50, 0, 40, 20}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 25, 40, 10}, t.items[c].box.rect);
+    check_rect((cog_rect){0, 35, 100, 10}, t.items[below].box.rect);
+    check_rect((cog_rect){0, 0, 100, 45}, t.items[root].box.rect);
+}
+
+// Go's TestAWrappingHorizontalsMinimumHeightIsItsLines: its lines never get shorter, so in a vertical too short for
+// it what it lies beside gives way.
+TEST(layout_gives_a_wrapping_horizontal_its_lines_for_its_least_height) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.layout = COG_UI_VERTICAL, .width = 100, .height = 100});
+    cog_ui_element row = wrapping_row;
+    row.gap_y = 5;
+    uint32_t wrapping = add(&t, root, row);
+    add_picture(&t, wrapping, 60, 40);
+    uint32_t second = add_picture(&t, wrapping, 60, 40);
+    uint32_t beside = add_picture(&t, root, 100, 70);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 100, 85}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 45, 60, 40}, t.items[second].box.rect);
+    check_rect((cog_rect){0, 85, 100, 15}, t.items[beside].box.rect);
+}
+
+// Go's TestAWrappingHorizontalCanBeAsNarrowAsItsWidestChild: a parent too narrow for it makes it reflow, down to its
+// widest child's least and not the sum of them.
+TEST(layout_lets_a_wrapping_horizontal_be_as_narrow_as_its_widest_child) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 30});
+    cog_ui_element row = wrapping_row;
+    row.gap_x = 5;
+    uint32_t wrapping = add(&t, root, row);
+    add(&t, wrapping, least(40, 10));
+    uint32_t widest = add(&t, wrapping, least(50, 10));
+    add(&t, wrapping, least(20, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 50, 30}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 10, 50, 10}, t.items[widest].box.rect);
+}
+
+// Go's TestAChildWiderThanItsWrappingHorizontalHasALineToItself: a child too wide for a line has one to itself and
+// is shrunk into it. Changed: a box stands for Go's wrapped text, which #1769 brings.
+TEST(layout_gives_a_child_wider_than_its_wrapping_horizontal_a_line_to_itself) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100;
+    uint32_t root = add(&t, NONE, row);
+    uint32_t a = add(&t, root, box(30, 20)), b = add(&t, root, box(300, 60)), c = add(&t, root, box(30, 20));
+    uint32_t kept = add(&t, root, (cog_ui_element){.flags = COG_UI_KEEP_WIDTH, .width = 200, .height = 20});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 30, 20}, t.items[a].box.rect);
+    check_rect((cog_rect){0, 20, 100, 60}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 80, 30, 20}, t.items[c].box.rect);
+    check_rect((cog_rect){0, 100, 200, 20}, t.items[kept].box.rect);
+    check_rect((cog_rect){0, 0, 100, 120}, t.items[root].box.rect);
+}
+
+// Go's TestEachLineOfAWrappingHorizontalSharesItsOwnRoomAlongIt.
+TEST(layout_shares_each_lines_own_room_along_a_wrapping_horizontal) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100;
+    uint32_t root = add(&t, NONE, row);
+    uint32_t a = add(&t, root, (cog_ui_element){.width = 40, .height = 10, .stretch_x = 1});
+    uint32_t b = add(&t, root, box(40, 10));
+    uint32_t c = add(&t, root, (cog_ui_element){.width = 40, .height = 10, .stretch_x = 1});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 60, 10}, t.items[a].box.rect);
+    check_rect((cog_rect){60, 0, 40, 10}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 10, 100, 10}, t.items[c].box.rect);
+}
+
+// Go's TestEachLineOfAWrappingHorizontalSpreadsItsChildrenAlongIt: three boxes 40 wide in lines of 100.
+TEST(layout_spreads_each_lines_children_along_a_wrapping_horizontal) {
+    const struct {
+        uint8_t alignment;
+        extent expected[3];
+    } cases[] = {
+        {COG_UI_START, {{0, 40}, {40, 40}, {0, 40}}},         {COG_UI_CENTER, {{10, 40}, {50, 40}, {30, 40}}},
+        {COG_UI_END, {{20, 40}, {60, 40}, {60, 40}}},         {COG_UI_STRETCH, {{0, 40}, {40, 40}, {0, 40}}},
+        {COG_UI_SPACE_BETWEEN, {{0, 40}, {60, 40}, {0, 40}}}, {COG_UI_SPACE_AROUND, {{5, 40}, {55, 40}, {30, 40}}},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        cog_ui_element row = wrapping_row;
+        row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100, row.align_x = cases[index].alignment;
+        uint32_t root = add(&t, NONE, row);
+        for (int i = 0; i < 3; i++) add(&t, root, box(40, 10));
+        lay_out(&t, root, screen);
+        check_extents(&t, root + 1, 0, cases[index].expected, 3);
+    }
+}
+
+// Go's TestAlignStretchSplitsTheSpareRoomOfEachLine: along the main axis stretch alignment splits a line's spare room
+// among its own AUTO children.
+TEST(layout_splits_each_lines_spare_room_by_stretch_alignment) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100, row.align_x = COG_UI_STRETCH;
+    uint32_t root = add(&t, NONE, row);
+    uint32_t a = add(&t, root, least(40, 10)), b = add(&t, root, least(40, 10)), c = add(&t, root, least(40, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 50, 10}, t.items[a].box.rect);
+    check_rect((cog_rect){50, 0, 50, 10}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 10, 100, 10}, t.items[c].box.rect);
+}
+
+// Go's TestEachLineOfAWrappingHorizontalAlignsItsChildrenAcrossIt: a line is as tall as the tallest in it, and lines
+// stack from the start, whatever height the element has; the same holds with one line alone. The first line holds
+// the first two, 30 tall, and the second the third; the fourth is the horizontal, 90 tall.
+TEST(layout_aligns_each_lines_children_across_a_wrapping_horizontal) {
+    const struct {
+        uint8_t alignment;
+        extent expected[4];
+    } cases[] = {
+        {COG_UI_START, {{0, 10}, {0, 30}, {30, 10}, {0, 90}}},
+        {COG_UI_CENTER, {{10, 10}, {0, 30}, {30, 10}, {0, 90}}},
+        {COG_UI_END, {{20, 10}, {0, 30}, {30, 10}, {0, 90}}},
+        {COG_UI_STRETCH, {{0, 30}, {0, 30}, {30, 10}, {0, 90}}},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        cog_ui_element row = wrapping_row;
+        row.flags = COG_UI_WRAP, row.width = 100, row.height = 90, row.align_y = cases[index].alignment;
+        uint32_t root = add(&t, NONE, row);
+        add(&t, root, least(40, 10));
+        add(&t, root, box(40, 30));
+        add(&t, root, least(40, 10));
+        lay_out(&t, root, screen);
+        check_extents(&t, root + 1, 1, cases[index].expected, 3);
+        check_extents(&t, root, 1, &cases[index].expected[3], 1);
+    }
+}
+
+// Go's TestAShareAcrossALineIsOfTheWrappingHorizontalAndIsCutToTheLine: a share is of the element's content box, as
+// in any parent, and a line cuts what is taller than it.
+TEST(layout_takes_a_share_across_a_line_of_the_wrapping_horizontal_and_cuts_it_to_the_line) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_WRAP, row.width = 100, row.height = 200;
+    uint32_t root = add(&t, NONE, row);
+    cog_ui_element whole = least(40, 0), tenth = least(40, 0);
+    whole.height_share = 1, tenth.height_share = 0.1f;
+    uint32_t a = add(&t, root, box(60, 40)), b = add(&t, root, whole), c = add(&t, root, tenth);
+    uint32_t d = add(&t, root, box(60, 40));
+    lay_out(&t, root, screen);
+    // The shares count while the parent is sized, its height being set: 200 makes the first line that tall, and 20
+    // leaves the second to its box.
+    check_rect((cog_rect){0, 0, 60, 40}, t.items[a].box.rect);
+    check_rect((cog_rect){60, 0, 40, 200}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 200, 40, 20}, t.items[c].box.rect);
+    check_rect((cog_rect){40, 200, 60, 40}, t.items[d].box.rect);
+
+    // With no height set the share gives the line nothing: it is of the 50 the two lines are, and the first is 40.
+    tree u = {};
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.height = 0;
+    root = add(&u, NONE, row);
+    add(&u, root, box(60, 40));
+    b = add(&u, root, whole);
+    add(&u, root, box(100, 10));
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){60, 0, 40, 40}, u.items[b].box.rect);
+    check_rect((cog_rect){0, 0, 100, 50}, u.items[root].box.rect);
+}
+
+// Go's TestSharesThatFillALineDoNotWrap and TestSharesThatFillALongLineDoNotWrap. Changed: no size is rounded yet, so
+// the thirds are fractions.
+TEST(layout_wraps_no_shares_that_fill_a_line) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100;
+    uint32_t root = add(&t, NONE, row);
+    for (int i = 0; i < 3; i++) add(&t, root, (cog_ui_element){.width_share = 1.0f / 3, .height = 10});
+    lay_out(&t, root, screen);
+    const extent thirds[] = {{0, 100.0f / 3}, {100.0f / 3, 100.0f / 3}, {200.0f / 3, 100.0f / 3}};
+    check_extents(&t, root + 1, 0, thirds, 3);
+    CHECK_EQ_FLOAT(0, t.items[root + 3].box.rect.y, 0);
+
+    tree u = {};
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP | COG_UI_KEEP_WIDTH, row.width = 24187;
+    root = add(&u, NONE, row);
+    uint32_t last = 0;
+    for (int i = 0; i < 30; i++) last = add(&u, root, (cog_ui_element){.width_share = 1.0f / 30, .height = 10});
+    lay_out(&u, root, screen);
+    CHECK_EQ_FLOAT(0, u.items[last].box.rect.y, 0);
+    // Its place is a float's sum of 29 lengths of thousands, which Go rounded to whole pixels.
+    CHECK_EQ_FLOAT(24187.0f * 29 / 30, u.items[last].box.rect.x, 0.05f);
+}
+
+// Go's TestAWrappingHorizontalAsLongAsItsChildrenDoesNotWrap: it breaks by the sum its own width came from, of
+// lengths that are no whole units too.
+TEST(layout_wraps_no_horizontal_as_long_as_its_children) {
+    enum { COUNT = 200 };
+    static cog_ui_element elements[COUNT + 1];
+    static ui_item items[COUNT + 1];
+    elements[0] = wrapping_row;
+    elements[0].flags |= COG_UI_KEEP_WIDTH;
+    items[0] = (ui_item){.element = &elements[0], .children = COUNT, .length = COUNT + 1, .baseline = -1};
+    for (int i = 1; i <= COUNT; i++) {
+        elements[i] = box(113.0f / 3, 10);
+        items[i] = (ui_item){.element = &elements[i], .length = 1, .baseline = -1};
+    }
+    bool logged = false;
+    ui_layout(items, screen, &logged);
+    CHECK_EQ_FLOAT(0, items[COUNT].box.rect.y, 0);
+}
+
+// Go's TestWhatTakesAPlaceInALineOfAWrappingHorizontal: a zeroed child has its place and its gap. Changed: Go's child
+// that ignores layout comes with floating elements.
+TEST(layout_gives_a_zeroed_child_its_place_in_a_wrapping_horizontals_line) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 100, row.gap_x = 15, row.gap_y = 1;
+    uint32_t root = add(&t, NONE, row);
+    add(&t, root, box(40, 10));
+    add(&t, root, (cog_ui_element){});
+    uint32_t last = add(&t, root, box(40, 10));
+    lay_out(&t, root, screen);
+    // 40, a gap, nothing, a gap and 40 are 110.
+    check_rect((cog_rect){0, 11, 40, 10}, t.items[last].box.rect);
+    check_rect((cog_rect){0, 0, 100, 21}, t.items[root].box.rect);
+}
+
+// Go's TestEachLineOfAWrappingHorizontalHasItsOwnBaseline: each line grows to hold its two on one baseline, 30, then
+// 26.
+TEST(layout_gives_each_line_of_a_wrapping_horizontal_its_own_baseline) {
+    tree t = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 20, row.align_y = COG_UI_BASELINE;
+    uint32_t root = add(&t, NONE, row);
+    uint32_t a = add_glyphs(&t, root, 20, 5, (cog_ui_element){});
+    uint32_t b = add_glyphs(&t, root, 20, 15, (cog_ui_element){});
+    uint32_t c = add_glyphs(&t, root, 20, 18, (cog_ui_element){});
+    uint32_t d = add_glyphs(&t, root, 20, 12, (cog_ui_element){});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 10, 10, 20}, t.items[a].box.rect);
+    check_rect((cog_rect){10, 0, 10, 20}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 30, 10, 20}, t.items[c].box.rect);
+    check_rect((cog_rect){10, 36, 10, 20}, t.items[d].box.rect);
+    check_rect((cog_rect){0, 0, 20, 56}, t.items[root].box.rect);
+}
+
+// Go's TestAWrappingHorizontalsBaselineIsItsFirstLines: its baseline, as its parent sees it, is its first line's: the
+// one that line's children share, or its first child's where it lies in that line. Changed: each row is a root of its
+// own at the top.
+TEST(layout_gives_a_wrapping_horizontal_its_first_lines_baseline) {
+    const cog_ui_element outer = {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL, .align_y = COG_UI_BASELINE};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP;
+
+    tree t = {};
+    uint32_t root = add(&t, NONE, outer);
+    row.width = 10;
+    uint32_t inner = add(&t, root, row);
+    uint32_t a = add_glyphs(&t, inner, 20, 5, (cog_ui_element){});
+    add_glyphs(&t, inner, 20, 18, (cog_ui_element){});
+    uint32_t beside = add_glyphs(&t, root, 20, 15, (cog_ui_element){});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 10, 10, 20}, t.items[a].box.rect);
+    check_rect((cog_rect){10, 0, 10, 20}, t.items[beside].box.rect);
+
+    // The first child lies at the end of a line 30 tall, not of the row's 80, so its baseline is 15 down.
+    tree u = {};
+    root = add(&u, NONE, outer);
+    cog_ui_element tall = row;
+    tall.flags = COG_UI_WRAP, tall.width = 20, tall.height = 80, tall.align_y = COG_UI_END;
+    inner = add(&u, root, tall);
+    a = add_glyphs(&u, inner, 20, 5, (cog_ui_element){});
+    add(&u, inner, box(10, 30));
+    add_glyphs(&u, inner, 20, 18, (cog_ui_element){});
+    beside = add_glyphs(&u, root, 20, 18, (cog_ui_element){});
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){0, 13, 10, 20}, u.items[a].box.rect);
+    check_rect((cog_rect){20, 0, 10, 20}, u.items[beside].box.rect);
+
+    // The first line shares a baseline 15 down, whatever the second's is, so it lies 3 below a neighbour's, 18 down.
+    tree v = {};
+    root = add(&v, NONE, outer);
+    row.width = 20, row.align_y = COG_UI_BASELINE;
+    inner = add(&v, root, row);
+    add_glyphs(&v, inner, 20, 5, (cog_ui_element){});
+    uint32_t b = add_glyphs(&v, inner, 20, 15, (cog_ui_element){});
+    add_glyphs(&v, inner, 20, 19, (cog_ui_element){});
+    beside = add_glyphs(&v, root, 20, 18, (cog_ui_element){});
+    lay_out(&v, root, screen);
+    check_rect((cog_rect){10, 3, 10, 20}, v.items[b].box.rect);
+    check_rect((cog_rect){20, 0, 10, 20}, v.items[beside].box.rect);
+}
+
+// The second half of Go's TestMeasureCountsTheLinesOfAWrappingHorizontal: what it broke into in one area is not
+// carried to the next. Changed: cog has no Measure.
+TEST(layout_breaks_a_wrapping_horizontal_anew_in_each_area) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, wrapping_row);
+    add(&t, root, box(40, 10));
+    add(&t, root, box(40, 10));
+    uint32_t last = add(&t, root, box(40, 10));
+    lay_out(&t, root, (cog_rect){0, 0, 50, 600});
+    check_rect((cog_rect){0, 0, 50, 30}, t.items[root].box.rect);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 120, 10}, t.items[root].box.rect);
+    check_rect((cog_rect){80, 0, 40, 10}, t.items[last].box.rect);
+}
+
+static const cog_ui_element wrapping_column = {.flags = COG_UI_AUTO_WIDTH | COG_UI_WRAP, .layout = COG_UI_VERTICAL};
+
+// Go's TestAWrappingVerticalOfASetHeightBreaksIntoColumns: two columns, 30 and 20 wide, their gap apart.
+TEST(layout_breaks_a_wrapping_vertical_of_a_set_height_into_columns) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
+    cog_ui_element column = wrapping_column;
+    column.height = 100, column.gap_y = 10, column.gap_x = 5;
+    uint32_t wrapping = add(&t, root, column);
+    uint32_t a = add(&t, wrapping, box(10, 40)), b = add(&t, wrapping, box(30, 40)), c = add(&t, wrapping, box(20, 40));
+    uint32_t beside = add(&t, root, box(10, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 55, 100}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 0, 10, 40}, t.items[a].box.rect);
+    check_rect((cog_rect){0, 50, 30, 40}, t.items[b].box.rect);
+    check_rect((cog_rect){35, 0, 20, 40}, t.items[c].box.rect);
+    check_rect((cog_rect){55, 0, 10, 10}, t.items[beside].box.rect);
+    check_rect((cog_rect){0, 0, 65, 100}, t.items[root].box.rect);
+}
+
+// Go's TestAVerticalWrapsOnlyAtAHeightSetOnIt: a height set is one known before layout, its own or a share of one,
+// within its limits; any other vertical stays in one column and lays out as one that does not wrap. A column is as
+// wide as what is in it, and one column the whole width of a vertical that does not wrap. Changed: Go's unset height
+// is AUTO.
+TEST(layout_wraps_a_vertical_only_at_a_height_set_on_it) {
+    const struct {
+        cog_ui_element set;
+        bool wraps;
+    } cases[] = {
+        {{.height = 100}, true},
+        {{.height_share = 1}, true},
+        {{.height = 300, .max_height = 100}, true},
+        {{.flags = COG_UI_AUTO_HEIGHT, .max_height = 100}, false},
+        {{.flags = COG_UI_AUTO_HEIGHT | COG_UI_TOP | COG_UI_BOTTOM}, false},
+        {{.flags = COG_UI_AUTO_HEIGHT, .stretch_y = 1}, false},
+        {{.flags = COG_UI_AUTO_HEIGHT, .min_height = 100}, false},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .height = 100});
+        cog_ui_element vertical = cases[index].set;
+        vertical.flags |= COG_UI_WRAP, vertical.layout = COG_UI_VERTICAL, vertical.width = 50;
+        vertical.align_x = COG_UI_STRETCH;
+        uint32_t column = add(&t, root, vertical);
+        add(&t, column, box(10, 60));
+        cog_ui_element set = least(10, 10);
+        set.flags = COG_UI_AUTO_WIDTH, set.height = 60;
+        uint32_t second = add(&t, column, set);
+        uint32_t third = add(&t, column, least(10, 10));
+        lay_out(&t, root, screen);
+        CHECK(cases[index].wraps == (t.items[second].box.rect.x > 0));
+        CHECK_EQ_FLOAT(cases[index].wraps ? 10 : 50, t.items[third].box.rect.w, 0);
+    }
+}
+
+// Go's TestEachColumnOfAWrappingVerticalStretchesAndAlignsItsOwnChildren.
+TEST(layout_stretches_and_aligns_each_columns_own_children) {
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.height = 100, column.align_x = COG_UI_STRETCH, column.align_y = COG_UI_END;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t a = add(&t, root, box(30, 40));
+    cog_ui_element stretching = least(10, 10), set = least(10, 10);
+    stretching.flags = set.flags = COG_UI_AUTO_WIDTH;
+    stretching.height = set.height = 40, stretching.stretch_y = 1;
+    uint32_t b = add(&t, root, stretching), c = add(&t, root, box(20, 40)), d = add(&t, root, set);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 30, 40}, t.items[a].box.rect);
+    check_rect((cog_rect){0, 40, 30, 60}, t.items[b].box.rect);
+    check_rect((cog_rect){30, 20, 20, 40}, t.items[c].box.rect);
+    check_rect((cog_rect){30, 60, 20, 40}, t.items[d].box.rect);
+    check_rect((cog_rect){0, 0, 50, 100}, t.items[root].box.rect);
+}
+
+// Go's TestAWrappingVerticalBreaksByHeightsWithNothingWrapped: the columns are broken by the heights its children
+// have with nothing wrapped, padding and gaps as they will be. A content box 80 tall with gaps of 5: 25, 25 and 10
+// fill 70; then 40, and 20 after it makes 65. Changed: cog has no shares of padding and gaps, so they are exact; a box
+// stands for Go's ratio, which #1768 brings, and another for its line of text, which #1769 brings.
+TEST(layout_breaks_a_wrapping_vertical_by_heights_with_nothing_wrapped) {
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.height = 100, column.padding = (cog_insets){0, 10, 0, 10}, column.gap_y = 5;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t row = add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL});
+    add(&t, row, box(10, 15));
+    add(&t, row, box(10, 25));
+    uint32_t inner =
+        add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL, .gap_y = 5});
+    add(&t, inner, box(10, 10));
+    add(&t, inner, box(10, 10));
+    uint32_t image = add(&t, root, box(20, 10));
+    uint32_t half = add(&t, root, (cog_ui_element){.width = 20, .height_share = 0.5f});
+    uint32_t text = add(&t, root, box(90, 20));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 10, 20, 25}, t.items[row].box.rect);
+    check_rect((cog_rect){0, 40, 10, 25}, t.items[inner].box.rect);
+    check_rect((cog_rect){0, 70, 20, 10}, t.items[image].box.rect);
+    check_rect((cog_rect){20, 10, 20, 40}, t.items[half].box.rect);
+    check_rect((cog_rect){20, 55, 90, 20}, t.items[text].box.rect);
+}
+
+// Go's TestAWrappingVerticalBreaksAtAShareOfWhatRelativePaddingLeaves. Changed: cog has no shares of padding, so the
+// overlay's is exact.
+TEST(layout_breaks_a_wrapping_vertical_at_a_share_of_what_its_parents_padding_leaves) {
+    tree t = {};
+    uint32_t root =
+        add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .height = 200, .padding = {0, 50, 0, 50}});
+    cog_ui_element column = wrapping_column;
+    column.height_share = 1;
+    uint32_t wrapping = add(&t, root, column);
+    for (int i = 0; i < 4; i++) add(&t, wrapping, box(20, 50));
+    lay_out(&t, root, screen);
+    const extent along_x[] = {{0, 20}, {0, 20}, {20, 20}, {20, 20}}, along_y[] = {{50, 50}, {100, 50}, {50, 50}, {100, 50}};
+    check_extents(&t, wrapping + 1, 0, along_x, 4);
+    check_extents(&t, wrapping + 1, 1, along_y, 4);
+}
+
+// Go's TestAWrappingVerticalTooNarrowNarrowsItsColumns: columns of 40, 80 and 30 are to fit 91 beside their gaps: the
+// third has no room above its least, and the others give by theirs, 30 and 60. Changed: no size is rounded yet, so
+// the columns are fractions.
+TEST(layout_narrows_the_columns_of_a_wrapping_vertical_too_narrow_for_them) {
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.flags = COG_UI_WRAP, column.height = 100, column.width = 101, column.gap_x = 5;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t a = add(&t, root, (cog_ui_element){.width = 40, .height = 60, .min_width = 10});
+    uint32_t b = add(&t, root, (cog_ui_element){.width = 80, .height = 60, .min_width = 20});
+    uint32_t c = add(&t, root, (cog_ui_element){.width = 30, .height = 60, .min_width = 30});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 101, 100}, t.items[root].box.rect);
+    const extent along_x[] = {{0, 40 - 30 * 59.0f / 90}, {45 - 30 * 59.0f / 90, 80 - 60 * 59.0f / 90}, {71, 30}};
+    check_extents(&t, a, 0, along_x, 1);
+    check_extents(&t, b, 0, &along_x[1], 1);
+    check_extents(&t, c, 0, &along_x[2], 1);
+}
+
+// Go's TestAWrappingVerticalShrinksTheChildrenOfEachColumnToItsFinalHeight: it can be as short as its tallest column
+// allows, and its columns then shrink their children.
+TEST(layout_shrinks_the_children_of_each_column_to_the_wrapping_verticals_final_height) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_VERTICAL, .height = 40});
+    cog_ui_element column = wrapping_column;
+    column.height = 100;
+    uint32_t wrapping = add(&t, root, column);
+    cog_ui_element half = least(10, 5), whole = least(10, 30);
+    half.flags = whole.flags = COG_UI_AUTO_WIDTH;
+    half.height = 50, whole.height = 100;
+    uint32_t a = add(&t, wrapping, half), b = add(&t, wrapping, half), c = add(&t, wrapping, whole);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 20, 40}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 0, 10, 20}, t.items[a].box.rect);
+    check_rect((cog_rect){0, 20, 10, 20}, t.items[b].box.rect);
+    check_rect((cog_rect){10, 0, 10, 40}, t.items[c].box.rect);
+}
+
+// Go's TestAWrappingHorizontalInAColumnCountsAsOneLine: a wrapping horizontal counts as one line while a column is
+// broken, and its own lines afterwards leave the columns as they are, layout after layout.
+TEST(layout_counts_a_wrapping_horizontal_in_a_column_as_one_line) {
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.flags = COG_UI_WRAP, column.height = 50, column.width = 40;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t row = add(&t, root, wrapping_row);
+    add(&t, row, least(40, 20));
+    uint32_t second = add(&t, row, least(40, 20));
+    uint32_t below = add(&t, root, least(10, 30));
+    for (int layout = 0; layout < 2; layout++) {
+        lay_out(&t, root, screen);
+        check_rect((cog_rect){0, 0, 40, 40}, t.items[row].box.rect);
+        check_rect((cog_rect){0, 20, 40, 20}, t.items[second].box.rect);
+        check_rect((cog_rect){0, 40, 10, 30}, t.items[below].box.rect);
+    }
+}
+
+// Go's TestAWrappingVerticalIsBrokenAnewByEachLayout: what it broke into in one layout is not carried to the next,
+// where it may wrap otherwise or not at all. Changed: cog has no Measure, so its parent's height is what changes; and
+// its share is AUTO, so that its content counts while its parent is sized.
+TEST(layout_breaks_a_wrapping_vertical_anew_in_each_layout) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .height = 100});
+    cog_ui_element column = wrapping_column;
+    column.flags |= COG_UI_AUTO_HEIGHT, column.height_share = 1;
+    uint32_t wrapping = add(&t, root, column);
+    add(&t, wrapping, box(10, 60));
+    uint32_t second = add(&t, wrapping, box(20, 60));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 30, 100}, t.items[wrapping].box.rect);
+    t.elements[root].flags = COG_UI_AUTO_SIZE;
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 20, 120}, t.items[wrapping].box.rect);
+    check_rect((cog_rect){0, 60, 20, 60}, t.items[second].box.rect);
+}
+
+// Go's TestAnOverlayAndAGridDoNotWrap.
+TEST(layout_wraps_no_overlay_or_grid) {
+    tree t = {};
+    uint32_t overlay = add(&t, NONE, (cog_ui_element){.flags = COG_UI_WRAP, .width = 50, .height = 50});
+    add(&t, overlay, box(40, 10));
+    uint32_t second = add(&t, overlay, box(40, 10));
+    uint32_t spacer = add(&t, overlay, (cog_ui_element){.stretch_x = 1, .stretch_y = 1});
+    uint32_t grid = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_WRAP, .layout = COG_UI_GRID, .columns = 2, .width = 100,
+                                         .height = 20});
+    add(&t, grid, box(40, 10));
+    uint32_t b = add(&t, grid, box(40, 10)), c = add(&t, grid, box(40, 10));
+    lay_out(&t, overlay, screen);
+    lay_out(&t, grid, screen);
+    check_rect((cog_rect){0, 0, 40, 10}, t.items[second].box.rect);
+    check_rect((cog_rect){0, 0, 50, 50}, t.items[overlay].box.rect);
+    check_rect((cog_rect){0, 0, 50, 50}, t.items[spacer].box.rect);
+    check_rect((cog_rect){50, 0, 40, 10}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 10, 40, 10}, t.items[c].box.rect);
+}
+
+// Go's TestAWrappingHorizontalInACellBreaksAtTheCellsWidth: the column narrows from the row's one line of 120, and the
+// grid's row grows to hold its two.
+TEST(layout_breaks_a_wrapping_horizontal_in_a_cell_at_the_cells_width) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 1, .width = 90});
+    uint32_t row = add(&t, root, wrapping_row);
+    add(&t, row, least(40, 10));
+    add(&t, row, least(40, 10));
+    uint32_t third = add(&t, row, least(40, 10));
+    uint32_t below = add(&t, root, box(10, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 90, 20}, t.items[row].box.rect);
+    check_rect((cog_rect){0, 10, 40, 10}, t.items[third].box.rect);
+    check_rect((cog_rect){0, 20, 10, 10}, t.items[below].box.rect);
+}
+
+// Go's TestAShareOfACellWrapsNoVertical: a cell's height is not known before layout, so a share of it wraps nothing,
+// even in a grid of a set height.
+TEST(layout_wraps_no_vertical_by_a_share_of_its_cell) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.layout = COG_UI_GRID, .columns = 1, .width = 30, .height = 100});
+    cog_ui_element column = wrapping_column;
+    column.height_share = 1;
+    uint32_t wrapping = add(&t, root, column);
+    add(&t, wrapping, box(10, 60));
+    uint32_t second = add(&t, wrapping, box(10, 60));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 50, 10, 50}, t.items[second].box.rect);
+}
+
+// Go's TestAGridInAWrappingElement: a grid goes into a line as any child does, and into a column by the height of its
+// rows with their gaps. The grid is 45 tall, and 20 more do not fit its column of 60. Changed: each is a root of its
+// own at the top.
+TEST(layout_puts_a_grid_into_a_wrapping_elements_lines) {
+    const cog_ui_element grid = {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 1, .gap_y = 5};
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.height = 60;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t a = add(&t, root, grid);
+    add(&t, a, box(20, 20));
+    add(&t, a, box(20, 20));
+    uint32_t beside = add(&t, root, box(10, 20));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 20, 45}, t.items[a].box.rect);
+    check_rect((cog_rect){20, 0, 10, 20}, t.items[beside].box.rect);
+
+    tree u = {};
+    cog_ui_element row = wrapping_row;
+    row.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, row.width = 50;
+    root = add(&u, NONE, row);
+    a = add(&u, root, grid);
+    add(&u, a, box(20, 20));
+    add(&u, a, box(20, 20));
+    uint32_t below = add(&u, root, box(40, 10));
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){0, 0, 20, 45}, u.items[a].box.rect);
+    check_rect((cog_rect){0, 45, 40, 10}, u.items[below].box.rect);
+}
+
+// Go's TestALineClipsNothingAndItsElementDoes, its layout: the columns of 40 and 80 narrow by their room above their
+// least, nothing. Changed: no size is rounded yet, so they are thirds; clips come with drawing.
+TEST(layout_narrows_columns_with_no_least_by_their_lengths) {
+    tree t = {};
+    cog_ui_element column = wrapping_column;
+    column.flags = COG_UI_WRAP, column.height = 40, column.width = 100;
+    uint32_t root = add(&t, NONE, column);
+    uint32_t kept = add(&t, root, (cog_ui_element){.flags = COG_UI_KEEP_WIDTH, .width = 40, .height = 30});
+    uint32_t second = add(&t, root, box(80, 30));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 40, 30}, t.items[kept].box.rect);
+    const extent along_x[] = {{100.0f / 3, 200.0f / 3}};
+    check_extents(&t, second, 0, along_x, 1);
+}
+
+// ---- grids
+
+static const cog_ui_element auto_grid = {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID};
+
+// Adds count boxes of a size under parent, giving the first's index.
+static uint32_t add_boxes(tree *t, uint32_t parent, uint32_t count, float width, float height) {
+    uint32_t first = t->count;
+    for (uint32_t i = 0; i < count; i++) add(t, parent, box(width, height));
+    return first;
+}
+
+// Go's TestColumnsFillAGridRowByRow and TestRowsFillAGridColumnByColumn.
+TEST(layout_fills_a_grid_row_by_row_by_its_columns_and_column_by_column_by_its_rows) {
+    tree t = {};
+    cog_ui_element grid = auto_grid;
+    grid.columns = 2, grid.gap_x = 1, grid.gap_y = 2;
+    uint32_t root = add(&t, NONE, grid);
+    uint32_t first = add_boxes(&t, root, 5, 10, 10);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){11, 0, 10, 10}, t.items[first + 1].box.rect);
+    check_rect((cog_rect){0, 12, 10, 10}, t.items[first + 2].box.rect);
+    check_rect((cog_rect){0, 24, 10, 10}, t.items[first + 4].box.rect);
+    check_rect((cog_rect){0, 0, 21, 34}, t.items[root].box.rect);
+
+    tree u = {};
+    grid.columns = 0, grid.rows = 2;
+    root = add(&u, NONE, grid);
+    first = add_boxes(&u, root, 5, 10, 10);
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){0, 12, 10, 10}, u.items[first + 1].box.rect);
+    check_rect((cog_rect){11, 0, 10, 10}, u.items[first + 2].box.rect);
+    check_rect((cog_rect){22, 0, 10, 10}, u.items[first + 4].box.rect);
+    check_rect((cog_rect){0, 0, 32, 22}, u.items[root].box.rect);
+}
+
+// Go's TestAGridSizesEachColumnAndRowFromTheLargestInIt, v1's TestProcessGridSizesEachTrackFromItsLargestElement.
+TEST(layout_sizes_each_column_and_row_of_a_grid_by_the_largest_in_it) {
+    tree t = {};
+    cog_ui_element grid = auto_grid;
+    grid.columns = grid.rows = 2, grid.gap_x = grid.gap_y = 2, grid.align_x = grid.align_y = COG_UI_STRETCH;
+    uint32_t root = add(&t, NONE, grid);
+    uint32_t a = add_picture(&t, root, 10, 5), b = add_picture(&t, root, 20, 7), c = add_picture(&t, root, 30, 11);
+    uint32_t d = add_picture(&t, root, 15, 13);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 52, 22}, t.items[root].box.rect);
+    check_rect((cog_rect){0, 0, 30, 7}, t.items[a].box.rect);
+    check_rect((cog_rect){32, 0, 20, 7}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 9, 30, 13}, t.items[c].box.rect);
+    check_rect((cog_rect){32, 9, 20, 13}, t.items[d].box.rect);
+}
+
+// Go's TestAWideGridAddsToEachColumnAndRowByWhatItHolds, v1's TestProcessGridExpandsTracksToDefiniteSize: room to
+// spare goes to each column and row by what it holds, so the columns of 30 and 20 share 98 and the rows of 7 and 13
+// share 58. Changed: no size is rounded yet, and centring leaves fractions.
+TEST(layout_adds_to_each_column_and_row_of_a_wide_grid_by_what_it_holds) {
+    tree t = {};
+    cog_ui_element grid = {.layout = COG_UI_GRID, .columns = 2, .rows = 2, .gap_x = 2, .gap_y = 2, .width = 100,
+                           .height = 60, .align_x = COG_UI_CENTER, .align_y = COG_UI_CENTER};
+    uint32_t root = add(&t, NONE, grid);
+    uint32_t a = add_picture(&t, root, 10, 5), b = add_picture(&t, root, 20, 7), c = add_picture(&t, root, 30, 11);
+    uint32_t d = add_picture(&t, root, 15, 13);
+    lay_out(&t, root, (cog_rect){0, 0, 100, 60});
+    float column[2] = {30 * 98.0f / 50, 20 * 98.0f / 50}, row[2] = {7 * 58.0f / 20, 13 * 58.0f / 20};
+    const extent along_x[] = {{(column[0] - 10) / 2, 10}, {column[0] + 2 + (column[1] - 20) / 2, 20},
+                              {(column[0] - 30) / 2, 30}, {column[0] + 2 + (column[1] - 15) / 2, 15}};
+    const extent along_y[] = {{(row[0] - 5) / 2, 5}, {(row[0] - 7) / 2, 7}, {row[0] + 2 + (row[1] - 11) / 2, 11},
+                              {row[0] + 2 + (row[1] - 13) / 2, 13}};
+    const uint32_t cells[] = {a, b, c, d};
+    for (int i = 0; i < 4; i++) {
+        check_extents(&t, cells[i], 0, &along_x[i], 1);
+        check_extents(&t, cells[i], 1, &along_y[i], 1);
+    }
+}
+
+// Go's TestMeasureAnswersAGridsColumnsAndRows, v1's TestContainerConstructorsSelectLayout, its grid. Changed: cog has
+// no Measure, so it is a root.
+TEST(layout_sizes_a_grid_by_its_columns_and_rows) {
+    tree t = {};
+    cog_ui_element grid = auto_grid;
+    grid.columns = 2;
+    uint32_t root = add(&t, NONE, grid);
+    add(&t, root, box(10, 20));
+    add(&t, root, box(30, 5));
+    lay_out(&t, root, (cog_rect){0, 0, 100, 100});
+    check_rect((cog_rect){0, 0, 40, 20}, t.items[root].box.rect);
+}
+
+// Go's TestAGridsColumnsGiveByRoomAboveMinimumAndTakeByWhatTheyHold: three columns that hold 100, 100 and 50, can
+// shrink to 20, 60 and 50 and fill their cells; 60 short, the first two give 40 and 20 of the 80 and 40 they have
+// above their least.
+TEST(layout_takes_from_a_grids_columns_by_their_room_above_their_least_and_adds_by_what_they_hold) {
+    const struct {
+        float width, expected[3];
+    } cases[] = {{200, {60, 80, 50}}, {100, {20, 60, 50}}, {260, {100, 100, 50}}, {510, {200, 200, 100}}};
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE,
+                            (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 3,
+                                             .width = cases[index].width, .gap_x = 5, .align_x = COG_UI_STRETCH});
+        uint32_t a = add_shrinkable(&t, root, 100, 10, 20, 0), b = add_shrinkable(&t, root, 100, 10, 60, 0);
+        uint32_t c = add_shrinkable(&t, root, 50, 10, 50, 0);
+        lay_out(&t, root, screen);
+        const float *expected = cases[index].expected;
+        check_rect((cog_rect){0, 0, cases[index].width, 10}, t.items[root].box.rect);
+        check_rect((cog_rect){0, 0, expected[0], 10}, t.items[a].box.rect);
+        check_rect((cog_rect){expected[0] + 5, 0, expected[1], 10}, t.items[b].box.rect);
+        check_rect((cog_rect){expected[0] + expected[1] + 10, 0, expected[2], 10}, t.items[c].box.rect);
+    }
+}
+
+// Go's TestAGridsRowsFollowTheRuleOfItsColumns.
+TEST(layout_fits_a_grids_rows_as_its_columns) {
+    const struct {
+        float height, expected[3];
+    } cases[] = {{190, {60, 80, 50}}, {500, {200, 200, 100}}};
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE,
+                            (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .rows = 3,
+                                             .height = cases[index].height, .align_y = COG_UI_STRETCH});
+        uint32_t a = add_shrinkable(&t, root, 10, 100, 0, 20), b = add_shrinkable(&t, root, 10, 100, 0, 60);
+        uint32_t c = add_shrinkable(&t, root, 10, 50, 0, 50);
+        lay_out(&t, root, screen);
+        const float *expected = cases[index].expected;
+        check_rect((cog_rect){0, 0, 10, expected[0]}, t.items[a].box.rect);
+        check_rect((cog_rect){0, expected[0], 10, expected[1]}, t.items[b].box.rect);
+        check_rect((cog_rect){0, expected[0] + expected[1], 10, expected[2]}, t.items[c].box.rect);
+    }
+}
+
+// Go's TestAGridsEmptyColumnsSplitItsWidth: columns that hold nothing have no width to add by, so they split the room
+// in equal shares. Changed: no size is rounded yet, so they are thirds.
+TEST(layout_splits_a_grids_width_among_empty_columns) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 3, .width = 100,
+                                         .align_x = COG_UI_STRETCH});
+    for (int i = 0; i < 3; i++) add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .height = 10});
+    lay_out(&t, root, screen);
+    const extent thirds[] = {{0, 100.0f / 3}, {100.0f / 3, 100.0f / 3}, {200.0f / 3, 100.0f / 3}};
+    check_extents(&t, root + 1, 0, thirds, 3);
+}
+
+// Go's TestAGridsMinimumIsItsColumnsMinimumsWithTheGaps: 20, 60 and 50 and two gaps of 5.
+TEST(layout_gives_a_grid_its_columns_least_with_the_gaps_for_its_least) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_HORIZONTAL, .width = 10});
+    uint32_t grid = add(&t, root,
+                        (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 3, .gap_x = 5,
+                                         .align_x = COG_UI_STRETCH});
+    add_shrinkable(&t, grid, 100, 10, 20, 0);
+    add_shrinkable(&t, grid, 100, 10, 60, 0);
+    add_shrinkable(&t, grid, 50, 10, 50, 0);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 140, 10}, t.items[grid].box.rect);
+}
+
+// Go's TestAChildsSharesAreOfItsCell and TestAShareOfACellDoesNotCountWhileTheGridIsSized: a cell is not known while
+// the grid is sized, so a share counts nothing then; once it is, the share is of the cell. Changed: an exact value is
+// added to its share, where Go's share replaced it, so 30 and a quarter of 60 are 45, and 40 and half of 100 are 90.
+TEST(layout_takes_a_childs_shares_of_its_cell) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 2});
+    add(&t, root, box(100, 40));
+    add(&t, root, box(60, 20));
+    uint32_t half = add(&t, root, (cog_ui_element){.width_share = 0.5f, .height_share = 0.5f});
+    uint32_t quarter = add(&t, root, (cog_ui_element){.width = 30, .width_share = 0.25f, .height = 10});
+    uint32_t least_shares = add(&t, root, (cog_ui_element){.min_width_share = 0.5f, .min_height_share = 2});
+    uint32_t most_shares =
+        add(&t, root, (cog_ui_element){.width = 60, .height = 40, .max_width_share = 0.5f, .max_height_share = 0.25f});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 160, 90}, t.items[root].box.rect);
+    check_rect((cog_rect){0, 40, 50, 5}, t.items[half].box.rect);
+    check_rect((cog_rect){100, 40, 45, 10}, t.items[quarter].box.rect);
+    // The third row is 40 tall, from what its second child is set to.
+    check_rect((cog_rect){0, 50, 50, 80}, t.items[least_shares].box.rect);
+    check_rect((cog_rect){100, 50, 30, 10}, t.items[most_shares].box.rect);
+
+    tree u = {};
+    root = add(&u, NONE,
+               (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 2, .width = 200});
+    uint32_t shared = add(&u, root, (cog_ui_element){.width = 40, .width_share = 0.5f, .height = 10});
+    uint32_t second = add(&u, root, box(40, 10));
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){0, 0, 90, 10}, u.items[shared].box.rect);
+    check_rect((cog_rect){100, 0, 40, 10}, u.items[second].box.rect);
+}
+
+// Go's TestAChildPastBothColumnsAndRowsIsNotLaidOut, v1's TestProcessInfersSquareGridAndDropsFixedOverflow, its
+// overflow: those past the last cell, and all inside them, are left out with no box, and give the grid nothing.
+// Changed: Go's children that ignore layout come with floating elements.
+TEST(layout_leaves_out_the_children_past_a_grids_columns_and_rows) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .columns = 1, .rows = 2});
+    add(&t, root, box(10, 10));
+    uint32_t second = add(&t, root, box(10, 10));
+    uint32_t past = add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    uint32_t inside = add(&t, past, box(500, 500));
+    uint32_t last = add(&t, root, box(30, 30));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 10, 20}, t.items[root].box.rect);
+    check_rect((cog_rect){0, 10, 10, 10}, t.items[second].box.rect);
+    const uint32_t left_out[] = {past, inside, last};
+    for (int i = 0; i < 3; i++) {
+        CHECK(t.items[left_out[i]].left_out);
+        check_rect((cog_rect){0, 0, 0, 0}, t.items[left_out[i]].box.rect);
+    }
+    CHECK(!t.items[second].left_out);
+}
+
+// Go's TestAGridHasTheColumnsAndRowsSetOnItWhateverItHolds: they are there, with their gaps, however few children it
+// has.
+TEST(layout_gives_a_grid_the_columns_and_rows_set_on_it_whatever_it_holds) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    cog_ui_element grid = auto_grid;
+    grid.columns = 2, grid.rows = 3, grid.gap_x = 1, grid.gap_y = 2;
+    uint32_t a = add(&t, root, grid);
+    add(&t, a, box(10, 10));
+    grid.columns = 3, grid.rows = 0, grid.gap_x = 5, grid.gap_y = 7;
+    uint32_t b = add(&t, root, grid);
+    grid.columns = 0, grid.rows = 3;
+    uint32_t c = add(&t, root, grid);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 11, 14}, t.items[a].box.rect);
+    check_rect((cog_rect){0, 14, 10, 0}, t.items[b].box.rect);
+    check_rect((cog_rect){0, 14, 0, 14}, t.items[c].box.rect);
+}
+
+// Go's TestACountOfColumnsOrRowsPastTenThousandPanics, its grid of 10000 by 10000. Changed: a count is a uint16, so
+// none is past what cog takes, and a count of 0 is one the grid chooses, where Go's counts below one were one.
+TEST(layout_takes_as_many_columns_and_rows_as_a_count_holds) {
+    tree t = {};
+    cog_ui_element grid = auto_grid;
+    grid.columns = grid.rows = UINT16_MAX;
+    uint32_t root = add(&t, NONE, grid);
+    add_boxes(&t, root, 2, 10, 10);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 20, 10}, t.items[root].box.rect);
+}
+
+// Go's TestTheZeroElementTakesACell.
+TEST(layout_gives_a_zeroed_element_a_cell) {
+    tree t = {};
+    cog_ui_element grid = auto_grid;
+    grid.columns = 2;
+    uint32_t root = add(&t, NONE, grid);
+    add(&t, root, box(10, 10));
+    add(&t, root, (cog_ui_element){});
+    uint32_t b = add(&t, root, box(10, 10)), c = add(&t, root, box(20, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 10, 10, 10}, t.items[b].box.rect);
+    check_rect((cog_rect){10, 10, 20, 10}, t.items[c].box.rect);
+}
+
+// Go's TestAGridAlignsEachChildAlongXAsAcross and TestAGridAlignsEachChildAlongYAsAcross: a grid has no main axis, so
+// both its axes follow the cross-axis column, each child in its cell.
+TEST(layout_aligns_each_child_in_its_cell_as_across_a_line) {
+    for (uint32_t axis_index = 0; axis_index < 2; axis_index++) {
+        for (uint32_t alignment = 0; alignment < ALIGNMENT_COUNT; alignment++) {
+            tree t = {};
+            cog_ui_element grid = {.layout = COG_UI_GRID};
+            if (axis_index == 0) {
+                grid.flags = COG_UI_AUTO_HEIGHT, grid.columns = 1, grid.width = 41, grid.align_x = alignments[alignment];
+            } else {
+                grid.flags = COG_UI_AUTO_WIDTH, grid.rows = 1, grid.height = 41, grid.align_y = alignments[alignment];
+            }
+            uint32_t root = add(&t, NONE, grid);
+            add(&t, root, least(10, 10));
+            add(&t, root, (cog_ui_element){.width = 20, .height = 20, .min_width = 10, .min_height = 10});
+            cog_ui_element capped = least(10, 10);
+            capped.max_width = capped.max_height = 25;
+            add(&t, root, capped);
+            lay_out(&t, root, screen);
+            for (uint32_t i = 0; i < 3; i++) {
+                cog_rect rect = t.items[root + 1 + i].box.rect;
+                CHECK_EQ_FLOAT(across_line[alignment][i].start, axis_index == 0 ? rect.x : rect.y, 0.001f);
+                CHECK_EQ_FLOAT(across_line[alignment][i].length, axis_index == 0 ? rect.w : rect.h, 0.001f);
+            }
+        }
+    }
+}
+
+// Go's TestAChildSetsItsOwnPlaceAndSizeInItsCell: the one column is 100 wide, and each row as tall as its child.
+// Changed: stretching grows a size set across a line too, so the third child fills its cell.
+TEST(layout_lets_a_child_set_its_own_place_and_size_in_its_cell) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 1, .width = 100});
+    add(&t, root, box(100, 100));
+    uint32_t end = add(&t, root, (cog_ui_element){.width = 10, .height = 10, .align_self_x = COG_UI_END});
+    uint32_t stretched = add(&t, root, (cog_ui_element){.width = 10, .height = 10, .stretch_x = 1});
+    uint32_t spacer = add(&t, root, (cog_ui_element){.height = 10, .stretch_x = 1});
+    uint32_t shrunk = add(&t, root, box(300, 10));
+    uint32_t kept = add(&t, root, (cog_ui_element){.flags = COG_UI_KEEP_WIDTH, .width = 300, .height = 10});
+    uint32_t placed = add(&t, root,
+                          (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP, .width = 10, .height = 10,
+                                           .edges = {.left = 50}, .edges_share = {.top = 0.5f}, .pivot = {0.3f, 0}});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){90, 100, 10, 10}, t.items[end].box.rect);
+    check_rect((cog_rect){0, 110, 100, 10}, t.items[stretched].box.rect);
+    check_rect((cog_rect){0, 120, 100, 10}, t.items[spacer].box.rect);
+    check_rect((cog_rect){0, 130, 100, 10}, t.items[shrunk].box.rect);
+    check_rect((cog_rect){0, 140, 300, 10}, t.items[kept].box.rect);
+    // Edges and pivots do nothing on a grid's child.
+    check_rect((cog_rect){0, 150, 10, 10}, t.items[placed].box.rect);
+}
+
+// Go's TestAColumnWithNoWidthOfItsOwnGetsNoneWhileAnotherHoldsSome: a spacer holds no width, so all the room goes to
+// the column that holds some.
+TEST(layout_gives_a_column_with_no_width_none_while_another_holds_some) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .columns = 2, .width = 100,
+                                         .align_x = COG_UI_END});
+    uint32_t spacer = add(&t, root, (cog_ui_element){.stretch_x = 1, .stretch_y = 1});
+    uint32_t b = add(&t, root, box(10, 10));
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 0, 10}, t.items[spacer].box.rect);
+    check_rect((cog_rect){90, 0, 10, 10}, t.items[b].box.rect);
+}
+
+// Go's TestAGridHasNoBaseline: in a row aligning on baselines it is centred.
+TEST(layout_gives_a_grid_no_baseline) {
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL, .align_y = COG_UI_BASELINE});
+    cog_ui_element grid = auto_grid;
+    grid.columns = 1;
+    uint32_t a = add(&t, root, grid);
+    add_glyphs(&t, a, 20, 15, (cog_ui_element){});
+    add_glyphs(&t, root, 40, 30, (cog_ui_element){});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 10, 10, 20}, t.items[a].box.rect);
+}
+
+// ---- the shape a grid chooses
+
+// Describes where the n children of the grid at root lie among each other, from their top left corners, numbered
+// from 1: each row's from left to right and the rows from the top, so five filled row by row into three columns are
+// "1 2 3 / 4 5": Go's describeGrid.
+static void describe_grid(const tree *t, uint32_t root, char *out, size_t size) {
+    uint32_t order[MOST], number[MOST], count = 0;
+    for (uint32_t child = root + 1; child < root + t->items[root].length; child += t->items[child].length) {
+        number[child] = ++count;
+        uint32_t at = count - 1;
+        const cog_rect *rect = &t->items[child].box.rect;
+        while (at > 0) {
+            const cog_rect *before = &t->items[order[at - 1]].box.rect;
+            if (before->y < rect->y || (before->y == rect->y && before->x <= rect->x)) break;
+            order[at] = order[at - 1];
+            at--;
+        }
+        order[at] = child;
+    }
+    size_t used = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const char *between = i == 0 ? "" : t->items[order[i]].box.rect.y != t->items[order[i - 1]].box.rect.y ? " / " : " ";
+        used += (size_t)snprintf(out + used, size - used, "%s%u", between, number[order[i]]);
+    }
+}
+
+// Checks that the grid at root lies as expected says, in describe_grid's writing.
+static void check_grid(const tree *t, uint32_t root, const char *expected) {
+    char described[256];
+    describe_grid(t, root, described, sizeof described);
+    CHECK_EQ_STR(expected, described);
+}
+
+// Go's TestAGridWithNothingSetOnItIsNearSquare, v1's TestProcessInfersSquareGridAndDropsFixedOverflow, its square.
+TEST(layout_shapes_a_grid_with_nothing_set_on_it_near_square) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, auto_grid);
+    uint32_t first = add_boxes(&t, root, 5, 10, 10);
+    lay_out(&t, root, (cog_rect){0, 0, 100, 100});
+    check_rect((cog_rect){0, 0, 30, 20}, t.items[root].box.rect);
+    const extent along_x[] = {{0, 10}, {10, 10}, {20, 10}, {0, 10}, {10, 10}};
+    const extent along_y[] = {{0, 10}, {0, 10}, {0, 10}, {10, 10}, {10, 10}};
+    check_extents(&t, first, 0, along_x, 5);
+    check_extents(&t, first, 1, along_y, 5);
+}
+
+// Go's TestANearSquareGridHasTheSquareRootOfItsChildrenInColumnsRoundedUp.
+TEST(layout_gives_a_near_square_grid_the_square_root_of_its_children_in_columns_rounded_up) {
+    const struct {
+        uint32_t count;
+        const char *expected;
+    } cases[] = {{1, "1"}, {2, "1 2"}, {4, "1 2 / 3 4"}, {9, "1 2 3 / 4 5 6 / 7 8 9"}, {10, "1 2 3 4 / 5 6 7 8 / 9 10"}};
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, auto_grid);
+        add_boxes(&t, root, cases[index].count, 10, 10);
+        lay_out(&t, root, screen);
+        check_grid(&t, root, cases[index].expected);
+    }
+}
+
+// A grid of six boxes of 20 by 10, given set, which says how the grid is set, and how its six should lie.
+typedef struct shape_case {
+    cog_ui_element set;
+    const char *expected;
+} shape_case;
+
+// Lays out each case's grid of six boxes of 20 by 10 as a root, its layout set to a grid.
+static void check_six_box_shapes(const shape_case *cases, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        tree t = {};
+        cog_ui_element grid = cases[index].set;
+        grid.layout = COG_UI_GRID;
+        uint32_t root = add(&t, NONE, grid);
+        add_boxes(&t, root, 6, 20, 10);
+        lay_out(&t, root, screen);
+        check_grid(&t, root, cases[index].expected);
+    }
+}
+
+// Go's TestAGridChoosesItsShapeByWhatIsSetOnIt: each row of Go's table of shapes, over the same six children. Changed:
+// Go's unset sizes are AUTO; the screen's size is set, so a share of it is: 120 of 800 and 30 of 600.
+TEST(layout_shapes_a_grid_by_what_is_set_on_it) {
+    const shape_case cases[] = {
+        {{.flags = COG_UI_AUTO_SIZE}, "1 2 3 / 4 5 6"},
+        // As many columns of 20 as fit.
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 70}, "1 2 3 / 4 5 6"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 120}, "1 2 3 4 5 6"},
+        {{.flags = COG_UI_AUTO_SIZE, .max_width = 50}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 120, .max_width = 50}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_SIZE, .max_width = 20, .min_width = 80}, "1 2 3 4 / 5 6"},
+        // As many rows of 10 as fit, filled column by column.
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 25}, "1 3 5 / 2 4 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 30}, "1 4 / 2 5 / 3 6"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .width_share = 0.15f}, "1 2 3 4 5 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height_share = 0.05f}, "1 4 / 2 5 / 3 6"},
+        {{.flags = COG_UI_AUTO_SIZE, .max_width_share = 0.0625f}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_SIZE, .max_height = 25}, "1 2 3 / 4 5 6"},
+        // Cells as near 2 to 1, as the children are, as a count of columns gets them: four columns of 30 by two rows
+        // of 15.
+        {{.width = 120, .height = 30}, "1 2 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .max_width = 120, .height = 30}, "1 2 3 4 / 5 6"},
+        // A cell of 40 by 15 is nearer 2 to 1 than one of 20 by 30.
+        {{.width = 40, .height = 90}, "1 / 2 / 3 / 4 / 5 / 6"},
+    };
+    check_six_box_shapes(cases, sizeof cases / sizeof cases[0]);
+}
+
+// Go's TestAGridCountsItsGapsAndPaddingInWhatFits: what fits is in the content box, with the gaps. Changed: Go's
+// padding of top and bottom, then left and right, as cog's insets.
+TEST(layout_counts_a_grids_gaps_and_padding_in_what_fits) {
+    const shape_case cases[] = {
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 70, .gap_x = 6}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 70, .padding = {6, 0, 6, 0}}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_SIZE, .max_width = 70, .padding = {6, 0, 6, 0}}, "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 34, .gap_y = 3}, "1 3 5 / 2 4 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 34, .padding = {0, 3, 0, 3}}, "1 3 5 / 2 4 6"},
+        // A gap below zero that leaves nothing of a child's width, and one that leaves less than nothing of its height.
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 70, .gap_x = -20}, "1 2 3 4 5 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 34, .gap_y = -15}, "1 / 2 / 3 / 4 / 5 / 6"},
+        // Padding in a best fit.
+        {{.width = 160, .height = 70, .padding = {20, 20, 20, 20}}, "1 2 3 4 / 5 6"},
+    };
+    check_six_box_shapes(cases, sizeof cases / sizeof cases[0]);
+}
+
+// Go's TestAGridChoosesByItsLargestChild: the widest child's width and the tallest's height, which may be two
+// children. Changed: Go's child that ignores layout comes with floating elements.
+TEST(layout_shapes_a_grid_by_its_largest_child) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .width = 90});
+    const float widths[] = {10, 40, 10, 10, 10};
+    for (int i = 0; i < 5; i++) add(&t, root, box(widths[i], 10));
+    lay_out(&t, root, screen);
+    check_grid(&t, root, "1 2 / 3 4 / 5");
+
+    tree u = {};
+    root = add(&u, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 45});
+    const float heights[] = {5, 20, 5, 5, 5};
+    for (int i = 0; i < 5; i++) add(&u, root, box(10, heights[i]));
+    lay_out(&u, root, screen);
+    check_grid(&u, root, "1 3 5 / 2 4");
+
+    tree v = {};
+    root = add(&v, NONE, (cog_ui_element){.layout = COG_UI_GRID, .width = 120, .height = 30});
+    add(&v, root, box(20, 1));
+    add(&v, root, box(1, 10));
+    add_boxes(&v, root, 4, 1, 1);
+    lay_out(&v, root, screen);
+    check_grid(&v, root, "1 2 3 4 / 5 6");
+}
+
+// Go's TestAGridOfChildrenWithNoSizeToCountByIsNearSquare: children with no width, or no height, give a length set on
+// the grid nothing to count by, as in v1. What has no size is told apart by the gaps between its cells.
+TEST(layout_shapes_a_grid_of_children_with_no_size_to_count_by_near_square) {
+    const struct {
+        cog_ui_element set;
+        float width, height;
+    } cases[] = {
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 100, .gap_x = 1}, 0, 10},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 100, .gap_y = 1}, 10, 0},
+        {{.width = 100, .height = 100, .gap_x = 1}, 0, 10},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        cog_ui_element grid = cases[index].set;
+        grid.layout = COG_UI_GRID;
+        uint32_t root = add(&t, NONE, grid);
+        add_boxes(&t, root, 4, cases[index].width, cases[index].height);
+        lay_out(&t, root, screen);
+        check_grid(&t, root, "1 2 / 3 4");
+    }
+}
+
+// Go's TestAGridChoosesNoColumnOrRowThatNoChildReaches: a set grid has the columns set on it even where no child
+// reaches them, and one that chooses has none to spare, which would take room for its gaps. Two rows of 10 with their
+// gap, in 500: the room to spare is theirs.
+TEST(layout_shapes_a_grid_with_no_column_or_row_no_child_reaches) {
+    tree t = {};
+    uint32_t root =
+        add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .max_width = 500, .gap_x = 10});
+    uint32_t first = add_boxes(&t, root, 2, 20, 10);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 50, 10}, t.items[root].box.rect);
+    check_rect((cog_rect){30, 0, 20, 10}, t.items[first + 1].box.rect);
+
+    tree u = {};
+    root = add(&u, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 500, .gap_y = 10});
+    first = add_boxes(&u, root, 2, 20, 10);
+    lay_out(&u, root, screen);
+    check_rect((cog_rect){0, 255, 20, 10}, u.items[first + 1].box.rect);
+}
+
+// Go's TestAGridChoosingByAHeightCountsWhatEachChildHolds: a grid with a height set goes by the height each child has
+// with nothing in it wrapped: every child here is 22 tall, two rows of which fit in 45. Changed: Go's ratio comes with
+// #1768 and its text with #1769.
+TEST(layout_shapes_a_grid_by_a_height_from_what_each_child_holds) {
+    for (int kind = 0; kind < 9; kind++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 45});
+        for (int cell = 0; cell < 4; cell++) {
+            uint32_t child;
+            switch (kind) {
+            case 0: // children one under another, and their gap
+                child = add(&t, root,
+                            (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 10,
+                                             .gap_y = 2});
+                add(&t, child, (cog_ui_element){.height = 10});
+                add(&t, child, (cog_ui_element){.height = 10});
+                break;
+            case 1: // the tallest of a horizontal's
+                child = add(&t, root,
+                            (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_HORIZONTAL, .width = 10});
+                add(&t, child, (cog_ui_element){.height = 5});
+                add(&t, child, (cog_ui_element){.height = 22});
+                break;
+            case 2: // an overlay's child and its edge
+                child = add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .width = 10});
+                add(&t, child, (cog_ui_element){.flags = COG_UI_TOP, .height = 10, .edges = {.top = 12}});
+                break;
+            case 3: // padding
+                add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .width = 10, .padding = {0, 11, 0, 11}});
+                break;
+            case 4: // the rows of a grid inside
+                child = add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .gap_y = 2});
+                add_boxes(&t, child, 4, 5, 10);
+                break;
+            case 5: // content
+                add_picture(&t, root, 10, 22);
+                break;
+            case 6: // a maximum height
+                add(&t, root, (cog_ui_element){.width = 10, .height = 90, .max_height = 22});
+                break;
+            case 7: // a wrapping horizontal as one line: two lines of 22 at its width, and one with nothing wrapped
+                child = add(&t, root,
+                            (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, .layout = COG_UI_HORIZONTAL,
+                                             .width = 10});
+                add(&t, child, box(8, 22));
+                add(&t, child, box(8, 22));
+                break;
+            default: // no share of a cell, which is not known while the grid is sized
+                add(&t, root, (cog_ui_element){.width = 10, .height = 22, .height_share = 0.1f});
+                break;
+            }
+        }
+        lay_out(&t, root, screen);
+        check_grid(&t, root, "1 3 / 2 4");
+    }
+}
+
+// Go's TestAGridPicksItsShapeAgainAtADifferentWidth: a grid its parent gives another width than the one it asked for
+// chooses again for the width it got: as many columns as fit, or, with a height set, the best fit. Changed: Go's
+// share of a gap is not cog's.
+TEST(layout_shapes_a_grid_again_at_a_different_width) {
+    const cog_ui_element six = {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID};
+    const struct {
+        cog_ui_element parent, grid;
+        const char *expected;
+    } cases[] = {
+        // Narrower and wider than near square, stretched across a vertical.
+        {{.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 50, .align_x = COG_UI_STRETCH}, six,
+         "1 2 / 3 4 / 5 6"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 130, .align_x = COG_UI_STRETCH}, six,
+         "1 2 3 4 5 6"},
+        // Shrunk and not stretched.
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 50}, six, "1 2 / 3 4 / 5 6"},
+        // Narrowed by a wrapping horizontal's line.
+        {{.flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP, .layout = COG_UI_HORIZONTAL, .width = 50}, six, "1 2 / 3 4 / 5 6"},
+        // Narrower than the width set on it.
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 50},
+         {.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_GRID, .width = 120},
+         "1 2 / 3 4 / 5 6"},
+        // It first took three rows of its set height, filled column by column.
+        {{.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 120, .align_x = COG_UI_STRETCH},
+         {.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 30},
+         "1 2 3 4 / 5 6"},
+        // By its content box.
+        {{.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = 100, .align_x = COG_UI_STRETCH},
+         {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .padding = {10, 0, 10, 0}},
+         "1 2 3 4 / 5 6"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, cases[index].parent);
+        uint32_t grid = add(&t, root, cases[index].grid);
+        add_boxes(&t, grid, 6, 20, 10);
+        lay_out(&t, root, screen);
+        check_grid(&t, grid, cases[index].expected);
+    }
+
+    // Stretched as a root.
+    tree t = {};
+    cog_ui_element stretched = six;
+    stretched.stretch_x = 1;
+    uint32_t root = add(&t, NONE, stretched);
+    add_boxes(&t, root, 6, 20, 10);
+    lay_out(&t, root, screen);
+    check_grid(&t, root, "1 2 3 4 5 6");
+
+    // A share of a width its siblings give.
+    tree u = {};
+    root = add(&u, NONE, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    cog_ui_element shared = six;
+    shared.width_share = 1;
+    uint32_t grid = add(&u, root, shared);
+    add_boxes(&u, grid, 6, 20, 10);
+    add(&u, root, (cog_ui_element){.width = 120});
+    lay_out(&u, root, screen);
+    check_grid(&u, grid, "1 2 3 4 5 6");
+}
+
+// Go's TestAGridKeepsItsShapeAtTheWidthItAskedFor and TestAGridAHairWiderThanItAskedForKeepsItsShape: the width it
+// asked for is no different one, though choosing for it anew would give another shape, nor is one a hair wider that
+// summing a row leaves.
+TEST(layout_keeps_a_grids_shape_at_the_width_it_asked_for) {
+    const cog_ui_element grid = {.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 30};
+    const cog_ui_element parents[] = {
+        {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL, .align_x = COG_UI_STRETCH},
+        {.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL},
+    };
+    for (size_t index = 0; index < sizeof parents / sizeof parents[0]; index++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, parents[index]);
+        uint32_t six = add(&t, root, grid);
+        add_boxes(&t, six, 6, 20, 10);
+        lay_out(&t, root, screen);
+        check_grid(&t, six, "1 4 / 2 5 / 3 6");
+    }
+    for (int step = 0; step < 50; step++) {
+        tree t = {};
+        uint32_t root = add(&t, NONE, parents[1]);
+        cog_ui_element stretching = grid;
+        stretching.stretch_x = 1;
+        uint32_t six = add(&t, root, stretching);
+        add_boxes(&t, six, 6, 20, 10);
+        add(&t, root, (cog_ui_element){.width = 100 + (float)step * 0.1f});
+        lay_out(&t, root, screen);
+        check_grid(&t, six, "1 4 / 2 5 / 3 6");
+    }
+}
+
+// Go's TestAGridCountsWhatFitsByPixels and TestWhatIsAHairTooLongForAGridStillFits: a grid a unit too small for
+// another column or row does not have it, however large those are, and what arithmetic leaves past the room, up to a
+// hundredth of a unit, still fits. Changed: no unit is scaled to pixels yet, so they are checked at one pixel a unit.
+TEST(layout_shapes_a_grid_by_what_fits_with_a_hairs_tolerance) {
+    const struct {
+        cog_ui_element set;
+        float length;
+        uint32_t count;
+        const char *expected;
+    } cases[] = {
+        {{.flags = COG_UI_KEEP_WIDTH | COG_UI_KEEP_HEIGHT | COG_UI_AUTO_HEIGHT, .width = 1999}, 1000, 2, "1 / 2"},
+        {{.flags = COG_UI_KEEP_WIDTH | COG_UI_KEEP_HEIGHT | COG_UI_AUTO_HEIGHT, .width = 2000}, 1000, 2, "1 2"},
+        {{.flags = COG_UI_KEEP_WIDTH | COG_UI_KEEP_HEIGHT | COG_UI_AUTO_WIDTH, .height = 1999}, 1000, 2, "1 2"},
+        {{.flags = COG_UI_KEEP_WIDTH | COG_UI_KEEP_HEIGHT | COG_UI_AUTO_WIDTH, .height = 2000}, 1000, 2, "1 / 2"},
+        {{.flags = COG_UI_AUTO_HEIGHT, .width = 100}, 33.335f, 6, "1 2 3 / 4 5 6"},
+        {{.flags = COG_UI_AUTO_WIDTH, .height = 100}, 33.335f, 6, "1 4 / 2 5 / 3 6"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        tree t = {};
+        cog_ui_element grid = cases[index].set;
+        grid.layout = COG_UI_GRID;
+        uint32_t root = add(&t, NONE, grid);
+        for (uint32_t i = 0; i < cases[index].count; i++)
+            add(&t, root,
+                (cog_ui_element){.flags = COG_UI_KEEP_WIDTH | COG_UI_KEEP_HEIGHT, .width = cases[index].length,
+                                 .height = cases[index].length});
+        lay_out(&t, root, screen);
+        check_grid(&t, root, cases[index].expected);
+    }
+}
+
+// Go's TestTheMinimumWidthOfAGridChoosingItsShapeIsItsWidestChilds: a grid that chooses its shape can be left with one
+// column, so its least width is its widest child's, and not the sum of its columns'.
+TEST(layout_gives_a_grid_choosing_its_shape_its_widest_childs_least_width) {
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_HORIZONTAL, .width = 10});
+    uint32_t grid = add(&t, root,
+                        (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .gap_x = 5,
+                                         .padding = {2, 0, 2, 0}});
+    add_shrinkable(&t, grid, 100, 10, 20, 0);
+    add_shrinkable(&t, grid, 100, 10, 60, 0);
+    add_shrinkable(&t, grid, 50, 10, 50, 0);
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 64, 30}, t.items[grid].box.rect);
+}
+
+// Go's TestALineNarrowsAGridIntoFewerColumns: with either set it has the columns it has, and sticks out.
+TEST(layout_narrows_a_grid_in_a_line_into_fewer_columns) {
+    const uint16_t rows[] = {0, 2};
+    const char *expected[] = {"1 2 / 3 4 / 5 6", "1 3 5 / 2 4 6"};
+    for (int index = 0; index < 2; index++) {
+        tree t = {};
+        uint32_t root =
+            add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_HORIZONTAL, .width = 50});
+        uint32_t grid =
+            add(&t, root, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_GRID, .rows = rows[index]});
+        for (int i = 0; i < 6; i++)
+            add(&t, grid, (cog_ui_element){.width = 20, .height = 10, .min_width = 20, .min_height = 10});
+        lay_out(&t, root, screen);
+        check_grid(&t, grid, expected[index]);
+    }
 }
 
 // ---- mistakes

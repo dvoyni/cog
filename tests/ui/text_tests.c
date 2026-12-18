@@ -440,3 +440,39 @@ TEST(layout_wraps_a_paragraph_to_its_aspect_within_its_maximum_and_its_room) {
     check_rect((cog_rect){0, 0, 200, 100}, t.items[in_room].box.rect);
     check_rect((cog_rect){0, 0, 220, 100}, t.items[under_cap].box.rect);
 }
+
+// ---- texts in wrapping layouts and grids
+
+// Go's TestAWrappingVerticalsColumnsAreNotBrokenAgain: a wrapping vertical breaks its columns by its texts' heights
+// with nothing wrapped, one line each, and not again once they wrap at its width and grow taller, so they run past its
+// bottom, and nothing is written on a text before its width is final.
+TEST(layout_breaks_a_wrapping_verticals_columns_by_its_texts_unwrapped_and_not_again) {
+    use_stand_ins();
+    tree t = {};
+    uint32_t root = add(&t, NONE,
+                        (cog_ui_element){.flags = COG_UI_WRAP, .layout = COG_UI_VERTICAL, .width = 100, .height = 50});
+    uint32_t first = add_wrapped(&t, root, words(20), (cog_ui_element){});
+    uint32_t second = add_wrapped(&t, root, words(20), (cog_ui_element){});
+    lay_out(&t, root, screen);
+    check_rect((cog_rect){0, 0, 100, 40}, t.items[first].box.rect);
+    check_rect((cog_rect){0, 40, 100, 40}, t.items[second].box.rect);
+    check_rect((cog_rect){0, 0, 100, 50}, t.items[root].box.rect);
+    CHECK_EQ_UINT(2, writes);
+}
+
+// Go's TestAGridChoosingByAHeightCountsWhatEachChildHolds, its text not yet wrapped: three lines of 20 at its width,
+// and one before it has any, so two rows of it fit in 45.
+TEST(layout_shapes_a_grid_by_a_height_from_its_texts_unwrapped) {
+    use_stand_ins();
+    tree t = {};
+    uint32_t root = add(&t, NONE, (cog_ui_element){.flags = COG_UI_AUTO_WIDTH, .layout = COG_UI_GRID, .height = 45});
+    uint32_t cells[4];
+    for (int i = 0; i < 4; i++) cells[i] = add_wrapped(&t, root, words(14), (cog_ui_element){.width = 40});
+    lay_out(&t, root, screen);
+    // Filled column by column: the second under the first, the third beside it.
+    CHECK(t.items[cells[1]].box.rect.y > t.items[cells[0]].box.rect.y);
+    CHECK_EQ_FLOAT(t.items[cells[0]].box.rect.x, t.items[cells[1]].box.rect.x, 0);
+    CHECK_EQ_FLOAT(t.items[cells[0]].box.rect.y, t.items[cells[2]].box.rect.y, 0);
+    CHECK(t.items[cells[2]].box.rect.x > t.items[cells[0]].box.rect.x);
+    CHECK_EQ_FLOAT(60, t.items[cells[0]].box.rect.h, 0);
+}
