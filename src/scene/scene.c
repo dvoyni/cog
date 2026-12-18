@@ -26,6 +26,7 @@ static const struct {
     {COG_TRANSFORM, "cog_transform", sizeof(cog_transform)},
     {COG_NODE, "cog_node", sizeof(cog_node)},
     {COG_VISIBILITY, "cog_visibility", sizeof(cog_visibility)},
+    {COG_DRAW_ORDER, "cog_draw_order", sizeof(cog_draw_order)},
     {COG_MESH, "cog_mesh", sizeof(cog_mesh)},
     {COG_MATERIAL, "cog_material", sizeof(cog_material)},
     {COG_CAMERA, "cog_camera", sizeof(cog_camera)},

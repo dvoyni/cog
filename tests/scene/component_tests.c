@@ -28,6 +28,7 @@ TEST(scene_s_components_hold_their_ids_names_and_sizes) {
         {COG_TRANSFORM, "cog_transform", sizeof(cog_transform)},
         {COG_NODE, "cog_node", 40},
         {COG_VISIBILITY, "cog_visibility", sizeof(cog_visibility)},
+        {COG_DRAW_ORDER, "cog_draw_order", 4},
         {COG_MESH, "cog_mesh", sizeof(cog_mesh)},
         {COG_MATERIAL, "cog_material", sizeof(cog_material)},
         {COG_CAMERA, "cog_camera", sizeof(cog_camera)},

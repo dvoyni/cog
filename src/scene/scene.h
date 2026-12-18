@@ -487,6 +487,7 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_ANIMATION,  // cog_animation_state, optional
     SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
     SCENE_MIRROR_TEXT,       // cog_text_data, optional
+    SCENE_MIRROR_DRAW_ORDER, // cog_draw_order, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes.
