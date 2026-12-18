@@ -1852,6 +1852,8 @@ enum {
     COG_UI_KEEP_HEIGHT     = 1 << 11,
     COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
+    COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
+    COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1908,7 +1910,7 @@ typedef struct cog_ui_element {
     cog_insets     padding, edges, edges_share;
     float          gap_x, gap_y, stretch_x, stretch_y;
     float          aspect;                     // width to height; 0 = its sprite's
-    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it and all inside it after layout, unrounded
     cog_material   material;                   // for the sprites inside it, inherited down; 0 = its parent's
     cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
@@ -1947,6 +1949,54 @@ typedef struct cog_ui_looks {
     cog_ui_look looks[4];
 } cog_ui_looks;
 
+// What happened to a target, an element with COG_UI_TARGET, in the order it happened:
+typedef enum cog_ui_interaction_kind {
+    COG_UI_DOWN,           // a press on it
+    COG_UI_UP,             // the release of a press on it, wherever the pointer is
+    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press
+    COG_UI_DOUBLE_CLICK,   // after a COG_UI_CLICK: the second of two whose presses came within the double-click time and the drag threshold
+    COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
+    COG_UI_IN,             // the pointer coming onto it
+    COG_UI_OUT,            // the pointer leaving it, or it being disabled or gone under the pointer
+    COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, or the button pressed again
+    COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
+} cog_ui_interaction_kind;
+
+typedef struct cog_ui_interaction {
+    cog_entity entity;     // the target
+    uint8_t    kind;       // cog_ui_interaction_kind
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT and _DWELL: 0
+    cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box
+    cog_vec2   moved;      // drags: since the last report
+    cog_entity over;       // drags: the target under the pointer, the drop target
+} cog_ui_interaction;
+
+// This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
+// cog_ui_input. Each press and release is tested where it happened against the last layout, and the pointer's arriving
+// and leaving where it is once the update's input is taken.
+const cog_ui_interaction *cog_ui_get_interactions(cog_ui ui, uint32_t *count);
+// Whether the pointer is over something that blocks it, as the last cog_ui_input left it, or a press is held on a
+// target: the game then keeps the click and the wheel from its world.
+bool cog_ui_is_pointer_taken(cog_ui ui);
+// entity's visible box in window pixels, as the last cog_ui_update laid it out: its box cut by its clip and its camera's
+// viewport; {0} where it is out of sight, wholly clipped away, drawn into a texture, or no element laid out.
+cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
+// The target the pointer would hit at window_point, as the last cog_ui_update laid it out, disabled or not; {0} where
+// nothing takes the pointer there, or what does is in no target.
+cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
+
+// ui's settings, each 0 for its default.
+typedef struct cog_ui_settings {
+    float drag_threshold;      // points, times the window's scale; 0 = 4
+    float double_click_time;   // seconds from press to press; 0 = 0.5
+    float long_press_time;     // seconds; 0 = off
+    float dwell_time;          // seconds; 0 = off
+} cog_ui_settings;
+
+cog_ui_settings cog_ui_get_settings(cog_ui ui);
+// A setting below 0 or not finite fails the call, which then changes nothing.
+void            cog_ui_set_settings(cog_ui ui, const cog_ui_settings *settings);
+
 COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
                   offsetof(cog_ui_element, layout) == 28 && offsetof(cog_ui_element, columns) == 34 &&
@@ -1959,6 +2009,11 @@ COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, colo
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
                   sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_interaction) == 36 && offsetof(cog_ui_interaction, kind) == 8 &&
+                  offsetof(cog_ui_interaction, button) == 9 && offsetof(cog_ui_interaction, position) == 12 &&
+                  offsetof(cog_ui_interaction, moved) == 20 && offsetof(cog_ui_interaction, over) == 28,
+                  "cog_ui_interaction's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 16, "cog_ui_settings' layout");
 ```
 
 Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
@@ -1968,6 +2023,8 @@ Text: an element showing a `cog_gfx_text` is as large as it with `COG_UI_AUTO_*`
 Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in its `color`, white for 0, times its `tint` and that of every element it is in, 0 counting as white. A sprite draws in the content box as `fit` says, a cover cut to that box by a `cog_clip`; a text draws where layout puts its block; either sets where ui puts the entity, at the point its pivot names. An element with a `color` and neither a sprite nor a text is a colour panel, a sprite of `cog:sprites/white` over its whole box, which gives it no size. With both a sprite and a text the sprite draws, and that is logged. Every element clips what is inside it: ui gives an element whose box sticks out of the boxes around it a `cog_clip` of their intersection, in its own space, an empty one where it lies wholly outside, so scene culls it, and takes the clip away once the element fits again; a `COG_UI_FLOATING` element escapes every clip around it, and what is inside it is cut to it again. An element changed to show nothing, or losing `cog_ui_element`, loses what ui derived; a sprite, text or mesh of the game's own on an element that never showed anything is left alone.
 
 States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
+
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. See architecture.md, UI, Pointer and touch.
 
 ## Tests
 
@@ -2023,6 +2080,11 @@ void cog_test_window_keyboard_area(cog_rect area);
 void cog_test_app_suspend(void);
 void cog_test_app_resume(void);
 void cog_test_app_low_memory(void);
+
+// Clicks entity's centre with the left button, as cog_ui_get_window_rect gives it from the last layout: injects a mouse
+// move there, a press and a release, which the next step's cog_ui_input takes as a click in one update. False, failing,
+// injecting nothing, where entity is out of sight, or the pointer would hit another target or none there.
+bool cog_test_ui_click(cog_ui ui, cog_entity entity);
 
 // With no_audio: renders the next frames of the mix into samples, interleaved stereo at 48 kHz.
 // Silence while the app is suspended, its voices holding their places. Returns the frames written.

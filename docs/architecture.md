@@ -791,8 +791,8 @@ The object and the update:
 
   So a click is handled and shown in one update. Neither call drains the game's buffers. `cog_ui_update` may run twice in an update, as a game that needs a size before it places something does.
 - ui writes through a command buffer of its own, drained by itself, and stamps only what changed.
-- ui reads cog's real clock, `cog_get_time()`, at each `cog_ui_input`, never the scene's, which can pause. The game passes no time.
-- Its settings, set on the object, are Go's, each 0 for its default:
+- ui reads cog's real clock, `cog_get_time()`, at each `cog_ui_input`, never the scene's, which can pause; under `cog_test_run`, the steps' time, as the loop does, so a test's double clicks, long presses and dwells repeat exactly. Every event of an update happens at that one time. The game passes no time.
+- Its settings, set on the object, are Go's, each 0 for its default; one below 0 or not finite is refused, logged, and changes nothing:
 
   | Setting | Default |
   | --- | --- |
@@ -845,10 +845,10 @@ The element:
 
 What `cog_ui_update` derives, through its own buffer:
 
-- `cog_transform`'s **position alone,** adding a transform of no rotation and a scale of 1 to an element that has none. Scale and rotation are the game's: layout ignores them, and the children follow them. `offset` slides the element after layout, unrounded.
+- `cog_transform`'s **position alone,** adding a transform of no rotation and a scale of 1 to an element that has none. Scale and rotation are the game's: layout ignores them, and the children follow them. `offset` slides the element after layout, unrounded, with everything inside it: its box, its transform and its clip follow, it is cut where it slides out of the boxes around it, and the pointer hits it where it is. A free root's own offset does nothing, since the game places it.
 - `cog_sprite` or `cog_text`, from what the element shows, its colour, white for 0, times its own `tint` and that of every element it is in, 0 counting as white, and its looks. A sprite draws in the content box, as Go's does; a text where layout puts its block. ui places the entity where the sprite's or text's pivot lies, and its children around that point.
 - `cog_ui_box`, its rectangle in its root's space, +Y down from the root's top left, with its content box: the game reads it through a query and never writes it. It is stamped only where it changed.
-- `cog_ui_state { uint32_t states; }`: hovered, pressed, focused and editing, stamped only where they change, and kept out of the element so a hover marks no element changed.
+- `cog_ui_state { uint32_t states; }`: hovered, pressed, focused and editing, stamped only where they change, and kept out of the element so a hover marks no element changed. Hovered is the target under the pointer in the layout just made, so an element laid out under a still pointer looks hovered at once, though its `COG_UI_IN` comes at the next `cog_ui_input`; pressed is what holds a press. A disabled element is neither.
 - `cog_clip`, where something sticks out of a box around it (Drawing, below).
 - `cog_material`, and a copy of its instance component, below an element with a `material` or `text_material`.
 - `cog_ui_scroll` on a scroll area and `cog_ui_selection` on a text field, which ui adds and the game may write.
@@ -935,7 +935,8 @@ Pointer and touch:
 
 - A tooltip is a `COG_UI_DWELL` the game reacts to, with no timer of its own.
 - ui reads platform's ordered events (see Input), so two clicks in one update are two and a press is tested where it happened.
-- **Touch.** ui follows the mouse alone, which the first finger drives. When a finger lifts the pointer leaves, telling `COG_UI_OUT`, until the mouse moves again, so nothing stays hovered after a tap.
+- **Touch.** ui follows the mouse alone, which the first finger drives. When a finger lifts the pointer leaves, telling `COG_UI_OUT`, until the mouse moves again, so nothing stays hovered after a tap. Until the mouse's first event ui knows no pointer.
+- **Order within an update,** as Go's: each press and release is told as it happened, and the pointer's arriving, leaving and dwelling, and a hold becoming a long press, where the pointer is once the update's events are taken. A press whose release never came, followed by another of its button, cancels the first.
 - **The pointer taken.** `cog_ui_is_pointer_taken(ui)` is true while the pointer is over something that blocks it, or while ui holds a press. The game then keeps the click and the wheel from its world.
 - **The cursor.** `cursor` is inherited down, 0 meaning the parent's. ui sets the held element's shape, else the hovered one's, through `cog_set_cursor`, and gives the game's own shape back, read with `cog_get_cursor`, once the pointer leaves. A text field's default is the text shape.
 - **Where an element is.** `cog_ui_get_window_rect(ui, entity)` gives its visible box in window pixels, through its camera, the bounding rectangle of its projected corners for a free root in 3D, and an empty one where it is out of sight. `cog_ui_get_target_at(ui, window_point)` gives what the pointer would hit there.

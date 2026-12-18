@@ -6,6 +6,7 @@
 
 #include "cog.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 // The width an element wrapping its text to its aspect chose, kept between updates while the same entity is at the
@@ -69,6 +70,16 @@ typedef struct ui_item {
     cog_vec2 anchor;
     uint32_t states;
     uint32_t material_from, text_material_from;
+    // What ui.c reads once the root is laid out, kept for cog_ui_input's hit tests, which never read the element: how
+    // far its offset and its ancestors' slid it, its flags, whether it shows something, a sprite, a text or a colour,
+    // whether it is disabled, by its own states or its parent's, its cog_draw_order, 0 for none, the index of its root
+    // in the object's roots, and ui's own states for it, which cog_ui_state holds.
+    cog_vec2 slid;
+    uint32_t flags;
+    bool shows, disabled;
+    int32_t draw_order;
+    uint32_t root;
+    uint32_t ui_states;
 } ui_item;
 
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
@@ -91,6 +102,110 @@ void ui_clip(ui_item *items);
 
 // Where a and b overlap: a rectangle of no area where they do not.
 cog_rect ui_intersection(cog_rect a, cog_rect b);
+
+// Where a root's area lies: its camera's viewport, from its top left in the camera's units, the area within it, the
+// whole viewport, which a root that covers the screen has, half the viewport's size, which turns a root's box into its
+// position under the camera, the pixels to a unit, by which boxes lie on whole pixels, and the viewport in window
+// pixels, through which the pointer reaches the root.
+typedef struct ui_view {
+    cog_rect area, whole;
+    cog_vec2 half;
+    float pixels;
+    cog_rect viewport;
+} ui_view;
+
+// A root of the flat array: its item's index, its view, whether the window's pointer reaches it, as it does a root under
+// an orthographic camera drawing into the window, and its camera's order and entity index, by which roots under
+// several cameras are on top of one another.
+typedef struct ui_root {
+    uint32_t start;
+    ui_view view;
+    bool takes_pointer;
+    int32_t camera_order;
+    uint32_t camera_index;
+} ui_root;
+
+// A press ui holds on a target: the target and its item in the last layout, a hint that may be stale, the view of its
+// root as last found, the button, where in window pixels and when by the steps' or real clock it was pressed, how many
+// clicks, each soon after the one before, its click makes, whether the pointer has been past the drag threshold, and
+// whether it was told to be a long press.
+typedef struct ui_hold {
+    cog_entity entity;
+    uint32_t item;
+    ui_view view;
+    uint8_t button;
+    cog_vec2 point;
+    double time;
+    uint32_t clicks;
+    bool past_threshold, long_press;
+} ui_hold;
+
+// The pointer, the mouse that the first finger drives: whether ui knows where it is, from the mouse's first event until
+// a finger lifts, and again from the next, where it is in window pixels, the target it was over as the last cog_ui_input
+// ended, with the view of its root, since when, and whether its dwell was told, whether it was over something that
+// blocks it then, the presses held in the order made, and the last that clicked, for a double click.
+typedef struct ui_pointer {
+    bool known;
+    cog_vec2 position;
+    cog_entity hovered;
+    uint32_t hovered_item;
+    ui_view hovered_view;
+    double hovered_since;
+    bool dwelt;
+    bool over;
+    ui_hold holds[COG_MOUSE_BUTTON_COUNT];
+    uint32_t hold_count;
+    ui_hold last_click;
+    bool clicked;
+} ui_pointer;
+
+// An entity cog_ui_update gave hovered or pressed, which it takes away once it no longer is, with its item in the flat
+// array then, a hint that may be stale.
+typedef struct ui_marked {
+    cog_entity entity;
+    uint32_t item;
+    uint32_t states;
+} ui_marked;
+
+typedef struct ui_object {
+    cog_ui handle;
+    cog_scene scene;
+    cog_world world;
+    cog_command_buffer buffer;
+    cog_query cameras;  // cog_camera and cog_node, read-only
+    cog_query removed;  // the rows that lost cog_ui_element
+    cog_query elements; // cog_ui_element and cog_node, read-only, among which free roots are found
+    ui_item *items;     // the flat array, every root's subtree after the one before
+    uint32_t *parents;  // each item's parent's index, UINT32_MAX for a root
+    uint32_t count, capacity, parent_capacity;
+    uint32_t kept; // the items the last update left in the array, whose widths wrapped to a ratio are kept
+    ui_root *roots; // the roots of the flat array, in its order
+    uint32_t root_count, root_capacity;
+    bool logged;          // whether a mistake in an element was logged: only the first is
+    bool logged_widths;   // whether one text wrapped at two widths was logged: only the first is
+    cog_gfx_sprite white; // cog:sprites/white, which colour panels show, got at the first
+    cog_ui_settings settings;
+    ui_pointer pointer;
+    cog_ui_interaction *interactions; // the last cog_ui_input's
+    uint32_t interaction_count, interaction_capacity;
+    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 1]; // what the last cog_ui_update gave hovered or pressed
+    uint32_t marked_count;
+} ui_object;
+
+// The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
+ui_object *ui_usable(cog_ui id, const char *call);
+
+// Grows an array of capacity items of size to hold count, counting the allocation.
+void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size);
+
+// What the pointer would hit at point, in window pixels, in the flat array as the last layout left it: the index of the
+// target, UINT32_MAX for none, and in *blocked, where not NULL, whether anything takes the pointer there.
+uint32_t ui_hit(const ui_object *u, cog_vec2 point, bool *blocked);
+
+// Gives the items of the flat array, just laid out, ui's own hovered, for the target under the pointer unless it is
+// disabled, and pressed, for what holds a press unless it is disabled, beside ui's others, which it leaves: recorded
+// into u's buffer where cog_ui_state changes. Whether it recorded any.
+bool ui_settle_states(ui_object *u);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.
