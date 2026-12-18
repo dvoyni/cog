@@ -61,7 +61,7 @@ static struct {
     bool detectable;         // whether the server took detectable autorepeat
     bool keymap_stale;       // whether XKB told of a new keyboard or keymap since the keymap was read
     bool labels_stale;       // whether XKB told of a new group since the labels were read
-    bool typing;             // whether text input is on
+    cog_text_input kind;     // text input's, COG_TEXT_INPUT_OFF while it is off
     xcb_connection_t *xcb;   // the window's connection, as xcb's; NULL until xkbcommon-x11 set XKB up on it
     int32_t device;          // the core keyboard's XInput device
     struct xkb_state *state; // the server's, with its keymap, as last read; kept as XKB tells of a new state
@@ -171,7 +171,8 @@ static void read_key(const XKeyEvent *event) {
     bool down = event->type == KeyPress;
     if (!down && !keyboard.detectable && is_repeat_release(event)) return;
     // A key cog names no key for types too: through IBus where it answers, else through Compose.
-    if (keyboard.typing && keyboard.state && !cog_ibus_hold_key(keyboard.state, event->keycode, down) && down)
+    if (keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state &&
+        !cog_ibus_hold_key(keyboard.state, event->keycode, down) && down)
         cog_linux_type_key(keyboard.state, event->keycode);
     cog_input_key(cog_linux_key_of_xkb_keycode(event->keycode), down);
 }
@@ -208,10 +209,10 @@ void cog_x11_follow_keyboard_changes(void) {
 }
 
 void cog_x11_apply_text_input(const cog_window_changes *changes) {
-    if (!changes->text_input_set || changes->text_input == keyboard.typing) return;
-    keyboard.typing = changes->text_input;
-    if (keyboard.typing) {
-        cog_ibus_turn_on();
+    if (!changes->text_input_set || changes->text_input == keyboard.kind) return;
+    keyboard.kind = changes->text_input;
+    if (keyboard.kind != COG_TEXT_INPUT_OFF) {
+        cog_ibus_turn_on(keyboard.kind);
         return;
     }
     cog_ibus_turn_off();

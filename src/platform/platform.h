@@ -433,8 +433,9 @@ typedef struct cog_window_changes {
     cog_cursor cursor;
     bool cursor_visible_set, cursor_visible;
     bool cursor_locked_set, cursor_locked;
-    // Text input, on while a text field is focused; off until asked.
-    bool text_input_set, text_input;
+    // Text input's kind, on while a text field is edited; COG_TEXT_INPUT_OFF until asked.
+    bool text_input_set;
+    cog_text_input text_input;
 } cog_window_changes;
 
 // The window's state the getters read.
@@ -760,10 +761,10 @@ void cog_web_window_begin_frame(void);
 
 // The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the start of cog_run
 // and of a windowed test, the page's keys and the layout map's labels; and text input, on or off as the window applies
-// its change: on focuses the hidden input element whose text is typed, off drops its composition and gives focus back
-// to the canvas.
+// its change: on focuses the hidden input element whose text is typed, its inputmode and type the kind's, off drops its
+// composition and gives focus back to the canvas.
 void cog_web_watch_keyboard(void);
-[[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(bool on);
+[[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(cog_text_input kind);
 
 // The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
 // pointer and wheel events to the snapshot from then on.
@@ -1366,15 +1367,16 @@ void cog_android_record_action_key(void);
 // The main thread's, at step 1: hands input what the field recorded since the last take, in order.
 void cog_android_take_text_edits(void);
 
-// The main thread's, as the window opens or applies its changes: text input turned on or off, if changes set it, which
-// it asks the activity alive to follow; without CogActivity, or between activities, nothing is shown, and the next
-// activity follows it as it is made.
+// The main thread's, as the window opens or applies its changes: text input turned on, off or to another kind, if
+// changes set it, which it asks the activity alive to follow; without CogActivity, or between activities, nothing is
+// shown, and the next activity follows it as it is made.
 void cog_android_apply_text_input(const cog_window_changes *changes);
-// Whether text input is on, as the last changes applied set it: what the field follows. From any thread.
-bool cog_android_text_input_enabled(void);
+// The InputType of text input's kind, as the last changes applied set it, 0 while it is off: what the field follows.
+// From any thread.
+int32_t cog_android_text_input_type(void);
 
-// CogActivity's natives for its field, rows of activity.c's table: textInputEnabled, textEdited and actionKeyPressed.
-jboolean cog_android_native_text_input_enabled(JNIEnv *env, jclass cog_activity);
+// CogActivity's natives for its field, rows of activity.c's table: textInputType, textEdited and actionKeyPressed.
+jint cog_android_native_text_input_type(JNIEnv *env, jclass cog_activity);
 void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted);
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif

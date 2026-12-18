@@ -33,11 +33,6 @@ DBusMessage *dbus_message_new_method_return(DBusMessage *method_call);
 DBusMessage *dbus_message_new_signal(const char *path, const char *interface, const char *name);
 dbus_bool_t dbus_message_is_method_call(DBusMessage *message, const char *interface, const char *method);
 dbus_bool_t dbus_message_get_no_reply(DBusMessage *message);
-void dbus_message_iter_init_append(DBusMessage *message, DBusMessageIter *iter);
-dbus_bool_t dbus_message_iter_open_container(DBusMessageIter *iter, int type, const char *contained_signature,
-                                             DBusMessageIter *sub);
-dbus_bool_t dbus_message_iter_close_container(DBusMessageIter *iter, DBusMessageIter *sub);
-dbus_bool_t dbus_message_iter_append_basic(DBusMessageIter *iter, int type, const void *value);
 
 // DBUS_NAME_FLAG_DO_NOT_QUEUE, and request_name's answer for a name taken.
 constexpr unsigned standin_name_flag_do_not_queue = 4;
@@ -58,8 +53,12 @@ constexpr int standin_name_primary_owner = 1;
     X(dbus_message_is_method_call)                                                                                     \
     X(dbus_message_iter_append_basic)                                                                                  \
     X(dbus_message_iter_close_container)                                                                               \
+    X(dbus_message_iter_get_basic)                                                                                     \
+    X(dbus_message_iter_init)                                                                                          \
     X(dbus_message_iter_init_append)                                                                                   \
+    X(dbus_message_iter_next)                                                                                          \
     X(dbus_message_iter_open_container)                                                                                \
+    X(dbus_message_iter_recurse)                                                                                       \
     X(dbus_message_new_method_return)                                                                                  \
     X(dbus_message_new_signal)                                                                                         \
     X(dbus_message_unref)                                                                                              \

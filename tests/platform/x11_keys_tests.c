@@ -495,7 +495,7 @@ static int ask_text_input = -1;
 static void update_typing(void *) {
     focused_in_update = cog_has_window_focus();
     if (ask_text_input < 0) return;
-    cog_set_text_input_enabled(ask_text_input);
+    cog_set_text_input(ask_text_input ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     ask_text_input = -1;
 }
 

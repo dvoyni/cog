@@ -6,6 +6,7 @@
 #define COG_PLATFORM_LINUX_IBUS_H
 
 #include "platform/linux/dbus.h"
+#include "cog.h"
 
 #include <xkbcommon/xkbcommon.h>
 
@@ -24,14 +25,18 @@
 constexpr uint32_t cog_ibus_release_mask = 1u << 30;
 constexpr uint32_t cog_ibus_capability_focus = 1u << 3;
 
+// IBUS_INPUT_HINT_PRIVATE, among the hints of an input context's content type: a password's.
+constexpr uint32_t cog_ibus_hint_private = 1u << 11;
+
 // How long, in the loop's time, a key IBus holds waits for its answer before it goes through, and IBus counts as gone
 // until text input next turns on.
 constexpr double cog_ibus_answer_timeout = 0.2;
 
-// Text input turned on: looks IBus up again, as its clients find it: its portal on the session bus, then IBUS_ADDRESS,
-// then the address file named after the machine and the display, an input context made on the first that answers.
-// Until then, and while it answers, keys are held.
-void cog_ibus_turn_on(void);
+// Text input turned on of kind: looks IBus up again, as its clients find it: its portal on the session bus, then
+// IBUS_ADDRESS, then the address file named after the machine and the display, an input context made on the first that
+// answers, with the kind's content type. Until then, and while it answers, keys are held. Turned to another kind while
+// on, it sets the input context's content type, once there is one.
+void cog_ibus_turn_on(cog_text_input kind);
 
 // Text input turned off: what IBus has answered is read, the keys still held go through, and the input context is
 // let go with its connection, so that the next turn_on looks IBus up again.

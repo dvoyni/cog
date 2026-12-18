@@ -6,7 +6,6 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.DisplayCutout;
 import android.view.KeyEvent;
@@ -32,8 +31,8 @@ import java.nio.charset.StandardCharsets;
  * code, Input and Window).
  */
 public class CogActivity extends NativeActivity {
-    /** Whether cog has text input on, which the field follows. */
-    private static native boolean textInputEnabled();
+    /** The InputType of the kind cog has text input on with, which the field follows; 0 while it is off. */
+    private static native int textInputType();
 
     /**
      * Tells cog that the field's committed text changed from what it was last told: deleted code points went from its
@@ -56,6 +55,9 @@ public class CogActivity extends NativeActivity {
 
     /** Whether the field follows text input on: enabled, focused and the keyboard shown over it. */
     private boolean typing;
+
+    /** The input type the field was given last, while typing. */
+    private int typingType;
 
     /** The field's committed text as cog was last told it. */
     private String toldText = "";
@@ -121,9 +123,8 @@ public class CogActivity extends NativeActivity {
                 return connection == null ? null : new FieldConnection(connection);
             }
         };
-        // No suggestions, so a Latin keyboard commits each letter as it is typed; no extract UI, which in landscape
-        // would cover the window with a field of its own.
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // No extract UI, which in landscape would cover the window with a field of its own. The input type is the
+        // kind's, which cog gives as text input turns on.
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         field.setEnabled(false);
@@ -169,22 +170,33 @@ public class CogActivity extends NativeActivity {
     }
 
     /**
-     * Makes the field follow text input on or off, on the UI thread: cog calls it from its own, through JNI, as text
-     * input turns on or off. On, the field is emptied, enabled and focused, and the keyboard shown over it; off, the
-     * keyboard is hidden and the field disabled, its composition dropped untold.
+     * Makes the field follow text input on, off or to another kind, on the UI thread: cog calls it from its own,
+     * through JNI, as text input changes. On, the field is emptied, given the kind's input type, enabled and focused,
+     * and the keyboard shown over it; another kind while on gives the field its input type and restarts the keyboard's
+     * input, since the input connection reads the type as it is made; off, the keyboard is hidden and the field
+     * disabled, its composition dropped untold.
      */
     public void followTextInput() {
         getMainExecutor().execute(new Runnable() {
             @Override
             public void run() {
-                boolean enabled = textInputEnabled();
+                int type = textInputType();
+                boolean enabled = type != 0;
+                InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+                if (enabled && typing && type != typingType) {
+                    typingType = type;
+                    field.setInputType(type);
+                    keyboard.restartInput(field);
+                    return;
+                }
                 if (enabled == typing) {
                     return;
                 }
-                InputMethodManager keyboard = getSystemService(InputMethodManager.class);
                 if (enabled) {
                     toldText = "";
                     field.setText("");
+                    typingType = type;
+                    field.setInputType(type);
                     field.setEnabled(true);
                     field.setFocusableInTouchMode(true);
                     field.requestFocus();
