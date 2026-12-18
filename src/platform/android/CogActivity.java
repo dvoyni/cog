@@ -62,12 +62,13 @@ public class CogActivity extends NativeActivity {
 
     /**
      * Tells cog what covers the window's edges, in pixels: the display cutout's left, top, right and bottom insets,
-     * then the visible system bars', then the size of the window they are for, its metrics, 0 by 0 where Android does
-     * not tell it, as at API 29, then the decor view's size laid out with them, 0 by 0 until its layout.
+     * then the visible system bars', then the on-screen keyboard's bottom one, then the size of the window they are
+     * for, its metrics, 0 by 0 where Android does not tell it, as at API 29, then the decor view's size laid out with
+     * them, 0 by 0 until its layout.
      */
     private static native void insetsChanged(int cutoutLeft, int cutoutTop, int cutoutRight, int cutoutBottom,
-            int barsLeft, int barsTop, int barsRight, int barsBottom, int windowWidth, int windowHeight,
-            int laidOutWidth, int laidOutHeight);
+            int barsLeft, int barsTop, int barsRight, int barsBottom, int keyboardBottom, int windowWidth,
+            int windowHeight, int laidOutWidth, int laidOutHeight);
 
     /** The insets Android applied to the window last, null before the first, and the window's metrics then. */
     private WindowInsets appliedInsets;
@@ -236,8 +237,9 @@ public class CogActivity extends NativeActivity {
 
     /**
      * Tells cog the display cutout's and the visible system bars' insets, without the gesture zones or the keyboard,
-     * with the window's metrics and the view's size laid out. API 29 lacks both: it gives the cutout's safe insets, the
-     * system window insets with the keyboard left out of the bottom one by the stable inset, the navigation bar's, and
+     * then the keyboard's own at the bottom, with the window's metrics and the view's size laid out. API 29 lacks
+     * them: it gives the cutout's safe insets, the system window insets with the keyboard left out of the bottom one by
+     * the stable inset, the navigation bar's, the keyboard's as the bottom system window inset less the stable one, and
      * no sizes.
      */
     @SuppressWarnings("deprecation")
@@ -245,8 +247,9 @@ public class CogActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
             insetsChanged(cutout.left, cutout.top, cutout.right, cutout.bottom, bars.left, bars.top, bars.right,
-                    bars.bottom, windowWidth, windowHeight, laidOutWidth, laidOutHeight);
+                    bars.bottom, keyboard.bottom, windowWidth, windowHeight, laidOutWidth, laidOutHeight);
             return;
         }
         DisplayCutout cutout = insets.getDisplayCutout();
@@ -254,7 +257,8 @@ public class CogActivity extends NativeActivity {
                 cutout != null ? cutout.getSafeInsetRight() : 0, cutout != null ? cutout.getSafeInsetBottom() : 0,
                 insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(),
-                Math.min(insets.getSystemWindowInsetBottom(), insets.getStableInsetBottom()), 0, 0, 0, 0);
+                Math.min(insets.getSystemWindowInsetBottom(), insets.getStableInsetBottom()),
+                Math.max(insets.getSystemWindowInsetBottom() - insets.getStableInsetBottom(), 0), 0, 0, 0, 0);
     }
     /**
      * The field's input connection, which applies the keyboard's Del itself: as a key event it would go on to

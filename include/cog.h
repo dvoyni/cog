@@ -247,6 +247,7 @@ COG_API COG_THREADSAFE bool     cog_is_window_created(void);
 COG_API COG_THREADSAFE cog_size cog_get_window_size(void);
 COG_API COG_THREADSAFE bool     cog_is_window_fullscreen(void);
 COG_API COG_THREADSAFE cog_rect cog_get_window_safe_area(void);   // pixels not covered by notches, rounded corners or system bars
+COG_API COG_THREADSAFE cog_rect cog_get_window_keyboard_area(void);   // pixels the on-screen keyboard covers; empty where none shows
 
 // Cursor; does not create the window
 typedef enum cog_cursor {
