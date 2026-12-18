@@ -2,8 +2,9 @@
 // a 640 by 200 target under an orthographic camera of one unit a pixel, eight steps a second, one update each, whose
 // update takes the input, keeps its interactions and lays the tree out: presses, releases, clicks and double clicks,
 // long presses, cancels, hovering and its dwell, what takes the pointer and what lets it through, the states hovered
-// and pressed, touch, cog_ui_get_window_rect, cog_ui_get_target_at and cog_test_ui_click, the settings, and offset
-// sliding an element with what is inside it.
+// and pressed, touch, cog_ui_get_window_rect, cog_ui_get_target_at and cog_test_ui_click, the settings, offset
+// sliding an element with what is inside it, drags and their drop targets, cameras tried topmost down and a panel in 3D
+// hit by the camera's ray, and the cursor's shape.
 //
 // Go's pointer tests at 6986f91c (libs/ui/interface_test.go, hover_test.go, longpress_test.go and the double clicks and
 // lost holds of hold_test.go) are each named where they are ported, with where cog changed. Throughout: cog has no IDs,
@@ -131,16 +132,18 @@ static void click(float x, float y) {
 
 // ---- what was told
 
-// An interaction a test expects.
+// An interaction a test expects, a drag's with what moved and what it is over.
 typedef struct want {
     cog_entity entity;
     cog_ui_interaction_kind kind;
     uint8_t button;
     float x, y;
+    float moved_x, moved_y;
+    cog_entity over;
 } want;
 
-static const char *const kind_names[] = {"DOWN", "UP",  "CLICK",  "DOUBLE_CLICK", "LONG_PRESS",
-                                         "IN",   "OUT", "CANCEL", "DWELL"};
+static const char *const kind_names[] = {"DOWN",  "UP",       "CLICK",     "DOUBLE_CLICK", "LONG_PRESS", "IN",   "OUT",
+                                         "CANCEL", "DWELL",   "FOCUS_IN",  "FOCUS_OUT",    "DRAG_START", "DRAG", "DRAG_END"};
 
 static bool is_hovering(uint8_t kind) {
     return kind == COG_UI_IN || kind == COG_UI_OUT || kind == COG_UI_DWELL;
@@ -157,20 +160,23 @@ static bool told_of(const want *wants, uint32_t count, bool all, const char *fil
         const want *w = matched < count ? &wants[matched] : nullptr;
         matched++;
         if (!w || !same_entity(w->entity, t->entity) || w->kind != t->kind || w->button != t->button ||
-            w->x != t->position.x || w->y != t->position.y)
+            w->x != t->position.x || w->y != t->position.y || w->moved_x != t->moved.x || w->moved_y != t->moved.y ||
+            !same_entity(w->over, t->over))
             same_list = false;
     }
     if (same_list && matched == count) return true;
-    char message[1536];
+    char message[4096];
     int at = snprintf(message, sizeof message, "told of:");
     for (uint32_t i = 0; i < told_count && at < (int)sizeof message; i++)
-        at += snprintf(message + at, sizeof message - (size_t)at, " %u %s %u (%g, %g);", told[i].entity.index,
-                       kind_names[told[i].kind], told[i].button, (double)told[i].position.x,
-                       (double)told[i].position.y);
+        at += snprintf(message + at, sizeof message - (size_t)at, " %u %s %u (%g, %g) moved (%g, %g) over %u;",
+                       told[i].entity.index, kind_names[told[i].kind], told[i].button, (double)told[i].position.x,
+                       (double)told[i].position.y, (double)told[i].moved.x, (double)told[i].moved.y,
+                       told[i].over.index);
     at += snprintf(message + at, sizeof message - (size_t)at, " want:");
     for (uint32_t i = 0; i < count && at < (int)sizeof message; i++)
-        at += snprintf(message + at, sizeof message - (size_t)at, " %u %s %u (%g, %g);", wants[i].entity.index,
-                       kind_names[wants[i].kind], wants[i].button, (double)wants[i].x, (double)wants[i].y);
+        at += snprintf(message + at, sizeof message - (size_t)at, " %u %s %u (%g, %g) moved (%g, %g) over %u;",
+                       wants[i].entity.index, kind_names[wants[i].kind], wants[i].button, (double)wants[i].x,
+                       (double)wants[i].y, (double)wants[i].moved_x, (double)wants[i].moved_y, wants[i].over.index);
     return test_check(false, file, line, message);
 }
 
@@ -1217,3 +1223,585 @@ static void staying_still(void) {
 }
 
 POINTER_TEST(ui_input_and_update_of_a_still_screen_under_a_resting_pointer_stamp_nothing, staying_still)
+
+// ---- drags
+// Go's drag tests at 6986f91c (libs/ui/hold_test.go, and the drags of longpress_test.go and hover_test.go), each named
+// where it is ported. Throughout: a drag's interactions carry no press position, which the game keeps from its
+// COG_UI_DOWN; a target gone or disabled cancels its hold in cog, so Go's drag carrying on with the last rectangle of
+// an element gone, TestADragThatOutlivesItsElementCarriesOnWithTheLastRectangleItHad, and the "gone" case of
+// TestWhetherAButtonDragsIsSettledAsItIsPressed are a cancel; and with one window, TestADragFollowsThePointerOfItsWindow
+// has nothing to port.
+
+// The left button's drag interaction of kind on entity, the pointer at x, y, moved by moved_x, moved_y, over over.
+static want dragging(cog_entity entity, cog_ui_interaction_kind kind, float x, float y, float moved_x, float moved_y,
+                     cog_entity over) {
+    return (want){entity, kind, COG_MOUSE_LEFT, x, y, moved_x, moved_y, over};
+}
+
+// Go's placeDraggables: place_boxes', the boxes COG_UI_DRAGGABLE.
+static void place_draggables(cog_entity root, uint32_t count, cog_entity *boxes) {
+    place_boxes(root, count, boxes);
+    for (uint32_t i = 0; i < count; i++) element_of(boxes[i])->flags |= COG_UI_DRAGGABLE;
+}
+
+// Go's TestADragIsToldOfInEveryUpdateFromThatItBeginsInToThatBeforeItsRelease, TestADragThatNoUpdateEndsWithBeginsAndEnds
+// and TestADraggableElementReleasedWithinTheThresholdIsClicked: outside the window the pointer is over nothing.
+
+static void dragging_each_update(void) {
+    cog_entity boxes[3];
+    place_draggables(make_ui(), 3, boxes);
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5));
+    // Four points are no drag.
+    point_to(9, 5);
+    STEP_TOLD_NONE(false);
+    // Moves are handled together, and the movement is all since the press.
+    point_to(12, 5);
+    point_to(15, 7);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 15, 7, 0, 0, boxes[1]),
+              dragging(boxes[0], COG_UI_DRAG, 15, 7, 10, 2, boxes[1]));
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 15, 7, 0, 0, boxes[1]));
+    // Back where it was pressed it is a drag still, over the dragged box, and outside the window too, over nothing.
+    point_to(6, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 6, 5, -9, -2, boxes[0]));
+    point_to(-10, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, -10, 5, -16, 0, (cog_entity){}));
+    release(COG_MOUSE_LEFT, 6, 6);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_END, 6, 6, 16, 1, boxes[0]), of_left(boxes[0], COG_UI_UP, 6, 6));
+    STEP_TOLD_NONE(false);
+
+    // Released past the threshold in the update of its press, as a flick is, it begins and ends.
+    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    release(COG_MOUSE_LEFT, 25, 5);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 5, 5), dragging(boxes[0], COG_UI_DRAG_START, 25, 5, 0, 0, boxes[2]),
+              dragging(boxes[0], COG_UI_DRAG_END, 25, 5, 20, 0, boxes[2]), of_left(boxes[0], COG_UI_UP, 25, 5));
+
+    // Released within the threshold, it is clicked.
+    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 2, 2);
+    release(COG_MOUSE_LEFT, 6, 2);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 2), of_left(boxes[0], COG_UI_UP, 6, 2),
+              of_left(boxes[0], COG_UI_CLICK, 6, 2));
+}
+
+POINTER_TEST(ui_tells_of_a_drag_in_every_update_from_its_start_to_its_release, dragging_each_update)
+
+// Go's TestOnlyTheHoldingElementDragsAndOnlyOneThatIsDraggable: what is inside a draggable target and no target, a
+// colour panel here, gives it its press and its drag, and a target inside it that is not draggable drags nothing.
+
+static void dragging_only_the_holder(void) {
+    cog_entity root = make_ui();
+    cog_ui_element shape = button(0, 0, 100, 100);
+    shape.flags |= COG_UI_DRAGGABLE;
+    cog_entity draggable = element(root, shape);
+    cog_entity inside = element(draggable, button(0, 0, 10, 10));
+    element(draggable, panel(20, 0, 10, 10));
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    STEP_TOLD(of_left(inside, COG_UI_DOWN, 5, 5));
+    point_to(55, 5);
+    STEP_TOLD_NONE(false);
+    release(COG_MOUSE_LEFT, 55, 5);
+    STEP_TOLD(of_left(inside, COG_UI_UP, 55, 5));
+
+    press(COG_MOUSE_LEFT, 25, 5);
+    STEP_TOLD(of_left(draggable, COG_UI_DOWN, 25, 5));
+    point_to(75, 5);
+    STEP_TOLD(dragging(draggable, COG_UI_DRAG_START, 75, 5, 0, 0, draggable),
+              dragging(draggable, COG_UI_DRAG, 75, 5, 50, 0, draggable));
+}
+
+POINTER_TEST(ui_drags_only_the_holding_target_and_only_one_that_is_draggable, dragging_only_the_holder)
+
+// Go's TestEachButtonDragsOnItsOwn: each told of its own movement, the first pressed first.
+
+static void dragging_each_button(void) {
+    cog_entity boxes[2];
+    place_draggables(make_ui(), 2, boxes);
+    CHECK(cog_test_step());
+    press(COG_MOUSE_RIGHT, 8, 5);
+    press(COG_MOUSE_MIDDLE, 12, 5);
+    CHECK(cog_test_step());
+    point_to(13, 5);
+    STEP_TOLD(((want){boxes[0], COG_UI_DRAG_START, COG_MOUSE_RIGHT, 13, 5, 0, 0, boxes[1]}),
+              ((want){boxes[0], COG_UI_DRAG, COG_MOUSE_RIGHT, 13, 5, 5, 0, boxes[1]}));
+    point_to(25, 5);
+    STEP_TOLD(((want){boxes[0], COG_UI_DRAG, COG_MOUSE_RIGHT, 25, 5, 12, 0, {}}),
+              ((want){boxes[1], COG_UI_DRAG_START, COG_MOUSE_MIDDLE, 25, 5, 0, 0, {}}),
+              ((want){boxes[1], COG_UI_DRAG, COG_MOUSE_MIDDLE, 25, 5, 13, 0, {}}));
+}
+
+POINTER_TEST(ui_drags_each_button_on_its_own, dragging_each_button)
+
+// Go's TestADragIsToldOfInTheUnitsOfTheScreen: the threshold in window pixels, what is told in the root's units, under
+// a camera of height 100, two pixels to a unit. Changed: a root is the camera's child in cog, so a camera that moves
+// moves its roots with it, and the drag goes on in their units as before.
+
+static void dragging_in_units(void) {
+    cog_entity boxes[1];
+    place_draggables(make_ui(), 1, boxes);
+    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->height = 100;
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 4, 4);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 2));
+    point_to(8, 4);
+    STEP_TOLD_NONE(false);
+    point_to(14, 4);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 7, 2, 0, 0, boxes[0]),
+              dragging(boxes[0], COG_UI_DRAG, 7, 2, 5, 0, boxes[0]));
+    ((cog_transform *)cog_entity_write(scene_world, scene_camera, cog_transform_component()))->position.x = 100;
+    point_to(16, 4);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 8, 2, 1, 0, boxes[0]));
+}
+
+POINTER_TEST(ui_tells_of_a_drag_in_its_roots_units, dragging_in_units)
+
+// Go's TestADragsDropTargetIsTheTargetUnderThePointer: a disabled target, what is none, nothing, what is laid out under
+// the pointer, and what lies beneath one that lets the pointer through.
+
+static cog_entity last_over(void) {
+    return told_count ? told[told_count - 1].over : (cog_entity){};
+}
+
+static void dropping(void) {
+    cog_entity root = make_ui();
+    cog_entity boxes[1];
+    place_draggables(root, 1, boxes);
+    cog_ui_element shape = button(20, 0, 10, 10);
+    shape.states = COG_UI_DISABLED;
+    cog_entity disabled = element(root, shape);
+    element(root, panel(30, 0, 10, 10));
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    point_to(25, 5);
+    CHECK(cog_test_step());
+    CHECK(same_entity(disabled, last_over()));
+    point_to(35, 5);
+    CHECK(cog_test_step());
+    CHECK(!last_over().index);
+    point_to(500, 5);
+    CHECK(cog_test_step());
+    CHECK(!last_over().index);
+    // Laid out by an update, it is under the pointer in the next.
+    cog_entity above = element(root, button(20, 0, 10, 10));
+    point_to(25, 5);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK(same_entity(above, last_over()));
+    element_of(above)->flags |= COG_UI_PASS_POINTER;
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK(same_entity(disabled, last_over()));
+}
+
+POINTER_TEST(ui_gives_a_drag_the_target_under_the_pointer_as_its_drop_target, dropping)
+
+// Go's TestWhetherAButtonDragsIsSettledAsItIsPressed, its cases cog has: no longer draggable, and moved from under the
+// pointer; and pressed while it was not draggable, it never drags.
+
+static void settling_at_the_press(void) {
+    cog_entity boxes[1];
+    place_draggables(make_ui(), 1, boxes);
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    element_of(boxes[0])->flags &= ~(uint32_t)COG_UI_DRAGGABLE;
+    point_to(20, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 20, 5, 0, 0, (cog_entity){}), dragging(boxes[0], COG_UI_DRAG, 20, 5, 15, 0, (cog_entity){}));
+    release(COG_MOUSE_LEFT, 20, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_END, 20, 5, 0, 0, (cog_entity){}), of_left(boxes[0], COG_UI_UP, 20, 5));
+
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    element_of(boxes[0])->flags |= COG_UI_DRAGGABLE;
+    CHECK(cog_test_step());
+    point_to(20, 5);
+    STEP_TOLD_NONE(false);
+    release(COG_MOUSE_LEFT, 20, 5);
+    STEP_TOLD(of_left(boxes[0], COG_UI_UP, 20, 5));
+
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    element_of(boxes[0])->edges.left = 100;
+    CHECK(cog_test_step());
+    point_to(20, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_START, 20, 5, 0, 0, (cog_entity){}), dragging(boxes[0], COG_UI_DRAG, 20, 5, 15, 0, (cog_entity){}));
+}
+
+POINTER_TEST(ui_settles_whether_a_hold_drags_as_it_is_pressed, settling_at_the_press)
+
+// Go's TestTheDragThresholdIsSet: 2 points, and 0 for 4.
+
+static void setting_the_threshold(void) {
+    cog_entity boxes[1];
+    place_draggables(make_ui(), 1, boxes);
+    cog_ui_set_settings(ui, &(cog_ui_settings){.drag_threshold = 2});
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    point_to(7, 5);
+    STEP_TOLD_NONE(false);
+    point_to(5, 7.1f);
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(2, told_count);
+
+    cog_ui_set_settings(ui, &(cog_ui_settings){});
+    release(COG_MOUSE_LEFT, 5, 5);
+    press(COG_MOUSE_LEFT, 5, 5);
+    CHECK(cog_test_step());
+    point_to(5, 8.9f);
+    STEP_TOLD_NONE(false);
+}
+
+POINTER_TEST(ui_starts_a_drag_past_the_drag_threshold_set, setting_the_threshold)
+
+// Go's TestALostHoldEndsWithOneCancel, dragged and not, its cases cog has: the release made up as the window's focus is
+// lost, and the element disabled.
+
+static void losing_drags(void) {
+    cog_entity boxes[2];
+    place_draggables(make_ui(), 2, boxes);
+    CHECK(cog_test_step());
+    for (int lose_focus = 0; lose_focus < 2; lose_focus++) {
+        for (int dragged = 0; dragged < 2; dragged++) {
+            float x = dragged ? 15 : 6;
+            press(COG_MOUSE_RIGHT, 5, 5);
+            CHECK(cog_test_step());
+            point_to(x, 5);
+            CHECK(cog_test_step());
+            if (lose_focus) {
+                cog_test_window_focus(false);
+            } else {
+                element_of(boxes[0])->states = COG_UI_DISABLED;
+                CHECK(cog_test_step());
+            }
+            STEP_TOLD(of_right(boxes[0], COG_UI_CANCEL, x, 5));
+            cog_test_window_focus(true);
+            element_of(boxes[0])->states = 0;
+            release(COG_MOUSE_RIGHT, 5, 5);
+            STEP_TOLD_NONE(false);
+        }
+    }
+}
+
+POINTER_TEST(ui_ends_a_lost_drag_with_one_cancel, losing_drags)
+
+// Go's TestADragIsNoPartOfADoubleClick: the drag after a click ends with its up, and the click after it is a first.
+
+static void dragging_between_clicks(void) {
+    cog_entity boxes[1];
+    place_draggables(make_ui(), 1, boxes);
+    CHECK(cog_test_step());
+    point_to(2, 5);
+    CHECK(cog_test_step());
+    click(2, 5);
+    press(COG_MOUSE_LEFT, 2, 5);
+    release(COG_MOUSE_LEFT, 8, 5);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 5), of_left(boxes[0], COG_UI_UP, 2, 5),
+              of_left(boxes[0], COG_UI_CLICK, 2, 5), of_left(boxes[0], COG_UI_DOWN, 2, 5),
+              dragging(boxes[0], COG_UI_DRAG_START, 8, 5, 0, 0, boxes[0]),
+              dragging(boxes[0], COG_UI_DRAG_END, 8, 5, 6, 0, boxes[0]), of_left(boxes[0], COG_UI_UP, 8, 5));
+    click(2, 5);
+    STEP_TOLD(of_left(boxes[0], COG_UI_DOWN, 2, 5), of_left(boxes[0], COG_UI_UP, 2, 5),
+              of_left(boxes[0], COG_UI_CLICK, 2, 5));
+}
+
+POINTER_TEST(ui_takes_no_drag_as_part_of_a_double_click, dragging_between_clicks)
+
+// Go's TestALongPressMovedPastTheThresholdDragsADraggableTarget, the drag going on as one of
+// TestAHoldKeptStillForTheLongPressTimeIsALongPressAndNoClick, and TestAButtonHeldOnAnElementLeavesWhatIsHoveredToThePointer
+// with its drag: what is dragged over is hovered, told before the drag.
+
+static void dragging_after_a_long_press(void) {
+    cog_entity boxes[3];
+    place_draggables(make_ui(), 3, boxes);
+    cog_ui_set_settings(ui, &(cog_ui_settings){.long_press_time = 0.5f});
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    for (int i = 0; i < 4; i++) CHECK(cog_test_step());
+    STEP_TOLD(of_left(boxes[0], COG_UI_LONG_PRESS, 5, 5));
+    point_to(15, 5);
+    STEP_TOLD_ALL(hovering(boxes[0], COG_UI_OUT, 15, 5), hovering(boxes[1], COG_UI_IN, 15, 5),
+                  dragging(boxes[0], COG_UI_DRAG_START, 15, 5, 0, 0, boxes[1]),
+                  dragging(boxes[0], COG_UI_DRAG, 15, 5, 10, 0, boxes[1]));
+    for (int i = 0; i < 5; i++) STEP_TOLD(dragging(boxes[0], COG_UI_DRAG, 15, 5, 0, 0, boxes[1]));
+    release(COG_MOUSE_LEFT, 25, 5);
+    STEP_TOLD(dragging(boxes[0], COG_UI_DRAG_END, 25, 5, 10, 0, boxes[2]), of_left(boxes[0], COG_UI_UP, 25, 5));
+}
+
+POINTER_TEST(ui_drags_a_draggable_target_moved_past_the_threshold_after_a_long_press, dragging_after_a_long_press)
+
+// ---- cameras and free roots
+// Go's cameras are its trees' screens, tried topmost down; cog's are its cameras, and a free root, a panel in the 3D
+// world, is hit where the camera's ray meets its plane.
+
+// A perspective camera at z 10 looking down -Z, of order, drawing onto what the scene's own camera drew, on layers.
+static cog_entity perspective_camera(int32_t order, uint32_t layers) {
+    const cog_transform transform = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
+    const cog_camera camera = {
+        .projection = COG_CAMERA_PERSPECTIVE, .order = order, .layers = layers, .keep_color = true};
+    return node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                     (const void *const[]){&transform, &camera}, 2);
+}
+
+// A free root, a target 200 by 100 showing a colour, centred at position, turned by turn about Y, a hundredth of a world
+// unit to a unit, drawn on layers.
+static cog_entity panel_in_3d(cog_vec3 position, float turn, uint32_t layers) {
+    cog_ui_element shape = {.width = 200, .height = 100, .color = green, .flags = COG_UI_TARGET};
+    const cog_transform transform = {position, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, turn),
+                                     {0.01f, 0.01f, 0.01f}};
+    const cog_visibility visibility = {.visible = true, .layers = layers};
+    return node_with((cog_entity){},
+                     (const cog_component[]){cog_ui_element_component(), cog_transform_component(),
+                                             cog_visibility_component()},
+                     (const void *const[]){&shape, &transform, &visibility}, 3);
+}
+
+// Whether the last update told of a press, release and click on entity, each at x, y within a thousandth, and nothing
+// else but the pointer's arriving and leaving.
+static bool clicked_near(cog_entity entity, float x, float y) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < told_count; i++) {
+        if (is_hovering(told[i].kind)) continue;
+        if (!same_entity(told[i].entity, entity) || told[i].kind != (uint8_t)count++ ||
+            fabsf(told[i].position.x - x) > 1e-3f || fabsf(told[i].position.y - y) > 1e-3f) {
+            printf("told of %u kind %u at (%g, %g)\n", told[i].entity.index, told[i].kind,
+                   (double)told[i].position.x, (double)told[i].position.y);
+            return false;
+        }
+    }
+    return count == 3;
+}
+
+static void clicking_in_3d(void) {
+    cog_entity root = make_ui();
+    cog_entity camera = perspective_camera(1, 2);
+    // Turned, so it is foreshortened.
+    cog_entity panel = panel_in_3d((cog_vec3){0, 0, 0}, 0.4f, 2);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    // At its centre's projected position, the click is at its centre.
+    cog_vec2 centre;
+    CHECK(cog_camera_get_target_pixel(scene, camera, (cog_vec3){0, 0, 0}, &centre));
+    CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
+    click(centre.x, centre.y);
+    CHECK(cog_test_step());
+    CHECK(clicked_near(panel, 100, 50));
+    // At its top left corner's, a hair inside, the click is there.
+    cog_vec2 corner;
+    cog_vec3 top_left = cog_mat4_transform_point(cog_entity_world_transform(scene_world, panel),
+                                                 (cog_vec3){-99.9f, 49.9f, 0});
+    CHECK(cog_camera_get_target_pixel(scene, camera, top_left, &corner));
+    for (int i = 0; i < 5; i++) CHECK(cog_test_step());
+    click(corner.x, corner.y);
+    CHECK(cog_test_step());
+    CHECK(clicked_near(panel, 0.1f, 0.1f));
+    // Its window rectangle holds both, and cog_test_ui_click clicks it.
+    cog_rect rect = cog_ui_get_window_rect(ui, panel);
+    CHECK(rect.x <= corner.x && rect.y <= corner.y && rect.x + rect.w > centre.x && rect.y + rect.h > centre.y);
+    CHECK(cog_test_ui_click(ui, panel));
+    CHECK(cog_test_step());
+    CHECK_EQ_UINT(COG_UI_CLICK, told[told_count - 1].kind);
+    // Past its corner, nothing.
+    CHECK(!cog_ui_get_target_at(ui, (cog_vec2){corner.x - 2, corner.y - 2}).index);
+
+    // The nearer of two is hit, though earlier in the tree.
+    cog_entity nearer = panel;
+    cog_entity farther = panel_in_3d((cog_vec3){0, 0, -1}, 0, 2);
+    CHECK(cog_test_step());
+    CHECK(same_entity(nearer, cog_ui_get_target_at(ui, centre)));
+    ((cog_transform *)cog_entity_write(scene_world, farther, cog_transform_component()))->position.z = 1;
+    CHECK(same_entity(farther, cog_ui_get_target_at(ui, centre)));
+    destroy(farther);
+    CHECK(cog_test_step());
+
+    // Cameras are tried topmost down: a target under the scene's own camera, of order 0, lies beneath the panel's,
+    // until the panel's camera draws first.
+    cog_entity beneath = element(root, button(0, 0, target_width, target_height));
+    CHECK(cog_test_step());
+    CHECK(same_entity(panel, cog_ui_get_target_at(ui, centre)));
+    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->order = -1;
+    CHECK(cog_test_step());
+    CHECK(same_entity(beneath, cog_ui_get_target_at(ui, centre)));
+    destroy(beneath);
+    // In sight, it keeps focus.
+    element_of(panel)->flags |= COG_UI_FOCUSABLE;
+    cog_ui_focus(ui, panel);
+    CHECK(cog_test_step());
+    CHECK(cog_test_step());
+    CHECK(same_entity(panel, cog_ui_get_focus(ui)));
+    // A camera whose layers do not show the panel gives it no pointer and no focus, nor does one drawing into a
+    // texture.
+    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->layers = 4;
+    CHECK(cog_test_step());
+    CHECK(!cog_ui_get_target_at(ui, centre).index);
+    CHECK(!cog_ui_get_window_rect(ui, panel).w);
+    CHECK(!cog_ui_get_focus(ui).index);
+    cog_gfx_texture texture = cog_gfx_texture_create(
+        cog_new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_RGBA8_SRGB, .size = {64, 64}, .render_target = true});
+    cog_camera *drawn = cog_entity_write(scene_world, camera, cog_camera_component());
+    drawn->layers = 2;
+    drawn->target = texture;
+    CHECK(cog_test_step());
+    CHECK(!cog_ui_get_target_at(ui, centre).index);
+    ((cog_camera *)cog_entity_write(scene_world, camera, cog_camera_component()))->target = (cog_gfx_texture){};
+    cog_gfx_texture_destroy(texture);
+}
+
+POINTER_TEST(ui_takes_a_click_and_keeps_focus_on_a_panel_in_3d_at_its_projected_position, clicking_in_3d)
+
+// ---- the cursor
+// Go's cursorshape_test.go, its cases cog has: cog's shapes are platform's, and an element takes its own with
+// COG_UI_OWN_CURSOR, in place of Go's Maybe; with one window and no lock, Go's leaving and locking are left out; and
+// cog's bare container lets the pointer through, so the one around the first boxes shows a colour.
+
+// The game's own shape, which ui gives back.
+static const cog_cursor game_cursor = COG_CURSOR_NOT_ALLOWED;
+
+// element with its own cursor, shape.
+static cog_ui_element with_cursor(cog_ui_element element, cog_cursor shape) {
+    element.flags |= COG_UI_OWN_CURSOR;
+    element.cursor = (uint8_t)shape;
+    return element;
+}
+
+// Go's TestTheCursorsShapeIsThatOfTheTopmostElementUnderThePointer.
+
+static void shaping_the_cursor(void) {
+    cog_entity root = make_ui();
+    cog_set_cursor(game_cursor);
+    cog_ui_element around = with_cursor(panel(0, 0, 100, 10), COG_CURSOR_MOVE);
+    cog_entity outer = element(root, around);
+    // Inherited, its own, and the arrow as its own.
+    element(outer, button(0, 0, 10, 10));
+    element(outer, with_cursor(button(10, 0, 10, 10), COG_CURSOR_TEXT));
+    element(outer, with_cursor(button(20, 0, 10, 10), COG_CURSOR_ARROW));
+    cog_ui_element disabled = {.flags = COG_UI_LEFT | COG_UI_TOP,
+                               .edges = {30, 0, 0, 0},
+                               .width = 10,
+                               .height = 10,
+                               .states = COG_UI_DISABLED};
+    element(element(element(outer, disabled), (cog_ui_element){.width = 10, .height = 10}), button(0, 0, 10, 10));
+    // A floating one takes its anchor's.
+    cog_ui_element floating = button(10, 0, 10, 10);
+    floating.flags |= COG_UI_FLOATING;
+    element(element(outer, button(40, 0, 10, 10)), floating);
+    element(root, button(100, 0, 10, 10));
+    // One beneath gives none where what lies over it has none.
+    element(root, with_cursor(button(110, 0, 10, 10), COG_CURSOR_WAIT));
+    element(root, button(110, 0, 10, 10));
+    element(root, with_cursor(button(120, 0, 10, 10), COG_CURSOR_WAIT));
+    cog_ui_element passing = with_cursor(button(120, 0, 10, 10), COG_CURSOR_CROSSHAIR);
+    passing.flags |= COG_UI_PASS_POINTER;
+    element(root, passing);
+    const struct {
+        float x;
+        cog_cursor want;
+    } cases[] = {
+        {5, COG_CURSOR_MOVE},   {15, COG_CURSOR_TEXT},   {25, COG_CURSOR_ARROW}, {35, COG_CURSOR_MOVE},
+        {45, COG_CURSOR_MOVE},  {55, COG_CURSOR_MOVE},   {95, COG_CURSOR_MOVE},  {105, game_cursor},
+        {115, game_cursor},     {125, COG_CURSOR_WAIT},  {200, game_cursor},
+    };
+    for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        point_to(cases[i].x, 5);
+        CHECK(cog_test_step());
+        if (cog_get_cursor() != cases[i].want) printf("at %g: %d\n", (double)cases[i].x, cog_get_cursor());
+        CHECK_EQ_INT(cases[i].want, cog_get_cursor());
+    }
+}
+
+POINTER_TEST(ui_gives_the_cursor_the_shape_of_the_topmost_element_under_the_pointer, shaping_the_cursor)
+
+// Go's TestWhileAButtonIsHeldTheCursorsShapeIsItsHolders and TestTheCursorsShapeIsFoundInTheTreesGiven: a holder's
+// shape as laid out now. Changed: a holder gone loses its hold in cog, so Go's shape it last had, and
+// TestAHoldersShapeIsKnownFromItsPress, are left out.
+
+static void holding_the_cursor(void) {
+    cog_entity root = make_ui();
+    cog_set_cursor(game_cursor);
+    cog_entity row = element(root, with_cursor((cog_ui_element){.width = 10, .height = 10}, COG_CURSOR_MOVE));
+    element(row, button(0, 0, 10, 10));
+    element(root, with_cursor(button(10, 0, 10, 10), COG_CURSOR_TEXT));
+    element(root, button(20, 0, 10, 10));
+    CHECK(cog_test_step());
+    press(COG_MOUSE_LEFT, 5, 5);
+    point_to(15, 5);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    // Of the first pressed of two.
+    press(COG_MOUSE_RIGHT, 15, 5);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_MOVE, cog_get_cursor());
+    // As it is laid out now.
+    element_of(row)->cursor = COG_CURSOR_WAIT;
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_WAIT, cog_get_cursor());
+    release(COG_MOUSE_LEFT, 15, 5);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    // A holder with none has none, whatever the pointer is over.
+    release(COG_MOUSE_RIGHT, 15, 5);
+    press(COG_MOUSE_LEFT, 25, 5);
+    point_to(15, 5);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(game_cursor, cog_get_cursor());
+    release(COG_MOUSE_LEFT, 15, 5);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+}
+
+POINTER_TEST(ui_gives_the_cursor_the_holders_shape_while_a_button_is_held, holding_the_cursor)
+
+// ---- hovering a field shows the text shape and leaving gives the game's back, the one it set last
+// A text field's own shape comes with the field; here an element whose own is the text shape stands for one.
+
+static void restoring_the_cursor(void) {
+    heard.text = "cursor 99 is no cog_cursor";
+    cog_on_log(hear, nullptr);
+    cog_entity root = make_ui();
+    cog_set_cursor(COG_CURSOR_CROSSHAIR);
+    cog_entity field = element(root, with_cursor(button(0, 0, 100, 20), COG_CURSOR_TEXT));
+    element(root, with_cursor(button(0, 30, 10, 10), (cog_cursor)99));
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    point_to(50, 10);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    CHECK_EQ_UINT(1, heard.count);
+    point_to(300, 100);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    // A shape that is no cog_cursor is none of its own.
+    point_to(5, 35);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_CROSSHAIR, cog_get_cursor());
+    // The game's shape set while ui shows its own is the one given back.
+    point_to(50, 10);
+    CHECK(cog_test_step());
+    cog_set_cursor(COG_CURSOR_HAND);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    point_to(300, 100);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    // A tap leaves, and destroying the ui gives the game's back too.
+    cog_test_touch_down(1, (cog_vec2){50, 10});
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    cog_test_touch_up(1);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    point_to(51, 10);
+    CHECK(cog_test_step());
+    CHECK_EQ_INT(COG_CURSOR_TEXT, cog_get_cursor());
+    cog_ui_destroy(ui);
+    ui = (cog_ui){};
+    CHECK_EQ_INT(COG_CURSOR_HAND, cog_get_cursor());
+    (void)field;
+}
+
+POINTER_TEST(ui_shows_a_fields_text_shape_while_hovered_and_gives_the_games_back_as_it_leaves, restoring_the_cursor)

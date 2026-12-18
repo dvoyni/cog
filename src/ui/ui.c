@@ -10,7 +10,8 @@
 // around that point; what it shows ui marks, so it takes away only what it derived. An element shows what the look for
 // the highest of its states replaces, its own, ui's and its parent's, with the material set nearest at or above it and
 // a copy of its setter's instance component. A free root's position is the game's. Its arrays are kept from update to
-// update, grown only, so a still screen allocates nothing either.
+// update, grown only, so a still screen allocates nothing either. Each update also keeps the cameras drawing into the
+// window, topmost first, through which the pointer reaches the roots, and sets the cursor's shape the elements give.
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
@@ -136,6 +137,7 @@ void cog_ui_destroy(cog_ui id) {
     if (!id.id) return;
     ui_object *u = cog_handle_retire(&objects, id.id, __func__);
     if (!u) return;
+    ui_give_cursor_back(u);
     uint32_t i = 0;
     while (created.objects[i] != u) i++;
     memmove(&created.objects[i], &created.objects[i + 1], (--created.count - i) * sizeof *created.objects);
@@ -149,6 +151,8 @@ void cog_ui_destroy(cog_ui id) {
     cog_free(u->items);
     cog_free(u->parents);
     cog_free(u->roots);
+    cog_free(u->window_cameras);
+    cog_free(u->seen);
     cog_free(u->interactions);
     cog_free(u);
 }
@@ -258,8 +262,9 @@ static void gather(ui_object *u, cog_entity root) {
     }
 }
 
-// The view of the roots under camera: its viewport in the window, or in its target texture, whose size gives its
-// pixels, in its units, and the window's safe area within it where it draws into the window.
+// The view of the roots under camera, an orthographic one: its viewport in the window, or in its target texture,
+// whose size gives its pixels, in its units, and the window's safe area within it where it draws into the window. Its
+// near plane is scene's default, -1000, where 0.
 static ui_view view_of(const cog_camera *camera) {
     cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : cog_get_window_size();
     cog_rect viewport = scene_camera_viewport(camera, size);
@@ -267,7 +272,8 @@ static ui_view view_of(const cog_camera *camera) {
     ui_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
                     .half = {viewport.w * unit / 2, viewport.h * unit / 2},
                     .pixels = 1 / unit,
-                    .viewport = viewport};
+                    .viewport = viewport,
+                    .depth = camera->near_plane ? -camera->near_plane : 1000};
     view.area = view.whole;
     if (!camera->target.id) {
         cog_rect safe = cog_get_window_safe_area();
@@ -578,7 +584,8 @@ static void slide(ui_object *u, uint32_t start, bool free_root) {
 }
 
 // Reads for each item of the root at start, the root index'th, what cog_ui_input's hit tests need of it, a parent's
-// before its children's, and ui's states as cog_ui_state holds them.
+// before its children's, and ui's states as cog_ui_state holds them. A cursor that is no cog_cursor counts as none of
+// its own, the first mistake an object meets logged.
 static void prepare(ui_object *u, uint32_t start, uint32_t root) {
     for (uint32_t i = start; i < start + u->items[start].length; i++) {
         ui_item *item = &u->items[i];
@@ -587,6 +594,14 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         item->root = root;
         // What takes focus is a target.
         item->flags = element->flags | (element->flags & COG_UI_FOCUSABLE ? COG_UI_TARGET : 0);
+        item->cursor = element->cursor;
+        if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
+            item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;
+            if (!u->logged)
+                cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: cursor %u is no cog_cursor, counted as none",
+                        item->entity.index, element->cursor);
+            u->logged = true;
+        }
         item->shows = element->sprite.id || element->text.id || !is_zero(element->color);
         item->disabled = (element->states & COG_UI_DISABLED) ||
                          (parent != UINT32_MAX && !(element->flags & COG_UI_FLOATING) && u->items[parent].disabled);
@@ -597,9 +612,23 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
     }
 }
 
-// Lays out the root gathered at start in view, slides and cuts each item, and records the root, which the window's
-// pointer reaches where takes_pointer says, under camera, an orthographic one's entity, {0} for a free root's.
-static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera, int32_t camera_order, bool takes_pointer) {
+// Where a free root's transform lies in its box's space, +Y down, before write_back derives what it shows: the pivot
+// of its own sprite, colour panel or text, where it shows one, else its own pivot, as write_back finds with no look. So
+// the pointer meets the root's plane where it lies from the layout's first hit tests, which come before write_back.
+static cog_vec2 free_root_anchor(ui_object *u, const ui_item *item) {
+    const cog_ui_element *element = item->element;
+    if (element->text.id && !element->sprite.id) return pivot_in(item->text, ui_text_get_info(element->text).style.pivot);
+    bool panel = !element->sprite.id && !is_zero(element->color);
+    if (!element->sprite.id && !panel) return anchor_of(item, true);
+    if (panel && !u->white.id) u->white = cog_gfx_sprite_get("cog:sprites/white");
+    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(panel ? u->white : element->sprite);
+    cog_rect rect = panel ? item->box.rect : fitted(item->box.content, info.size, fit_of(u, item));
+    return pivot_in(rect, info.desc.pivot);
+}
+
+// Lays out the root gathered at start in view, slides and cuts each item, and records the root, under camera, an
+// orthographic one's entity, {0} for a free root's.
+static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camera) {
     bool free_root = !camera.index;
     const cog_ui_element *element = u->items[start].element;
     ui_layout(&u->items[start],
@@ -607,12 +636,11 @@ static void lay_out(ui_object *u, uint32_t start, ui_view view, cog_entity camer
               free_root ? 0 : view.pixels, &u->logged);
     slide(u, start, free_root);
     ui_clip(&u->items[start]);
+    if (free_root) u->items[start].anchor = free_root_anchor(u, &u->items[start]);
+    const cog_visibility *visibility = cog_entity_read(u->world, u->items[start].entity, cog_visibility_component());
     u->roots = ui_grow(u->roots, &u->root_capacity, u->root_count + 1, sizeof *u->roots);
-    u->roots[u->root_count] = (ui_root){.start = start,
-                                        .view = view,
-                                        .takes_pointer = takes_pointer,
-                                        .camera_order = camera_order,
-                                        .camera_index = camera.index};
+    u->roots[u->root_count] = (ui_root){
+        .start = start, .view = view, .camera = camera, .layers = visibility ? visibility->layers : 1};
     prepare(u, start, u->root_count++);
 }
 
@@ -630,9 +658,24 @@ static void lay_out_free_roots(ui_object *u) {
             if (is_camera_root_parent(u, parent)) continue;
             uint32_t start = u->count;
             gather(u, ids[row]);
-            lay_out(u, start, (ui_view){}, (cog_entity){}, 0, false);
+            lay_out(u, start, (ui_view){}, (cog_entity){});
         }
     }
+}
+
+// Keeps camera among the object's cameras drawing into the window, topmost first: by order, then the later entity, as
+// scene draws them.
+static void keep_window_camera(ui_object *u, ui_camera camera) {
+    u->window_cameras =
+        ui_grow(u->window_cameras, &u->window_camera_capacity, u->window_camera_count + 1, sizeof *u->window_cameras);
+    uint32_t at = u->window_camera_count++;
+    for (; at > 0; at--) {
+        const ui_camera *above = &u->window_cameras[at - 1];
+        if (above->order > camera.order || (above->order == camera.order && above->entity.index > camera.entity.index))
+            break;
+        u->window_cameras[at] = *above;
+    }
+    u->window_cameras[at] = camera;
 }
 
 void cog_ui_update(cog_ui id) {
@@ -643,6 +686,7 @@ void cog_ui_update(cog_ui id) {
     bool written = forget_removed(u);
     u->count = 0;
     u->root_count = 0;
+    u->window_camera_count = 0;
     uint32_t chunk_count;
     const cog_chunk *chunks = cog_query_chunks(u->cameras, &chunk_count);
     for (uint32_t c = 0; c < chunk_count; c++) {
@@ -650,12 +694,18 @@ void cog_ui_update(cog_ui id) {
         const cog_camera *cameras = cog_chunk_column(&chunks[c], 0);
         const cog_node *nodes = cog_chunk_column(&chunks[c], 1);
         for (uint32_t row = 0; row < chunks[c].count; row++) {
-            if (cameras[row].projection != COG_CAMERA_ORTHOGRAPHIC) continue;
-            ui_view view = view_of(&cameras[row]);
+            const cog_camera *camera = &cameras[row];
+            if (!camera->target.id)
+                keep_window_camera(u, (ui_camera){.entity = ids[row],
+                                                  .order = camera->order,
+                                                  .layers = camera->layers ? camera->layers : 1,
+                                                  .viewport = scene_camera_viewport(camera, cog_get_window_size())});
+            if (camera->projection != COG_CAMERA_ORTHOGRAPHIC) continue;
+            ui_view view = view_of(camera);
             for (cog_entity root = element_from(u, nodes[row].first_child); root.index;) {
                 uint32_t start = u->count;
                 gather(u, root);
-                lay_out(u, start, view, ids[row], cameras[row].order, !cameras[row].target.id);
+                lay_out(u, start, view, ids[row]);
                 root = element_from(u, node_of(u, root)->next_sibling);
             }
         }
@@ -665,11 +715,13 @@ void cog_ui_update(cog_ui id) {
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];
-        bool free_root = !root->camera_index;
+        bool free_root = !root->camera.index;
         for (uint32_t i = root->start; i < root->start + u->items[root->start].length; i++)
             written |= write_back(u, i, root->view, free_root);
     }
     u->kept = u->count;
     check_widths(u);
     if (written) ecs_command_buffer_apply(u->buffer, __func__);
+    // With the free roots' anchors as write_back found them.
+    ui_settle_cursor(u);
 }
