@@ -625,6 +625,7 @@ uint32_t cog_macos_display_link_display(void);         // the display the displa
 typedef struct cog_macos_cursor_info {
     cog_cursor shape; // the shape shown, or kept while hidden
     bool visible;     // whether the cursor rect shows the shape rather than an invisible cursor
+    bool arrow;       // whether the shape's cursor is the arrow, as one whose cursor files are missing falls back to
     bool locked;      // whether the lock is held: the cursor detached from the mouse
     double x, y;      // NSEvent's mouseLocation from the content's centre, in points
 } cog_macos_cursor_info;

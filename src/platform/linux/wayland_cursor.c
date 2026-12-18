@@ -34,6 +34,11 @@ static const struct {
     [COG_CURSOR_RESIZE_V] = {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE, {"ns-resize", "sb_v_double_arrow"}},
     [COG_CURSOR_NOT_ALLOWED] = {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED, {"not-allowed", "crossed_circle"}},
     [COG_CURSOR_WAIT] = {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT, {"wait", "watch"}},
+    [COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST] =
+        {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE, {"nwse-resize", "size_fdiag"}},
+    [COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST] =
+        {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE, {"nesw-resize", "size_bdiag"}},
+    [COG_CURSOR_MOVE] = {WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE, {"move", "fleur"}},
 };
 
 static struct {

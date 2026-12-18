@@ -458,8 +458,9 @@ TEST(on_the_web_fullscreen_or_a_lock_the_browser_refuses_stays_off_and_is_logged
 // The cursor: the arrow's CSS cursor until set, each shape's from the step after it is set, none while hidden, and
 // a shape set while hidden shown once visible again.
 
-static const char *const css_cursors[] = {"default",   "text",      "pointer",     "crosshair",
-                                          "ew-resize", "ns-resize", "not-allowed", "wait"};
+static const char *const css_cursors[] = {"default",   "text",        "pointer",     "crosshair",
+                                          "ew-resize", "ns-resize",   "not-allowed", "wait",
+                                          "nwse-resize", "nesw-resize", "move"};
 
 static bool canvas_cursor_is(const char *css) {
     char script[128];
@@ -470,7 +471,7 @@ static bool canvas_cursor_is(const char *css) {
 static void check_setting_the_cursor(void) {
     cog_test_step();
     CHECK(canvas_cursor_is("default"));
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         CHECK(canvas_cursor_is(css_cursors[shape ? shape - 1 : 0]));
         cog_test_step();
