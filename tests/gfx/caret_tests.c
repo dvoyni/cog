@@ -3,9 +3,10 @@
 // ready text of the default font, monospaced: carets at the pen between characters, a line high, on their lines;
 // cog_gfx_text_get_offset_at giving each place back from its caret and a line's last past its end; each line's first
 // and last offsets and index, wrapped, broken at '\n' and broken inside a word, a mark kept with its code point; and
-// all at the text's origin before it is ready, while an update keeps answering on the layout drawn. A masked text of
-// characters the font lacks: a mask glyph for each, a line break's included, measured as the mask's, its carets and
-// string the real string's, logging nothing.
+// all at the text's origin before it is ready, while an update keeps answering on the layout drawn; a composition
+// drawn and answering inserted in the text, which its info never holds. A masked text of characters the font lacks: a
+// mask glyph for each, a line break's included, measured as the mask's, its carets and string the real string's,
+// logging nothing.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -253,6 +254,87 @@ static void check_before_ready(void) {
     cog_gfx_text_destroy(text);
 }
 
+// Steps until text's whole layout is of what it was last asked for.
+static void settle(cog_gfx_text text) {
+    bool settled = false;
+    while (!settled) {
+        cog_gfx_text_layout_drop(cog_gfx_text_hold_layout(text, "test", &settled));
+        if (!settled) CHECK(cog_test_step());
+    }
+}
+
+// Whether text draws what a text of shown at its style draws, glyph for glyph.
+static bool draws_as(cog_gfx_text text, const char *shown) {
+    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    cog_gfx_text same = ready_text(shown, &info.style);
+    bool settled;
+    const cog_gfx_text_layout *drawn = cog_gfx_text_hold_layout(text, "test", &settled),
+                              *expected = cog_gfx_text_hold_layout(same, "test", &settled);
+    bool equal = drawn && expected && drawn->count == expected->count &&
+                 !memcmp(drawn->glyphs, expected->glyphs, drawn->count * sizeof *drawn->glyphs);
+    cog_gfx_text_layout_drop(drawn);
+    cog_gfx_text_layout_drop(expected);
+    cog_gfx_text_destroy(same);
+    return equal;
+}
+
+// "ab cd", one line at five characters' width, with "xy" composed after "ab": shown as "abxy cd", "abxy " on the first
+// line and "cd" pushed to the second.
+static void check_composition(void) {
+    cog_gfx_text_style style = {.size = 10, .max_width = 5 * advance * 10, .pivot = {-0.5f, 0.5f}};
+    cog_gfx_text text = ready_text("ab cd", &style);
+    cog_gfx_text_info before = cog_gfx_text_get_info(text);
+    float height = line_height * 10;
+    cog_gfx_text_set_composition(text, 2, "xy");
+    settle(text);
+    // Drawn where it is inserted, the rest pushed along and wrapped.
+    CHECK(draws_as(text, "abxy cd"));
+    // The caret calls answer on the text as shown: inside the composition too.
+    for (uint32_t offset = 0; offset <= 7; offset++) {
+        uint32_t line = offset < 5 ? 0 : 1, column = offset < 5 ? offset : offset - 5;
+        cog_rect caret = cog_gfx_text_get_caret(text, offset);
+        CHECK_EQ_FLOAT((float)column * advance * 10, caret.x, 1e-4);
+        CHECK_EQ_FLOAT(-(float)(line + 1) * height, caret.y, 1e-4);
+        CHECK_EQ_UINT(offset, cog_gfx_text_get_offset_at(text, (cog_vec2){caret.x, caret.y + caret.h / 2}));
+    }
+    CHECK(line_is(text, 3, 0, 4, 0));
+    CHECK(line_is(text, 6, 5, 7, 1));
+    // Its info never holds it, nor measures it, nor moves for it.
+    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    CHECK(!strcmp("ab cd", info.string));
+    CHECK_EQ_FLOAT(before.size.y, info.size.y, 0);
+    CHECK_EQ_FLOAT(height, info.size.y, 1e-4);
+    CHECK_EQ_UINT(before.revision, info.revision);
+    // An update keeps it, at its offset.
+    cog_gfx_text_update(text, "abc", nullptr);
+    settle(text);
+    CHECK(draws_as(text, "abxyc"));
+    CHECK(!strcmp("abc", cog_gfx_text_get_info(text).string));
+    // Cleared, the layout is the string's own again; "" clears it as NULL does.
+    cog_gfx_text_set_composition(text, 2, nullptr);
+    settle(text);
+    CHECK(draws_as(text, "abc"));
+    CHECK(line_is(text, 0, 0, 3, 0));
+    cog_gfx_text_set_composition(text, 1, "q");
+    settle(text);
+    CHECK(draws_as(text, "aqbc"));
+    cog_gfx_text_set_composition(text, 1, "");
+    settle(text);
+    CHECK(draws_as(text, "abc"));
+    cog_gfx_text_destroy(text);
+
+    // An offset inside a character stands for its start, and one past the end for the end.
+    cog_gfx_text_style unwrapped = {.size = 10, .pivot = {-0.5f, 0.5f}};
+    cog_gfx_text accent = ready_text(accented, &unwrapped);
+    cog_gfx_text_set_composition(accent, 1, "z");
+    settle(accent);
+    CHECK(draws_as(accent, "ze\xCC\x81x"));
+    cog_gfx_text_set_composition(accent, 1000, "z");
+    settle(accent);
+    CHECK(draws_as(accent, "e\xCC\x81xz"));
+    cog_gfx_text_destroy(accent);
+}
+
 static int body_carets(void *) {
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
     const cog_gfx_face *face = cog_gfx_font_get_face(font).face;
@@ -264,6 +346,7 @@ static int body_carets(void *) {
     check_no_place_inside_a_character();
     check_lines();
     check_a_break_inside_a_word();
+    check_composition();
     return 0;
 }
 
@@ -271,7 +354,7 @@ TEST_CHILD(carets_on_texts) {
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_carets, nullptr));
 }
 
-TEST(carets_stand_between_characters_on_their_lines_round_trip_through_points_and_sit_at_the_origin_before_ready) {
+TEST(carets_stand_between_characters_on_their_lines_round_trip_through_points_sit_at_the_origin_before_ready_and_answer_on_a_composition_shown) {
     struct test_child child;
     SPAWN(carets_on_texts, &child);
     check_child(&child);
