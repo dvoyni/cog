@@ -170,11 +170,12 @@ static bool is_repeat_release(const XKeyEvent *released) {
 static void read_key(const XKeyEvent *event) {
     bool down = event->type == KeyPress;
     if (!down && !keyboard.detectable && is_repeat_release(event)) return;
-    // A key cog names no key for types too: through IBus where it answers, else through Compose.
+    cog_input_key(cog_linux_key_of_xkb_keycode(event->keycode), down);
+    // A key cog names no key for types too: through IBus where it answers, else through Compose, after the key, so the
+    // ordered events list its text after its press.
     if (keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state &&
         !cog_ibus_hold_key(keyboard.state, event->keycode, down) && down)
         cog_linux_type_key(keyboard.state, event->keycode);
-    cog_input_key(cog_linux_key_of_xkb_keycode(event->keycode), down);
 }
 
 void cog_x11_read_keyboard_event(const XEvent *event) {
