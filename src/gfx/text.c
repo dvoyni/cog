@@ -10,9 +10,10 @@
 // end, which the caret calls read. A style's mask lays out its code point in place of each character, a line break's
 // included, so the caret places keep the real string's offsets.
 //
-// Texts (gfx.h, Texts): a font, a string and a style kept as a resource, laid out by the main thread's work, queued by
-// each create and update and again each frame while the font's id loads or the layout's glyphs are pending, which then
-// swaps it in as the text's whole layout. One lock guards what every text was asked for, its measures, kept until
+// Texts (gfx.h, Texts): a font, a string and a style kept as a resource, with an IME's composition shown inserted in
+// the string, which its measures never hold, laid out by the main thread's work, queued by each create, update and
+// change of the composition and again each frame while the font's id loads or the layout's glyphs are pending, which
+// then swaps it in as the text's whole layout. One lock guards what every text was asked for, its measures, kept until
 // either changes, and its whole layout; what the work takes and lays out is the main thread's. A text lives while its
 // handle or its queued work holds it.
 
@@ -232,6 +233,8 @@ typedef struct text {
     // Under the lock.
     char *string;             // the string last asked for, and its style
     cog_gfx_text_style style;
+    char *composition;        // shown inserted in string at composition_offset, NULL for none
+    uint32_t composition_offset;
     uint64_t revision;        // moved by each change of either
     bool measured;            // whether measurement holds theirs, taken once its font is READY
     cog_gfx_text_info measurement;
@@ -267,6 +270,7 @@ bool cog_gfx_text_layout_pending(const cog_gfx_text_layout *layout, uint32_t *fr
 static void unref(text *t) {
     if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL)) return;
     cog_free(t->string);
+    cog_free(t->composition);
     cog_free(t->taken);
     cog_gfx_text_layout_drop(t->whole);
     cog_gfx_text_layout_drop(t->waiting);
@@ -285,6 +289,23 @@ const cog_resource_type cog_gfx_text_resource = {.name = "text", .destroy = dest
 static char *copy(const char *string) {
     size_t size = strlen(string) + 1;
     return memcpy(cog_alloc(size), string, size);
+}
+
+// t's string as shown, from cog_alloc: its composition inserted, if it has one, at its offset, moved back to the
+// start of the character it falls inside and to the string's end past it.
+static char *shown(const text *t) {
+    if (!t->composition) return copy(t->string);
+    size_t length = strlen(t->string), inserted = strlen(t->composition), at = length;
+    if (t->composition_offset < length)
+        for (const char *next = t->string; (size_t)(next - t->string) <= t->composition_offset;) {
+            at = (size_t)(next - t->string);
+            cog_gfx_next_character(&next);
+        }
+    char *string = cog_alloc(length + inserted + 1);
+    memcpy(string, t->string, at);
+    memcpy(string + at, t->composition, inserted);
+    memcpy(string + at + inserted, t->string + at, length - at + 1);
+    return string;
 }
 
 // t's taken string laid out by its font, ready, as cog_gfx_font_layout_text lays it out, with its caret places: every
@@ -353,7 +374,7 @@ static void work(void *data) {
         t->changed = false;
         t->busy = true;
         cog_free(t->taken);
-        t->taken = copy(t->string);
+        t->taken = shown(t);
         t->taken_style = t->style;
         cog_gfx_text_layout_drop(t->waiting);
         t->waiting = nullptr;
@@ -410,6 +431,15 @@ cog_gfx_text cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char
     return (cog_gfx_text){handle};
 }
 
+// Marks t asked for anew, under the lock: whether its work is to start, holding t, as none is queued.
+static bool ask(text *t) {
+    t->changed = true;
+    if (t->queued) return false;
+    t->queued = true;
+    __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
+    return true;
+}
+
 void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) {
     struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
     if (!t) return;
@@ -425,15 +455,28 @@ void cog_gfx_text_update(cog_gfx_text text, const char *string, const cog_gfx_te
     if (new_style) t->style = *style;
     bool changed = new_string || new_style;
     if (changed) {
-        t->changed = true;
         t->revision++;
         t->measured = false;
     }
-    bool start = changed && !t->queued;
-    if (start) {
-        t->queued = true;
-        __atomic_add_fetch(&t->refs, 1, __ATOMIC_ACQ_REL);
+    bool start = changed && ask(t);
+    cog_mutex_unlock(&lock);
+    if (start) start_work(t);
+}
+
+void cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8) {
+    struct text *t = cog_resource_object(text.id, &cog_gfx_text_resource, __func__, nullptr, nullptr);
+    if (!t) return;
+    if (utf8 && !*utf8) utf8 = nullptr;
+    cog_mutex_lock(&lock);
+    // The same as shown already changes nothing; the string and its measures stay as they are.
+    bool changed = utf8 ? !t->composition || t->composition_offset != byte_offset || strcmp(t->composition, utf8)
+                        : t->composition != nullptr;
+    if (changed) {
+        cog_free(t->composition);
+        t->composition = utf8 ? copy(utf8) : nullptr;
+        t->composition_offset = byte_offset;
     }
+    bool start = changed && ask(t);
     cog_mutex_unlock(&lock);
     if (start) start_work(t);
 }
