@@ -210,7 +210,7 @@ static void turn_to_supported(void) {
         // A view has one view controller at most, so the old one lets it go first.
         window.rootViewController.view = nil;
         window.rootViewController = holding_view();
-        // Out of the window for a moment, the view lost the first responder, or the text view inside it did.
+        // Out of the window for a moment, the view lost the first responder, or the text field inside it did.
         cog_ios_take_keys();
     }
 }
@@ -240,7 +240,7 @@ const char *cog_ios_open_window(UIWindowScene *scene, const cog_window_changes *
                                                     object:nil
                                                      queue:nil
                                                 usingBlock:^(NSNotification *) {
-                                                  keyboard_frame = CGRectZero;
+                                                  keyboard_frame = (CGRect){};
                                                   if (window) report();
                                                 }];
     [made makeKeyAndVisible];
