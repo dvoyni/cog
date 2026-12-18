@@ -455,7 +455,7 @@ static int body_shaping(void *) {
     heard[0] = '\0';
     // The arrow at the enter, and each shape set after with its serial.
     cog_wayland_hear_pointer_enter(21, 10, 10);
-    for (cog_cursor shape = COG_CURSOR_TEXT; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_TEXT; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
     }
@@ -481,7 +481,7 @@ static int body_shaping(void *) {
 TEST_CHILD(wayland_cursor_sets_shapes) {
     run_on_wayland(body_shaping);
     CHECK_EQ_STR("device shape 21 1 shape 21 9 shape 21 4 shape 21 8 shape 21 26 shape 21 27 shape 21 15 shape 21 6 "
-                 "shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
+                 "shape 21 29 shape 21 28 shape 21 13 shape 21 4 shape 22 4 cursor 22 none shape 22 9 shape 23 6 ",
                  shapes_heard);
 }
 
@@ -535,7 +535,7 @@ static int body_locking_and_shaping(void *) {
     cog_test_step();
     cog_set_cursor_locked(true);
     cog_test_step();
-    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_WAIT; shape++) {
+    for (cog_cursor shape = COG_CURSOR_ARROW; shape <= COG_CURSOR_MOVE; shape++) {
         cog_set_cursor(shape);
         cog_test_step();
     }

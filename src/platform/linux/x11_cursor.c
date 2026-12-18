@@ -31,10 +31,13 @@ static const struct {
     [COG_CURSOR_RESIZE_V] = {"ns-resize", XC_sb_v_double_arrow},
     [COG_CURSOR_NOT_ALLOWED] = {"not-allowed", XC_X_cursor},
     [COG_CURSOR_WAIT] = {"wait", XC_watch},
+    [COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST] = {"nwse-resize", XC_top_left_corner},
+    [COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST] = {"nesw-resize", XC_top_right_corner},
+    [COG_CURSOR_MOVE] = {"move", XC_fleur},
 };
 
 static struct {
-    Cursor shapes[COG_CURSOR_WAIT + 1]; // each made at its first use
+    Cursor shapes[COG_CURSOR_MOVE + 1]; // each made at its first use
     Cursor blank;                       // made at its first use
     Cursor shown;                       // the window's, None until one is set on it
     cog_cursor shape;

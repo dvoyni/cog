@@ -1,9 +1,9 @@
 // The window's state shared by every system: the setters record the changes asked from any thread, each system's
 // begin_frame opens the window with them, its defaults filled in, and applies those asked later on the main thread, and
-// the update reads the state the system reported, and the display's, from the snapshot taken as it starts, a report
-// that changes the size or the focus recording its event, and one losing focus releasing the input still down and
-// asking the cursor's lock off (api.md, Window, Window events and lifecycle; architecture.md, Window, Window events and
-// lifecycle, Input; platform.h).
+// the update reads the state the system reported, and the display's, from the snapshot taken as it starts, but the
+// cursor's shape, read as last set, a report that changes the size or the focus recording its event, and one losing
+// focus releasing the input still down and asking the cursor's lock off (api.md, Window, Window events and lifecycle;
+// architecture.md, Window, Window events and lifecycle, Input; platform.h).
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -18,6 +18,7 @@ static struct {
     cog_mutex lock;             // guards the changes and the snapshot
     bool wanted;                // an atomic: a setter was called
     cog_window_changes changes; // under the lock; its title from cog_alloc, owned here
+    cog_cursor cursor;          // under the lock: the shape last set, which the take leaves
     struct {
         bool created;
         cog_window_state state;
@@ -95,11 +96,18 @@ void cog_set_window_orientation(cog_orientation orientation) {
 }
 
 void cog_set_cursor(cog_cursor cursor) {
-    if ((unsigned)cursor > COG_CURSOR_WAIT) {
+    if ((unsigned)cursor > COG_CURSOR_MOVE) {
         cog_fail_at_call(__func__, "cursor %d is not a cog_cursor", (int)cursor);
         return;
     }
-    RECORD((window.changes.cursor_set = true, window.changes.cursor = cursor));
+    RECORD((window.changes.cursor_set = true, window.changes.cursor = window.cursor = cursor));
+}
+
+cog_cursor cog_get_cursor(void) {
+    cog_mutex_lock(&window.lock);
+    cog_cursor cursor = window.cursor;
+    cog_mutex_unlock(&window.lock);
+    return cursor;
 }
 
 void cog_set_cursor_visible(bool visible) {
