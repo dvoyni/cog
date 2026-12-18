@@ -111,6 +111,9 @@ void ecs_entity_move(ecs_world *world, cog_entity entity, ecs_table *target, con
 // Stamps every component of chunk, a chunk of table, with its world's version: a drain does so wherever it changes rows.
 void ecs_chunk_stamp(ecs_world *world, ecs_table *table, ecs_chunk *chunk);
 
+// Stamps chunk's column of table's component alone, with world's version, where table has it.
+void ecs_chunk_stamp_component(ecs_world *world, ecs_table *table, ecs_chunk *chunk, cog_component component);
+
 // The column of table's component in chunk, NULL where table lacks it or it is a tag.
 void *ecs_chunk_column(ecs_table *table, ecs_chunk *chunk, cog_component component);
 
