@@ -1,10 +1,11 @@
 // What cog_ui_update derives, through cog.h, each in a child stepping an offscreen cog_test_run of a 640 by 200 target
 // (api.md, ui; architecture.md, UI): roots under an orthographic camera laid out in its viewport, inside the safe area,
 // their transforms and boxes at the right pixels, +Y down from the viewport's top left, in the camera's units, the
-// tree gathered depth first, a node that is no element left out with what is below it; a still
-// screen writing, stamping, uploading and allocating nothing in ui on its later updates; an element removed
-// keeping its transform and losing its box; and texts in the default font wrapped at their boxes' widths, to a ratio,
-// and at two widths, logged.
+// tree gathered depth first, a node that is no element left out and an element below it a free root; free roots at
+// their own size, their positions the game's, one showing a sprite at the sprite's pivot; roots covering the screen;
+// a sprite's size and ratio; a still screen writing, stamping, uploading and allocating nothing in ui on its later
+// updates; an element removed keeping its transform and losing its box; and texts in the default font wrapped at their
+// boxes' widths, to a ratio, and at two widths, logged.
 
 #include "ecs/ecs.h"
 #include "scene/scene.h"
@@ -138,7 +139,7 @@ static void laid_out_in_camera_units(void) {
     cog_camera *c = cog_entity_write(world, camera, cog_camera_component());
     c->viewport = (cog_rect){0.5f, 0, 0.5f, 1};
     cog_entity root = element(camera, (cog_ui_element){.width = 200, .height = 100});
-    // A node that is no element is left out, with the element below it.
+    // A node that is no element is left out, and the element below it is a free root.
     cog_entity plain = node_with(root, nullptr, nullptr, 0);
     cog_entity below = element(plain, (cog_ui_element){.width = 5, .height = 5});
     cog_entity child = element(root, (cog_ui_element){.width = 50, .height = 20});
@@ -146,7 +147,7 @@ static void laid_out_in_camera_units(void) {
     check_rect((cog_rect){0, 0, 200, 100}, box_of(root).rect);
     check_rect((cog_rect){0, 0, 50, 20}, box_of(child).rect);
     CHECK(!cog_entity_read(world, plain, cog_ui_box_component()));
-    CHECK(!cog_entity_read(world, below, cog_ui_box_component()));
+    check_rect((cog_rect){0, 0, 5, 5}, box_of(below).rect);
     // The viewport is 320 by 200 pixels, so 640 by 400 units, its top left at (-320, 200).
     check_position((cog_vec3){-320, 200, 0}, (cog_vec2){-320, 200}, root);
     check_position((cog_vec3){0, 0, 0}, (cog_vec2){-320, 200}, child);
@@ -195,6 +196,184 @@ TEST_CHILD(ui_gathers_the_tree) {
 TEST(ui_update_gathers_the_tree_depth_first) {
     struct test_child child;
     SPAWN(ui_gathers_the_tree, &child);
+    check_child(&child);
+}
+
+// ---- a free root under a perspective camera: at its size times its transform's scale, its position the game's
+
+static void laying_out_a_free_root(void) {
+    make_ui(0);
+    const cog_transform eye = {{0, 0, 100}, cog_quat_identity(), {1, 1, 1}};
+    const cog_camera perspective = {.projection = COG_CAMERA_PERSPECTIVE};
+    cog_entity camera = node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                                  (const void *const[]){&eye, &perspective}, 2);
+    const cog_transform placed = {{5, 6, -10}, cog_quat_identity(), {2, 2, 2}};
+    // Its pivot is its centre, and its edges and shares do nothing.
+    const cog_ui_element panel = {.flags = COG_UI_RIGHT, .width = 100, .height = 50, .width_share = 1,
+                                  .edges.right = 30, .pivot = {0.5f, 0.5f}};
+    cog_entity root = node_with(camera, (const cog_component[]){cog_transform_component(), cog_ui_element_component()},
+                                (const void *const[]){&placed, &panel}, 2);
+    cog_entity child = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP, .width = 10, .height = 10,
+                                                      .edges = {.left = 10, .top = 20}});
+    // One with no transform is given one at the origin.
+    cog_entity bare = element((cog_entity){}, (cog_ui_element){.width = 30, .height = 20});
+    update_scene = true;
+    CHECK(cog_test_step());
+    check_rect((cog_rect){0, 0, 100, 50}, box_of(root).rect);
+    check_rect((cog_rect){10, 20, 10, 10}, box_of(child).rect);
+    const cog_transform *transform = cog_entity_read(world, root, cog_transform_component());
+    CHECK_EQ_FLOAT(5, transform->position.x, 0);
+    CHECK_EQ_FLOAT(6, transform->position.y, 0);
+    CHECK_EQ_FLOAT(-10, transform->position.z, 0);
+    CHECK_EQ_FLOAT(2, transform->scale.x, 0);
+    // The child lies 40 left of the root's centre and 5 above it, in units the root's scale makes twice as large.
+    transform = cog_entity_read(world, child, cog_transform_component());
+    CHECK_EQ_FLOAT(-40, transform->position.x, 0);
+    CHECK_EQ_FLOAT(5, transform->position.y, 0);
+    cog_mat4 m = cog_entity_world_transform(world, child);
+    CHECK_EQ_FLOAT(-75, m.m[12], 0);
+    CHECK_EQ_FLOAT(16, m.m[13], 0);
+    check_rect((cog_rect){0, 0, 30, 20}, box_of(bare).rect);
+    check_position((cog_vec3){0, 0, 0}, (cog_vec2){0, 0}, bare);
+    // The game moves it, and ui leaves it where the game put it.
+    cog_transform *moved = cog_entity_write(world, root, cog_transform_component());
+    moved->position = (cog_vec3){-3, 4, 0};
+    CHECK(cog_test_step());
+    transform = cog_entity_read(world, root, cog_transform_component());
+    CHECK_EQ_FLOAT(-3, transform->position.x, 0);
+    CHECK_EQ_FLOAT(4, transform->position.y, 0);
+}
+
+BODY(laying_out_a_free_root)
+
+TEST_CHILD(ui_lays_out_a_free_root) {
+    run_offscreen(body_laying_out_a_free_root);
+}
+
+TEST(ui_update_lays_a_free_root_out_at_its_size_leaving_its_position) {
+    struct test_child child;
+    SPAWN(ui_lays_out_a_free_root, &child);
+    check_child(&child);
+}
+
+// ---- a free root showing a sprite lies at its sprite's pivot, the game's position, and its children around that point
+
+static void showing_a_sprite_on_a_free_root(void) {
+    make_ui(0);
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+                                               &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
+    uint8_t pixels[8 * 4][4] = {};
+    // Pivoted at its bottom left.
+    cog_gfx_sprite sprite = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+                                                 &(cog_gfx_sprite_desc){.pivot = {-0.5f, -0.5f}});
+    const cog_transform placed = {{5, 6, 0}, cog_quat_identity(), {1, 1, 1}};
+    // Its own pivot is for a free root showing nothing: the sprite's names the point it lies at.
+    const cog_ui_element shape = {.sprite = sprite, .flags = COG_UI_AUTO_SIZE, .padding = {1, 2, 3, 4},
+                                  .pivot = {0.5f, 0.5f}};
+    cog_entity root =
+        node_with((cog_entity){}, (const cog_component[]){cog_transform_component(), cog_ui_element_component()},
+                  (const void *const[]){&placed, &shape}, 2);
+    cog_entity child = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP, .width = 2, .height = 2});
+    CHECK(cog_test_step());
+    check_rect((cog_rect){0, 0, 12, 10}, box_of(root).rect);
+    const cog_sprite *shown = cog_entity_read(world, root, cog_sprite_component());
+    CHECK(shown);
+    CHECK_EQ_FLOAT(8, shown->size.x, 0);
+    CHECK_EQ_FLOAT(4, shown->size.y, 0);
+    const cog_transform *transform = cog_entity_read(world, root, cog_transform_component());
+    CHECK_EQ_FLOAT(5, transform->position.x, 0);
+    CHECK_EQ_FLOAT(6, transform->position.y, 0);
+    // The sprite's bottom left is its content box's, 1 in and 6 down; the child's top left is 1 in and 2 down, so 4
+    // above it.
+    check_rect((cog_rect){1, 2, 2, 2}, box_of(child).rect);
+    transform = cog_entity_read(world, child, cog_transform_component());
+    CHECK_EQ_FLOAT(0, transform->position.x, 0);
+    CHECK_EQ_FLOAT(4, transform->position.y, 0);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+BODY(showing_a_sprite_on_a_free_root)
+
+TEST_CHILD(ui_shows_a_sprite_on_a_free_root) {
+    run_offscreen(body_showing_a_sprite_on_a_free_root);
+}
+
+TEST(ui_update_places_a_free_root_showing_a_sprite_by_the_sprites_pivot) {
+    struct test_child child;
+    SPAWN(ui_shows_a_sprite_on_a_free_root, &child);
+    check_child(&child);
+}
+
+// ---- a root that covers the screen ignores the safe area, and what stays on screen stays in its root's area
+
+static void covering_the_screen(void) {
+    cog_test_window_safe_area((cog_rect){10, 20, 600, 160});
+    cog_entity camera = make_ui(0);
+    cog_entity safe = element(camera, (cog_ui_element){.flags = COG_UI_FILL});
+    cog_entity whole = element(camera, (cog_ui_element){.flags = COG_UI_FILL | COG_UI_COVER_SCREEN});
+    // Go's TestAnElementStaysInsideTheSafeAreaUnlessItsRootCoversTheScreen.
+    const cog_ui_element popup = {.flags = COG_UI_LEFT | COG_UI_TOP | COG_UI_STAY_ON_SCREEN, .width = 40, .height = 20,
+                                  .edges = {.left = -100, .top = -100}};
+    cog_entity in_safe = element(safe, popup);
+    cog_entity in_whole = element(whole, popup);
+    // A popup near the right edge slides back inside.
+    cog_entity near_edge = element(safe, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_STAY_ON_SCREEN, .width = 40,
+                                                          .height = 20, .edges.left = 590});
+    // COG_UI_COVER_SCREEN on what is not a root does nothing.
+    cog_entity inner = element(safe, (cog_ui_element){.flags = COG_UI_FILL | COG_UI_COVER_SCREEN});
+    CHECK(cog_test_step());
+    check_rect((cog_rect){10, 20, 600, 160}, box_of(safe).rect);
+    check_rect((cog_rect){0, 0, 640, 200}, box_of(whole).rect);
+    check_rect((cog_rect){10, 20, 40, 20}, box_of(in_safe).rect);
+    check_rect((cog_rect){0, 0, 40, 20}, box_of(in_whole).rect);
+    check_rect((cog_rect){570, 20, 40, 20}, box_of(near_edge).rect);
+    check_rect((cog_rect){10, 20, 600, 160}, box_of(inner).rect);
+}
+
+BODY(covering_the_screen)
+
+TEST_CHILD(ui_covers_the_screen) {
+    run_offscreen(body_covering_the_screen);
+}
+
+TEST(ui_update_lays_a_root_covering_the_screen_out_past_the_safe_area) {
+    struct test_child child;
+    SPAWN(ui_covers_the_screen, &child);
+    check_child(&child);
+}
+
+// ---- a sprite's size is its element's content, and its ratio is kept but with a 9-slice
+
+static void sizing_by_a_sprite(void) {
+    cog_entity camera = make_ui(0);
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(),
+                                               &(cog_gfx_atlas_desc){.format = COG_GFX_FORMAT_RGBA8, .page_size = 64});
+    uint8_t pixels[8 * 4][4] = {};
+    cog_gfx_sprite plain = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4}, nullptr);
+    cog_gfx_sprite sliced = cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 4},
+                                                 &(cog_gfx_sprite_desc){.nine_slice = {1, 1, 1, 1}});
+    cog_entity column = element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    cog_entity natural = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE});
+    cog_entity icon = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
+    cog_entity panel = element(column, (cog_ui_element){.sprite = sliced, .flags = COG_UI_AUTO_HEIGHT, .width = 32});
+    cog_entity ignored = element(column, (cog_ui_element){.sprite = plain, .flags = COG_UI_AUTO_SIZE | COG_UI_IGNORE_SPRITE});
+    CHECK(cog_test_step());
+    check_rect((cog_rect){0, 0, 8, 4}, box_of(natural).rect);
+    check_rect((cog_rect){0, 4, 32, 16}, box_of(icon).rect);
+    check_rect((cog_rect){0, 20, 32, 4}, box_of(panel).rect);
+    check_rect((cog_rect){0, 24, 0, 0}, box_of(ignored).rect);
+    cog_gfx_atlas_destroy(atlas);
+}
+
+BODY(sizing_by_a_sprite)
+
+TEST_CHILD(ui_sizes_by_a_sprite) {
+    run_offscreen(body_sizing_by_a_sprite);
+}
+
+TEST(ui_update_sizes_an_element_by_its_sprite_keeping_its_ratio) {
+    struct test_child child;
+    SPAWN(ui_sizes_by_a_sprite, &child);
     check_child(&child);
 }
 
@@ -362,7 +541,8 @@ static void rewrapping(void) {
     cog_gfx_text_info info = cog_gfx_text_get_info(text);
     CHECK_EQ_FLOAT(300, info.style.max_width, 0);
     CHECK(info.size.y > info.unwrapped_size.y);
-    check_rect((cog_rect){0, 0, 300, info.size.y}, box_of(label).rect);
+    // The box lies on whole pixels, the text's height rounded up.
+    check_rect((cog_rect){0, 0, 300, ceilf(info.size.y)}, box_of(label).rect);
     // A still screen writes nothing, so the text's revision stays.
     for (int i = 0; i < 3; i++) CHECK(cog_test_step());
     CHECK_EQ_UINT(info.revision, cog_gfx_text_get_info(text).revision);
@@ -373,8 +553,8 @@ static void rewrapping(void) {
     cog_gfx_text_info rewrapped = cog_gfx_text_get_info(text);
     CHECK_EQ_FLOAT(150, rewrapped.style.max_width, 0);
     CHECK(rewrapped.size.y > info.size.y);
-    check_rect((cog_rect){0, 0, 150, rewrapped.size.y}, box_of(label).rect);
-    check_rect((cog_rect){0, 0, 150, rewrapped.size.y}, box_of(root).rect);
+    check_rect((cog_rect){0, 0, 150, ceilf(rewrapped.size.y)}, box_of(label).rect);
+    check_rect((cog_rect){0, 0, 150, ceilf(rewrapped.size.y)}, box_of(root).rect);
     cog_gfx_text_destroy(text);
 }
 
