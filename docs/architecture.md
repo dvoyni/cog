@@ -884,7 +884,7 @@ Layout:
 - **Ratio:** a sprite with no 9-slice keeps its ratio where one side is `AUTO` and the other is not, so an icon is `.width = 32, .flags = COG_UI_AUTO_HEIGHT`. `aspect` gives another.
 - **Mistakes stop nothing.** A negative size, limit, padding or weight counts as 0, a size only once its share is added; negative gaps and edges are allowed. NaN, infinity, or an unknown layout or alignment counts as 0, the first logged with its entity.
 - Left out of Go's: shares of padding and gaps, pivots in exact units, shrink weights, `WithFloating`, the switch for whole pixels, and `Measure`.
-- **How it runs.** The tree is gathered into one flat depth-first array, each element with its child count and its subtree's length, and laid out in three loops over it with scratch arrays beside, and no recursion. The array is kept for `cog_ui_input`'s hit tests and focus. Only changed positions and boxes are written back.
+- **How it runs.** The tree is gathered into one flat depth-first array, each element with its child count and its subtree's length, and laid out in Go's order with scratch arrays beside, and no recursion: one loop down it finds what is known before layout, then two more along X, and two along Y, so that a height follows the final width, each pair counting what the children give their parents from the last item up, then giving the final lengths and places from the first down. The array is kept for `cog_ui_input`'s hit tests and focus. Only changed positions and boxes are written back.
 - **What it reads:** a sprite's size and 9-slice from `cog_gfx_sprite_get_info`, 0 until its image has decoded; a text's from `cog_gfx_text_get_info`.
 
 Text in layout:
