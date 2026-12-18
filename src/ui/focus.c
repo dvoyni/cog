@@ -51,10 +51,11 @@ void ui_focus_init(ui_focus *f) {
 
 // ---- what navigation moves onto
 
-// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it.
+// Whether the item at i can keep focus: a focusable element laid out where the window's pointer reaches it, through a
+// camera drawing into the window that shows its root, a free root's included.
 static bool in_sight(const ui_object *u, uint32_t i) {
     const ui_item *item = &u->items[i];
-    return item->flags & COG_UI_FOCUSABLE && !item->left_out && u->roots[item->root].takes_pointer;
+    return item->flags & COG_UI_FOCUSABLE && !item->left_out && ui_root_rank(u, item->root, nullptr) != UINT32_MAX;
 }
 
 // Whether navigation can move onto the item at i: one in sight and not disabled.
@@ -62,12 +63,11 @@ static bool navigable(const ui_object *u, uint32_t i) {
     return in_sight(u, i) && !u->items[i].disabled;
 }
 
-// The item at i's box in window pixels, as its camera shows it, uncut by its clip.
+// The item at i's box in window pixels, as the topmost camera that shows it shows it, uncut by its clip.
 static cog_rect window_rect(const ui_object *u, uint32_t i) {
-    const ui_view *view = &u->roots[u->items[i].root].view;
-    cog_rect rect = u->items[i].box.rect;
-    return (cog_rect){view->viewport.x + rect.x * view->pixels, view->viewport.y + rect.y * view->pixels,
-                      rect.w * view->pixels, rect.h * view->pixels};
+    cog_rect window = {};
+    ui_window_rect_of(u, u->items[i].root, u->items[i].box.rect, &window);
+    return window;
 }
 
 // How far one rectangle is from another focus may move to: whether the one's side faces the other's, how far apart
@@ -147,13 +147,11 @@ static uint32_t nearest(const ui_object *u, cog_rect from, bool directed, cog_ui
     return found;
 }
 
-// Whether the item at a draws before the one at b, by scene's order of roots, their cameras' orders, then their
-// cameras', and the tree, which the flat array is in under each camera; the other way where backwards.
+// Whether the item at a draws before the one at b, by scene's order of roots, the topmost cameras that show them, the
+// lower drawing first, then the tree, which the flat array is in; the other way where backwards.
 static bool draws_before(const ui_object *u, uint32_t a, uint32_t b, bool backwards) {
-    const ui_root *first = &u->roots[u->items[a].root], *second = &u->roots[u->items[b].root];
-    bool before = first->camera_order != second->camera_order ? first->camera_order < second->camera_order
-                  : first->camera_index != second->camera_index ? first->camera_index < second->camera_index
-                                                                 : a < b;
+    uint32_t first = ui_root_rank(u, u->items[a].root, nullptr), second = ui_root_rank(u, u->items[b].root, nullptr);
+    bool before = first != second ? first > second : a < b;
     return before != backwards;
 }
 
@@ -176,9 +174,11 @@ static uint32_t following(const ui_object *u, uint32_t from, bool backwards) {
 
 // ---- telling and moving
 
-// The position focus is told of on the item at i, or with view where it is gone: the pointer's, in its root's units.
-static cog_vec2 pointer_in(const ui_object *u, uint32_t i, ui_view view) {
-    return ui_to_root(i == UINT32_MAX ? view : u->roots[u->items[i].root].view, u->pointer.position);
+// The position focus is told of on the item at i, or through sight where it is gone or no camera shows it: the
+// pointer's, in its root's units.
+static cog_vec2 pointer_in(const ui_object *u, uint32_t i, ui_sight sight) {
+    if (i != UINT32_MAX) ui_root_rank(u, u->items[i].root, &sight);
+    return ui_position_in(u, &sight, u->pointer.position);
 }
 
 // Tells of focus leaving what the game was last told has it and coming onto what has it, where they differ.
@@ -187,13 +187,13 @@ static void tell_moved(ui_object *u) {
     if (scene_same_entity(f->told, f->entity)) return;
     if (f->told.index) {
         uint32_t item = ui_find_item(u, f->told, f->told_item);
-        ui_tell(u, f->told, COG_UI_FOCUS_OUT, 0, pointer_in(u, item, f->told_view));
+        ui_tell(u, f->told, COG_UI_FOCUS_OUT, 0, pointer_in(u, item, f->told_sight));
     }
     f->told = f->entity;
     if (!f->entity.index) return;
     f->told_item = ui_find_item(u, f->entity, f->item);
-    if (f->told_item != UINT32_MAX) f->told_view = u->roots[u->items[f->told_item].root].view;
-    ui_tell(u, f->entity, COG_UI_FOCUS_IN, 0, pointer_in(u, f->told_item, f->told_view));
+    if (f->told_item != UINT32_MAX) ui_root_rank(u, u->items[f->told_item].root, &f->told_sight);
+    ui_tell(u, f->entity, COG_UI_FOCUS_IN, 0, pointer_in(u, f->told_item, f->told_sight));
 }
 
 // Lets go of what the gamepads hold, until it is held anew.

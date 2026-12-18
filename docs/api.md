@@ -1856,6 +1856,8 @@ enum {
     COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
     COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
     COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
+    COG_UI_DRAGGABLE       = 1 << 17,   // a target dragged past the drag threshold: COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+    COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1917,6 +1919,7 @@ typedef struct cog_ui_element {
     cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
     uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
+    uint8_t        cursor;                     // a cog_cursor, the shape over it with COG_UI_OWN_CURSOR
 } cog_ui_element;
 
 // Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
@@ -1962,7 +1965,7 @@ typedef struct cog_ui_neighbours {
 typedef enum cog_ui_interaction_kind {
     COG_UI_DOWN,           // a press on it
     COG_UI_UP,             // the release of a press on it, wherever the pointer is
-    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press
+    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press or a drag
     COG_UI_DOUBLE_CLICK,   // after a COG_UI_CLICK: the second of two whose presses came within the double-click time and the drag threshold
     COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
     COG_UI_IN,             // the pointer coming onto it
@@ -1971,6 +1974,9 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
     COG_UI_FOCUS_IN,       // focus coming onto it
     COG_UI_FOCUS_OUT,      // focus leaving it
+    COG_UI_DRAG_START,     // a COG_UI_DRAGGABLE target's hold first past the drag threshold, as an update ends or at its release
+    COG_UI_DRAG,           // after COG_UI_DRAG_START, as each update ends until the release, though nothing moved
+    COG_UI_DRAG_END,       // the release of a drag, before its COG_UI_UP, and no COG_UI_CLICK
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
@@ -1978,8 +1984,8 @@ typedef struct cog_ui_interaction {
     uint8_t    kind;       // cog_ui_interaction_kind
     uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_IN and _FOCUS_OUT: 0
     cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
-    cog_vec2   moved;      // drags: since the last report
-    cog_entity over;       // drags: the target under the pointer, the drop target
+    cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0
+    cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
 } cog_ui_interaction;
 
 // This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
@@ -2069,7 +2075,8 @@ COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, colo
                   offsetof(cog_ui_element, gap_x) == 136 && offsetof(cog_ui_element, aspect) == 152 &&
                   offsetof(cog_ui_element, pivot) == 156 && offsetof(cog_ui_element, offset) == 164 &&
                   offsetof(cog_ui_element, material) == 176 && offsetof(cog_ui_element, text_material) == 184 &&
-                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196, "cog_ui_element's layout");
+                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196 &&
+                  offsetof(cog_ui_element, cursor) == 197, "cog_ui_element's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
                   sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
@@ -2092,7 +2099,7 @@ Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in it
 
 States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
 
-The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. See architecture.md, UI, Pointer and touch.
+The pointer: `cog_ui_input` takes the update's ordered events (see Input) against the last layout, following the mouse alone, which the first finger drives, and gives what happened to the targets, the elements with `COG_UI_TARGET`, through `cog_ui_get_interactions`. The pointer hits the topmost element that shows something or is a target, by scene's order reversed, where it is not clipped away; its target is the nearest target at or around it, so a button's label gives its presses to the button, and one with `COG_UI_PASS_POINTER` reached first lets the pointer through to what lies beneath. A disabled target takes the pointer and reports nothing, and a press it held is cancelled. Each press and release is tested where it happened, so two clicks in one update are two; the pointer's arriving, leaving and dwelling, and a hold kept for the long-press time, are told where the pointer is once the update's events are taken. When a finger lifts the pointer leaves until the mouse moves again, so nothing stays hovered after a tap. `cog_ui_update` gives `cog_ui_state` hovered for the target under the pointer in the layout it makes, and pressed for what holds a press. Times are `cog_get_time()`'s, and the steps' under `cog_test_run`. Cameras drawing into the window are tried topmost down, by `order`, those whose viewport holds the pointer and whose layers show the root; a root under an orthographic camera through that camera, a free root through each that shows it, by `cog_camera_get_ray` against its plane, z = 0 of its transform, so a panel in the 3D world takes clicks where it is drawn, the nearer of two on top. A `COG_UI_DRAGGABLE` target, settled as it is pressed, drags once its hold passes the drag threshold: `COG_UI_DRAG_START`, then `COG_UI_DRAG` as each update ends, though nothing moved, and at the release `COG_UI_DRAG_END` before `COG_UI_UP`, and no click; `moved` is since the last report, in the root's units, and `over` the target under the pointer, disabled or not, so an item dragged under the pointer lets it through with `COG_UI_PASS_POINTER`, or is over itself. The cursor: `cog_ui_update` sets the shape of the first held target, else of the topmost element under the pointer, each its own `cursor` where it has `COG_UI_OWN_CURSOR`, else its parent's, through `cog_set_cursor`, and gives the game's own back, read with `cog_get_cursor`, where none gives one, the pointer leaves, or the ui is destroyed. See architecture.md, UI, Pointer and touch.
 
 Focus: an element with `COG_UI_FOCUSABLE` takes focus, and is a target. One element of an object has it, from `cog_ui_focus` until the game clears it; a click by any button moves it onto the focusable target clicked, but only where something has it. While something has focus, `cog_ui_input` reads ui's bindings among the update's events: a direction moves focus to the nearest focusable element that way by the laid-out rectangles in window pixels, preferring those in line, with no wrapping, or to the element `cog_ui_neighbours` names; next and previous move it in tree order, wrapping, through the roots in the order they draw; press is a left press and release of the focused element at its centre, told as `COG_UI_DOWN`, `COG_UI_UP` and `COG_UI_CLICK`, clicking only where the element still has focus at the release, two soon after each other a `COG_UI_DOUBLE_CLICK`. Navigation moves onto no disabled element, and a disabled one is not pressed. Each move is told as `COG_UI_FOCUS_OUT` and `COG_UI_FOCUS_IN`. The focused look, `COG_UI_FOCUSED`, shows only while the bindings were the last input used, hiding as the pointer moves or a button is pressed, unless `always_show_focus`; while it is hidden, the first direction, next, previous or press only shows it. See architecture.md, UI, Focus.
 
