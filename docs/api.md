@@ -882,7 +882,7 @@ COG_THREADSAFE cog_resource_state  cog_gfx_sprite_get_state(cog_gfx_sprite sprit
 
 ### Fonts
 
-A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are. See architecture.md.
+A font is a TTF or OTF file whose glyphs are rasterized into its own atlas when first needed, as sprites, by `stb_truetype`: not CFF2 fonts, a variable font's axes (its default instance is drawn), hinting or embedded bitmaps. A font is ready once its file is read, with no device needed, unlike the GPU resources above; its glyphs' sprites are ready once uploaded. Layout and measuring use only the font's metrics, so they are exact at once. Text is UTF-8, laid out left to right with the font's kerning. It breaks at every `'\n'` and, within `max_width`, at spaces, never inside a word: a word wider than `max_width` overflows on a line of its own. The block is `max_width` wide when it wraps, else as wide as its widest line; a line's trailing spaces widen nothing, and its alignment places it within the block. A `cog_gfx_text` is such a layout kept as a resource, laid out on the main thread, ready once its glyphs are, and measured at once, on any thread, from the string and style last asked for: its measures are 0 while its font loads, and the string `cog_gfx_text_get_info` gives stays valid until the text's string changes or the text is destroyed. Fonts have no measuring call: a string is measured by making a text of it. See architecture.md.
 
 ```c
 typedef struct cog_gfx_font { uint64_t id; } cog_gfx_font;   // a resource
@@ -934,8 +934,6 @@ typedef struct cog_gfx_text_glyph {
 } cog_gfx_text_glyph;
 
 COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-COG_THREADSAFE cog_vec2             cog_gfx_font_measure_text(cog_gfx_font font, const char *text,
-                                                              const cog_gfx_text_style *style);
 // Glyph by glyph, for game-side UI: carets, selection, custom drawing. Returns the count, at most max_glyphs.
 COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                              const cog_gfx_text_style *style,
@@ -949,10 +947,26 @@ typedef struct cog_gfx_text { uint64_t id; } cog_gfx_text;   // a resource
 
 COG_THREADSAFE cog_gfx_text       cog_gfx_text_create(cog_resource res, cog_gfx_font font, const char *string,
                                                       const cog_gfx_text_style *style);
+// A NULL string keeps the text's own, as a NULL style keeps its style.
 COG_THREADSAFE void               cog_gfx_text_update(cog_gfx_text text, const char *string,
                                                       const cog_gfx_text_style *style);
 COG_THREADSAFE void               cog_gfx_text_destroy(cog_gfx_text text);
 COG_THREADSAFE cog_resource_state cog_gfx_text_get_state(cog_gfx_text text);
+
+// A text measured, as a sprite's size is the sprite's: at once, on any thread, from the string and style last asked
+// for, not from the layout drawn, kept until either changes. Its measures are in the units of its style's size and
+// max_width, so a height is lines times line height times size, and 0 while its font loads or once it has failed.
+typedef struct cog_gfx_text_info {
+    cog_gfx_font       font;
+    cog_gfx_text_style style;            // as last asked for
+    cog_vec2           size;             // at its style: max_width wide when it wraps
+    cog_vec2           unwrapped_size;   // the exact string's, broken only at '\n', whatever max_width
+    float              word_width;       // its widest word: the least it wraps to with no word broken
+    float              baseline;         // its first baseline, down from its top
+    uint64_t           revision;         // moves on each change of its string or style, and on nothing else
+    const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
+} cog_gfx_text_info;
+COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
 ```
 
 ### Shaders
