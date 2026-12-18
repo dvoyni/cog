@@ -1,7 +1,7 @@
-// The device and the window's surface under cog_run: the screen format, the render callback's target cleared by a
-// pass, passes refused outside the render callback, given a stale texture or begun twice, a device or surface that
-// cannot be made, and the surface dropped and made again on the same device, as Android's native window goes and comes
-// (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
+// The device and the window's surface under cog_run and windowed test runs: the screen format, the render callback's
+// target cleared by a pass, passes refused outside the render callback, given a stale texture or begun twice, a device
+// or surface that cannot be made, and the surface dropped and made again on the same device, as Android's native window
+// goes and comes (api.md, Handles and formats, Passes; architecture.md, Graphics, Window and Errors), each in a child.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -81,40 +81,30 @@ TEST(the_screen_format_is_none_before_the_window_and_bgra8_srgb_in_the_update_af
 
 // The render callback's target, cleared.
 
-// Whether quit_if_occluded ended the run. Kept from that frame on, since a later frame's acquire, before the run ends,
-// may find the window shown again.
-static bool ended_occluded;
-
-// Whether the test's own callback ended the run, its work done, before any occlusion did.
-static bool test_ended;
-
-// Ends the run from a test's callback, its work done.
-static void end_run(void) {
-    test_ended = true;
-    cog_quit();
-}
-
-// On the main thread, at step 2: ends the run where wgpu reported the window occluded at the last acquire, since an
-// occluded window is not drawn. A run the test already ended stays drawn, though a later frame finds it occluded.
-static void quit_if_occluded(void *) {
-    if (!cog_gfx_window_occluded || test_ended) return;
-    ended_occluded = true;
-    cog_quit();
-}
-
-// Opens the window from the first update, and has each frame end the run once the window is occluded.
-static void update_opening(void *) {
-    if (updates++ == 0) cog_set_window_title("cog");
-    cog_loop_queue(quit_if_occluded, nullptr, 0);
-}
-
 // Renders counted, by the render callbacks.
 static uint64_t renders;
 
-// Runs with the window open; false where the run ended on an occluded window, which was not drawn, as run.h's
-// SPAWN_DRAWN tells.
-static bool run_drawn(void) {
-    cog_run();
+// Whether the window was occluded at a step's acquire before the renders wanted, which drew nothing.
+static bool ended_occluded;
+
+// Steps until the render callbacks have counted the renders *wanted asks for: 1 if the engine quits first. A step whose
+// acquire found the window occluded ends the body there, since an occluded window is not drawn.
+static int step_until_rendered(void *wanted) {
+    while (renders < *(const uint64_t *)wanted) {
+        if (!cog_test_step()) return 1;
+        if (cog_gfx_window_occluded) {
+            ended_occluded = true;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// Runs a windowed test until rendered wanted times. False where the window was occluded, printing run.h's never_drawn
+// as SPAWN_DRAWN asks, and where the engine quit first, failing the test.
+static bool run_drawn(uint64_t wanted) {
+    if (cog_test_run(&(cog_test_desc){.size = {320, 240}}, step_until_rendered, &wanted) != 0)
+        return test_check(false, __FILE__, __LINE__, "the engine quit before the renders wanted");
     if (!ended_occluded) return true;
     printf("%s\n", never_drawn);
     return false;
@@ -133,20 +123,14 @@ static void render_clearing(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0] = {.texture = target, .clear = {0.25f, 0.5f, 0.75f, 1}}});
     cog_gfx_pass_end();
     errors_left |= *cog_get_last_error() != 0;
-    __atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED);
-}
-
-static void update_until_rendered(void *payload) {
-    update_opening(payload);
-    if (__atomic_load_n(&renders, __ATOMIC_RELAXED) >= renders_wanted) end_run();
+    renders++;
 }
 
 TEST_CHILD(clears_the_target) {
     on_the_main_thread = true;
-    cog_on_update(update_until_rendered, nullptr);
     cog_on_render(render_clearing, nullptr);
-    if (!run_drawn()) return;
-    CHECK(renders >= renders_wanted);
+    if (!run_drawn(renders_wanted)) return;
+    CHECK_EQ_UINT(renders_wanted, renders);
     CHECK(renders_on_the_main_thread);
     CHECK(targets_given);
     CHECK(!errors_left);
@@ -163,7 +147,7 @@ TEST(each_frame_renders_on_the_main_thread_with_a_target_a_pass_clears_without_e
 static bool stale_refused, stale_not_begun;
 
 static void render_stale_then_empty(void *, cog_gfx_texture target) {
-    if (__atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED)) return;
+    renders++;
     // Destroyed inside the render callback, it is gone at once.
     uint8_t pixel[4] = {};
     cog_gfx_texture destroyed = cog_gfx_texture_create(
@@ -183,13 +167,11 @@ static void render_stale_then_empty(void *, cog_gfx_texture target) {
     cog_gfx_pass_begin(&(cog_gfx_pass){.color[0].texture = target});
     cog_gfx_pass_end();
     stale_not_begun = strcmp(cog_get_last_error(), expected) == 0;
-    end_run();
 }
 
 TEST_CHILD(begins_a_stale_pass_and_an_empty_one) {
-    cog_on_update(update_opening, nullptr);
     cog_on_render(render_stale_then_empty, nullptr);
-    if (!run_drawn()) return;
+    if (!run_drawn(1)) return;
     CHECK(stale_refused);
     CHECK(stale_not_begun);
 }
@@ -212,18 +194,16 @@ TEST(a_pass_on_a_stale_texture_logs_it_and_is_not_begun_and_one_with_no_attachme
 static bool second_refused;
 
 static void render_twice_begun(void *, cog_gfx_texture target) {
-    if (__atomic_fetch_add(&renders, 1, __ATOMIC_RELAXED)) return;
+    renders++;
     cog_gfx_pass pass = {.color[0].texture = target};
     cog_gfx_pass_begin(&pass);
     cog_gfx_pass_begin(&pass);
     second_refused = strcmp(cog_get_last_error(), "cog_gfx_pass_begin: a pass is begun already: end it first") == 0;
-    end_run();
 }
 
 TEST_CHILD(begins_a_pass_twice_and_leaves_it_begun) {
-    cog_on_update(update_opening, nullptr);
     cog_on_render(render_twice_begun, nullptr);
-    if (!run_drawn()) return;
+    if (!run_drawn(1)) return;
     CHECK(second_refused);
 }
 
