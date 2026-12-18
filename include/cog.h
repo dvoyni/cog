@@ -1580,6 +1580,10 @@ enum {
     COG_UI_BASELINE,        // across a horizontal: on one baseline, one with none centred; elsewhere: centre
 };
 
+// How an element's sprite lies in its content box: stretched over it, contained, as large as fits with its ratio, in its
+// middle, or covering it, as small as covers it with its ratio, in its middle, and cut to it.
+enum { COG_UI_FIT_STRETCH, COG_UI_FIT_CONTAIN, COG_UI_FIT_COVER };
+
 // Written by the game, beside cog_node. Sizes are in the world units of the camera its root is under. Zero is zero:
 // with no COG_UI_AUTO_* flag a size of 0 is 0, so a zeroed element is 0×0. An element whose parent is an orthographic
 // camera is a root, laid out in that camera's viewport, inside the window's safe area where the camera draws into the
@@ -1587,7 +1591,7 @@ enum {
 typedef struct cog_ui_element {
     cog_gfx_sprite sprite;                     // shows one or the other
     cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
-    cog_color      color;
+    cog_color      color;                      // multiplies them, 0 = white; with neither, a colour panel over its box
     uint32_t       flags;                      // COG_UI_*
     uint8_t        layout;                     // COG_UI_OVERLAY, _HORIZONTAL, _VERTICAL or _GRID; 0 = overlay
     uint8_t        align_x, align_y;           // its children's, COG_UI_START to COG_UI_BASELINE; 0 = start
@@ -1600,25 +1604,29 @@ typedef struct cog_ui_element {
     float          gap_x, gap_y, stretch_x, stretch_y;
     float          aspect;                     // width to height; 0 = its sprite's
     cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+    cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
+    uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
 } cog_ui_element;
 
 // Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
 // the top left of its root's area, under an orthographic camera its viewport's, and its content box, inside its
 // padding. Stamped only where it changed; removing cog_ui_element takes it away. ui also writes the position alone of
-// each element's cog_transform, adding one where it has none, from its box, turned over to +Y up; scale and rotation
-// stay the game's, and removing cog_ui_element leaves the transform.
+// each element's cog_transform, adding one where it has none, turned over to +Y up: its box's top left, or where its
+// sprite's or text's pivot lies where it shows one; scale and rotation stay the game's, and removing cog_ui_element
+// leaves the transform.
 typedef struct cog_ui_box {
     cog_rect rect;
     cog_rect content;
 } cog_ui_box;
 
-COG_STATIC_ASSERT(sizeof(cog_ui_element) == 168 && offsetof(cog_ui_element, color) == 16 &&
+COG_STATIC_ASSERT(sizeof(cog_ui_element) == 176 && offsetof(cog_ui_element, color) == 16 &&
                   offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, layout) == 24 &&
                   offsetof(cog_ui_element, columns) == 30 && offsetof(cog_ui_element, width) == 36 &&
                   offsetof(cog_ui_element, min_width) == 52 && offsetof(cog_ui_element, max_width) == 68 &&
                   offsetof(cog_ui_element, padding) == 84 && offsetof(cog_ui_element, gap_x) == 132 &&
                   offsetof(cog_ui_element, aspect) == 148 && offsetof(cog_ui_element, pivot) == 152 &&
-                  offsetof(cog_ui_element, offset) == 160, "cog_ui_element's layout");
+                  offsetof(cog_ui_element, offset) == 160 && offsetof(cog_ui_element, tint) == 168 &&
+                  offsetof(cog_ui_element, fit) == 172, "cog_ui_element's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {

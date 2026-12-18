@@ -846,13 +846,14 @@ The element:
 What `cog_ui_update` derives, through its own buffer:
 
 - `cog_transform`'s **position alone,** adding a transform of no rotation and a scale of 1 to an element that has none. Scale and rotation are the game's: layout ignores them, and the children follow them. `offset` slides the element after layout, unrounded.
-- `cog_sprite` or `cog_text`, from what the element shows, its colour times the `tint` of every element it is in, and its looks.
+- `cog_sprite` or `cog_text`, from what the element shows, its colour, white for 0, times its own `tint` and that of every element it is in, 0 counting as white, and its looks. A sprite draws in the content box, as Go's does; a text where layout puts its block. ui places the entity where the sprite's or text's pivot lies, and its children around that point.
 - `cog_ui_box`, its rectangle in its root's space, +Y down from the root's top left, with its content box: the game reads it through a query and never writes it. It is stamped only where it changed.
 - `cog_ui_state { uint32_t states; }`: hovered, pressed, focused and editing, stamped only where they change, and kept out of the element so a hover marks no element changed.
 - `cog_clip`, where something sticks out of a box around it (Drawing, below).
 - `cog_material`, and a copy of its instance component, below an element with a `material` or `text_material`.
 - `cog_ui_scroll` on a scroll area and `cog_ui_selection` on a text field, which ui adds and the game may write.
 - Removing `cog_ui_element` takes away the sprite or text, the box, the state and the clip ui derived, and leaves the transform. A sprite, text or mesh of the game's own, on an element that shows nothing, is left alone.
+- An element changed to show nothing loses the sprite or text and the clip ui derived for it, as in Go, where clearing a sprite hides it. ui marks an entity it derived them on with a component of its own, kept out of `cog.h`, so an entity without the mark keeps the game's own.
 
 Roots and cameras:
 

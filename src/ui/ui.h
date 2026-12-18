@@ -50,6 +50,10 @@ typedef struct ui_item {
     // As its grid's nth cell, the grid's nth column or row along the axis being laid out, while the grid's strips are
     // fitted: its length, the least it can be, and where it starts in the grid's content box.
     float strip_length, strip_least, strip_start;
+    // What ui.c derives once the root is laid out, a parent's before its children's: the colour its own tint and its
+    // ancestors' multiply to, and the point, in its root's space, its transform lies at.
+    cog_color tint;
+    cog_vec2 anchor;
 } ui_item;
 
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
