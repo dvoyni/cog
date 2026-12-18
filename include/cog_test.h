@@ -35,6 +35,7 @@ COG_API COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost 
 COG_API void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 COG_API void cog_test_key_up(cog_key key);
 COG_API void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
+COG_API void cog_test_composition(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
 COG_API void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 COG_API void cog_test_mouse_button_down(cog_mouse_button button);
 COG_API void cog_test_mouse_button_up(cog_mouse_button button);

@@ -133,6 +133,7 @@ async function runProgram(options) {
     await page.exposeFunction("harnessInput", async (input) => {
       if (input.click) await page.mouse.click(...input.click);
       if (input.keyPress) await page.keyboard.press(input.keyPress);
+      if (input.devtools) await devtools.send(input.devtools.method, input.devtools.params);
     });
     await page.exposeFunction("harnessResizeViewport", (width, height) => page.setViewportSize({ width, height }));
     watch();

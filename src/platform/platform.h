@@ -203,7 +203,8 @@ void cog_events_deliver(void);          // the update job's, at its start
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
 // getters read as each update starts, before the update callback, with the ordered events recorded since the last: the
-// pointer's, the keys' and typed text. A focus loss releases everything still down, gamepads' buttons included, and lifts every finger.
+// pointer's, the keys', typed text and the composition. A focus loss releases everything still down, gamepads' buttons
+// included, and lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
@@ -219,6 +220,9 @@ void cog_input_mouse_wheel(cog_vec2 notches, bool precise);
 // Whether a turn holds a fraction of a notch on either axis: precise, where the system does not tell.
 bool cog_input_wheel_turned_a_fraction(cog_vec2 notches);
 void cog_input_text(const char *utf8); // committed text, not NULL; its control characters, C0, DEL and C1, dropped
+// The IME's composition, whole, not NULL, "" for none: its caret or selected range in bytes, each clamped to the text
+// and moved back to the start of the character it falls in, start to end at most. A change from the last is listed.
+void cog_input_composition(const char *utf8, uint32_t start, uint32_t end);
 
 // Fingers by the system's id, which names one only while it is down: a down with the id of a finger down moves it, and
 // a move or up with an id none down has does nothing. Positions are window pixels.
@@ -438,6 +442,11 @@ typedef struct cog_window_changes {
     // Text input's kind, on while a text field is edited; COG_TEXT_INPUT_OFF until asked.
     bool text_input_set;
     cog_text_input text_input;
+    // The candidates' place: the field's line in window pixels, and the caret in from its left edge; set only where it
+    // differs from the last set.
+    bool text_input_area_set;
+    cog_rect text_input_area;
+    float text_input_caret_x;
 } cog_window_changes;
 
 // The window's state the getters read.
@@ -763,10 +772,13 @@ void cog_web_window_begin_frame(void);
 
 // The web's keyboard, from platform/web/keyboard.c and its keyboard.js, on the main thread: from the start of cog_run
 // and of a windowed test, the page's keys and the layout map's labels; and text input, on or off as the window applies
-// its change: on focuses the hidden input element whose text is typed, its inputmode and type the kind's, off drops its
-// composition and gives focus back to the canvas.
+// its change: on focuses the hidden input element whose text is typed and whose composition is read, its inputmode and
+// type the kind's, off commits its composition and gives focus back to the canvas; and the candidate area, in window
+// pixels, where the hidden input stands.
 void cog_web_watch_keyboard(void);
 [[clang::import_module("cog"), clang::import_name("set_text_input")]] void cog_web_set_text_input(cog_text_input kind);
+[[clang::import_module("cog"), clang::import_name("place_text_input")]] void
+cog_web_place_text_input(float x, float y, float w, float h, float caret_x);
 
 // The web's mouse, wheel and touch, from platform/web/pointer.c: as the window opens, has cog.js hand the canvas's
 // pointer and wheel events to the snapshot from then on.

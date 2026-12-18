@@ -10,14 +10,21 @@
 const mouseButtons = [0, 2, 1, 3, 4];
 const mouseButtonBits = [1, 4, 2, 8, 16];
 
+// The canvas's content box's top left corner in the viewport, in CSS pixels.
+function canvasContentCorner() {
+  const box = page.canvas.getBoundingClientRect();
+  const style = getComputedStyle(page.canvas);
+  return {
+    left: box.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0),
+    top: box.top + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0),
+  };
+}
+
 // The event's position in window pixels, its offset from the canvas's content box times the device pixel ratio, and
 // the ratio, which turns its movement into window pixels too.
 function measureInWindowPixels(event) {
   const ratio = window.devicePixelRatio;
-  const box = page.canvas.getBoundingClientRect();
-  const style = getComputedStyle(page.canvas);
-  const left = box.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
-  const top = box.top + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0);
+  const { left, top } = canvasContentCorner();
   return { ratio, x: (event.clientX - left) * ratio, y: (event.clientY - top) * ratio };
 }
 

@@ -20,6 +20,8 @@ static struct {
     bool wanted;                // an atomic: a setter was called
     cog_window_changes changes; // under the lock; its title from cog_alloc, owned here
     cog_cursor cursor;          // under the lock: the shape last set, which the take leaves
+    cog_rect text_input_area;   // under the lock: the candidates' place last set, which the take leaves
+    float text_input_caret_x;
     struct {
         bool created;
         cog_window_state state;
@@ -127,6 +129,18 @@ void cog_set_text_input(cog_text_input kind) {
     RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
 }
 
+void cog_set_text_input_area(cog_rect area, float caret_x) {
+    cog_mutex_lock(&window.lock);
+    cog_rect last = window.text_input_area;
+    if (area.x != last.x || area.y != last.y || area.w != last.w || area.h != last.h ||
+        caret_x != window.text_input_caret_x) {
+        window.text_input_area = window.changes.text_input_area = area;
+        window.text_input_caret_x = window.changes.text_input_caret_x = caret_x;
+        window.changes.text_input_area_set = true;
+    }
+    cog_mutex_unlock(&window.lock);
+}
+
 // The snapshot, read whole under the lock.
 static typeof(window.snapshot) snapshot(void) {
     cog_mutex_lock(&window.lock);
@@ -198,7 +212,7 @@ static bool take_changes(cog_window_changes *changes) {
     window.taken_title = (char *)changes->title;
     return changes->title || changes->size.w || changes->min_size.w || changes->resizable_set ||
            changes->fullscreen_set || changes->orientation_set || changes->cursor_set || changes->cursor_visible_set ||
-           changes->cursor_locked_set || changes->text_input_set;
+           changes->cursor_locked_set || changes->text_input_set || changes->text_input_area_set;
 }
 
 void cog_window_begin_frame(const char *(*open)(const cog_window_changes *),
