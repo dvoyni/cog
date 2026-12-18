@@ -17,7 +17,7 @@
 #include <string.h>
 
 // Scene's components (architecture.md, ECS, Components), registered before main() in the order of their public ids,
-// so before any of the game's.
+// then its own, so before any of the game's.
 static const struct {
     cog_component id;
     const char *name;
@@ -39,6 +39,8 @@ static const struct {
     {COG_BOUNDS, "cog_bounds", sizeof(cog_bounds)},
     {COG_SPRITE_DATA, "cog_sprite_data", sizeof(cog_sprite_data)},
     {COG_TEXT_DATA, "cog_text_data", sizeof(cog_text_data)},
+    {COG_CLIP, "cog_clip", sizeof(cog_clip)},
+    {SCENE_ENTITY, "cog_scene_entity", sizeof(scene_gpu_entity)},
 };
 
 // This file holds cog_scene_create, and scene_render_default, which cog_run's loop calls, so a static link of any game
@@ -71,6 +73,7 @@ typedef struct scene {
     cog_command_buffer buffer;
     scene_tree tree;
     scene_derived *derived;
+    scene_entities *entities;
     scene_sprites *sprites;
     scene_texts *texts;
     scene_sounds *sounds;
@@ -152,6 +155,7 @@ cog_scene cog_scene_create(cog_world world) {
     s->buffer = cog_world_get_command_buffer(world);
     scene_tree_make(&s->tree, world);
     s->derived = scene_derived_make(world);
+    s->entities = scene_entities_make(world);
     s->sprites = scene_sprites_make(world);
     s->texts = scene_texts_make(world);
     s->sounds = scene_sounds_make(world);
@@ -178,6 +182,7 @@ void cog_scene_destroy(cog_scene id) {
     if (world_of(s, nullptr)) cog_command_buffer_discard(s->buffer);
     scene_tree_free(&s->tree, s->world);
     scene_derived_free(s->derived);
+    scene_entities_free(s->entities);
     scene_sprites_free(s->sprites);
     scene_texts_free(s->texts);
     scene_sounds_free(s->sounds);
@@ -216,6 +221,16 @@ void scene_texts_derive(cog_scene id, const char *call) {
 void scene_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_derived_update(s->derived, s->buffer);
+}
+
+void scene_entities_settle(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_entities_place(s->entities, s->buffer);
+}
+
+void scene_entities_derive(cog_scene id, const scene_animation_data *data, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_entities_update(s->entities, data);
 }
 
 void scene_sounds_follow(cog_scene id, const char *call) {

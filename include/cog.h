@@ -1121,13 +1121,14 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(3) var<storage> lights: array<CogLight>;   // lights visible to the pass's view, with their layers
 //   @group(0) @binding(4) var<storage> animation_data: array<u32>; // every animation's data
 //   @group(0) @binding(5) var<storage> world_transforms: array<mat4x4f>; // the mirror, by slot: world transforms;
-//   @group(0) @binding(6) var<storage> layers: array<u32>;        // layers;
-//   @group(0) @binding(7) var<storage> animations: array<CogAnimations>; // animation and previous animation: data
-//                                                                 // offset, start, speed, duration (0 = none), loop;
-//                                                                 // fade start and length
-//   @group(0) @binding(8) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
+//   @group(0) @binding(6) var<storage> entities: array<CogEntity>; // each entity's clip, its corners in its local
+//                                                                 // space, what it plays, animation and previous
+//                                                                 // animation: data offset, start, speed, duration
+//                                                                 // (0 = none), loop; fade start and length, and its
+//                                                                 // layers;
+//   @group(0) @binding(7) var<storage> sprites: array<CogSprite>; // the mirror, by slot: cog_sprite_data, declared
 //                                                                 // by #include cog:wgsl/sprite; or, sharing it,
-//   @group(0) @binding(8) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
+//   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
@@ -1135,9 +1136,11 @@ COG_API COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   instance's data in the mirror through the helpers, which follow the draw's indices.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance) and
-//   cog_animations(instance), and two functions: cog_animation_time(animation), the seconds into an animation
-//   as cog_animation_get_time gives them, and cog_animation_fade(playing), from 0 to 1, to mix from the
-//   previous animation to the current one by.
+//   cog_animations(instance), and three functions: cog_animation_time(animation), the seconds into an animation
+//   as cog_animation_get_time gives them, cog_animation_fade(playing), from 0 to 1, to mix from the previous
+//   animation to the current one by, and cog_clip(instance, position), which discards a fragment whose position
+//   in the entity's local space lies outside its cog_clip, called in the fragment stage after anything taking
+//   derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -1206,7 +1209,8 @@ typedef struct cog_light {
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
-// Scene's components' ids, which scene registers before main(), so before any of the game's:
+// Scene's components' ids, which scene registers before main(), then one of its own, so before any of the game's,
+// whose first is COG_CLIP + 2:
 enum {
     COG_TRANSFORM = 1,
     COG_NODE,
@@ -1224,6 +1228,7 @@ enum {
     COG_BOUNDS,
     COG_SPRITE_DATA,
     COG_TEXT_DATA,
+    COG_CLIP,
 };
 // Scene's components, at these ids, public structs at fixed sizes and offsets, which a binding mirrors:
 // COG_CAMERA holds a cog_camera, COG_LIGHT a cog_light, COG_MESH a bare cog_mesh and COG_MATERIAL a bare cog_material;
@@ -1246,6 +1251,14 @@ typedef struct cog_visibility {
 typedef struct cog_draw_order {
     int32_t order;   // a higher one draws later, on top
 } cog_draw_order;
+
+// What of the entity is drawn: only the fragments whose position in its local space, before its transform, lies in
+// rect, from (x, y) to (x + w, y + h), so a clipped entity still batches with others and one turned in 3D is cut along
+// its own axes. It cuts the entity alone, not the nodes below it; one whose bounds lie wholly outside it is not drawn.
+// An entity without it is not clipped.
+typedef struct cog_clip {
+    cog_rect rect;
+} cog_clip;
 
 // Each update moves its voice to its entity's world position, visible or not, and removes it once the voice has ended;
 // on an entity without cog_transform the voice stays where it is.
@@ -1287,7 +1300,7 @@ typedef struct cog_sprite {
 // staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
 // first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
 // text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
-// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 8.
+// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is
@@ -1360,7 +1373,7 @@ typedef struct cog_text_data {
     float    outline_width;      // ems, up to max_outline
     float    max_outline;        // the font's widest outline in ems; 0 for bitmap and pixel fonts
     uint32_t rendering;          // the font's cog_gfx_font_rendering
-    uint32_t reserved[5];        // so it fills a slot of group 0's binding 8, as cog_sprite_data does
+    uint32_t reserved[5];        // so it fills a slot of group 0's binding 7, as cog_sprite_data does
 } cog_text_data;
 
 COG_STATIC_ASSERT(sizeof(cog_camera) == 64 && offsetof(cog_camera, target) == 24 && offsetof(cog_camera, viewport) == 32 &&
@@ -1372,6 +1385,7 @@ COG_STATIC_ASSERT(sizeof(cog_transform) == 40 && offsetof(cog_transform, rotatio
                   offsetof(cog_transform, scale) == 28, "cog_transform's layout");
 COG_STATIC_ASSERT(sizeof(cog_visibility) == 8 && offsetof(cog_visibility, layers) == 4, "cog_visibility's layout");
 COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
+COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "COG_MESH's and COG_MATERIAL's handles");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
