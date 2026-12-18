@@ -29,6 +29,8 @@ typedef struct ui_item {
     ui_ratio ratio; // where it wraps its text to its aspect
     cog_rect text;  // where layout puts the block of the text it shows, in the space of its box
     float wrapped;  // the max_width layout wrote on its text, -1 where it wrote none
+    cog_vec2 visual;    // the size its sprite gives it, in its root's units, 0 for none: ui reads it from the sprite
+    float visual_ratio; // the width to height its sprite keeps, 0 for none, as a sprite with a 9-slice keeps
     // The layout's own between its loops, along x, then y:
     float room[2];          // its parent's content length where known before layout, -1 where it waits for layout
     float content[2];       // what its children give it, with its padding
@@ -37,18 +39,23 @@ typedef struct ui_item {
     float least[2];         // the least it counts towards its parent's minimum
     float text_size[2];     // the block of the text it shows, 0 for none
     float first_baseline;   // its first baseline down from its top at the height it counts, -1 for none
-    bool in_line;           // a child of a horizontal, vertical or grid, where edges do nothing
+    bool in_line;           // a child of a horizontal, vertical or grid but one that floats, or a free root, where
+                            // edges do nothing
+    float pixels;           // the pixels to a unit its root is laid out at, 0 where nothing is rounded
+    float height_known;     // the height it has known before any width, which a ratio takes a width from; -1 for none
     bool left_out;          // past the last cell of a grid with columns and rows set, or inside such: not laid out
     bool starts_line;       // the first of a line after the first, in a wrapping horizontal or vertical
     // While its line is fitted along its parent's main axis: the least it can shrink to, the most it can stretch to,
     // and its stretch weight.
     float line_least, line_most, line_weight;
+    float line_lost; // what rounding its length, its strip's or its column's down to a whole pixel took off it
     // A grid's columns and rows, and the axis along which one child follows the next: X fills it row by row, Y
     // column by column.
     uint32_t strips[2];
     uint8_t fill_axis;
     // As its grid's nth cell, the grid's nth column or row along the axis being laid out, while the grid's strips are
-    // fitted: its length, the least it can be, and where it starts in the grid's content box.
+    // fitted: its length, the least it can be, and where it starts in the grid's content box. As the first child of a
+    // line of a wrapping horizontal or vertical, the line's length across it and its least, while the lines are laid.
     float strip_length, strip_least, strip_start;
     // What ui.c derives once the root is laid out, a parent's before its children's: the colour its own tint and its
     // ancestors' multiply to, and the point, in its root's space, its transform lies at.
@@ -61,11 +68,13 @@ extern cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text);
 extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style);
 
 // Lays out the subtree of items[0], a root, its items[0].length items, in area, the root's area in its own units, +Y
-// down: gives each its box, in the space area is in, and the block of the text it shows. A text on an element with
-// COG_UI_WRAP is wrapped at its content box's width, written as its style's max_width where that differs. A value that
-// is not finite counts as 0, and the first is logged with its entity unless *logged says one was already, which it then
-// does. Allocates nothing.
-void ui_layout(ui_item *items, cog_rect area, bool *logged);
+// down from the top left of its viewport, with pixels to a unit: gives each its box, in the space area is in, on whole
+// pixels counted from that top left, area cut inward to them, and the block of the text it shows. A text on an element
+// with COG_UI_WRAP is wrapped at its content box's width, written as its style's max_width where that differs. pixels 0
+// lays out a free root, at its own size from the origin, its own box its area, rounding nothing, where area does
+// nothing. A value that is not finite counts as 0, and the first is logged with its entity unless *logged says one was
+// already, which it then does. Allocates nothing.
+void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.
