@@ -18,14 +18,16 @@
 #include <pthread.h>
 
 // CogActivity.insetsChanged, on the UI thread: the display cutout's left, top, right and bottom insets, then the
-// visible system bars', in pixels, then the window's metrics they are for, 0 by 0 at API 29, then the decor view's
-// size laid out with them, 0 by 0 until its layout.
+// visible system bars', then the on-screen keyboard's bottom one, in pixels, then the window's metrics they are for, 0
+// by 0 at API 29, then the decor view's size laid out with them, 0 by 0 until its layout.
 static void insets_changed(JNIEnv *, jclass, jint cutout_left, jint cutout_top, jint cutout_right,
                            jint cutout_bottom, jint bars_left, jint bars_top, jint bars_right, jint bars_bottom,
-                           jint window_width, jint window_height, jint laid_out_width, jint laid_out_height) {
+                           jint keyboard_bottom, jint window_width, jint window_height, jint laid_out_width,
+                           jint laid_out_height) {
     cog_android_insets_told(&(cog_android_insets){
         .cutout = {cutout_left, cutout_top, cutout_right, cutout_bottom},
         .bars = {bars_left, bars_top, bars_right, bars_bottom},
+        .keyboard_bottom = keyboard_bottom,
         .window_size = {window_width, window_height},
         .laid_out_size = {laid_out_width, laid_out_height},
     });
@@ -44,7 +46,7 @@ static void trim_memory(JNIEnv *, jclass, jint level) {
 // CogActivity's natives, by Java name and signature, up to the null row: what each learns goes to C from there.
 static const JNINativeMethod natives[] = {
     // The insets listener's.
-    {"insetsChanged", "(IIIIIIIIIIII)V", (void *)insets_changed},
+    {"insetsChanged", "(IIIIIIIIIIIII)V", (void *)insets_changed},
     // The text field's (platform/android/text.c).
     {"textInputEnabled", "()Z", (void *)cog_android_native_text_input_enabled},
     {"textEdited", "(I[B)V", (void *)cog_android_native_text_edited},
