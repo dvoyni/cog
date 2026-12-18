@@ -158,7 +158,7 @@ static uint32_t find_scrolled(const ui_object *u, uint32_t topmost, uint8_t want
 }
 
 void ui_wheel(ui_object *u, const cog_input_event *event) {
-    float step = u->settings.scroll_step ? u->settings.scroll_step : default_step;
+    float step = ui_scroll_step(u);
     // +Y is away from the user, which scrolls back towards the content's start. Shift turns it sideways.
     cog_vec2 distance = {event->notches.x * step, -event->notches.y * step};
     if (event->modifiers & COG_MODIFIER_SHIFT) distance = (cog_vec2){distance.x + distance.y, 0};
@@ -168,11 +168,8 @@ void ui_wheel(ui_object *u, const cog_input_event *event) {
         float delta = *along(&distance, wanted);
         uint8_t axis;
         uint32_t area = delta ? find_scrolled(u, topmost, wanted, delta, !event->precise, &axis) : UINT32_MAX;
-        if (area == UINT32_MAX) continue;
-        float range = *along(&u->items[area].range, axis);
         // Points are there at once, ending a glide where it is; a notch glides on from where it is headed.
-        if (event->precise) jump(u, area, axis, cog_clamp(position_of(u, area, axis) + delta, 0, range));
-        else glide_to(u, area, axis, cog_clamp(start_of(u, area, axis) + delta, 0, range), true);
+        if (area != UINT32_MAX) ui_scroll_by(u, area, axis, delta, !event->precise);
     }
 }
 
@@ -265,4 +262,16 @@ void cog_ui_scroll_into_view(cog_ui id, cog_entity entity) {
     if (!u) return;
     u->into_view = ui_grow(u->into_view, &u->into_view_capacity, u->into_view_count + 1, sizeof *u->into_view);
     u->into_view[u->into_view_count++] = entity;
+}
+
+float ui_scroll_step(const ui_object *u) {
+    return u->settings.scroll_step ? u->settings.scroll_step : default_step;
+}
+
+bool ui_scroll_by(ui_object *u, uint32_t i, uint8_t axis, float distance, bool glides) {
+    if (!can_scroll(u, i, axis, distance)) return false;
+    float range = *along(&u->items[i].range, axis);
+    if (glides) glide_to(u, i, axis, cog_clamp(start_of(u, i, axis) + distance, 0, range), true);
+    else jump(u, i, axis, cog_clamp(position_of(u, i, axis) + distance, 0, range));
+    return true;
 }

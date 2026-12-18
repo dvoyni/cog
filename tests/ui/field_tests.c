@@ -184,6 +184,7 @@ static const char *listed(uint8_t kind) {
     case COG_UI_FOCUS_IN: return "in";
     case COG_UI_FOCUS_OUT: return "out";
     case COG_UI_CLICK: return "click";
+    case COG_UI_DISMISS: return "dismiss";
     default: return nullptr;
     }
 }
@@ -511,6 +512,53 @@ static void dismissing(void) {
 }
 
 FIELD_TEST(ui_ends_editing_by_dismiss_without_submitting, dismissing)
+
+// ---- a field in a focus keeper
+// Not in Go, whose field kept no focus keepers' cancel: cog ends editing at the first cancel and dismisses the keeper at
+// the next, and starts editing no field outside the innermost keeper.
+
+// A focus keeper at the right of the screen, 300 by 100, holding the first field; the second stays outside it.
+static void make_kept_screen(void) {
+    cog_entity root = make_ui();
+    cog_entity keeper = element(root, (cog_ui_element){.flags = COG_UI_LEFT | COG_UI_TOP | COG_UI_KEEP_FOCUS_INSIDE,
+                                                       .edges = {300, 0, 0, 0},
+                                                       .width = 300,
+                                                       .height = 100});
+    fields[0] = field_at(keeper, 0, 0, "a", (cog_ui_field){});
+    fields[1] = field_at(root, 0, 80, "", (cog_ui_field){});
+    button = (cog_entity){};
+    CHECK(settle_id("cog:fonts/default"));
+    while (cog_gfx_text_get_state(element_of(fields[0])->text) != COG_RESOURCE_READY ||
+           cog_gfx_text_get_state(element_of(fields[1])->text) != COG_RESOURCE_READY)
+        CHECK(cog_test_step());
+    CHECK(cog_test_step());
+}
+
+static void dismissing_in_a_keeper(void) {
+    make_kept_screen();
+    CHECK_FOCUS(fields[0]);
+    click_at(490, 10);
+    STEP_TOLD("start 1, click 1");
+    tap(COG_KEY_ESCAPE);
+    STEP_TOLD("end 1");
+    CHECK(!cog_ui_get_editing(ui).index);
+    tap(COG_KEY_ESCAPE);
+    STEP_TOLD("dismiss 0");
+    CHECK_FOCUS(fields[0]);
+}
+
+FIELD_TEST(ui_ends_editing_in_a_keeper_at_the_first_cancel_and_dismisses_it_at_the_next, dismissing_in_a_keeper)
+
+static void outside_a_keeper(void) {
+    make_kept_screen();
+    // The pointer still clicks it.
+    click_at(100, 90);
+    STEP_TOLD("click 3");
+    CHECK(!cog_ui_get_editing(ui).index);
+    CHECK_FOCUS(fields[0]);
+}
+
+FIELD_TEST(ui_starts_editing_no_field_outside_a_focus_keeper, outside_a_keeper)
 
 // ---- a press elsewhere ends editing, and only the left button starts it
 // Go's TestAPressElsewhereEndsEditing and TestOnlyTheLeftButtonStartsEditing.
