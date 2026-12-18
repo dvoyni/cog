@@ -167,6 +167,37 @@ typedef struct ui_marked {
     uint32_t states;
 } ui_marked;
 
+// A gamepad's hold of an action, its buttons or its stick held: whether it is held, whether it acts, which a hold made
+// while nothing had focus, or held as focus went, never does until it is held anew, and when it acts again, by the
+// steps' or real clock.
+typedef struct ui_action_hold {
+    bool held, live;
+    double due;
+} ui_action_hold;
+
+// Focus: what has it, {0} for nothing, with its item in the last layout, a hint that may be stale, and its box in window
+// pixels where it was last laid out in sight, from which focus passes to the nearest where it goes, placed saying
+// whether there is one; what the game was last told has it, with its item and its root's view as last found; whether
+// the focused look shows, ui's bindings having been the last input used; whether something had focus during this
+// update's cog_ui_input; the bindings and the gamepads' holds of their actions; the press the press action holds, its
+// entity {0} for none, at its target's centre in its root's units, and the last that clicked, for a double click.
+typedef struct ui_focus {
+    cog_entity entity;
+    uint32_t item;
+    cog_rect rect;
+    bool placed;
+    cog_entity told;
+    uint32_t told_item;
+    ui_view told_view;
+    bool shown, taken;
+    cog_ui_bindings bindings;
+    ui_action_hold actions[COG_UI_ACTION_COUNT];
+    ui_hold press;
+    cog_vec2 press_at;
+    ui_hold last_click;
+    bool clicked;
+} ui_focus;
+
 typedef struct ui_object {
     cog_ui handle;
     cog_scene scene;
@@ -188,8 +219,9 @@ typedef struct ui_object {
     ui_pointer pointer;
     cog_ui_interaction *interactions; // the last cog_ui_input's
     uint32_t interaction_count, interaction_capacity;
-    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 1]; // what the last cog_ui_update gave hovered or pressed
+    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 3]; // what the last cog_ui_update gave hovered, pressed or focused
     uint32_t marked_count;
+    ui_focus focus;
 } ui_object;
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
@@ -202,9 +234,42 @@ void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size);
 // target, UINT32_MAX for none, and in *blocked, where not NULL, whether anything takes the pointer there.
 uint32_t ui_hit(const ui_object *u, cog_vec2 point, bool *blocked);
 
+// point, in window pixels, in the units of a root in view, +Y down from its viewport's top left, as its boxes are.
+cog_vec2 ui_to_root(ui_view view, cog_vec2 point);
+
+// entity's item in the last layout, at hint where it still is there, UINT32_MAX where it is gone.
+uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint);
+
+// Appends to this update's interactions one of kind on entity.
+void ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button, cog_vec2 position);
+
+// Gives f, a new object's focus, the default bindings.
+void ui_focus_init(ui_focus *f);
+
+// Begins cog_ui_input's reading of the bindings: tells first of focus the game or a layout moved since the last,
+// and cancels the press action's hold on a target gone, out of sight or disabled.
+void ui_focus_begin(ui_object *u);
+
+// Takes a key's event of the update's ordered ones, now, as the bindings say.
+void ui_focus_key(ui_object *u, const cog_input_event *event, double now);
+
+// Ends cog_ui_input's reading of the bindings, now: takes the gamepads' buttons and sticks, and their holds' repeats.
+void ui_focus_end(ui_object *u, double now);
+
+// The click of the target at item, just told: focus moves onto it where something has focus and it is focusable.
+void ui_focus_clicked(ui_object *u, uint32_t item);
+
+// Passes focus on, once the flat array is laid out, from an element gone, without its flag or out of sight, to the
+// nearest that navigation can move onto.
+void ui_focus_settle(ui_object *u);
+
+// Whether the focused look shows.
+bool ui_focus_shown(const ui_object *u);
+
 // Gives the items of the flat array, just laid out, ui's own hovered, for the target under the pointer unless it is
-// disabled, and pressed, for what holds a press unless it is disabled, beside ui's others, which it leaves: recorded
-// into u's buffer where cog_ui_state changes. Whether it recorded any.
+// disabled, pressed, for what holds a press, the pointer's or the press action's, unless it is disabled, and focused,
+// for what has focus while the focused look shows, beside ui's others, which it leaves: recorded into u's buffer where
+// cog_ui_state changes. Whether it recorded any.
 bool ui_settle_states(ui_object *u);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate

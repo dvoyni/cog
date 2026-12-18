@@ -25,7 +25,7 @@
 #include <string.h>
 
 // ui's components (api.md, ui; architecture.md, UI), registered at the first cog_ui_create in the process: 0 before.
-static cog_component element_component, box_component, state_component, looks_component;
+static cog_component element_component, box_component, state_component, looks_component, neighbours_component;
 
 // ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element
 // shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. Its own, which cog.h leaves out,
@@ -54,16 +54,24 @@ cog_component cog_ui_looks_component(void) {
     return looks_component;
 }
 
+cog_component cog_ui_neighbours_component(void) {
+    return neighbours_component;
+}
+
 // Registers ui's components, once: false, failing call, where a name is taken.
 static bool register_components(const char *call) {
     if (!element_component) element_component = cog_component_register("cog_ui_element", sizeof(cog_ui_element));
     if (!box_component) box_component = cog_component_register("cog_ui_box", sizeof(cog_ui_box));
     if (!state_component) state_component = cog_component_register("cog_ui_state", sizeof(cog_ui_state));
     if (!looks_component) looks_component = cog_component_register("cog_ui_looks", sizeof(cog_ui_looks));
+    if (!neighbours_component)
+        neighbours_component = cog_component_register("cog_ui_neighbours", sizeof(cog_ui_neighbours));
     if (!shown_component) shown_component = cog_component_register("cog_ui_shown", sizeof(ui_shown));
-    if (element_component && box_component && state_component && looks_component && shown_component) return true;
-    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks or cog_ui_shown is a component's "
-                           "name already");
+    if (element_component && box_component && state_component && looks_component && neighbours_component &&
+        shown_component)
+        return true;
+    cog_fail_at_call(call, "cog_ui_element, cog_ui_box, cog_ui_state, cog_ui_looks, cog_ui_neighbours or cog_ui_shown "
+                           "is a component's name already");
     return false;
 }
 
@@ -111,6 +119,7 @@ cog_ui cog_ui_create(cog_scene scene) {
     u->scene = scene;
     u->world = world;
     u->buffer = cog_world_get_command_buffer(world);
+    ui_focus_init(&u->focus);
     u->cameras = cog_query_create(
         world,
         (const cog_term[]){{cog_camera_component(), COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}}, 2);
@@ -576,7 +585,8 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         const cog_ui_element *element = item->element;
         uint32_t parent = u->parents[i];
         item->root = root;
-        item->flags = element->flags;
+        // What takes focus is a target.
+        item->flags = element->flags | (element->flags & COG_UI_FOCUSABLE ? COG_UI_TARGET : 0);
         item->shows = element->sprite.id || element->text.id || !is_zero(element->color);
         item->disabled = (element->states & COG_UI_DISABLED) ||
                          (parent != UINT32_MAX && !(element->flags & COG_UI_FLOATING) && u->items[parent].disabled);
@@ -651,6 +661,7 @@ void cog_ui_update(cog_ui id) {
         }
     }
     lay_out_free_roots(u);
+    ui_focus_settle(u);
     written |= ui_settle_states(u);
     for (uint32_t r = 0; r < u->root_count; r++) {
         const ui_root *root = &u->roots[r];
