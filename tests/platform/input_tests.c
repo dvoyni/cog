@@ -1,8 +1,8 @@
 // The input snapshot: keys and mouse buttons down, pressed, released and repeated, the mouse's position, delta and
 // wheel, typed text, and touches with the first finger driving the mouse, injected with cog_test.h's calls and read by
 // each update and the high-priority jobs it waits for, with everything down released when focus is lost; and the
-// pointer's ordered events beside them, a focus loss cancelling what it holds (api.md, Input, Tests; architecture.md,
-// Input, Testing).
+// ordered events beside them, the pointer's, the keys' and typed text with the modifiers in force, a focus loss
+// cancelling what it holds (api.md, Input, Tests; architecture.md, Input, Testing).
 // cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
@@ -690,5 +690,115 @@ TEST_CHILD(cancels_fingers) {
 TEST(a_focus_loss_cancels_every_finger_and_touch_driving_off_cancels_the_mouses_left_button_alone) {
     struct test_child child;
     SPAWN(cancels_fingers, &child);
+    check_child(&child);
+}
+
+// a, Backspace and b typed within one step are listed in that order, each key's text between its press and release,
+// while the snapshot's text reads "ab".
+
+static char text_read[16];
+
+static void read_events_and_text(void *payload) {
+    read_events(payload);
+    snprintf(text_read, sizeof text_read, "%s", cog_get_text_input());
+}
+
+static int body_typing_a_backspace_b(void *) {
+    cog_test_key_down(COG_KEY_A);
+    cog_test_text("a");
+    cog_test_key_up(COG_KEY_A);
+    cog_test_key_down(COG_KEY_BACKSPACE);
+    cog_test_text("\b");
+    cog_test_key_up(COG_KEY_BACKSPACE);
+    cog_test_key_down(COG_KEY_B);
+    cog_test_text("b");
+    cog_test_key_up(COG_KEY_B);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(types_a_backspace_b) {
+    RUN_OFFSCREEN(read_events_and_text, body_typing_a_backspace_b);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("key-press A | text \"a\" | key-release A | key-press Backspace | key-release Backspace | "
+                 "key-press B | text \"b\" | key-release B",
+                 event_readings[0]);
+    CHECK_EQ_STR("ab", text_read);
+}
+
+TEST(a_backspace_and_b_typed_within_one_update_are_listed_in_that_order_with_their_text) {
+    struct test_child child;
+    SPAWN(types_a_backspace_b, &child);
+    check_child(&child);
+}
+
+// A held key lists its press, each repeat, the system's downs while down and those it marks, with the text each types,
+// and its release in a later update; an up of a key up lists nothing.
+
+static int body_holding_a_key(void *) {
+    cog_test_key_down(COG_KEY_X);
+    cog_test_text("x");
+    cog_test_step();
+    cog_test_key_down(COG_KEY_X);
+    cog_test_text("x");
+    cog_input_key_repeat(COG_KEY_X);
+    cog_test_text("x");
+    cog_test_step();
+    cog_test_key_up(COG_KEY_X);
+    cog_test_key_up(COG_KEY_X);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(holds_a_key) {
+    RUN_OFFSCREEN(read_events, body_holding_a_key);
+    CHECK_EQ_UINT(3, updates_read);
+    CHECK_EQ_STR("key-press X | text \"x\"", event_readings[0]);
+    CHECK_EQ_STR("key-repeat X | text \"x\" | key-repeat X | text \"x\"", event_readings[1]);
+    CHECK_EQ_STR("key-release X", event_readings[2]);
+}
+
+TEST(a_held_key_lists_its_press_its_repeats_and_its_release) {
+    struct test_child child;
+    SPAWN(holds_a_key, &child);
+    check_child(&child);
+}
+
+// Each event carries the modifiers in force as it happened, either side's key, a modifier's own press with it and its
+// release without; the pointer's events too. A focus loss cancels the keys held, each listed with those still held.
+
+static int body_typing_with_modifiers(void *) {
+    cog_test_key_down(COG_KEY_LEFT_SHIFT);
+    cog_test_key_down(COG_KEY_A);
+    cog_test_text("A");
+    cog_test_key_up(COG_KEY_A);
+    cog_test_key_down(COG_KEY_RIGHT_CTRL);
+    cog_test_key_down(COG_KEY_LEFT_ALT);
+    cog_test_key_down(COG_KEY_RIGHT_SUPER);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_key_up(COG_KEY_LEFT_SHIFT);
+    cog_test_key_up(COG_KEY_RIGHT_SUPER);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_step();
+    cog_test_window_focus(false);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(types_with_modifiers) {
+    RUN_OFFSCREEN(read_events, body_typing_with_modifiers);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("key-press Left Shift +shift | key-press A +shift | text \"A\" +shift | key-release A +shift | "
+                 "key-press Right Ctrl +shift +ctrl | key-press Left Alt +shift +ctrl +alt | "
+                 "key-press Right Super +shift +ctrl +alt +super | press left 0,0 mouse +shift +ctrl +alt +super | "
+                 "key-release Left Shift +ctrl +alt +super | key-release Right Super +ctrl +alt | "
+                 "release left 0,0 mouse +ctrl +alt",
+                 event_readings[0]);
+    CHECK_EQ_STR("key-cancel Right Ctrl +alt | key-cancel Left Alt", event_readings[1]);
+}
+
+TEST(each_event_carries_the_modifiers_in_force_and_a_focus_loss_cancels_the_keys_held) {
+    struct test_child child;
+    SPAWN(types_with_modifiers, &child);
     check_child(&child);
 }
