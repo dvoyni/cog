@@ -495,6 +495,10 @@ cog_size cog_gfx_target_size(void) {
     return (cog_size){(int32_t)wgpuTextureGetWidth(target), (int32_t)wgpuTextureGetHeight(target)};
 }
 
+void cog_gfx_wait_for_gpu(void) {
+    if (gpu.device && !device_is_lost()) wgpuDevicePoll(gpu.device, true, nullptr);
+}
+
 // A test's step that reads back waits for the GPU, so its readbacks land in the step that started them.
 void cog_gfx_present_offscreen(void) {
     if (cog_gfx_rendering()) end_frame(true);

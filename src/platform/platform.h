@@ -75,7 +75,8 @@ void cog_loop_sleep(void);
 void cog_loop_queue(void (*fn)(void *data), const void *data, size_t size);
 
 // Ends the loop as cog_run and cog_test_run end, on the main thread: waits for the running update and the writes in
-// flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix.
+// flight, then lets go of what the engine held while it ran, as keep-awake and audio's mix, and waits for the GPU's
+// submitted work, as cog_gfx_wait_for_gpu does.
 void cog_loop_stop(void);
 
 // The app's lifecycle (architecture.md, Window events and lifecycle), as each system reports it.
