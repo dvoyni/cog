@@ -2,8 +2,11 @@
 // Window: Cursor). The lock is asked at the next input giving user activation, which browsers ask for it, and let go
 // at once; whether the canvas holds it follows the browser, so the user's Escape, or a refusal, reads unlocked.
 
-// The CSS cursor of each cog_cursor, ARROW to WAIT.
-const cssCursors = ["default", "text", "pointer", "crosshair", "ew-resize", "ns-resize", "not-allowed", "wait"];
+// The CSS cursor of each cog_cursor, ARROW to MOVE.
+const cssCursors = [
+  "default", "text", "pointer", "crosshair", "ew-resize", "ns-resize", "not-allowed", "wait", "nwse-resize",
+  "nesw-resize", "move",
+];
 
 // shape is a cog_cursor.
 cogImports.set_canvas_cursor = (shape, visible) => {
