@@ -7,7 +7,8 @@
 // the key right of left Shift each other's codes, which are swapped back, as SDL does. A modifier key is read from
 // flagsChanged's device-dependent flags, which tell left from right; Caps Lock, whose change macOS sends once per
 // toggle, reads pressed and released at once. A down AppKit marks isARepeat is the system's repeat, never a press.
-// While text input is on, a key going down kept from AppKit goes to text.m's text input too, besides being read.
+// While text input is on, a key going down kept from AppKit goes to text.m's text input instead, which reads it unless
+// the input method takes it.
 //
 // A key's label is what the current layout types on it with no modifier and no dead key pending, UCKeyTranslate's,
 // upper-cased as on its cap where that keeps one character, which the shared input code keeps for the keys a layout
@@ -126,6 +127,13 @@ static cog_key key_of_code(uint16_t code) {
     return cog_macos_key_of_code(code, swapped && cog_macos_iso_keyboard());
 }
 
+void cog_macos_press_key(cog_key key, bool repeat) {
+    if (repeat)
+        cog_input_key_repeat(key);
+    else
+        cog_input_key(key, true);
+}
+
 bool cog_macos_read_key(NSEvent *event) {
     NSEventType type = event.type;
     if (type != NSEventTypeKeyDown && type != NSEventTypeKeyUp && type != NSEventTypeFlagsChanged) return false;
@@ -143,14 +151,11 @@ bool cog_macos_read_key(NSEvent *event) {
         }
         return false;
     }
+    bool kept = !(flags & NSEventModifierFlagCommand);
     if (type == NSEventTypeKeyUp)
         cog_input_key(key, false);
-    else if (event.ARepeat)
-        cog_input_key_repeat(key);
-    else
-        cog_input_key(key, true);
-    bool kept = !(flags & NSEventModifierFlagCommand);
-    if (kept && type == NSEventTypeKeyDown) cog_macos_type_key(event);
+    else if (!kept || !cog_macos_type_key(event, key))
+        cog_macos_press_key(key, event.ARepeat);
     return kept;
 }
 
@@ -211,30 +216,41 @@ uint64_t cog_macos_layout_changes(void) {
     return layout_changes;
 }
 
+// The event of the key of code with flags, repeating where repeat, typing typed, made as the keyboard makes it.
+static NSEvent *make_key(cog_macos_key_event type, uint16_t code, uint64_t flags, bool repeat, const char *typed) {
+    // Where the key types nothing, NSF35FunctionKey's character, which no key binding names.
+    NSString *characters = type == COG_MACOS_FLAGS_CHANGED ? @""
+                           : typed                         ? [NSString stringWithUTF8String:typed]
+                                                           : @"";
+    NSEvent *made = [NSEvent keyEventWithType:(NSEventType)type
+                                     location:NSZeroPoint
+                                modifierFlags:flags
+                                    timestamp:0
+                                 windowNumber:cog_macos_window().windowNumber
+                                      context:nil
+                                   characters:characters
+                  charactersIgnoringModifiers:characters
+                                    isARepeat:repeat
+                                      keyCode:code];
+    CGEventRef cg = made.CGEvent;
+    if (characters.length) {
+        UniChar units[16];
+        NSUInteger length = characters.length < 16 ? characters.length : 16;
+        [characters getCharacters:units range:NSMakeRange(0, length)];
+        CGEventKeyboardSetUnicodeString(cg, length, units);
+    }
+    return [NSEvent eventWithCGEvent:cg];
+}
+
 void cog_macos_post_key(cog_macos_key_event type, uint16_t code, uint64_t flags, bool repeat, const char *typed) {
     @autoreleasepool {
-        // Where the key types nothing, NSF35FunctionKey's character, which no key binding names.
-        NSString *characters = type == COG_MACOS_FLAGS_CHANGED ? @""
-                               : typed                         ? [NSString stringWithUTF8String:typed]
-                                                               : @"";
-        NSEvent *made = [NSEvent keyEventWithType:(NSEventType)type
-                                         location:NSZeroPoint
-                                    modifierFlags:flags
-                                        timestamp:0
-                                     windowNumber:cog_macos_window().windowNumber
-                                          context:nil
-                                       characters:characters
-                      charactersIgnoringModifiers:characters
-                                        isARepeat:repeat
-                                          keyCode:code];
-        CGEventRef cg = made.CGEvent;
-        if (characters.length) {
-            UniChar units[16];
-            NSUInteger length = characters.length < 16 ? characters.length : 16;
-            [characters getCharacters:units range:NSMakeRange(0, length)];
-            CGEventKeyboardSetUnicodeString(cg, length, units);
-        }
-        [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
+        [NSApp postEvent:make_key(type, code, flags, repeat, typed) atStart:NO];
+    }
+}
+
+void cog_macos_read_made_key(cog_macos_key_event type, uint16_t code, const char *typed) {
+    @autoreleasepool {
+        cog_macos_read_key(make_key(type, code, 0, false, typed));
     }
 }
 
