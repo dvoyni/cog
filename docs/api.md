@@ -960,6 +960,9 @@ typedef struct cog_gfx_text_style {
     float              line_height;      // times the font's line height; 0 = 1
     float              letter_spacing;   // extra advance of each character, in ems
     cog_vec2           pivot;            // as for sprites: from the block's center, in block sizes, +Y up
+    uint32_t           mask;             // a code point laid out for each character, a line break too, as for a
+                                         // password, the real ones never looked up; carets and info keep the real
+                                         // string; 0 = none
 } cog_gfx_text_style;
 
 typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_gfx_font_metrics;   // in ems: ascent above the baseline and descent below it, both positive; line_height between baselines
