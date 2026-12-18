@@ -1829,6 +1829,8 @@ void   cog_ui_update(cog_ui ui);
 // ui's components' ids, which ui registers at the first cog_ui_create in the process; 0 before it:
 cog_component cog_ui_element_component(void);   // holds a cog_ui_element
 cog_component cog_ui_box_component(void);       // holds a cog_ui_box
+cog_component cog_ui_state_component(void);     // holds a cog_ui_state
+cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1850,6 +1852,19 @@ enum {
     COG_UI_KEEP_HEIGHT     = 1 << 11,
     COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
+};
+
+// An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
+// in cog_ui_element's states, ui's in cog_ui_state; an element is in its own, ui's and its parent's, a COG_UI_FLOATING
+// one in none of its anchor's.
+enum {
+    COG_UI_DISABLED   = 1 << 0,   // the game's: switched off
+    COG_UI_ACTIVE     = 1 << 1,   // the game's: switched on or chosen, as an open tab
+    COG_UI_FOCUSED    = 1 << 2,   // ui's: what keys and gamepad buttons act on, while the focused look shows
+    COG_UI_HOVERED    = 1 << 3,   // ui's: under the pointer
+    COG_UI_PRESSED    = 1 << 4,   // ui's: held by a press
+    COG_UI_EDITING    = 1 << 5,   // ui's: a text field being typed into
+    COG_UI_GAME_STATE = 1 << 6,   // the lowest of the game's own; its others are the bits above it
 };
 
 // An element's layout, how it places its children: an overlay in its content box, a horizontal from left to right, a
@@ -1882,6 +1897,7 @@ typedef struct cog_ui_element {
     cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
     cog_color      color;                      // multiplies them, 0 = white; with neither, a colour panel over its box
     uint32_t       flags;                      // COG_UI_*
+    uint32_t       states;                     // the game's: COG_UI_DISABLED, COG_UI_ACTIVE and its own from COG_UI_GAME_STATE
     uint8_t        layout;                     // COG_UI_OVERLAY, _HORIZONTAL, _VERTICAL or _GRID; 0 = overlay
     uint8_t        align_x, align_y;           // its children's, COG_UI_START to COG_UI_BASELINE; 0 = start
     uint8_t        align_self_x, align_self_y; // its own across its parent's line; 0 = as its parent says
@@ -1893,6 +1909,8 @@ typedef struct cog_ui_element {
     float          gap_x, gap_y, stretch_x, stretch_y;
     float          aspect;                     // width to height; 0 = its sprite's
     cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+    cog_material   material;                   // for the sprites inside it, inherited down; 0 = its parent's
+    cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
     uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
 } cog_ui_element;
@@ -1908,22 +1926,48 @@ typedef struct cog_ui_box {
     cog_rect content;
 } cog_ui_box;
 
-COG_STATIC_ASSERT(sizeof(cog_ui_element) == 176 && offsetof(cog_ui_element, color) == 16 &&
-                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, layout) == 24 &&
-                  offsetof(cog_ui_element, columns) == 30 && offsetof(cog_ui_element, width) == 36 &&
-                  offsetof(cog_ui_element, min_width) == 52 && offsetof(cog_ui_element, max_width) == 68 &&
-                  offsetof(cog_ui_element, padding) == 84 && offsetof(cog_ui_element, gap_x) == 132 &&
-                  offsetof(cog_ui_element, aspect) == 148 && offsetof(cog_ui_element, pivot) == 152 &&
-                  offsetof(cog_ui_element, offset) == 160 && offsetof(cog_ui_element, tint) == 168 &&
-                  offsetof(cog_ui_element, fit) == 172, "cog_ui_element's layout");
+// Derived by cog_ui_update, which the game reads but never writes: the element's own COG_UI_FOCUSED, _HOVERED,
+// _PRESSED and _EDITING, stamped only where they change and kept out of the element, so a hover marks no element
+// changed; an element without it is in none. Removing cog_ui_element takes it away.
+typedef struct cog_ui_state {
+    uint32_t states;
+} cog_ui_state;
+
+// Written by the game beside an element: what it shows in its states. An entry counts for every state in its mask, and
+// the highest state the element is in with an entry wins, the last entry for it among several: its sprite replaces the
+// sprite ui derives, a sprite's or a colour panel's, and its colour the element's, 0 keeping the element's own. A look
+// never changes a size: layout reads the element's own sprite.
+typedef struct cog_ui_look {
+    uint32_t       states;   // COG_UI_DISABLED and the rest; 0 = an entry unused
+    cog_color      color;    // times the tints it is in, as the element's
+    cog_gfx_sprite sprite;   // nothing on a text
+} cog_ui_look;
+
+typedef struct cog_ui_looks {
+    cog_ui_look looks[4];
+} cog_ui_looks;
+
+COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, color) == 16 &&
+                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, states) == 24 &&
+                  offsetof(cog_ui_element, layout) == 28 && offsetof(cog_ui_element, columns) == 34 &&
+                  offsetof(cog_ui_element, width) == 40 && offsetof(cog_ui_element, min_width) == 56 &&
+                  offsetof(cog_ui_element, max_width) == 72 && offsetof(cog_ui_element, padding) == 88 &&
+                  offsetof(cog_ui_element, gap_x) == 136 && offsetof(cog_ui_element, aspect) == 152 &&
+                  offsetof(cog_ui_element, pivot) == 156 && offsetof(cog_ui_element, offset) == 164 &&
+                  offsetof(cog_ui_element, material) == 176 && offsetof(cog_ui_element, text_material) == 184 &&
+                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196, "cog_ui_element's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
+                  sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
 ```
 
 Sizing: an exact value counts towards the parent, or the content with `COG_UI_AUTO_*`, and a share is taken of the parent once it is sized and added to the exact value, so `.width_share = 1, .width = -40` counts 0 and ends as the parent less 40. Two opposite edges always give the size, within the limits; one edge places, with the pivot counted in from its side. Mistakes stop nothing: a negative size counts as 0 once its share is added, a negative limit or padding as 0, and NaN or infinity as 0, the first a ui object meets logged at `COG_LOG_ERROR` with its entity. See architecture.md, UI, Layout.
 
 Text: an element showing a `cog_gfx_text` is as large as it with `COG_UI_AUTO_*`. With `COG_UI_WRAP` ui wraps the text at the element's content box's width, writing its style's `max_width` through `cog_gfx_text_update(text, NULL, &style)` only when it changes, so the game changes the string with a `NULL` style, and a whole style from it loses ui's width only until ui writes it again. One text wrapped by two elements at two widths is overwritten each update, logged once: two widths need two texts. Without the flag the text is only read, so a `max_width` the game set holds. With `COG_UI_WRAP` and `COG_UI_AUTO_WIDTH`, `aspect` wraps it at the narrowest width whose block is at least that ratio, searched again only when the text or the room changes. A text in a larger box sits by the element's `align_x` and `align_y`. A text whose font still loads measures 0. See architecture.md, UI, Text in layout.
 
-Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in its `color`, white for 0, times its `tint` and that of every element it is in, 0 counting as white. A sprite draws in the content box as `fit` says, a cover cut to that box by a `cog_clip`; a text draws where layout puts its block; either sets where ui puts the entity, at the point its pivot names. An element with a `color` and neither a sprite nor a text is a colour panel, a sprite of `cog:sprites/white` over its whole box, which gives it no size. With both a sprite and a text the sprite draws, and that is logged. An element changed to show nothing, or losing `cog_ui_element`, loses what ui derived; a sprite, text or mesh of the game's own on an element that never showed anything is left alone. See architecture.md, UI, Drawing.
+Drawing: ui derives `cog_sprite` or `cog_text` from what an element shows, in its `color`, white for 0, times its `tint` and that of every element it is in, 0 counting as white. A sprite draws in the content box as `fit` says, a cover cut to that box by a `cog_clip`; a text draws where layout puts its block; either sets where ui puts the entity, at the point its pivot names. An element with a `color` and neither a sprite nor a text is a colour panel, a sprite of `cog:sprites/white` over its whole box, which gives it no size. With both a sprite and a text the sprite draws, and that is logged. An element changed to show nothing, or losing `cog_ui_element`, loses what ui derived; a sprite, text or mesh of the game's own on an element that never showed anything is left alone.
+
+States and looks: an element is in the game's `states`, ui's `cog_ui_state` and its parent's, a `COG_UI_FLOATING` one in none of its anchor's. ui stamps `cog_ui_state` only where it changes, so a still screen stamps nothing. A `cog_ui_looks` beside the element gives the highest state it is in with an entry a sprite and a colour in place of its own, each 0 keeping its own; a look's sprite never changes a size, since layout reads the element's own. Materials: `material` gives the sprites and colour panels inside an element a `cog_material`, and `text_material` its texts, inherited down to the nearest element that sets its own: ui derives `cog_material` on each element inside that shows one, copies onto it the instance component the material's desc names from the element that set it, stamped only where it changed, so a value set there reaches the whole subtree, and takes both away once no material is set above it, leaving a game's own `cog_material` on an element under none. See architecture.md, UI, Drawing.
 
 ## Tests
 
