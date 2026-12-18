@@ -1,10 +1,11 @@
 // Linux's Wayland mouse and cursor, as wayland_mouse.c and wayland_cursor.c read and set them: positions in pixels at
 // scale 2 and their change as the delta, the five buttons with the leave releasing those still down, each listed in the
-// ordered events, the wheel's value120, discrete and continuous axes closed by frames, the lock's locked and unlocked
-// with relative motion as the delta, the cursor's shapes through cursor-shape-v1 with the last enter's serial, hiding,
-// and the theme's image without it; then locking and changing shapes with the compositor's own requests, with no
-// protocol error (api.md, Input and Window: Cursor; architecture.md, Input, Window and Testing). cog_test_run runs once
-// per process, so each test runs its body in a child, on a Wayland window under the compositor WAYLAND_DISPLAY names.
+// ordered events, the wheel's value120, discrete and continuous axes closed by frames, listed precise by their source,
+// the lock's locked and unlocked with relative motion as the delta, the cursor's shapes through cursor-shape-v1 with
+// the last enter's serial, hiding, and the theme's image without it; then locking and changing shapes with the
+// compositor's own requests, with no protocol error (api.md, Input and Window: Cursor; architecture.md, Input, Window
+// and Testing). cog_test_run runs once per process, so each test runs its body in a child, on a Wayland window under
+// the compositor WAYLAND_DISPLAY names.
 //
 // No client can move another's pointer on Wayland, and a compositor without a seat, as headless weston is, has no
 // pointer at all, so the tests hand the pointer's, relative-pointer's and pointer-constraints' events on through the
@@ -281,6 +282,51 @@ TEST(a_wayland_axis_value120_of_minus_120_gives_a_notch_on_y_and_discrete_and_co
     SKIP_WITHOUT_WAYLAND_COMPOSITOR();
     struct test_child child;
     SPAWN(wayland_mouse_scrolls, &child);
+    check_wayland_child(&child);
+}
+
+// Each frame's turn listed, precise where its axis source is a finger or a continuous device, and where no source is
+// told, as by a pointer older than version 5, where it turns a fraction of a notch; a wheel's or a tilted wheel's is
+// not.
+
+static char precise_events[512];
+
+static int body_scrolling_precisely(void *) {
+    cog_test_step();
+    cog_wayland_hear_pointer_enter(1, 5, 6);
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL);
+    cog_wayland_hear_pointer_axis_value120(WL_POINTER_AXIS_VERTICAL_SCROLL, -120);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_FINGER);
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_VERTICAL_SCROLL, 10);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_CONTINUOUS);
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_HORIZONTAL_SCROLL, 20);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_source(WL_POINTER_AXIS_SOURCE_WHEEL_TILT);
+    cog_wayland_hear_pointer_axis_discrete(WL_POINTER_AXIS_HORIZONTAL_SCROLL, 1);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis(WL_POINTER_AXIS_VERTICAL_SCROLL, 5);
+    cog_wayland_hear_pointer_frame();
+    cog_wayland_hear_pointer_axis_discrete(WL_POINTER_AXIS_VERTICAL_SCROLL, 1);
+    cog_wayland_hear_pointer_frame();
+    cog_input_snapshot();
+    describe_input_events(precise_events, sizeof precise_events);
+    return 0;
+}
+
+TEST_CHILD(wayland_mouse_scrolls_precisely) {
+    run_on_wayland(body_scrolling_precisely);
+    CHECK_EQ_STR("move left 5,6 mouse | wheel 0,1 at 5,6 mouse | wheel 0,-1 at 5,6 mouse precise | "
+                 "wheel 2,0 at 5,6 mouse precise | wheel 1,0 at 5,6 mouse | wheel 0,-0.5 at 5,6 mouse precise | "
+                 "wheel 0,-1 at 5,6 mouse",
+                 precise_events);
+}
+
+TEST(a_wayland_frame_from_a_finger_or_continuous_source_lists_its_turn_precise_and_a_wheels_or_a_whole_notch_not) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_mouse_scrolls_precisely, &child);
     check_wayland_child(&child);
 }
 
