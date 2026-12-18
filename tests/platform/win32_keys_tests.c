@@ -1,8 +1,8 @@
 // Windows' keyboard: scancodes read as cog_keys by their place, the key messages Windows sends read into the input
-// snapshot with SDL's corrections, Alt kept from opening the window menu, each key's label in the window's layout, and
-// the text WM_CHAR carries while text input is on, with the window's IME context only then (api.md, Input;
-// architecture.md, Input and Testing). cog_test_run runs once per process, so each engine test runs its
-// body in a child.
+// snapshot with SDL's corrections, Alt kept from opening the window menu, each key's label in the window's layout, the
+// text WM_CHAR carries while text input is on, with the window's IME context only then, and the IME's composition,
+// commits and candidates through IMM32, its input context's calls replaced (api.md, Input; architecture.md, Input and
+// Testing). cog_test_run runs once per process, so each engine test runs its body in a child.
 //
 // Most tests send the window the messages Windows sends, through its window procedure, with the thread's own keyboard
 // state set where the code reads it, which no other thread sees. SendInput acts on the whole desktop session as the
@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #if defined(_WIN32)
 
@@ -706,9 +707,10 @@ TEST(wm_char_types_its_characters_surrogates_joined_and_controls_dropped_only_wh
     check_child(&child);
 }
 
-// Keys stay keys while text input is on: a key the IME takes, VK_PROCESSKEY, read by its scancode; a control key and
-// Ctrl+A read as keys, their characters typing nothing; and a character SendInput sends as Unicode, VK_PACKET, its
-// scancode bits the character's, read as no key.
+// Keys while text input is on: a key the IME takes, VK_PROCESSKEY, withheld, so the Enter that commits a composition
+// is neither pressed nor listed, nor is its release, the key never having gone down; a control key and Ctrl+A read as
+// keys, their characters typing nothing; and a character SendInput sends as Unicode, VK_PACKET, its scancode bits the
+// character's, read as no key.
 
 enum {
     scancode_enter = 0x1C,
@@ -730,15 +732,28 @@ static const struct {
 constexpr size_t control_key_count = sizeof control_keys / sizeof *control_keys;
 
 static key_description processed_key, controls_read[control_key_count], ctrl_a_read[2], packet_key;
+static uint32_t processed_key_events;
 static char typed_with_keys[3][64];
+
+// The key events the last update listed.
+static uint32_t count_key_events(void) {
+    uint32_t count, keys = 0;
+    const cog_input_event *events = cog_get_input_events(&count);
+    for (uint32_t i = 0; i < count; i++)
+        keys += events[i].kind == COG_INPUT_KEY_PRESS || events[i].kind == COG_INPUT_KEY_REPEAT ||
+                events[i].kind == COG_INPUT_KEY_RELEASE || events[i].kind == COG_INPUT_KEY_CANCEL;
+    return keys;
+}
 
 static int body_reading_keys_with_text_input(void *) {
     turn_text_input(true);
-    SendMessageW(cog_window(), WM_KEYDOWN, VK_PROCESSKEY, make_key_lparam(scancode_a, false, false, false));
+    SendMessageW(cog_window(), WM_KEYDOWN, VK_PROCESSKEY, make_key_lparam(scancode_enter, false, false, false));
+    SendMessageW(cog_window(), WM_KEYDOWN, VK_PROCESSKEY, make_key_lparam(scancode_enter, false, true, false));
     send_characters(WM_CHAR, L"a");
-    send_up(scancode_a);
+    send_up(scancode_enter);
     cog_test_step();
-    describe(processed_key, sizeof processed_key, COG_KEY_A);
+    describe(processed_key, sizeof processed_key, COG_KEY_ENTER);
+    processed_key_events = count_key_events();
     copy_text(typed_with_keys[0]);
     for (size_t i = 0; i < control_key_count; i++) {
         send_down(control_keys[i].packed_scancode, false);
@@ -768,7 +783,8 @@ static int body_reading_keys_with_text_input(void *) {
 
 TEST_CHILD(win32_text_reads_keys) {
     CHECK_EQ_INT(0, run_windowed(body_reading_keys_with_text_input));
-    CHECK_EQ_STR("pressed released", processed_key);
+    CHECK_EQ_STR("", processed_key);
+    CHECK_EQ_INT(0, processed_key_events);
     CHECK_EQ_STR("a", typed_with_keys[0]);
     for (size_t i = 0; i < control_key_count; i++) CHECK_EQ_STR("pressed released", controls_read[i]);
     CHECK_EQ_STR("pressed released", ctrl_a_read[0]);
@@ -778,9 +794,254 @@ TEST_CHILD(win32_text_reads_keys) {
     CHECK_EQ_STR(" ", typed_with_keys[2]);
 }
 
-TEST(with_text_input_on_keys_the_ime_takes_and_control_keys_still_read_as_keys_and_a_unicode_packet_as_none) {
+TEST(with_text_input_on_keys_the_ime_takes_are_withheld_control_keys_still_read_as_keys_and_a_unicode_packet_as_none) {
     struct test_child child;
     SPAWN(win32_text_reads_keys, &child);
+    check_child(&child);
+}
+
+// The IME's composition, through the input context's calls replaced: what the test's IME holds is read as
+// WM_IME_COMPOSITION names it, its commit told completed, and its candidates placed.
+
+static struct {
+    const wchar_t *result, *composition;
+    const BYTE *attributes;
+    uint32_t attribute_count;
+    int32_t caret;               // in UTF-16 units
+    uint32_t completions;        // the times it was told to complete
+    bool had_context_completing; // the window still had its context as it was told
+    uint32_t placements;         // the times its candidates were placed
+    CANDIDATEFORM placed;        // where, last
+} ime;
+
+static int32_t read_ime(void *, uint32_t index, void *buffer, uint32_t size) {
+    const void *data;
+    uint32_t bytes;
+    switch (index) {
+    case GCS_RESULTSTR:
+        data = ime.result;
+        bytes = ime.result ? (uint32_t)(wcslen(ime.result) * sizeof(wchar_t)) : 0;
+        break;
+    case GCS_COMPSTR:
+        data = ime.composition;
+        bytes = ime.composition ? (uint32_t)(wcslen(ime.composition) * sizeof(wchar_t)) : 0;
+        break;
+    case GCS_COMPATTR:
+        data = ime.attributes;
+        bytes = ime.attribute_count;
+        break;
+    case GCS_CURSORPOS:
+        return ime.caret;
+    default:
+        return IMM_ERROR_GENERAL;
+    }
+    if (!size) return (int32_t)bytes;
+    if (size > bytes) size = bytes;
+    if (size) memcpy(buffer, data, size);
+    return (int32_t)size;
+}
+
+// As an IME completing its composition: commits it through WM_IME_COMPOSITION, then ends it.
+static void complete_ime(void *hwnd) {
+    ime.completions++;
+    ime.had_context_completing = has_ime_context();
+    ime.result = ime.composition;
+    ime.composition = nullptr;
+    SendMessageW(hwnd, WM_IME_COMPOSITION, 0, GCS_RESULTSTR);
+    SendMessageW(hwnd, WM_IME_ENDCOMPOSITION, 0, 0);
+    ime.result = nullptr;
+}
+
+static void place_ime_candidates(void *, const void *form) {
+    ime.placements++;
+    ime.placed = *(const CANDIDATEFORM *)form;
+}
+
+// The IME's composition, as it has it now, of flags, a WM_IME_COMPOSITION's GCS_ bits.
+static void send_composition(const wchar_t *result, const wchar_t *composition, const BYTE *attributes,
+                             uint32_t attribute_count, int32_t caret, LPARAM flags) {
+    ime.result = result;
+    ime.composition = composition;
+    ime.attributes = attributes;
+    ime.attribute_count = attribute_count;
+    ime.caret = caret;
+    SendMessageW(cog_window(), WM_IME_COMPOSITION, 0, flags);
+}
+
+typedef char text_events[160];
+
+// The last update's typed text and composition events in order, then its composition as read, as words.
+static void describe_text_events(text_events words) {
+    size_t at = 0;
+    words[0] = 0;
+    uint32_t count;
+    const cog_input_event *events = cog_get_input_events(&count);
+    for (uint32_t i = 0; i < count && at < sizeof(text_events); i++) {
+        const cog_input_event *event = &events[i];
+        if (event->kind == COG_INPUT_TEXT)
+            at += (size_t)snprintf(words + at, sizeof(text_events) - at, "text %s; ", event->text);
+        else if (event->kind == COG_INPUT_COMPOSITION)
+            at += (size_t)snprintf(words + at, sizeof(text_events) - at, "composition '%s' %u-%u; ", event->text,
+                                   event->selection_start, event->selection_end);
+    }
+    cog_text_composition composition = cog_get_text_composition();
+    if (at < sizeof(text_events))
+        snprintf(words + at, sizeof(text_events) - at, "now '%s' %u-%u", composition.text,
+                 composition.selection_start, composition.selection_end);
+}
+
+// Each composition message gives the composition whole: its caret where no clause is a target, clamped and moved off
+// a surrogate pair's second half, else the target clause as its range, in UTF-8 bytes; a result typed first, then the
+// composition after it; a message without a composition, and WM_IME_ENDCOMPOSITION, end it. A result is typed once,
+// never again through WM_CHAR.
+
+static text_events composed[6];
+static char typed_after_result[64];
+
+static int body_composing(void *) {
+    constexpr LPARAM composition_flags = GCS_COMPSTR | GCS_COMPATTR | GCS_CURSORPOS;
+    turn_text_input(true);
+    send_composition(nullptr, L"かんじ", nullptr, 0, 2, composition_flags);
+    cog_test_step();
+    describe_text_events(composed[0]);
+    static const BYTE converting[] = {ATTR_CONVERTED, ATTR_CONVERTED, ATTR_TARGET_CONVERTED, ATTR_TARGET_CONVERTED,
+                                      ATTR_CONVERTED};
+    send_composition(nullptr, L"漢字\xD83D\xDE00を", converting, 5, 0, composition_flags);
+    send_composition(nullptr, L"漢字\xD83D\xDE00", nullptr, 0, 3, composition_flags);
+    send_composition(nullptr, L"漢字", nullptr, 0, 99, composition_flags);
+    cog_test_step();
+    describe_text_events(composed[1]);
+    send_composition(L"한", L"그", nullptr, 0, 1, GCS_RESULTSTR | composition_flags);
+    cog_test_step();
+    describe_text_events(composed[2]);
+    cog_test_step();
+    copy_text(typed_after_result);
+    send_composition(L"漢字", nullptr, nullptr, 0, 0, GCS_RESULTSTR);
+    cog_test_step();
+    describe_text_events(composed[3]);
+    send_composition(nullptr, L"あ", nullptr, 0, 1, composition_flags);
+    SendMessageW(cog_window(), WM_IME_ENDCOMPOSITION, 0, 0);
+    cog_test_step();
+    describe_text_events(composed[4]);
+    send_composition(nullptr, L"あ", nullptr, 0, 1, composition_flags);
+    send_composition(nullptr, nullptr, nullptr, 0, 0, 0);
+    cog_test_step();
+    describe_text_events(composed[5]);
+    return 0;
+}
+
+TEST_CHILD(win32_ime_composes) {
+    cog_windows_imm.read = read_ime;
+    CHECK_EQ_INT(0, run_windowed(body_composing));
+    CHECK_EQ_STR("composition 'かんじ' 6-6; now 'かんじ' 6-6", composed[0]);
+    CHECK_EQ_STR("composition '漢字😀を' 6-10; composition '漢字😀' 6-6; composition '漢字' 6-6; now '漢字' 6-6",
+                 composed[1]);
+    CHECK_EQ_STR("text 한; composition '그' 3-3; now '그' 3-3", composed[2]);
+    CHECK_EQ_STR("", typed_after_result);
+    CHECK_EQ_STR("text 漢字; composition '' 0-0; now '' 0-0", composed[3]);
+    CHECK_EQ_STR("composition 'あ' 3-3; composition '' 0-0; now '' 0-0", composed[4]);
+    CHECK_EQ_STR("composition 'あ' 3-3; composition '' 0-0; now '' 0-0", composed[5]);
+}
+
+TEST(a_composition_message_gives_the_composition_and_its_range_and_one_with_a_result_types_the_result_first_once) {
+    struct test_child child;
+    SPAWN(win32_ime_composes, &child);
+    check_child(&child);
+}
+
+// Turning text input off has the IME complete its composition while the window still has its context: its text typed,
+// once, and the composition ended. Off already, nothing is completed.
+
+static text_events completed;
+static char typed_after_completing[64];
+static uint32_t completions_while_off;
+
+static int body_completing(void *) {
+    turn_text_input(true);
+    send_composition(nullptr, L"한", nullptr, 0, 1, GCS_COMPSTR | GCS_CURSORPOS);
+    cog_test_step();
+    // Applied as the next step begins, before its update.
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    cog_test_step();
+    describe_text_events(completed);
+    cog_test_step();
+    copy_text(typed_after_completing);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    cog_test_step();
+    completions_while_off = ime.completions;
+    return 0;
+}
+
+TEST_CHILD(win32_ime_completes) {
+    cog_windows_imm.read = read_ime;
+    cog_windows_imm.complete = complete_ime;
+    CHECK_EQ_INT(0, run_windowed(body_completing));
+    CHECK_EQ_INT(1, ime.completions);
+    if (GetSystemMetrics(SM_IMMENABLED)) CHECK(ime.had_context_completing);
+    CHECK_EQ_STR("text 한; composition '' 0-0; now '' 0-0", completed);
+    CHECK_EQ_STR("", typed_after_completing);
+    CHECK_EQ_INT(1, completions_while_off);
+}
+
+TEST(turning_text_input_off_has_the_ime_commit_its_composition_typed_once) {
+    struct test_child child;
+    SPAWN(win32_ime_completes, &child);
+    check_child(&child);
+}
+
+// The candidate area places the candidates while text input is on, as it changes and as text input turns on: the caret
+// their point and the line the area they leave uncovered, in client pixels. Off, nothing is placed.
+
+static uint32_t placements[5];
+static CANDIDATEFORM placed[2];
+
+static int body_placing_candidates(void *) {
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 40);
+    cog_test_step();
+    placements[0] = ime.placements;
+    turn_text_input(true);
+    placements[1] = ime.placements;
+    placed[0] = ime.placed;
+    cog_set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    cog_test_step();
+    placements[2] = ime.placements;
+    placed[1] = ime.placed;
+    cog_set_text_input_area((cog_rect){12.4f, 60, 100, 24}, 7.4f);
+    cog_test_step();
+    placements[3] = ime.placements;
+    turn_text_input(false);
+    cog_set_text_input_area((cog_rect){0, 0, 50, 10}, 0);
+    cog_test_step();
+    placements[4] = ime.placements;
+    return 0;
+}
+
+static void check_placed(const CANDIDATEFORM *form, LONG x, LONG y, RECT area) {
+    CHECK_EQ_INT(0, form->dwIndex);
+    CHECK_EQ_INT(CFS_EXCLUDE, form->dwStyle);
+    CHECK_EQ_INT(x, form->ptCurrentPos.x);
+    CHECK_EQ_INT(y, form->ptCurrentPos.y);
+    CHECK_EQ_INT(area.left, form->rcArea.left);
+    CHECK_EQ_INT(area.top, form->rcArea.top);
+    CHECK_EQ_INT(area.right, form->rcArea.right);
+    CHECK_EQ_INT(area.bottom, form->rcArea.bottom);
+}
+
+TEST_CHILD(win32_ime_places_candidates) {
+    cog_windows_imm.place_candidates = place_ime_candidates;
+    CHECK_EQ_INT(0, run_windowed(body_placing_candidates));
+    CHECK_EQ_INT(0, placements[0]);
+    CHECK_EQ_INT(1, placements[1]);
+    check_placed(&placed[0], 50, 20, (RECT){10, 20, 210, 50});
+    CHECK_EQ_INT(2, placements[2]);
+    check_placed(&placed[1], 20, 60, (RECT){12, 60, 112, 84});
+    CHECK_EQ_INT(2, placements[3]);
+    CHECK_EQ_INT(2, placements[4]);
+}
+
+TEST(the_candidate_area_places_the_candidates_beside_the_caret_while_text_input_is_on) {
+    struct test_child child;
+    SPAWN(win32_ime_places_candidates, &child);
     check_child(&child);
 }
 
