@@ -966,6 +966,12 @@ float cog_gfx_font_kern(cog_gfx_font font, cog_gfx_font_char left, cog_gfx_font_
 // The code point UTF-8 text starts with, moving text past it: U+FFFD for a byte that starts none, which it moves past.
 uint32_t cog_gfx_next_codepoint(const char **text);
 
+// The character UTF-8 text starts with, moving text past it, and its first code point (architecture.md, Graphics,
+// Fonts): a code point with the combining marks, Mn, after it, which a control character, a line break included,
+// keeps none of. A mark with no code point before it to keep it, at the text's start or after a control character,
+// is a character of its own.
+uint32_t cog_gfx_next_character(const char **text);
+
 // For tests: how many glyphs have been rasterized for fonts' atlases, atomically.
 extern uint32_t cog_gfx_glyphs_rasterized;
 
@@ -977,11 +983,25 @@ extern uint32_t cog_gfx_glyphs_rasterized;
 // that failed, or went, fails the text, logged.
 extern const cog_resource_type cog_gfx_text_resource;
 
-// A text's whole layout, which never changes once whole.
+// A place a caret stands in a text's layout: before a character, at the text's end, or at the end of a line broken
+// inside a word, after its last character.
+typedef struct cog_gfx_caret_place {
+    uint32_t offset; // the character's byte offset, the string's length at its end, or the next line's first
+    uint32_t line;   // the line it is on, from 0 at the top
+    float x;         // its pen, the place's own character's kerning taken, in the block placed, in the text's units
+} cog_gfx_caret_place;
+
+// A text's whole layout, which never changes once whole: its glyphs, and its caret places, every character's start
+// and the text's end, by offset and so line by line, every line holding one at least, the last line's last. A line
+// broken inside a word ends with a place at the offset the next line starts at, which stands for that next line's
+// start: the last place at or before an offset is the one it stands for.
 typedef struct cog_gfx_text_layout {
     cog_gfx_font font;            // the text's font, which laid it out
     uint64_t generation;          // 1 for the text's first whole layout, and one more for each after
     uint32_t refs;                // its text's and each cog_gfx_text_hold_layout's, atomically
+    float top, line_height;       // its block's top, +Y up, and each line's height, in the text's units
+    uint32_t place_count;         // 0 only where its font failed or went before it was laid out
+    cog_gfx_caret_place *places;  // after its glyphs, in the same allocation
     uint32_t count;
     cog_gfx_text_glyph glyphs[];  // as cog_gfx_font_layout_text gives them
 } cog_gfx_text_layout;
