@@ -1,15 +1,16 @@
 // The web's mouse, wheel and touch, from the canvas's pointer and wheel events: the position the offset in the canvas
-// times the device pixel ratio, the delta the events' movement, also while the pointer is locked, the five buttons
-// with no context menu and no leaving the page, wheel notches by delta mode, and touch pointers as fingers with ids of
-// their own, the first driving the mouse (api.md, Input; architecture.md, Input). The events are dispatched by the
-// body's scripts, so they carry no user activation. cog_test_run runs once per page, so each test runs its body in a
-// child, on a fake surface, so no GPU device is made.
+// times the device pixel ratio, the delta the events' movement, also while the pointer is locked, the five buttons with
+// no context menu and no leaving the page, wheel notches by delta mode, and touch pointers as fingers with ids of their
+// own, the first driving the mouse, each listed in the ordered events, a cancelled touch as a cancel (api.md, Input;
+// architecture.md, Input). The events are dispatched by the body's scripts, so they carry no user activation.
+// cog_test_run runs once per page, so each test runs its body in a child, on a fake surface, so no GPU device is made.
 
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,7 @@ static struct {
     bool down[COG_MOUSE_BUTTON_COUNT], pressed[COG_MOUSE_BUTTON_COUNT], released[COG_MOUSE_BUTTON_COUNT];
     cog_touch touches[8];
     uint32_t touch_count;
+    char events[512];
 } read_in_update;
 
 static void update_reading(void *) {
@@ -37,6 +39,7 @@ static void update_reading(void *) {
     const cog_touch *touches = cog_get_touches(&count);
     read_in_update.touch_count = count;
     for (uint32_t i = 0; i < count && i < 8; i++) read_in_update.touches[i] = touches[i];
+    describe_input_events(read_in_update.events, sizeof read_in_update.events);
 }
 
 static cog_gfx_texture acquire_fake(void) {
@@ -202,6 +205,7 @@ static void check_the_buttons(void) {
     CHECK(!read_in_update.down[COG_MOUSE_RIGHT]);
     CHECK(read_in_update.pressed[COG_MOUSE_RIGHT]);
     CHECK(read_in_update.released[COG_MOUSE_RIGHT]);
+    CHECK_EQ_STR("release left 0,0 mouse | press right 0,0 mouse | release right 0,0 mouse", read_in_update.events);
 }
 
 TEST_CHILD(web_pointer_buttons) {
@@ -277,7 +281,8 @@ TEST(on_the_web_wheel_deltas_become_notches_by_their_delta_mode_with_y_away_from
 }
 
 // Touch: two pointers are two touches with distinct ids; lifting one lists it once more, released; a cancelled one is
-// lifted; a pointer id used again after a lift is a new touch; and the canvas takes no panning or zooming.
+// lifted, listed as a cancel; a pointer id used again after a lift is a new touch; and the canvas takes no panning or
+// zooming.
 
 static void check_touches(void) {
     cog_test_step();
@@ -321,6 +326,7 @@ static void check_touches(void) {
     cog_test_step();
     for (uint32_t i = 0; i < read_in_update.touch_count; i++)
         if (read_in_update.touches[i].id == second.id) CHECK(read_in_update.touches[i].released);
+    CHECK_EQ_STR("cancel #2 35,45", read_in_update.events);
 }
 
 TEST_CHILD(web_pointer_touches) {
@@ -344,6 +350,7 @@ static void check_the_first_finger_driving_the_mouse(void) {
     cog_test_step();
     check_vec2((cog_vec2){10, 20}, read_in_update.position);
     CHECK(read_in_update.down[COG_MOUSE_LEFT]);
+    CHECK_EQ_STR("press #1 10,20 mouse | press #2 100,100", read_in_update.events);
     dispatch_pointer("pointermove", "{pointerType: 'touch', pointerId: 21, x: 15, y: 25}");
     dispatch_pointer("pointermove", "{pointerType: 'touch', pointerId: 22, x: 110, y: 110}");
     cog_test_step();

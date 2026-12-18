@@ -12,6 +12,11 @@
 // known by the system's id only while down: a down with that id afterwards is a new finger, with an id of cog's own.
 // The first finger, one that goes down while no other is down, drives the mouse until it lifts, unless that is off.
 //
+// Beside the snapshot, the pointer's presses, releases, moves and cancels are recorded in the order they happen, and
+// each snapshot takes those recorded since the last as the update's ordered events. A finger driving the mouse is
+// listed once, as the mouse's and the finger's at once. A focus loss, a cancelled touch and touch driving the mouse
+// turned off end a hold with a cancel instead of a release.
+//
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
 // thread reads, at the next frame after cog_gamepad_rumble queues it there.
 
@@ -39,6 +44,12 @@ typedef struct gamepad_backend {
     cog_gamepad_rumble_fn rumble; // NULL for a pad without motors
     void *device;
 } gamepad_backend;
+
+// The ordered events, from cog_alloc.
+typedef struct event_list {
+    cog_input_event *events;
+    uint32_t count, capacity;
+} event_list;
 
 typedef struct input_state {
     uint8_t keys[COG_KEY_COUNT];
@@ -69,6 +80,8 @@ static struct {
     uint64_t mouse_finger;   // the touch id of the finger driving the mouse, 0 for none
     bool touch_leaves_mouse; // cog_set_touch_drives_mouse(false)
     gamepad_backend backends[COG_GAMEPAD_COUNT]; // the recorded pads'
+    event_list recorded_events; // since the last snapshot
+    event_list events;          // the running update's
 } input;
 
 bool cog_key_ok(const char *call, cog_key key) {
@@ -101,12 +114,37 @@ bool cog_gamepad_axis_ok(const char *call, cog_gamepad_axis axis) {
     return false;
 }
 
-// A key's or button's flags as they change: a down while down is the system's repeat, an up while up nothing.
-static void press(uint8_t *flags, bool down) {
+// A key's or button's flags as they change: a down while down is the system's repeat, an up while up nothing. Whether
+// it went down or up.
+static bool press(uint8_t *flags, bool down) {
+    bool was_down = *flags & DOWN;
     if (down)
-        *flags |= *flags & DOWN ? REPEATED : DOWN | PRESSED;
-    else if (*flags & DOWN)
+        *flags |= was_down ? REPEATED : DOWN | PRESSED;
+    else if (was_down)
         *flags = (uint8_t)((*flags & ~DOWN) | RELEASED);
+    return was_down != down;
+}
+
+// Records an ordered event, under the lock.
+static void record(cog_input_event event) {
+    event_list *list = &input.recorded_events;
+    if (list->count == list->capacity) {
+        list->capacity = list->capacity ? list->capacity * 2 : 16;
+        list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
+    }
+    list->events[list->count++] = event;
+}
+
+// Records one of the mouse's own events, at its position, under the lock.
+static void record_mouse(cog_input_event_kind kind, cog_mouse_button button) {
+    record((cog_input_event){.kind = kind, .button = button, .mouse = true, .position = input.recorded.position});
+}
+
+// A mouse button goes down or up, or is cancelled, recording its event where it changed, under the lock.
+static void press_mouse_button(cog_mouse_button button, bool down, bool cancelled) {
+    if (!press(&input.recorded.buttons[button], down)) return;
+    record_mouse(down ? COG_INPUT_POINTER_PRESS : cancelled ? COG_INPUT_POINTER_CANCEL : COG_INPUT_POINTER_RELEASE,
+                 button);
 }
 
 void cog_input_key(cog_key key, bool down) {
@@ -125,26 +163,38 @@ void cog_input_key_repeat(cog_key key) {
 
 void cog_input_mouse_button(cog_mouse_button button, bool down) {
     cog_mutex_lock(&input.lock);
-    press(&input.recorded.buttons[button], down);
+    press_mouse_button(button, down, false);
     cog_mutex_unlock(&input.lock);
 }
 
-// Under the lock.
+// Whether two positions differ.
+static bool moved(cog_vec2 from, cog_vec2 to) {
+    return from.x != to.x || from.y != to.y;
+}
+
+// The finger driving the mouse moves it, its event the finger's, under the lock.
 static void move_mouse(cog_vec2 position) {
     input.recorded.delta = cog_vec2_add(input.recorded.delta, cog_vec2_sub(position, input.recorded.position));
     input.recorded.position = position;
 }
 
+// The mouse's own move to position by delta, listed where the position changed, under the lock.
+static void move_mouse_by(cog_vec2 position, cog_vec2 delta) {
+    bool listed = moved(input.recorded.position, position);
+    input.recorded.position = position;
+    input.recorded.delta = cog_vec2_add(input.recorded.delta, delta);
+    if (listed) record_mouse(COG_INPUT_POINTER_MOVE, COG_MOUSE_LEFT);
+}
+
 void cog_input_mouse_move(cog_vec2 position) {
     cog_mutex_lock(&input.lock);
-    move_mouse(position);
+    move_mouse_by(position, cog_vec2_sub(position, input.recorded.position));
     cog_mutex_unlock(&input.lock);
 }
 
 void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta) {
     cog_mutex_lock(&input.lock);
-    input.recorded.position = position;
-    input.recorded.delta = cog_vec2_add(input.recorded.delta, delta);
+    move_mouse_by(position, delta);
     cog_mutex_unlock(&input.lock);
 }
 
@@ -195,22 +245,30 @@ static finger *finger_down(uint64_t system_id) {
     return nullptr;
 }
 
-// Lets the mouse go: the left button the finger driving it held goes up.
-static void leave_mouse(void) {
-    if (!input.mouse_finger) return;
-    input.mouse_finger = 0;
-    press(&input.recorded.buttons[COG_MOUSE_LEFT], false);
+// Records a finger's event, the mouse's too where it drives the mouse.
+static void record_finger(cog_input_event_kind kind, const finger *f) {
+    record((cog_input_event){.kind = kind,
+                             .button = COG_MOUSE_LEFT,
+                             .mouse = f->touch.id == input.mouse_finger,
+                             .touch = f->touch.id,
+                             .position = f->touch.position});
 }
 
 static void place(finger *f, cog_vec2 position) {
+    if (!moved(f->touch.position, position)) return;
     f->touch.position = position;
     if (f->touch.id == input.mouse_finger) move_mouse(position);
+    record_finger(COG_INPUT_POINTER_MOVE, f);
 }
 
-static void lift(finger *f) {
+// The finger lifts, or is cancelled, and the left button it held, where it drives the mouse, goes up.
+static void lift(finger *f, bool cancelled) {
     f->down = false;
     f->touch.released = true;
-    if (f->touch.id == input.mouse_finger) leave_mouse();
+    record_finger(cancelled ? COG_INPUT_POINTER_CANCEL : COG_INPUT_POINTER_RELEASE, f);
+    if (f->touch.id != input.mouse_finger) return;
+    input.mouse_finger = 0;
+    press(&input.recorded.buttons[COG_MOUSE_LEFT], false);
 }
 
 void cog_input_touch_down(uint64_t id, cog_vec2 position) {
@@ -224,13 +282,18 @@ void cog_input_touch_down(uint64_t id, cog_vec2 position) {
             input.fingers = cog_realloc(input.fingers, input.finger_capacity * sizeof *input.fingers);
         }
         f = &input.fingers[input.finger_count++];
-        *f = (finger){.system_id = id, .down = true, .touch = {.id = ++input.last_touch_id, .pressed = true}};
+        *f = (finger){.system_id = id,
+                      .down = true,
+                      .touch = {.id = ++input.last_touch_id, .position = position, .pressed = true}};
         if (first && !input.touch_leaves_mouse) {
             input.mouse_finger = f->touch.id;
+            move_mouse(position);
             press(&input.recorded.buttons[COG_MOUSE_LEFT], true);
         }
+        record_finger(COG_INPUT_POINTER_PRESS, f);
+    } else {
+        place(f, position);
     }
-    place(f, position);
     cog_mutex_unlock(&input.lock);
 }
 
@@ -241,17 +304,29 @@ void cog_input_touch_move(uint64_t id, cog_vec2 position) {
     cog_mutex_unlock(&input.lock);
 }
 
-void cog_input_touch_up(uint64_t id) {
+static void touch_up(uint64_t id, bool cancelled) {
     cog_mutex_lock(&input.lock);
     finger *f = finger_down(id);
-    if (f) lift(f);
+    if (f) lift(f, cancelled);
     cog_mutex_unlock(&input.lock);
+}
+
+void cog_input_touch_up(uint64_t id) {
+    touch_up(id, false);
+}
+
+void cog_input_touch_cancel(uint64_t id) {
+    touch_up(id, true);
 }
 
 void cog_set_touch_drives_mouse(bool enabled) {
     cog_mutex_lock(&input.lock);
     input.touch_leaves_mouse = !enabled;
-    if (!enabled) leave_mouse();
+    // The finger driving the mouse lets go of it, the left button it held cancelled, and goes on as a finger alone.
+    if (!enabled && input.mouse_finger) {
+        input.mouse_finger = 0;
+        press_mouse_button(COG_MOUSE_LEFT, false, true);
+    }
     cog_mutex_unlock(&input.lock);
 }
 
@@ -263,9 +338,9 @@ static void release_gamepad(gamepad_state *pad) {
 void cog_input_release_all(void) {
     cog_mutex_lock(&input.lock);
     for (uint32_t i = 0; i < input.finger_count; i++)
-        if (input.fingers[i].down) lift(&input.fingers[i]);
+        if (input.fingers[i].down) lift(&input.fingers[i], true);
     for (uint32_t i = 0; i < COG_KEY_COUNT; i++) press(&input.recorded.keys[i], false);
-    for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press(&input.recorded.buttons[i], false);
+    for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press_mouse_button(i, false, true);
     for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++) release_gamepad(&input.recorded.gamepads[i]);
     cog_mutex_unlock(&input.lock);
 }
@@ -402,6 +477,10 @@ void cog_input_snapshot(void) {
     }
     input.touch_count = input.finger_count;
     input.finger_count = kept;
+
+    event_list spare_events = input.events;
+    input.events = input.recorded_events;
+    input.recorded_events = (event_list){spare_events.events, 0, spare_events.capacity};
     cog_mutex_unlock(&input.lock);
 }
 
@@ -487,6 +566,18 @@ const cog_touch *cog_get_touches(uint32_t *count) {
     const cog_touch *touches = input.touch_count ? input.touches : nullptr;
     cog_mutex_unlock(&input.lock);
     return touches;
+}
+
+const cog_input_event *cog_get_input_events(uint32_t *count) {
+    if (!count) {
+        cog_fail_at_call(__func__, "count is NULL");
+        return nullptr;
+    }
+    cog_mutex_lock(&input.lock);
+    *count = input.events.count;
+    const cog_input_event *events = input.events.count ? input.events.events : nullptr;
+    cog_mutex_unlock(&input.lock);
+    return events;
 }
 
 // A gamepad button's flags in the snapshot, 0 for a slot or button out of range, which fails call.
