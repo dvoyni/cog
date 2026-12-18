@@ -1,9 +1,10 @@
 // The web's mouse, wheel and touch, from the canvas's pointer and wheel events: the position the offset in the canvas
 // times the device pixel ratio, the delta the events' movement, also while the pointer is locked, the five buttons with
-// no context menu and no leaving the page, wheel notches by delta mode, and touch pointers as fingers with ids of their
-// own, the first driving the mouse, each listed in the ordered events, a cancelled touch as a cancel (api.md, Input;
-// architecture.md, Input). The events are dispatched by the body's scripts, so they carry no user activation.
-// cog_test_run runs once per page, so each test runs its body in a child, on a fake surface, so no GPU device is made.
+// no context menu and no leaving the page, wheel notches by delta mode, precise in pixels, and touch pointers as
+// fingers with ids of their own, the first driving the mouse, each listed in the ordered events, a cancelled touch as a
+// cancel (api.md, Input; architecture.md, Input). The events are dispatched by the body's scripts, so they carry no
+// user activation. cog_test_run runs once per page, so each test runs its body in a child, on a fake surface, so no
+// GPU device is made.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -248,23 +249,27 @@ TEST(on_the_web_the_canvas_opens_no_context_menu_and_back_and_forward_leave_not_
 }
 
 // The wheel: 100 pixels, or 3 lines, of deltaY are a notch toward the user, -1 on Y; deltaX to the right is +X; a page
-// is 80 notches; and the page does not scroll.
+// is 80 notches; each is listed at the mouse, precise where its delta is in pixels; and the page does not scroll.
 
 static void check_the_wheel(void) {
     cog_test_step();
     CHECK(!dispatch("WheelEvent", "wheel", "{deltaY: 100, deltaMode: 0}"));
     cog_test_step();
     check_vec2((cog_vec2){0, -1}, read_in_update.wheel);
+    CHECK_EQ_STR("wheel 0,-1 at 0,0 mouse precise", read_in_update.events);
     dispatch("WheelEvent", "wheel", "{deltaY: 3, deltaMode: 1}");
     cog_test_step();
     check_vec2((cog_vec2){0, -1}, read_in_update.wheel);
+    CHECK_EQ_STR("wheel 0,-1 at 0,0 mouse", read_in_update.events);
     dispatch("WheelEvent", "wheel", "{deltaX: 50, deltaY: -50, deltaMode: 0}");
     dispatch("WheelEvent", "wheel", "{deltaX: 1, deltaY: -1, deltaMode: 1}");
     cog_test_step();
     check_vec2((cog_vec2){0.5f + 1.0f / 3, 0.5f + 1.0f / 3}, read_in_update.wheel);
+    CHECK_EQ_STR("wheel 0.5,0.5 at 0,0 mouse precise | wheel 0.333333,0.333333 at 0,0 mouse", read_in_update.events);
     dispatch("WheelEvent", "wheel", "{deltaY: -1, deltaMode: 2}");
     cog_test_step();
     check_vec2((cog_vec2){0, 80}, read_in_update.wheel);
+    CHECK_EQ_STR("wheel 0,80 at 0,0 mouse", read_in_update.events);
     cog_test_step();
     check_vec2((cog_vec2){0, 0}, read_in_update.wheel);
 }
@@ -273,7 +278,7 @@ TEST_CHILD(web_pointer_wheel) {
     CHECK_EQ_INT(0, run_windowed(check_the_wheel));
 }
 
-TEST(on_the_web_wheel_deltas_become_notches_by_their_delta_mode_with_y_away_from_the_user) {
+TEST(on_the_web_wheel_deltas_become_notches_by_their_delta_mode_with_y_away_from_the_user_precise_in_pixels) {
     SKIP_WITHOUT_WEBGPU();
     struct test_child child;
     SPAWN(web_pointer_wheel, &child);

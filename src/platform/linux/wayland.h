@@ -361,8 +361,9 @@ void cog_wayland_set_mouse_locked(bool locked);
 // The pointer's events, as its listener hands them on for the window's surface, and its relative pointer's, for tests,
 // since no client can move another's pointer on Wayland: positions in the surface's logical units; a button by its
 // evdev code, going down or up as WL_POINTER_BUTTON_STATE_ says; an axis, WL_POINTER_AXIS_VERTICAL_SCROLL or
-// _HORIZONTAL_SCROLL, by its continuous value, its discrete steps, its value120 and its relative direction, each
-// applied at the frame that follows; and the relative motion's unaccelerated counts.
+// _HORIZONTAL_SCROLL, by its continuous value, its discrete steps, its value120 and its relative direction, and the
+// axes' source, WL_POINTER_AXIS_SOURCE_, each applied at the frame that follows; and the relative motion's
+// unaccelerated counts.
 void cog_wayland_hear_pointer_enter(uint32_t serial, double x, double y);
 void cog_wayland_hear_pointer_leave(void);
 void cog_wayland_hear_pointer_motion(double x, double y);
@@ -371,6 +372,7 @@ void cog_wayland_hear_pointer_axis(uint32_t axis, double value);
 void cog_wayland_hear_pointer_axis_discrete(uint32_t axis, int32_t discrete);
 void cog_wayland_hear_pointer_axis_value120(uint32_t axis, int32_t value120);
 void cog_wayland_hear_pointer_axis_relative_direction(uint32_t axis, uint32_t direction);
+void cog_wayland_hear_pointer_axis_source(uint32_t source);
 void cog_wayland_hear_pointer_frame(void);
 void cog_wayland_hear_relative_motion(double unaccelerated_x, double unaccelerated_y);
 
