@@ -66,16 +66,17 @@ static cog_entity quad(cog_world in, float x, float y, float z, float w, float h
     const cog_mesh mesh = cog_mesh_get("cog:meshes/quad");
     const float linear[4] = {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1};
     const cog_visibility visibility = {true, layers};
-    return entity_of(
-        in, (const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(16), COG_VISIBILITY},
-        (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
+    return entity_of(in,
+                     (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component(),
+                                             sized_component(16), cog_visibility_component()},
+                     (const void *const[]){&transform, &mesh, &colored_material, linear, &visibility}, 5);
 }
 
 // A camera entity of in at the origin, looking down -Z, with camera.
 static cog_entity camera_of(cog_world in, cog_camera camera) {
     const cog_transform transform = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
-    return entity_of(in, (const cog_component[]){COG_TRANSFORM, COG_CAMERA}, (const void *const[]){&transform, &camera},
-                     2);
+    return entity_of(in, (const cog_component[]){cog_transform_component(), cog_camera_component()},
+                     (const void *const[]){&transform, &camera}, 2);
 }
 
 // An orthographic camera, one unit a pixel of the target.
@@ -242,7 +243,7 @@ static void render_own_pipeline(cog_scene drawn, cog_world in, cog_gfx_texture t
     uint32_t count;
     const cog_entity *cameras = cog_scene_get_cameras(drawn, &count);
     for (uint32_t i = 0; i < count; i++) {
-        const cog_camera *camera = cog_entity_read(in, cameras[i], COG_CAMERA);
+        const cog_camera *camera = cog_entity_read(in, cameras[i], cog_camera_component());
         cog_color clear = camera->clear_color;
         cog_scene_pass pass = {
             .name = "color",

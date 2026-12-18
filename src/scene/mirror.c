@@ -1,14 +1,14 @@
 // The GPU mirror of the chunks that draw (architecture.md, Scene, Instancing; api.md, scene): per-entity data in a
 // storage buffer per column render reads, copied at a frame's first draw only for the chunks stamped since.
 //
-// A kept query, of read-only terms, finds the chunks whose entities carry cog_world_transform and COG_MESH. Each such
+// A kept query, of read-only terms, finds the chunks whose entities carry cog_world_transform and cog_mesh. Each such
 // chunk has a range of its table's capacity of slots, the same in every column's buffer, given from the free ranges,
 // first fit, or past the last one, and given back when the chunk no longer draws, its neighbours merged. A sync matches
 // the query's chunks with those of the last by their blocks, sorted, so a chunk moved to another table, or a block
 // freed and allocated again for another, takes a range of its own.
 //
 // A chunk new to its range copies every column. After that, its world transforms are copied where its
-// cog_world_transform was stamped since its last copy, its entity rows where its SCENE_ENTITY was, which the update
+// cog_world_transform was stamped since its last copy, its entity rows where its cog_scene_entity was, which the update
 // stamps only where a row changed (entity.c), and its sprites' cog_sprite_data, or else its texts' cog_text_data, as it
 // is, where it was stamped, in the chunks carrying it. A still entity thus uploads nothing after its first frame. A
 // device loss, or the buffers outgrown, makes the buffers again and copies every chunk.
@@ -90,19 +90,19 @@ struct scene_mirror {
     uint32_t instance_count, instance_capacity;
 };
 
-static const cog_term terms[] = {
-    [SCENE_MIRROR_WORLD] = {COG_WORLD_TRANSFORM, COG_TERM_READONLY},
-    [SCENE_MIRROR_MESH] = {COG_MESH, COG_TERM_READONLY},
-    [SCENE_MIRROR_ENTITY] = {SCENE_ENTITY, COG_TERM_READONLY},
-    [SCENE_MIRROR_MATERIAL] = {COG_MATERIAL, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [SCENE_MIRROR_BOUNDS] = {COG_BOUNDS, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [SCENE_MIRROR_ANIMATION] = {COG_ANIMATION_STATE, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [SCENE_MIRROR_SPRITE] = {COG_SPRITE_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [SCENE_MIRROR_TEXT] = {COG_TEXT_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [SCENE_MIRROR_DRAW_ORDER] = {COG_DRAW_ORDER, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-};
-
 scene_mirror *scene_mirror_make(cog_world world) {
+    const cog_term terms[] = {
+        [SCENE_MIRROR_WORLD] = {scene_components.world_transform, COG_TERM_READONLY},
+        [SCENE_MIRROR_MESH] = {scene_components.mesh, COG_TERM_READONLY},
+        [SCENE_MIRROR_ENTITY] = {scene_components.entity, COG_TERM_READONLY},
+        [SCENE_MIRROR_MATERIAL] = {scene_components.material, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_BOUNDS] = {scene_components.bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_ANIMATION] = {scene_components.animation_state, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_SPRITE] = {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_TEXT] = {scene_components.text_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_DRAW_ORDER] = {scene_components.draw_order, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    };
+
     scene_mirror *mirror = cog_alloc_zero(sizeof *mirror);
     mirror->world = world;
     mirror->query = cog_query_create(world, terms, sizeof terms / sizeof *terms);
@@ -260,7 +260,7 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
     ecs_chunk *block = chunk->base;
     ecs_table *table = r->table;
     const char *own = ecs_chunk_column(table, block, column->component);
-    uint64_t version = scene_stamped(table, block, own ? column->component : COG_MESH);
+    uint64_t version = scene_stamped(table, block, own ? column->component : scene_components.mesh);
     if (r->copied && version <= r->copied) return;
     if (own) {
         copy_into(column->buffer, column->size, &column->upload, r, chunk->count, own);
@@ -275,18 +275,20 @@ static void copy_instances(instance_column *column, const range *r, const cog_ch
 static void copy_chunk(scene_mirror *mirror, range *r, const cog_chunk *chunk, cog_arena *arena) {
     ecs_chunk *block = chunk->base;
     bool fresh = !r->copied;
-    if (fresh || scene_stamped(r->table, block, COG_WORLD_TRANSFORM) > r->copied) {
+    if (fresh || scene_stamped(r->table, block, scene_components.world_transform) > r->copied) {
         const cog_world_transform *worlds = cog_chunk_column(chunk, SCENE_MIRROR_WORLD);
         cog_mat4 *matrices = COG_ARENA_ALLOC_ARRAY(arena, cog_mat4, chunk->count);
         for (uint32_t row = 0; row < chunk->count; row++) matrices[row] = worlds[row].matrix;
         copy(mirror, SCENE_COLUMN_WORLD, r, chunk->count, matrices);
     }
-    if (fresh || scene_stamped(r->table, block, SCENE_ENTITY) > r->copied)
+    if (fresh || scene_stamped(r->table, block, scene_components.entity) > r->copied)
         copy(mirror, SCENE_COLUMN_ENTITY, r, chunk->count, cog_chunk_column(chunk, SCENE_MIRROR_ENTITY));
     // Only chunks that carry cog_sprite_data, or else cog_text_data, copy it, read as the C struct lays it out.
     const void *sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE);
     const void *shown = sprites ? sprites : cog_chunk_column(chunk, SCENE_MIRROR_TEXT);
-    if (shown && (fresh || scene_stamped(r->table, block, sprites ? COG_SPRITE_DATA : COG_TEXT_DATA) > r->copied))
+    if (shown &&
+        (fresh || scene_stamped(r->table, block, sprites ? scene_components.sprite_data : scene_components.text_data) >
+                      r->copied))
         copy(mirror, SCENE_COLUMN_SPRITE_OR_TEXT, r, chunk->count, shown);
 }
 

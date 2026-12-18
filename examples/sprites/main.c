@@ -367,7 +367,7 @@ static void record_wave(cog_command_buffer buffer) {
     }
     cog_entity *wave = waves[wave_count % WAVES];
     if (wave_count >= WAVES) CALL(cog_command_buffer_destroy_entities(buffer, wave, WAVE));
-    const cog_component components[] = {COG_TRANSFORM, COG_SPRITE, velocity_component};
+    const cog_component components[] = {cog_transform_component(), cog_sprite_component(), velocity_component};
     const void *const values[] = {transforms, sprites, velocities};
     CALL(cog_command_buffer_create_entities(buffer, WAVE, components, values, 3, wave));
     wave_count++;
@@ -391,7 +391,7 @@ static void update(void *) {
     if (window.w != framed.w || window.h != framed.h) {
         framed = window;
         int zoom = (int)fminf((float)window.w / VIEW_WIDTH, (float)window.h / VIEW_HEIGHT);
-        cog_camera *shown = CALL(cog_entity_write(world, camera, COG_CAMERA));
+        cog_camera *shown = CALL(cog_entity_write(world, camera, cog_camera_component()));
         shown->height = (float)window.h / (float)(zoom < 1 ? 1 : zoom);
     }
 
@@ -465,7 +465,7 @@ int main(void) {
     world = cog_world_create();
     scene = cog_scene_create(world);
     velocity_component = cog_component_register("velocity", sizeof(cog_vec2));
-    walkers = cog_query_create(world, (cog_term[]){{COG_TRANSFORM, 0}, {velocity_component, 0}}, 2);
+    walkers = cog_query_create(world, (cog_term[]){{cog_transform_component(), 0}, {velocity_component, 0}}, 2);
 
     // The dissolve binds the atlas itself, as a custom sprite material does.
     cog_component dissolve_component = cog_component_register("dissolve", sizeof(dissolve_fields));
@@ -480,14 +480,15 @@ int main(void) {
     // once the first update gives the camera its height.
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {30, 34, 52, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, &camera);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                       &camera);
 
     // The panels and the ground strip, behind the rest.
     cog_transform transforms[] = {placed(-120, -14, BACK, 1), placed(-20, -14, BACK, 1), placed(0, -80, BACK, 1)};
     cog_sprite sprites[] = {{panel, {128, 40}, WHITE},
                             {panel, {48, 72}, WHITE},
                             {ground, {VIEW_WIDTH, 8}, WHITE}};
-    cog_command_buffer_create_entities(buffer, 3, (cog_component[]){COG_TRANSFORM, COG_SPRITE},
+    cog_command_buffer_create_entities(buffer, 3, (cog_component[]){cog_transform_component(), cog_sprite_component()},
                                        (const void *[]){transforms, sprites}, 2, nullptr);
 
     // The crowd walks across the top, each critter its own way, at its own pace.
@@ -501,18 +502,18 @@ int main(void) {
             placed(random_between(-WALK_SIDE, WALK_SIDE), random_between(30, 100), WALKING, speed < 0 ? -1 : 1);
         crowd_sprites[i] = (cog_sprite){critter, {0, 0}, tints[i % TINTS]};
     }
-    cog_command_buffer_create_entities(buffer, CROWD, (cog_component[]){COG_TRANSFORM, COG_SPRITE, velocity_component},
-                                       (const void *[]){crowd_transforms, crowd_sprites, crowd_velocities}, 3,
-                                       nullptr);
+    cog_command_buffer_create_entities(
+        buffer, CROWD, (cog_component[]){cog_transform_component(), cog_sprite_component(), velocity_component},
+        (const void *[]){crowd_transforms, crowd_sprites, crowd_velocities}, 3, nullptr);
 
     // The runner stands on the ground strip's top, showing its first frame once placed, then the run cycle once ready,
     // walked by the walk at the run cycle's pace.
     cog_transform runner_transform = placed(0, GROUND_TOP, WALKING, 1);
     cog_sprite runner_sprite = {standing, {0, 0}, WHITE};
     cog_vec2 runner_velocity = {RUNNER_PACE, 0};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_SPRITE, velocity_component},
-                                       (const void *[]){&runner_transform, &runner_sprite, &runner_velocity}, 3,
-                                       &runner);
+    cog_command_buffer_create_entities(
+        buffer, 1, (cog_component[]){cog_transform_component(), cog_sprite_component(), velocity_component},
+        (const void *[]){&runner_transform, &runner_sprite, &runner_velocity}, 3, &runner);
 
     // The dissolving ones, in front: three critters and a runner, each crumbling at its own pace.
     enum { DISSOLVING = 4 };
@@ -529,9 +530,11 @@ int main(void) {
         fields[i] = (dissolve_fields){0.9f + 0.25f * (float)i, (float)i};
     }
     cog_entity dissolving[DISSOLVING];
-    cog_command_buffer_create_entities(
-        buffer, DISSOLVING, (cog_component[]){COG_TRANSFORM, COG_SPRITE, COG_MATERIAL, dissolve_component},
-        (const void *[]){dissolving_transforms, dissolving_sprites, materials, fields}, 4, dissolving);
+    cog_command_buffer_create_entities(buffer, DISSOLVING,
+                                       (cog_component[]){cog_transform_component(), cog_sprite_component(),
+                                                         cog_material_component(), dissolve_component},
+                                       (const void *[]){dissolving_transforms, dissolving_sprites, materials, fields},
+                                       4, dissolving);
 
     cog_world_submit(world, buffer);
     cog_world_drain_buffers(world);

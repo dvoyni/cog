@@ -187,7 +187,7 @@ static void load_mesh(void *, cog_resource res, const char *, cog_bytes, bool) {
 // An entity outside the tree drawing mesh, 100 by 100, at x, with material.
 static void place(cog_mesh mesh, float x, cog_material material) {
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {100, 100, 1}};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
                 (const void *const[]){&transform, &mesh, &material}, 3);
 }
 
@@ -195,7 +195,7 @@ static void skipping_what_is_not_there(void) {
     mount_held();
     cog_material unlit = make_scene();
     // A material and no mesh.
-    put(scene_world, square((cog_entity){}, 0, 0, unlit), COG_MESH, nullptr);
+    put(scene_world, square((cog_entity){}, 0, 0, unlit), cog_mesh_component(), nullptr);
     // A mesh whose id still loads, at the right.
     place(cog_mesh_get(held_mesh), 150, unlit);
     // A quad at the left shows the material draws.
@@ -258,11 +258,11 @@ TEST(a_games_mesh_of_four_corners_indexed_as_two_triangles_draws_whole_beside_an
 
 // Sets entity's cog_visibility's visible flag, on layer 1.
 static void set_visible(cog_entity entity, bool visible) {
-    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){visible, 1});
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){visible, 1});
 }
 
 static bool is_visible(cog_entity entity) {
-    return ((const cog_visibility *)cog_entity_read(scene_world, entity, COG_VISIBILITY))->visible;
+    return ((const cog_visibility *)cog_entity_read(scene_world, entity, cog_visibility_component()))->visible;
 }
 
 static void hiding_a_subtree(void) {
@@ -307,12 +307,12 @@ static void leaving_out_layers(void) {
     // The first without cog_visibility: on layer 1.
     square((cog_entity){}, -150, 0, unlit);
     cog_entity second = square((cog_entity){}, 0, 0, unlit), both = square((cog_entity){}, 150, 0, unlit);
-    put(scene_world, second, COG_VISIBILITY, &(cog_visibility){true, 2});
-    put(scene_world, both, COG_VISIBILITY, &(cog_visibility){true, 3});
+    put(scene_world, second, cog_visibility_component(), &(cog_visibility){true, 2});
+    put(scene_world, both, cog_visibility_component(), &(cog_visibility){true, 3});
     CHECK(settle());
     // The camera's layers 0 mean 1.
     PROBE({AT(-150, 0), WHITE}, {AT(0, 0), BLUE}, {AT(150, 0), WHITE});
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, COG_CAMERA))->layers = 2;
+    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->layers = 2;
     PROBE({AT(-150, 0), BLUE}, {AT(0, 0), WHITE}, {AT(150, 0), WHITE});
 }
 

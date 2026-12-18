@@ -11,14 +11,9 @@ typedef struct component {
     uint32_t size;
 } component;
 
-// By id less 1, their names copied; kept for the life of the process. The first ones, and their names while they fit,
-// sit in static storage, so a module's constructor can register its components before main() without allocating,
-// which would keep the game's cog_set_allocator from coming first.
-static component first_components[32];
-static char first_names[1024];
-static size_t first_names_used;
-static component *registered = first_components;
-static uint32_t registered_count, registered_capacity = sizeof first_components / sizeof *first_components;
+// By id less 1, their names copied; kept for the life of the process.
+static component *registered;
+static uint32_t registered_count, registered_capacity;
 
 static const component *component_of(cog_component id) {
     return id && id <= registered_count ? &registered[id - 1] : nullptr;
@@ -50,22 +45,11 @@ cog_component cog_component_register(const char *name, uint32_t size) {
         return 0;
     }
     if (registered_count == registered_capacity) {
-        registered_capacity *= 2;
-        if (registered == first_components)
-            registered = memcpy(cog_alloc(registered_capacity * sizeof *registered), first_components,
-                                sizeof first_components);
-        else
-            registered = cog_realloc(registered, registered_capacity * sizeof *registered);
+        registered_capacity = registered_capacity ? registered_capacity * 2 : 32;
+        registered = cog_realloc(registered, registered_capacity * sizeof *registered);
     }
     size_t length = strlen(name) + 1;
-    char *copy;
-    if (length <= sizeof first_names - first_names_used) {
-        copy = first_names + first_names_used;
-        first_names_used += length;
-    } else {
-        copy = cog_alloc(length);
-    }
-    registered[registered_count++] = (component){memcpy(copy, name, length), size};
+    registered[registered_count++] = (component){memcpy(cog_alloc(length), name, length), size};
     return ecs_component_count();
 }
 

@@ -29,7 +29,7 @@ typedef struct made {
 } made;
 
 static cog_entity make(cog_world world, made m) {
-    cog_component components[4] = {COG_TRANSFORM};
+    cog_component components[4] = {cog_transform_component()};
     // A transform's zero rotation and scale read as none.
     cog_quat rotation = m.transform.rotation;
     if (!rotation.x && !rotation.y && !rotation.z && !rotation.w) m.transform.rotation = cog_quat_identity();
@@ -38,9 +38,9 @@ static cog_entity make(cog_world world, made m) {
     const void *values[4] = {&m.transform};
     uint32_t count = 1;
     cog_node links = {.parent = m.parent};
-    if (m.node) components[count] = COG_NODE, values[count++] = &links;
-    if (m.light) components[count] = COG_LIGHT, values[count++] = m.light;
-    if (m.camera) components[count] = COG_CAMERA, values[count++] = m.camera;
+    if (m.node) components[count] = cog_node_component(), values[count++] = &links;
+    if (m.light) components[count] = cog_light_component(), values[count++] = m.light;
+    if (m.camera) components[count] = cog_camera_component(), values[count++] = m.camera;
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_entity entity;
     cog_command_buffer_create_entities(buffer, 1, components, values, count, &entity);
@@ -56,11 +56,12 @@ static void other_error(cog_scene scene) {
 }
 
 TEST(a_light_on_an_entity_reads_back_as_set_its_zero_fields_as_given) {
+    register_scene_components();
     cog_world world = cog_world_create();
     cog_light light = {.type = COG_LIGHT_SPOT, .color = {1, 0.5f, 0}, .range = 4, .layers = 6, .cast_shadows = true};
     cog_entity entity = make(world, (made){.light = &light});
     light.range = 8;
-    const cog_light *got = cog_entity_read(world, entity, COG_LIGHT);
+    const cog_light *got = cog_entity_read(world, entity, cog_light_component());
     CHECK(got && got != &light);
     CHECK_EQ_INT(COG_LIGHT_SPOT, got->type);
     CHECK_EQ_FLOAT(0.5, got->color.y, 0);
@@ -69,8 +70,8 @@ TEST(a_light_on_an_entity_reads_back_as_set_its_zero_fields_as_given) {
     CHECK_EQ_FLOAT(0, got->intensity, 0);
     CHECK_EQ_UINT(6, got->layers);
     CHECK(got->cast_shadows);
-    put(world, entity, COG_LIGHT, nullptr);
-    CHECK(!cog_entity_read(world, entity, COG_LIGHT));
+    put(world, entity, cog_light_component(), nullptr);
+    CHECK(!cog_entity_read(world, entity, cog_light_component()));
     cog_world_destroy(world);
 }
 
@@ -301,7 +302,7 @@ static cog_entity light_at(cog_light_type type, float intensity, cog_vec3 positi
 
 // Moves entity to position.
 static void move(cog_entity entity, cog_vec3 position) {
-    ((cog_transform *)cog_entity_write(scene_world, entity, COG_TRANSFORM))->position = position;
+    ((cog_transform *)cog_entity_write(scene_world, entity, cog_transform_component()))->position = position;
 }
 
 // The scene over a world of its own.
@@ -325,7 +326,7 @@ static void culling(void) {
     *transform_of(scene_world, seen_ahead) = (cog_transform){{-80, 0, -100}, cog_quat_identity(), {40, 40, 1}};
     cog_entity seen_behind = square((cog_entity){}, -80, 0, material);
     *transform_of(scene_world, seen_behind) = (cog_transform){{-80, 0, 100}, cog_quat_identity(), {40, 40, 1}};
-    put(scene_world, seen_behind, COG_VISIBILITY, &(cog_visibility){true, 2});
+    put(scene_world, seen_behind, cog_visibility_component(), &(cog_visibility){true, 2});
     // A point light ahead, one behind, a directional light, and a spot light far to the side, its range of 10 short
     // of either view.
     cog_entity point_ahead = light_at(COG_LIGHT_POINT, 1, (cog_vec3){0, 0, -50});
@@ -351,12 +352,12 @@ static void culling(void) {
     // Every light asking for shadows: the forward pipeline draws and lists the same.
     for (const cog_entity *light = (const cog_entity[]){point_ahead, point_behind, directional, spot, {}}; light->index;
          light++)
-        ((cog_light *)cog_entity_write(scene_world, *light, COG_LIGHT))->cast_shadows = true;
+        ((cog_light *)cog_entity_write(scene_world, *light, cog_light_component()))->cast_shadows = true;
     PROBE({182, 100, SUM(1 + 4 + 8)}, {458, 100, SUM(2 + 4)});
     LISTS(ahead, point_ahead, directional, spot);
     LISTS(behind, point_behind, directional);
     // A light removed is listed by no camera from the next frame.
-    put(scene_world, point_ahead, COG_LIGHT, nullptr);
+    put(scene_world, point_ahead, cog_light_component(), nullptr);
     PROBE({182, 100, SUM(4 + 8)}, {458, 100, SUM(2 + 4)});
     LISTS(ahead, directional, spot);
 }
@@ -378,7 +379,7 @@ TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directio
 
 // Shows or hides entity.
 static void show(cog_entity entity, bool visible) {
-    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){.visible = visible, .layers = 1});
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){.visible = visible, .layers = 1});
 }
 
 static void hiding(void) {
@@ -438,7 +439,7 @@ static void layering(void) {
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_POINT, .range = 1000}});
     make(scene_world, (made){.light = &(cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 2, .layers = 2}});
     for (uint32_t layers = 1; layers <= 4; layers++)
-        put(scene_world, square((cog_entity){}, -240 + 120 * (float)layers, 0, material), COG_VISIBILITY,
+        put(scene_world, square((cog_entity){}, -240 + 120 * (float)layers, 0, material), cog_visibility_component(),
             &(cog_visibility){true, layers});
     PROBE({AT(-120, 0), SUM(1)}, {AT(0, 0), SUM(2)}, {AT(120, 0), SUM(3)}, {AT(240, 0), SUM(0)});
 }
