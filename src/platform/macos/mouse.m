@@ -8,7 +8,8 @@
 //   the left, right, middle, back and forward buttons, as cog_mouse_button numbers them. The others record nothing.
 // - A scroll inside the content, in notches, +Y away from the user and +X to the right whatever natural scrolling
 //   says: scrollingDeltaY and scrollingDeltaX, a line a notch, or a precise device's points, as a trackpad's, ten a
-//   notch, as SDL counts them; isDirectionInvertedFromDevice turns them back to the device's own direction.
+//   notch, as SDL counts them; isDirectionInvertedFromDevice turns them back to the device's own direction. A turn
+//   with precise deltas is listed precise.
 //
 // For tests, the mouse's events are made as AppKit makes them and posted to the application's own queue, as the Go
 // engine's AppKit host made them.
@@ -67,7 +68,7 @@ static void scroll(NSWindow *window, NSEvent *event) {
         x = -x;
         y = -y;
     }
-    cog_input_mouse_wheel((cog_vec2){(float)-x, (float)y});
+    cog_input_mouse_wheel((cog_vec2){(float)-x, (float)y}, event.hasPreciseScrollingDeltas);
 }
 
 void cog_macos_read_mouse(NSEvent *event) {
