@@ -145,7 +145,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    cog_set_text_input_enabled(ask);
+    cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = cog_job_get_thread_index();
     ask = -1;
 }
@@ -624,8 +624,8 @@ static int body_asking_for_text_input(void *) {
     contexts[3] = has_ime_context();
     cog_test_step();
     contexts[4] = has_ime_context();
-    cog_set_text_input_enabled(true);
-    cog_set_text_input_enabled(false);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     contexts[5] = has_ime_context();
     return 0;

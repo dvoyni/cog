@@ -155,19 +155,21 @@ TEST(without_a_setter_no_window_opens_and_the_first_opens_it_at_1280_by_720_resi
 }
 
 TEST_CHILD(records_text_input_without_asking_for_the_window) {
-    cog_set_text_input_enabled(true);
+    cog_set_text_input(COG_TEXT_INPUT_EMAIL);
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
     begin_frame();
     CHECK_EQ_UINT(1, opens);
-    CHECK(opened_with.text_input_set && opened_with.text_input);
+    CHECK(opened_with.text_input_set);
+    CHECK_EQ_INT(COG_TEXT_INPUT_EMAIL, opened_with.text_input);
     begin_frame();
     CHECK_EQ_UINT(0, applies);
-    cog_set_text_input_enabled(false);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
     begin_frame();
     CHECK_EQ_UINT(1, applies);
-    CHECK(applied_with.text_input_set && !applied_with.text_input);
+    CHECK(applied_with.text_input_set);
+    CHECK_EQ_INT(COG_TEXT_INPUT_OFF, applied_with.text_input);
     CHECK(!applied_with.title && !applied_with.cursor_set);
 }
 
@@ -186,6 +188,8 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_STR("cog_set_window_title: title is NULL", cog_get_last_error());
     cog_set_window_orientation((cog_orientation)3);
     CHECK_EQ_STR("cog_set_window_orientation: orientation 3 is not a cog_orientation", cog_get_last_error());
+    cog_set_text_input((cog_text_input)(COG_TEXT_INPUT_PASSWORD + 1));
+    CHECK_EQ_STR("cog_set_text_input: kind 7 is not a cog_text_input", cog_get_last_error());
     begin_frame();
     CHECK_EQ_UINT(0, opens);
     cog_set_window_title("cog");
@@ -196,7 +200,7 @@ TEST_CHILD(changes_nothing_for_bad_arguments) {
     CHECK_EQ_UINT(0, applies);
 }
 
-TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orientation_changes_nothing_and_sets_the_last_error) {
+TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orientation_or_text_input_changes_nothing_and_sets_the_last_error) {
     struct test_child child;
     SPAWN(changes_nothing_for_bad_arguments, &child);
     CHECK_EQ_INT(0, child.exit_code);
@@ -204,6 +208,7 @@ TEST(a_size_or_minimum_size_with_a_side_of_0_or_less_a_null_title_or_no_cog_orie
     CHECK(strstr(child.output, "cog_set_window_min_size: {320, -1}: a side is 0 or less\n"));
     CHECK(strstr(child.output, "cog_set_window_title: title is NULL\n"));
     CHECK(strstr(child.output, "cog_set_window_orientation: orientation 3 is not a cog_orientation\n"));
+    CHECK(strstr(child.output, "cog_set_text_input: kind 7 is not a cog_text_input\n"));
     CHECK(strstr(child.output, "cog_set_window_size: {-1, 600}: a side is 0 or less\n"));
 }
 

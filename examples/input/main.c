@@ -180,7 +180,7 @@ static bool text_lines_tapped(void) {
 static void read_text(void) {
     if (cog_is_key_pressed(COG_KEY_ENTER) || cog_is_key_pressed(COG_KEY_KP_ENTER) || text_lines_tapped()) {
         typing = !typing;
-        cog_set_text_input_enabled(typing);
+        cog_set_text_input(typing ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
         cog_log(COG_LOG_INFO, "text input %s", typing ? "on" : "off");
     }
     if (typing) {

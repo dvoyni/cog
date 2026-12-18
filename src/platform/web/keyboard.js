@@ -7,7 +7,8 @@
 // starts, again as the page gains focus and at its layoutchange, where the browser fires one; without it, keys keep
 // their US labels. An offscreen test hears neither.
 //
-// Text input on focuses the hidden input, made at its first use, which brings up the on-screen keyboard on phones. Its
+// Text input on focuses the hidden input, made at its first use, which brings up the on-screen keyboard on phones, its
+// inputmode and type the kind's; a change of kind while on focuses it again, so that a phone's keyboard follows. Its
 // text is typed as each input event inserts it, outside a composition; a composition's text only as compositionend
 // commits it, so the composition itself is never shown in the game. The input is emptied after each, so it holds no
 // text an IME would compose against. Off blurs it, dropping an open composition, and gives focus back to the canvas.
@@ -16,7 +17,7 @@ const keyboard = {
   keysOfCodes: new Map(), // each code keyboard.c names, to its cog_key
   layoutMap: null, // the layout map read last: what each code types, by its code
   textInput: null, // the hidden input element, once text input has first been on
-  textInputOn: false,
+  textInputKind: 0, // the cog_text_input the hidden input has, COG_TEXT_INPUT_OFF while off
   typed: new Uint8Array(0), // the text being typed, as UTF-8, which keyboard.c copies with copy_typed_text
 };
 
@@ -76,10 +77,26 @@ cogImports.read_key_labels = (labels) => {
   }
 };
 
-cogImports.set_text_input = (on) => {
-  keyboard.textInputOn = on;
-  if (on) {
+// Each cog_text_input's inputmode and type, by its value, COG_TEXT_INPUT_OFF's first: a password's type hides it from
+// the keyboard's suggestions and learning; an email address's and a URL's stay text, whose selection can be read.
+const textInputKinds = [
+  null,
+  { inputMode: "text", type: "text" },
+  { inputMode: "numeric", type: "text" },
+  { inputMode: "decimal", type: "text" },
+  { inputMode: "email", type: "text" },
+  { inputMode: "url", type: "text" },
+  { inputMode: "text", type: "password" },
+];
+
+cogImports.set_text_input = (kind) => {
+  const changed = keyboard.textInputKind !== 0 && kind !== keyboard.textInputKind;
+  keyboard.textInputKind = kind;
+  if (kind !== 0) {
     keyboard.textInput ??= makeTextInput();
+    keyboard.textInput.inputMode = textInputKinds[kind].inputMode;
+    keyboard.textInput.type = textInputKinds[kind].type;
+    if (changed) keyboard.textInput.blur();
     keyboard.textInput.focus();
     return;
   }
@@ -118,7 +135,7 @@ function makeTextInput() {
 
 // Types text, while text input is on.
 function typeText(text) {
-  if (!keyboard.textInputOn) return;
+  if (keyboard.textInputKind === 0) return;
   keyboard.typed = utf8Encoder.encode(text);
   tellGame(() => {
     game.exports.cog_web_text_typed(keyboard.typed.length);

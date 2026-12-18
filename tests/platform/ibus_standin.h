@@ -1,7 +1,7 @@
 // A stand-in for IBus, which IBus's tests serve on the session bus dbus-run-session gives a child, as dbus_standin.h
-// serves it: it owns IBus's portal name, or IBus's own, and makes one input context, which records each
-// ProcessKeyEvent it is handed and each FocusIn and FocusOut, and answers keys as the test sets: passing them over,
-// committing text for one keysym, or never answering. Since it handles each message in the order it came,
+// serves it: it owns IBus's portal name, or IBus's own, and makes one input context, which records each ProcessKeyEvent
+// it is handed, each FocusIn and FocusOut and each content type set, and answers keys as the test sets: passing them
+// over, committing text for one keysym, or never answering. Since it handles each message in the order it came,
 // cog_ibus_sync then has every answer and signal a call made received.
 
 #pragma once
@@ -25,9 +25,10 @@ static struct {
     uint32_t commit_keysym;
     const char *committed_text;
     // What it was handed, under the lock: each key as "keysym code modifiers;", in hexadecimal, and the focus as
-    // "in " and "out ".
+    // "in " and "out ", and each content type as "purpose hints;", in hexadecimal.
     char keys[1024];
     char focus[256];
+    char content_types[256];
 } standin = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static void standin_append(char *record, size_t size, const char *text) {
@@ -88,6 +89,27 @@ static void standin_process_key(DBusMessage *call) {
     standin_send(reply);
 }
 
+// The ContentType property set: its purpose and hints, a (uu) in a variant after the interface's and property's names.
+static void standin_set_property(DBusMessage *call) {
+    DBusMessageIter body, variant, content_type;
+    const char *interface = "", *property = "";
+    uint32_t purpose = 0, hints = 0;
+    if (!standin_dbus.dbus_message_iter_init(call, &body)) return;
+    standin_dbus.dbus_message_iter_get_basic(&body, &interface);
+    standin_dbus.dbus_message_iter_next(&body);
+    standin_dbus.dbus_message_iter_get_basic(&body, &property);
+    standin_dbus.dbus_message_iter_next(&body);
+    if (strcmp(interface, COG_IBUS_INPUT_CONTEXT_INTERFACE) != 0 || strcmp(property, "ContentType") != 0) return;
+    standin_dbus.dbus_message_iter_recurse(&body, &variant);
+    standin_dbus.dbus_message_iter_recurse(&variant, &content_type);
+    standin_dbus.dbus_message_iter_get_basic(&content_type, &purpose);
+    standin_dbus.dbus_message_iter_next(&content_type);
+    standin_dbus.dbus_message_iter_get_basic(&content_type, &hints);
+    char record[32];
+    snprintf(record, sizeof record, "%x %x;", purpose, hints);
+    standin_append(standin.content_types, sizeof standin.content_types, record);
+}
+
 static void standin_handle(DBusMessage *call) {
     if (standin_dbus.dbus_message_is_method_call(call, COG_IBUS_PORTAL_INTERFACE, "CreateInputContext") ||
         standin_dbus.dbus_message_is_method_call(call, COG_IBUS_INTERFACE, "CreateInputContext")) {
@@ -106,6 +128,8 @@ static void standin_handle(DBusMessage *call) {
             standin_append(standin.focus, sizeof standin.focus, "in ");
         if (standin_dbus.dbus_message_is_method_call(call, COG_IBUS_INPUT_CONTEXT_INTERFACE, "FocusOut"))
             standin_append(standin.focus, sizeof standin.focus, "out ");
+        if (standin_dbus.dbus_message_is_method_call(call, "org.freedesktop.DBus.Properties", "Set"))
+            standin_set_property(call);
     }
     // The rest, Peer's Ping among them, which the stand-in answers itself as it takes messages off the queue, and the
     // capability, are answered empty where an answer is wanted.

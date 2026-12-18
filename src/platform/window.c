@@ -110,8 +110,12 @@ void cog_set_cursor_locked(bool locked) {
     RECORD((window.changes.cursor_locked_set = true, window.changes.cursor_locked = locked));
 }
 
-void cog_set_text_input_enabled(bool enabled) {
-    RECORD((window.changes.text_input_set = true, window.changes.text_input = enabled));
+void cog_set_text_input(cog_text_input kind) {
+    if ((unsigned)kind > COG_TEXT_INPUT_PASSWORD) {
+        cog_fail_at_call(__func__, "kind %d is not a cog_text_input", (int)kind);
+        return;
+    }
+    RECORD((window.changes.text_input_set = true, window.changes.text_input = kind));
 }
 
 // The snapshot, read whole under the lock.

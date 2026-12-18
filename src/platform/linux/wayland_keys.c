@@ -41,6 +41,7 @@ struct zwp_text_input_v3 *cog_wayland_text_input;
 cog_wayland_text_input_calls cog_wayland_text_input_requests = {
     .enable = zwp_text_input_v3_enable,
     .disable = zwp_text_input_v3_disable,
+    .set_content_type = zwp_text_input_v3_set_content_type,
     .commit = zwp_text_input_v3_commit,
 };
 
@@ -49,9 +50,9 @@ static struct {
     struct xkb_state *state;   // the compositor's keymap's, with the modifiers in force; NULL without one
     xkb_layout_index_t group;  // the group in force, as the modifiers event told it last
     bool focused;              // the keyboard is in the window
-    bool typing;               // text input is on
+    cog_text_input kind;       // text input's, COG_TEXT_INPUT_OFF while it is off
     bool text_input_entered;   // text-input-v3 has entered the window
-    bool text_input_enabled;
+    cog_text_input text_input_kind; // the kind text-input-v3 is enabled with, COG_TEXT_INPUT_OFF while disabled
     char *committed;           // what text-input-v3 committed since its last done, from cog_alloc; NULL for nothing
     struct {
         int32_t rate;           // repeats a second; 0 for none
@@ -67,21 +68,39 @@ static struct {
 // holds the key, else through Compose going down.
 static void type_key(uint32_t code, bool down) {
     xkb_keycode_t keycode = code + cog_linux_xkb_keycode_offset;
-    if (keyboard.typing && keyboard.state && !cog_ibus_hold_key(keyboard.state, keycode, down) && down)
+    if (keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state && !cog_ibus_hold_key(keyboard.state, keycode, down) &&
+        down)
         cog_linux_type_key(keyboard.state, keycode);
 }
 
 // Enables text-input-v3 where IBus counts as gone, text input is on, the keyboard is in the window and the text input
-// has entered it; disables it otherwise.
+// has entered it; disables it otherwise. Enabled, it is given the kind's content type, again after each enable, which
+// resets it, and as the kind changes: a password's text hidden and sensitive, so that the input method neither shows
+// nor learns it.
 static void follow_text_input(void) {
-    bool enable = cog_wayland_text_input && keyboard.typing && keyboard.focused && keyboard.text_input_entered &&
-                  cog_ibus_is_gone();
-    if (enable == keyboard.text_input_enabled) return;
-    keyboard.text_input_enabled = enable;
-    if (enable)
-        cog_wayland_text_input_requests.enable(cog_wayland_text_input);
-    else
+    bool enable = cog_wayland_text_input && keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.focused &&
+                  keyboard.text_input_entered && cog_ibus_is_gone();
+    cog_text_input kind = enable ? keyboard.kind : COG_TEXT_INPUT_OFF;
+    if (kind == keyboard.text_input_kind) return;
+    bool was_enabled = keyboard.text_input_kind != COG_TEXT_INPUT_OFF;
+    keyboard.text_input_kind = kind;
+    if (!enable) {
         cog_wayland_text_input_requests.disable(cog_wayland_text_input);
+    } else {
+        static const uint32_t purposes[] = {
+            [COG_TEXT_INPUT_TEXT] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL,
+            [COG_TEXT_INPUT_NUMBER] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_DIGITS,
+            [COG_TEXT_INPUT_DECIMAL] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NUMBER,
+            [COG_TEXT_INPUT_EMAIL] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_EMAIL,
+            [COG_TEXT_INPUT_URL] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_URL,
+            [COG_TEXT_INPUT_PASSWORD] = ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD,
+        };
+        uint32_t hint = kind == COG_TEXT_INPUT_PASSWORD
+                            ? ZWP_TEXT_INPUT_V3_CONTENT_HINT_HIDDEN_TEXT | ZWP_TEXT_INPUT_V3_CONTENT_HINT_SENSITIVE_DATA
+                            : ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE;
+        if (!was_enabled) cog_wayland_text_input_requests.enable(cog_wayland_text_input);
+        cog_wayland_text_input_requests.set_content_type(cog_wayland_text_input, hint, purposes[kind]);
+    }
     cog_wayland_text_input_requests.commit(cog_wayland_text_input);
 }
 
@@ -200,7 +219,8 @@ void cog_wayland_hear_text_input_enter(void) {
 
 void cog_wayland_hear_text_input_leave(void) {
     // The compositor ignores the text input's requests until it enters again, and it enters disabled.
-    keyboard.text_input_entered = keyboard.text_input_enabled = false;
+    keyboard.text_input_entered = false;
+    keyboard.text_input_kind = COG_TEXT_INPUT_OFF;
 }
 
 void cog_wayland_hear_commit_string(const char *text) {
@@ -213,7 +233,7 @@ void cog_wayland_hear_commit_string(const char *text) {
 }
 
 void cog_wayland_hear_text_input_done(void) {
-    if (keyboard.committed && keyboard.text_input_enabled) cog_input_text(keyboard.committed);
+    if (keyboard.committed && keyboard.text_input_kind != COG_TEXT_INPUT_OFF) cog_input_text(keyboard.committed);
     cog_free(keyboard.committed);
     keyboard.committed = nullptr;
 }
@@ -309,10 +329,10 @@ void cog_wayland_follow_keyboard_capability(bool has_keyboard) {
 }
 
 void cog_wayland_apply_text_input(const cog_window_changes *changes) {
-    if (!changes->text_input_set || changes->text_input == keyboard.typing) return;
-    keyboard.typing = changes->text_input;
-    if (keyboard.typing) {
-        cog_ibus_turn_on();
+    if (!changes->text_input_set || changes->text_input == keyboard.kind) return;
+    keyboard.kind = changes->text_input;
+    if (keyboard.kind != COG_TEXT_INPUT_OFF) {
+        cog_ibus_turn_on(keyboard.kind);
     } else {
         cog_ibus_turn_off();
         cog_linux_drop_composition();

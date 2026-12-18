@@ -46,7 +46,7 @@ typedef struct held_entry {
 } held_entry;
 
 static struct {
-    bool on;   // text input is on
+    cog_text_input kind; // text input's, COG_TEXT_INPUT_OFF while it is off
     bool gone; // IBus counts as gone until text input next turns on
     bool focused;
 
@@ -163,6 +163,38 @@ static void call_context(const char *member) {
     send_call(message);
 }
 
+// The kind's content type set on the input context's ContentType property, as IBusInputPurpose and IBusInputHints
+// number them: a password's private too, so that the engine neither learns it nor suggests from it.
+static void send_content_type(void) {
+    static const uint32_t purposes[] = {
+        [COG_TEXT_INPUT_TEXT] = 0,     // IBUS_INPUT_PURPOSE_FREE_FORM
+        [COG_TEXT_INPUT_NUMBER] = 2,   // IBUS_INPUT_PURPOSE_DIGITS
+        [COG_TEXT_INPUT_DECIMAL] = 3,  // IBUS_INPUT_PURPOSE_NUMBER
+        [COG_TEXT_INPUT_EMAIL] = 6,    // IBUS_INPUT_PURPOSE_EMAIL
+        [COG_TEXT_INPUT_URL] = 5,      // IBUS_INPUT_PURPOSE_URL
+        [COG_TEXT_INPUT_PASSWORD] = 8, // IBUS_INPUT_PURPOSE_PASSWORD
+    };
+    uint32_t purpose = purposes[ibus.kind];
+    uint32_t hints = ibus.kind == COG_TEXT_INPUT_PASSWORD ? cog_ibus_hint_private : 0;
+    DBusMessage *message = cog_dbus.dbus_message_new_method_call(ibus.service, ibus.context_path,
+                                                                 "org.freedesktop.DBus.Properties", "Set");
+    if (message) {
+        const char *interface = COG_IBUS_INPUT_CONTEXT_INTERFACE, *property = "ContentType";
+        DBusMessageIter body, variant, content_type;
+        cog_dbus.dbus_message_iter_init_append(message, &body);
+        cog_dbus.dbus_message_iter_append_basic(&body, DBUS_TYPE_STRING, &interface);
+        cog_dbus.dbus_message_iter_append_basic(&body, DBUS_TYPE_STRING, &property);
+        cog_dbus.dbus_message_iter_open_container(&body, DBUS_TYPE_VARIANT, "(uu)", &variant);
+        cog_dbus.dbus_message_iter_open_container(&variant, DBUS_TYPE_STRUCT, nullptr, &content_type);
+        cog_dbus.dbus_message_iter_append_basic(&content_type, DBUS_TYPE_UINT32, &purpose);
+        cog_dbus.dbus_message_iter_append_basic(&content_type, DBUS_TYPE_UINT32, &hints);
+        cog_dbus.dbus_message_iter_close_container(&variant, &content_type);
+        cog_dbus.dbus_message_iter_close_container(&body, &variant);
+        cog_dbus.dbus_message_set_no_reply(message, true);
+    }
+    send_call(message);
+}
+
 // Hands the held key to ProcessKeyEvent, its answer found by the call's serial.
 static void send_key(held_entry *entry) {
     DBusMessage *message = cog_dbus.dbus_message_new_method_call(ibus.service, ibus.context_path,
@@ -190,7 +222,7 @@ static void drop_connection(void) {
 static void give_up(void) {
     for (uint32_t i = 0; i < ibus.held_count; i++) ibus.held[i].settled = true;
     drop_connection();
-    ibus.gone = ibus.on;
+    ibus.gone = ibus.kind != COG_TEXT_INPUT_OFF;
 }
 
 // Opens a connection to the next candidate, queuing Hello and CreateInputContext behind its authentication; with none
@@ -216,8 +248,8 @@ static void look_at_next_candidate(void) {
     give_up();
 }
 
-// The input context made at path: its signals matched, its capability set, the focus given where the window has it,
-// and the keys held meanwhile sent.
+// The input context made at path: its signals matched, its capability and content type set, the focus given where the
+// window has it, and the keys held meanwhile sent.
 static void use_context(const char *path) {
     ibus.create_call = 0;
     snprintf(ibus.context_path, sizeof ibus.context_path, "%s", path);
@@ -239,6 +271,7 @@ static void use_context(const char *path) {
         cog_dbus.dbus_message_set_no_reply(capabilities, true);
     }
     send_call(capabilities);
+    send_content_type();
     if (ibus.focused) call_context("FocusIn");
     for (uint32_t i = 0; i < ibus.held_count; i++)
         if (ibus.held[i].kind == HELD_KEY && !ibus.held[i].settled) send_key(&ibus.held[i]);
@@ -416,9 +449,14 @@ static void lose_connection(void) {
 
 // ---- ibus.h
 
-void cog_ibus_turn_on(void) {
-    if (ibus.on) return;
-    ibus.on = true;
+void cog_ibus_turn_on(cog_text_input kind) {
+    if (ibus.kind != COG_TEXT_INPUT_OFF) {
+        if (kind == ibus.kind) return;
+        ibus.kind = kind;
+        if (ibus.context_path[0]) send_content_type();
+        return;
+    }
+    ibus.kind = kind;
     ibus.gone = false;
     if (!cog_dbus_load() || cog_xkbcommon_load()) {
         give_up();
@@ -429,9 +467,9 @@ void cog_ibus_turn_on(void) {
 }
 
 void cog_ibus_turn_off(void) {
-    if (!ibus.on) return;
+    if (ibus.kind == COG_TEXT_INPUT_OFF) return;
     if (ibus.connection) receive_messages();
-    ibus.on = false;
+    ibus.kind = COG_TEXT_INPUT_OFF;
     give_up();
     give_settled();
     ibus.gone = false;
@@ -444,7 +482,7 @@ void cog_ibus_set_focus(bool focused) {
 }
 
 bool cog_ibus_hold_key(struct xkb_state *state, xkb_keycode_t keycode, bool down) {
-    if (!ibus.on || ibus.gone) return false;
+    if (ibus.kind == COG_TEXT_INPUT_OFF || ibus.gone) return false;
     held_entry *entry = insert_held(ibus.held_count);
     entry->kind = HELD_KEY;
     entry->held_at = cog_hooks.clock();

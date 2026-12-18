@@ -37,7 +37,7 @@ static uint32_t asked_on_thread;
 
 static void update(void *) {
     if (ask < 0) return;
-    cog_set_text_input_enabled(ask);
+    cog_set_text_input(ask ? COG_TEXT_INPUT_TEXT : COG_TEXT_INPUT_OFF);
     asked_on_thread = cog_job_get_thread_index();
     ask = -1;
 }
@@ -78,8 +78,8 @@ static int body_asking_from_the_update(void *) {
     responds[3] = cog_macos_text_view_responds();
     cog_test_step();
     responds[4] = cog_macos_text_view_responds();
-    cog_set_text_input_enabled(true);
-    cog_set_text_input_enabled(false);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
     cog_test_step();
     responds[5] = cog_macos_text_view_responds();
     return 0;
