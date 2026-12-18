@@ -251,10 +251,12 @@ COG_API COG_THREADSAFE cog_rect cog_get_window_safe_area(void);   // pixels not 
 // Cursor; does not create the window
 typedef enum cog_cursor {
     COG_CURSOR_ARROW, COG_CURSOR_TEXT, COG_CURSOR_HAND, COG_CURSOR_CROSSHAIR,
-    COG_CURSOR_RESIZE_H, COG_CURSOR_RESIZE_V, COG_CURSOR_NOT_ALLOWED, COG_CURSOR_WAIT
+    COG_CURSOR_RESIZE_H, COG_CURSOR_RESIZE_V, COG_CURSOR_NOT_ALLOWED, COG_CURSOR_WAIT,
+    COG_CURSOR_RESIZE_NORTHWEST_SOUTHEAST, COG_CURSOR_RESIZE_NORTHEAST_SOUTHWEST, COG_CURSOR_MOVE
 } cog_cursor;
 
 COG_API COG_THREADSAFE void cog_set_cursor(cog_cursor cursor);          // default: arrow
+COG_API COG_THREADSAFE cog_cursor cog_get_cursor(void);                 // the shape last set, at once
 COG_API COG_THREADSAFE void cog_set_cursor_visible(bool visible);       // over the window; default: true
 COG_API COG_THREADSAFE void cog_set_cursor_locked(bool locked);         // hidden, held in place; mouse delta keeps working
 COG_API COG_THREADSAFE bool cog_is_cursor_locked(void);                 // the user or the OS can release a lock
