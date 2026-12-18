@@ -2,8 +2,9 @@
 // (api.md, ui; architecture.md, UI): roots under an orthographic camera laid out in its viewport, inside the safe area,
 // their transforms and boxes at the right pixels, +Y down from the viewport's top left, in the camera's units, the
 // tree gathered depth first, a node that is no element left out with what is below it; a still
-// screen writing, stamping, uploading and allocating nothing in ui on its later updates; and an element removed
-// keeping its transform and losing its box.
+// screen writing, stamping, uploading and allocating nothing in ui on its later updates; an element removed
+// keeping its transform and losing its box; and texts in the default font wrapped at their boxes' widths, to a ratio,
+// and at two widths, logged.
 
 #include "ecs/ecs.h"
 #include "scene/scene.h"
@@ -333,6 +334,126 @@ TEST_CHILD(ui_logs_a_mistake_once) {
 TEST(ui_update_counts_a_size_not_finite_as_zero_and_logs_it_once_with_its_entity) {
     struct test_child child;
     SPAWN(ui_logs_a_mistake_once, &child);
+    check_child(&child);
+}
+
+// ---- text in layout, with the default font: wrapping, and wrapping to a ratio
+
+// A text of string in the default font at 20 units an em, the game's own.
+static cog_gfx_text default_text(const char *string) {
+    return cog_gfx_text_create(cog_new_resource_id(), cog_gfx_font_get("cog:fonts/default"), string,
+                               &(cog_gfx_text_style){.size = 20});
+}
+
+static const char paragraph[] = "A paragraph of words long enough to wrap onto several lines in a narrow box";
+
+// Steps until text is measured, its font ready, then once more for a layout of the measures.
+static void step_until_measured(cog_gfx_text text) {
+    while (cog_gfx_text_get_info(text).unwrapped_size.x == 0) CHECK(cog_test_step());
+    CHECK(cog_test_step());
+}
+
+static void rewrapping(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root = element(camera, (cog_ui_element){.width = 300, .flags = COG_UI_AUTO_HEIGHT});
+    cog_gfx_text text = default_text(paragraph);
+    cog_entity label = element(root, (cog_ui_element){.text = text, .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
+    step_until_measured(text);
+    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    CHECK_EQ_FLOAT(300, info.style.max_width, 0);
+    CHECK(info.size.y > info.unwrapped_size.y);
+    check_rect((cog_rect){0, 0, 300, info.size.y}, box_of(label).rect);
+    // A still screen writes nothing, so the text's revision stays.
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(info.revision, cog_gfx_text_get_info(text).revision);
+    // The box narrows, and the text wraps again at its width, taller.
+    cog_ui_element *narrowed = cog_entity_write(world, root, cog_ui_element_component());
+    narrowed->width = 150;
+    CHECK(cog_test_step());
+    cog_gfx_text_info rewrapped = cog_gfx_text_get_info(text);
+    CHECK_EQ_FLOAT(150, rewrapped.style.max_width, 0);
+    CHECK(rewrapped.size.y > info.size.y);
+    check_rect((cog_rect){0, 0, 150, rewrapped.size.y}, box_of(label).rect);
+    check_rect((cog_rect){0, 0, 150, rewrapped.size.y}, box_of(root).rect);
+    cog_gfx_text_destroy(text);
+}
+
+BODY(rewrapping)
+
+TEST_CHILD(ui_rewraps_a_label) {
+    run_offscreen(body_rewrapping);
+}
+
+TEST(ui_update_wraps_a_label_again_as_its_box_narrows_and_writes_nothing_while_still) {
+    struct test_child child;
+    SPAWN(ui_rewraps_a_label, &child);
+    check_child(&child);
+}
+
+static void wrapping_to_a_ratio(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root =
+        element(camera, (cog_ui_element){.flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL});
+    cog_gfx_text text = default_text(paragraph);
+    cog_entity label = element(root, (cog_ui_element){.text = text, .aspect = 3,
+                                                      .flags = COG_UI_AUTO_SIZE | COG_UI_WRAP});
+    step_until_measured(text);
+    cog_gfx_text_info info = cog_gfx_text_get_info(text);
+    cog_rect chosen = box_of(label).rect;
+    CHECK(chosen.w < info.unwrapped_size.x);
+    CHECK(chosen.w >= 3 * chosen.h);
+    CHECK_EQ_FLOAT(chosen.w, info.style.max_width, 0);
+    // The width chosen is kept: a still screen searches nothing, so the revision stays.
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    CHECK_EQ_UINT(info.revision, cog_gfx_text_get_info(text).revision);
+    check_rect(chosen, box_of(label).rect);
+    // A shorter string, written with a NULL style, is searched again.
+    cog_gfx_text_update(text, "A shorter paragraph of words", nullptr);
+    CHECK(cog_test_step());
+    cog_rect again = box_of(label).rect;
+    CHECK(again.w < chosen.w);
+    CHECK(again.w >= 3 * again.h);
+    CHECK_EQ_FLOAT(again.w, cog_gfx_text_get_info(text).style.max_width, 0);
+    cog_gfx_text_destroy(text);
+}
+
+BODY(wrapping_to_a_ratio)
+
+TEST_CHILD(ui_wraps_to_a_ratio) {
+    run_offscreen(body_wrapping_to_a_ratio);
+}
+
+TEST(ui_update_wraps_a_paragraph_to_its_aspect_and_searches_again_only_once_its_string_changes) {
+    struct test_child child;
+    SPAWN(ui_wraps_to_a_ratio, &child);
+    check_child(&child);
+}
+
+// Two elements wrapping one text at two widths overwrite each other each update, logged once.
+static void wrapping_at_two_widths(void) {
+    cog_entity camera = make_ui(0);
+    cog_entity root = element(camera, (cog_ui_element){.width = 400, .height = 200});
+    cog_gfx_text text = default_text(paragraph);
+    element(root, (cog_ui_element){.text = text, .width = 100, .flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP});
+    element(root, (cog_ui_element){.text = text, .width = 200, .flags = COG_UI_AUTO_HEIGHT | COG_UI_WRAP});
+    cog_on_log(hear, nullptr);
+    step_until_measured(text);
+    for (int i = 0; i < 3; i++) CHECK(cog_test_step());
+    cog_on_log(nullptr, nullptr);
+    CHECK_EQ_UINT(1, errors_heard);
+    CHECK(strstr(error_heard, "two widths need two texts"));
+    cog_gfx_text_destroy(text);
+}
+
+BODY(wrapping_at_two_widths)
+
+TEST_CHILD(ui_logs_two_widths) {
+    run_offscreen(body_wrapping_at_two_widths);
+}
+
+TEST(ui_update_logs_one_text_wrapped_at_two_widths_once) {
+    struct test_child child;
+    SPAWN(ui_logs_two_widths, &child);
     check_child(&child);
 }
 
