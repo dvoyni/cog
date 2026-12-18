@@ -202,8 +202,8 @@ void cog_events_deliver(void);          // the update job's, at its start
 // ---- Input (architecture.md, Input)
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
-// getters read as each update starts, before the update callback. A focus loss releases everything still down,
-// gamepads' buttons included, and lifts every finger.
+// getters read as each update starts, before the update callback, with the pointer's ordered events recorded since the
+// last. A focus loss releases everything still down, gamepads' buttons included, and lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);
@@ -222,8 +222,10 @@ void cog_input_text(const char *utf8); // committed text, not NULL; its control 
 void cog_input_touch_down(uint64_t id, cog_vec2 position);
 void cog_input_touch_move(uint64_t id, cog_vec2 position);
 void cog_input_touch_up(uint64_t id);
+void cog_input_touch_cancel(uint64_t id); // the system cancelled it, as a gesture taking it: lifted, listed as a cancel
 
-void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too
+void cog_input_release_all(void); // the window lost focus: every key, button and finger down goes up, gamepads' too;
+                                  // the buttons and fingers listed as cancels
 void cog_input_snapshot(void);         // the update's thread, as each update starts
 
 // What a layout types on a key, UTF-8 and terminated, upper-cased as on its cap: "" for nothing.

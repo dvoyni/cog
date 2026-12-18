@@ -1,7 +1,7 @@
-// iOS's touches, handed to the platform's private header as the CAMetalLayer view's touch methods hand each UITouch:
-// by its phase, its address and its location in the view's points, which the view's scale makes window pixels; each
-// gets a touch id of cog's own while it is down, never given again, a cancelled one lifts as an ended one does, and the
-// first finger drives the mouse (api.md, Input; architecture.md, Input and Platform code).
+// iOS's touches, handed to the platform's private header as the CAMetalLayer view's touch methods hand each UITouch: by
+// its phase, its address and its location in the view's points, which the view's scale makes window pixels; each gets a
+// touch id of cog's own while it is down, never given again, a cancelled one lifts as an ended one does but is listed
+// as a cancel, and the first finger drives the mouse (api.md, Input; architecture.md, Input and Platform code).
 //
 // A real UITouch needs an app and the Simulator's window, so the view's methods are checked by hand there and on the
 // iPhone. The input state is the process's, and cog_test_run runs once per process, so each test runs in a child.
@@ -11,6 +11,7 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #if TARGET_OS_IOS
 
@@ -70,10 +71,11 @@ TEST(on_ios_a_uitouch_is_one_touch_in_pixels_from_beginning_to_end_and_a_new_one
 }
 
 // What each update read: its touches, each named by a letter in the order its id was first seen, with its position and
-// flags, joined by " | "; and the left button's flags and the mouse beside them.
+// flags, joined by " | "; the left button's flags and the mouse beside them; and the ordered events.
 
 typedef struct touch_reading {
     char touches[128];
+    char events[256];
     char left[48];
     cog_vec2 position, delta;
 } touch_reading;
@@ -113,6 +115,7 @@ static void read_touches(void *) {
                                        (double)touches[i].position.y, touches[i].pressed ? " pressed" : "",
                                        touches[i].released ? " released" : "");
         describe_left(read->left, sizeof read->left);
+        describe_input_events(read->events, sizeof read->events);
         read->position = cog_get_mouse_position();
         read->delta = cog_get_mouse_delta();
     }
@@ -139,11 +142,11 @@ static void check_vec2(cog_vec2 expected, cog_vec2 actual) {
     CHECK_EQ_FLOAT(expected.y, actual.y, 0);
 }
 
-// A finger a system gesture takes, cancelled, is listed released once at the next update, then gone, and lets go of
-// the left button; of two fingers down, the mouse follows only the first, until both are cancelled at once. Then a
-// click in the Simulator, a touch beginning and ending at one point between two updates, is one touch pressed and
-// released at that point in pixels, and a left click there; with touch driving the mouse off, a click leaves the mouse
-// alone.
+// A finger a system gesture takes, cancelled, is listed released once at the next update, then gone, and lets go of the
+// left button, its event a cancel; of two fingers down, the mouse follows only the first, until both are cancelled at
+// once. Then a click in the Simulator, a touch beginning and ending at one point between two updates, is one touch
+// pressed and released at that point in pixels, and a left click there; with touch driving the mouse off, a click
+// leaves the mouse alone.
 
 static int body_cancelling_and_clicking(void *) {
     cog_ios_read_touch(COG_IOS_TOUCH_BEGAN, first_address, (cog_vec2){10, 20}, 2);
@@ -176,7 +179,9 @@ TEST_CHILD(ios_cancels_and_clicks) {
     CHECK_EQ_UINT(9, updates_read);
     CHECK_EQ_STR("a 20,40 pressed", readings[0].touches);
     CHECK_EQ_STR("down pressed", readings[0].left);
+    CHECK_EQ_STR("press #1 20,40 mouse", readings[0].events);
     CHECK_EQ_STR("a 22,42 released", readings[1].touches);
+    CHECK_EQ_STR("move #1 22,42 mouse | cancel #1 22,42 mouse", readings[1].events);
     CHECK_EQ_STR("released", readings[1].left);
     check_vec2((cog_vec2){22, 42}, readings[1].position);
     CHECK_EQ_STR("", readings[2].touches);
@@ -196,9 +201,11 @@ TEST_CHILD(ios_cancels_and_clicks) {
     check_vec2((cog_vec2){10, 10}, readings[5].delta);
     CHECK_EQ_STR("b 70,90 released | c 140,160 released", readings[6].touches);
     CHECK_EQ_STR("released", readings[6].left);
+    CHECK_EQ_STR("cancel #2 70,90 mouse | cancel #3 140,160", readings[6].events);
 
     CHECK_EQ_STR("d 300,600 pressed released", readings[7].touches);
     CHECK_EQ_STR("pressed released", readings[7].left);
+    CHECK_EQ_STR("press #4 300,600 mouse | release #4 300,600 mouse", readings[7].events);
     check_vec2((cog_vec2){300, 600}, readings[7].position);
     CHECK_EQ_STR("e 450,750 pressed released", readings[8].touches);
     CHECK_EQ_STR("", readings[8].left);
