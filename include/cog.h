@@ -789,6 +789,11 @@ COG_API COG_THREADSAFE cog_rect          cog_gfx_text_get_caret(cog_gfx_text tex
 COG_API COG_THREADSAFE uint32_t          cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
 COG_API COG_THREADSAFE cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
 
+// An IME's composition shown in place: the text laid out, drawn and answering its caret calls with utf8 inserted at
+// byte_offset, an offset inside a character standing for its start and one past the end for the end, while its info,
+// string and measures, stays the committed text's. NULL, or "", clears it; an update keeps it.
+COG_API COG_THREADSAFE void              cog_gfx_text_set_composition(cog_gfx_text text, uint32_t byte_offset, const char *utf8);
+
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
 // wgsl: copied until compiled; the shader keeps only its reflection. Relative includes resolve against the handle's id, the part before '#' for a sub-id, or the file system's root for an unmanaged shader.

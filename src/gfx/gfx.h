@@ -1008,7 +1008,8 @@ typedef struct cog_gfx_text_layout {
 
 // The whole layout text draws, held until cog_gfx_text_layout_drop: NULL before its first, and for 0, a failed text
 // silently and a stale one, failing call. *settled says whether no other is to come for what it was last asked for:
-// its whole layout is of the string and style last given, or it failed. From any thread; NULL is dropped silently.
+// its whole layout is of the string, style and composition last given, or it failed. From any thread; NULL is dropped
+// silently.
 const cog_gfx_text_layout *cog_gfx_text_hold_layout(cog_gfx_text text, const char *call, bool *settled);
 void cog_gfx_text_layout_drop(const cog_gfx_text_layout *layout);
 
