@@ -3,8 +3,10 @@
 // A ui object is one per scene, found in ui's own list of them; the scene knows nothing of it. Each update gathers the
 // tree under each orthographic camera into one flat array, depth first, lays each root out in its camera's viewport,
 // inside the window's safe area where the camera draws into the window, and writes back, through the object's own
-// command buffer, applied at once, only the positions and boxes that changed, so a still screen writes and stamps
-// nothing. Its arrays are kept from update to update, grown only, so a still screen allocates nothing either.
+// command buffer, applied at once, only the positions, boxes and what the elements show that changed, so a still
+// screen writes and stamps nothing. An element showing something is placed where its sprite's or text's pivot lies,
+// and its children around that point; what it shows ui marks, so it takes away only what it derived. Its arrays are
+// kept from update to update, grown only, so a still screen allocates nothing either.
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
@@ -21,6 +23,15 @@
 // ui's components (api.md, ui; architecture.md, UI), registered at the first cog_ui_create in the process: 0 before.
 static cog_component element_component, box_component;
 
+// ui's mark on an entity it derived a cog_sprite or a cog_text on, which it takes away with them once the element
+// shows nothing or loses cog_ui_element, so an entity without it keeps the game's own. Its own, which cog.h leaves out,
+// registered with the others.
+typedef struct ui_shown {
+    bool clipped; // whether ui derived its cog_clip too, cutting a covering sprite to its content box
+} ui_shown;
+
+static cog_component shown_component;
+
 cog_component cog_ui_element_component(void) {
     return element_component;
 }
@@ -33,8 +44,9 @@ cog_component cog_ui_box_component(void) {
 static bool register_components(const char *call) {
     if (!element_component) element_component = cog_component_register("cog_ui_element", sizeof(cog_ui_element));
     if (!box_component) box_component = cog_component_register("cog_ui_box", sizeof(cog_ui_box));
-    if (element_component && box_component) return true;
-    cog_fail_at_call(call, "cog_ui_element or cog_ui_box is a component's name already");
+    if (!shown_component) shown_component = cog_component_register("cog_ui_shown", sizeof(ui_shown));
+    if (element_component && box_component && shown_component) return true;
+    cog_fail_at_call(call, "cog_ui_element, cog_ui_box or cog_ui_shown is a component's name already");
     return false;
 }
 
@@ -74,6 +86,7 @@ typedef struct ui {
     uint32_t kept; // the items the last update left in the array, whose widths wrapped to a ratio are kept
     bool logged;   // whether a mistake in an element was logged: only the first is
     bool logged_widths; // whether one text wrapped at two widths was logged: only the first is
+    cog_gfx_sprite white; // cog:sprites/white, which colour panels show, got at the first
 } ui;
 
 static cog_handles objects = {.name = "ui"};
@@ -142,8 +155,27 @@ void cog_ui_input(cog_ui id) {
     usable_ui(id, __func__);
 }
 
-// Records into u's buffer taking away the box of each entity that lost its element since the last update, and still
-// lacks it: whether it recorded any.
+// Records into u's buffer the removal of entity's component, where it has it: whether it recorded it.
+static bool remove_present(ui *u, cog_entity entity, cog_component component) {
+    if (!cog_entity_read(u->world, entity, component)) return false;
+    cog_command_buffer_remove(u->buffer, &entity, 1, component);
+    return true;
+}
+
+// Records into u's buffer taking away from entity what ui derived on it, where its mark says it did: its cog_sprite or
+// cog_text, its cog_clip where ui derived that too, and the mark. Whether it recorded any.
+static bool take_away(ui *u, cog_entity entity) {
+    const ui_shown *shown = cog_entity_read(u->world, entity, shown_component);
+    if (!shown) return false;
+    if (shown->clipped) remove_present(u, entity, cog_clip_component());
+    remove_present(u, entity, cog_sprite_component());
+    remove_present(u, entity, cog_text_component());
+    cog_command_buffer_remove(u->buffer, &entity, 1, shown_component);
+    return true;
+}
+
+// Records into u's buffer taking away the box, and what ui derived, of each entity that lost its element since the
+// last update, and still lacks it: whether it recorded any.
 static bool forget_removed(ui *u) {
     uint32_t count;
     const cog_chunk *chunks = cog_query_chunks(u->removed, &count);
@@ -151,11 +183,9 @@ static bool forget_removed(ui *u) {
     for (uint32_t i = 0; i < count; i++) {
         const cog_entity *ids = (const cog_entity *)((const char *)chunks[i].base + chunks[i].offsets[0]);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
-            if (cog_entity_read(u->world, ids[row], box_component) &&
-                !cog_entity_read(u->world, ids[row], element_component)) {
-                cog_command_buffer_remove(u->buffer, &ids[row], 1, box_component);
-                written = true;
-            }
+            if (cog_entity_read(u->world, ids[row], element_component)) continue;
+            written |= remove_present(u, ids[row], box_component);
+            written |= take_away(u, ids[row]);
         }
     }
     return written;
@@ -235,16 +265,140 @@ static root_view view_of(const cog_camera *camera) {
     return view;
 }
 
-// Records into u's buffer item's position and box where they changed: a root's under its camera, from view, and any
-// other's under its parent, +Y up, a transform added where it has none.
+static const cog_color white = {255, 255, 255, 255};
+
+static bool is_zero(cog_color color) {
+    return !(color.r | color.g | color.b | color.a);
+}
+
+// color, but white for 0.
+static cog_color white_for_zero(cog_color color) {
+    return is_zero(color) ? white : color;
+}
+
+static uint8_t multiply_byte(uint8_t a, uint8_t b) {
+    return (uint8_t)((a * b + 127) / 255);
+}
+
+static cog_color multiply(cog_color a, cog_color b) {
+    return (cog_color){multiply_byte(a.r, b.r), multiply_byte(a.g, b.g), multiply_byte(a.b, b.b),
+                       multiply_byte(a.a, b.a)};
+}
+
+// The point of rect, +Y down, that pivot names: from its centre, in shares of its size, +Y up, as a sprite's or a
+// text's.
+static cog_vec2 pivot_in(cog_rect rect, cog_vec2 pivot) {
+    return (cog_vec2){rect.x + (0.5f + pivot.x) * rect.w, rect.y + (0.5f - pivot.y) * rect.h};
+}
+
+// item's fit: an unknown one counts as stretch, and the first mistake an object meets is logged.
+static uint8_t fit_of(ui *u, const ui_item *item) {
+    uint8_t fit = item->element->fit;
+    if (fit <= COG_UI_FIT_COVER) return fit;
+    if (!u->logged) {
+        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u: fit %u is unknown, counted as 0", item->entity.index, fit);
+        u->logged = true;
+    }
+    return COG_UI_FIT_STRETCH;
+}
+
+// Where a sprite of size lies in box as fit says, in its own ratio where it contains or covers, in box's middle: box
+// itself where it stretches, or where either has no area.
+static cog_rect fitted(cog_rect box, cog_size size, uint8_t fit) {
+    if (fit == COG_UI_FIT_STRETCH || box.w <= 0 || box.h <= 0 || !size.w || !size.h) return box;
+    float wide = box.w / (float)size.w, high = box.h / (float)size.h;
+    float scale = fit == COG_UI_FIT_COVER ? fmaxf(wide, high) : fminf(wide, high);
+    float w = (float)size.w * scale, h = (float)size.h * scale;
+    return (cog_rect){box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
+}
+
+// Records into u's buffer item's cog_sprite showing sprite over rect in color, where it changed, cut to item's content
+// box where cover is set, its cog_clip in its own space: whether it recorded any. Gives item its anchor, where the
+// sprite's pivot lies.
+static bool derive_sprite(ui *u, ui_item *item, cog_gfx_sprite sprite, cog_vec2 pivot, cog_rect rect, cog_color color,
+                          bool cover) {
+    item->anchor = pivot_in(rect, pivot);
+    // A sprite of no area shows nothing, where a size of 0 would draw it at its pixels'.
+    const cog_sprite derived = {sprite, {rect.w, rect.h}, rect.w > 0 && rect.h > 0 ? color : (cog_color){}};
+    bool written = remove_present(u, item->entity, cog_text_component());
+    const cog_sprite *sprite_now = cog_entity_read(u->world, item->entity, cog_sprite_component());
+    if (!sprite_now || sprite_now->sprite.id != derived.sprite.id || sprite_now->size.x != derived.size.x ||
+        sprite_now->size.y != derived.size.y || memcmp(&sprite_now->color, &derived.color, sizeof derived.color)) {
+        cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_sprite_component(), &derived);
+        written = true;
+    }
+    if (!cover) return written;
+    cog_rect content = item->box.content;
+    const cog_clip clip = {
+        {content.x - item->anchor.x, item->anchor.y - content.y - content.h, content.w, content.h}};
+    const cog_clip *clip_now = cog_entity_read(u->world, item->entity, cog_clip_component());
+    if (!clip_now || memcmp(clip_now, &clip, sizeof clip)) {
+        cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_clip_component(), &clip);
+        written = true;
+    }
+    return written;
+}
+
+// Records into u's buffer item's cog_text showing text in color, where it changed: whether it recorded any. Gives item
+// its anchor, where the text's pivot lies on the block layout placed.
+static bool derive_text(ui *u, ui_item *item, cog_gfx_text text, cog_color color) {
+    item->anchor = pivot_in(item->text, ui_text_get_info(text).style.pivot);
+    const cog_text derived = {.text = text, .color = color};
+    bool written = remove_present(u, item->entity, cog_sprite_component());
+    const cog_text *text_now = cog_entity_read(u->world, item->entity, cog_text_component());
+    if (!text_now || text_now->text.id != derived.text.id || memcmp(&text_now->color, &derived.color, sizeof color) ||
+        memcmp(&text_now->outline_color, &derived.outline_color, sizeof color) || text_now->outline_width != 0) {
+        cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, cog_text_component(), &derived);
+        written = true;
+    }
+    return written;
+}
+
+// Records into u's buffer what item shows, where it changed, with ui's mark: its sprite in its content box as its fit
+// says, or a colour panel's white sprite over its box, or its text, in its colour times its tint; or, where it shows
+// nothing, taking away what ui derived. Whether it recorded any. Gives item its anchor: where what it shows has its
+// pivot, else its box's top left.
+static bool derive_shown(ui *u, ui_item *item) {
+    const cog_ui_element *element = item->element;
+    item->anchor = (cog_vec2){item->box.rect.x, item->box.rect.y};
+    bool panel = !element->sprite.id && !element->text.id;
+    if (panel && is_zero(element->color)) return take_away(u, item->entity);
+    if (element->sprite.id && element->text.id && !u->logged) {
+        cog_log(COG_LOG_ERROR, "cog_ui_update: entity %u shows a sprite and a text: the sprite draws",
+                item->entity.index);
+        u->logged = true;
+    }
+    cog_color color = multiply(white_for_zero(element->color), item->tint);
+    if (panel && !u->white.id) u->white = cog_gfx_sprite_get("cog:sprites/white");
+    bool written, cover = false;
+    if (panel || element->sprite.id) {
+        cog_gfx_sprite sprite = panel ? u->white : element->sprite;
+        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(sprite);
+        uint8_t fit = panel ? COG_UI_FIT_STRETCH : fit_of(u, item);
+        cover = fit == COG_UI_FIT_COVER;
+        cog_rect rect = fitted(panel ? item->box.rect : item->box.content, info.size, fit);
+        written = derive_sprite(u, item, sprite, info.desc.pivot, rect, color, cover);
+    } else {
+        written = derive_text(u, item, element->text, color);
+    }
+    const ui_shown *shown = cog_entity_read(u->world, item->entity, shown_component);
+    if (shown && shown->clipped && !cover) written |= remove_present(u, item->entity, cog_clip_component());
+    if (!shown || shown->clipped != cover) {
+        cog_command_buffer_set_or_add(u->buffer, &item->entity, 1, shown_component, &(ui_shown){cover});
+        written = true;
+    }
+    return written;
+}
+
+// Records into u's buffer item's position, box and what it shows where they changed: a root's position under its
+// camera, from view, and any other's under its parent's anchor, +Y up, a transform added where it has none.
 static bool write_back(ui *u, uint32_t i, root_view view) {
-    const ui_item *item = &u->items[i];
+    ui_item *item = &u->items[i];
     uint32_t parent = u->parents[i];
-    cog_vec3 position = parent == UINT32_MAX
-                            ? (cog_vec3){item->box.rect.x - view.half.x, view.half.y - item->box.rect.y, 0}
-                            : (cog_vec3){item->box.rect.x - u->items[parent].box.rect.x,
-                                         u->items[parent].box.rect.y - item->box.rect.y, 0};
-    bool written = false;
+    item->tint = multiply(white_for_zero(item->element->tint), parent == UINT32_MAX ? white : u->items[parent].tint);
+    bool written = derive_shown(u, item);
+    cog_vec2 origin = parent == UINT32_MAX ? view.half : u->items[parent].anchor;
+    cog_vec3 position = {item->anchor.x - origin.x, origin.y - item->anchor.y, 0};
     const cog_transform *transform = cog_entity_read(u->world, item->entity, cog_transform_component());
     if (!transform) {
         const cog_transform added = {position, cog_quat_identity(), {1, 1, 1}};
