@@ -1,7 +1,8 @@
 // What the input tests share to read the ordered events (api.md, Input; architecture.md, Input): the update's list as
 // words, joined by " | ". A pointer's event is its kind, the mouse's own button or the finger's touch id as #id, its
 // position, and "mouse" where it is the mouse's; a key's its kind and the key's label, as "key-press A"; typed text
-// "text" and the text quoted. Each ends with the modifiers in force, as "+shift", where any are.
+// "text" and the text quoted; a wheel's turn "wheel", its notches, "at" its position, "mouse", and "precise" where it
+// is, a turn of -0 notches reading 0. Each ends with the modifiers in force, as "+shift", where any are.
 
 #pragma once
 
@@ -13,8 +14,8 @@
 static const char *const input_button_names[COG_MOUSE_BUTTON_COUNT] = {"left", "right", "middle", "back", "forward"};
 
 static inline void describe_input_events(char *words, size_t size) {
-    static const char *const kinds[] = {"press",     "release",     "move",       "cancel", "key-press",
-                                        "key-repeat", "key-release", "key-cancel", "text"};
+    static const char *const kinds[] = {"press",      "release",     "move",       "cancel", "key-press",
+                                        "key-repeat", "key-release", "key-cancel", "text",   "wheel"};
     static const char *const modifiers[] = {"shift", "ctrl", "alt", "super"};
     uint32_t count = 0;
     const cog_input_event *events = cog_get_input_events(&count);
@@ -28,6 +29,11 @@ static inline void describe_input_events(char *words, size_t size) {
             length += (size_t)snprintf(words + length, size - length, " \"%s\"", event->text);
         } else if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL) {
             length += (size_t)snprintf(words + length, size - length, " %s", cog_key_get_label(event->key));
+        } else if (event->kind == COG_INPUT_WHEEL) {
+            length += (size_t)snprintf(words + length, size - length, " %g,%g at %g,%g mouse%s",
+                                       (double)event->notches.x + 0.0, (double)event->notches.y + 0.0,
+                                       (double)event->position.x, (double)event->position.y,
+                                       event->precise ? " precise" : "");
         } else {
             char who[24];
             if (event->touch) snprintf(who, sizeof who, "#%llu", (unsigned long long)event->touch);

@@ -215,7 +215,10 @@ void cog_input_mouse_move(cog_vec2 position); // window pixels; the delta is the
 // position. Delta alone is a move that leaves the position, as while the cursor is locked.
 void cog_input_mouse_motion(cog_vec2 position, cog_vec2 delta);
 void cog_input_mouse_delta(cog_vec2 delta);
-void cog_input_mouse_wheel(cog_vec2 notches);
+// A turn of the wheel, precise where the system says it comes from a precise device, such as a trackpad.
+void cog_input_mouse_wheel(cog_vec2 notches, bool precise);
+// Whether a turn holds a fraction of a notch on either axis: precise, where the system does not tell.
+bool cog_input_wheel_turned_a_fraction(cog_vec2 notches);
 void cog_input_text(const char *utf8); // committed text, not NULL; its control characters, C0, DEL and C1, dropped
 
 // Fingers by the system's id, which names one only while it is down: a down with the id of a finger down moves it, and

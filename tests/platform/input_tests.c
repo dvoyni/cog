@@ -802,3 +802,41 @@ TEST(each_event_carries_the_modifiers_in_force_and_a_focus_loss_cancels_the_keys
     SPAWN(types_with_modifiers, &child);
     check_child(&child);
 }
+
+// An injected notch lists one turn at the pointer's position, not precise, and a fraction of a notch one precise, each
+// in order with the presses around it and with the modifiers in force at its moment.
+
+static int body_scrolling_between_presses(void *) {
+    cog_test_mouse_move((cog_vec2){10, 20});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_wheel((cog_vec2){0, 1});
+    cog_test_key_down(COG_KEY_RIGHT_SHIFT);
+    cog_test_key_down(COG_KEY_LEFT_CTRL);
+    cog_test_mouse_wheel((cog_vec2){-0.5f, 0});
+    cog_test_key_up(COG_KEY_RIGHT_SHIFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_key_up(COG_KEY_LEFT_CTRL);
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_wheel((cog_vec2){0, -2});
+    cog_test_step();
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(scrolls_between_presses) {
+    RUN_OFFSCREEN(read_events, body_scrolling_between_presses);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | wheel 0,1 at 10,20 mouse | "
+                 "key-press Right Shift +shift | key-press Left Ctrl +shift +ctrl | "
+                 "wheel -0.5,0 at 10,20 mouse precise +shift +ctrl | key-release Right Shift +ctrl | "
+                 "release left 10,20 mouse +ctrl | key-release Left Ctrl | move left 30,40 mouse | "
+                 "wheel 0,-2 at 30,40 mouse",
+                 event_readings[0]);
+    CHECK_EQ_STR("", event_readings[1]);
+}
+
+TEST(an_injected_notch_lists_one_turn_at_the_pointer_not_precise_a_fraction_one_precise_in_order_with_presses) {
+    struct test_child child;
+    SPAWN(scrolls_between_presses, &child);
+    check_child(&child);
+}

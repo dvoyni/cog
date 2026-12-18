@@ -448,7 +448,7 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, and typed text, each with the modifiers in force, in the order they happened, so two clicks within one update are two, and a Backspace between two letters stays between them. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, and the wheel's turns, each with the modifiers in force, in the order they happened, so two clicks within one update are two, and a Backspace between two letters stays between them. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
@@ -523,13 +523,16 @@ COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // d
 // Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
 // listed once, mouse set. A focus loss cancels every key, button and finger held, as does a cancelled touch its finger,
 // and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
-// the system's repeats and its release, and typed text comes between them as the system types it.
+// the system's repeats and its release, and typed text comes between them as the system types it. A wheel's turn is the
+// mouse's, at its position; precise where the system says it comes from a precise device, as macOS, Wayland and the web
+// do, and elsewhere where it turned a fraction of a notch.
 typedef enum cog_input_event_kind {
     COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
     COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
     COG_INPUT_KEY_PRESS, COG_INPUT_KEY_REPEAT, COG_INPUT_KEY_RELEASE,
     COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
     COG_INPUT_TEXT,             // typed text
+    COG_INPUT_WHEEL,            // a turn of the wheel, by notches
 } cog_input_event_kind;
 
 typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
@@ -543,6 +546,8 @@ typedef struct cog_input_event {
     uint8_t modifiers;   // cog_modifier bits in force
     uint16_t key;        // a key event's cog_key
     const char *text;    // typed text's UTF-8, terminated, control characters dropped; NULL for the other kinds
+    cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
+    bool precise;        // the wheel's turn came from a precise device, such as a trackpad
 } cog_input_event;
 
 COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
@@ -1897,6 +1902,7 @@ void cog_test_text(const char *utf8);                       // typed text, as an
 void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 void cog_test_mouse_button_down(cog_mouse_button button);
 void cog_test_mouse_button_up(cog_mouse_button button);
+// A wheel's turn of a fraction of a notch on either axis is listed precise, as on a system that does not tell.
 void cog_test_mouse_wheel(cog_vec2 notches);                // +Y = away from the user, +X = right
 void cog_test_touch_down(uint64_t id, cog_vec2 position);
 void cog_test_touch_move(uint64_t id, cog_vec2 position);
