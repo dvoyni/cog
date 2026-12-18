@@ -25,6 +25,7 @@ typedef struct DBusMessageIter {
 enum {
     DBUS_TYPE_INVALID = 0,
     DBUS_TYPE_BOOLEAN = 'b',
+    DBUS_TYPE_INT32 = 'i',
     DBUS_TYPE_UINT32 = 'u',
     DBUS_TYPE_STRING = 's',
     DBUS_TYPE_OBJECT_PATH = 'o',

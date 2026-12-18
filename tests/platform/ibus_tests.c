@@ -1,10 +1,11 @@
-// Linux's committed text through IBus over D-Bus, as X11 and Wayland share it in ibus.c, on a keymap xkbcommon builds
-// from names and the loop's clock replaced by the test's: IBus looked up on its portal, at IBUS_ADDRESS and through its
-// address file, each key handed to ProcessKeyEvent with its keysym, evdev code and modifiers, CommitText committed and
-// passed keys typed in typing order, held keys going through after the timeout and Compose typing until text input next
-// turns on, the focus followed, the kind's content type set, and IBus looked up again as text input turns on again
-// (api.md, Input; architecture.md, Input). Nothing here needs an X server: what XTest types on X11 is in
-// x11_keys_tests.c.
+// Linux's committed text and composition through IBus over D-Bus, as X11 and Wayland share it in ibus.c, on a keymap
+// xkbcommon builds from names and the loop's clock replaced by the test's: IBus looked up on its portal, at
+// IBUS_ADDRESS and through its address file, each key handed to ProcessKeyEvent with its keysym, evdev code and
+// modifiers, CommitText committed and passed keys read and typed in typing order, the preedit given as the composition
+// with its range from its attributes, keys IBus took withheld, held keys going through after the timeout and Compose
+// typing until text input next turns on, the focus followed, the kind's content type and the caret's location set, the
+// preedit committed as text input turns off, and IBus looked up again as text input turns on again (api.md, Input;
+// architecture.md, Input). Nothing here needs an X server: what XTest types on X11 is in x11_keys_tests.c.
 //
 // Each test runs in a child, since ibus.c's state is the process's: under dbus-run-session, the session bus its
 // stand-in (ibus_standin.h) is served on, or with no session bus at all. Everything IBus answers is received before it
@@ -20,6 +21,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #include "ibus_standin.h"
+#include "input_events.h"
 #include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 
@@ -140,11 +142,14 @@ static void remove_home(void) {
     system(command);
 }
 
-// The key of evdev code going down or up, as X11's keys hand it on: to IBus, else typed through Compose going down;
-// then in the state, which XKB's state events change after the key.
+// The key of evdev code going down or up, as X11's keys hand it on: to IBus, else read and typed through Compose going
+// down; then in the state, which XKB's state events change after the key.
 static void key(uint32_t code, bool down) {
     xkb_keycode_t keycode = code + cog_linux_xkb_keycode_offset;
-    if (!cog_ibus_hold_key(state, keycode, down) && down) cog_linux_type_key(state, keycode);
+    if (!cog_ibus_hold_key(state, keycode, down)) {
+        cog_input_key(cog_linux_key_of_evdev_code(code), down);
+        if (down) cog_linux_type_key(state, keycode);
+    }
     test_xkbcommon.xkb_state_update_key(state, keycode, down ? XKB_KEY_DOWN : XKB_KEY_UP);
 }
 
@@ -375,7 +380,7 @@ TEST(linux_ibus_never_answering_lets_the_held_keys_through_after_the_timeout_and
 }
 
 // The input context's focus following the window's: in as it is made where the window has the focus, out as the
-// window loses it, in again as it comes back; nothing while text input is off.
+// window loses it, in again as it comes back, out as text input turns off; nothing while text input is off.
 
 static char focus_seen[64];
 
@@ -391,10 +396,11 @@ TEST_CHILD(ibus_follows_focus) {
         cog_ibus_sync();
         cog_ibus_turn_off();
         cog_ibus_set_focus(false);
+        settle();
         standin_read(standin.focus, focus_seen, sizeof focus_seen);
     }
     remove_home();
-    CHECK_EQ_STR("in out in ", focus_seen);
+    CHECK_EQ_STR("in out in out ", focus_seen);
 }
 
 TEST(linux_ibus_input_context_follows_the_windows_focus_in_and_out) {
@@ -431,6 +437,107 @@ TEST(linux_ibus_input_context_gets_the_kinds_content_type_as_it_is_made_and_as_t
     SKIP_WITHOUT_TYPING();
     struct test_child child;
     RUN_UNDER_DBUS(ibus_sets_content_types, &child);
+    check_quiet(&child);
+}
+
+// The composing stand-in: its preedit gives the composition, its caret at the cursor, in bytes, where no background
+// marks a range, and the background's range where one does; a key it took, Return committing the preedit among them,
+// is never read, and one it passed is read, in order, with its text.
+
+static char composing_events[512];
+static bool letter_pressed, return_pressed;
+
+TEST_CHILD(ibus_composes) {
+    bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMPOSES);
+    CHECK(started);
+    if (started) {
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
+        settle();
+        tap(KEY_A);
+        tap(KEY_B);
+        tap(KEY_ENTER);
+        tap(KEY_1);
+        settle();
+        cog_input_snapshot();
+        describe_input_events(composing_events, sizeof composing_events);
+        letter_pressed = cog_is_key_pressed(COG_KEY_A) || cog_is_key_pressed(COG_KEY_B);
+        return_pressed = cog_is_key_pressed(COG_KEY_ENTER);
+    }
+    remove_home();
+    CHECK_EQ_STR("composition \"あ\" 3-3 | composition \"ああ\" 3-6 | text \"ああ\" | composition \"\" 0-0 | "
+                 "key-press 1 | text \"1\" | key-release 1",
+                 composing_events);
+    CHECK(!letter_pressed);
+    CHECK(!return_pressed);
+}
+
+TEST(linux_ibus_preedit_and_its_attributes_give_the_composition_and_its_range_and_a_key_ibus_took_is_never_pressed) {
+    SKIP_WITHOUT_TYPING();
+    struct test_child child;
+    RUN_UNDER_DBUS(ibus_composes, &child);
+    check_quiet(&child);
+}
+
+// The caret's location placed before the input context is made sent as it is made, and again as it changes, to
+// SetCursorLocationRelative or SetCursorLocation; placed the same again, nothing is sent.
+
+static char locations_seen[128];
+
+TEST_CHILD(ibus_places_candidates) {
+    bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES);
+    CHECK(started);
+    if (started) {
+        cog_ibus_place_candidates(130, 40, 1, 24, true);
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
+        settle();
+        cog_ibus_place_candidates(130, 40, 1, 24, true);
+        cog_ibus_place_candidates(150, 40, 1, 24, false);
+        cog_ibus_sync();
+        standin_read(standin.locations, locations_seen, sizeof locations_seen);
+    }
+    remove_home();
+    CHECK_EQ_STR("relative 130 40 1 24;root 150 40 1 24;", locations_seen);
+}
+
+TEST(linux_ibus_input_context_gets_the_carets_location_as_it_is_made_and_as_it_changes) {
+    SKIP_WITHOUT_TYPING();
+    struct test_child child;
+    RUN_UNDER_DBUS(ibus_places_candidates, &child);
+    check_quiet(&child);
+}
+
+// Turning text input off with the window focused sends FocusOut, as which the stand-in commits its preedit: that is
+// typed, and the composition ends, before a key held meanwhile is read, which is never sent and types nothing.
+
+static char events_at_off[512], keys_at_off[128];
+
+TEST_CHILD(ibus_commits_as_text_input_turns_off) {
+    bool started = start_typing(true) && standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_COMPOSES);
+    CHECK(started);
+    if (started) {
+        cog_ibus_set_focus(true);
+        cog_ibus_turn_on(COG_TEXT_INPUT_TEXT);
+        settle();
+        tap(KEY_A);
+        tap(KEY_B);
+        settle();
+        cog_input_snapshot();
+        cog_ibus_turn_off();
+        tap(KEY_1);
+        settle();
+        cog_input_snapshot();
+        describe_input_events(events_at_off, sizeof events_at_off);
+        standin_read(standin.keys, keys_at_off, sizeof keys_at_off);
+    }
+    remove_home();
+    CHECK_EQ_STR("text \"ああ\" | composition \"\" 0-0 | key-press 1 | key-release 1", events_at_off);
+    CHECK_EQ_STR("61 1e 0;61 1e 40000000;62 30 0;62 30 40000000;", keys_at_off);
+}
+
+TEST(linux_ibus_turning_text_input_off_types_the_preedit_ibus_commits_at_focus_out_before_the_keys_held_meanwhile) {
+    SKIP_WITHOUT_TYPING();
+    struct test_child child;
+    RUN_UNDER_DBUS(ibus_commits_as_text_input_turns_off, &child);
     check_quiet(&child);
 }
 

@@ -756,8 +756,8 @@ TEST(x11_on_us_intl_dead_acute_then_e_types_e_acute_with_compose_ralt_right_alt_
 }
 
 // IBus, served by the stand-in on the session bus dbus-run-session gives: XTest's keys handed to ProcessKeyEvent with
-// their keysyms, evdev codes and modifiers while text input is on, and still read as keys, the passed ones typing
-// their characters; none handed on once it is off; and the input context's focus following the window's.
+// their keysyms, evdev codes and modifiers while text input is on, and the passed ones read as keys once IBus answers,
+// typing their characters; none handed on once it is off; and the input context's focus following the window's.
 
 // Steps, IBus's answers received first, until nothing is awaited of it.
 static void settle_ibus(void) {
@@ -768,18 +768,21 @@ static void settle_ibus(void) {
 }
 
 // From the last step on, steps, IBus's answers received first, until nothing is awaited of it, the text each update
-// read gathered into text: IBus may answer a key during the very step that read it, which types its text there.
-static void gather_text_until_ibus_settles(char *text, size_t size) {
+// read gathered into text, and whether key read pressed in any of them into pressed: IBus may answer a key during the
+// very step that read it, which reads it and types its text there.
+static void gather_until_ibus_settles(char *text, size_t size, cog_key key, bool *pressed) {
     append_text(text, size);
+    *pressed = cog_is_key_pressed(key);
     while (cog_ibus_awaiting()) {
         cog_ibus_sync();
         cog_test_step();
         append_text(text, size);
+        *pressed = *pressed || cog_is_key_pressed(key);
     }
 }
 
 static char keys_handed_by_x11[256], typed_through_ibus[32], keys_after_off[256];
-static bool h_pressed_while_held, j_pressed_while_off;
+static bool h_pressed_once_passed, j_pressed_while_off;
 
 static int body_handing_keys_to_ibus(void *) {
     if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
@@ -790,10 +793,11 @@ static int body_handing_keys_to_ibus(void *) {
     tap_key(KEY_H);
     post_key(KEY_LEFTSHIFT, false);
     cog_test_step();
-    h_pressed_while_held = cog_is_key_pressed(COG_KEY_H);
-    gather_text_until_ibus_settles(typed_through_ibus, sizeof typed_through_ibus);
+    gather_until_ibus_settles(typed_through_ibus, sizeof typed_through_ibus, COG_KEY_H, &h_pressed_once_passed);
     standin_read(standin.keys, keys_handed_by_x11, sizeof keys_handed_by_x11);
     turn_text_input(false);
+    // The FocusOut that turning text input off sends, with the window focused, answered.
+    settle_ibus();
     tap_key(KEY_J);
     cog_test_step();
     j_pressed_while_off = cog_is_key_pressed(COG_KEY_J);
@@ -804,7 +808,7 @@ static int body_handing_keys_to_ibus(void *) {
 TEST_CHILD(x11_ibus_hands_keys) {
     CHECK_EQ_INT(0, run_typing_window_with(body_handing_keys_to_ibus, true));
     CHECK_EQ_STR("ffe1 2a 0;48 23 1;48 23 40000001;ffe1 2a 40000001;", keys_handed_by_x11);
-    CHECK(h_pressed_while_held);
+    CHECK(h_pressed_once_passed);
     CHECK_EQ_STR("H", typed_through_ibus);
     CHECK_EQ_STR(keys_handed_by_x11, keys_after_off);
     CHECK(j_pressed_while_off);
@@ -814,6 +818,38 @@ TEST(x11_xtest_keys_with_text_input_on_reach_ibus_process_key_event_with_keysym_
     SKIP_WITHOUT_X11_KEYS();
     struct test_child child;
     RUN_UNDER_DBUS(x11_ibus_hands_keys, &child);
+    check_child(&child);
+}
+
+// The candidate area's caret, a pixel wide, as IBus's input context gets it: in the root window's pixels, the window's
+// place on the root added, as the server translates it.
+static char locations_by_x11[64], location_expected[64];
+
+static int body_placing_candidates(void *) {
+    if (!standin_start(COG_IBUS_PORTAL_SERVICE, STANDIN_PASSES)) return 3;
+    if (!focus_cogs_window()) return 1;
+    cog_set_text_input_area((cog_rect){20, 30, 100, 16}, 5);
+    turn_text_input(true);
+    settle_ibus();
+    cog_ibus_sync();
+    standin_read(standin.locations, locations_by_x11, sizeof locations_by_x11);
+    int x = 0, y = 0;
+    Window child;
+    cog_xlib.XTranslateCoordinates(test_connection, cog_x11_window(), DefaultRootWindow(test_connection), 25, 30, &x,
+                                   &y, &child);
+    snprintf(location_expected, sizeof location_expected, "root %d %d 1 16;", x, y);
+    return 0;
+}
+
+TEST_CHILD(x11_ibus_places_candidates) {
+    CHECK_EQ_INT(0, run_typing_window_with(body_placing_candidates, true));
+    CHECK_EQ_STR(location_expected, locations_by_x11);
+}
+
+TEST(x11_ibus_input_context_gets_the_candidate_areas_caret_in_the_root_windows_pixels) {
+    SKIP_WITHOUT_X11_KEYS();
+    struct test_child child;
+    RUN_UNDER_DBUS(x11_ibus_places_candidates, &child);
     check_child(&child);
 }
 
