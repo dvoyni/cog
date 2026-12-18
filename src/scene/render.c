@@ -6,13 +6,14 @@
 // A scene's update settles its world's tree, advances its clock by the time since its last update, or since it was
 // made, by cog_loop_time, times its time scale, derives what its sprite and text entities need (sprite.c, text.c),
 // derives world transforms, shown and bounds below what changed (transform.c), packs the data of each animation its
-// entities play once (animation.c), sorts its cameras, collects its lights in world space, and moves its sound
-// emitters and the listener to their entities. The frame's first draw uploads the animation data the last update
-// packed, once for every view, syncs the scene's mirror (mirror.c), and keeps each entity of the mirror's chunks that
-// is shown, in some layer, with a mesh and a material both ready: its slot in the mirror, its world bounds, its
-// cog_bounds or, before its update gave it one, its mesh's under its world transform, and its material's instance
-// component. They are kept in tree order, depth first over the forest with its roots in order, then those outside the
-// tree by entity index. It also keeps each camera's visible lights.
+// entities play once (animation.c), derives the entity rows of what draws from them (entity.c), sorts its cameras,
+// collects its lights in world space, and moves its sound emitters and the listener to their entities. The frame's
+// first draw uploads the animation data the last update packed, once for every view, syncs the scene's mirror
+// (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
+// both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
+// update gave it one, its mesh's under its world transform, and its material's instance component. They are kept in
+// tree order, depth first over the forest with its roots in order, then those outside the tree by entity index. It
+// also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
@@ -265,14 +266,14 @@ static cog_material default_material(void) {
     return material;
 }
 
-// Keeps entity, at row of chunk and slot in the mirror, in r if it is shown, has layers, and has a mesh and a material,
-// its own or the default, both ready. One not ready, such as one whose id still loads, is left out silently, and a
-// stale one failing call.
+// Keeps entity, at row of chunk and slot in the mirror, in r if it is shown, has layers, has a mesh and a material,
+// its own or the default, both ready, and is not wholly outside its clip. One not ready, such as one whose id still
+// loads, is left out silently, and a stale one failing call.
 static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t slot, const char *call) {
     const cog_world_transform *world = cog_chunk_column(chunk, SCENE_MIRROR_WORLD);
     world += row;
-    const cog_visibility *visibility = cog_chunk_column(chunk, SCENE_MIRROR_VISIBILITY);
-    uint32_t layers = visibility ? visibility[row].layers : 1;
+    const scene_gpu_entity *own = (const scene_gpu_entity *)cog_chunk_column(chunk, SCENE_MIRROR_ENTITY) + row;
+    uint32_t layers = own->layers;
     cog_mesh mesh = ((const cog_mesh *)cog_chunk_column(chunk, SCENE_MIRROR_MESH))[row];
     // No view draws an entity not shown, of no layers, or with no mesh.
     if (!world->shown || !layers || !mesh.id) return;
@@ -285,20 +286,24 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
     if (!drawn || !scene_material_ready(material, &instance, call) ||
         !scene_material_desc(material, &desc, call))
         return;
+    // Its mesh's bounds, placed as its sprite places them, in its own space.
+    const cog_sprite_data *sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE);
+    const cog_animation_state *playing = cog_chunk_column(chunk, SCENE_MIRROR_ANIMATION);
+    const cog_bounds *bounds = cog_chunk_column(chunk, SCENE_MIRROR_BOUNDS);
+    cog_box placed = {};
+    bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
+    if (!bounds || clipped) {
+        placed = cog_mesh_get_bounds(mesh);
+        if (sprites) placed = scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, placed, call);
+    }
+    if (clipped && scene_clipped_away(own, placed)) return;
     if (r->count == r->capacity) {
         r->capacity = r->capacity ? r->capacity * 2 : 64;
         r->nodes = cog_realloc(r->nodes, r->capacity * sizeof *r->nodes);
     }
     cog_entity entity = ecs_chunk_ids(chunk->base)[row];
-    // Bounds its update derived, or its mesh's, placed as its sprite places them, under its world transform.
-    const cog_bounds *bounds = cog_chunk_column(chunk, SCENE_MIRROR_BOUNDS);
-    cog_box box = bounds ? bounds[row].box : cog_mesh_get_bounds(mesh);
-    if (!bounds) {
-        const cog_sprite_data *sprites = cog_chunk_column(chunk, SCENE_MIRROR_SPRITE);
-        const cog_animation_state *playing = cog_chunk_column(chunk, SCENE_MIRROR_ANIMATION);
-        if (sprites) box = scene_sprite_bounds(&sprites[row], playing ? &playing[row] : nullptr, box, call);
-        box = scene_box_transform(box, world->matrix);
-    }
+    // Bounds its update derived, or those under its world transform.
+    cog_box box = bounds ? bounds[row].box : scene_box_transform(placed, world->matrix);
     const cog_draw_order *draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER);
     uint32_t order = entity.index < r->tree_capacity ? r->tree[entity.index] : UINT32_MAX;
     r->nodes[r->count++] = (prepared){
@@ -418,8 +423,10 @@ void cog_scene_update(cog_scene scene) {
     r->updated_at = now;
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
+    scene_entities_settle(scene, call);
     scene_derive(scene, call);
     scene_animations_pack(&r->animation_data, r->animated, call);
+    scene_entities_derive(scene, &r->animation_data, call);
     scene_cameras_sort(&r->cameras, scene_get_query(scene, SCENE_QUERY_CAMERAS, call), true);
     scene_lights_collect(&r->lights, scene_get_query(scene, SCENE_QUERY_LIGHTS, call));
     scene_sounds_follow(scene, call);
@@ -456,7 +463,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
     // Uploaded once for every view the frame draws, kept until the next prepare, as the layouts are.
     cog_gfx_buffer_destroy(r->animation_buffer);
     r->animation_buffer = upload_animation_data(&r->animation_data);
-    scene_mirror_sync(r->mirror, &r->animation_data, call);
+    scene_mirror_sync(r->mirror, call);
     gather(r, scene_get_tree(scene, call), call);
     keep_visible_lights(scene_get_world(scene, call), r);
 }
