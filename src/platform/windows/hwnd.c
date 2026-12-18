@@ -317,7 +317,7 @@ const char *cog_windows_open_window(const cog_window_changes *changes, bool for_
     }
     window.dpi = GetDpiForWindow(window.hwnd);
     cog_windows_input_pane_open(window.hwnd);
-    cog_windows_set_text_input(changes->text_input_set && changes->text_input);
+    cog_windows_set_text_input(changes->text_input_set ? changes->text_input : COG_TEXT_INPUT_OFF);
     // Centred at its windowed size, which leaving fullscreen gives back.
     cog_window_changes windowed = *changes;
     windowed.fullscreen_set = false;

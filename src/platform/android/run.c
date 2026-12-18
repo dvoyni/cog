@@ -317,7 +317,7 @@ static void apply_window_changes(const cog_window_changes *changes) {
     cog_android_window_ask(changes);
     if (changes->fullscreen_set) fullscreen_asked = changes->fullscreen;
     cog_android_apply_text_input(changes);
-    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input);
+    if (changes->text_input_set) cog_android_set_key_typing(changes->text_input != COG_TEXT_INPUT_OFF);
 }
 
 // Opening the window asks nothing more of Android.
