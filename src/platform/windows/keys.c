@@ -2,16 +2,17 @@
 // window's layout (architecture.md, Input and Platform code).
 //
 // A key is read by its scancode and extended flag, its place, through SDL's table, never by its virtual key, which
-// follows the layout. A message with no scancode, as some injected input has, takes its virtual key's in the layout,
-// as SDL does, and the on-screen keyboard's break bit is ignored. A key an IME takes comes as VK_PROCESSKEY, read by
-// its scancode as any other. A character SendInput sends as Unicode comes as VK_PACKET, no key, its scancode bits the
-// character's, and is dropped; its WM_CHAR types it. SDL's corrections are kept, as the Go engine's host kept them:
-// the left Ctrl Windows sends with AltGr's right Alt is dropped, Print Screen's release, which Windows sends alone, is
-// pressed first, and a Shift whose release Windows lost while both were held goes up once the thread's keyboard state
-// has it up. A down of a key read down already is the system's repeat, never a press: the message's previous state is
-// its virtual key's, which the left and right Shift, Ctrl and Alt share, so a right Shift going down while the left is
-// held is marked as down before. Downs the window has not read yet Windows combines into one message, counting them:
-// the first a press, unless the key is down already, and the rest its repeats.
+// follows the layout. A message with no scancode, as some injected input has, takes its virtual key's in the layout, as
+// SDL does, and the on-screen keyboard's break bit is ignored. A key going down that an IME takes comes as
+// VK_PROCESSKEY, and is withheld, so the Enter that commits a composition is never read; its release, the key never
+// having gone down, releases nothing. A character SendInput sends as Unicode comes as VK_PACKET, no key, its scancode
+// bits the character's, and is dropped; its WM_CHAR types it. SDL's corrections are kept, as the Go engine's host kept
+// them: the left Ctrl Windows sends with AltGr's right Alt is dropped, Print Screen's release, which Windows sends
+// alone, is pressed first, and a Shift whose release Windows lost while both were held goes up once the thread's
+// keyboard state has it up. A down of a key read down already is the system's repeat, never a press: the message's
+// previous state is its virtual key's, which the left and right Shift, Ctrl and Alt share, so a right Shift going down
+// while the left is held is marked as down before. Downs the window has not read yet Windows combines into one message,
+// counting them: the first a press, unless the key is down already, and the rest its repeats.
 //
 // A key's label is what the layout types on it with no modifier, ToUnicodeEx's with the flag that leaves the keyboard
 // state as it is (Windows 10 1607 and later), so a dead key never leaks into the next typed character; a dead key's
@@ -96,7 +97,7 @@ static cog_key key_of(const cog_windows_key_message *key) {
 }
 
 void cog_windows_read_key(const cog_windows_key_message *key, const cog_windows_key_message *next) {
-    if (key->wparam == VK_PACKET) return;
+    if (key->wparam == VK_PACKET || key->wparam == VK_PROCESSKEY) return;
     cog_key named_key = key_of(key);
     if (named_key == COG_KEY_UNKNOWN) return;
     bool down = goes_down(key);
