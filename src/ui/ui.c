@@ -166,6 +166,7 @@ void cog_ui_destroy(cog_ui id) {
     cog_free(u->into_view);
     ui_field_destroy(u);
     cog_free(u->focus.keepers);
+    cog_free(u->drag.areas);
     cog_free(u);
 }
 
@@ -516,9 +517,12 @@ static bool write_back(ui_object *u, uint32_t i, ui_view view, bool free_root) {
     uint32_t parent = u->parents[i];
     const ui_item *above = parent == UINT32_MAX ? nullptr : &u->items[parent];
     item->tint = multiply(white_for_zero(item->element->tint), above ? above->tint : white);
-    // Its own states, ui's, and its parent's, of which a floating element takes none.
-    item->states = item->element->states | item->ui_states |
-                   (above && !(item->element->flags & COG_UI_FLOATING) ? above->states : 0);
+    // Its own states, ui's, and its parent's, of which a floating element takes none, and a scrollbar's track neither
+    // hovered nor pressed, which the pointer on it alone gives it.
+    uint32_t inherited = above && !(item->element->flags & COG_UI_FLOATING) ? above->states : 0;
+    if (ui_is_track(item))
+        inherited &= ~(uint32_t)(COG_UI_HOVERED | COG_UI_PRESSED);
+    item->states = item->element->states | item->ui_states | inherited;
     item->material_from = item->element->material.id ? i : above ? above->material_from : UINT32_MAX;
     item->text_material_from = item->element->text_material.id ? i : above ? above->text_material_from : UINT32_MAX;
     bool placed_by_the_game = free_root && parent == UINT32_MAX;
@@ -610,10 +614,10 @@ static void prepare(ui_object *u, uint32_t start, uint32_t root) {
         const cog_ui_element *element = item->element;
         uint32_t parent = u->parents[i];
         item->root = root;
-        // A field takes focus, and what takes focus is a target.
+        // A field takes focus, and what takes focus is a target, as a scrollbar's part is.
         item->field = cog_entity_read(u->world, item->entity, cog_ui_field_component());
         item->flags = element->flags | (item->field ? COG_UI_FOCUSABLE : 0);
-        item->flags |= item->flags & COG_UI_FOCUSABLE ? COG_UI_TARGET : 0;
+        item->flags |= item->flags & COG_UI_FOCUSABLE || item->part ? COG_UI_TARGET : 0;
         item->cursor = element->cursor;
         if (item->flags & COG_UI_OWN_CURSOR && element->cursor > COG_CURSOR_MOVE) {
             item->flags &= ~(uint32_t)COG_UI_OWN_CURSOR;

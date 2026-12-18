@@ -127,11 +127,6 @@ static float round_down(float length, bool whole) {
     return whole ? floorf(length + tolerance) : length;
 }
 
-// Whether item is out of its parent's line, as Go's IgnoreLayout: floating, or staying on screen.
-static bool floats(const ui_item *item) {
-    return item->element->flags & (COG_UI_FLOATING | COG_UI_STAY_ON_SCREEN);
-}
-
 // The fields that are lengths, which are in pixels once scaled, and rounded up where lengths are whole.
 static const bool length_field[FIELD_COUNT] = {
     [EXACT] = true,        [LEAST] = true,    [MOST] = true, [PADDING_START] = true, [PADDING_END] = true,
@@ -363,7 +358,7 @@ static float length_of(const ui_item *item, uint32_t axis_index) {
 // The first child from the one at child to before the item at end that is in its parent's lines or cells, those that
 // float being out of them, or end where none is.
 static uint32_t in_line_from(const ui_item *items, uint32_t child, uint32_t end) {
-    while (child < end && floats(&items[child])) child += items[child].length;
+    while (child < end && ui_floats(&items[child])) child += items[child].length;
     return child;
 }
 
@@ -392,7 +387,7 @@ static uint32_t line_end(const ui_item *items, uint32_t i, uint32_t first) {
 // it sits it on none: one in its line aligned on it that neither stretches across nor has a share of the height, and
 // has one.
 static float sitting_baseline(const ui_item *child, uint8_t parent_align, bool *logged) {
-    if (floats(child)) return -1;
+    if (ui_floats(child)) return -1;
     axis along = axis_of(child, Y, logged);
     if (alignment_across(&along, parent_align, COG_UI_HORIZONTAL, Y) != COG_UI_BASELINE || along.stretch > 0 ||
         along.share != 0)
@@ -583,7 +578,7 @@ static void round_together(ui_item *items, uint32_t bound, uint32_t first, uint3
 // Each cell of the grid items[i], by index: its children but those left out and those that float.
 static uint32_t cell_from(const ui_item *items, uint32_t i, uint32_t child) {
     uint32_t end = i + items[i].length;
-    while (child < end && (items[child].left_out || floats(&items[child]))) child += items[child].length;
+    while (child < end && (items[child].left_out || ui_floats(&items[child]))) child += items[child].length;
     return child;
 }
 
@@ -979,11 +974,11 @@ static float kept_ratio(const ui_item *item, bool *whole_box, bool *logged) {
 }
 
 // item's content along the axis at axis_index where a ratio it keeps gives it, from other, its length along the other
-// axis: where it is AUTO along this axis alone; rounded up. -1 where it keeps none there, or other is -1, and for a
-// wrapping text, whose aspect picks the width it wraps at instead (#1769).
+// axis: where it is AUTO along this axis alone; rounded up. -1 where it keeps none there, or other is -1, for a
+// wrapping text, whose aspect picks the width it wraps at instead (#1769), and for a scrollbar's part, which keeps none.
 static float ratio_content(const ui_item *item, uint32_t axis_index, float other, bool *logged) {
     uint32_t flags = item->element->flags & COG_UI_AUTO_SIZE;
-    if (other < 0 || flags != (axis_index == X ? COG_UI_AUTO_WIDTH : COG_UI_AUTO_HEIGHT)) return -1;
+    if (other < 0 || item->part || flags != (axis_index == X ? COG_UI_AUTO_WIDTH : COG_UI_AUTO_HEIGHT)) return -1;
     if (item->element->text.id && (item->element->flags & COG_UI_WRAP)) return -1;
     bool whole_box;
     float ratio = kept_ratio(item, &whole_box, logged);
@@ -1010,7 +1005,7 @@ static float height_before_widths(const ui_item *item, uint8_t parent_layout, bo
         return limit(positive(between), least_in(&along, room), most_in(&along, room));
     }
     float length = known_length(&along, room);
-    if (length < 0 || floats(item) || room < 0 || parent_layout == COG_UI_VERTICAL || parent_layout == COG_UI_GRID)
+    if (length < 0 || ui_floats(item) || room < 0 || parent_layout == COG_UI_VERTICAL || parent_layout == COG_UI_GRID)
         return length;
     if (along.stretch > 0 && !along.start) length = fmaxf(length, room);
     if (length > room && !along.keep && !unshrunk) length = room;
@@ -1242,7 +1237,7 @@ static float content_reach(const ui_item *items, uint32_t i, uint32_t axis_index
     const ui_item *item = &items[i];
     float reach = strips;
     EACH_CHILD(items, i, child) {
-        if (floats(&items[child]) || items[child].left_out) continue;
+        if (ui_floats(&items[child]) || items[child].left_out) continue;
         cog_rect rect = items[child].box.rect;
         reach = fmaxf(reach, *rect_start(&rect, axis_index) + *rect_length(&rect, axis_index) - origin);
     }
@@ -1279,7 +1274,8 @@ static void settle_scroll(ui_item *items, uint32_t i, uint32_t axis_index, float
     float moved = item->pixels > 0 ? roundf(*position * scale) : *position;
     *scrolled = moved / scale;
     EACH_CHILD(items, i, child) {
-        if (!floats(&items[child]) && !items[child].left_out) *rect_start(&items[child].box.rect, axis_index) -= moved;
+        if (!ui_floats(&items[child]) && !items[child].left_out)
+            *rect_start(&items[child].box.rect, axis_index) -= moved;
     }
     *rect_start(&item->text, axis_index) -= moved;
     *rect_start(&item->inner, axis_index) = origin - moved;
@@ -1299,7 +1295,7 @@ static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, cog_re
     float room = *rect_length(&items[i].box.content, axis_index);
     float strips = 0; // how long a grid's strips are with their gaps
     EACH_CHILD(items, i, child) {
-        if (floats(&items[child]))
+        if (ui_floats(&items[child]))
             lay_floating(&items[child], axis_index, *rect_start(&items[i].box.rect, axis_index),
                          *rect_length(&items[i].box.rect, axis_index), parent.align, logged);
     }
@@ -1331,6 +1327,123 @@ static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, cog_re
     }
 }
 
+// The axis of items[i], a scrollbar's track: X with COG_UI_TRACK_X, else Y.
+static uint32_t track_axis(const ui_item *items, uint32_t i) {
+    return items[i].element->flags & COG_UI_TRACK_X ? X : Y;
+}
+
+// Leaves out items[i] and all inside it, with no box: a bar with nothing to scroll.
+static void hide(ui_item *items, uint32_t i) {
+    for (uint32_t j = i; j < i + items[i].length; j++) {
+        items[j].left_out = true;
+        items[j].box = (cog_ui_box){0};
+    }
+}
+
+// How thick items[i], a track of the element at owner, is along the axis at axis_index, across its own: as the game
+// sets it in its owner's box, a share of that too, or with AUTO as what is inside it is, within its limits.
+static float track_thickness(const ui_item *items, uint32_t i, uint32_t owner, uint32_t axis_index, bool *logged) {
+    axis along = axis_of(&items[i], axis_index, logged);
+    float least;
+    return base_length(&items[i], &along, axis_index, length_of(&items[owner], axis_index), &least);
+}
+
+// Sizes and places items[t]'s thumbs, items[t] being a track of the element at owner, laid out along the axis at
+// axis_index, as Go's sizeThumb and placeThumb: along the track, as much of its content box as shows of the owner's
+// content, rounded up, no shorter than the minimum the game set, or else than the track is thick and what is inside it
+// lets it be, nor longer than its maximum, which only the game's minimum beats, nor than the track; as far along it as
+// the owner has scrolled, on a whole pixel where its root rounds. Across it, it fills the track's content box, unless
+// the game sets its length there, exact or a share of that box.
+static void lay_thumbs(ui_item *items, uint32_t t, uint32_t owner, uint32_t axis_index, bool *logged) {
+    const ui_item *track = &items[t], *area = &items[owner];
+    uint32_t along_axis = track_axis(items, t);
+    float start = *rect_start((cog_rect *)&track->box.content, axis_index);
+    float room = *rect_length((cog_rect *)&track->box.content, axis_index);
+    EACH_CHILD(items, t, child) {
+        ui_item *thumb = &items[child];
+        if (!thumb->part || thumb->left_out) continue;
+        axis along = axis_of(thumb, axis_index, logged);
+        float length, least = 0, offset = 0;
+        if (axis_index == along_axis) {
+            float visible = *rect_length((cog_rect *)&area->box.content, axis_index);
+            float content = *rect_length((cog_rect *)&area->inner, axis_index);
+            float scroll = axis_index == X ? area->scroll.x : area->scroll.y;
+            float range = axis_index == X ? area->range.x : area->range.y;
+            length = content > 0 ? round_up(room * visible / content, along.whole) : room;
+            // A minimum the game set beats its maximum, and the one it did not set does not.
+            float most = most_in(&along, room);
+            if (least_set(&along)) {
+                least = least_in(&along, room);
+                most = fmaxf(most, least);
+            } else {
+                least = fmaxf(track_thickness(items, t, owner, axis_index ^ 1, logged),
+                              thumb->content_least[axis_index]);
+            }
+            length = fminf(fminf(fmaxf(length, least), most), room);
+            offset = range > 0 ? (room - length) * scroll / range : 0;
+            if (along.whole) offset = roundf(offset);
+        } else if (along.exact != 0 || along.share != 0) {
+            length = base_length(thumb, &along, axis_index, room, &least);
+        } else {
+            length = limit(room, least_in(&along, room), most_in(&along, room));
+        }
+        *rect_start(&thumb->box.rect, axis_index) = start + offset;
+        *rect_length(&thumb->box.rect, axis_index) = length;
+        pad(thumb, axis_index, logged);
+    }
+}
+
+// Lays out the scrollbars among items[i]'s children, its own layout final, as Go's sizeTracks and placeTracks: hides
+// each along an axis items[i] has nothing to scroll along, and gives each that shows its place over items[i]'s edge,
+// at its bottom along X and its right along Y, as long as items[i] but for the other bar where that shows, and as
+// thick as track_thickness says, with its thumbs and all inside it laid out anew in it, along X and then, with heights
+// counted at the final widths, along Y. Nothing else the game sets places them or makes them longer.
+static void lay_bars(ui_item *items, uint32_t i, cog_rect area, bool *logged) {
+    bool any = false;
+    EACH_CHILD(items, i, child) {
+        if (!ui_is_track(&items[child])) continue;
+        float range = track_axis(items, child) == X ? items[i].range.x : items[i].range.y;
+        if (range > 0) any = true;
+        else hide(items, child);
+    }
+    if (!any) return;
+    for (uint32_t axis_index = X; axis_index <= Y; axis_index++) {
+        float start = *rect_start(&items[i].box.rect, axis_index), whole = length_of(&items[i], axis_index);
+        if (axis_index == Y) {
+            EACH_CHILD(items, i, child) {
+                if (!ui_is_track(&items[child]) || items[child].left_out) continue;
+                for (uint32_t j = child + items[child].length; j-- > child;)
+                    if (!items[j].left_out) count_item(items, j, Y, false, items[j].box.rect.w, logged);
+            }
+        }
+        // Those across the axis first, which those along it stop short of.
+        float across = 0;
+        EACH_CHILD(items, i, child) {
+            if (!ui_is_track(&items[child]) || items[child].left_out) continue;
+            if (track_axis(items, child) == axis_index) continue;
+            float thickness = track_thickness(items, child, i, axis_index, logged);
+            *rect_start(&items[child].box.rect, axis_index) = start + whole - thickness;
+            *rect_length(&items[child].box.rect, axis_index) = thickness;
+            across = fmaxf(across, thickness);
+        }
+        EACH_CHILD(items, i, child) {
+            if (!ui_is_track(&items[child]) || items[child].left_out) continue;
+            if (track_axis(items, child) == axis_index) {
+                *rect_start(&items[child].box.rect, axis_index) = start;
+                *rect_length(&items[child].box.rect, axis_index) = positive(whole - across);
+            }
+            pad(&items[child], axis_index, logged);
+            // What is inside it, its thumbs placed by their own rules once the rest of its children are.
+            if (items[child].children > 0) {
+                lay_children(items, child, axis_index, area, logged);
+                lay_thumbs(items, child, i, axis_index, logged);
+            }
+            for (uint32_t j = child + 1; j < child + items[child].length; j++)
+                if (!items[j].left_out && items[j].children > 0) lay_children(items, j, axis_index, area, logged);
+        }
+    }
+}
+
 void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
     uint32_t length = items[0].length;
     bool free_root = !(pixels > 0);
@@ -1348,8 +1461,9 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
     items[0].room[X] = free_root ? -1 : area.w;
     items[0].room[Y] = free_root ? -1 : area.h;
     items[0].in_line = free_root;
-    items[0].left_out = items[0].starts_line = false;
+    items[0].left_out = items[0].starts_line = items[0].part = false;
     items[0].height_known = height_before_widths(&items[0], COG_UI_OVERLAY, false, logged);
+    bool parts = false;
     for (uint32_t i = 0; i < length; i++) {
         uint8_t layout = layout_of(&items[i], logged);
         const cog_ui_element *element = items[i].element;
@@ -1358,7 +1472,11 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
                              : UINT32_MAX;
         uint32_t cell = 0;
         EACH_CHILD(items, i, child) {
-            bool out = floats(&items[child]);
+            uint32_t flags = items[child].element->flags;
+            items[child].part = (flags & UI_TRACKS) ||
+                                ((flags & COG_UI_THUMB) && items[i].part && (element->flags & UI_TRACKS));
+            parts |= items[child].part;
+            bool out = ui_floats(&items[child]);
             items[child].in_line = layout != COG_UI_OVERLAY && !out;
             items[child].left_out = items[i].left_out || (!out && cell++ >= cells);
             items[child].starts_line = false;
@@ -1370,7 +1488,7 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             float known = known_length(&values, items[i].room[axis_index]);
             float inside = known < 0 ? -1 : positive(known - values.padding_start - values.padding_end);
             if (layout == COG_UI_GRID) inside = -1;
-            EACH_CHILD(items, i, child) items[child].room[axis_index] = floats(&items[child]) ? known : inside;
+            EACH_CHILD(items, i, child) items[child].room[axis_index] = ui_floats(&items[child]) ? known : inside;
         }
         // A child of an area scrolling along Y is not shrunk into it, but into a line its wrapping horizontal breaks.
         bool unshrunk = (element->flags & COG_UI_SCROLL_Y) && !(layout == COG_UI_HORIZONTAL && (element->flags & COG_UI_WRAP));
@@ -1395,7 +1513,7 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             *rect_length(&items[0].box.rect, axis_index) = base_length(&items[0], &along, axis_index, -1, &least);
             *rect_start(&area, axis_index) = 0;
             *rect_length(&area, axis_index) = *rect_length(&items[0].box.rect, axis_index);
-        } else if (floats(&items[0])) {
+        } else if (ui_floats(&items[0])) {
             lay_floating(&items[0], axis_index, origin, room, 0, logged);
         } else {
             lay_across(&items[0], axis_index, origin, room, room, COG_UI_OVERLAY, 0, 0, -1, false, logged);
@@ -1415,6 +1533,9 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
                 lay_children(items, i, axis_index, area, logged);
         }
     }
+    // The scrollbars, where there are any.
+    for (uint32_t i = 0; parts && i < length; i++)
+        if (!items[i].left_out && items[i].children > 0) lay_bars(items, i, area, logged);
     // Back from pixels to units.
     if (free_root) return;
     for (uint32_t i = 0; i < length; i++) {

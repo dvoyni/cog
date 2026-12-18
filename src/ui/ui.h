@@ -55,6 +55,9 @@ typedef struct ui_item {
     float first_baseline;   // its first baseline down from its top at the height it counts, -1 for none
     bool in_line;           // a child of a horizontal, vertical or grid but one that floats, or a free root, where
                             // edges do nothing
+    bool part;              // a scrollbar's part: a track, a child with COG_UI_TRACK_X or _TRACK_Y, or a track's child
+                            // with COG_UI_THUMB, its thumb; out of its parent's lines, as what floats is, and sized and
+                            // placed by the bar's rules
     float pixels;           // the pixels to a unit its root is laid out at, 0 where nothing is rounded
     float height_known;     // the height it has known before any width, which a ratio takes a width from; -1 for none
     bool left_out;          // past the last cell of a grid with columns and rows set, or inside such: not laid out
@@ -166,7 +169,8 @@ typedef struct ui_sight {
 // when by the steps' or real clock it was pressed, how many clicks, each soon after the one before, its click makes,
 // whether the pointer has been past the drag threshold, and whether it was told to be a long press. Whether its target
 // was COG_UI_DRAGGABLE as it was pressed, whether its drag has started, and where in window pixels the pointer was as
-// its drag was last told of, or as it was pressed.
+// its drag was last told of, or as it was pressed. Whether it moves a scrollbar's thumb, a left press on a part, with
+// how far into the thumb the pointer holds it and where along the bar the pointer last was, in its root's units.
 typedef struct ui_hold {
     cog_entity entity;
     uint32_t item;
@@ -178,6 +182,8 @@ typedef struct ui_hold {
     bool past_threshold, long_press;
     bool draggable, dragging;
     cog_vec2 reported;
+    bool thumb;
+    float grab, along;
 } ui_hold;
 
 // The pointer, the mouse that the first finger drives: whether ui knows where it is, from the mouse's first event until
@@ -266,19 +272,35 @@ typedef struct ui_focus {
     float passed;
 } ui_focus;
 
-// The flags that make a scroll area.
+// The flags that make a scroll area, and those of a scrollbar's track.
 #define UI_SCROLLS (COG_UI_SCROLL_X | COG_UI_SCROLL_Y)
+#define UI_TRACKS (COG_UI_TRACK_X | COG_UI_TRACK_Y)
+
+// Whether item, laid out in this update, is a scrollbar's track: a part of one with a track's flag.
+static inline bool ui_is_track(const ui_item *item) {
+    return item->part && (item->element->flags & UI_TRACKS);
+}
+
+// Whether item is out of its parent's line, as Go's IgnoreLayout: floating, staying on screen, or a scrollbar's part.
+static inline bool ui_floats(const ui_item *item) {
+    return (item->element->flags & (COG_UI_FLOATING | COG_UI_STAY_ON_SCREEN)) || item->part;
+}
+
+// vector's component along axis, 0 for X and 1 for Y.
+static inline float *ui_along(cog_vec2 *vector, uint8_t axis) {
+    return axis ? &vector->y : &vector->x;
+}
 
 // A scroll area's move along one axis that ui holds until a cog_ui_update writes it: a glide, or where time_left is 0 a
 // jump. The area, its item in the last layout, a hint that may be stale, the axis, whether the player set it off, by
-// the wheel, so that it stops while the area is disabled, where ui has the area now and where it is headed, in its
-// root's units, the seconds left, and the position ui last wrote along the axis, by which a write of the game's, which
-// ends it, is told.
+// the wheel or a drag, so that it stops while the area is disabled, whether it is a coast, which ends at an end of the
+// content, where ui has the area now and where it is headed, in its root's units, past an end for a coast, the seconds
+// left, and the position ui last wrote along the axis, by which a write of the game's, which ends it, is told.
 typedef struct ui_glide {
     cog_entity entity;
     uint32_t item;
     uint8_t axis;
-    bool players;
+    bool players, coast;
     float position, destination, time_left, written;
 } ui_glide;
 // Editing a text field (field.c): the field edited, {0} for none, with its item in the last layout, a hint that may be
@@ -304,6 +326,21 @@ typedef struct ui_editing {
     char *typed, *result;
     uint32_t typed_capacity, result_capacity;
 } ui_editing;
+
+// The left button's press on what areas of COG_UI_DRAG_SCROLL hold, until its release, and the drag of an area's
+// content that comes of it: those areas around what was pressed, the innermost first, none where there is no press;
+// the area whose content is dragged, {0} until one is, with its item in the last layout, a hint; where the button was
+// pressed, in window pixels; and the pointer's speed: where it last was, how far it has moved since it first did, in
+// window pixels, and in how many seconds, both counting the less the longer ago.
+typedef struct ui_content_drag {
+    cog_entity *areas;
+    uint32_t area_count, area_capacity;
+    cog_entity dragged;
+    uint32_t dragged_item;
+    cog_vec2 pressed;
+    cog_vec2 point, movement;
+    float seconds;
+} ui_content_drag;
 
 typedef struct ui_object {
     cog_ui handle;
@@ -346,6 +383,7 @@ typedef struct ui_object {
     cog_entity *into_view; // what cog_ui_scroll_into_view asked to show since the last cog_ui_update
     uint32_t into_view_count, into_view_capacity;
     ui_editing editing;
+    ui_content_drag drag;
 } ui_object;
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
@@ -500,7 +538,7 @@ void ui_step_glides(ui_object *u, double now);
 void ui_wheel(ui_object *u, const cog_input_event *event);
 
 // Has the player scroll the item at i, a scroll area, along axis by distance in its root's units: at once from where it
-// is, ending a glide, or where glides says gliding on from where a glide is headed, as a notch does. False, moving
+// is, ending a glide or coast, or where glides says gliding on from where a glide is headed, as a notch does. False, moving
 // nothing, where it has nowhere to go that way.
 bool ui_scroll_by(ui_object *u, uint32_t i, uint8_t axis, float distance, bool glides);
 
@@ -519,6 +557,56 @@ void ui_settle_into_view(ui_object *u);
 // Records into u's buffer the cog_ui_scroll of the item at i, a scroll area, where it changed, and settles ui's moves of
 // it, those that have arrived ending: whether it recorded any.
 bool ui_write_scroll(ui_object *u, uint32_t i);
+
+// The drag threshold in window pixels.
+float ui_drag_threshold(const ui_object *u);
+
+// Cancels the pointer's hold of button, where one holds it.
+void ui_cancel_button(ui_object *u, uint8_t button);
+
+// Where the item at i, a scroll area, is along axis as ui has it, within its range.
+float ui_scroll_position(const ui_object *u, uint32_t i, uint8_t axis);
+
+// Has the item at i, a scroll area, be at position along axis at once, within its range, ending its glide or coast.
+void ui_scroll_jump(ui_object *u, uint32_t i, uint8_t axis, float position);
+
+// Sets the item at i, a scroll area, coasting along axis by distance from where it is, in its root's units, for time
+// seconds, slowing evenly, until it gets there or reaches an end. A jump, a glide and the game's write end it.
+void ui_scroll_coast(ui_object *u, uint32_t i, uint8_t axis, float distance, float time);
+
+// Ends the coasts of the scroll areas from the item at topmost, UINT32_MAX for none, upwards, where they have got to:
+// whether there were any.
+bool ui_stop_coasts(ui_object *u, uint32_t topmost);
+
+// Dragged content and thumbs (drag_scroll.c). The index of the track of the scrollbar whose part is at part, with the
+// axis it scrolls along in *axis: UINT32_MAX where part is no part.
+uint32_t ui_track_of(const ui_object *u, uint32_t part, uint8_t *axis);
+
+// Begins the left button's press on content, at point in window pixels, on the item at topmost, UINT32_MAX for none:
+// a drag of the content of the areas of COG_UI_DRAG_SCROLL around it, which none there begins.
+void ui_press_content(ui_object *u, uint32_t topmost, cog_vec2 point);
+
+// Ends the left button's press on content with no coast, as a hold lost does.
+void ui_end_content_drag(ui_object *u);
+
+// Ends the press on content whose dragged area the last layout disabled.
+void ui_settle_content_drag(ui_object *u);
+
+// Has the press on content follow the pointer, passed seconds after this update's last cog_ui_input: once it is past
+// the drag threshold along an area that can move that way, that area's content is dragged, and what holds the left
+// button cancelled.
+void ui_follow_content(ui_object *u, float passed);
+
+// Ends the press on content at the left button's release, passed seconds after the last cog_ui_input: content it drags
+// coasts on as fast as the pointer moved, slowing evenly, along each axis it can.
+void ui_release_content(ui_object *u, float passed);
+
+// Has hold, the left button's just pressed on a scrollbar's part, hold the thumb: where it is, or pressed on the track,
+// with its middle brought to the pointer.
+void ui_grab_thumb(ui_object *u, ui_hold *hold);
+
+// Has the thumb hold holds follow the pointer along its bar, scrolling its area in proportion.
+void ui_move_thumb(ui_object *u, ui_hold *hold);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.
