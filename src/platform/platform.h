@@ -1372,27 +1372,38 @@ void cog_android_report_insets(void);
 
 // ---- Typed text through CogActivity's field (architecture.md, Input and Platform code): platform/android/text.c's
 //
-// The field's watcher hands C each edit of its committed text, on the UI thread, which C records in order for the next
-// frame: each code point deleted becomes a Backspace pressed and released, and the text inserted is typed.
+// The field's watcher hands C each edit of its committed text and its composition, on the UI thread, which C records in
+// order for the next frame: each code point deleted becomes a Backspace pressed and released, the text inserted is
+// typed, and the last composition told is the composition.
 
-// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted.
-void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length);
+// The UI thread's: the field deleted deleted code points and then inserted length bytes of UTF-8 at inserted, and its
+// composition is now composition_length bytes of UTF-8 at composition, its selection from selection_start to
+// selection_end in UTF-16 units from its start, turned to bytes.
+void cog_android_record_text_edit(uint32_t deleted, const char *inserted, size_t length, const char *composition,
+                                  size_t composition_length, uint32_t selection_start, uint32_t selection_end);
 // The UI thread's: the keyboard's action key, which becomes Enter pressed and released.
 void cog_android_record_action_key(void);
 // The main thread's, at step 1: hands input what the field recorded since the last take, in order.
 void cog_android_take_text_edits(void);
 
-// The main thread's, as the window opens or applies its changes: text input turned on, off or to another kind, if
-// changes set it, which it asks the activity alive to follow; without CogActivity, or between activities, nothing is
-// shown, and the next activity follows it as it is made.
+// The main thread's, as the window opens or applies its changes: text input turned on, off or to another kind, and the
+// candidate area moved, if changes set them, which it asks the activity alive to follow; without CogActivity, or
+// between activities, nothing is shown, and the next activity follows it as it is made.
 void cog_android_apply_text_input(const cog_window_changes *changes);
 // The InputType of text input's kind, as the last changes applied set it, 0 while it is off: what the field follows.
 // From any thread.
 int32_t cog_android_text_input_type(void);
+// The candidate area's caret as the last changes applied set it, in window pixels: a line zero wide, at the caret's
+// distance in from the area's left edge, with the area's top and height. What the field's input connection sends an IME
+// that asks. From any thread.
+cog_rect cog_android_text_input_caret(void);
 
-// CogActivity's natives for its field, rows of activity.c's table: textInputType, textEdited and actionKeyPressed.
+// CogActivity's natives for its field, rows of activity.c's table: textInputType, textInputCaret, textEdited and
+// actionKeyPressed.
 jint cog_android_native_text_input_type(JNIEnv *env, jclass cog_activity);
-void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted);
+jfloatArray cog_android_native_text_input_caret(JNIEnv *env, jclass cog_activity);
+void cog_android_native_text_edited(JNIEnv *env, jclass cog_activity, jint deleted, jbyteArray inserted,
+                                    jbyteArray composition, jint selection_start, jint selection_end);
 void cog_android_native_action_key_pressed(JNIEnv *env, jclass cog_activity);
 #endif
 
