@@ -1,7 +1,8 @@
 // The input snapshot: keys and mouse buttons down, pressed, released and repeated, the mouse's position, delta and
 // wheel, typed text, and touches with the first finger driving the mouse, injected with cog_test.h's calls and read by
-// each update and the high-priority jobs it waits for, with everything down released when focus is lost (api.md,
-// Input, Tests; architecture.md, Input, Testing).
+// each update and the high-priority jobs it waits for, with everything down released when focus is lost; and the
+// pointer's ordered events beside them, a focus loss cancelling what it holds (api.md, Input, Tests; architecture.md,
+// Input, Testing).
 // cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
@@ -9,6 +10,7 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -546,5 +548,147 @@ TEST_CHILD(loses_focus_while_touching) {
 TEST(a_focus_loss_while_two_fingers_are_down_lists_both_released_and_reads_the_left_button_released) {
     struct test_child child;
     SPAWN(loses_focus_while_touching, &child);
+    check_child(&child);
+}
+
+// The ordered events, as each update listed them.
+
+static char event_readings[most_readings][512];
+
+static void read_events(void *) {
+    if (updates_read < most_readings) describe_input_events(event_readings[updates_read], sizeof *event_readings);
+    updates_read++;
+}
+
+TEST_CHILD(reads_events_into_null) {
+    CHECK(!cog_get_input_events(nullptr));
+    CHECK_EQ_STR("cog_get_input_events: count is NULL", cog_get_last_error());
+    uint32_t count = 1;
+    CHECK(!cog_get_input_events(&count));
+    CHECK_EQ_UINT(0, count);
+}
+
+TEST(cog_get_input_events_with_a_null_count_returns_null_and_sets_the_last_error) {
+    struct test_child child;
+    SPAWN(reads_events_into_null, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_STR("ERROR: cog_get_input_events: count is NULL\n", child.output);
+}
+
+// Two clicks within one step are two press and release pairs, in order, at their positions, while the snapshot reads
+// the left button pressed and released once; the next update lists nothing.
+
+static int body_clicking_twice(void *) {
+    cog_test_mouse_move((cog_vec2){10, 20});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_move((cog_vec2){30, 40});
+    cog_test_mouse_button_down(COG_MOUSE_RIGHT);
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_mouse_button_up(COG_MOUSE_RIGHT);
+    cog_test_step();
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(clicks_twice) {
+    RUN_OFFSCREEN(read_events, body_clicking_twice);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 10,20 mouse | press left 10,20 mouse | release left 10,20 mouse | move left 30,40 mouse | "
+                 "press right 30,40 mouse | press left 30,40 mouse | release left 30,40 mouse | "
+                 "release right 30,40 mouse",
+                 event_readings[0]);
+    CHECK_EQ_STR("", event_readings[1]);
+}
+
+TEST(two_clicks_within_one_update_list_two_press_and_release_pairs_in_order_at_their_positions) {
+    struct test_child child;
+    SPAWN(clicks_twice, &child);
+    check_child(&child);
+}
+
+// A focus loss while the left button is down lists it cancelled, and its up after that lists nothing.
+
+static int body_losing_focus_while_clicking(void *) {
+    cog_test_mouse_move((cog_vec2){5, 6});
+    cog_test_mouse_button_down(COG_MOUSE_LEFT);
+    cog_test_step();
+    cog_test_window_focus(false);
+    cog_test_mouse_button_up(COG_MOUSE_LEFT);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(loses_focus_while_clicking) {
+    RUN_OFFSCREEN(read_events, body_losing_focus_while_clicking);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("move left 5,6 mouse | press left 5,6 mouse", event_readings[0]);
+    CHECK_EQ_STR("cancel left 5,6 mouse", event_readings[1]);
+}
+
+TEST(a_focus_loss_while_the_left_button_is_down_lists_a_cancel_and_no_release) {
+    struct test_child child;
+    SPAWN(loses_focus_while_clicking, &child);
+    check_child(&child);
+}
+
+// Fingers are listed by their touch ids, the first, driving the mouse, as the mouse's too and once; a down with the id
+// of a finger down is a move, and a move to where it is lists nothing.
+
+static int body_listing_fingers(void *) {
+    cog_test_touch_down(7, (cog_vec2){10, 20});
+    cog_test_touch_down(3, (cog_vec2){30, 40});
+    cog_test_touch_move(7, (cog_vec2){11, 21});
+    cog_test_touch_move(3, (cog_vec2){30, 40});
+    cog_test_touch_down(3, (cog_vec2){31, 41});
+    cog_test_touch_up(7);
+    cog_test_touch_up(3);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(lists_fingers) {
+    RUN_OFFSCREEN(read_events, body_listing_fingers);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("press #1 10,20 mouse | press #2 30,40 | move #1 11,21 mouse | move #2 31,41 | "
+                 "release #1 11,21 mouse | release #2 31,41",
+                 event_readings[0]);
+}
+
+TEST(fingers_are_listed_by_their_touch_ids_in_order_the_first_once_and_as_the_mouses_and_still_moves_list_nothing) {
+    struct test_child child;
+    SPAWN(lists_fingers, &child);
+    check_child(&child);
+}
+
+// A focus loss while two fingers are down lists both cancelled, the first as the mouse's too; touch driving the mouse
+// turned off while a finger drives it cancels the mouse's left button alone, the finger going on without it.
+
+static int body_cancelling_fingers(void *) {
+    cog_test_touch_down(1, (cog_vec2){5, 5});
+    cog_test_touch_down(2, (cog_vec2){8, 8});
+    cog_test_window_focus(false);
+    cog_test_step();
+    cog_test_window_focus(true);
+    cog_test_touch_down(3, (cog_vec2){9, 9});
+    cog_set_touch_drives_mouse(false);
+    cog_test_touch_move(3, (cog_vec2){10, 10});
+    cog_test_touch_up(3);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(cancels_fingers) {
+    RUN_OFFSCREEN(read_events, body_cancelling_fingers);
+    CHECK_EQ_UINT(2, updates_read);
+    CHECK_EQ_STR("press #1 5,5 mouse | press #2 8,8 | cancel #1 5,5 mouse | cancel #2 8,8", event_readings[0]);
+    CHECK_EQ_STR("press #3 9,9 mouse | cancel left 9,9 mouse | move #3 10,10 | release #3 10,10", event_readings[1]);
+}
+
+TEST(a_focus_loss_cancels_every_finger_and_touch_driving_off_cancels_the_mouses_left_button_alone) {
+    struct test_child child;
+    SPAWN(cancels_fingers, &child);
     check_child(&child);
 }
