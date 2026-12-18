@@ -1,12 +1,14 @@
 // ui objects over scenes, and their update (api.md, ui; architecture.md, UI).
 //
 // A ui object is one per scene, found in ui's own list of them; the scene knows nothing of it. Each update gathers the
-// tree under each orthographic camera into one flat array, depth first, lays each root out in its camera's viewport,
-// inside the window's safe area where the camera draws into the window, and writes back, through the object's own
-// command buffer, applied at once, only the positions, boxes and what the elements show that changed, so a still
-// screen writes and stamps nothing. An element showing something is placed where its sprite's or text's pivot lies,
-// and its children around that point; what it shows ui marks, so it takes away only what it derived. Its arrays are
-// kept from update to update, grown only, so a still screen allocates nothing either.
+// tree under each orthographic camera into one flat array, depth first, lays each root out in its camera's viewport on
+// whole pixels, inside the window's safe area where the camera draws into the window unless the root covers the
+// screen, then each free root, an element with neither an element nor an orthographic camera for a parent, at its own
+// size, and writes back, through the object's own command buffer, applied at once, only the positions, boxes and what
+// the elements show that changed, so a still screen writes and stamps nothing. An element showing something is placed
+// where its sprite's or text's pivot lies, and its children around that point; what it shows ui marks, so it takes
+// away only what it derived. A free root's position is the game's. Its arrays are kept from update to update, grown
+// only, so a still screen allocates nothing either.
 //
 // ui's calls are not thread-safe, as scene's are not: the game calls them from its update.
 
@@ -66,11 +68,13 @@ static void *grow(void *items, uint32_t *capacity, uint32_t count, size_t size) 
     return cog_realloc(items, grown * size);
 }
 
-// Where a root's area lies: its camera's viewport, from its top left in the camera's units, the area within it, and
-// half the viewport's size, which turns a root's box into its position under the camera.
+// Where a root's area lies: its camera's viewport, from its top left in the camera's units, the area within it, the
+// whole viewport, which a root that covers the screen has, half the viewport's size, which turns a root's box into its
+// position under the camera, and the pixels to a unit, by which boxes lie on whole pixels.
 typedef struct root_view {
-    cog_rect area;
+    cog_rect area, whole;
     cog_vec2 half;
+    float pixels;
 } root_view;
 
 typedef struct ui {
@@ -80,6 +84,7 @@ typedef struct ui {
     cog_command_buffer buffer;
     cog_query cameras; // cog_camera and cog_node, read-only
     cog_query removed; // the rows that lost cog_ui_element
+    cog_query elements; // cog_ui_element and cog_node, read-only, among which free roots are found
     ui_item *items;    // the flat array, every root's subtree after the one before
     uint32_t *parents; // each item's parent's index, UINT32_MAX for a root
     uint32_t count, capacity, parent_capacity;
@@ -122,6 +127,9 @@ cog_ui cog_ui_create(cog_scene scene) {
         world,
         (const cog_term[]){{cog_camera_component(), COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}}, 2);
     u->removed = cog_query_create(world, (const cog_term[]){{element_component, COG_TERM_REMOVED}}, 1);
+    u->elements = cog_query_create(
+        world, (const cog_term[]){{element_component, COG_TERM_READONLY}, {cog_node_component(), COG_TERM_READONLY}},
+        2);
     created.objects = grow(created.objects, &created.capacity, created.count + 1, sizeof *created.objects);
     created.objects[created.count++] = u;
     return u->handle;
@@ -139,6 +147,7 @@ void cog_ui_destroy(cog_ui id) {
         cog_command_buffer_discard(u->buffer);
         cog_query_destroy(u->cameras);
         cog_query_destroy(u->removed);
+        cog_query_destroy(u->elements);
     }
     cog_free(u->items);
     cog_free(u->parents);
@@ -212,13 +221,17 @@ static uint32_t append(ui *u, cog_entity entity, uint32_t parent) {
                              before->entity.generation == entity.generation
                          ? before->ratio
                          : (ui_ratio){};
-    u->items[u->count] = (ui_item){
-        .entity = entity,
-        .element = cog_entity_read(u->world, entity, element_component),
-        .length = 1,
-        .baseline = -1,
-        .ratio = ratio,
-        .wrapped = -1};
+    const cog_ui_element *element = cog_entity_read(u->world, entity, element_component);
+    u->items[u->count] =
+        (ui_item){.entity = entity, .element = element, .length = 1, .baseline = -1, .ratio = ratio, .wrapped = -1};
+    // A sprite's size is its content's, in units of its pixels, and its ratio is kept but with a 9-slice.
+    if (element->sprite.id) {
+        cog_gfx_sprite_info info = cog_gfx_sprite_get_info(element->sprite);
+        cog_insets slice = info.desc.nine_slice;
+        u->items[u->count].visual = (cog_vec2){(float)info.size.w, (float)info.size.h};
+        if (info.size.h && !slice.left && !slice.top && !slice.right && !slice.bottom)
+            u->items[u->count].visual_ratio = (float)info.size.w / (float)info.size.h;
+    }
     u->parents[u->count] = parent;
     return u->count++;
 }
@@ -252,8 +265,10 @@ static root_view view_of(const cog_camera *camera) {
     cog_size size = camera->target.id ? cog_gfx_texture_get_size(camera->target) : cog_get_window_size();
     cog_rect viewport = scene_camera_viewport(camera, size);
     float unit = camera->height && viewport.h ? camera->height / viewport.h : 1;
-    root_view view = {.area = {0, 0, viewport.w * unit, viewport.h * unit},
-                      .half = {viewport.w * unit / 2, viewport.h * unit / 2}};
+    root_view view = {.whole = {0, 0, viewport.w * unit, viewport.h * unit},
+                      .half = {viewport.w * unit / 2, viewport.h * unit / 2},
+                      .pixels = 1 / unit};
+    view.area = view.whole;
     if (!camera->target.id) {
         cog_rect safe = cog_get_window_safe_area();
         float left = fmaxf(safe.x, viewport.x), top = fmaxf(safe.y, viewport.y);
@@ -354,13 +369,21 @@ static bool derive_text(ui *u, ui_item *item, cog_gfx_text text, cog_color color
     return written;
 }
 
+// The point of item's box its transform lies at where it shows nothing, +Y down: its top left, but a free root's pivot,
+// where free_root says it is one, in shares of its size from its top left.
+static cog_vec2 anchor_of(const ui_item *item, bool free_root) {
+    cog_vec2 pivot = item->element->pivot;
+    if (!free_root || !isfinite(pivot.x) || !isfinite(pivot.y)) pivot = (cog_vec2){0, 0};
+    return (cog_vec2){item->box.rect.x + pivot.x * item->box.rect.w, item->box.rect.y + pivot.y * item->box.rect.h};
+}
+
 // Records into u's buffer what item shows, where it changed, with ui's mark: its sprite in its content box as its fit
 // says, or a colour panel's white sprite over its box, or its text, in its colour times its tint; or, where it shows
 // nothing, taking away what ui derived. Whether it recorded any. Gives item its anchor: where what it shows has its
-// pivot, else its box's top left.
-static bool derive_shown(ui *u, ui_item *item) {
+// pivot, else anchor_of's, free_root saying whether it is a free root.
+static bool derive_shown(ui *u, ui_item *item, bool free_root) {
     const cog_ui_element *element = item->element;
-    item->anchor = (cog_vec2){item->box.rect.x, item->box.rect.y};
+    item->anchor = anchor_of(item, free_root);
     bool panel = !element->sprite.id && !element->text.id;
     if (panel && is_zero(element->color)) return take_away(u, item->entity);
     if (element->sprite.id && element->text.id && !u->logged) {
@@ -391,21 +414,26 @@ static bool derive_shown(ui *u, ui_item *item) {
 }
 
 // Records into u's buffer item's position, box and what it shows where they changed: a root's position under its
-// camera, from view, and any other's under its parent's anchor, +Y up, a transform added where it has none.
-static bool write_back(ui *u, uint32_t i, root_view view) {
+// camera, from view, and any other's under its parent's anchor, +Y up, a transform added where it has none. The
+// position of a free root, where free_root says the subtree is under one, is the game's, a transform at the origin
+// added where it has none.
+static bool write_back(ui *u, uint32_t i, root_view view, bool free_root) {
     ui_item *item = &u->items[i];
     uint32_t parent = u->parents[i];
+    bool placed_by_the_game = free_root && parent == UINT32_MAX;
     item->tint = multiply(white_for_zero(item->element->tint), parent == UINT32_MAX ? white : u->items[parent].tint);
-    bool written = derive_shown(u, item);
+    bool written = derive_shown(u, item, placed_by_the_game);
     cog_vec2 origin = parent == UINT32_MAX ? view.half : u->items[parent].anchor;
     cog_vec3 position = {item->anchor.x - origin.x, origin.y - item->anchor.y, 0};
     const cog_transform *transform = cog_entity_read(u->world, item->entity, cog_transform_component());
     if (!transform) {
-        const cog_transform added = {position, cog_quat_identity(), {1, 1, 1}};
+        const cog_transform added = {placed_by_the_game ? (cog_vec3){0, 0, 0} : position, cog_quat_identity(),
+                                     {1, 1, 1}};
         cog_command_buffer_add(u->buffer, &item->entity, 1, cog_transform_component(), &added);
         written = true;
-    } else if (transform->position.x != position.x || transform->position.y != position.y ||
-               transform->position.z != position.z) {
+    } else if (!placed_by_the_game &&
+               (transform->position.x != position.x || transform->position.y != position.y ||
+                transform->position.z != position.z)) {
         cog_transform moved = *transform;
         moved.position = position;
         cog_command_buffer_set(u->buffer, &item->entity, 1, cog_transform_component(), &moved);
@@ -439,6 +467,34 @@ static void check_widths(ui *u) {
     }
 }
 
+// Whether parent, an element's, is an orthographic camera, which makes the element a root laid out in its viewport.
+static bool is_camera_root_parent(const ui *u, cog_entity parent) {
+    const cog_camera *camera = parent.index ? cog_entity_read(u->world, parent, cog_camera_component()) : nullptr;
+    return camera && camera->projection == COG_CAMERA_ORTHOGRAPHIC;
+}
+
+// Gathers and lays out each free root, an element whose parent is neither an element nor an orthographic camera, at
+// its own size, recording into u's buffer what changed below it: whether it recorded any.
+static bool lay_out_free_roots(ui *u) {
+    bool written = false;
+    uint32_t chunk_count;
+    const cog_chunk *chunks = cog_query_chunks(u->elements, &chunk_count);
+    for (uint32_t c = 0; c < chunk_count; c++) {
+        const cog_entity *ids = (const cog_entity *)((const char *)chunks[c].base + chunks[c].offsets[0]);
+        const cog_node *nodes = cog_chunk_column(&chunks[c], 1);
+        for (uint32_t row = 0; row < chunks[c].count; row++) {
+            cog_entity parent = nodes[row].parent;
+            if (parent.index && cog_entity_read(u->world, parent, element_component)) continue;
+            if (is_camera_root_parent(u, parent)) continue;
+            uint32_t start = u->count;
+            gather(u, ids[row]);
+            ui_layout(&u->items[start], (cog_rect){}, 0, &u->logged);
+            for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, (root_view){}, true);
+        }
+    }
+    return written;
+}
+
 void cog_ui_update(cog_ui id) {
     ui *u = usable_ui(id, __func__);
     if (!u) return;
@@ -457,12 +513,15 @@ void cog_ui_update(cog_ui id) {
             for (cog_entity root = element_from(u, nodes[row].first_child); root.index;) {
                 uint32_t start = u->count;
                 gather(u, root);
-                ui_layout(&u->items[start], view.area, &u->logged);
-                for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, view);
+                const cog_ui_element *element = u->items[start].element;
+                ui_layout(&u->items[start], element->flags & COG_UI_COVER_SCREEN ? view.whole : view.area,
+                          view.pixels, &u->logged);
+                for (uint32_t i = start; i < u->count; i++) written |= write_back(u, i, view, false);
                 root = element_from(u, node_of(u, root)->next_sibling);
             }
         }
     }
+    written |= lay_out_free_roots(u);
     u->kept = u->count;
     check_widths(u);
     if (written) ecs_command_buffer_apply(u->buffer, __func__);
