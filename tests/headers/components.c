@@ -1,7 +1,7 @@
 // A game that registers its components in main(), as a game does, linked statically and against the dynamic library:
 // its first ones before its first scene take ids 1 and 2, scene's ids are 0 until that scene, then hold the next, with
-// their names and sizes, and the game's next one comes after scene's one private component. It prints what differs and
-// exits with 1.
+// their names and sizes, and the game's next one comes after scene's components, its own private ones included, which
+// it does not count. It prints what differs and exits with 1.
 
 #include "cog_test.h"
 
@@ -44,7 +44,17 @@ int main(void) {
     expect(cog_sprite_component(), "cog_sprite", sizeof(cog_sprite));
     expect(cog_text_data_component(), "cog_text_data", sizeof(cog_text_data));
     expect(cog_clip_component(), "cog_clip", sizeof(cog_clip));
-    expect_id(cog_clip_component() + 2, cog_component_register("later", 4), "later");
+    // Every id between scene's last public component and the game's next is one of scene's own.
+    cog_component later = cog_component_register("later", 4);
+    if (later <= cog_clip_component()) expect_id(cog_clip_component() + 1, later, "later");
+    for (cog_component id = cog_clip_component() + 1; id < later; id++) {
+        const char *name = NULL;
+        uint32_t size = 0;
+        if (!cog_component_info(id, &name, &size) || strncmp(name, "cog_", 4) != 0) {
+            printf("component %u, before later, is %s, not scene's\n", id, name ? name : "none");
+            failures++;
+        }
+    }
     cog_scene_destroy(scene);
     cog_world_destroy(world);
     if (failures) return 1;

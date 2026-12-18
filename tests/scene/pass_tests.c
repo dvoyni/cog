@@ -3,7 +3,8 @@
 // arguments refused inside it, a pass's entry points by name, depth only in a pass drawing colour too, a depth-only
 // pass with its own view writing a depth target a later pass keeps, one pipeline per material, pass, mesh layout and
 // targets made once, the render state at probe pixels, each camera's depth buffer in the forward pipeline, also after
-// a resize, and group 2's data, read through scene's inspection hook and at probe pixels.
+// a resize, and group 2's data, also beside the atlas scene binds in group 3, read through scene's inspection hook and
+// at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -507,6 +508,67 @@ TEST_CHILD(tints_by_pass) {
 TEST(a_data_binding_in_a_passs_group_2_reaches_every_draw_of_the_pass) {
     struct test_child child;
     SPAWN(tints_by_pass, &child);
+    check_child(&child);
+}
+
+// ---- group 2 beside group 3: a sprite shader reading the pass's data and each batch's atlas
+
+// An 8 by 8 sprite of color, its bytes in RGBA order, in an RGBA8_SRGB atlas of its own sampled nearest.
+static cog_gfx_sprite sprite_in_atlas_of_its_own(const uint8_t color[4]) {
+    cog_gfx_atlas atlas = cog_gfx_atlas_create(cog_new_resource_id(), &(cog_gfx_atlas_desc){
+                                                                          .format = COG_GFX_FORMAT_RGBA8_SRGB,
+                                                                          .filter = COG_GFX_FILTER_NEAREST,
+                                                                          .page_size = 64,
+                                                                      });
+    uint8_t pixels[8 * 8][4];
+    for (int i = 0; i < 8 * 8; i++) memcpy(pixels[i], color, 4);
+    return cog_gfx_atlas_insert(cog_new_resource_id(), atlas, COG_BYTES(pixels), (cog_size){8, 8},
+                                &(cog_gfx_sprite_desc){});
+}
+
+static void tinting_sprites_by_pass(void) {
+    make_scene_clearing_to((cog_color){0, 0, 255, 255});
+    cog_gfx_shader shader = shader_of(
+        "#include cog:wgsl/scene\n"
+        "#include cog:wgsl/sprite\n"
+        "@group(2) @binding(0) var<uniform> pass_tint: vec4f;\n"
+        "struct F { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) i: u32 }\n"
+        "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f, @location(2) uv: vec2f) -> F {\n"
+        "    let at = cog_sprite_position(i, p);\n"
+        "    return F(scene.projection * scene.view * cog_world(i) * vec4f(at, 1.0), uv, i);\n"
+        "}\n"
+        "@fragment fn fs_color(f: F) -> @location(0) vec4f { return cog_sprite_sample(f.i, f.uv) * pass_tint; }\n");
+    cog_material tinted =
+        material_from(&(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true});
+    // A white sprite and a cyan one, each of its own atlas, so two draws of one material: yellow, and cyan times yellow.
+    cog_gfx_sprite white = sprite_in_atlas_of_its_own((const uint8_t[]){255, 255, 255, 255}),
+                   cyan = sprite_in_atlas_of_its_own((const uint8_t[]){0, 255, 255, 255});
+    cog_entity entities[] = {sprite_entity(scene_world, white, (cog_vec2){40, 40}, -150, 0),
+                             sprite_entity(scene_world, cyan, (cog_vec2){40, 40}, 150, 0)};
+    cog_command_buffer buffer = cog_world_get_command_buffer(scene_world);
+    cog_command_buffer_add(buffer, entities, 2, cog_material_component(), (const cog_material[]){tinted, tinted});
+    cog_world_submit(scene_world, buffer);
+    CHECK_EQ_UINT(0, cog_world_drain_buffers(scene_world));
+    scene_inspect(true);
+    CHECK(settle_sprite(white) && settle_sprite(cyan) && settle_shader(shader));
+    PROBE({AT(-150, 0), YELLOW}, {AT(150, 0), GREEN}, {AT(0, 0), BLUE});
+    const scene_inspected_pass *p = passes_drawn(1);
+    if (!p) return;
+    CHECK_EQ_UINT(2, p->draw_count);
+    for (uint32_t i = 0; i < p->draw_count; i++) CHECK_EQ_UINT(tinted.id, p->draws[i].material.id);
+    CHECK_EQ_UINT(1, p->binding_count);
+}
+
+BODY(tinting_sprites_by_pass)
+
+TEST_CHILD(tints_sprites_by_pass) {
+    cog_on_render(render_tinted, nullptr);
+    run_offscreen(body_tinting_sprites_by_pass);
+}
+
+TEST(a_passs_group_2_reaches_a_sprite_shader_beside_the_atlas_scene_binds_in_group_3_for_each_batch) {
+    struct test_child child;
+    SPAWN(tints_sprites_by_pass, &child);
     check_child(&child);
 }
 

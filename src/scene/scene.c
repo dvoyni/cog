@@ -43,6 +43,7 @@ static const struct {
     {&scene_components.text_data, "cog_text_data", sizeof(cog_text_data)},
     {&scene_components.clip, "cog_clip", sizeof(cog_clip)},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity)},
+    {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas)},
 };
 
 cog_component cog_transform_component(void) {

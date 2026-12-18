@@ -280,6 +280,12 @@ static void count_errors(void *, cog_log_level level, const char *) {
     if (level >= COG_LOG_ERROR) __atomic_add_fetch(&errors_logged, 1, __ATOMIC_RELAXED);
 }
 
+// The texture of the atlas scene binds in group 3 for entity's batch, in the scene's world; 0 for none.
+static uint64_t bound_texture(cog_entity entity) {
+    const scene_atlas *atlas = cog_entity_read(scene_world, entity, scene_components.atlas);
+    return atlas ? atlas->texture.id : 0;
+}
+
 static void rebuilding(void) {
     cog_on_log(count_errors, nullptr);
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
@@ -295,9 +301,14 @@ static void rebuilding(void) {
     cog_mesh mesh = mesh_of(scene_world, first);
     cog_material material = material_of(scene_world, first);
     CHECK(mesh.id && material.id);
-    // One text material per font, and a glyph mesh per text.
+    // One text material for every font, each entity given its font's atlas, and a glyph mesh per text.
     CHECK_EQ_UINT(material.id, material_of(scene_world, second).id);
-    CHECK(material_of(scene_world, third).id && material_of(scene_world, third).id != material.id);
+    CHECK_EQ_UINT(material.id, material_of(scene_world, third).id);
+    uint64_t atlas = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font)).id,
+             other_atlas = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(other)).id;
+    CHECK_EQ_UINT(atlas, bound_texture(first));
+    CHECK_EQ_UINT(atlas, bound_texture(second));
+    CHECK_EQ_UINT(other_atlas, bound_texture(third));
     CHECK(mesh_of(scene_world, second).id && mesh_of(scene_world, second).id != mesh.id);
     // cog_text_data: white, and the default font's SDF outline reach.
     const cog_text_data *data = data_of(scene_world, first);
@@ -323,17 +334,19 @@ static void rebuilding(void) {
     CHECK_EQ_UINT(mesh.id, mesh_of(scene_world, first).id);
     CHECK(was_drawn(first));
 
-    // Another text, of the other font, takes its glyph mesh and material.
+    // Another text, of the other font, takes its glyph mesh and its font's atlas.
     text_component(scene_world, first)->text = elsewhere;
     CHECK(cog_test_step());
     CHECK_EQ_UINT(mesh_of(scene_world, third).id, mesh_of(scene_world, first).id);
     CHECK_EQ_UINT(material_of(scene_world, third).id, material_of(scene_world, first).id);
+    CHECK_EQ_UINT(other_atlas, bound_texture(first));
     CHECK_EQ_UINT(built, scene_text_meshes_built());
     // hello's mesh, held by no entity, went with the update.
     CHECK(gone(mesh));
     CHECK_EQ_UINT(1, errors_logged);
 
-    // Removing cog_text takes its glyph mesh, its material and its cog_text_data away; a material of its own stays.
+    // Removing cog_text takes its glyph mesh, its material, its atlas and its cog_text_data away; a material of its own
+    // stays.
     cog_material custom = cog_material_create(cog_new_resource_id(),
                                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/text"),
                                                                    .blend = COG_GFX_BLEND_ALPHA});
@@ -350,6 +363,8 @@ static void rebuilding(void) {
     CHECK_EQ_UINT(0, mesh_of(scene_world, first).id);
     CHECK_EQ_UINT(0, material_of(scene_world, first).id);
     CHECK(!data_of(scene_world, first));
+    CHECK_EQ_UINT(0, bound_texture(first));
+    CHECK_EQ_UINT(0, bound_texture(second));
     CHECK(gone(of_second));
     CHECK_EQ_UINT(2, errors_logged);
 
@@ -753,13 +768,12 @@ TEST(the_text_colour_multiplies_it_and_an_outline_surrounds_sdf_glyphs_clamped_t
 
 // ---- a custom text material
 
-// cog:shaders/text's glyphs, drawn in the tint of its instance component, through its CogText's alpha.
+// cog:shaders/text's glyphs, sampled from the font's atlas in group 3, which scene binds, drawn in the tint of its
+// instance component, through its CogText's alpha.
 static const char tinted_text_wgsl[] =
     "#include cog:wgsl/scene\n"
     "#include cog:wgsl/text\n"
     "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-    "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
-    "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct Glyph {\n"
     "    @builtin(position) position: vec4f,\n"
     "    @location(0) uv: vec2f,\n"
@@ -771,7 +785,7 @@ static const char tinted_text_wgsl[] =
     "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(g: Glyph) -> @location(0) vec4f {\n"
-    "    let sample = textureSample(atlas_texture, atlas_sampler, g.uv, g.page).r;\n"
+    "    let sample = textureSample(cog_atlas, cog_atlas_sampler, g.uv, g.page).r;\n"
     "    return vec4f(instances[cog_slot(g.instance)].rgb, cog_text_color(cog_text(g.instance), sample).a);\n"
     "}\n";
 
@@ -783,13 +797,6 @@ static void drawing_custom(void) {
     cog_material custom = cog_material_create(
         cog_new_resource_id(),
         &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA, .instance_component = tint});
-    cog_material_set_binding(custom, "atlas_texture",
-                             (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
-    cog_material_set_binding(custom, "atlas_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_create(
-                                                 cog_new_resource_id(),
-                                                 &(cog_gfx_sampler_desc){.filter = COG_GFX_FILTER_LINEAR,
-                                                                         .address = COG_GFX_ADDRESS_CLAMP})});
     cog_gfx_text text = text_in(font, "H", &size_32);
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
     const float green[4] = {0, 1, 0, 1};
@@ -820,7 +827,7 @@ TEST_CHILD(draws_custom) {
     run_offscreen(body_drawing_custom);
 }
 
-TEST(a_custom_text_material_stays_through_the_update_reading_its_own_fields_and_the_entitys_cogtext) {
+TEST(a_custom_text_material_stays_through_the_update_reading_its_own_fields_the_entitys_cogtext_and_group_3s_atlas) {
     struct test_child child;
     SPAWN(draws_custom, &child);
     check_child(&child);

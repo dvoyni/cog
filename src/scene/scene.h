@@ -11,14 +11,27 @@
 #include <stdint.h>
 
 // Scene's components' ids (architecture.md, ECS, Components), registered at the first cog_scene_create in the process,
-// in this order, its public ones, which cog.h's id functions give, then entity, its own: 0 before.
+// in this order, its public ones, which cog.h's id functions give, then entity and atlas, its own: 0 before.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, so cog_world_transform
-    // once derived, its scene_gpu_entity, which cog_scene_update derives after packing its animations.
-    cog_component entity;
+    // once derived, its scene_gpu_entity, which cog_scene_update derives after packing its animations; and on each
+    // entity drawing a sprite or a text, its scene_atlas, which cog_scene_update derives with its cog_sprite_data or
+    // cog_text_data.
+    cog_component entity, atlas;
 } scene_component_ids;
+
+// The atlas an entity's sprite or text draws from, as render binds it in group 3 for the entity's batch
+// (architecture.md, Scene, Sprites and Text): its texture as cog_atlas, and the embedded sampler of its filter,
+// clamping to its edges, as cog_atlas_sampler, nearest for pixel art and pixel fonts.
+typedef struct scene_atlas {
+    cog_gfx_texture texture;
+    cog_gfx_sampler sampler;
+} scene_atlas;
+
+// atlas's scene_atlas. The update's.
+scene_atlas scene_atlas_of(cog_gfx_atlas atlas);
 
 extern scene_component_ids scene_components;
 
@@ -394,8 +407,7 @@ bool scene_material_ready(cog_material material, cog_component *instance_compone
 COG_THREADSAFE uint32_t scene_instance_components(cog_component *components, uint32_t capacity);
 
 // Sets the binding named name in material's group 1 to bind, which sets one of its four members, replacing one of that
-// name: for the materials scene keeps, such as each sprite material's "atlas_texture" and "atlas_sampler" (api.md,
-// Resources), and what cog_material_set_binding does once it has checked its arguments. name and bind's data are
+// name: what cog_material_set_binding does once it has checked its arguments. name and bind's data are
 // copied. From any thread, applied on the main thread at step 2 of the next frame, or at once inside the render
 // callback, as material changes are; a material destroyed first keeps nothing. Nothing for 0 silently, and for a stale
 // handle, failing call. On a material whose id still loads, it is held until the id's create puts the material, then
@@ -408,15 +420,13 @@ COG_THREADSAFE void scene_material_set_binding(cog_material material, const char
 // stale handle, failing call. The main thread's.
 cog_gfx_bind scene_material_binding(cog_material material, const char *name, const char *call);
 
-// The material scene keeps for drawing atlas with shader, made the first time it is asked for and kept for good: alpha
-// blending, writing no depth, instance_component as its instance component, and the atlas's texture, with the embedded
-// sampler of the atlas's filter clamping to its edges, bound as "atlas_texture" and "atlas_sampler". A sprite entity's
-// for its sprite's atlas, with none, a text entity's for its font's (architecture.md, Scene, Sprites and Text). The
-// update's.
-cog_material scene_atlas_material(cog_gfx_atlas atlas, cog_gfx_shader shader, cog_component instance_component,
-                                  const char *call);
+// The material scene keeps for drawing sprites or texts with shader, made the first time it is asked for and kept for
+// good: alpha blending, writing no depth, with no bindings nor instance component of its own, since render binds each
+// batch's atlas in group 3: cog:shaders/sprite's for sprite entities with no material of their own, cog:shaders/text's
+// for text entities (architecture.md, Scene, Sprites and Text). The update's.
+cog_material scene_kept_material(cog_gfx_shader shader);
 
-// Whether material is one of those scene_atlas_material made, which a node's own material is not.
+// Whether material is one of those scene_kept_material made, which a node's own material is not.
 bool scene_material_kept(cog_material material);
 
 // Sets material's group 1 bindings into the pass begun, each at the @binding its shader declares its name at in group
@@ -542,6 +552,7 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_SPRITE,     // cog_sprite_data, optional
     SCENE_MIRROR_TEXT,       // cog_text_data, optional
     SCENE_MIRROR_DRAW_ORDER, // cog_draw_order, optional
+    SCENE_MIRROR_ATLAS,      // scene_atlas, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes.
