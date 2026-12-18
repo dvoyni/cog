@@ -1,15 +1,17 @@
 // Windows' mouse: the position in client-area pixels from the top left with its change as the delta, the delta from raw
 // input while the cursor is locked, the five buttons with the mouse captured while one is down, wheel notches, and a
-// focus loss releasing the buttons (api.md, Input; architecture.md, Input: Mouse). The window procedure is handed the
-// messages Windows would send it, and WM_INPUT's raw input is a stand-in's; on CI's disposable runner alone, SendInput
-// moves, clicks and scrolls as a mouse would. cog_test_run runs once per process, so each test runs its body in a
-// child, on a fake surface, so no GPU device is made.
+// focus loss releasing the buttons, each listed in the ordered events, the focus loss as cancels (api.md, Input;
+// architecture.md, Input: Mouse). The window procedure is handed the messages Windows would send it, and WM_INPUT's raw
+// input is a stand-in's; on CI's disposable runner alone, SendInput moves, clicks and scrolls as a mouse would.
+// cog_test_run runs once per process, so each test runs its body in a child, on a fake surface, so no GPU device is
+// made.
 
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -94,10 +96,11 @@ static void give_focus(bool focused) {
     SendMessageW(cog_window(), WM_ACTIVATE, focused ? WA_ACTIVE : WA_INACTIVE, 0);
 }
 
-// Moves read the position and its change from the last as the delta, the first placing the mouse with none; while a
-// button holds the capture, a move outside the client area reads there too.
+// Moves read the position and its change from the last as the delta, the first placing the mouse with none, and each is
+// listed; while a button holds the capture, a move outside the client area reads there too.
 
 static cog_vec2 first_position, first_delta, moved_position, moved_delta, outside_position, still_delta;
+static char first_events[128], moved_events[128], outside_events[128];
 
 static int body_moving(void *) {
     cog_test_step();
@@ -105,14 +108,17 @@ static int body_moving(void *) {
     cog_test_step();
     first_position = cog_get_mouse_position();
     first_delta = cog_get_mouse_delta();
+    describe_input_events(first_events, sizeof first_events);
     send_move(61, 22);
     send_move(70, 25);
     cog_test_step();
     moved_position = cog_get_mouse_position();
     moved_delta = cog_get_mouse_delta();
+    describe_input_events(moved_events, sizeof moved_events);
     send_move(-5, 300);
     cog_test_step();
     outside_position = cog_get_mouse_position();
+    describe_input_events(outside_events, sizeof outside_events);
     cog_test_step();
     still_delta = cog_get_mouse_delta();
     return 0;
@@ -128,6 +134,9 @@ TEST_CHILD(win32_mouse_moves) {
     check_vec2((cog_vec2){30, -5}, moved_delta);
     check_vec2((cog_vec2){-5, 300}, outside_position);
     check_vec2((cog_vec2){}, still_delta);
+    CHECK_EQ_STR("move left 40,30 mouse", first_events);
+    CHECK_EQ_STR("move left 61,22 mouse | move left 70,25 mouse", moved_events);
+    CHECK_EQ_STR("move left -5,300 mouse", outside_events);
 }
 
 TEST(wm_mousemove_reads_the_client_area_pixel_from_the_top_left_and_its_change_since_the_last_update_as_the_delta) {
@@ -370,9 +379,10 @@ TEST(locked_raw_input_is_registered_and_its_motion_reads_as_the_delta_while_the_
     check_child(&child);
 }
 
-// A focus loss releases every button still down.
+// A focus loss releases every button still down, listed as cancels.
 
 static button_read left_before_loss, back_before_loss, left_after_loss, back_after_loss;
+static char events_before_loss[128], events_after_loss[128];
 
 static int body_losing_focus_with_buttons_down(void *) {
     give_focus(true);
@@ -381,10 +391,12 @@ static int body_losing_focus_with_buttons_down(void *) {
     cog_test_step();
     left_before_loss = read_button(COG_MOUSE_LEFT);
     back_before_loss = read_button(COG_MOUSE_BACK);
+    describe_input_events(events_before_loss, sizeof events_before_loss);
     give_focus(false);
     cog_test_step();
     left_after_loss = read_button(COG_MOUSE_LEFT);
     back_after_loss = read_button(COG_MOUSE_BACK);
+    describe_input_events(events_after_loss, sizeof events_after_loss);
     return 0;
 }
 
@@ -395,9 +407,11 @@ TEST_CHILD(win32_mouse_releases_on_a_focus_loss) {
     CHECK(left_before_loss.down && back_before_loss.down);
     CHECK(!left_after_loss.down && left_after_loss.released);
     CHECK(!back_after_loss.down && back_after_loss.released);
+    CHECK_EQ_STR("press left 0,0 mouse | press back 0,0 mouse", events_before_loss);
+    CHECK_EQ_STR("cancel left 0,0 mouse | cancel back 0,0 mouse", events_after_loss);
 }
 
-TEST(a_focus_loss_releases_every_mouse_button_still_down) {
+TEST(a_focus_loss_releases_every_mouse_button_still_down_listed_as_cancels) {
     struct test_child child;
     SPAWN(win32_mouse_releases_on_a_focus_loss, &child);
     check_child(&child);

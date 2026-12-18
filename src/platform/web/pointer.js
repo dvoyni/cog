@@ -75,9 +75,9 @@ cogImports.watch_canvas_pointer = () => {
     moveMouse(event);
     setMouseButton(event, false);
   });
-  // A cancelled finger is lifted.
+  // A cancelled finger is lifted as cancelled.
   canvas.addEventListener("pointercancel", (event) => {
-    if (isTouch(event)) liftFinger(event);
+    if (isTouch(event)) tellInput(() => game.exports.cog_web_touch_cancel(event.pointerId));
   });
 
   canvas.addEventListener("wheel", (event) => {

@@ -335,9 +335,10 @@ bool cog_android_read_key(const cog_android_key_event *event) {
 // The pointer ids down, a bit each: Android's are below 32.
 static uint32_t pointers_down;
 
-static void lift_every_pointer(void) {
+// Every pointer down is cancelled, its up never to come.
+static void cancel_every_pointer(void) {
     for (uint32_t id = 0; id < 32; id++)
-        if (pointers_down >> id & 1) cog_input_touch_up(id);
+        if (pointers_down >> id & 1) cog_input_touch_cancel(id);
     pointers_down = 0;
 }
 
@@ -351,7 +352,7 @@ void cog_android_read_motion(const cog_android_motion *motion) {
     switch (motion->action & AMOTION_EVENT_ACTION_MASK) {
     case AMOTION_EVENT_ACTION_DOWN:
         // A gesture starts with no pointer down, so any left from one whose end never came is lifted.
-        lift_every_pointer();
+        cancel_every_pointer();
         [[fallthrough]];
     case AMOTION_EVENT_ACTION_POINTER_DOWN:
         if (!indexed) return;
@@ -371,7 +372,7 @@ void cog_android_read_motion(const cog_android_motion *motion) {
         cog_input_touch_up(id);
         pointers_down &= ~(1u << id);
         return;
-    case AMOTION_EVENT_ACTION_CANCEL: lift_every_pointer(); return;
+    case AMOTION_EVENT_ACTION_CANCEL: cancel_every_pointer(); return;
     default: return; // hovers, scrolls and buttons
     }
 }
@@ -447,7 +448,7 @@ void cog_android_read_input(void) {
     pthread_mutex_lock(&queue.lock);
     if (queue.taken_back) {
         queue.taken_back = false;
-        lift_every_pointer();
+        cancel_every_pointer();
     }
     if (queue.given && !queue.attached) {
         AInputQueue_attachLooper(queue.given, ALooper_forThread(), ALOOPER_POLL_CALLBACK, read_waiting_input,
