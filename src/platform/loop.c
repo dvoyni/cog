@@ -259,6 +259,7 @@ void cog_loop_stop(void) {
     cog_file_wait_for_writes();
     cog_device_stop();
     cog_audio_stop();
+    cog_gfx_wait_for_gpu();
 }
 
 void cog_loop_suspend(void) {
