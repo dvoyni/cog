@@ -48,15 +48,6 @@ static const cog_mesh_layout glyph_layout = {
 // The terms of the CHANGED query, in order.
 enum { TEXT_TERM, MESH_TERM, MATERIAL_TERM, DATA_TERM };
 
-static const cog_term changed_terms[] = {
-    [TEXT_TERM] = {COG_TEXT, COG_TERM_READONLY | COG_TERM_CHANGED},
-    [MESH_TERM] = {COG_MESH, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [MATERIAL_TERM] = {COG_MATERIAL, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-    [DATA_TERM] = {COG_TEXT_DATA, COG_TERM_READONLY | COG_TERM_OPTIONAL},
-};
-
-static const cog_term removed_terms[] = {{COG_TEXT, COG_TERM_REMOVED}};
-
 // The glyph mesh of a text.
 typedef struct glyph_mesh {
     cog_gfx_text text;
@@ -93,6 +84,15 @@ uint64_t scene_text_meshes_built(void) {
 }
 
 scene_texts *scene_texts_make(cog_world world) {
+    const cog_term changed_terms[] = {
+        [TEXT_TERM] = {scene_components.text, COG_TERM_READONLY | COG_TERM_CHANGED},
+        [MESH_TERM] = {scene_components.mesh, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [MATERIAL_TERM] = {scene_components.material, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [DATA_TERM] = {scene_components.text_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+    };
+
+    const cog_term removed_terms[] = {{scene_components.text, COG_TERM_REMOVED}};
+
     scene_texts *system = cog_alloc_zero(sizeof *system);
     system->world = world;
     system->changed = cog_query_create(world, changed_terms, sizeof changed_terms / sizeof *changed_terms);
@@ -246,8 +246,9 @@ typedef struct derived {
 } derived;
 
 static derived derived_of(cog_world world, cog_entity entity) {
-    return (derived){cog_entity_read(world, entity, COG_MESH), cog_entity_read(world, entity, COG_MATERIAL),
-                     cog_entity_read(world, entity, COG_TEXT_DATA)};
+    return (derived){cog_entity_read(world, entity, scene_components.mesh),
+                     cog_entity_read(world, entity, scene_components.material),
+                     cog_entity_read(world, entity, scene_components.text_data)};
 }
 
 // "cog:shaders/text": embedded, so loaded for good.
@@ -263,11 +264,11 @@ static bool strip(scene_texts *system, cog_command_buffer buffer, cog_entity ent
     glyph_mesh *glyphs = find(system, held_by(system, entity));
     hold(system, entity, (cog_gfx_text){});
     bool any = false;
-    if (has.data) cog_command_buffer_remove(buffer, &entity, 1, COG_TEXT_DATA), any = true;
+    if (has.data) cog_command_buffer_remove(buffer, &entity, 1, scene_components.text_data), any = true;
     if (has.mesh && glyphs && has.mesh->id == glyphs->mesh.id)
-        cog_command_buffer_remove(buffer, &entity, 1, COG_MESH), any = true;
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh), any = true;
     if (has.material && scene_material_kept(*has.material))
-        cog_command_buffer_remove(buffer, &entity, 1, COG_MATERIAL), any = true;
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.material), any = true;
     return any;
 }
 
@@ -299,26 +300,26 @@ static bool derive(scene_texts *system, cog_command_buffer buffer, cog_entity en
     if (!glyphs->mesh.id) {
         *waits = true;
         if (!has.mesh) return false;
-        cog_command_buffer_remove(buffer, &entity, 1, COG_MESH);
+        cog_command_buffer_remove(buffer, &entity, 1, scene_components.mesh);
         return true;
     }
     bool any = false;
     cog_text_data data = data_of(text, glyphs->font);
     bool same = has.data && !memcmp(has.data, &data, sizeof data);
     if (!same && has.data) {
-        *(cog_text_data *)cog_entity_write(system->world, entity, COG_TEXT_DATA) = data;
+        *(cog_text_data *)cog_entity_write(system->world, entity, scene_components.text_data) = data;
     } else if (!same) {
-        cog_command_buffer_add(buffer, &entity, 1, COG_TEXT_DATA, &data);
+        cog_command_buffer_add(buffer, &entity, 1, scene_components.text_data, &data);
         any = true;
     }
     if (!has.mesh || ((moved || !same) && has.mesh->id != glyphs->mesh.id)) {
-        cog_command_buffer_set_or_add(buffer, &entity, 1, COG_MESH, &glyphs->mesh);
+        cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.mesh, &glyphs->mesh);
         any = true;
     }
     if (!has.material || !has.material->id || scene_material_kept(*has.material)) {
         cog_material material = scene_atlas_material(cog_gfx_font_get_atlas(glyphs->font), text_shader(), 0, call);
         if (!has.material || has.material->id != material.id) {
-            cog_command_buffer_set_or_add(buffer, &entity, 1, COG_MATERIAL, &material);
+            cog_command_buffer_set_or_add(buffer, &entity, 1, scene_components.material, &material);
             any = true;
         }
     }
@@ -336,7 +337,7 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
             cog_entity entity = ecs_chunk_ids(chunks[i].base)[row];
             // A destroyed entity only lets go of its glyph mesh, and one given cog_text again since keeps what it has.
             if (!ecs_entity_record(world, entity)) hold(system, entity, (cog_gfx_text){});
-            else if (!cog_entity_read(system->world, entity, COG_TEXT))
+            else if (!cog_entity_read(system->world, entity, scene_components.text))
                 recorded |= strip(system, buffer, entity, derived_of(system->world, entity));
         }
     chunks = cog_query_chunks(system->changed, &count);
@@ -373,7 +374,7 @@ void scene_texts_update(scene_texts *system, cog_command_buffer buffer) {
     uint32_t waiting = scene_waiting_take(&system->waiting);
     for (uint32_t i = 0; i < waiting; i++) {
         cog_entity entity = system->waiting.entities[i];
-        const cog_text *text = cog_entity_read(system->world, entity, COG_TEXT);
+        const cog_text *text = cog_entity_read(system->world, entity, scene_components.text);
         bool waits;
         if (!text) continue;
         recorded |= derive(system, buffer, entity, text, derived_of(system->world, entity), &waits);

@@ -179,7 +179,8 @@ static cog_material lit(cog_vec3 base_color, cog_vec3 emissive, float metallic, 
 // An entity carrying light l, at position, turned by rotation; and l as the shader reads it.
 static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l) {
     const cog_transform transform = {position, rotation, {1, 1, 1}};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_LIGHT}, (const void *const[]){&transform, l}, 2);
+    make_entity((const cog_component[]){cog_transform_component(), cog_light_component()},
+                (const void *const[]){&transform, l}, 2);
     return (light){
         .type = l->type,
         .position = of(position),
@@ -196,7 +197,7 @@ static light add_light(cog_vec3 position, cog_quat rotation, const cog_light *l)
 // The scene, with an orthographic camera of layers at the origin clearing to blue, and ambient light.
 static void make_scene(uint32_t layers, cog_vec3 ambient) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    ((cog_camera *)cog_entity_write(scene_world, scene_camera, COG_CAMERA))->layers = layers;
+    ((cog_camera *)cog_entity_write(scene_world, scene_camera, cog_camera_component()))->layers = layers;
     cog_scene_set_ambient_light(scene, ambient);
 }
 
@@ -204,7 +205,7 @@ static void make_scene(uint32_t layers, cog_vec3 ambient) {
 static cog_entity square_of(float x, float y, float size, uint32_t layers, cog_material material) {
     cog_entity entity = square((cog_entity){}, x, y, material);
     transform_of(scene_world, entity)->scale = (cog_vec3){size, size, 1};
-    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){true, layers});
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){true, layers});
     return entity;
 }
 
@@ -430,8 +431,9 @@ static cog_entity square_mesh(float x, cog_mesh_layout layout, cog_material mate
     cog_mesh mesh = cog_mesh_create(cog_new_resource_id(), layout, (cog_bytes){vertices, size * sizeof(float)},
                                     COG_BYTES(indices));
     const cog_transform transform = {{x, 0, 0}, cog_quat_identity(), {40, 40, 1}};
-    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
-                       (const void *const[]){&transform, &mesh, &material}, 3);
+    return make_entity(
+        (const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
+        (const void *const[]){&transform, &mesh, &material}, 3);
 }
 
 static void texturing(void) {
@@ -449,7 +451,8 @@ static void texturing(void) {
     // A metallic-roughness texture: roughness 0.2 in G and metallic 1 in B, times the material's 1 and 1.
     static const uint8_t metal_smooth[4] = {0, 51, 255, 255};
     cog_material metal = lit((cog_vec3){0.8f, 0.6f, 0.4f}, (cog_vec3){}, 1, 1);
-    cog_material_set_binding(metal, "metallic_roughness_texture", (cog_gfx_bind){.texture = texture_of(1, metal_smooth)});
+    cog_material_set_binding(metal, "metallic_roughness_texture",
+                             (cog_gfx_bind){.texture = texture_of(1, metal_smooth)});
     square_of(-150, 0, 80, 1, metal);
     // A normal texture tilting the normal toward +X, the quad's tangent.
     static const uint8_t tilted[4] = {204, 128, 230, 255};
@@ -505,7 +508,7 @@ static void by_default(void) {
     make_scene(1, (cog_vec3){});
     const light sun = directional((cog_vec3){1, 0, 0}, -30, 2, 1);
     cog_entity entity = square_of(0, 0, 100, 1, (cog_material){});
-    CHECK(!cog_entity_read(scene_world, entity, COG_MATERIAL));
+    CHECK(!cog_entity_read(scene_world, entity, cog_material_component()));
     CHECK(settle_lit());
     PROBE(expect(0, 0, sunlit(&sun, mapped_normal(flat_texel), (d3){1, 1, 1}, 0, 1)),
           {AT(60, 0), BLUE});
@@ -561,7 +564,7 @@ static void customizing(void) {
     cog_gfx_shader custom = cog_gfx_shader_create(cog_new_resource_id(), custom_wgsl, nullptr, 0);
     cog_material custom_material = cog_material_create(cog_new_resource_id(), &(cog_material_desc){.shader = custom});
     square_mesh(-100, layout, lit_material);
-    put(scene_world, square_mesh(100, layout, custom_material), COG_VISIBILITY, &(cog_visibility){true, 2});
+    put(scene_world, square_mesh(100, layout, custom_material), cog_visibility_component(), &(cog_visibility){true, 2});
     probe_point points[10];
     int n = 0;
     for (int32_t dx = -30; dx <= 30; dx += 15) {

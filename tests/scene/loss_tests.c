@@ -29,7 +29,7 @@ static void keeping_what_scene_holds(void) {
     cog_gfx_texture texture = {cog_new_resource_id().id};
     scene_material_set_binding(material, "atlas_texture", (cog_gfx_bind){.texture = texture}, "test");
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
-    cog_entity entity = make_entity((const cog_component[]){COG_MATERIAL, sized_component(16)},
+    cog_entity entity = make_entity((const cog_component[]){cog_material_component(), sized_component(16)},
                                     (const void *const[]){&material, tint}, 2);
     CHECK(settle_shader(sprite));
 
@@ -133,13 +133,13 @@ static const float custom_fields[4] = {0.25f, 0.5f, 1, 1};
 static cog_entity quad(float x, float y, float side, uint32_t layers, cog_material material) {
     cog_entity entity = square((cog_entity){}, x, y, material);
     transform_of(scene_world, entity)->scale = (cog_vec3){side, side, 1};
-    put(scene_world, entity, COG_VISIBILITY, &(cog_visibility){true, layers});
+    put(scene_world, entity, cog_visibility_component(), &(cog_visibility){true, layers});
     return entity;
 }
 
 // An entity outside the tree drawing mesh at transform, with material, the default for {0}.
 static void solid(cog_mesh mesh, cog_transform transform, cog_material material) {
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL},
+    make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(), cog_material_component()},
                 (const void *const[]){&transform, &mesh, &material}, material.id ? 3 : 2);
 }
 
@@ -159,7 +159,8 @@ static void build_scene(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     const cog_transform at_origin = {{0, 0, 0}, cog_quat_identity(), {1, 1, 1}};
     const cog_light light = {.type = COG_LIGHT_DIRECTIONAL};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_LIGHT}, (const void *const[]){&at_origin, &light}, 2);
+    make_entity((const cog_component[]){cog_transform_component(), cog_light_component()},
+                (const void *const[]){&at_origin, &light}, 2);
     cog_quat turned = cog_quat_from_axis_angle(cog_vec3_normalize((cog_vec3){1, 1, 0}), 0.6f);
     // A cube under the default material, and a sphere under a lit material of the game's.
     solid(cog_mesh_get("cog:meshes/cube"), (cog_transform){{-260, 40, 0}, turned, {60, 60, 60}}, (cog_material){});
@@ -175,7 +176,8 @@ static void build_scene(void) {
                                .layers = 2,
                                .order = -1,
                                .clear_color = {0, 0, 0, 255}};
-    make_entity((const cog_component[]){COG_TRANSFORM, COG_CAMERA}, (const void *const[]){&at_origin, &second}, 2);
+    make_entity((const cog_component[]){cog_transform_component(), cog_camera_component()},
+                (const void *const[]){&at_origin, &second}, 2);
     quad(0, 0, 32, 2, unlit(1, 1, 0, (cog_gfx_texture){}));
     quad(-20, 40, 60, 1, unlit(1, 1, 1, mirror));
     // A custom material's entity, its fields its colour.
@@ -222,7 +224,7 @@ static bool pending(void) {
     uint32_t count = text_glyphs(glyphs);
     for (uint32_t i = 0; i < count; i++)
         if (glyphs[i].sprite.id && cog_gfx_sprite_get_state(glyphs[i].sprite) == COG_RESOURCE_PENDING) return true;
-    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, COG_MESH);
+    const cog_mesh *mesh = cog_entity_read(scene_world, yellow_text, cog_mesh_component());
     return !mesh || !scene_mesh_ready(*mesh, "test");
 }
 
@@ -302,7 +304,7 @@ static void drawing_again(bool twice) {
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
     // The tinted sprite's cog_sprite_data, its colour among it.
-    const cog_sprite_data *data = cog_entity_read(scene_world, tinted, COG_SPRITE_DATA);
+    const cog_sprite_data *data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data);
     cog_sprite_data sprite_data = *data;
 
@@ -324,7 +326,7 @@ static void drawing_again(bool twice) {
     CHECK(same_pixels(before, after));
     describe_draws(draws_after, sizeof draws_after, &instances);
     CHECK_EQ_STR(draws_before, draws_after);
-    data = cog_entity_read(scene_world, tinted, COG_SPRITE_DATA);
+    data = cog_entity_read(scene_world, tinted, cog_sprite_data_component());
     CHECK(data && memcmp(data, &sprite_data, sizeof sprite_data) == 0);
     CHECK(!memcmp(cog_entity_read(scene_world, custom, sized_component(16)), custom_fields, sizeof custom_fields));
     CHECK_EQ_STR("", cog_get_last_error());
