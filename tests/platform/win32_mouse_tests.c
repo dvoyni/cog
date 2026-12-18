@@ -228,9 +228,11 @@ TEST(each_of_the_five_buttons_reads_down_after_its_message_with_the_mouse_captur
 }
 
 // The wheel in notches, the deltas over WHEEL_DELTA: 120 and 240 read 3 on Y, -60 reads -0.5, and a horizontal 120
-// reads 1 on X.
+// reads 1 on X; each turn is listed at the mouse's position, and Windows telling no precise device, -60's alone, a
+// fraction of a notch, as precise.
 
 static cog_vec2 wheel_away, wheel_half_toward, wheel_right, wheel_after;
+static char away_events[128], half_toward_events[128];
 
 static void send_wheel(UINT message, int16_t delta) {
     SendMessageW(cog_window(), message, MAKEWPARAM(0, (uint16_t)delta), pack_point(400, 300));
@@ -238,13 +240,16 @@ static void send_wheel(UINT message, int16_t delta) {
 
 static int body_scrolling(void *) {
     cog_test_step();
+    send_move(40, 30);
     send_wheel(WM_MOUSEWHEEL, 120);
     send_wheel(WM_MOUSEWHEEL, 240);
     cog_test_step();
     wheel_away = cog_get_mouse_wheel();
+    describe_input_events(away_events, sizeof away_events);
     send_wheel(WM_MOUSEWHEEL, -60);
     cog_test_step();
     wheel_half_toward = cog_get_mouse_wheel();
+    describe_input_events(half_toward_events, sizeof half_toward_events);
     send_wheel(WM_MOUSEHWHEEL, 120);
     cog_test_step();
     wheel_right = cog_get_mouse_wheel();
@@ -261,9 +266,11 @@ TEST_CHILD(win32_mouse_scrolls) {
     check_vec2((cog_vec2){0, -0.5f}, wheel_half_toward);
     check_vec2((cog_vec2){1, 0}, wheel_right);
     check_vec2((cog_vec2){}, wheel_after);
+    CHECK_EQ_STR("move left 40,30 mouse | wheel 0,1 at 40,30 mouse | wheel 0,2 at 40,30 mouse", away_events);
+    CHECK_EQ_STR("wheel 0,-0.5 at 40,30 mouse precise", half_toward_events);
 }
 
-TEST(wheel_deltas_of_120_and_240_read_3_notches_on_y_minus_60_reads_minus_half_and_a_horizontal_120_reads_1_on_x) {
+TEST(wheel_deltas_of_120_and_240_read_3_notches_on_y_minus_60_minus_half_and_precise_and_a_horizontal_120_1_on_x) {
     struct test_child child;
     SPAWN(win32_mouse_scrolls, &child);
     check_child(&child);

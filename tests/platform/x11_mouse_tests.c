@@ -1,8 +1,8 @@
 // Linux's mouse on X11, through XInput 2: scroll valuators' events fed through platform's private header, and under an
 // X server, XTest's motion read as the position in window pixels and its change, raw motion while the cursor is locked,
-// the five buttons, the wheel's buttons, and a focus loss releasing what is down, each listed in the ordered events,
-// the focus loss as cancels (api.md, Input; architecture.md, Input and Testing). cog_test_run runs once per process, so
-// each engine test runs its body in a child.
+// the five buttons, the wheel's buttons, and a focus loss releasing what is down, each listed in the ordered events, a
+// valuator's turn of a fraction of a notch as precise, the focus loss as cancels (api.md, Input; architecture.md, Input
+// and Testing). cog_test_run runs once per process, so each engine test runs its body in a child.
 //
 // XTest's motion and buttons act on the X server as the user's own mouse would, so those tests run only on CI's
 // disposable runner, where GITHUB_ACTIONS is "true", under its own Xvfb. The test's connection and cog's are two
@@ -99,6 +99,10 @@ TEST_CHILD(x11_mouse_scrolls_by_valuators) {
     feed_emulated_click(7);
     cog_input_snapshot();
     check_vec2((cog_vec2){1.5f, -3}, cog_get_mouse_wheel());
+    // X11 tells no precise device, so each turn is listed precise where it holds a fraction of a notch.
+    char events[256];
+    describe_input_events(events, sizeof events);
+    CHECK_EQ_STR("move left 50,60 mouse | wheel 0,-3 at 50,60 mouse | wheel 1.5,0 at 50,60 mouse precise", events);
     // Entering the window, the next values set where the changes count from again; a button not emulated counts.
     feed(XI_Enter, &(XIEnterEvent){.evtype = XI_Enter, .deviceid = 2, .sourceid = 11});
     feed_motion(2, (const int[]){2, 3}, (double[]){400, -20});
@@ -123,7 +127,7 @@ TEST_CHILD(x11_mouse_scrolls_by_valuators) {
     CHECK_EQ_INT(2, fed_queries);
 }
 
-TEST(x11_xi2_scroll_valuators_fed_add_their_change_over_the_increment_and_their_emulated_buttons_add_nothing) {
+TEST(x11_xi2_scroll_valuators_fed_add_their_change_over_the_increment_precise_in_fractions_emulated_buttons_nothing) {
     struct test_child child;
     SPAWN(x11_mouse_scrolls_by_valuators, &child);
     check_child(&child);

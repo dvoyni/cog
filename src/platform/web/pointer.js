@@ -28,7 +28,8 @@ const tellInput = (call) =>
     return true;
   });
 
-// Wheel deltas in notches by their delta mode, as SDL counts them: 100 pixels, 3 lines or an 80th of a page each.
+// Wheel deltas in notches by their delta mode, as SDL counts them: 100 pixels, 3 lines or an 80th of a page each. A
+// delta in pixels is precise.
 const notchesPerDelta = [1 / 100, 1 / 3, 80];
 
 // Once, as the window opens.
@@ -83,7 +84,8 @@ cogImports.watch_canvas_pointer = () => {
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     const notches = notchesPerDelta[event.deltaMode] ?? notchesPerDelta[0];
-    tellInput(() => game.exports.cog_web_mouse_wheel(event.deltaX * notches, -event.deltaY * notches));
+    const precise = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    tellInput(() => game.exports.cog_web_mouse_wheel(event.deltaX * notches, -event.deltaY * notches, precise));
   }, { passive: false });
 
   // The right button opens no context menu, nor does a long touch; the middle button starts no autoscroll, and back

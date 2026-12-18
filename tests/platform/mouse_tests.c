@@ -1,7 +1,7 @@
 // The mouse: moves the system measured itself, recorded with their own delta, and on macOS AppKit's events posted to
 // the application's own queue: the position in window pixels, the delta, also while the cursor is locked, five buttons
-// and wheel notches, the moves and buttons listed in the ordered events (api.md, Input; architecture.md, Input: Mouse).
-// cog_test_run runs once per process, so each engine test runs its body in a child.
+// and wheel notches, the moves, buttons and turns listed in the ordered events (api.md, Input; architecture.md, Input:
+// Mouse). cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -244,15 +244,29 @@ TEST(each_of_the_five_buttons_posted_down_and_up_reads_pressed_and_released_as_i
 }
 
 // The wheel in notches, +Y away from the user and +X to the right: a line a notch, a precise device's ten points a
-// notch, and natural scrolling's inverted deltas turned back.
+// notch, and natural scrolling's inverted deltas turned back; each turn listed at the mouse, precise where its deltas
+// are.
 
 static cog_vec2 away, sideways, inverted, precise, none;
+static bool away_listed, precise_listed;
+
+// Whether the step listed turns of notches 0,y on Y alone, at the mouse, precise where said.
+static bool turns_listed(int turns, float y, bool precise_turns) {
+    char events[256], expected[256] = "";
+    describe_input_events(events, sizeof events);
+    cog_vec2 at = cog_get_mouse_position();
+    for (int i = 0; i < turns; i++)
+        snprintf(expected + strlen(expected), sizeof expected - strlen(expected), "%swheel 0,%g at %g,%g mouse%s",
+                 i ? " | " : "", (double)y, (double)at.x, (double)at.y, precise_turns ? " precise" : "");
+    return strcmp(events, expected) == 0;
+}
 
 static int body_scrolling(void *) {
     cog_test_step();
     cog_macos_post_scroll(40, 30, 0, 1, false, false);
     cog_test_step();
     away = cog_get_mouse_wheel();
+    away_listed = turns_listed(1, 1, false);
     cog_macos_post_scroll(40, 30, -1, 0, false, false);
     cog_test_step();
     sideways = cog_get_mouse_wheel();
@@ -263,6 +277,7 @@ static int body_scrolling(void *) {
     cog_macos_post_scroll(40, 30, 0, 5, true, false);
     cog_test_step();
     precise = cog_get_mouse_wheel();
+    precise_listed = turns_listed(2, 0.5f, true);
     cog_test_step();
     none = cog_get_mouse_wheel();
     return 0;
@@ -275,9 +290,11 @@ TEST_CHILD(posts_scrolls) {
     check_vec2((cog_vec2){1, 1}, inverted);
     check_vec2((cog_vec2){0, 1}, precise);
     check_vec2((cog_vec2){}, none);
+    CHECK(away_listed);
+    CHECK(precise_listed);
 }
 
-TEST(a_posted_line_away_reads_0_1_a_sideways_line_reads_in_x_and_two_precise_half_lines_read_0_1) {
+TEST(a_posted_line_away_reads_0_1_a_sideways_line_reads_in_x_and_two_precise_half_lines_read_0_1_listed_precise) {
     SKIP_UNLESS_POSTING();
     struct test_child child;
     SPAWN(posts_scrolls, &child);

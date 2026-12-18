@@ -182,7 +182,7 @@ void cog_test_mouse_button_up(cog_mouse_button button) {
 }
 
 void cog_test_mouse_wheel(cog_vec2 notches) {
-    if (in_body(__func__)) cog_input_mouse_wheel(notches);
+    if (in_body(__func__)) cog_input_mouse_wheel(notches, cog_input_wheel_turned_a_fraction(notches));
 }
 
 void cog_test_touch_down(uint64_t id, cog_vec2 position) {

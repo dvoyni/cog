@@ -353,13 +353,16 @@ COG_API COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled)
 // Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
 // listed once, mouse set. A focus loss cancels every key, button and finger held, as does a cancelled touch its finger,
 // and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
-// the system's repeats and its release, and typed text comes between them as the system types it.
+// the system's repeats and its release, and typed text comes between them as the system types it. A wheel's turn is the
+// mouse's, at its position; precise where the system says it comes from a precise device, as macOS, Wayland and the web
+// do, and elsewhere where it turned a fraction of a notch.
 typedef enum cog_input_event_kind {
     COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
     COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
     COG_INPUT_KEY_PRESS, COG_INPUT_KEY_REPEAT, COG_INPUT_KEY_RELEASE,
     COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
     COG_INPUT_TEXT,             // typed text
+    COG_INPUT_WHEEL,            // a turn of the wheel, by notches
 } cog_input_event_kind;
 
 typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
@@ -373,6 +376,8 @@ typedef struct cog_input_event {
     uint8_t modifiers;   // cog_modifier bits in force
     uint16_t key;        // a key event's cog_key
     const char *text;    // typed text's UTF-8, terminated, control characters dropped; NULL for the other kinds
+    cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
+    bool precise;        // the wheel's turn came from a precise device, such as a trackpad
 } cog_input_event;
 
 COG_API COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
