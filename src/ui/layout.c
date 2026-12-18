@@ -44,6 +44,7 @@ void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text
 // An element's values along one axis, each finite and known.
 typedef struct axis {
     bool automatic, start, end, keep; // AUTO, its edges at the start and the end set, and KEEP
+    bool scrolls;                     // whether it is a scroll area along it
     bool whole;                       // whether its lengths are rounded to whole pixels, all in pixels then
     float exact, share, least, least_share, most, most_share;
     float padding_start, padding_end; // no less than 0
@@ -155,6 +156,7 @@ static axis axis_of(const ui_item *item, uint32_t axis_index, bool *logged) {
         .start = !item->in_line && (element->flags & start),
         .end = !item->in_line && (element->flags & end),
         .keep = element->flags & (axis_index == X ? COG_UI_KEEP_WIDTH : COG_UI_KEEP_HEIGHT),
+        .scrolls = element->flags & (axis_index == X ? COG_UI_SCROLL_X : COG_UI_SCROLL_Y),
         .exact = value[EXACT],
         .share = value[SHARE],
         .least = positive(value[LEAST]),
@@ -755,8 +757,10 @@ static void measure_strips(ui_item *items, uint32_t i, uint32_t axis_index, floa
 
 // Fits the strips of the grid items[i] along the axis at axis_index into room, its content length, with gap between,
 // and finds where each starts: room to spare is added to each by its length, in equal shares where none has any, and a
-// shortfall is taken from each by its room above its least; then made whole pixels where whole says lengths are.
-static void fit_strips(ui_item *items, uint32_t i, uint32_t axis_index, float room, float gap, bool whole) {
+// shortfall is taken from each by its room above its least, but in a scroll area along the axis, scrolls says; then
+// made whole pixels where whole says lengths are. Their lengths and the gaps between them, summed.
+static float fit_strips(ui_item *items, uint32_t i, uint32_t axis_index, float room, float gap, bool whole,
+                       bool scrolls) {
     uint32_t cells = fill_strips(items, i, axis_index), held = strips_held(&items[i], axis_index, cells);
     uint32_t total = items[i].strips[axis_index];
     float free = room - gap * (float)(total - 1), used = 0, above = 0;
@@ -767,17 +771,20 @@ static void fit_strips(ui_item *items, uint32_t i, uint32_t axis_index, float ro
     EACH_HOLDER(items, i, held, index) {
         ui_item *holder = &items[index];
         if (used < free) holder->strip_length = used == 0 ? free / (float)total : holder->strip_length * free / used;
+        else if (used > free && scrolls) continue;
         else if (used > free && above <= used - free) holder->strip_length = holder->strip_least;
         else if (used > free)
             holder->strip_length -= (holder->strip_length - holder->strip_least) * (used - free) / above;
     }
     uint32_t first = cell_from(items, i, i + 1);
     if (whole) round_together(items, i, first, held, next_cell, held_length, axis_index);
-    float start = 0;
+    float start = 0, extent = gap * (float)(total - 1);
     EACH_HOLDER(items, i, held, index) {
         items[index].strip_start = start;
         start += items[index].strip_length + gap;
+        extent += items[index].strip_length;
     }
+    return extent;
 }
 
 // ---- lines
@@ -877,7 +884,8 @@ static void lay_line(ui_item *items, uint32_t first, uint32_t end, const axis *p
     }
     float gaps = parent->gap * (float)(count - 1);
     if (total < room - gaps) stretch_line(items, first, end, axis_index, room - gaps - total);
-    if (total > room - gaps) shrink_line(items, first, end, axis_index, room - gaps);
+    // A scroll area's content is never shrunk along the axis it scrolls.
+    if (total > room - gaps && !parent->scrolls) shrink_line(items, first, end, axis_index, room - gaps);
     if (parent->whole) round_together(items, end, first, count, next_in_line, box_length, axis_index);
     float used = gaps;
     EACH_IN_LINE(items, first, end, child) used += length_of(&items[child], axis_index);
@@ -896,10 +904,13 @@ static void lay_line(ui_item *items, uint32_t first, uint32_t end, const axis *p
 // Sizes and places item along the axis at axis_index where it shares its room with no sibling: in its parent's
 // content box, its cell or a root's area, from origin and containing long, its shares of that, and in its line, from
 // origin too and line long, its parent of parent_layout aligning its children by parent_align; on a baseline shared at
-// ascent from origin where it sits on one at its own sitting.
+// ascent from origin where it sits on one at its own sitting. Never shrunk where unshrunk says its line is the visible
+// box of an area scrolling along the axis.
 static void lay_across(ui_item *item, uint32_t axis_index, float origin, float containing, float line,
-                       uint8_t parent_layout, uint8_t parent_align, float ascent, float sitting, bool *logged) {
+                       uint8_t parent_layout, uint8_t parent_align, float ascent, float sitting, bool unshrunk,
+                       bool *logged) {
     axis along = axis_of(item, axis_index, logged);
+    along.keep |= unshrunk;
     uint8_t alignment = alignment_across(&along, parent_align, parent_layout, axis_index);
     float room = sitting >= 0 ? line - (ascent - sitting) : line;
     float length = across_length(item, &along, axis_index, containing, room, alignment);
@@ -928,8 +939,8 @@ static void lay_lines_across(ui_item *items, uint32_t i, uint8_t layout, const a
             above += holder->strip_length - holder->strip_least;
         }
         if (layout == COG_UI_VERTICAL) {
-            // Columns never widen into room to spare, as a grid's do.
-            if (shortfall > 0) {
+            // Columns never widen into room to spare, as a grid's do, and are never narrowed in a scroll area.
+            if (shortfall > 0 && !parent->scrolls) {
                 EACH_LINE(items, i, first, end) {
                     ui_item *holder = &items[first];
                     float spare = holder->strip_length - holder->strip_least;
@@ -947,7 +958,7 @@ static void lay_lines_across(ui_item *items, uint32_t i, uint8_t layout, const a
         EACH_IN_LINE(items, first, end, child) {
             float sitting = shared.shared ? sitting_baseline(&items[child], parent->align, logged) : -1;
             lay_across(&items[child], axis_index, position, room, line, layout, parent->align, shared.ascent, sitting,
-                       logged);
+                       parent->scrolls && !breaks, logged);
         }
         position += line + parent->gap;
     }
@@ -988,8 +999,8 @@ static float ratio_content(const ui_item *item, uint32_t axis_index, float other
 // The height item has before any width, in its room, its parent's content length or its whole box's where it floats,
 // its parent being of parent_layout: one set on it, held within its limits and, across its parent, shrunk or stretched
 // into a room known; or one two opposite edges give in a room known. -1 where none is known: a share of a room not
-// known, or AUTO.
-static float height_before_widths(const ui_item *item, uint8_t parent_layout, bool *logged) {
+// known, or AUTO. Never shrunk where unshrunk says its room is the visible box of an area scrolling along Y.
+static float height_before_widths(const ui_item *item, uint8_t parent_layout, bool unshrunk, bool *logged) {
     axis along = axis_of(item, Y, logged);
     float room = item->room[Y];
     if (along.start && along.end) {
@@ -1002,7 +1013,7 @@ static float height_before_widths(const ui_item *item, uint8_t parent_layout, bo
     if (length < 0 || floats(item) || room < 0 || parent_layout == COG_UI_VERTICAL || parent_layout == COG_UI_GRID)
         return length;
     if (along.stretch > 0 && !along.start) length = fmaxf(length, room);
-    if (length > room && !along.keep) length = room;
+    if (length > room && !along.keep && !unshrunk) length = room;
     return limit(length, least_in(&along, room), most_in(&along, room));
 }
 
@@ -1100,6 +1111,15 @@ static float ratio_width(ui_item *item, const axis *along, cog_gfx_text text, co
     return width;
 }
 
+// The width item's text wraps at: its content box's, or in an area scrolling along X, its content's where that is
+// wider, as long as the text asks to be.
+static float wrap_width(const ui_item *item) {
+    float width = item->box.content.w;
+    if (item->element->flags & COG_UI_SCROLL_X)
+        width = fmaxf(width, item->content[X] - (item->box.rect.w - item->box.content.w));
+    return width;
+}
+
 // Adds to *content and *least, along the axis at axis_index, what the text item shows needs: along X its line, or
 // wrapping its whole line or the width its ratio chose, at least its widest word; along Y its height at its content
 // box's width, which it is wrapped at first, written only where that is new, or where unwrapped says no width is final
@@ -1128,7 +1148,7 @@ static void count_text(ui_item *item, const axis *along, uint32_t axis_index, bo
         length = at_least = round_up(info.unwrapped_size.y * scale, along->whole);
         item->baseline = length > 0 ? round_up(info.baseline * scale, along->whole) : -1;
     } else {
-        float width = item->box.content.w / scale;
+        float width = wrap_width(item) / scale;
         if (wraps(item) && info.style.max_width != width) {
             cog_gfx_text_style style = info.style;
             style.max_width = width;
@@ -1159,9 +1179,11 @@ static void pad(ui_item *item, uint32_t axis_index, bool *logged) {
     float start = *rect_start(&item->box.rect, axis_index), length = *rect_length(&item->box.rect, axis_index);
     *rect_start(&item->box.content, axis_index) = start + along.padding_start;
     *rect_length(&item->box.content, axis_index) = positive(length - along.padding_start - along.padding_end);
-    // The block of its text sits in its content box by its alignment, a wrapped one as wide as the box.
+    *rect_start(&item->inner, axis_index) = *rect_start(&item->box.content, axis_index);
+    *rect_length(&item->inner, axis_index) = *rect_length(&item->box.content, axis_index);
+    // The block of its text sits in its content box by its alignment, a wrapped one as wide as it wraps.
     if (!text_of(item).id) return;
-    if (axis_index == X && wraps(item)) item->text_size[X] = item->box.content.w;
+    if (axis_index == X && wraps(item)) item->text_size[X] = wrap_width(item);
     float room = *rect_length(&item->box.content, axis_index);
     *rect_start(&item->text, axis_index) =
         *rect_start(&item->box.content, axis_index) + text_before(item, &along, axis_index, room);
@@ -1197,7 +1219,8 @@ static float count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool un
     content_least = positive(content_least);
     count_text(item, &values, axis_index, unwrapped, &content, &content_least, logged);
     item->content[axis_index] = content + values.padding_start + values.padding_end;
-    item->content_least[axis_index] = content_least + values.padding_start + values.padding_end;
+    // Along an axis it scrolls, its parent sees its content and nothing of its least, which is 0.
+    item->content_least[axis_index] = values.scrolls ? 0 : content_least + values.padding_start + values.padding_end;
     float from_ratio = ratio_content(item, axis_index, axis_index == X ? item->height_known : width, logged);
     if (from_ratio >= 0) item->content[axis_index] = from_ratio;
     float length = count(item, &values, axis_index);
@@ -1207,6 +1230,60 @@ static float count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool un
     }
     if (axis_index == Y) item->first_baseline = find_baseline(items, i, layout, &values, logged);
     return length;
+}
+
+// How far what items[i], a scroll area, holds reaches along the axis at axis_index from origin, its content box's
+// start, in pixels where its root rounds, its children placed there from it: as far as its children in its lines and
+// cells do, a grid's strips with their gaps, strips being how long those are, its text's block and its sprite, unless
+// it ignores it, one keeping its ratio as long as the ratio makes it from its content box across, where that is not
+// scrolled. What lies before the start reaches nothing.
+static float content_reach(const ui_item *items, uint32_t i, uint32_t axis_index, float origin, float strips,
+                           bool *logged) {
+    const ui_item *item = &items[i];
+    float reach = strips;
+    EACH_CHILD(items, i, child) {
+        if (floats(&items[child]) || items[child].left_out) continue;
+        cog_rect rect = items[child].box.rect;
+        reach = fmaxf(reach, *rect_start(&rect, axis_index) + *rect_length(&rect, axis_index) - origin);
+    }
+    reach = fmaxf(reach, item->text_size[axis_index]);
+    if (item->element->flags & COG_UI_IGNORE_SPRITE) return reach;
+    float visual = (axis_index == X ? item->visual.x : item->visual.y) * (item->pixels > 0 ? item->pixels : 1);
+    uint32_t across = axis_index == X ? COG_UI_SCROLL_Y : COG_UI_SCROLL_X;
+    if (item->visual_ratio > 0 && !(item->element->flags & across)) {
+        // Along X the height is not final yet: the one known before any width, else the content's.
+        axis along_y = axis_of(item, Y, logged);
+        float padding = along_y.padding_start + along_y.padding_end;
+        float height = item->height_known >= 0 ? item->height_known : item->content[Y];
+        float other = axis_index == X ? positive(height - padding) : item->box.content.w;
+        visual = axis_index == X ? other * item->visual_ratio : other / item->visual_ratio;
+    }
+    return isfinite(visual) && visual > 0 ? fmaxf(reach, visual) : reach;
+}
+
+// Settles the position of items[i], a scroll area along the axis at axis_index, its children placed from origin, its
+// content box's start, room long, as if it were at its start: finds how far it can go, what its content reaches past
+// room, but for arithmetic's hair, holds its position within that, and moves its children but those that float, its
+// text's block and what it shows by the position on whole pixels, where its root rounds.
+static void settle_scroll(ui_item *items, uint32_t i, uint32_t axis_index, float origin, float room, float strips,
+                          bool *logged) {
+    ui_item *item = &items[i];
+    float scale = item->pixels > 0 ? item->pixels : 1;
+    float reach = content_reach(items, i, axis_index, origin, strips, logged);
+    float hidden = reach - room > STICK_OUT ? reach - room : 0;
+    float *range = axis_index == X ? &item->range.x : &item->range.y;
+    float *position = axis_index == X ? &item->scroll.x : &item->scroll.y;
+    float *scrolled = axis_index == X ? &item->scrolled.x : &item->scrolled.y;
+    *range = hidden / scale;
+    *position = cog_clamp(*position, 0, *range);
+    float moved = item->pixels > 0 ? roundf(*position * scale) : *position;
+    *scrolled = moved / scale;
+    EACH_CHILD(items, i, child) {
+        if (!floats(&items[child]) && !items[child].left_out) *rect_start(&items[child].box.rect, axis_index) -= moved;
+    }
+    *rect_start(&item->text, axis_index) -= moved;
+    *rect_start(&item->inner, axis_index) = origin - moved;
+    *rect_length(&item->inner, axis_index) = fmaxf(room, reach);
 }
 
 // Sizes and places items[i]'s children along the axis at axis_index in its content box, and those that float in its
@@ -1220,6 +1297,7 @@ static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, cog_re
     axis parent = axis_of(&items[i], axis_index, logged);
     float origin = *rect_start(&items[i].box.content, axis_index);
     float room = *rect_length(&items[i].box.content, axis_index);
+    float strips = 0; // how long a grid's strips are with their gaps
     EACH_CHILD(items, i, child) {
         if (floats(&items[child]))
             lay_floating(&items[child], axis_index, *rect_start(&items[i].box.rect, axis_index),
@@ -1230,13 +1308,13 @@ static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, cog_re
         if (axis_index == X && !element->columns && !element->rows &&
             fabsf(items[i].box.rect.w - asked_length(&items[i], &parent, X, &least)) > HAIR)
             choose_shape(items, i, room, logged);
-        fit_strips(items, i, axis_index, room, parent.gap, parent.whole);
+        strips = fit_strips(items, i, axis_index, room, parent.gap, parent.whole, parent.scrolls);
         strip_walk walk = {cell_from(items, i, i + 1), 0};
         uint32_t cell = 0;
         EACH_CELL(items, i, child) {
             const ui_item *holder = &items[holder_of(items, i, axis_index, cell++, &walk)];
             lay_across(&items[child], axis_index, origin + holder->strip_start, holder->strip_length,
-                       holder->strip_length, layout, parent.align, 0, -1, logged);
+                       holder->strip_length, layout, parent.align, 0, -1, false, logged);
         }
     } else if ((int)axis_index == main_axis(layout)) {
         if (layout == COG_UI_HORIZONTAL && breaks_lines(items, i, layout, logged))
@@ -1245,6 +1323,7 @@ static void lay_children(ui_item *items, uint32_t i, uint32_t axis_index, cog_re
     } else {
         lay_lines_across(items, i, layout, &parent, axis_index, origin, room, logged);
     }
+    if (parent.scrolls) settle_scroll(items, i, axis_index, origin, room, strips, logged);
     EACH_CHILD(items, i, child) {
         if (items[child].left_out) continue;
         stay_on_screen(&items[child], axis_index, area);
@@ -1270,7 +1349,7 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
     items[0].room[Y] = free_root ? -1 : area.h;
     items[0].in_line = free_root;
     items[0].left_out = items[0].starts_line = false;
-    items[0].height_known = height_before_widths(&items[0], COG_UI_OVERLAY, logged);
+    items[0].height_known = height_before_widths(&items[0], COG_UI_OVERLAY, false, logged);
     for (uint32_t i = 0; i < length; i++) {
         uint8_t layout = layout_of(&items[i], logged);
         const cog_ui_element *element = items[i].element;
@@ -1293,7 +1372,10 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
             if (layout == COG_UI_GRID) inside = -1;
             EACH_CHILD(items, i, child) items[child].room[axis_index] = floats(&items[child]) ? known : inside;
         }
-        EACH_CHILD(items, i, child) items[child].height_known = height_before_widths(&items[child], layout, logged);
+        // A child of an area scrolling along Y is not shrunk into it, but into a line its wrapping horizontal breaks.
+        bool unshrunk = (element->flags & COG_UI_SCROLL_Y) && !(layout == COG_UI_HORIZONTAL && (element->flags & COG_UI_WRAP));
+        EACH_CHILD(items, i, child)
+            items[child].height_known = height_before_widths(&items[child], layout, unshrunk, logged);
     }
     // Then each axis, widths before heights, so a height can follow the final width: what each counts towards its
     // parent, children first, along X its height with nothing wrapped too, then the final lengths and places, parents
@@ -1316,18 +1398,28 @@ void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged) {
         } else if (floats(&items[0])) {
             lay_floating(&items[0], axis_index, origin, room, 0, logged);
         } else {
-            lay_across(&items[0], axis_index, origin, room, room, COG_UI_OVERLAY, 0, 0, -1, logged);
+            lay_across(&items[0], axis_index, origin, room, room, COG_UI_OVERLAY, 0, 0, -1, false, logged);
         }
         stay_on_screen(&items[0], axis_index, area);
         pad(&items[0], axis_index, logged);
-        for (uint32_t i = 0; i < length; i++)
-            if (!items[i].left_out && items[i].children > 0) lay_children(items, i, axis_index, area, logged);
+        // A scroll area with nothing inside still scrolls what it shows.
+        const uint32_t scrolling = axis_index == X ? COG_UI_SCROLL_X : COG_UI_SCROLL_Y;
+        for (uint32_t i = 0; i < length; i++) {
+            if (axis_index == X) {
+                items[i].range = items[i].scrolled = (cog_vec2){0, 0};
+                // Along an axis it does not scroll, it is at its start.
+                if (!(items[i].element->flags & COG_UI_SCROLL_X)) items[i].scroll.x = 0;
+                if (!(items[i].element->flags & COG_UI_SCROLL_Y)) items[i].scroll.y = 0;
+            }
+            if (!items[i].left_out && (items[i].children > 0 || (items[i].element->flags & scrolling)))
+                lay_children(items, i, axis_index, area, logged);
+        }
     }
     // Back from pixels to units.
     if (free_root) return;
     for (uint32_t i = 0; i < length; i++) {
-        cog_rect *rects[] = {&items[i].box.rect, &items[i].box.content, &items[i].text};
-        for (uint32_t r = 0; r < 3; r++)
+        cog_rect *rects[] = {&items[i].box.rect, &items[i].box.content, &items[i].text, &items[i].inner};
+        for (uint32_t r = 0; r < 4; r++)
             *rects[r] = (cog_rect){rects[r]->x / pixels, rects[r]->y / pixels, rects[r]->w / pixels,
                                    rects[r]->h / pixels};
     }
