@@ -13,11 +13,13 @@
 // new keyboard or keymap, which setxkbmap sends several of, and after one where it told of a new group. Without those
 // libraries, or XKB, keys show their US labels, which is logged once.
 //
-// While text input is on, each key going down and up goes to IBus (ibus.c), and while IBus counts as gone, each key
-// going down, a held key's repeats included, is typed through keyboard.c's Compose state, both with the modifiers and
-// group in force, which XKB's state events keep in the server's state as they change, as Qt's xcb code keeps it.
-// Without the server's keymap, no text is typed. Turning text input on looks IBus up again; turning it off lets IBus
-// go and drops a sequence in progress, as x11_window.c drops it when the focus goes.
+// While text input is on, each key going down and up goes to IBus (ibus.c), which reads it once it answers, and while
+// IBus counts as gone, each key is read at once and each going down, a held key's repeats included, is typed through
+// keyboard.c's Compose state, both with the modifiers and group in force, which XKB's state events keep in the
+// server's state as they change, as Qt's xcb code keeps it. Without the server's keymap, no text is typed. Turning
+// text input on looks IBus up again; turning it off lets IBus go and drops a sequence in progress, as x11_window.c
+// drops it when the focus goes. IBus places its candidates at the candidate area's caret, in the root window's pixels,
+// sent again as the window moves.
 
 #include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
@@ -25,6 +27,7 @@
 #include "platform/platform.h"
 
 #include <dlfcn.h>
+#include <math.h>
 #include <stdio.h>
 
 // libX11-xcb's and libxkbcommon-x11's functions cog calls, as Xlib-xcb.h and xkbcommon-x11.h 1.13.3 declare them,
@@ -65,6 +68,9 @@ static struct {
     xcb_connection_t *xcb;   // the window's connection, as xcb's; NULL until xkbcommon-x11 set XKB up on it
     int32_t device;          // the core keyboard's XInput device
     struct xkb_state *state; // the server's, with its keymap, as last read; kept as XKB tells of a new state
+    bool area_set;           // the candidate area is known
+    cog_rect area;           // the candidate area, in window pixels, and its caret in from its left
+    float caret_x;
 } keyboard = {.xkb_event_base = -1};
 
 // Loads xkbcommon-x11 and libX11-xcb, once: NULL, or why they could not, the same each time.
@@ -170,12 +176,12 @@ static bool is_repeat_release(const XKeyEvent *released) {
 static void read_key(const XKeyEvent *event) {
     bool down = event->type == KeyPress;
     if (!down && !keyboard.detectable && is_repeat_release(event)) return;
+    // IBus, where it holds the key, reads it as it answers; else the key is read, and, while text input is on, a key
+    // cog names no key for too, typed through Compose after it, so the ordered events list its text after its press.
+    if (keyboard.state && cog_ibus_hold_key(keyboard.state, event->keycode, down)) return;
+    bool typing = keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state;
     cog_input_key(cog_linux_key_of_xkb_keycode(event->keycode), down);
-    // A key cog names no key for types too: through IBus where it answers, else through Compose, after the key, so the
-    // ordered events list its text after its press.
-    if (keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state &&
-        !cog_ibus_hold_key(keyboard.state, event->keycode, down) && down)
-        cog_linux_type_key(keyboard.state, event->keycode);
+    if (typing && down) cog_linux_type_key(keyboard.state, event->keycode);
 }
 
 void cog_x11_read_keyboard_event(const XEvent *event) {
@@ -209,11 +215,31 @@ void cog_x11_follow_keyboard_changes(void) {
     }
 }
 
+void cog_x11_place_candidates(void) {
+    if (!keyboard.area_set || keyboard.kind == COG_TEXT_INPUT_OFF) return;
+    Display *connection = cog_x11_connection();
+    int x = 0, y = 0;
+    Window child;
+    if (!cog_xlib.XTranslateCoordinates(connection, cog_x11_window(), DefaultRootWindow(connection),
+                                        (int)lroundf(keyboard.area.x + keyboard.caret_x), (int)lroundf(keyboard.area.y),
+                                        &x, &y, &child))
+        return;
+    cog_ibus_place_candidates(x, y, 1, (int32_t)lroundf(keyboard.area.h), false);
+}
+
 void cog_x11_apply_text_input(const cog_window_changes *changes) {
+    if (changes->text_input_area_set) {
+        keyboard.area_set = true;
+        keyboard.area = changes->text_input_area;
+        keyboard.caret_x = changes->text_input_caret_x;
+        cog_x11_place_candidates();
+    }
     if (!changes->text_input_set || changes->text_input == keyboard.kind) return;
     keyboard.kind = changes->text_input;
     if (keyboard.kind != COG_TEXT_INPUT_OFF) {
         cog_ibus_turn_on(keyboard.kind);
+        // Where the window moved while text input was off.
+        cog_x11_place_candidates();
         return;
     }
     cog_ibus_turn_off();

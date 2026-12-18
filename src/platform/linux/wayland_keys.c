@@ -14,13 +14,16 @@
 // rate changes or the keyboard leaves; a key that does not repeat, such as Shift, leaves the repeat going.
 // The repeats due are given as each frame's events have been read.
 //
-// While text input is on, each key going down and up, and each repeat, goes to IBus (ibus.c), and where IBus does not
-// hold it, a key going down is typed through keyboard.c's Compose state. Where IBus counts as gone, the seat's
-// text-input-v3 is enabled while the keyboard is in the window and the text input has entered it, and the text its
-// input method commits is typed at the done that applies it; its preedit is not drawn, and nothing is deleted around
-// the cursor, since cog tells the input method no text around it. Keys its input method passes over still come as keys,
-// typed through Compose. Turning text input off disables text-input-v3, lets IBus go and drops a Compose sequence in
-// progress, as the keyboard's leave drops it.
+// While text input is on, each key going down and up, and each repeat, goes to IBus (ibus.c), which reads it once it
+// answers; where IBus does not hold it, the key is read at once and, going down, typed through keyboard.c's Compose
+// state. IBus places its candidates at the candidate area's caret, in the window's pixels. Where IBus counts as gone,
+// the seat's text-input-v3 is enabled while the keyboard is in the window and the text input has entered it; at the
+// done that applies them, the text its input method commits is typed and its preedit given as the composition, and
+// nothing is deleted around the cursor, since cog tells the input method no text around it. The candidate area's caret
+// goes to set_cursor_rectangle, in surface-local units, after each enable, which resets it, and as it changes. Keys
+// its input method passes over still come as keys, typed through Compose. Turning text input off types the preedit out
+// and disables text-input-v3, as any disable does, lets IBus go and drops a Compose sequence in progress, as the
+// keyboard's leave drops it.
 
 // mmap's MAP_PRIVATE, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
@@ -42,6 +45,7 @@ cog_wayland_text_input_calls cog_wayland_text_input_requests = {
     .enable = zwp_text_input_v3_enable,
     .disable = zwp_text_input_v3_disable,
     .set_content_type = zwp_text_input_v3_set_content_type,
+    .set_cursor_rectangle = zwp_text_input_v3_set_cursor_rectangle,
     .commit = zwp_text_input_v3_commit,
 };
 
@@ -54,6 +58,12 @@ static struct {
     bool text_input_entered;   // text-input-v3 has entered the window
     cog_text_input text_input_kind; // the kind text-input-v3 is enabled with, COG_TEXT_INPUT_OFF while disabled
     char *committed;           // what text-input-v3 committed since its last done, from cog_alloc; NULL for nothing
+    char *preedit;             // the preedit since its last done, from cog_alloc; NULL for none
+    uint32_t preedit_start, preedit_end; // its caret or range, in bytes
+    char *composition;         // the preedit as the last done applied it, from cog_alloc; NULL for none
+    bool area_set;             // the candidate area is known
+    cog_rect area;             // the candidate area, in window pixels, and its caret in from its left
+    float caret_x;
     struct {
         int32_t rate;           // repeats a second; 0 for none
         double delay;           // seconds before the first
@@ -64,14 +74,36 @@ static struct {
     } repeat;
 } keyboard;
 
-// Types the key of evdev code going down, a repeat included, or up, while text input is on: through IBus where it
-// holds the key, else through Compose going down; called after the key is read, so the ordered events list its text
-// after its press.
-static void type_key(uint32_t code, bool down) {
+// Reads the key of evdev code going down, a repeat included, or up: through IBus where it holds the key, else at once
+// and, while text input is on, typed through Compose going down after it, so the ordered events list its text after
+// its press.
+static void read_key(uint32_t code, bool down) {
     xkb_keycode_t keycode = code + cog_linux_xkb_keycode_offset;
-    if (keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state && !cog_ibus_hold_key(keyboard.state, keycode, down) &&
-        down)
-        cog_linux_type_key(keyboard.state, keycode);
+    if (keyboard.state && cog_ibus_hold_key(keyboard.state, keycode, down)) return;
+    bool typing = keyboard.kind != COG_TEXT_INPUT_OFF && keyboard.state;
+    cog_input_key(cog_linux_key_of_evdev_code(code), down);
+    if (typing && down) cog_linux_type_key(keyboard.state, keycode);
+}
+
+// The candidate area's caret, a pixel wide, sent to text-input-v3 in surface-local units, the window's pixels over its
+// scale, where it is known: its commit is the caller's.
+static void send_cursor_rectangle(void) {
+    if (!keyboard.area_set) return;
+    float scale = cog_wayland_scale();
+    if (scale <= 0) scale = 1;
+    float x = (keyboard.area.x + keyboard.caret_x) / scale, y = keyboard.area.y / scale;
+    cog_wayland_text_input_requests.set_cursor_rectangle(cog_wayland_text_input, (int32_t)floorf(x),
+                                                         (int32_t)floorf(y), 1,
+                                                         (int32_t)ceilf(keyboard.area.h / scale));
+}
+
+// The preedit the last done applied typed out, as text-input-v3 is disabled, and the composition ended.
+static void type_out_preedit(void) {
+    if (!keyboard.composition) return;
+    cog_input_text(keyboard.composition);
+    cog_input_composition("", 0, 0);
+    cog_free(keyboard.composition);
+    keyboard.composition = nullptr;
 }
 
 // Enables text-input-v3 where IBus counts as gone, text input is on, the keyboard is in the window and the text input
@@ -86,6 +118,7 @@ static void follow_text_input(void) {
     bool was_enabled = keyboard.text_input_kind != COG_TEXT_INPUT_OFF;
     keyboard.text_input_kind = kind;
     if (!enable) {
+        type_out_preedit();
         cog_wayland_text_input_requests.disable(cog_wayland_text_input);
     } else {
         static const uint32_t purposes[] = {
@@ -101,6 +134,7 @@ static void follow_text_input(void) {
                             : ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE;
         if (!was_enabled) cog_wayland_text_input_requests.enable(cog_wayland_text_input);
         cog_wayland_text_input_requests.set_content_type(cog_wayland_text_input, hint, purposes[kind]);
+        if (!was_enabled) send_cursor_rectangle();
     }
     cog_wayland_text_input_requests.commit(cog_wayland_text_input);
 }
@@ -180,8 +214,7 @@ void cog_wayland_hear_key(uint32_t code, uint32_t state) {
                                                     .first_at = cog_hooks.clock() + keyboard.repeat.delay};
     else if (!down && code == keyboard.repeat.code)
         stop_repeat();
-    cog_input_key(cog_linux_key_of_evdev_code(code), down);
-    type_key(code, down);
+    read_key(code, down);
 }
 
 void cog_wayland_hear_modifiers(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
@@ -204,11 +237,7 @@ void cog_wayland_repeat_keys(void) {
     if (since_first < 0) return;
     // Counted from the first, so that no rounding builds up over a long hold.
     uint64_t due = (uint64_t)floor(since_first * keyboard.repeat.rate) + 1;
-    cog_key key = cog_linux_key_of_evdev_code(keyboard.repeat.code);
-    for (; keyboard.repeat.given_count < due; keyboard.repeat.given_count++) {
-        cog_input_key(key, true);
-        type_key(keyboard.repeat.code, true);
-    }
+    for (; keyboard.repeat.given_count < due; keyboard.repeat.given_count++) read_key(keyboard.repeat.code, true);
 }
 
 // ---- What text-input-v3 tells
@@ -222,6 +251,19 @@ void cog_wayland_hear_text_input_leave(void) {
     // The compositor ignores the text input's requests until it enters again, and it enters disabled.
     keyboard.text_input_entered = false;
     keyboard.text_input_kind = COG_TEXT_INPUT_OFF;
+    type_out_preedit();
+}
+
+void cog_wayland_hear_preedit_string(const char *text, int32_t begin, int32_t end) {
+    cog_free(keyboard.preedit);
+    keyboard.preedit = nullptr;
+    if (!text || !*text) return;
+    size_t size = strlen(text) + 1;
+    keyboard.preedit = cog_alloc(size);
+    memcpy(keyboard.preedit, text, size);
+    // No caret, both -1, puts it at the end; the shared input code clamps the rest.
+    keyboard.preedit_start = begin < 0 ? UINT32_MAX : (uint32_t)begin;
+    keyboard.preedit_end = end < 0 ? UINT32_MAX : (uint32_t)end;
 }
 
 void cog_wayland_hear_commit_string(const char *text) {
@@ -234,9 +276,16 @@ void cog_wayland_hear_commit_string(const char *text) {
 }
 
 void cog_wayland_hear_text_input_done(void) {
-    if (keyboard.committed && keyboard.text_input_kind != COG_TEXT_INPUT_OFF) cog_input_text(keyboard.committed);
+    if (keyboard.text_input_kind != COG_TEXT_INPUT_OFF) {
+        if (keyboard.committed) cog_input_text(keyboard.committed);
+        cog_input_composition(keyboard.preedit ? keyboard.preedit : "", keyboard.preedit_start, keyboard.preedit_end);
+        cog_free(keyboard.composition);
+        keyboard.composition = keyboard.preedit;
+        keyboard.preedit = nullptr;
+    }
     cog_free(keyboard.committed);
-    keyboard.committed = nullptr;
+    cog_free(keyboard.preedit);
+    keyboard.committed = keyboard.preedit = nullptr;
 }
 
 // ---- The listeners, which hand the events on for the window's surface
@@ -283,7 +332,9 @@ static void hear_text_input_leave(void *, struct zwp_text_input_v3 *, struct wl_
     cog_wayland_hear_text_input_leave();
 }
 
-static void hear_preedit_string(void *, struct zwp_text_input_v3 *, const char *, int32_t, int32_t) {}
+static void hear_preedit_string(void *, struct zwp_text_input_v3 *, const char *text, int32_t begin, int32_t end) {
+    cog_wayland_hear_preedit_string(text, begin, end);
+}
 
 static void hear_commit_string(void *, struct zwp_text_input_v3 *, const char *text) {
     cog_wayland_hear_commit_string(text);
@@ -330,6 +381,18 @@ void cog_wayland_follow_keyboard_capability(bool has_keyboard) {
 }
 
 void cog_wayland_apply_text_input(const cog_window_changes *changes) {
+    if (changes->text_input_area_set) {
+        keyboard.area_set = true;
+        keyboard.area = changes->text_input_area;
+        keyboard.caret_x = changes->text_input_caret_x;
+        // The caret, a pixel wide, in the window's pixels, as IBus's GTK client sends them on Wayland.
+        cog_ibus_place_candidates((int32_t)lroundf(keyboard.area.x + keyboard.caret_x),
+                                  (int32_t)lroundf(keyboard.area.y), 1, (int32_t)lroundf(keyboard.area.h), true);
+        if (keyboard.text_input_kind != COG_TEXT_INPUT_OFF) {
+            send_cursor_rectangle();
+            cog_wayland_text_input_requests.commit(cog_wayland_text_input);
+        }
+    }
     if (!changes->text_input_set || changes->text_input == keyboard.kind) return;
     keyboard.kind = changes->text_input;
     if (keyboard.kind != COG_TEXT_INPUT_OFF) {
