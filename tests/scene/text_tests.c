@@ -52,12 +52,12 @@ static const cog_color white = {255, 255, 255, 255};
 
 // entity's cog_text, which it carries, to write in place.
 static cog_text *text_component(cog_world world, cog_entity entity) {
-    return cog_entity_write(world, entity, COG_TEXT);
+    return cog_entity_write(world, entity, cog_text_component());
 }
 
 // entity's cog_text_data in world, NULL for none.
 static const cog_text_data *data_of(cog_world world, cog_entity entity) {
-    return cog_entity_read(world, entity, COG_TEXT_DATA);
+    return cog_entity_read(world, entity, cog_text_data_component());
 }
 
 // ---- with no device
@@ -337,12 +337,12 @@ static void rebuilding(void) {
     cog_material custom = cog_material_create(cog_new_resource_id(),
                                               &(cog_material_desc){.shader = cog_gfx_shader_get("cog:shaders/text"),
                                                                    .blend = COG_GFX_BLEND_ALPHA});
-    put(scene_world, second, COG_MATERIAL, &custom);
+    put(scene_world, second, cog_material_component(), &custom);
     CHECK(cog_test_step());
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
     cog_mesh of_second = mesh_of(scene_world, second);
-    put(scene_world, second, COG_TEXT, nullptr);
-    put(scene_world, first, COG_TEXT, nullptr);
+    put(scene_world, second, cog_text_component(), nullptr);
+    put(scene_world, first, cog_text_component(), nullptr);
     CHECK(cog_test_step());
     CHECK_EQ_UINT(0, mesh_of(scene_world, second).id);
     CHECK_EQ_UINT(custom.id, material_of(scene_world, second).id);
@@ -356,7 +356,7 @@ static void rebuilding(void) {
     // A stale text leaves the entity nothing, logged.
     cog_gfx_text stale = text_in(font, "stale", &size_32);
     cog_gfx_text_destroy(stale);
-    put(scene_world, second, COG_TEXT, &(cog_text){.text = stale, .color = white});
+    put(scene_world, second, cog_text_component(), &(cog_text){.text = stale, .color = white});
     CHECK(cog_test_step());
     CHECK(strstr(cog_get_last_error(), "cog_scene_update: ") && strstr(cog_get_last_error(), "is stale"));
     CHECK_EQ_UINT(3, errors_logged);
@@ -793,7 +793,7 @@ static void drawing_custom(void) {
     cog_gfx_text text = text_in(font, "H", &size_32);
     cog_entity entity = text_entity(scene_world, text, white, 0, 0);
     const float green[4] = {0, 1, 0, 1};
-    put(scene_world, entity, COG_MATERIAL, &custom);
+    put(scene_world, entity, cog_material_component(), &custom);
     put(scene_world, entity, tint, green);
     CHECK(settle_shader(shader));
     CHECK(settle_text(1));

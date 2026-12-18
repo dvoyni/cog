@@ -49,7 +49,7 @@ static cog_gfx_text text_of(cog_gfx_font in, const char *string, cog_gfx_text_st
 static cog_entity show(float x, float y, cog_text shown) {
     cog_transform at = {{x, y, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT},
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component()},
                                        (const void *[]){&at, &shown}, 2, &entity);
     return entity;
 }
@@ -160,8 +160,9 @@ static void add_wave(void) {
     cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),
                       .color = {120, 220, 255, 255}};
     wave_fields fields = {.amplitude = 6, .wavelength = 240, .speed = 0.5f};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_TRANSFORM, COG_TEXT, COG_MATERIAL, waving},
-                                       (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
+    cog_command_buffer_create_entities(
+        buffer, 1, (cog_component[]){cog_transform_component(), cog_text_component(), cog_material_component(), waving},
+        (const void *[]){&at, &shown, &wave, &fields}, 4, nullptr);
 }
 
 // The counter's text, updated each second by the update.
@@ -202,7 +203,7 @@ static bool place_caret(void) {
                         : (right_of(glyphs[at - 1]) + glyphs[at].rect.x) / 2;
     // Both blocks are one line of the same font, size and pivot, so they share a baseline; the bar's centre goes at x.
     float bar_centre = bar.rect.x + bar.rect.w / 2;
-    cog_transform *placed = cog_entity_write(world, caret, COG_TRANSFORM);
+    cog_transform *placed = cog_entity_write(world, caret, cog_transform_component());
     placed->position = (cog_vec3){caret_line_at.x + x - bar_centre, caret_line_at.y, 0};
     char label[48];
     snprintf(label, sizeof label, "caret after byte %u of %u", byte, (unsigned)strlen(caret_line));
@@ -233,7 +234,8 @@ int main(void) {
 
     // One unit is one pixel, the origin at the window's centre, +Y up.
     cog_camera view = {.projection = COG_CAMERA_ORTHOGRAPHIC, .clear_color = {24, 24, 40, 255}};
-    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){COG_CAMERA}, (const void *[]){&view}, 1, nullptr);
+    cog_command_buffer_create_entities(buffer, 1, (cog_component[]){cog_camera_component()}, (const void *[]){&view}, 1,
+                                       nullptr);
 
     add_sizes_colours_and_outlines();
     add_paragraphs();

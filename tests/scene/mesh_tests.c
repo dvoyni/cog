@@ -85,7 +85,8 @@ TEST(the_built_in_meshes_are_there_with_nothing_loaded) {
 // An entity picks which attribute a test material outputs by its instance component: a u32.
 static cog_entity pick(cog_mesh mesh, cog_material material, float x, float y, float size, uint32_t which) {
     const cog_transform transform = {{x, y, 0}, cog_quat_identity(), {size, size, size}};
-    return make_entity((const cog_component[]){COG_TRANSFORM, COG_MESH, COG_MATERIAL, sized_component(4)},
+    return make_entity((const cog_component[]){cog_transform_component(), cog_mesh_component(),
+                                               cog_material_component(), sized_component(4)},
                        (const void *const[]){&transform, &mesh, &material, &which}, 4);
 }
 

@@ -95,8 +95,8 @@ TEST(a_flipbook_of_no_frames_frames_of_several_atlases_a_stale_or_0_frame_or_no_
     EXPECT_ERROR(CREATE "frames[0] and frames[2] are of different atlases");
     EXPECT_ERROR(CREATE "resource 0x");
     cog_gfx_atlas atlas = make_atlas(), other = make_atlas(), doomed = make_atlas();
-    cog_gfx_sprite a = square_of(atlas, red_rgba), b = square_of(atlas, green_rgba), elsewhere = square_of(other, red_rgba),
-                   stale = square_of(doomed, red_rgba);
+    cog_gfx_sprite a = square_of(atlas, red_rgba), b = square_of(atlas, green_rgba),
+                   elsewhere = square_of(other, red_rgba), stale = square_of(doomed, red_rgba);
     cog_gfx_atlas_destroy(doomed);
     cog_resource res = cog_new_resource_id();
     cog_gfx_sprite frames[] = {a, b, elsewhere};
@@ -169,13 +169,13 @@ TEST(a_flipbook_of_a_frame_still_decoding_returns_its_handle_at_once_with_no_err
 // entity's bounds as its sprite places quad's, at the scene's update, from its cog_sprite_data and what it plays.
 static cog_box sprite_bounds(cog_scene scene, cog_world world, cog_entity entity, cog_box quad) {
     cog_scene_update(scene);
-    return scene_sprite_bounds(cog_entity_read(world, entity, COG_SPRITE_DATA),
-                               cog_entity_read(world, entity, COG_ANIMATION_STATE), quad, "test");
+    return scene_sprite_bounds(cog_entity_read(world, entity, cog_sprite_data_component()),
+                               cog_entity_read(world, entity, cog_animation_state_component()), quad, "test");
 }
 
 // Sets entity's cog_sprite to sprite at size, in white.
 static void show_sprite(cog_world world, cog_entity entity, cog_gfx_sprite sprite, cog_vec2 size) {
-    put(world, entity, COG_SPRITE, &(cog_sprite){sprite, size, {255, 255, 255, 255}});
+    put(world, entity, cog_sprite_component(), &(cog_sprite){sprite, size, {255, 255, 255, 255}});
 }
 
 TEST(a_sprite_entity_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_size_and_pivot_or_at_its_size) {
@@ -188,7 +188,8 @@ TEST(a_sprite_entity_playing_a_flipbook_is_bounded_by_every_frame_at_its_own_siz
     cog_scene scene = cog_scene_create(world);
     cog_command_buffer buffer = cog_world_get_command_buffer(world);
     cog_entity entity;
-    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){COG_TRANSFORM}, nullptr, 1, &entity);
+    cog_command_buffer_create_entities(buffer, 1, (const cog_component[]){cog_transform_component()}, nullptr, 1,
+                                       &entity);
     drain(world, buffer);
     show_sprite(world, entity, small, (cog_vec2){0, 0});
     const cog_box quad = {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}};
@@ -429,8 +430,10 @@ static void waiting(void) {
     __atomic_store_n(&cog_gfx_image_decodes_held, true, __ATOMIC_RELEASE);
     cog_gfx_atlas atlas = make_atlas(), other = make_atlas();
     cog_gfx_sprite own = square_of(atlas, yellow_rgba), green = square_of(atlas, green_rgba);
-    cog_gfx_sprite decoding = cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
-                   elsewhere = cog_gfx_atlas_insert_image(cog_new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
+    cog_gfx_sprite decoding =
+                       cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(quadrants_jpg), nullptr),
+                   elsewhere =
+                       cog_gfx_atlas_insert_image(cog_new_resource_id(), other, COG_BYTES(quadrants_jpg), nullptr);
     const uint8_t garbage[] = {0xff, 0xd8, 1, 2, 3};
     cog_gfx_sprite failing = cog_gfx_atlas_insert_image(cog_new_resource_id(), atlas, COG_BYTES(garbage), nullptr);
     static flipbook_of ready, mixed, broken;

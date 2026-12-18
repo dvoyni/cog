@@ -279,7 +279,7 @@ uint32_t cog_animation_get_flipbook_frame(cog_animation id, float time) {
 static bool state_of(cog_scene scene, cog_entity entity, cog_animation_state *state,
                      const cog_animation_state **carried, const char *call) {
     const void *value;
-    if (!scene_entity_get(scene, entity, COG_ANIMATION_STATE, &value, call)) return false;
+    if (!scene_entity_get(scene, entity, scene_components.animation_state, &value, call)) return false;
     *carried = value;
     *state = value ? *(const cog_animation_state *)value : (cog_animation_state){.current.speed = 1};
     return true;
@@ -314,7 +314,7 @@ static void play(cog_scene scene, cog_entity entity, cog_animation id, bool loop
     record.fade_length = fade ? fade_seconds : 0;
     float speed = record.current.speed;
     record.current = (cog_animation_track){id, (float)(time * speed), speed, loop};
-    scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
+    scene_entity_put(scene, entity, scene_components.animation_state, &record);
 }
 
 static void set_speed(cog_scene scene, cog_entity entity, float speed, const char *call) {
@@ -329,14 +329,14 @@ static void set_speed(cog_scene scene, cog_entity entity, float speed, const cha
     double time = cog_scene_get_time(scene);
     record.current.start = (float)(time * speed - into(&record.current, time));
     record.current.speed = speed;
-    scene_entity_put(scene, entity, COG_ANIMATION_STATE, &record);
+    scene_entity_put(scene, entity, scene_components.animation_state, &record);
 }
 
 static void stop(cog_scene scene, cog_entity entity, const char *call) {
     cog_animation_state record;
     const cog_animation_state *carried;
     if (state_of(scene, entity, &record, &carried, call) && carried)
-        scene_entity_put(scene, entity, COG_ANIMATION_STATE,
+        scene_entity_put(scene, entity, scene_components.animation_state,
                          &(cog_animation_state){.current.speed = record.current.speed});
 }
 
