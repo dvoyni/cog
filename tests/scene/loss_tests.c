@@ -3,9 +3,10 @@
 // material is made from is lost and requested again; and a scene of every kind of entity, each in a child stepping an
 // offscreen cog_test_run, draws the same pixels and the same draws once everything reads ready again after a loss, and
 // after a second loss taken during the recovery from the first: meshes under the default material, a lit and an unlit
-// entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, a text
-// entity, a camera rendering to a texture another entity shows, and debug lines and text. Its text entity never draws
-// part of its glyphs meanwhile, its glyph mesh made again in its handle once they are back, and nothing is logged.
+// entity, an entity of a custom material whose fields the game wrote, sprites from two atlases, one tinted, the
+// built-in white sprite in red, a text entity, a camera rendering to a texture another entity shows, and debug lines
+// and text. Its text entity never draws part of its glyphs meanwhile, its glyph mesh made again in its handle once they
+// are back, and nothing is logged.
 
 #include "gfx/gfx.h"
 #include "scene/scene.h"
@@ -69,7 +70,7 @@ static const char *const embedded_ids[] = {
     "cog:meshes/quad",          "cog:meshes/cube",           "cog:meshes/sphere",   "cog:materials/default",
     "cog:shaders/lit",          "cog:shaders/unlit",         "cog:shaders/sprite",  "cog:shaders/text",
     "cog:shaders/debug",        "cog:fonts/default",         "cog:textures/white",  "cog:textures/normal",
-    "cog:samplers/linear_clamp", "cog:samplers/nearest_clamp", "cog:samplers/linear_repeat",
+    "cog:samplers/linear_clamp", "cog:samplers/nearest_clamp", "cog:samplers/linear_repeat", "cog:sprites/white",
 };
 
 // A sheet: an sRGB atlas of the payload's filter, and 4×4 frames of solid colours in its sub-ids, white and green for
@@ -119,7 +120,7 @@ static void lost(void *) {
 
 // The entities the scene draws, as the inspection hook counts them: those of the main camera, and the one of the camera
 // rendering into the texture.
-constexpr uint32_t drawn_entities = 10;
+constexpr uint32_t drawn_entities = 11;
 
 // The yellow text entity, its string and style, the tinted sprite's entity, and the custom material's entity and the
 // fields its instance component holds.
@@ -192,6 +193,10 @@ static void build_scene(void) {
     write_sprite_color(scene_world, tinted, (cog_color){255, 0, 255, 255});
     sprite_entity(scene_world, cog_gfx_sprite_get("loss/linear#green"), (cog_vec2){40, 40}, 200, 40);
     sprite_entity(scene_world, cog_gfx_sprite_get("loss/nearest#blue"), (cog_vec2){40, 40}, 260, 40);
+    // The built-in white sprite, red.
+    cog_entity red =
+        sprite_entity(scene_world, cog_gfx_sprite_get("cog:sprites/white"), (cog_vec2){30, 20}, -120, -60);
+    write_sprite_color(scene_world, red, (cog_color){255, 0, 0, 255});
     // A yellow text, an entity outside the tree.
     yellow_text = text_entity(
         scene_world,
@@ -301,6 +306,7 @@ static void drawing_again(bool twice) {
     CHECK(read_whole_target(before));
     // The tinted sprite magenta, and the custom material's entity its fields' colour, in BGRA order.
     CHECK(probe_near(pixel_in(before, AT(140, 40)), (uint8_t[])MAGENTA, 0));
+    CHECK(probe_near(pixel_in(before, AT(-120, -60)), (uint8_t[])RED, 0));
     CHECK(probe_near(pixel_in(before, AT(60, 40)),
                      (uint8_t[]){255, srgb_byte(custom_fields[1]), srgb_byte(custom_fields[0]), 255}, 1));
     // The tinted sprite's cog_sprite_data, its colour among it.

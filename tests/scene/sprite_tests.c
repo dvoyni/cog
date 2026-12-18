@@ -1,11 +1,12 @@
 // Sprite entities and instance components (api.md, scene; architecture.md, Scene, Sprites and Instancing): what an
 // update derives from cog_sprite, the quad, the one sprite material, cog_sprite_data and the atlas it binds, and takes
-// away with it, a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, in this process;
+// away with it, a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, and the built-in
+// white sprite, in this process;
 // then, each in a child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite
 // with nearest filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space,
 // an entity's instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering,
-// a thousand sprites given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding,
-// all read back at probe pixels.
+// a thousand sprites given cog_sprite in one buffer drawn in one batch after one update, a sprite still decoding, and
+// the built-in white sprite drawn red at its size, all read back at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -327,6 +328,30 @@ TEST(the_embedded_sprite_shader_is_there_with_nothing_loaded) {
     CHECK_EQ_INT(COG_RESOURCE_READY, cog_get_resource_state("cog:shaders/sprite"));
 }
 
+TEST(the_white_sprite_is_placed_with_nothing_loaded_and_an_entity_given_it_is_derived_at_the_first_update) {
+    cog_gfx_sprite white = cog_gfx_sprite_get("cog:sprites/white");
+    CHECK(white.id != 0);
+    CHECK_EQ_UINT(white.id, cog_gfx_sprite_get("cog:sprites/white").id);
+    cog_gfx_sprite_info info = cog_gfx_sprite_get_info(white);
+    CHECK_EQ_INT(1, info.size.w);
+    CHECK_EQ_INT(1, info.size.h);
+    CHECK(info.atlas.id != 0);
+    cog_world world = cog_world_create();
+    cog_scene scene = cog_scene_create(world);
+    cog_entity entity = sprite_entity(world, white, (cog_vec2){40, 20}, 0, 0);
+    write_sprite_color(world, entity, (cog_color){255, 0, 0, 255});
+    cog_scene_update(scene);
+    CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, entity).id);
+    const cog_sprite_data *data = data_of(world, entity);
+    CHECK(data);
+    CHECK_EQ_FLOAT(40, data->size.x, 0);
+    CHECK_EQ_FLOAT(20, data->size.y, 0);
+    CHECK(memcmp(&(cog_color){255, 0, 0, 255}, &data->color, sizeof data->color) == 0);
+    CHECK_EQ_UINT(cog_gfx_atlas_get_texture(info.atlas).id, bound_texture(world, entity));
+    cog_scene_destroy(scene);
+    cog_world_destroy(world);
+}
+
 // ---- drawn offscreen, read back at probe pixels
 
 
@@ -546,6 +571,32 @@ TEST_CHILD(colors) {
 TEST(a_colour_multiplies_a_white_sprite_white_draws_it_as_it_is_and_a_change_of_sprite_keeps_the_colour) {
     struct test_child child;
     SPAWN(colors, &child);
+    check_child(&child);
+}
+
+// ---- the white sprite, a rectangle of its size in its colour
+
+static void drawing_white(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    cog_entity entity =
+        sprite_entity(scene_world, cog_gfx_sprite_get("cog:sprites/white"), (cog_vec2){40, 20}, 0, 0);
+    write_sprite_color(scene_world, entity, (cog_color){255, 0, 0, 255});
+    CHECK(settle_shader(cog_gfx_shader_get("cog:shaders/sprite")));
+    // 40 by 20 about the origin, red to its edges and nothing past them.
+    PROBE({AT(0, 0), RED}, {AT(-19, 9), RED}, {AT(19, -9), RED}, {AT(-19, -9), RED}, {AT(19, 9), RED},
+          {AT(-21, 0), BLACK}, {AT(21, 0), BLACK}, {AT(0, 11), BLACK}, {AT(0, -11), BLACK});
+}
+
+BODY(drawing_white)
+
+TEST_CHILD(draws_white) {
+    cog_on_render(render_scene, nullptr);
+    run_offscreen(body_drawing_white);
+}
+
+TEST(a_sprite_of_cog_sprites_white_in_red_draws_a_red_rectangle_of_its_size) {
+    struct test_child child;
+    SPAWN(draws_white, &child);
     check_child(&child);
 }
 
