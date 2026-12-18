@@ -739,11 +739,12 @@ typedef struct cog_gfx_font_metrics { float ascent, descent, line_height; } cog_
 typedef struct cog_gfx_text_glyph {
     cog_gfx_sprite sprite;        // 0 for spaces
     cog_rect       rect;          // in the block, in the units of size
-    uint32_t       byte_offset;   // into the text, for carets and selection
+    uint32_t       byte_offset;   // of its code point, into the text
 } cog_gfx_text_glyph;
 
 COG_API COG_THREADSAFE cog_gfx_font_metrics cog_gfx_font_get_metrics(cog_gfx_font font);
-// Glyph by glyph, for game-side UI: carets, selection, custom drawing. Returns the count, at most max_glyphs.
+// Glyph by glyph, for code drawing glyphs its own way; carets come from a text's caret calls. Returns the count, at
+// most max_glyphs.
 COG_API COG_THREADSAFE uint32_t             cog_gfx_font_layout_text(cog_gfx_font font, const char *text,
                                                                      const cog_gfx_text_style *style,
                                                                      cog_gfx_text_glyph *glyphs, uint32_t max_glyphs);
@@ -776,6 +777,17 @@ typedef struct cog_gfx_text_info {
     const char        *string;           // UTF-8, as last asked for; valid until its string changes or it is destroyed
 } cog_gfx_text_info;
 COG_API COG_THREADSAFE cog_gfx_text_info cog_gfx_text_get_info(cog_gfx_text text);   // a string is measured by making a text of it
+
+// Carets, on the layout a text draws, in its units, once READY, and all 0 before: they stand between its characters,
+// each a code point with the combining marks (Mn) after it, and at its end. An offset inside a character stands for
+// the character's start, and one past the end for the end. A caret is 0 wide, at the pen, as high as its line.
+typedef struct cog_gfx_text_line {
+    uint32_t first, last;   // its first and last caret places, the last before its line break, before its last space where it wraps, after its last character where it breaks inside a word, or at the text's end
+    uint32_t index;         // from 0 at the top
+} cog_gfx_text_line;
+COG_API COG_THREADSAFE cog_rect          cog_gfx_text_get_caret(cog_gfx_text text, uint32_t byte_offset);
+COG_API COG_THREADSAFE uint32_t          cog_gfx_text_get_offset_at(cog_gfx_text text, cog_vec2 point);   // the nearest caret place on the nearest line: its last past its end
+COG_API COG_THREADSAFE cog_gfx_text_line cog_gfx_text_get_line(cog_gfx_text text, uint32_t byte_offset);   // the line holding that caret
 
 typedef struct cog_gfx_slot { uint32_t group, binding; } cog_gfx_slot;
 
