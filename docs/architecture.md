@@ -779,6 +779,7 @@ Where a rule below is "Go's", it is the Go engine's UI as its design has it, `pl
 
 The object and the update:
 
+- ui's components, `cog_ui_element` and `cog_ui_box`, are public structs in `cog.h` with no fixed ids: ui registers them at the first `cog_ui_create` in the process, and `cog_ui_element_component()` and `cog_ui_box_component()` give their ids, 0 before it.
 - `cog_ui_create(scene)` makes one ui object over a scene, one per scene; whoever made it destroys it with `cog_ui_destroy` before its scene. Scene knows nothing of it. Destroying it leaves the entities as they are.
 - An update with UI runs, in order:
   1. `cog_ui_input(ui)`, which takes the update's input against the last layout and answers the interactions;
@@ -842,7 +843,7 @@ The element:
 
 What `cog_ui_update` derives, through its own buffer:
 
-- `cog_transform`'s **position alone.** Scale and rotation are the game's: layout ignores them, and the children follow them. `offset` slides the element after layout, unrounded.
+- `cog_transform`'s **position alone,** adding a transform of no rotation and a scale of 1 to an element that has none. Scale and rotation are the game's: layout ignores them, and the children follow them. `offset` slides the element after layout, unrounded.
 - `cog_sprite` or `cog_text`, from what the element shows, its colour times the `tint` of every element it is in, and its looks.
 - `cog_ui_box`, its rectangle in its root's space, +Y down from the root's top left, with its content box: the game reads it through a query and never writes it. It is stamped only where it changed.
 - `cog_ui_state { uint32_t states; }`: hovered, pressed, focused and editing, stamped only where they change, and kept out of the element so a hover marks no element changed.

@@ -1689,6 +1689,91 @@ COG_THREADSAFE void cog_scene_debug_text_2d(cog_scene scene, cog_vec2 target_pix
 void                cog_scene_set_debug_layers(cog_scene scene, uint32_t layers);
 ```
 
+## ui
+
+Layout and interaction for a game's interface on scene's tree. An element is an entity carrying `cog_ui_element` beside its `cog_node`, made, changed and destroyed through the game's own command buffers: ui has no elements, strings or creation calls of its own. Each update `cog_ui_update` lays the tree out and derives, through a command buffer of ui's own that it applies itself, what changed alone, so a still screen writes, stamps and uploads nothing. ui's calls are not thread-safe: the game calls them from its update, as scene's, never beside a walk or a render. See architecture.md, UI.
+
+```c
+typedef struct cog_ui { uint64_t id; } cog_ui;
+
+// One ui object over a scene, one per scene; {0} for a scene that cannot be used or has one already. The scene knows
+// nothing of it: whoever creates it destroys it, before its scene. Destroying it leaves the entities as they are.
+cog_ui cog_ui_create(cog_scene scene);
+void   cog_ui_destroy(cog_ui ui);
+// An update with UI: cog_ui_input, which takes the update's input against the last layout; the game, which reacts,
+// writes its elements and drains its buffers; cog_ui_update, which lays the tree out and derives; cog_scene_update.
+// Neither drains the game's buffers. cog_ui_update may run twice in an update.
+void   cog_ui_input(cog_ui ui);
+void   cog_ui_update(cog_ui ui);
+
+// ui's components' ids, which ui registers at the first cog_ui_create in the process; 0 before it:
+cog_component cog_ui_element_component(void);   // holds a cog_ui_element
+cog_component cog_ui_box_component(void);       // holds a cog_ui_box
+
+// An element's flags, each a role ui gives it:
+enum {
+    COG_UI_AUTO_WIDTH      = 1 << 0,    // as wide as its content
+    COG_UI_AUTO_HEIGHT     = 1 << 1,    // as high as its content
+    COG_UI_AUTO_SIZE       = COG_UI_AUTO_WIDTH | COG_UI_AUTO_HEIGHT,
+    COG_UI_LEFT            = 1 << 2,    // that edge is set, at edges and edges_share
+    COG_UI_RIGHT           = 1 << 3,
+    COG_UI_TOP             = 1 << 4,
+    COG_UI_BOTTOM          = 1 << 5,
+    COG_UI_FILL_X          = COG_UI_LEFT | COG_UI_RIGHT,   // both opposite edges set, giving the parent nothing
+    COG_UI_FILL_Y          = COG_UI_TOP | COG_UI_BOTTOM,
+    COG_UI_FILL            = COG_UI_FILL_X | COG_UI_FILL_Y,
+    COG_UI_WRAP            = 1 << 6,    // a horizontal breaks into lines, a vertical of a set height into columns, a text wraps
+    COG_UI_FLOATING        = 1 << 7,    // out of its parent's line
+    COG_UI_STAY_ON_SCREEN  = 1 << 8,    // floating, and slid back into its root's area once placed
+    COG_UI_COVER_SCREEN    = 1 << 9,    // a root that ignores the safe area
+    COG_UI_KEEP_WIDTH      = 1 << 10,   // never shrunk
+    COG_UI_KEEP_HEIGHT     = 1 << 11,
+    COG_UI_IGNORE_SPRITE   = 1 << 12,   // its sprite gives it no size and no ratio
+    COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
+};
+
+// Written by the game, beside cog_node. Sizes are in the world units of the camera its root is under. Zero is zero:
+// with no COG_UI_AUTO_* flag a size of 0 is 0, so a zeroed element is 0×0. An element whose parent is an orthographic
+// camera is a root, laid out in that camera's viewport, inside the window's safe area where the camera draws into the
+// window.
+typedef struct cog_ui_element {
+    cog_gfx_sprite sprite;                     // shows one or the other
+    cog_gfx_text   text;                       // the game's own: it makes, updates and destroys it
+    cog_color      color;
+    uint32_t       flags;                      // COG_UI_*
+    uint8_t        layout;                     // overlay, horizontal, vertical, grid; 0 = overlay
+    uint8_t        align_x, align_y;           // its children's
+    uint8_t        align_self_x, align_self_y; // its own; 0 = as its parent says
+    uint16_t       columns, rows;              // a grid's; 0 = it chooses
+    float          width, height, width_share, height_share;   // an exact value is added to its share of the parent
+    float          min_width, min_height, min_width_share, min_height_share;   // 0 = its content's
+    float          max_width, max_height, max_width_share, max_height_share;   // 0 = none
+    cog_insets     padding, edges, edges_share;
+    float          gap_x, gap_y, stretch_x, stretch_y;
+    float          aspect;                     // width to height; 0 = its sprite's
+    cog_vec2       pivot, offset;              // pivot: shares of its size; offset: slides it after layout
+} cog_ui_element;
+
+// Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
+// the top left of its root's area, under an orthographic camera its viewport's, and its content box, inside its
+// padding. Stamped only where it changed; removing cog_ui_element takes it away. ui also writes the position alone of
+// each element's cog_transform, adding one where it has none, from its box, turned over to +Y up; scale and rotation
+// stay the game's, and removing cog_ui_element leaves the transform.
+typedef struct cog_ui_box {
+    cog_rect rect;
+    cog_rect content;
+} cog_ui_box;
+
+COG_STATIC_ASSERT(sizeof(cog_ui_element) == 168 && offsetof(cog_ui_element, color) == 16 &&
+                  offsetof(cog_ui_element, flags) == 20 && offsetof(cog_ui_element, layout) == 24 &&
+                  offsetof(cog_ui_element, columns) == 30 && offsetof(cog_ui_element, width) == 36 &&
+                  offsetof(cog_ui_element, min_width) == 52 && offsetof(cog_ui_element, max_width) == 68 &&
+                  offsetof(cog_ui_element, padding) == 84 && offsetof(cog_ui_element, gap_x) == 132 &&
+                  offsetof(cog_ui_element, aspect) == 148 && offsetof(cog_ui_element, pivot) == 152 &&
+                  offsetof(cog_ui_element, offset) == 160, "cog_ui_element's layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
+```
+
 ## Tests
 
 Declared in `cog_test.h`, which includes `cog.h`. A test drives the engine one frame at a time in place of `cog_run`'s loop (see Testing in architecture.md). Offscreen, the window's getters read the target as a focused window at scale 1, all of it safe, the display getters give 0, keys show their US labels, and an injected resize resizes the target. A resize or focus injected that changes nothing delivers no event. A suspend runs its last update at the next step; one injected while suspended, or a resume while running or before that step, is ignored. Every build of the libraries has these calls, so games may test their own code with them. On Android, a plain executable run through `adb shell` runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs on cog's thread. Some Android GPU drivers, Mali's among them, crash in their static destructors when a process exits normally with its device alive, so a test program run there ends with `_Exit` once its output is flushed, as cog's harness does. On iOS, a plain executable, as `xcrun simctl spawn` runs one in the Simulator, runs offscreen tests only, and `cog_test_run` fails a windowed one, which needs an app, where it runs inside UIKit's launch, each step pumping the main run loop; there `cog_quit` does nothing, so `cog_test_step` never returns false. On the web, `cog_test_run` calls the body through JSPI, which Chrome and Edge have since 137: each step waits for the browser's next animation frame, and `cog_test_audio_render` for the browser to render the mix, and in a browser without JSPI the first of them traps. All are called from the test's body, on the thread `cog_test_run` calls it on, except `cog_test_lose_device`, which works from any thread and under `cog_run` too, so a game can bind it to a debug key.
