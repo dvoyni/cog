@@ -143,12 +143,13 @@ static bool gone(cog_mesh mesh) {
 static void drawing_hello(void) {
     make_scene_clearing_to((cog_color){0, 0, 255, 255});
     cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
-    text_entity(scene_world, text_in(font, "Hello", &size_32), white, 0, 0);
+    cog_gfx_text hello = text_in(font, "Hello", &size_32);
+    text_entity(scene_world, hello, white, 0, 0);
     CHECK(settle_text(1));
     CHECK_EQ_FLOAT(32, cog_gfx_font_get_face(font).raster_size, 0);
     cog_gfx_text_glyph glyphs[5];
     CHECK_EQ_UINT(5, cog_gfx_font_layout_text(font, "Hello", &size_32, glyphs, 5));
-    cog_vec2 stem = first_stroke(font, 'H', glyphs[0].rect, 32), measured = cog_gfx_font_measure_text(font, "Hello", &size_32);
+    cog_vec2 stem = first_stroke(font, 'H', glyphs[0].rect, 32), measured = cog_gfx_text_get_info(hello).size;
     PROBE({AT(stem.x, stem.y), WHITE, 8}, {AT(0, measured.y / 2 + 4), BLUE}, {AT(0, -measured.y / 2 - 4), BLUE});
 
     // The ink's columns, over the whole target.
@@ -187,7 +188,8 @@ static void drawing_laid_out(void) {
     // Pivoted so the block lies left of the entity and below it: from -max_width to 0, and from 0 down.
     const cog_gfx_text_style style = {
         .size = 32, .max_width = 130, .align = COG_GFX_TEXT_ALIGN_RIGHT, .pivot = {0.5f, 0.5f}};
-    text_entity(scene_world, text_in(font, text, &style), white, 0, 0);
+    cog_gfx_text laid_out = text_in(font, text, &style);
+    text_entity(scene_world, laid_out, white, 0, 0);
     CHECK(settle_text(1));
     cog_gfx_text_glyph glyphs[sizeof text];
     uint32_t count = cog_gfx_font_layout_text(font, text, &style, glyphs, sizeof text);
@@ -205,7 +207,7 @@ static void drawing_laid_out(void) {
     }
     CHECK_EQ_UINT(7, n);
     // Left of the shorter second line, right of the block and above it: the clear colour.
-    cog_vec2 measured = cog_gfx_font_measure_text(font, text, &style);
+    cog_vec2 measured = cog_gfx_text_get_info(laid_out).size;
     points[n++] = (probe_point){AT((int32_t)glyphs[6].rect.x - 8, (int32_t)(second_line + glyphs[6].rect.h / 2)), BLUE};
     points[n++] = (probe_point){AT(4, -(int32_t)measured.y / 2), BLUE};
     points[n++] = (probe_point){AT(-(int32_t)measured.x / 2, 4), BLUE};
