@@ -179,6 +179,41 @@ TEST(text_input_asked_opens_no_window_and_reaches_the_window_as_it_opens_then_as
     check_quiet_child(&child);
 }
 
+TEST_CHILD(records_the_text_input_area_only_where_it_changed) {
+    cog_set_window_title("cog");
+    begin_frame();
+    cog_set_text_input_area((cog_rect){0, 0, 0, 0}, 0);
+    begin_frame();
+    CHECK_EQ_UINT(0, applies);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(1, applies);
+    CHECK(applied_with.text_input_area_set);
+    CHECK_EQ_FLOAT(10, applied_with.text_input_area.x, 0);
+    CHECK_EQ_FLOAT(20, applied_with.text_input_area.y, 0);
+    CHECK_EQ_FLOAT(200, applied_with.text_input_area.w, 0);
+    CHECK_EQ_FLOAT(30, applied_with.text_input_area.h, 0);
+    CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(1, applies);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 60);
+    cog_set_text_input_area((cog_rect){10, 20, 200, 30}, 50);
+    begin_frame();
+    CHECK_EQ_UINT(2, applies);
+    CHECK_EQ_FLOAT(50, applied_with.text_input_caret_x, 0);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    begin_frame();
+    CHECK_EQ_UINT(3, applies);
+    CHECK(!applied_with.text_input_area_set);
+}
+
+TEST(the_text_input_area_reaches_the_window_at_the_next_frame_only_where_it_changed) {
+    struct test_child child;
+    SPAWN(records_the_text_input_area_only_where_it_changed, &child);
+    check_quiet_child(&child);
+}
+
 TEST_CHILD(changes_nothing_for_bad_arguments) {
     cog_set_window_size((cog_size){0, 600});
     CHECK_EQ_STR("cog_set_window_size: {0, 600}: a side is 0 or less", cog_get_last_error());

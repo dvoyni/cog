@@ -448,7 +448,7 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, and the wheel's turns, each with the modifiers in force, in the order they happened, so two clicks within one update are two, and a Backspace between two letters stays between them. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels, key presses, repeats, releases and cancels, typed text, the wheel's turns and the composition's changes, each with the modifiers in force, in the order they happened, so two clicks within one update are two, a Backspace between two letters stays between them, and a commit and the composition after it keep their order. The composition is the IME's text not yet committed, whole each time, with its caret or selected range in UTF-8 bytes; keys the IME takes are withheld, from `cog_is_key_pressed` and the list alike, so the Enter that commits a composition submits nothing. Text input turned on or off, or to another kind, takes effect at the next frame, and turning it off commits a composition rather than dropping it: its text comes as typed text, in that update or a later one. `cog_set_text_input_area` is recorded as the window's setters are and sent on at the next frame only where it changed; each system places its own candidates by it. See architecture.md.
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
@@ -494,6 +494,16 @@ typedef enum cog_text_input {
 COG_THREADSAFE void        cog_set_text_input(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
 COG_THREADSAFE const char *cog_get_text_input(void);
 
+// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
+typedef struct cog_text_composition {
+    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
+    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
+    uint32_t selection_end;
+} cog_text_composition;
+
+COG_THREADSAFE cog_text_composition cog_get_text_composition(void);
+COG_THREADSAFE void cog_set_text_input_area(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
+
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
     COG_MOUSE_LEFT, COG_MOUSE_RIGHT, COG_MOUSE_MIDDLE, COG_MOUSE_BACK, COG_MOUSE_FORWARD,
@@ -525,7 +535,8 @@ COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // d
 // and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
 // the system's repeats and its release, and typed text comes between them as the system types it. A wheel's turn is the
 // mouse's, at its position; precise where the system says it comes from a precise device, as macOS, Wayland and the web
-// do, and elsewhere where it turned a fraction of a notch.
+// do, and elsewhere where it turned a fraction of a notch. A key an IME takes is withheld: neither listed nor read
+// pressed. Each change of the composition is listed, after the text it commits.
 typedef enum cog_input_event_kind {
     COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
     COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
@@ -533,6 +544,7 @@ typedef enum cog_input_event_kind {
     COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
     COG_INPUT_TEXT,             // typed text
     COG_INPUT_WHEEL,            // a turn of the wheel, by notches
+    COG_INPUT_COMPOSITION,      // the composition changed, whole: "" once committed or cancelled
 } cog_input_event_kind;
 
 typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
@@ -545,9 +557,10 @@ typedef struct cog_input_event {
     cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
     uint8_t modifiers;   // cog_modifier bits in force
     uint16_t key;        // a key event's cog_key
-    const char *text;    // typed text's UTF-8, terminated, control characters dropped; NULL for the other kinds
+    const char *text;    // typed text's UTF-8, terminated, control characters dropped, or the composition's; NULL for the other kinds
     cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
     bool precise;        // the wheel's turn came from a precise device, such as a trackpad
+    uint32_t selection_start, selection_end;   // the composition's caret or selected range in text, in bytes
 } cog_input_event;
 
 COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
@@ -1907,6 +1920,7 @@ COG_THREADSAFE void cog_test_lose_device(void);   // the device is lost at the n
 void cog_test_key_down(cog_key key);                        // of a key already down: the system's repeat
 void cog_test_key_up(cog_key key);
 void cog_test_text(const char *utf8);                       // typed text, as an IME commits it
+void cog_test_composition(const char *utf8, uint32_t start, uint32_t end);   // the IME's composition, whole, its caret or range in bytes; "" ends it
 void cog_test_mouse_move(cog_vec2 position);                // window pixels; the delta is the move from the last
 void cog_test_mouse_button_down(cog_mouse_button button);
 void cog_test_mouse_button_up(cog_mouse_button button);

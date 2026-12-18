@@ -1,13 +1,16 @@
 // The web's keyboard: keys by their KeyboardEvent.code whatever their key, every cog_key reached from some code, a
 // code with none ignored, a repeat never a press and a tap between two updates never lost; labels from the browser's
 // layout map, or the US names without one; and text from the hidden input text input focuses, a composition's only
-// at compositionend, Enter staying a key, and none once text input is off, which gives focus back to the canvas (api.md,
-// Input; architecture.md, Input). cog_test_run runs once per page, so each test runs its body in a child, on a fake
+// at compositionend, Enter staying a key, and none once text input is off, which gives focus back to the canvas; and
+// Chromium's real composition, driven through DevTools' Input.imeSetComposition, read with its caret, its keys
+// withheld and committed as text input goes off, with the hidden input at the candidate area (api.md, Input;
+// architecture.md, Input). cog_test_run runs once per page, so each test runs its body in a child, on a fake
 // surface, so no GPU device is made; the page's events are dispatched by the body's scripts.
 
 #include "platform/platform.h"
 #include "cog.h"
 #include "cog_test.h"
+#include "input_events.h"
 #include "run.h"
 #include "test.h"
 
@@ -25,6 +28,8 @@ static struct {
     int pressed_count;                      // of every key
     cog_key first_pressed;                  // COG_KEY_UNKNOWN when none was
     char text[64];
+    char composition[64]; // its text quoted and its selection as start-end
+    char events[512];     // the ordered events, as input_events.h words them
     char label_q[16], label_y[16], label_1[16], label_backslash[16], label_f1[16];
 } read_in_update;
 
@@ -44,6 +49,10 @@ static void update_reading(void *) {
         if (!read_in_update.pressed_count++) read_in_update.first_pressed = key;
     }
     snprintf(read_in_update.text, sizeof read_in_update.text, "%s", cog_get_text_input());
+    cog_text_composition composition = cog_get_text_composition();
+    snprintf(read_in_update.composition, sizeof read_in_update.composition, "\"%s\" %u-%u", composition.text,
+             composition.selection_start, composition.selection_end);
+    describe_input_events(read_in_update.events, sizeof read_in_update.events);
     copy_label(read_in_update.label_q, COG_KEY_Q);
     copy_label(read_in_update.label_y, COG_KEY_Y);
     copy_label(read_in_update.label_1, COG_KEY_1);
@@ -465,13 +474,11 @@ TEST(on_the_web_the_hidden_inputs_inputmode_and_type_follow_the_kind_changed_whi
 }
 
 // Off: the hidden input loses focus to the canvas from the next frame, and typing there, keys still read, gives no
-// text; a composition open as it goes off is dropped.
+// text, nor does a composition ending there.
 
 static void check_turning_off(void) {
     cog_set_text_input(COG_TEXT_INPUT_TEXT);
     cog_test_step();
-    dispatch_at_the_input("CompositionEvent", "compositionstart", "{data: ''}");
-    dispatch_at_the_input("InputEvent", "input", "{data: 'に', inputType: 'insertCompositionText', isComposing: true}");
     cog_set_text_input(COG_TEXT_INPUT_OFF);
     CHECK(hidden_input_focused());
     cog_test_step();
@@ -493,6 +500,124 @@ TEST(on_the_web_text_input_off_gives_focus_back_to_the_canvas_and_typing_gives_n
     SKIP_WITHOUT_WEBGPU();
     struct test_child child;
     SPAWN(web_keyboard_stops_typing_once_off, &child);
+    check_child(&child);
+}
+
+// Chromium's composition, set through DevTools as an IME sets it: each change read whole with its caret or range in
+// UTF-8 bytes and listed; the Enter pressed while composing withheld, so no key reads pressed, and the commit, whose
+// input event Chromium sends still composing, with the caret at its end, typed as text, ending the composition.
+
+static void set_composition(const char *text, int start, int end) {
+    char params[128];
+    snprintf(params, sizeof params, "{\"text\": \"%s\", \"selectionStart\": %d, \"selectionEnd\": %d}", text, start,
+             end);
+    test_web_devtools("Input.imeSetComposition", params);
+}
+
+// Enter's keydown, as rawKeyDown, which types nothing, or its keyup, through DevTools.
+static void devtools_enter(const char *type) {
+    char params[128];
+    snprintf(params, sizeof params,
+             "{\"type\": \"%s\", \"key\": \"Enter\", \"code\": \"Enter\", \"windowsVirtualKeyCode\": 13}", type);
+    test_web_devtools("Input.dispatchKeyEvent", params);
+}
+
+static void check_composing(void) {
+    watched_key = COG_KEY_ENTER;
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    cog_test_step();
+    set_composition("にほん", 1, 1);
+    cog_test_step();
+    CHECK_EQ_STR("\"にほん\" 3-3", read_in_update.composition);
+    CHECK_EQ_STR("composition \"にほん\" 3-3", read_in_update.events);
+    CHECK_EQ_STR("", read_in_update.text);
+    set_composition("日本", 0, 2);
+    cog_test_step();
+    CHECK_EQ_STR("\"日本\" 0-6", read_in_update.composition);
+    CHECK_EQ_STR("composition \"日本\" 0-6", read_in_update.events);
+    devtools_enter("rawKeyDown");
+    test_web_devtools("Input.insertText", "{\"text\": \"日本\"}");
+    devtools_enter("keyUp");
+    cog_test_step();
+    CHECK(!read_in_update.pressed);
+    CHECK(!read_in_update.released);
+    CHECK_EQ_STR("日本", read_in_update.text);
+    CHECK_EQ_STR("\"\" 0-0", read_in_update.composition);
+    CHECK_EQ_STR("composition \"日本\" 6-6 | text \"日本\" | composition \"\" 0-0", read_in_update.events);
+}
+
+TEST_CHILD(web_keyboard_composes) {
+    CHECK_EQ_INT(0, run_windowed(check_composing));
+}
+
+TEST(on_the_web_chromiums_composition_is_read_with_its_caret_and_its_enter_commits_without_a_key_press_read) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_keyboard_composes, &child);
+    check_child(&child);
+}
+
+// Text input turned off mid-composition types the composition, and ends it, in the update after.
+
+static void check_turning_off_mid_composition(void) {
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    cog_test_step();
+    set_composition("한", 1, 1);
+    cog_test_step();
+    CHECK_EQ_STR("\"한\" 3-3", read_in_update.composition);
+    cog_set_text_input(COG_TEXT_INPUT_OFF);
+    cog_test_step();
+    CHECK(!hidden_input_focused());
+    CHECK_EQ_STR("한", read_in_update.text);
+    CHECK_EQ_STR("\"\" 0-0", read_in_update.composition);
+    CHECK_EQ_STR("text \"한\" | composition \"\" 0-0", read_in_update.events);
+}
+
+TEST_CHILD(web_keyboard_commits_as_it_goes_off) {
+    CHECK_EQ_INT(0, run_windowed(check_turning_off_mid_composition));
+}
+
+TEST(on_the_web_text_input_turned_off_mid_composition_types_the_composition) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_keyboard_commits_as_it_goes_off, &child);
+    check_child(&child);
+}
+
+// The hidden input stands at the candidate area's caret over the canvas, as tall as its line, in CSS pixels: given
+// before text input first turns on, and moved as it changes while on.
+
+// Whether the hidden input's box stands at the caret x pixels and the line y pixels into the canvas, h pixels tall.
+static bool hidden_input_at(float x, float y, float h) {
+    char script[512];
+    snprintf(script, sizeof script,
+             "const input = document.querySelector('input').getBoundingClientRect();"
+             "const canvas = document.querySelector('canvas').getBoundingClientRect();"
+             "const ratio = devicePixelRatio, near = (a, b) => Math.abs(a - b) < 0.01;"
+             "return near(input.left, canvas.left + %g / ratio) && near(input.top, canvas.top + %g / ratio) && "
+             "near(input.height, %g / ratio);",
+             (double)x, (double)y, (double)h);
+    return test_web_run_script(script);
+}
+
+static void check_the_area(void) {
+    cog_set_text_input_area((cog_rect){40, 60, 200, 30}, 50);
+    cog_set_text_input(COG_TEXT_INPUT_TEXT);
+    cog_test_step();
+    CHECK(hidden_input_at(90, 60, 30));
+    cog_set_text_input_area((cog_rect){10, 100, 200, 20}, 5);
+    cog_test_step();
+    CHECK(hidden_input_at(15, 100, 20));
+}
+
+TEST_CHILD(web_keyboard_places_the_input) {
+    CHECK_EQ_INT(0, run_windowed(check_the_area));
+}
+
+TEST(on_the_web_the_hidden_input_stands_at_the_candidate_areas_caret) {
+    SKIP_WITHOUT_WEBGPU();
+    struct test_child child;
+    SPAWN(web_keyboard_places_the_input, &child);
     check_child(&child);
 }
 
