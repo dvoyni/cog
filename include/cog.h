@@ -1542,6 +1542,7 @@ COG_API cog_component cog_ui_element_component(void);   // holds a cog_ui_elemen
 COG_API cog_component cog_ui_box_component(void);       // holds a cog_ui_box
 COG_API cog_component cog_ui_state_component(void);     // holds a cog_ui_state
 COG_API cog_component cog_ui_looks_component(void);     // holds a cog_ui_looks
+COG_API cog_component cog_ui_neighbours_component(void); // holds a cog_ui_neighbours
 
 // An element's flags, each a role ui gives it:
 enum {
@@ -1565,6 +1566,7 @@ enum {
     COG_UI_IGNORE_CHILDREN = 1 << 13,   // its children give it no size
     COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
     COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
+    COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1660,6 +1662,13 @@ typedef struct cog_ui_looks {
     cog_ui_look looks[4];
 } cog_ui_looks;
 
+// Written by the game beside a focusable element where the laid-out rectangles mislead: the element each direction
+// moves focus onto from it, {0} for the nearest that way. One focus cannot move onto counts as {0}; the element itself
+// keeps focus there.
+typedef struct cog_ui_neighbours {
+    cog_entity up, down, left, right;
+} cog_ui_neighbours;
+
 // What happened to a target, an element with COG_UI_TARGET, in the order it happened:
 typedef enum cog_ui_interaction_kind {
     COG_UI_DOWN,           // a press on it
@@ -1671,13 +1680,15 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_OUT,            // the pointer leaving it, or it being disabled or gone under the pointer
     COG_UI_CANCEL,         // a press lost without a release: cancelled by platform, the target disabled or gone, or the button pressed again
     COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
+    COG_UI_FOCUS_IN,       // focus coming onto it
+    COG_UI_FOCUS_OUT,      // focus leaving it
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
     cog_entity entity;     // the target
     uint8_t    kind;       // cog_ui_interaction_kind
-    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT and _DWELL: 0
-    cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box
+    uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_IN and _FOCUS_OUT: 0
+    cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
     cog_vec2   moved;      // drags: since the last report
     cog_entity over;       // drags: the target under the pointer, the drop target
 } cog_ui_interaction;
@@ -1696,12 +1707,65 @@ COG_API cog_rect   cog_ui_get_window_rect(cog_ui ui, cog_entity entity);
 // nothing takes the pointer there, or what does is in no target.
 COG_API cog_entity cog_ui_get_target_at(cog_ui ui, cog_vec2 window_point);
 
+// Moves focus to entity, an element with COG_UI_FOCUSABLE as the world holds it now, disabled or not, or clears it for
+// {0}: fails for any other, changing nothing. Its COG_UI_FOCUS_OUT and COG_UI_FOCUS_IN are told first at the next
+// cog_ui_input, as are those of focus passed on by a layout.
+COG_API void       cog_ui_focus(cog_ui ui, cog_entity entity);
+// What has focus, {0} for nothing. Each cog_ui_update passes focus on an element destroyed, without its flag, or out of
+// sight to the nearest that navigation can move onto, by the straight distance between their rectangles.
+COG_API cog_entity cog_ui_get_focus(cog_ui ui);
+// Whether something had focus during this update's cog_ui_input, so ui read its bindings: true for the rest of the
+// update though the game clears focus. While it is true the game reads none of its own buttons, keys and sticks.
+COG_API bool       cog_ui_is_navigation_taken(cog_ui ui);
+// Whether the focused look shows, cog_ui_state's COG_UI_FOCUSED on what has focus: while something has focus and ui's
+// bindings were the last input used, or always with always_show_focus.
+COG_API bool       cog_ui_is_focus_shown(cog_ui ui);
+
+// What a player asks of focus, by the keys and gamepad buttons bound to it:
+typedef enum cog_ui_action {
+    COG_UI_ACTION_UP, COG_UI_ACTION_DOWN, COG_UI_ACTION_LEFT, COG_UI_ACTION_RIGHT,   // to the nearest that way
+    COG_UI_ACTION_NEXT, COG_UI_ACTION_PREVIOUS,   // in tree order, wrapping; Shift held turns next into previous
+    COG_UI_ACTION_PRESS,                          // a left press and release of what has focus
+    COG_UI_ACTION_DISMISS,                        // cancel
+    COG_UI_ACTION_PAGE_UP, COG_UI_ACTION_PAGE_DOWN,
+    COG_UI_ACTION_COUNT
+} cog_ui_action;
+
+// A stick bound whole, to the directions or to scrolling:
+enum { COG_UI_STICK_NONE, COG_UI_STICK_LEFT, COG_UI_STICK_RIGHT };
+
+#define COG_UI_ANY_GAMEPAD UINT32_MAX   // the bindings' gamepad: a pad in any slot drives ui
+
+typedef struct cog_ui_binding {
+    uint16_t keys[4];   // cog_key; COG_KEY_UNKNOWN = none
+    uint32_t buttons;   // 1 << cog_gamepad_button for each bound
+} cog_ui_binding;
+
+// ui's bindings, each action's keys and gamepad buttons, with no chords and no mouse buttons. Defaults: the arrows,
+// the d-pad and the left stick move, Enter and COG_GAMEPAD_SOUTH press, Escape and COG_GAMEPAD_EAST dismiss, Tab is
+// next and Shift+Tab previous, Page Up and Page Down page, the right stick scrolls, any gamepad. A held gamepad button
+// or stick repeats its action on ui's timing, a key on the system's; press and dismiss act once a press.
+typedef struct cog_ui_bindings {
+    cog_ui_binding actions[COG_UI_ACTION_COUNT];   // by cog_ui_action
+    uint8_t        move_stick, scroll_stick;       // COG_UI_STICK_NONE, _LEFT or _RIGHT
+    uint32_t       gamepad;                        // a slot, or COG_UI_ANY_GAMEPAD
+} cog_ui_bindings;
+
+COG_API cog_ui_bindings cog_ui_get_bindings(cog_ui ui);
+// A key past cog_key's, a button past cog_gamepad_button's, an unknown stick or a slot past the last fails the call,
+// which then changes nothing.
+COG_API void            cog_ui_set_bindings(cog_ui ui, const cog_ui_bindings *bindings);
+
 // ui's settings, each 0 for its default.
 typedef struct cog_ui_settings {
     float drag_threshold;      // points, times the window's scale; 0 = 4
     float double_click_time;   // seconds from press to press; 0 = 0.5
     float long_press_time;     // seconds; 0 = off
     float dwell_time;          // seconds; 0 = off
+    float focus_repeat_delay;      // seconds a held gamepad button or stick waits before its action repeats; 0 = 0.4
+    float focus_repeat_interval;   // seconds between its repeats; 0 = 0.1
+    float stick_threshold;         // how far a stick is pushed to count as a direction, 0 to 1; 0 = 0.5
+    bool  always_show_focus;       // the focused look shows while the pointer is in use too
 } cog_ui_settings;
 
 COG_API cog_ui_settings cog_ui_get_settings(cog_ui ui);
@@ -1724,7 +1788,11 @@ COG_STATIC_ASSERT(sizeof(cog_ui_interaction) == 36 && offsetof(cog_ui_interactio
                   offsetof(cog_ui_interaction, button) == 9 && offsetof(cog_ui_interaction, position) == 12 &&
                   offsetof(cog_ui_interaction, moved) == 20 && offsetof(cog_ui_interaction, over) == 28,
                   "cog_ui_interaction's layout");
-COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 16, "cog_ui_settings' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_neighbours) == 32 && sizeof(cog_ui_binding) == 12 && sizeof(cog_ui_bindings) == 128 &&
+                  offsetof(cog_ui_bindings, move_stick) == 120 && offsetof(cog_ui_bindings, gamepad) == 124,
+                  "cog_ui_neighbours' and cog_ui_bindings' layout");
+COG_STATIC_ASSERT(sizeof(cog_ui_settings) == 32 && offsetof(cog_ui_settings, always_show_focus) == 28,
+                  "cog_ui_settings' layout");
 
 static inline void *cog_chunk_column(const cog_chunk *chunk, uint32_t term) {
     uint32_t offset = chunk->offsets[term + 1];
