@@ -209,8 +209,13 @@ void cog_x11_read_keyboard_event(const XEvent *event);
 // Reads the labels again where the events read since told of a new keyboard or keymap, once however many did.
 void cog_x11_follow_keyboard_changes(void);
 
-// Turns text input on or off as changes ask, off dropping a Compose sequence in progress.
+// Turns text input on or off as changes ask, off dropping a Compose sequence in progress, and takes the candidate area
+// they set.
 void cog_x11_apply_text_input(const cog_window_changes *changes);
+
+// Places IBus's candidates at the candidate area's caret, in the root window's pixels, where the area is known and text
+// input is on: as either changes, and as the window moves.
+void cog_x11_place_candidates(void);
 
 // The mouse, x11_mouse.c's, for x11_window.c and x11_cursor.c. Selects XInput 2's pointer events on the window as it
 // opens, which stops the core events of the same kinds: without libXi.so.6 or the server's XI2, the window reads no
