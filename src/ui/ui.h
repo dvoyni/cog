@@ -31,6 +31,10 @@ typedef struct ui_item {
     float wrapped;  // the max_width layout wrote on its text, -1 where it wrote none
     cog_vec2 visual;    // the size its sprite gives it, in its root's units, 0 for none: ui reads it from the sprite
     float visual_ratio; // the width to height its sprite keeps, 0 for none, as a sprite with a 9-slice keeps
+    // What ui_clip gives it: whether it is cut, its box sticking out of what the elements around it leave to be seen,
+    // and where clipped, that rectangle, in the space its box is in, of no area where it is wholly clipped away.
+    bool clipped;
+    cog_rect clip;
     // The layout's own between its loops, along x, then y:
     float room[2];          // its parent's content length where known before layout, -1 where it waits for layout
     float content[2];       // what its children give it, with its padding
@@ -79,6 +83,14 @@ extern void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_g
 // nothing. A value that is not finite counts as 0, and the first is logged with its entity unless *logged says one was
 // already, which it then does. Allocates nothing.
 void ui_layout(ui_item *items, cog_rect area, float pixels, bool *logged);
+
+// Gives each item of the subtree of items[0], a root laid out, its clip: one whose box sticks out of the boxes of
+// those around it, the intersection of theirs, is cut to it, and a COG_UI_FLOATING one is cut by none of them. The root
+// is cut by nothing.
+void ui_clip(ui_item *items);
+
+// Where a and b overlap: a rectangle of no area where they do not.
+cog_rect ui_intersection(cog_rect a, cog_rect b);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.
