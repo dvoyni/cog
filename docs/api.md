@@ -270,6 +270,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the atlas in group 3, and functions for SDF, bitmap and pixel glyphs |
+| `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |

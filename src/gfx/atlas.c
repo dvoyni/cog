@@ -796,6 +796,7 @@ cog_gfx_sprite cog_gfx_atlas_insert_image(cog_resource res, cog_gfx_atlas atlas,
 }
 
 cog_gfx_sprite cog_gfx_sprite_get(const char *id) {
+    cog_gfx_embed_defaults();
     return (cog_gfx_sprite){cog_resource_get(id, &cog_gfx_sprite_resource, __func__, nullptr).id};
 }
 
