@@ -1,6 +1,7 @@
 // What the input tests share to read the ordered events (api.md, Input; architecture.md, Input): the update's list as
-// words, each event its kind, the mouse's own button or the finger's touch id as #id, its position, and "mouse" where
-// it is the mouse's, joined by " | ".
+// words, joined by " | ". A pointer's event is its kind, the mouse's own button or the finger's touch id as #id, its
+// position, and "mouse" where it is the mouse's; a key's its kind and the key's label, as "key-press A"; typed text
+// "text" and the text quoted. Each ends with the modifiers in force, as "+shift", where any are.
 
 #pragma once
 
@@ -12,18 +13,30 @@
 static const char *const input_button_names[COG_MOUSE_BUTTON_COUNT] = {"left", "right", "middle", "back", "forward"};
 
 static inline void describe_input_events(char *words, size_t size) {
-    static const char *const kinds[] = {"press", "release", "move", "cancel"};
+    static const char *const kinds[] = {"press",     "release",     "move",       "cancel", "key-press",
+                                        "key-repeat", "key-release", "key-cancel", "text"};
+    static const char *const modifiers[] = {"shift", "ctrl", "alt", "super"};
     uint32_t count = 0;
     const cog_input_event *events = cog_get_input_events(&count);
     size_t length = 0;
     words[0] = 0;
     for (uint32_t i = 0; i < count && length < size; i++) {
         const cog_input_event *event = &events[i];
-        char who[24];
-        if (event->touch) snprintf(who, sizeof who, "#%llu", (unsigned long long)event->touch);
-        else snprintf(who, sizeof who, "%s", input_button_names[event->button]);
-        length += (size_t)snprintf(words + length, size - length, "%s%s %s %g,%g%s", i ? " | " : "",
-                                   kinds[event->kind], who, (double)event->position.x, (double)event->position.y,
-                                   event->mouse ? " mouse" : "");
+        length += (size_t)snprintf(words + length, size - length, "%s%s", i ? " | " : "", kinds[event->kind]);
+        if (length >= size) break;
+        if (event->kind == COG_INPUT_TEXT) {
+            length += (size_t)snprintf(words + length, size - length, " \"%s\"", event->text);
+        } else if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL) {
+            length += (size_t)snprintf(words + length, size - length, " %s", cog_key_get_label(event->key));
+        } else {
+            char who[24];
+            if (event->touch) snprintf(who, sizeof who, "#%llu", (unsigned long long)event->touch);
+            else snprintf(who, sizeof who, "%s", input_button_names[event->button]);
+            length += (size_t)snprintf(words + length, size - length, " %s %g,%g%s", who, (double)event->position.x,
+                                       (double)event->position.y, event->mouse ? " mouse" : "");
+        }
+        for (uint32_t bit = 0; bit < 4 && length < size; bit++)
+            if (event->modifiers & 1u << bit)
+                length += (size_t)snprintf(words + length, size - length, " +%s", modifiers[bit]);
     }
 }
