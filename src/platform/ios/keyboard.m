@@ -126,7 +126,7 @@ void cog_ios_take_keys(void) {
 
 void cog_ios_apply_text_input(const cog_window_changes *changes) {
     if (!changes->text_input_set) return;
-    on = changes->text_input;
+    on = changes->text_input != COG_TEXT_INPUT_OFF;
     // Asked on again, as the game's field is tapped once more, it shows the keyboard the user hid.
     cog_ios_take_keys();
 }

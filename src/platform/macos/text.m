@@ -120,8 +120,10 @@ static void commit(NSString *string) {
 @end
 
 void cog_macos_apply_text_input(const cog_window_changes *changes) {
-    if (!changes->text_input_set || changes->text_input == on) return;
-    on = changes->text_input;
+    // macOS has no kinds: only on or off counts.
+    bool asked = changes->text_input != COG_TEXT_INPUT_OFF;
+    if (!changes->text_input_set || asked == on) return;
+    on = asked;
     NSWindow *window = cog_macos_window();
     NSView *view = window.contentView;
     if (on) {

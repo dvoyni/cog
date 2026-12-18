@@ -437,6 +437,7 @@ extern struct zwp_text_input_v3 *cog_wayland_text_input;
 typedef struct cog_wayland_text_input_calls {
     void (*enable)(struct zwp_text_input_v3 *text_input);
     void (*disable)(struct zwp_text_input_v3 *text_input);
+    void (*set_content_type)(struct zwp_text_input_v3 *text_input, uint32_t hint, uint32_t purpose);
     void (*commit)(struct zwp_text_input_v3 *text_input);
 } cog_wayland_text_input_calls;
 extern cog_wayland_text_input_calls cog_wayland_text_input_requests;

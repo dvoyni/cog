@@ -1,8 +1,8 @@
 // Typed text on Android through CogActivity's field: the edits its natives hand C on the UI thread give Backspace
 // presses and typed text, and the keyboard's action key Enter, at the next update, in order; and text input turned on
-// or off is what the field follows (api.md, Input; architecture.md, Input, Platform code). The field itself, the
-// keyboard and an IME's composition need an app, so they are checked by hand in an APK, since adb shell runs no
-// activity. cog_test_run runs once per process, so each engine test runs its body in a child.
+// or off, of each kind, is what the field follows (api.md, Input; architecture.md, Input, Platform code). The field
+// itself, the keyboard and an IME's composition need an app, so they are checked by hand in an APK, since adb shell
+// runs no activity. cog_test_run runs once per process, so each engine test runs its body in a child.
 
 #include "platform/platform.h"
 #include "cog.h"
@@ -95,14 +95,38 @@ TEST(the_fields_edits_give_backspace_presses_the_action_key_enter_and_the_text_t
     check_child(&child);
 }
 
-TEST(text_input_turned_on_or_off_is_what_the_field_follows_and_outside_an_app_no_call_reaches_it) {
-    CHECK(!cog_android_text_input_enabled());
-    cog_android_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = true});
-    CHECK(cog_android_text_input_enabled());
+// android.text.InputType's values, as Android numbers them.
+enum {
+    TEXT = 0x1,
+    NUMBER = 0x2,
+    DECIMAL = 0x2000,
+    URI = 0x10,
+    EMAIL_ADDRESS = 0x20,
+    PASSWORD = 0x80,
+    NO_SUGGESTIONS = 0x80000,
+};
+
+TEST(text_input_of_each_kind_gives_the_field_its_input_type_off_none_and_outside_an_app_no_call_reaches_it) {
+    CHECK_EQ_INT(0, cog_android_text_input_type());
+    static const struct {
+        cog_text_input kind;
+        int32_t input_type;
+    } kinds[] = {
+        {COG_TEXT_INPUT_TEXT, TEXT | NO_SUGGESTIONS},
+        {COG_TEXT_INPUT_NUMBER, NUMBER},
+        {COG_TEXT_INPUT_DECIMAL, NUMBER | DECIMAL},
+        {COG_TEXT_INPUT_EMAIL, TEXT | EMAIL_ADDRESS | NO_SUGGESTIONS},
+        {COG_TEXT_INPUT_URL, TEXT | URI | NO_SUGGESTIONS},
+        {COG_TEXT_INPUT_PASSWORD, TEXT | PASSWORD | NO_SUGGESTIONS},
+    };
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        cog_android_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = kinds[i].kind});
+        CHECK_EQ_INT(kinds[i].input_type, cog_android_text_input_type());
+    }
     cog_android_apply_text_input(&(cog_window_changes){.title = "unchanged text input"});
-    CHECK(cog_android_text_input_enabled());
-    cog_android_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = false});
-    CHECK(!cog_android_text_input_enabled());
+    CHECK_EQ_INT(TEXT | PASSWORD | NO_SUGGESTIONS, cog_android_text_input_type());
+    cog_android_apply_text_input(&(cog_window_changes){.text_input_set = true, .text_input = COG_TEXT_INPUT_OFF});
+    CHECK_EQ_INT(0, cog_android_text_input_type());
 }
 
 #endif
