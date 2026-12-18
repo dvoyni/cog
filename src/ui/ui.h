@@ -37,10 +37,19 @@ typedef struct ui_item {
     float least[2];         // the least it counts towards its parent's minimum
     float text_size[2];     // the block of the text it shows, 0 for none
     float first_baseline;   // its first baseline down from its top at the height it counts, -1 for none
-    bool in_line;           // a child of a horizontal or vertical, where edges do nothing
+    bool in_line;           // a child of a horizontal, vertical or grid, where edges do nothing
+    bool left_out;          // past the last cell of a grid with columns and rows set, or inside such: not laid out
+    bool starts_line;       // the first of a line after the first, in a wrapping horizontal or vertical
     // While its line is fitted along its parent's main axis: the least it can shrink to, the most it can stretch to,
     // and its stretch weight.
     float line_least, line_most, line_weight;
+    // A grid's columns and rows, and the axis along which one child follows the next: X fills it row by row, Y
+    // column by column.
+    uint32_t strips[2];
+    uint8_t fill_axis;
+    // As its grid's nth cell, the grid's nth column or row along the axis being laid out, while the grid's strips are
+    // fitted: its length, the least it can be, and where it starts in the grid's content box.
+    float strip_length, strip_least, strip_start;
 } ui_item;
 
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
