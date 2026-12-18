@@ -101,6 +101,7 @@ scene_mirror *scene_mirror_make(cog_world world) {
         [SCENE_MIRROR_SPRITE] = {scene_components.sprite_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_TEXT] = {scene_components.text_data, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_DRAW_ORDER] = {scene_components.draw_order, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_ATLAS] = {scene_components.atlas, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     };
 
     scene_mirror *mirror = cog_alloc_zero(sizeof *mirror);

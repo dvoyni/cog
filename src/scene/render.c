@@ -12,19 +12,19 @@
 // (mirror.c), and keeps each entity of the mirror's chunks that is shown, in some layer, with a mesh and a material
 // both ready, and not wholly outside its clip: its slot in the mirror, its world bounds, its cog_bounds or, before its
 // update gave it one, its mesh's under its world transform, and its material's instance component. They are kept in
-// tree order, depth first over the forest with its roots in order, then those outside the tree by entity index. It
-// also keeps each camera's visible lights.
+// tree order, depth first over the forest with its roots in order, then those outside the tree by entity index, each
+// with the atlas its sprite or text draws from. It also keeps each camera's visible lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, sorted opaque first, front to back,
 // then the others by cog_draw_order, then back to front, those at one order and depth in tree order, and batched into
-// instanced draws of entities sharing a mesh and a material. Opaque entities batch whatever their order; the others
-// only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next prepare,
-// since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient light, the
-// lights the view sees, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU can bind,
-// so its shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer of its
-// material's instance component, beside the mirror's other columns, and its material's group 1 where the material
-// changes.
+// instanced draws of entities sharing a mesh, a material and an atlas. Opaque entities batch whatever their order; the
+// others only in runs, so their order holds. The layout is group 0's one buffer for the view, kept until the next
+// prepare, since WebGPU applies a frame's buffer writes before its draws: the view with the scene's time and ambient
+// light, the lights the view sees, then each draw's indices, each instance's slot in the mirror, from an offset WebGPU
+// can bind, so its shader finds its instances' slots from index 0. Each draw binds its indices and the mirror's buffer
+// of its material's instance component, beside the mirror's other columns, its material's group 1 where the material
+// changes, and its atlas in group 3 where the atlas changes.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -97,6 +97,7 @@ typedef struct prepared {
     bool blended;           // its material blends: drawn by draw order, then back to front
     int32_t draw_order;     // its cog_draw_order's, 0 without one
     cog_component instance; // its material's instance component, 0 for none
+    scene_atlas atlas;      // what its sprite or text draws from, bound in group 3; zeros for none
     cog_box bounds;
 } prepared;
 
@@ -107,8 +108,9 @@ typedef struct view {
     uint32_t layers;
 } view;
 
-// One instanced draw of a view: count entities sharing a mesh and a material, from first in its layout's order, where
-// their indices sit in its buffer, and where it sorts among opaque draws: its nearest entity's depth and tree order.
+// One instanced draw of a view: count entities sharing a mesh, a material and an atlas, from first in its layout's
+// order, where their indices sit in its buffer, and where it sorts among opaque draws: its nearest entity's depth and
+// tree order.
 typedef struct batch {
     uint32_t first, count;
     uint32_t indices_at;
@@ -305,6 +307,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
     // Bounds its update derived, or those under its world transform.
     cog_box box = bounds ? bounds[row].box : scene_box_transform(placed, world->matrix);
     const cog_draw_order *draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER);
+    const scene_atlas *atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS);
     uint32_t order = entity.index < r->tree_capacity ? r->tree[entity.index] : UINT32_MAX;
     r->nodes[r->count++] = (prepared){
         .entity = entity,
@@ -317,6 +320,7 @@ static void keep(scene_render *r, const cog_chunk *chunk, uint32_t row, uint32_t
         .blended = desc.blend != COG_GFX_BLEND_NONE,
         .draw_order = draw_orders ? draw_orders[row].order : 0,
         .instance = instance,
+        .atlas = atlases ? atlases[row] : (scene_atlas){},
         .bounds = box,
     };
 }
@@ -511,15 +515,15 @@ bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
     return true;
 }
 
-// A node in a view's layout, as it sorts: opaque first, by material and mesh, so those sharing both batch, then front
-// to back; then the others, by draw order, then back to front; those at one order and depth in tree order, its index
-// in the prepared nodes.
+// A node in a view's layout, as it sorts: opaque first, by material, mesh and atlas, so those sharing all three batch,
+// then front to back; then the others, by draw order, then back to front; those at one order and depth in tree order,
+// its index in the prepared nodes.
 typedef struct entry {
     uint32_t index;
     bool blended;
     int32_t draw_order;
     float depth; // along the view's -Z
-    uint64_t material, mesh;
+    uint64_t material, mesh, atlas; // the atlas's texture
 } entry;
 
 static int by_entry_order(const void *a_, const void *b_) {
@@ -528,6 +532,7 @@ static int by_entry_order(const void *a_, const void *b_) {
     if (!a->blended) {
         if (a->material != b->material) return a->material < b->material ? -1 : 1;
         if (a->mesh != b->mesh) return a->mesh < b->mesh ? -1 : 1;
+        if (a->atlas != b->atlas) return a->atlas < b->atlas ? -1 : 1;
         if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
     } else if (a->draw_order != b->draw_order) {
         return a->draw_order < b->draw_order ? -1 : 1;
@@ -544,8 +549,8 @@ static int by_batch_order(const void *a_, const void *b_) {
     return a->tree < b->tree ? -1 : a->tree > b->tree;
 }
 
-// Sorts and batches the count entries into l's order and draws. Draws are where an entry's mesh, material or blending
-// differs from the one before it. With none, l's arrays may not be made yet, and qsort takes no null base.
+// Sorts and batches the count entries into l's order and draws. Draws are where an entry's mesh, material, atlas or
+// blending differs from the one before it. With none, l's arrays may not be made yet, and qsort takes no null base.
 static void batch_entries(layout *l, entry *entries, uint32_t count) {
     if (!count) return;
     qsort(entries, count, sizeof *entries, by_entry_order);
@@ -553,7 +558,8 @@ static void batch_entries(layout *l, entry *entries, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         const entry *e = &entries[i];
         l->order[i] = e->index;
-        if (!i || e->blended != e[-1].blended || e->material != e[-1].material || e->mesh != e[-1].mesh) {
+        if (!i || e->blended != e[-1].blended || e->material != e[-1].material || e->mesh != e[-1].mesh ||
+            e->atlas != e[-1].atlas) {
             l->batches[l->batch_count++] = (batch){.first = i, .depth = e->depth, .tree = e->index};
             if (!e->blended) opaque++;
         }
@@ -590,6 +596,7 @@ static void lay_out(const scene_render *r, const view *v, layout *l, cog_arena *
             .depth = -cog_mat4_transform_point(v->view, c).z,
             .material = p->material.id,
             .mesh = p->mesh.id,
+            .atlas = p->atlas.texture.id,
         };
     }
     batch_entries(l, entries, count);
@@ -694,7 +701,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
 }
 
 // Draws l's draws into the pass begun, each with its pipeline, those without one left out, and pass's group 2. A
-// pipeline, a material's group 1 or a mesh is set only where it changes.
+// pipeline, a material's group 1, an atlas's group 3 or a mesh is set only where it changes.
 static void draw_all(const scene_render *r, const layout *l, const cog_scene_pass *pass,
                      const cog_gfx_pipeline *pipelines, const char *call) {
     if (pass->binding_count) cog_gfx_set_group(2, pass->bindings, pass->binding_count);
@@ -713,6 +720,10 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
         const prepared *p = &r->nodes[l->order[b->first]];
         if (pipelines[i].id != pipeline.id) cog_gfx_set_pipeline(pipeline = pipelines[i]);
         if (!previous || p->material.id != previous->material.id) scene_material_set_group_1(p->material, call);
+        if (p->atlas.texture.id && (!previous || memcmp(&p->atlas, &previous->atlas, sizeof p->atlas))) {
+            cog_gfx_set_binding((cog_gfx_slot){3, 0}, (cog_gfx_bind){.texture = p->atlas.texture});
+            cog_gfx_set_binding((cog_gfx_slot){3, 1}, (cog_gfx_bind){.sampler = p->atlas.sampler});
+        }
         if (!previous || p->drawn != previous->drawn) {
             // Slot 1 for the pipelines reading more attributes than one vertex layout holds.
             cog_gfx_buffer vertices[2] = {p->drawn->vertices, p->drawn->vertices};

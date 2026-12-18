@@ -268,8 +268,8 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `cog_scene_render_forward`; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
-| `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
-| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, and functions for SDF, bitmap and pixel glyphs |
+| `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
+| `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the atlas in group 3, and functions for SDF, bitmap and pixel glyphs |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:meshes/quad` | mesh | 1×1 in the XY plane, centered, facing +Z |
 | `cog:meshes/plane` | mesh | 1×1 in the XZ plane, centered, facing +Y |
@@ -282,9 +282,9 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, and `roughness: f32`, default 1. So `cog:materials/default` is matte white, not glTF's dark metal.
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, and `normal_texture`, in tangent space, default flat. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
-- Sprite and text materials, scene's own and custom ones, read their atlas as `atlas_texture` and `atlas_sampler`. Scene binds them on the materials it keeps; a game binds them on a custom one.
-- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv, atlas_texture, atlas_sampler)`, which slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
-- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `atlas_texture` at the glyph's UV and page, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_color`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. A render pipeline's own group 2 stays its own beside it.
+- A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv` or `cog_sprite_pixel`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
+- A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and its glyphs' colour with `cog_text_color(text, sample)`, `sample` the red channel of `cog_atlas` at the glyph's UV and page, sampled with `cog_atlas_sampler`, which takes derivatives, so the fragment stage calls it in uniform control flow. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_color`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
 `cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic and roughness; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel)`, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`.
 
@@ -1460,6 +1460,9 @@ COG_THREADSAFE void         cog_material_destroy(cog_material material);
 //   @group(0) @binding(7) var<storage> texts: array<CogText>;     // cog_text_data, declared by #include cog:wgsl/text
 //   @group(1) ...                                                 // the material's bindings
 //   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
+//   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
+//   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
+//                                                                 // cog:wgsl/sprite and by cog:wgsl/text
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
 //   without vs_<name> is skipped in that pass. Index instances with @builtin(instance_index), and find an
 //   instance's data in the mirror through the helpers, which follow the draw's indices.
@@ -1539,7 +1542,7 @@ typedef struct cog_light {
 } cog_light;
 
 // Scene's components' ids, which scene registers at the first cog_scene_create in the process, after any the game
-// registered before it, then one of its own; 0 before it:
+// registered before it, then its own private ones; 0 before it:
 cog_component cog_transform_component(void);         // holds a cog_transform
 cog_component cog_node_component(void);              // holds a cog_node
 cog_component cog_visibility_component(void);        // holds a cog_visibility
@@ -1607,27 +1610,29 @@ typedef struct cog_animation_state {
     float               fade_start, fade_length;   // scene seconds; fade_length 0 = a cut
 } cog_animation_state;
 
-// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, the sprite material of
-// the sprite's atlas unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes
-// them away, a material of its own staying. A sprite not placed yet, decoding or its id loading, leaves the entity no
-// mesh until the first update after it is placed. A 9-slice sprite stretches to its size, its borders at their pixel
-// size, shrunk alike to meet where the size is less than both together; a COG_GFX_SPRITE_WRAP one repeats at its pixel
-// size, only its edges and centre between its corners when it is 9-slice too; others scale. The pivot, from the
-// sprite's desc, is where the entity is. A mesh the game sets holds until a change of cog_sprite changes what it shows.
+// A sprite drawn at the entity. On a change, cog_scene_update gives the entity the quad mesh, scene's sprite material
+// unless it has a material of its own, which stays, and cog_sprite_data; on its removal, it takes them away, a material
+// of its own staying. Whatever its material, scene binds the sprite's atlas in group 3. A sprite not placed yet,
+// decoding or its id loading, leaves the entity no mesh until the first update after it is placed. A 9-slice sprite
+// stretches to its size, its borders at their pixel size, shrunk alike to meet where the size is less than both
+// together; a COG_GFX_SPRITE_WRAP one repeats at its pixel size, only its edges and centre between its corners when it
+// is 9-slice too; others scale. The pivot, from the sprite's desc, is where the entity is. A mesh the game sets holds
+// until a change of cog_sprite changes what it shows.
 typedef struct cog_sprite {
     cog_gfx_sprite sprite;
     cog_vec2       size;    // world units; {0, 0} = the sprite's pixel size
     cog_color      color;   // multiplies the sprite: white shows it as it is, and {0} shows nothing
 } cog_sprite;
 
-// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline
-// of the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one
-// of per text and shares between every entity showing it, the text material of the text's font unless it has a
-// material of its own, which stays, and cog_text_data; on its removal, it takes them away, a material of its own
-// staying. A text not yet whole, its glyphs rasterizing or its font's id loading, leaves the entity no mesh until the
-// first update after it is, and an update of the text keeps the glyphs drawn before until the new layout is whole. The
-// text's pivot places its block around the entity. A mesh the game sets holds until a change of cog_text changes what
-// it shows. An entity shows a sprite or a text, not both: their data share group 0's binding 7.
+// A text drawn at the entity: gfx's laid-out text, which any number of entities may show, in a colour and an outline of
+// the entity's own. On a change, cog_scene_update gives the entity the text's glyph mesh, which the scene keeps one of
+// per text and shares between every entity showing it, scene's text material unless it has a material of its own, which
+// stays, and cog_text_data; on its removal, it takes them away, a material of its own staying. Whatever its material,
+// scene binds the font's atlas in group 3. A text not yet whole, its glyphs rasterizing or its font's id loading,
+// leaves the entity no mesh until the first update after it is, and an update of the text keeps the glyphs drawn before
+// until the new layout is whole. The text's pivot places its block around the entity. A mesh the game sets holds until
+// a change of cog_text changes what it shows. An entity shows a sprite or a text, not both: their data share group 0's
+// binding 7.
 typedef struct cog_text {
     cog_gfx_text text;
     cog_color    color;           // multiplies the text: white shows it as it is
