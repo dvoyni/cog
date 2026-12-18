@@ -344,12 +344,18 @@ COG_API COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled)
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
 
 // Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
-// listed once, mouse set. A focus loss cancels every button and finger held, as does a cancelled touch its finger, and
-// turning touch driving the mouse off cancels the left button the finger held, touch 0.
+// listed once, mouse set. A focus loss cancels every key, button and finger held, as does a cancelled touch its finger,
+// and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
+// the system's repeats and its release, and typed text comes between them as the system types it.
 typedef enum cog_input_event_kind {
     COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
     COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
+    COG_INPUT_KEY_PRESS, COG_INPUT_KEY_REPEAT, COG_INPUT_KEY_RELEASE,
+    COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
+    COG_INPUT_TEXT,             // typed text
 } cog_input_event_kind;
+
+typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
 
 typedef struct cog_input_event {
     uint8_t  kind;       // cog_input_event_kind
@@ -357,6 +363,9 @@ typedef struct cog_input_event {
     bool     mouse;      // the mouse's: its own, or the first finger's while it drives the mouse
     uint64_t touch;      // the finger's cog_touch id; 0 for the mouse's own
     cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
+    uint8_t modifiers;   // cog_modifier bits in force
+    uint16_t key;        // a key event's cog_key
+    const char *text;    // typed text's UTF-8, terminated, control characters dropped; NULL for the other kinds
 } cog_input_event;
 
 COG_API COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update

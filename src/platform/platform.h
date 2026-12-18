@@ -203,8 +203,8 @@ void cog_events_deliver(void);          // the update job's, at its start
 // ---- Input (architecture.md, Input)
 
 // The main thread records input as each system's translation sees it, and the update's thread takes the snapshot the
-// getters read as each update starts, before the update callback, with the pointer's ordered events recorded since the
-// last. A focus loss releases everything still down, gamepads' buttons included, and lifts every finger.
+// getters read as each update starts, before the update callback, with the ordered events recorded since the last: the
+// pointer's, the keys' and typed text. A focus loss releases everything still down, gamepads' buttons included, and lifts every finger.
 
 // A down while the key is down is the system's repeat; COG_KEY_UNKNOWN records nothing.
 void cog_input_key(cog_key key, bool down);

@@ -12,10 +12,12 @@
 // known by the system's id only while down: a down with that id afterwards is a new finger, with an id of cog's own.
 // The first finger, one that goes down while no other is down, drives the mouse until it lifts, unless that is off.
 //
-// Beside the snapshot, the pointer's presses, releases, moves and cancels are recorded in the order they happen, and
-// each snapshot takes those recorded since the last as the update's ordered events. A finger driving the mouse is
-// listed once, as the mouse's and the finger's at once. A focus loss, a cancelled touch and touch driving the mouse
-// turned off end a hold with a cancel instead of a release.
+// Beside the snapshot, the pointer's presses, releases, moves and cancels, the keys' presses, repeats and releases and
+// typed text are recorded in the order they happen, each with the modifiers the recorded keys hold, and each snapshot
+// takes those recorded since the last as the update's ordered events. A finger driving the mouse is listed once, as
+// the mouse's and the finger's at once. A focus loss, a cancelled touch and touch driving the mouse turned off end a
+// hold with a cancel instead of a release. Typed text is kept beside the events, each piece terminated, and pointed to
+// as the snapshot takes them, since the buffer moves as it grows.
 //
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
 // thread reads, at the next frame after cog_gamepad_rumble queues it there.
@@ -45,10 +47,12 @@ typedef struct gamepad_backend {
     void *device;
 } gamepad_backend;
 
-// The ordered events, from cog_alloc.
+// The ordered events, and their typed text in their order, each piece terminated; both from cog_alloc.
 typedef struct event_list {
     cog_input_event *events;
     uint32_t count, capacity;
+    char *text;
+    size_t text_length, text_capacity;
 } event_list;
 
 typedef struct input_state {
@@ -125,14 +129,38 @@ static bool press(uint8_t *flags, bool down) {
     return was_down != down;
 }
 
-// Records an ordered event, under the lock.
+// The cog_modifier bits the recorded keys hold, either side's key down, under the lock.
+static uint8_t modifiers_in_force(void) {
+    static const struct {
+        cog_key left, right;
+        cog_modifier modifier;
+    } modifiers[] = {
+        {COG_KEY_LEFT_SHIFT, COG_KEY_RIGHT_SHIFT, COG_MODIFIER_SHIFT},
+        {COG_KEY_LEFT_CTRL, COG_KEY_RIGHT_CTRL, COG_MODIFIER_CTRL},
+        {COG_KEY_LEFT_ALT, COG_KEY_RIGHT_ALT, COG_MODIFIER_ALT},
+        {COG_KEY_LEFT_SUPER, COG_KEY_RIGHT_SUPER, COG_MODIFIER_SUPER},
+    };
+    const uint8_t *keys = input.recorded.keys;
+    uint8_t held = 0;
+    for (size_t i = 0; i < sizeof modifiers / sizeof *modifiers; i++)
+        if ((keys[modifiers[i].left] | keys[modifiers[i].right]) & DOWN) held |= modifiers[i].modifier;
+    return held;
+}
+
+// Records an ordered event, with the modifiers in force, under the lock.
 static void record(cog_input_event event) {
     event_list *list = &input.recorded_events;
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 16;
         list->events = cog_realloc(list->events, list->capacity * sizeof *list->events);
     }
+    event.modifiers = modifiers_in_force();
     list->events[list->count++] = event;
+}
+
+// Records a key's event, under the lock.
+static void record_key(cog_input_event_kind kind, cog_key key) {
+    record((cog_input_event){.kind = kind, .key = (uint16_t)key});
 }
 
 // Records one of the mouse's own events, at its position, under the lock.
@@ -150,7 +178,10 @@ static void press_mouse_button(cog_mouse_button button, bool down, bool cancelle
 void cog_input_key(cog_key key, bool down) {
     if (key == COG_KEY_UNKNOWN) return;
     cog_mutex_lock(&input.lock);
-    press(&input.recorded.keys[key], down);
+    if (press(&input.recorded.keys[key], down))
+        record_key(down ? COG_INPUT_KEY_PRESS : COG_INPUT_KEY_RELEASE, key);
+    else if (down)
+        record_key(COG_INPUT_KEY_REPEAT, key);
     cog_mutex_unlock(&input.lock);
 }
 
@@ -158,6 +189,7 @@ void cog_input_key_repeat(cog_key key) {
     if (key == COG_KEY_UNKNOWN) return;
     cog_mutex_lock(&input.lock);
     input.recorded.keys[key] |= REPEATED;
+    record_key(COG_INPUT_KEY_REPEAT, key);
     cog_mutex_unlock(&input.lock);
 }
 
@@ -217,16 +249,20 @@ static size_t control_at(const char *utf8) {
     return lead == 0xC2 && (unsigned char)utf8[1] >= 0x80 && (unsigned char)utf8[1] <= 0x9F ? 2 : 0;
 }
 
+// Grows a text buffer from cog_alloc to hold needed bytes at least, under the lock.
+static void make_room(char **text, size_t *capacity, size_t needed) {
+    if (needed <= *capacity) return;
+    *capacity = *capacity * 2 > needed ? *capacity * 2 : needed;
+    *text = cog_realloc(*text, *capacity);
+}
+
 void cog_input_text(const char *utf8) {
     size_t size = strlen(utf8);
     if (!size) return;
     cog_mutex_lock(&input.lock);
     input_state *at = &input.recorded;
-    size_t needed = at->length + size + 1;
-    if (needed > at->capacity) {
-        at->capacity = at->capacity * 2 > needed ? at->capacity * 2 : needed;
-        at->text = cog_realloc(at->text, at->capacity);
-    }
+    size_t start = at->length;
+    make_room(&at->text, &at->capacity, at->length + size + 1);
     for (const char *end = utf8 + size; utf8 < end;) {
         size_t control = control_at(utf8);
         if (control)
@@ -235,6 +271,15 @@ void cog_input_text(const char *utf8) {
             at->text[at->length++] = *utf8++;
     }
     at->text[at->length] = 0;
+    // The piece typed, its terminator with it, is the text event's too.
+    size_t typed = at->length - start + 1;
+    if (typed > 1) {
+        event_list *list = &input.recorded_events;
+        make_room(&list->text, &list->text_capacity, list->text_length + typed);
+        memcpy(list->text + list->text_length, at->text + start, typed);
+        list->text_length += typed;
+        record((cog_input_event){.kind = COG_INPUT_TEXT});
+    }
     cog_mutex_unlock(&input.lock);
 }
 
@@ -339,7 +384,8 @@ void cog_input_release_all(void) {
     cog_mutex_lock(&input.lock);
     for (uint32_t i = 0; i < input.finger_count; i++)
         if (input.fingers[i].down) lift(&input.fingers[i], true);
-    for (uint32_t i = 0; i < COG_KEY_COUNT; i++) press(&input.recorded.keys[i], false);
+    for (uint32_t i = 0; i < COG_KEY_COUNT; i++)
+        if (press(&input.recorded.keys[i], false)) record_key(COG_INPUT_KEY_CANCEL, i);
     for (uint32_t i = 0; i < COG_MOUSE_BUTTON_COUNT; i++) press_mouse_button(i, false, true);
     for (uint32_t i = 0; i < COG_GAMEPAD_COUNT; i++) release_gamepad(&input.recorded.gamepads[i]);
     cog_mutex_unlock(&input.lock);
@@ -480,7 +526,16 @@ void cog_input_snapshot(void) {
 
     event_list spare_events = input.events;
     input.events = input.recorded_events;
-    input.recorded_events = (event_list){spare_events.events, 0, spare_events.capacity};
+    input.recorded_events = (event_list){.events = spare_events.events,
+                                         .capacity = spare_events.capacity,
+                                         .text = spare_events.text,
+                                         .text_capacity = spare_events.text_capacity};
+    const char *typed = input.events.text;
+    for (uint32_t i = 0; i < input.events.count; i++) {
+        if (input.events.events[i].kind != COG_INPUT_TEXT) continue;
+        input.events.events[i].text = typed;
+        typed += strlen(typed) + 1;
+    }
     cog_mutex_unlock(&input.lock);
 }
 
