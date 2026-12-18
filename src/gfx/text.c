@@ -1,10 +1,11 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): UTF-8 text placed character by character through
 // cog_gfx_font_place_char, left to right with the font's kerning, broken into lines at line breaks and, within
-// max_width, at spaces, each line aligned within the block and the block placed around the origin by its pivot, +Y
-// up, all in ems times the style's size, measured as it goes: the block, the widest word as it would be laid out at
-// a line's start, and the first baseline. Only metrics are read, so it is exact at once, on any thread; placing a
-// character asks for its glyph, which starts its rasterizing the first time. A pixel font keeps its pens, baselines,
-// kerning, letter spacing and line height, and the lines' and the block's places, on whole design pixels.
+// max_width, at spaces, and between the characters of a word too wide for a line of its own, each line aligned within
+// the block and the block placed around the origin by its pivot, +Y up, all in ems times the style's size, measured as
+// it goes: the block, the widest word as it would be laid out at a line's start, and the first baseline. Only metrics
+// are read, so it is exact at once, on any thread; placing a character asks for its glyph, which starts its
+// rasterizing the first time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the
+// lines' and the block's places, on whole design pixels.
 //
 // Texts (gfx.h, Texts): a font, a string and a style kept as a resource, laid out by the main thread's work, queued by
 // each create and update and again each frame while the font's id loads or the layout's glyphs are pending, which then
@@ -44,7 +45,7 @@ typedef struct layout {
 typedef struct measures {
     bool ready;        // laid out, its font READY
     cog_vec2 size;     // the block
-    float word_width;  // its widest word
+    float word_width;  // its widest word, whole where none breaks between characters
     float baseline;    // its first baseline, down from its top
 } measures;
 
@@ -99,7 +100,10 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     // it, which kerns it, unless it starts its line. A word that would end past max_width, and does not start its
     // line, goes on to the next, laid out again from its start with the line as it was there: what the word wrote is
     // written over, and the width it gave the line taken back. A word's own width is laid out beside it as it would be
-    // at a line's start, its first character kerned by none, so that a max_width of the widest word fits it.
+    // at a line's start, its first character kerned by none, so that a max_width of the widest word fits it. A word
+    // that starts its line and still does not fit breaks before the character that would end past max_width, which
+    // starts the next line, as a word of its own; only a character alone on its line, wider than max_width, reaches
+    // past it.
     layout at_word = l; // the line where its word started
     for (const char *at = text; *at;) {
         const char *start = at;
@@ -122,9 +126,13 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         if (!c.font.id) break; // the font went while laid out
         float kern = cog_gfx_font_kern(font, l.before, c, call);
         float end = c.pen.x + kern + c.advance + spacing;
-        if (!space && wraps && end * style->size > style->max_width && at_word.inked) {
-            l = at_word;
-            at = l.word;
+        if (!space && wraps && end * style->size > style->max_width && (at_word.inked || l.inked)) {
+            if (at_word.inked) {
+                l = at_word;
+                at = l.word;
+            } else {
+                at = start;
+            }
             end_line(&l);
             continue;
         }

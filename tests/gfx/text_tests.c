@@ -1,12 +1,13 @@
 // Text layout (api.md, Fonts; architecture.md, Graphics, Fonts): kerning and letter spacing, lines broken at line
-// breaks and at spaces within max_width, aligned within the block, spaced by line_height and placed by the pivot, a
-// pixel font's glyphs on whole design pixels throughout, and each glyph's sprite, place and byte offset; through gfx.h
-// with no adapter, and through cog_test.h, the same from a job as from the update, right after the font's create. Texts
-// as resources: refused and ignored with no adapter; through cog_test.h, ready once their glyphs are uploaded, laid out
-// as cog_gfx_font_layout_text lays them out, kept until an update is whole, waiting for a font id still loading, and
-// created and updated from a background job; measured by cog_gfx_text_get_info as layout gives it, wrapped and not,
-// its revision moved by changes alone, a NULL string or style keeping its own, and measuring 0 on any thread while
-// its font id loads. Strings are measured through texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
+// breaks and at spaces within max_width, a word too wide for its line broken between its characters, aligned within the
+// block, spaced by line_height and placed by the pivot, a pixel font's glyphs on whole design pixels throughout, and
+// each glyph's sprite, place and byte offset; through gfx.h with no adapter, and through cog_test.h, the same from a
+// job as from the update, right after the font's create. Texts as resources: refused and ignored with no adapter;
+// through cog_test.h, ready once their glyphs are uploaded, laid out as cog_gfx_font_layout_text lays them out, kept
+// until an update is whole, waiting for a font id still loading, and created and updated from a background job;
+// measured by cog_gfx_text_get_info as layout gives it, wrapped and not, its revision moved by changes alone, a NULL
+// string or style keeping its own, and measuring 0 on any thread while its font id loads. Strings are measured through
+// texts. The test fonts are vendor/test_fonts/'s: Lato kerns.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -148,26 +149,89 @@ TEST(a_line_break_always_breaks_and_a_last_one_starts_an_empty_line) {
     cog_gfx_font_destroy(font);
 }
 
-TEST(a_word_wider_than_max_width_overflows_on_a_line_of_its_own_never_broken) {
+// word's longest start no wider than max_width at style, in bytes, at least its first character's.
+static size_t fits(cog_gfx_font font, const char *word, const cog_gfx_text_style *style, float max_width) {
+    char start[64];
+    size_t fit = 1;
+    for (size_t length = 2; length <= strlen(word); length++) {
+        memcpy(start, word, length);
+        start[length] = 0;
+        if (measure(font, start, style).x > max_width) break;
+        fit = length;
+    }
+    return fit;
+}
+
+TEST(a_word_wider_than_max_width_breaks_between_characters_no_line_wider_than_max_width) {
     cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
     cog_gfx_text_style style = {.size = 10, .pivot = top_left};
     float long_word = measure(font, "extraordinary", &style).x;
     cog_gfx_text_style wrapped = style;
     wrapped.max_width = long_word / 2;
+    // The word goes on to a line of its own, then breaks before each character that would end past max_width, as
+    // line breaks put between its longest starts that fit; "b" fits after its last.
+    char broken[64] = "a \n";
+    const char *rest = "extraordinary";
+    uint32_t lines = 1;
+    while (*rest) {
+        size_t fit = fits(font, rest, &style, wrapped.max_width);
+        strncat(broken, rest, fit);
+        rest += fit;
+        strcat(broken, *rest ? "\n" : " b");
+        lines++;
+    }
+    CHECK(lines >= 4);
     static const char text[] = "a extraordinary b";
     cog_gfx_text_glyph wraps[17], breaks[17];
     CHECK_EQ_UINT(17, LAY(font, text, &wrapped, wraps));
-    CHECK_EQ_UINT(17, LAY(font, "a \nextraordinary \nb", &style, breaks));
+    CHECK_EQ_UINT(17, LAY(font, broken, &style, breaks));
     CHECK(same_places(wraps, breaks, 17));
-    // The block stays max_width wide, the word reaching past it.
+    // The block is max_width wide and a line high for each, none of them wider than max_width.
     cog_vec2 size = measure(font, text, &wrapped);
     CHECK_EQ_FLOAT(long_word / 2, size.x, 0);
-    CHECK_EQ_FLOAT(3 * cog_gfx_font_get_metrics(font).line_height * 10, size.y, 1e-4);
-    CHECK(wraps[14].rect.x + wraps[14].rect.w > long_word / 2);
-    // Alone, it keeps its first line.
-    CHECK_EQ_FLOAT(cog_gfx_font_get_metrics(font).line_height * 10,
-                   measure(font, "extraordinary", &wrapped).y, 1e-4);
+    CHECK_EQ_FLOAT((float)lines * cog_gfx_font_get_metrics(font).line_height * 10, size.y, 1e-3);
+    // Broken, it is still the widest word, whole.
+    cog_gfx_text measured = cog_gfx_text_create(cog_new_resource_id(), font, text, &wrapped);
+    CHECK(cog_gfx_text_get_info(measured).word_width == long_word);
+    cog_gfx_text_destroy(measured);
+    for (const char *line = broken; line;) {
+        const char *end = strchr(line, '\n');
+        char one[64] = {};
+        memcpy(one, line, end ? (size_t)(end - line) : strlen(line));
+        CHECK(measure(font, one, &style).x <= wrapped.max_width);
+        line = end ? end + 1 : nullptr;
+    }
     cog_gfx_font_destroy(font);
+}
+
+TEST(only_a_character_wider_than_max_width_reaches_past_it_alone_on_its_line) {
+    cog_gfx_font font = FONT(lato, COG_GFX_FONT_SDF);
+    cog_gfx_text_style style = {.size = 10, .max_width = 1, .pivot = top_left};
+    cog_gfx_text_glyph glyphs[3], apart[3];
+    CHECK_EQ_UINT(3, LAY(font, "WAV", &style, glyphs));
+    cog_gfx_text_style plain = {.size = 10, .pivot = top_left};
+    CHECK_EQ_UINT(3, LAY(font, "W\nA\nV", &plain, apart));
+    CHECK(same_places(glyphs, apart, 3));
+    CHECK(glyphs[0].rect.x + glyphs[0].rect.w > style.max_width);
+    CHECK_EQ_FLOAT(3 * cog_gfx_font_get_metrics(font).line_height * 10, measure(font, "WAV", &style).y,
+                   1e-3);
+    cog_gfx_font_destroy(font);
+}
+
+TEST(a_string_of_ideographs_with_no_spaces_wraps_at_max_width) {
+    cog_gfx_font cjk = FONT(noto_sans_sc, COG_GFX_FONT_SDF);
+    cog_gfx_text_style style = {.size = 10, .pivot = top_left};
+    // 日本語日本語 two and a half ideographs wide breaks every two, as line breaks put there.
+    float two = measure(cjk, "\xE6\x97\xA5\xE6\x9C\xAC", &style).x;
+    cog_gfx_text_style wrapped = style;
+    wrapped.max_width = two * 1.25f;
+    cog_gfx_text_glyph wraps[6], breaks[6];
+    CHECK_EQ_UINT(6, LAY(cjk, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", &wrapped,
+                         wraps));
+    CHECK_EQ_UINT(6, LAY(cjk, "\xE6\x97\xA5\xE6\x9C\xAC\n\xE8\xAA\x9E\xE6\x97\xA5\n\xE6\x9C\xAC\xE8\xAA\x9E",
+                         &style, breaks));
+    CHECK(same_places(wraps, breaks, 6));
+    cog_gfx_font_destroy(cjk);
 }
 
 TEST(trailing_spaces_widen_no_line_and_keep_their_places) {
