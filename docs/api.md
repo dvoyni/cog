@@ -448,7 +448,7 @@ COG_THREADSAFE float cog_get_window_scale(void);   // display scale factor; size
 
 ### Input
 
-Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Text input turned on or off takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
+Polled from a snapshot taken when each update starts. Down is the state at that moment; pressed and released mean it happened at least once since the previous update. Beside it, `cog_get_input_events` lists the update's pointer presses, releases, moves and cancels in the order they happened, so two clicks within one update are two. Text input turned on or off takes effect at the next frame, and turning it off drops a composition the IME has not committed. See architecture.md.
 
 On Android, `cog_gamepad_rumble` needs the `VIBRATE` permission in the game's manifest, as `cog_vibrate` does: without it, Android's refusal is logged once and no pad rumbles. See architecture.md.
 
@@ -512,6 +512,24 @@ COG_THREADSAFE const cog_touch *cog_get_touches(uint32_t *count);   // valid unt
 COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled);   // default on: the first finger drives the mouse
 // The first finger is one that goes down while no other is down: it moves the mouse and holds the left button until
 // it lifts, and a finger down beside it never takes over. Turned off, a finger holding the left button lets it go.
+
+// Ordered input: the update's events in the order they happened, beside the snapshot. A finger driving the mouse is
+// listed once, mouse set. A focus loss cancels every button and finger held, as does a cancelled touch its finger, and
+// turning touch driving the mouse off cancels the left button the finger held, touch 0.
+typedef enum cog_input_event_kind {
+    COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
+    COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
+} cog_input_event_kind;
+
+typedef struct cog_input_event {
+    uint8_t  kind;       // cog_input_event_kind
+    uint8_t  button;     // cog_mouse_button; a finger's is the left one
+    bool     mouse;      // the mouse's: its own, or the first finger's while it drives the mouse
+    uint64_t touch;      // the finger's cog_touch id; 0 for the mouse's own
+    cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
+} cog_input_event;
+
+COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update
 
 // Gamepads: four slots, one standard layout. On macOS, pads are read once the window is open; on the web, a pad
 // connects only once it has been used on the page, as browsers show it.

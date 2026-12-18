@@ -1,8 +1,8 @@
 // Linux's mouse on X11, through XInput 2: scroll valuators' events fed through platform's private header, and under an
-// X server, XTest's motion read as the position in window pixels and its change, raw motion while the cursor is
-// locked, the five buttons, the wheel's buttons, and a focus loss releasing what is down (api.md, Input;
-// architecture.md, Input and Testing). cog_test_run runs once per process, so each engine test runs its body in a
-// child.
+// X server, XTest's motion read as the position in window pixels and its change, raw motion while the cursor is locked,
+// the five buttons, the wheel's buttons, and a focus loss releasing what is down, each listed in the ordered events,
+// the focus loss as cancels (api.md, Input; architecture.md, Input and Testing). cog_test_run runs once per process, so
+// each engine test runs its body in a child.
 //
 // XTest's motion and buttons act on the X server as the user's own mouse would, so those tests run only on CI's
 // disposable runner, where GITHUB_ACTIONS is "true", under its own Xvfb. The test's connection and cog's are two
@@ -20,6 +20,7 @@
 #include "cog_test.h"
 #include "run.h"
 #include "test.h"
+#include "input_events.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
@@ -244,9 +245,10 @@ static bool open_test_connection(bool focused) {
 }
 
 // XTest's motion over the window: its point, then another, read at the next update in window pixels, the second with
-// the change from the first as its delta.
+// the change from the first as its delta, and listed as a move.
 
 static cog_vec2 position_first, position_second, delta_second;
+static char events_second[256];
 
 static int body_moving(void *) {
     if (!open_test_connection(false)) return 1;
@@ -257,6 +259,7 @@ static int body_moving(void *) {
     cog_test_step();
     position_second = cog_get_mouse_position();
     delta_second = cog_get_mouse_delta();
+    describe_input_events(events_second, sizeof events_second);
     return 0;
 }
 
@@ -266,6 +269,7 @@ TEST_CHILD(x11_mouse_moves) {
     check_vec2((cog_vec2){40, 30}, position_first);
     check_vec2((cog_vec2){100, 75}, position_second);
     check_vec2((cog_vec2){60, 45}, delta_second);
+    CHECK_EQ_STR("move left 100,75 mouse", events_second);
 }
 
 TEST(x11_xtest_motion_over_the_window_reads_its_point_in_window_pixels_at_the_next_update_and_its_change_as_delta) {
@@ -314,7 +318,7 @@ TEST(x11_xtest_relative_motions_while_the_cursor_is_locked_add_up_to_their_raw_d
 }
 
 // XTest's buttons 1, 2, 3, 8 and 9 over the window: left, middle, right, back and forward, down and pressed at the
-// update their press shows at, released and up at the one their release shows at.
+// update their press shows at, released and up at the one their release shows at, each listed there at the pointer.
 
 static const struct {
     unsigned x11_button;
@@ -350,6 +354,14 @@ static void note_misread(unsigned x11_button, const char *when) {
     snprintf(misread + length, sizeof misread - length, "button %u %s; ", x11_button, when);
 }
 
+// Whether the update's ordered events list kind of button at 160, 120, as the mouse's.
+static bool lists(const char *kind, cog_mouse_button button) {
+    char events[512], expected[64];
+    describe_input_events(events, sizeof events);
+    snprintf(expected, sizeof expected, "%s %s 160,120 mouse", kind, input_button_names[button]);
+    return strstr(events, expected) != nullptr;
+}
+
 static int body_pressing(void *) {
     if (!open_test_connection(false)) return 1;
     move_pointer(160, 120);
@@ -357,11 +369,13 @@ static int body_pressing(void *) {
         watched_button = posted_buttons[i].button;
         post_button(posted_buttons[i].x11_button, true);
         if (!step_until(is_watched_button_down)) return 2;
-        if (!cog_is_mouse_button_pressed(watched_button) || cog_is_mouse_button_released(watched_button))
+        if (!cog_is_mouse_button_pressed(watched_button) || cog_is_mouse_button_released(watched_button) ||
+            !lists("press", watched_button))
             note_misread(posted_buttons[i].x11_button, "at its press");
         post_button(posted_buttons[i].x11_button, false);
         if (!step_until(is_watched_button_up)) return 3;
-        if (!cog_is_mouse_button_released(watched_button)) note_misread(posted_buttons[i].x11_button, "at its release");
+        if (!cog_is_mouse_button_released(watched_button) || !lists("release", watched_button))
+            note_misread(posted_buttons[i].x11_button, "at its release");
     }
     return 0;
 }
@@ -416,7 +430,7 @@ TEST(x11_xtest_buttons_4_and_5_give_a_notch_up_and_down_on_y_and_6_and_7_left_an
     check_child(&child);
 }
 
-// The focus moved away while every button is down: each released at the update the loss shows at.
+// The focus moved away while every button is down: each released at the update the loss shows at, listed as a cancel.
 
 static char held_on_focus_loss[512];
 
@@ -429,7 +443,7 @@ static int body_losing_focus(void *) {
     if (!step_until(is_unfocused)) return 3;
     for (size_t i = 0; i < posted_button_count; i++) {
         cog_mouse_button button = posted_buttons[i].button;
-        if (cog_is_mouse_button_down(button) || !cog_is_mouse_button_released(button)) {
+        if (cog_is_mouse_button_down(button) || !cog_is_mouse_button_released(button) || !lists("cancel", button)) {
             size_t length = strlen(held_on_focus_loss);
             snprintf(held_on_focus_loss + length, sizeof held_on_focus_loss - length, "button %u; ",
                      posted_buttons[i].x11_button);
