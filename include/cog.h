@@ -324,6 +324,16 @@ typedef enum cog_text_input {
 COG_API COG_THREADSAFE void        cog_set_text_input(cog_text_input kind);   // default off; on enables the IME, shows the on-screen keyboard
 COG_API COG_THREADSAFE const char *cog_get_text_input(void);
 
+// The composition: the text an IME is composing and has not committed, whole, as it stands when the update starts
+typedef struct cog_text_composition {
+    const char *text;           // UTF-8, terminated; "" for none; valid until the update returns
+    uint32_t selection_start;   // the caret, or the selected range, in bytes into text; equal for a caret
+    uint32_t selection_end;
+} cog_text_composition;
+
+COG_API COG_THREADSAFE cog_text_composition cog_get_text_composition(void);
+COG_API COG_THREADSAFE void cog_set_text_input_area(cog_rect area, float caret_x);   // window pixels: the field's line, the caret in from its left; places the candidates
+
 // Mouse: window pixels, origin at the top left
 typedef enum cog_mouse_button {
     COG_MOUSE_LEFT, COG_MOUSE_RIGHT, COG_MOUSE_MIDDLE, COG_MOUSE_BACK, COG_MOUSE_FORWARD,
@@ -355,7 +365,8 @@ COG_API COG_THREADSAFE void             cog_set_touch_drives_mouse(bool enabled)
 // and turning touch driving the mouse off cancels the left button the finger held, touch 0. A key held lists its press,
 // the system's repeats and its release, and typed text comes between them as the system types it. A wheel's turn is the
 // mouse's, at its position; precise where the system says it comes from a precise device, as macOS, Wayland and the web
-// do, and elsewhere where it turned a fraction of a notch.
+// do, and elsewhere where it turned a fraction of a notch. A key an IME takes is withheld: neither listed nor read
+// pressed. Each change of the composition is listed, after the text it commits.
 typedef enum cog_input_event_kind {
     COG_INPUT_POINTER_PRESS, COG_INPUT_POINTER_RELEASE, COG_INPUT_POINTER_MOVE,
     COG_INPUT_POINTER_CANCEL,   // a hold lost without a release
@@ -363,6 +374,7 @@ typedef enum cog_input_event_kind {
     COG_INPUT_KEY_CANCEL,       // a key held as focus is lost
     COG_INPUT_TEXT,             // typed text
     COG_INPUT_WHEEL,            // a turn of the wheel, by notches
+    COG_INPUT_COMPOSITION,      // the composition changed, whole: "" once committed or cancelled
 } cog_input_event_kind;
 
 typedef enum cog_modifier { COG_MODIFIER_SHIFT = 1, COG_MODIFIER_CTRL = 2, COG_MODIFIER_ALT = 4, COG_MODIFIER_SUPER = 8 } cog_modifier;
@@ -375,9 +387,10 @@ typedef struct cog_input_event {
     cog_vec2 position;   // window pixels; a move the cursor lock keeps in place is not listed
     uint8_t modifiers;   // cog_modifier bits in force
     uint16_t key;        // a key event's cog_key
-    const char *text;    // typed text's UTF-8, terminated, control characters dropped; NULL for the other kinds
+    const char *text;    // typed text's UTF-8, terminated, control characters dropped, or the composition's; NULL for the other kinds
     cog_vec2 notches;    // the wheel's turn; +Y = away from the user, +X = right
     bool precise;        // the wheel's turn came from a precise device, such as a trackpad
+    uint32_t selection_start, selection_end;   // the composition's caret or selected range in text, in bytes
 } cog_input_event;
 
 COG_API COG_THREADSAFE const cog_input_event *cog_get_input_events(uint32_t *count);   // valid until the next update

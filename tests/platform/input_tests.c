@@ -840,3 +840,94 @@ TEST(an_injected_notch_lists_one_turn_at_the_pointer_not_precise_a_fraction_one_
     SPAWN(scrolls_between_presses, &child);
     check_child(&child);
 }
+
+// A composition is listed at each change, in order with the text committed around it, and read whole from each update
+// until it changes: the same again lists nothing, and committing types its text and ends it with "".
+
+static char composition_read[most_readings][64];
+
+static void read_events_and_composition(void *payload) {
+    if (updates_read < most_readings) {
+        cog_text_composition composition = cog_get_text_composition();
+        snprintf(composition_read[updates_read], sizeof *composition_read, "\"%s\" %u-%u", composition.text,
+                 composition.selection_start, composition.selection_end);
+    }
+    read_events(payload);
+}
+
+static int body_composing(void *) {
+    cog_test_text("a");
+    cog_test_composition("に", 3, 3);
+    cog_test_composition("にほ", 6, 6);
+    cog_test_composition("にほ", 6, 6);
+    cog_test_step();
+    cog_test_composition("日本", 0, 6);
+    cog_test_step();
+    cog_test_step();
+    cog_test_text("日本");
+    cog_test_composition("", 0, 0);
+    cog_test_text("b");
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(composes) {
+    RUN_OFFSCREEN(read_events_and_composition, body_composing);
+    CHECK_EQ_UINT(4, updates_read);
+    CHECK_EQ_STR("text \"a\" | composition \"に\" 3-3 | composition \"にほ\" 6-6", event_readings[0]);
+    CHECK_EQ_STR("\"にほ\" 6-6", composition_read[0]);
+    CHECK_EQ_STR("composition \"日本\" 0-6", event_readings[1]);
+    CHECK_EQ_STR("\"日本\" 0-6", composition_read[1]);
+    CHECK_EQ_STR("", event_readings[2]);
+    CHECK_EQ_STR("\"日本\" 0-6", composition_read[2]);
+    CHECK_EQ_STR("text \"日本\" | composition \"\" 0-0 | text \"b\"", event_readings[3]);
+    CHECK_EQ_STR("\"\" 0-0", composition_read[3]);
+}
+
+TEST(a_composition_is_listed_at_each_change_in_order_with_committed_text_and_read_whole_until_it_changes) {
+    struct test_child child;
+    SPAWN(composes, &child);
+    check_child(&child);
+}
+
+// A composition's offsets are clamped to its text and moved back to the start of the character they fall in, the
+// start to the end at most.
+
+static int body_composing_out_of_range(void *) {
+    cog_test_composition("😀a", 2, 9);
+    cog_test_composition("ab", 2, 1);
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(composes_out_of_range) {
+    RUN_OFFSCREEN(read_events_and_composition, body_composing_out_of_range);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("composition \"😀a\" 0-5 | composition \"ab\" 1-1", event_readings[0]);
+    CHECK_EQ_STR("\"ab\" 1-1", composition_read[0]);
+}
+
+TEST(a_compositions_offsets_are_clamped_to_its_text_and_moved_back_to_a_characters_start) {
+    struct test_child child;
+    SPAWN(composes_out_of_range, &child);
+    check_child(&child);
+}
+
+// Before any composition, the update reads "" with a caret at 0.
+
+static int body_reading_no_composition(void *) {
+    cog_test_step();
+    return 0;
+}
+
+TEST_CHILD(reads_no_composition) {
+    RUN_OFFSCREEN(read_events_and_composition, body_reading_no_composition);
+    CHECK_EQ_UINT(1, updates_read);
+    CHECK_EQ_STR("\"\" 0-0", composition_read[0]);
+}
+
+TEST(without_a_composition_the_update_reads_an_empty_one) {
+    struct test_child child;
+    SPAWN(reads_no_composition, &child);
+    check_child(&child);
+}
