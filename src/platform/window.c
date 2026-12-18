@@ -10,6 +10,7 @@
 #include "cog.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <string.h>
 
 constexpr cog_size open_size = {1280, 720};
@@ -144,6 +145,19 @@ bool cog_is_window_fullscreen(void) {
 
 cog_rect cog_get_window_safe_area(void) {
     return snapshot().state.safe_area;
+}
+
+cog_rect cog_window_cut_rect(cog_size size, cog_rect rect) {
+    float left = fminf(fmaxf(roundf(rect.x), 0), (float)size.w);
+    float top = fminf(fmaxf(roundf(rect.y), 0), (float)size.h);
+    float right = fminf(fmaxf(roundf(rect.x + rect.w), 0), (float)size.w);
+    float bottom = fminf(fmaxf(roundf(rect.y + rect.h), 0), (float)size.h);
+    if (right <= left || bottom <= top) return (cog_rect){};
+    return (cog_rect){left, top, right - left, bottom - top};
+}
+
+cog_rect cog_get_window_keyboard_area(void) {
+    return snapshot().state.keyboard_area;
 }
 
 bool cog_has_window_focus(void) {

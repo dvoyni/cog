@@ -443,6 +443,7 @@ typedef struct cog_window_state {
     bool minimized;
     float scale;        // the display's scale factor: pixels per point
     cog_rect safe_area; // in pixels; the whole window on desktop
+    cog_rect keyboard_area; // in pixels, the on-screen keyboard's; empty where there is none, or it is hidden
 } cog_window_state;
 
 // The main thread's, at step 1. Once a setter has been called and while the window is not open, calls the system's
@@ -457,6 +458,10 @@ void cog_window_snapshot(void); // the main thread's, while no update runs: take
 // focus unlike the last reported records a resize or a focus event, and a focus lost releases the input still down, so
 // each system reports whenever its window may have changed and a test's injections report the state they make.
 void cog_window_report(const cog_window_state *state);
+
+// Rect, in window pixels, its edges rounded to whole pixels and cut to a window size pixels across: empty where none of
+// it lies in the window, as an on-screen keyboard's area hidden below it.
+cog_rect cog_window_cut_rect(cog_size size, cog_rect rect);
 
 // The display the window is on, or the main display when there is no window, which the display getters read.
 typedef struct cog_display_state {
@@ -1320,13 +1325,14 @@ cog_fs_result cog_android_asset_index_stat(const cog_android_asset_index *index,
 cog_fs_result cog_android_asset_index_list(const cog_android_asset_index *index, const char *path,
                                            cog_fs_entry **entries, uint32_t *count);
 
-// ---- The safe area (architecture.md, Window): platform/android/insets.c's
+// ---- The safe area and the keyboard's area (architecture.md, Window): platform/android/insets.c's
 
-// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels, gesture zones and the
-// keyboard left out.
+// What covers the window at its edges, as CogActivity's insets listener tells it, in pixels: the cutout's and the bars',
+// gesture zones and the keyboard left out, and the keyboard's apart.
 typedef struct cog_android_insets {
-    cog_insets cutout; // the display cutout's
-    cog_insets bars;   // the visible system bars'
+    cog_insets cutout;     // the display cutout's
+    cog_insets bars;       // the visible system bars'
+    float keyboard_bottom; // the on-screen keyboard's, at the bottom edge; 0 while it is hidden
     // The window's sizes they are for: its metrics, {0, 0} at API 29, which tells none, so they fit any size; and the
     // decor view's size laid out with them, {0, 0} until its layout, which a window kept off the cutout or the bars is
     // smaller than its metrics by.
@@ -1335,16 +1341,16 @@ typedef struct cog_android_insets {
 } cog_android_insets;
 
 // From any thread, the UI thread's listener among them: the insets as they now are, for the next
-// cog_android_report_safe_area.
+// cog_android_report_insets.
 void cog_android_insets_told(const cog_android_insets *insets);
 
 // The main thread's, which Android's begin_frame calls once per frame right after it reports the window's state:
 // reports that state again with the safe area the insets told leave of its size, the window less the deeper of the
-// cutout's and the bars' at each edge, where it differs. Android tells a turn's insets before its size, so insets told
-// for other sizes wait for a report of one of theirs, those that fitted before kept meanwhile; with none told, as
-// without CogActivity, the safe area is the whole window. Nothing is reported while the window's size reported is
-// {0, 0}.
-void cog_android_report_safe_area(void);
+// cutout's and the bars' at each edge, and the keyboard's area, the strip of the window its inset covers at the bottom,
+// where either differs. Android tells a turn's insets before its size, so insets told for other sizes wait for a report
+// of one of theirs, those that fitted before kept meanwhile; with none told, as without CogActivity, the safe area is
+// the whole window and the keyboard's area empty. Nothing is reported while the window's size reported is {0, 0}.
+void cog_android_report_insets(void);
 
 // ---- Typed text through CogActivity's field (architecture.md, Input and Platform code): platform/android/text.c's
 //
