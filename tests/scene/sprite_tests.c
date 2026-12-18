@@ -1,11 +1,11 @@
 // Sprite entities and instance components (api.md, scene; architecture.md, Scene, Sprites and Instancing): what an
-// update derives from cog_sprite, the quad, the material shared per atlas and cog_sprite_data, and takes away with it,
-// a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, in this process; then, each in a
-// child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite with nearest
-// filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space, an entity's
-// instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering, a thousand
-// sprites given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding, all read
-// back at probe pixels.
+// update derives from cog_sprite, the quad, the one sprite material, cog_sprite_data and the atlas it binds, and takes
+// away with it, a material of the entity's own staying; a sprite still decoding, stale or 0 sprites, in this process;
+// then, each in a child stepping an offscreen cog_test_run, a sprite of four quadrants drawn through cog:shaders/sprite
+// with nearest filtering at its pixel size, twice it and mirrored, a half-transparent sprite blended in linear space,
+// an entity's instance component of each size reaching a shader, pivots, colours, a custom sprite material, filtering,
+// a thousand sprites given cog_sprite in one buffer drawn in one batch after one update, and a sprite still decoding,
+// all read back at probe pixels.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -59,7 +59,7 @@ static const cog_sprite_data *data_of(cog_world world, cog_entity entity) {
     return cog_entity_read(world, entity, cog_sprite_data_component());
 }
 
-TEST(an_update_gives_a_sprite_entity_the_quad_its_atlass_material_and_its_cog_sprite_data_its_pixel_size_for_size_0) {
+TEST(an_update_gives_a_sprite_entity_the_quad_the_sprite_material_and_its_cog_sprite_data_its_pixel_size_for_size_0) {
     cog_gfx_atlas atlas = make_atlas();
     cog_gfx_sprite_desc desc = {.pivot = {0, -0.5f}, .nine_slice = {1, 2, 3, 4}};
     uint8_t pixels[4 * 6 * 4] = {};
@@ -97,22 +97,36 @@ TEST(an_update_gives_a_sprite_entity_the_quad_its_atlass_material_and_its_cog_sp
     cog_gfx_atlas_destroy(atlas);
 }
 
-TEST(sprite_entities_of_one_atlas_share_a_material_and_a_sprite_of_another_atlas_has_another) {
+// The texture of the atlas scene binds in group 3 for entity's batch, 0 for none.
+static uint64_t bound_texture(cog_world world, cog_entity entity) {
+    const scene_atlas *atlas = cog_entity_read(world, entity, scene_components.atlas);
+    return atlas ? atlas->texture.id : 0;
+}
+
+TEST(sprite_entities_of_any_atlas_share_scenes_one_sprite_material_and_each_is_given_its_sprites_atlas) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
     cog_world world = cog_world_create(), other_world = cog_world_create();
     cog_scene scene = cog_scene_create(world), other = cog_scene_create(other_world);
     cog_entity one = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                two = sprite_entity(world, quadrants(first), (cog_vec2){0, 0}, 0, 0),
                three = sprite_entity(world, quadrants(second), (cog_vec2){0, 0}, 0, 0);
-    // A second scene shares them too.
+    // A second scene shares the material too.
     cog_entity elsewhere = sprite_entity(other_world, quadrants(second), (cog_vec2){0, 0}, 0, 0);
     cog_scene_update(scene);
     cog_scene_update(other);
-    CHECK(material_of(world, one).id != 0);
-    CHECK_EQ_UINT(material_of(world, one).id, material_of(world, two).id);
-    CHECK(material_of(world, three).id != 0);
-    CHECK(material_of(world, three).id != material_of(world, one).id);
-    CHECK_EQ_UINT(material_of(world, three).id, material_of(other_world, elsewhere).id);
+    cog_material material = material_of(world, one);
+    CHECK(material.id != 0);
+    CHECK_EQ_UINT(material.id, material_of(world, two).id);
+    CHECK_EQ_UINT(material.id, material_of(world, three).id);
+    CHECK_EQ_UINT(material.id, material_of(other_world, elsewhere).id);
+    uint64_t first_texture = cog_gfx_atlas_get_texture(first).id, second_texture = cog_gfx_atlas_get_texture(second).id;
+    CHECK_EQ_UINT(first_texture, bound_texture(world, one));
+    CHECK_EQ_UINT(first_texture, bound_texture(world, two));
+    CHECK_EQ_UINT(second_texture, bound_texture(world, three));
+    CHECK_EQ_UINT(second_texture, bound_texture(other_world, elsewhere));
+    // Sampled with the atlas's nearest filter.
+    const scene_atlas *bound = cog_entity_read(world, one, scene_components.atlas);
+    CHECK_EQ_UINT(cog_gfx_sampler_get("cog:samplers/nearest_clamp").id, bound->sampler.id);
     cog_scene_destroy(other);
     cog_world_destroy(other_world);
     cog_scene_destroy(scene);
@@ -121,7 +135,7 @@ TEST(sprite_entities_of_one_atlas_share_a_material_and_a_sprite_of_another_atlas
     cog_gfx_atlas_destroy(second);
 }
 
-TEST(an_entitys_own_material_stays_while_a_sprite_material_of_another_atlas_is_replaced) {
+TEST(an_entitys_own_material_stays_and_its_sprite_moved_to_another_atlas_is_given_that_atlas_as_the_others_are) {
     cog_gfx_atlas first = make_atlas(), second = make_atlas();
     cog_world world = cog_world_create();
     cog_scene scene = cog_scene_create(world);
@@ -135,9 +149,14 @@ TEST(an_entitys_own_material_stays_while_a_sprite_material_of_another_atlas_is_r
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK_EQ_UINT(cog_mesh_get("cog:meshes/quad").id, mesh_of(world, custom).id);
     CHECK(data_of(world, custom));
+    CHECK_EQ_UINT(cog_gfx_atlas_get_texture(first).id, bound_texture(world, custom));
     write_sprite(world, moved, quadrants(second), (cog_vec2){0, 0});
+    write_sprite(world, custom, quadrants(second), (cog_vec2){0, 0});
     cog_scene_update(scene);
     CHECK_EQ_UINT(material_of(world, reference).id, material_of(world, moved).id);
+    CHECK_EQ_UINT(bound_texture(world, reference), bound_texture(world, moved));
+    CHECK_EQ_UINT(own.id, material_of(world, custom).id);
+    CHECK_EQ_UINT(bound_texture(world, reference), bound_texture(world, custom));
     cog_scene_destroy(scene);
     cog_world_destroy(world);
     cog_material_destroy(own);
@@ -171,6 +190,7 @@ TEST(removing_cog_sprite_removes_the_quad_the_sprite_material_and_cog_sprite_dat
     CHECK_EQ_UINT(0, mesh_of(world, plain).id);
     CHECK_EQ_UINT(0, material_of(world, plain).id);
     CHECK(!data_of(world, plain));
+    CHECK_EQ_UINT(0, bound_texture(world, plain));
     CHECK_EQ_UINT(0, mesh_of(world, custom).id);
     CHECK_EQ_UINT(own.id, material_of(world, custom).id);
     CHECK(!data_of(world, custom));

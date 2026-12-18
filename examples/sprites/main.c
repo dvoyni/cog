@@ -17,13 +17,14 @@
 // - At the right, three critters and a runner under a custom sprite material, a dissolve: each crumbles away pixel by
 //   pixel behind a glowing orange edge and comes back, at its own pace, the shader timing it from the scene's clock,
 //   so the game writes nothing to them a frame. The runner shows that a custom material plays a flipbook unchanged.
+//   The material binds no atlas: it samples the one scene binds in group 3, through cog_sprite_sample.
 // - A runner on the ground strip playing a run cycle, a flipbook of 8 frames of uneven durations and sizes, standing on
 //   its feet in each. Its speed eases from 0.4 to 1.6 times and back every 8 seconds, its legs and its pace along the
 //   strip together, moved by the same walk as the sparks and the critters, and it turns at the strip's ends. Each time
 //   a foot lands, frames 0 and 4, the log reads
 //   "run cycle: foot down, frame <n> at <s> s into the cycle, speed <x>".
-// - Every sprite above but the dissolving ones shares the atlas's sprite material, the runner too, so they draw as one
-//   instanced draw; the four dissolving ones share theirs, and draw as a second.
+// - Every sprite above but the dissolving ones shares scene's sprite material and the atlas, the runner too, so they
+//   draw as one instanced draw; the four dissolving ones share theirs, and draw as a second.
 // - No error in the log, even while the run cycle's frames still load.
 //
 // The run cycle is a sprite sheet: a container whose one loader, registered without reading a file, draws each frame,
@@ -271,8 +272,6 @@ static const char dissolve_wgsl[] =
     "#include cog:wgsl/sprite\n"
     "struct Dissolve { pace: f32, phase: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Dissolve>;\n"
-    "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
-    "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct Fragment {\n"
     "    @builtin(position) position: vec4f,\n"
     "    @location(0) uv: vec2f,\n"
@@ -289,10 +288,10 @@ static const char dissolve_wgsl[] =
     "@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {\n"
     "    let dissolve = instances[cog_slot(in.instance)];\n"
     "    let amount = 1.2 * (0.5 - 0.5 * cos(scene.time * dissolve.pace + dissolve.phase)) - 0.15;\n"
-    "    let color = cog_sprite_sample(in.instance, in.uv, atlas_texture, atlas_sampler)\n"
+    "    let color = cog_sprite_sample(in.instance, in.uv)\n"
     "              * cog_sprite_color(cog_sprite(in.instance));\n"
     "    let shown = cog_sprite_frame(in.instance);\n"
-    "    let pixel = cog_sprite_pixel(shown, in.uv, shown.uv.zw * vec2f(textureDimensions(atlas_texture))).xy;\n"
+    "    let pixel = cog_sprite_pixel(shown, in.uv, shown.uv.zw * vec2f(textureDimensions(cog_atlas))).xy;\n"
     "    let n = noise(pixel);\n"
     "    if n < amount { discard; }\n"
     "    if n < amount + 0.12 { return vec4f(1.0, 0.35, 0.05, color.a); }\n"
@@ -467,14 +466,11 @@ int main(void) {
     velocity_component = cog_component_register("velocity", sizeof(cog_vec2));
     walkers = cog_query_create(world, (cog_term[]){{cog_transform_component(), 0}, {velocity_component, 0}}, 2);
 
-    // The dissolve binds the atlas itself, as a custom sprite material does.
+    // The dissolve binds nothing: scene binds each sprite's atlas in group 3, which cog:wgsl/sprite reads.
     cog_component dissolve_component = cog_component_register("dissolve", sizeof(dissolve_fields));
     cog_material dissolve = cog_material_create(cog_new_resource_id(), &(cog_material_desc){
         .shader = cog_gfx_shader_create(cog_new_resource_id(), dissolve_wgsl, nullptr, 0),
         .blend = COG_GFX_BLEND_ALPHA, .no_depth_write = true, .instance_component = dissolve_component});
-    cog_material_set_binding(dissolve, "atlas_texture", (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(atlas)});
-    cog_material_set_binding(dissolve, "atlas_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/nearest_clamp")});
 
     // Everything but the waves, through one buffer. One unit is one art pixel, the origin at the window's centre, +Y up,
     // once the first update gives the camera its height.

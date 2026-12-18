@@ -1,5 +1,5 @@
-// Scene's components: registered at the first cog_scene_create in the process, after any the game registered before
-// it, then scene's private one, their ids 0 before it; a second create registers nothing again. The tests of what comes
+// Scene's components: registered at the first cog_scene_create in the process, after any the game registered before it,
+// then scene's two private ones, their ids 0 before it; a second create registers nothing again. The tests of what
 // first run in a child process, where nothing else has registered or created a scene.
 
 #include "test.h"
@@ -42,7 +42,7 @@ TEST_CHILD(registers_before_the_first_scene) {
     CHECK_EQ_UINT(0, cog_query_create(world, &(cog_term){cog_node_component(), 0}, 1).id);
     cog_scene scene = cog_scene_create(world);
     CHECK(scene.id);
-    // Scene's after the game's two, then its private one.
+    // Scene's after the game's two, then its two private ones.
     for (uint32_t i = 0; i < count; i++) {
         const char *name = nullptr;
         uint32_t size = UINT32_MAX;
@@ -51,7 +51,7 @@ TEST_CHILD(registers_before_the_first_scene) {
         CHECK_EQ_STR(expected[i].name, name);
         CHECK_EQ_UINT(expected[i].size, size);
     }
-    CHECK_EQ_UINT(count + 4, cog_component_register("third", 4));
+    CHECK_EQ_UINT(count + 5, cog_component_register("third", 4));
     cog_scene_destroy(scene);
     cog_world_destroy(world);
 }

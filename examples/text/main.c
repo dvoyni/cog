@@ -118,8 +118,6 @@ static const char wave_wgsl[] =
     "// amplitude and wavelength in world units, speed in waves per second\n"
     "struct Wave { amplitude: f32, wavelength: f32, speed: f32, unused: f32 }\n"
     "@group(0) @binding(2) var<storage> instances: array<Wave>;\n"
-    "@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;\n"
-    "@group(1) @binding(1) var atlas_sampler: sampler;\n"
     "struct Glyph {\n"
     "    @builtin(position) position: vec4f,\n"
     "    @location(0) uv: vec2f,\n"
@@ -134,7 +132,7 @@ static const char wave_wgsl[] =
     "    return Glyph(scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0), uv, page, i);\n"
     "}\n"
     "@fragment fn fs_color(glyph: Glyph) -> @location(0) vec4f {\n"
-    "    let sample = textureSample(atlas_texture, atlas_sampler, glyph.uv, glyph.page).r;\n"
+    "    let sample = textureSample(cog_atlas, cog_atlas_sampler, glyph.uv, glyph.page).r;\n"
     "    return cog_text_color(cog_text(glyph.instance), sample);\n"
     "}\n";
 
@@ -151,10 +149,6 @@ static void add_wave(void) {
                                                                  .blend = COG_GFX_BLEND_ALPHA,
                                                                  .no_depth_write = true,
                                                                  .instance_component = waving});
-    cog_material_set_binding(wave, "atlas_texture",
-                             (cog_gfx_bind){.texture = cog_gfx_atlas_get_texture(cog_gfx_font_get_atlas(font))});
-    cog_material_set_binding(wave, "atlas_sampler",
-                             (cog_gfx_bind){.sampler = cog_gfx_sampler_get("cog:samplers/linear_clamp")});
     // The entity's own material, which its text keeps, and its fields.
     cog_transform at = {{-100, 115, 0}, cog_quat_identity(), {1, 1, 1}};
     cog_text shown = {.text = text_of(font, "A custom wave material", (cog_gfx_text_style){.size = 40}),

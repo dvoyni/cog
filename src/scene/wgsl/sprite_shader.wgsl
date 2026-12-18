@@ -1,13 +1,10 @@
 // cog:shaders/sprite: a sprite entity's quad, scaled to its size around its pivot and drawn from its page of its
 // atlas, 9-sliced and wrapped as it says, in its colour, in the color pass (api.md, scene; architecture.md, Scene,
-// Sprites). Scene's sprite material for each atlas binds the atlas's texture and a sampler with its filter; it has no
-// instance data.
+// Sprites). Scene's sprite material has no bindings nor instance data of its own: scene binds each batch's atlas in
+// group 3.
 
 #include cog:wgsl/scene
 #include cog:wgsl/sprite
-
-@group(1) @binding(0) var atlas_texture: texture_2d_array<f32>;
-@group(1) @binding(1) var atlas_sampler: sampler;
 
 struct Fragment {
     @builtin(position) position: vec4f,
@@ -28,5 +25,5 @@ struct Fragment {
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
-    return cog_sprite_sample(in.instance, in.uv, atlas_texture, atlas_sampler) * in.color;
+    return cog_sprite_sample(in.instance, in.uv) * in.color;
 }
