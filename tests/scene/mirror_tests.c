@@ -45,7 +45,7 @@ static void check_none(scene_column column) {
 }
 
 // Each column's slot size, as cog:wgsl/scene and cog:wgsl/sprite read it.
-static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {64, 4, 48, 64};
+static const uint32_t slot_sizes[SCENE_COLUMN_COUNT] = {64, 80, 64};
 
 // The columns every chunk that draws copies; the sprite column only chunks of sprites do.
 constexpr int every_chunks_columns = SCENE_COLUMN_SPRITE_OR_TEXT;
@@ -162,7 +162,7 @@ static void sprite_staying_still(void) {
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].chunks);
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_SPRITE_OR_TEXT].entities);
     check_none(SCENE_COLUMN_WORLD);
-    check_none(SCENE_COLUMN_ANIMATION);
+    check_none(SCENE_COLUMN_ENTITY);
 }
 
 BODY(sprite_staying_still)
@@ -219,8 +219,7 @@ static void moving_one_of_a_thousand(void) {
     CHECK_EQ_UINT(1, summed[SCENE_COLUMN_WORLD].chunks);
     CHECK_EQ_UINT(count, summed[SCENE_COLUMN_WORLD].entities);
     CHECK_EQ_UINT(count * 64, summed[SCENE_COLUMN_WORLD].bytes);
-    check_none(SCENE_COLUMN_LAYERS);
-    check_none(SCENE_COLUMN_ANIMATION);
+    check_none(SCENE_COLUMN_ENTITY);
     const scene_inspected_pass *pass = passes_drawn(1);
     CHECK(pass);
     CHECK_EQ_UINT(1, pass->culled_count);
