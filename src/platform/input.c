@@ -17,7 +17,10 @@
 // takes those recorded since the last as the update's ordered events. A finger driving the mouse is listed once, as
 // the mouse's and the finger's at once. A focus loss, a cancelled touch and touch driving the mouse turned off end a
 // hold with a cancel instead of a release. Typed text is kept beside the events, each piece terminated, and pointed to
-// as the snapshot takes them, since the buffer moves as it grows.
+// as the snapshot takes them, since the buffer moves as it grows; so is each change of the composition.
+//
+// The composition is state, not a sum: recorded whole as the system changes it, and copied into the snapshot, where it
+// stays until the next snapshot copies it again.
 //
 // A gamepad's slot holds its pad's state, and beside the recorded state its backend's rumble, which only the main
 // thread reads, at the next frame after cog_gamepad_rumble queues it there.
@@ -66,6 +69,13 @@ typedef struct input_state {
     cog_key_label labels[COG_KEY_COUNT]; // the layout's; "" for the US name
 } input_state;
 
+// An IME's composition: its text and its caret or selected range in it, in bytes.
+typedef struct composition {
+    char *text; // UTF-8, terminated, from cog_alloc; NULL while there has been none
+    size_t capacity;
+    uint32_t length, selection_start, selection_end;
+} composition;
+
 // A finger since its down, until the snapshot after its up.
 typedef struct finger {
     uint64_t system_id; // the system's or the test's, the finger's only while it is down
@@ -87,6 +97,8 @@ static struct {
     gamepad_backend backends[COG_GAMEPAD_COUNT]; // the recorded pads'
     event_list recorded_events; // since the last snapshot
     event_list events;          // the running update's
+    composition recorded_composition; // as the system last gave it
+    composition composition;          // the snapshot's
 } input;
 
 bool cog_key_ok(const char *call, cog_key key) {
@@ -266,6 +278,15 @@ static void make_room(char **text, size_t *capacity, size_t needed) {
     *text = cog_realloc(*text, *capacity);
 }
 
+// Records an event whose text is size bytes at text, a terminator among them, kept beside the events, under the lock.
+static void record_with_text(cog_input_event event, const char *text, size_t size) {
+    event_list *list = &input.recorded_events;
+    make_room(&list->text, &list->text_capacity, list->text_length + size);
+    memcpy(list->text + list->text_length, text, size);
+    list->text_length += size;
+    record(event);
+}
+
 void cog_input_text(const char *utf8) {
     size_t size = strlen(utf8);
     if (!size) return;
@@ -283,12 +304,39 @@ void cog_input_text(const char *utf8) {
     at->text[at->length] = 0;
     // The piece typed, its terminator with it, is the text event's too.
     size_t typed = at->length - start + 1;
-    if (typed > 1) {
-        event_list *list = &input.recorded_events;
-        make_room(&list->text, &list->text_capacity, list->text_length + typed);
-        memcpy(list->text + list->text_length, at->text + start, typed);
-        list->text_length += typed;
-        record((cog_input_event){.kind = COG_INPUT_TEXT});
+    if (typed > 1) record_with_text((cog_input_event){.kind = COG_INPUT_TEXT}, at->text + start, typed);
+    cog_mutex_unlock(&input.lock);
+}
+
+// Offset moved back to the start of the UTF-8 character it falls in, within text of length bytes.
+static uint32_t character_start(const char *text, uint32_t length, uint32_t offset) {
+    if (offset > length) offset = length;
+    while (offset && offset < length && ((unsigned char)text[offset] & 0xC0) == 0x80) offset--;
+    return offset;
+}
+
+// Copies a composition's text and its selection into to, growing its buffer, under the lock.
+static void copy_composition(composition *to, const char *text, uint32_t length, uint32_t start, uint32_t end) {
+    make_room(&to->text, &to->capacity, length + 1);
+    memcpy(to->text, text, length);
+    to->text[length] = 0;
+    to->length = length;
+    to->selection_start = start;
+    to->selection_end = end;
+}
+
+void cog_input_composition(const char *utf8, uint32_t start, uint32_t end) {
+    uint32_t length = (uint32_t)strlen(utf8);
+    end = character_start(utf8, length, end);
+    start = character_start(utf8, length, start < end ? start : end);
+    cog_mutex_lock(&input.lock);
+    composition *at = &input.recorded_composition;
+    bool same = at->length == length && (!length || !memcmp(at->text, utf8, length)) && at->selection_start == start &&
+                at->selection_end == end;
+    if (!same) {
+        copy_composition(at, utf8, length, start, end);
+        cog_input_event event = {.kind = COG_INPUT_COMPOSITION, .selection_start = start, .selection_end = end};
+        record_with_text(event, utf8, length + 1);
     }
     cog_mutex_unlock(&input.lock);
 }
@@ -540,9 +588,13 @@ void cog_input_snapshot(void) {
                                          .capacity = spare_events.capacity,
                                          .text = spare_events.text,
                                          .text_capacity = spare_events.text_capacity};
+    composition *recorded = &input.recorded_composition;
+    copy_composition(&input.composition, recorded->text ? recorded->text : "", recorded->length,
+                     recorded->selection_start, recorded->selection_end);
     const char *typed = input.events.text;
     for (uint32_t i = 0; i < input.events.count; i++) {
-        if (input.events.events[i].kind != COG_INPUT_TEXT) continue;
+        uint8_t kind = input.events.events[i].kind;
+        if (kind != COG_INPUT_TEXT && kind != COG_INPUT_COMPOSITION) continue;
         input.events.events[i].text = typed;
         typed += strlen(typed) + 1;
     }
@@ -619,6 +671,14 @@ const char *cog_get_text_input(void) {
     const char *text = input.snapshot.length ? input.snapshot.text : "";
     cog_mutex_unlock(&input.lock);
     return text;
+}
+
+cog_text_composition cog_get_text_composition(void) {
+    cog_mutex_lock(&input.lock);
+    composition *at = &input.composition;
+    cog_text_composition taken = {at->length ? at->text : "", at->selection_start, at->selection_end};
+    cog_mutex_unlock(&input.lock);
+    return taken;
 }
 
 const cog_touch *cog_get_touches(uint32_t *count) {
