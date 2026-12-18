@@ -11,6 +11,10 @@
 // counts; a share is of the parent once it is sized, and adds to the exact value. Mistakes stop nothing: a negative
 // size counts as 0 once its share is added, a negative limit, padding or weight as 0, and a value that is not finite,
 // or a layout or alignment that is none of cog's, as 0, the first logged.
+//
+// A text an element shows is content as its children are (architecture.md, UI, Text in layout): its line, or wrapping
+// its whole line or the width its aspect chose, at least its widest word, and its height at its content box's final
+// width, which it is wrapped at; its block sits in the content box by the element's alignment.
 
 #include "ui/ui.h"
 #include "cog.h"
@@ -19,6 +23,9 @@
 #include <stddef.h>
 
 enum { X, Y };
+
+cog_gfx_text_info (*ui_text_get_info)(cog_gfx_text text) = cog_gfx_text_get_info;
+void (*ui_text_update)(cog_gfx_text text, const char *string, const cog_gfx_text_style *style) = cog_gfx_text_update;
 
 // An element's values along one axis, each finite and known.
 typedef struct axis {
@@ -175,8 +182,8 @@ static float known_length(const axis *along, float room) {
 }
 
 // Records along the axis at axis_index what item counts towards its parent: its length with its set edges, and its
-// minimum with them.
-static void count(ui_item *item, const axis *along, uint32_t axis_index) {
+// minimum with them: gives its length without them.
+static float count(ui_item *item, const axis *along, uint32_t axis_index) {
     float room = item->room[axis_index], content = item->content[axis_index];
     float most = most_in(along, room);
     // Between two edges the length the game set, or its content with AUTO, counts alone, and only the game's minimum.
@@ -184,7 +191,7 @@ static void count(ui_item *item, const axis *along, uint32_t axis_index) {
         float least = least_in(along, room);
         item->size[axis_index] = limit(along->automatic ? content : positive(along->exact), least, most);
         item->least[axis_index] = least;
-        return;
+        return item->size[axis_index];
     }
     float set = set_length(along, room);
     float least = minimum(along, room, item->content_least[axis_index], set);
@@ -195,6 +202,7 @@ static void count(ui_item *item, const axis *along, uint32_t axis_index) {
     if (along->end) edge = positive(edge_in(along->edge_end, along->edge_share_end, room));
     item->size[axis_index] = length + edge;
     item->least[axis_index] = least + edge;
+    return length;
 }
 
 // The length item has in room, its parent's content length, before stretching and shrinking, and in *least the least
@@ -445,12 +453,127 @@ static void lay_across(ui_item *item, uint32_t axis_index, float origin, float c
         sitting >= 0 ? origin + ascent - sitting : place(&along, origin, containing, length, alignment);
 }
 
+// The text item shows, {0} for none: a sprite shows in its place.
+static cog_gfx_text text_of(const ui_item *item) {
+    return item->element->sprite.id ? (cog_gfx_text){} : item->element->text;
+}
+
+static bool wraps(const ui_item *item) {
+    return item->element->flags & COG_UI_WRAP;
+}
+
+// The ratio item wraps its text to, width to height, or 0 where it wraps none to one: its aspect, on a wrapping text
+// with AUTO_WIDTH. One that is not finite counts as 0, which is logged.
+static float ratio_of(const ui_item *item, bool *logged) {
+    float aspect = item->element->aspect;
+    if (!wraps(item) || !(item->element->flags & COG_UI_AUTO_WIDTH)) return 0;
+    if (isfinite(aspect)) return positive(aspect);
+    mistake(item, "aspect is not a finite number", logged);
+    return 0;
+}
+
+// text's height wrapped at width, written as its style's max_width.
+static float height_at(cog_gfx_text text, cog_gfx_text_style style, float width) {
+    style.max_width = width;
+    ui_text_update(text, nullptr, &style);
+    return ui_text_get_info(text).size.y;
+}
+
+// How close the search for a width to wrap to a ratio comes to where a text's lines break, in its units.
+static const float closeness = 1.0f / 64;
+
+// The narrowest width item's text, of info, wraps to whose block is at least ratio wide to its height: between its
+// widest word and its whole line, within the element's maximum and its room, along being its values along X. Kept with
+// the text's revision and the room, and searched again only when either changes, by trying widths through the text,
+// the block's height falling as its width grows.
+static float ratio_width(ui_item *item, const axis *along, cog_gfx_text text, const cog_gfx_text_info *info,
+                         float ratio) {
+    float room = item->room[X];
+    if (item->ratio.revision == info->revision && item->ratio.room == room) return item->ratio.width;
+    float padding = along->padding_start + along->padding_end;
+    float low = info->word_width, high = fminf(info->unwrapped_size.x, most_in(along, room) - padding);
+    if (room >= 0) high = fminf(high, room - padding);
+    float width;
+    if (high <= low) {
+        width = positive(high);
+    } else if (low >= ratio * height_at(text, info->style, low)) {
+        width = low;
+    } else if (high < ratio * height_at(text, info->style, high)) {
+        width = high;
+    } else {
+        // low is too narrow and high wide enough: close in on where one turns into the other, then take the width the
+        // ratio gives the height found there, where that is wide enough at that height.
+        while (high - low > closeness) {
+            float middle = (low + high) / 2;
+            if (middle >= ratio * height_at(text, info->style, middle))
+                high = middle;
+            else
+                low = middle;
+        }
+        float exact = ratio * height_at(text, info->style, high);
+        width = exact > low && exact <= high && exact >= ratio * height_at(text, info->style, exact) ? exact : high;
+    }
+    item->ratio = (ui_ratio){.room = room, .width = width};
+    return width;
+}
+
+// Adds to *content and *least, along the axis at axis_index, what the text item shows needs: along X its line, or
+// wrapping its whole line or the width its ratio chose, at least its widest word; along Y its height at its content
+// box's width, which it is wrapped at first, written only where that is new. Its block's size too, and along Y the
+// baseline it has at length, the height it counts, sitting in its content box by its alignment.
+static void count_text(ui_item *item, const axis *along, uint32_t axis_index, float *content, float *least,
+                       bool *logged) {
+    cog_gfx_text text = text_of(item);
+    item->text_size[axis_index] = 0;
+    if (axis_index == Y) item->wrapped = -1;
+    if (!text.id) return;
+    cog_gfx_text_info info = ui_text_get_info(text);
+    float ratio = ratio_of(item, logged), length, at_least;
+    if (axis_index == X) {
+        length = at_least = info.size.x;
+        if (wraps(item)) {
+            at_least = info.word_width;
+            length = ratio > 0 ? ratio_width(item, along, text, &info, ratio) : info.unwrapped_size.x;
+        }
+    } else {
+        float width = item->box.content.w;
+        if (wraps(item) && info.style.max_width != width) {
+            cog_gfx_text_style style = info.style;
+            style.max_width = width;
+            ui_text_update(text, nullptr, &style);
+            info = ui_text_get_info(text);
+            item->wrapped = width;
+        }
+        if (ratio > 0) item->ratio.revision = info.revision;
+        length = at_least = info.size.y;
+        item->baseline = info.size.y > 0 ? info.baseline : -1;
+    }
+    item->text_size[axis_index] = length;
+    *content = fmaxf(*content, length);
+    *least = fmaxf(*least, at_least);
+}
+
+// How far into a content box room long the block of item's text lies along the axis at axis_index, by the element's
+// alignment there, a block with no room to spare at the start.
+static float text_before(const ui_item *item, const axis *along, uint32_t axis_index, float room) {
+    float before, between;
+    spread(along->align, fmaxf(room - item->text_size[axis_index], 0), 1, &before, &between);
+    return before;
+}
+
 // Gives item its content box along the axis at axis_index, inside its padding, its box being final along it.
 static void pad(ui_item *item, uint32_t axis_index, bool *logged) {
     axis along = axis_of(item, axis_index, logged);
     float start = *rect_start(&item->box.rect, axis_index), length = *rect_length(&item->box.rect, axis_index);
     *rect_start(&item->box.content, axis_index) = start + along.padding_start;
     *rect_length(&item->box.content, axis_index) = positive(length - along.padding_start - along.padding_end);
+    // The block of its text sits in its content box by its alignment, a wrapped one as wide as the box.
+    if (!text_of(item).id) return;
+    if (axis_index == X && wraps(item)) item->text_size[X] = item->box.content.w;
+    float room = *rect_length(&item->box.content, axis_index);
+    *rect_start(&item->text, axis_index) =
+        *rect_start(&item->box.content, axis_index) + text_before(item, &along, axis_index, room);
+    *rect_length(&item->text, axis_index) = item->text_size[axis_index];
 }
 
 // Sizes and places items[i]'s children along the axis at axis_index in its content box, its box being final along it.
@@ -499,9 +622,16 @@ static void count_item(ui_item *items, uint32_t i, uint32_t axis_index, bool *lo
             content_least = fmaxf(content_least, shared.ascent + shared.least_descent);
         }
     }
-    items[i].content[axis_index] = positive(content) + values.padding_start + values.padding_end;
-    items[i].content_least[axis_index] = positive(content_least) + values.padding_start + values.padding_end;
-    count(&items[i], &values, axis_index);
+    content = positive(content);
+    content_least = positive(content_least);
+    count_text(&items[i], &values, axis_index, &content, &content_least, logged);
+    items[i].content[axis_index] = content + values.padding_start + values.padding_end;
+    items[i].content_least[axis_index] = content_least + values.padding_start + values.padding_end;
+    float length = count(&items[i], &values, axis_index);
+    if (axis_index == Y && items[i].text_size[Y] > 0) {
+        // Its text's baseline at the height it counts, its block sitting in its content box by its alignment.
+        items[i].baseline += text_before(&items[i], &values, Y, length - values.padding_start - values.padding_end);
+    }
     if (axis_index == Y) items[i].first_baseline = find_baseline(items, i, layout, &values, &shared, logged);
 }
 
