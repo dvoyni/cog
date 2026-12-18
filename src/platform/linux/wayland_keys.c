@@ -64,7 +64,8 @@ static struct {
 } keyboard;
 
 // Types the key of evdev code going down, a repeat included, or up, while text input is on: through IBus where it
-// holds the key, else through Compose going down.
+// holds the key, else through Compose going down; called after the key is read, so the ordered events list its text
+// after its press.
 static void type_key(uint32_t code, bool down) {
     xkb_keycode_t keycode = code + cog_linux_xkb_keycode_offset;
     if (keyboard.typing && keyboard.state && !cog_ibus_hold_key(keyboard.state, keycode, down) && down)
@@ -160,8 +161,8 @@ void cog_wayland_hear_key(uint32_t code, uint32_t state) {
                                                     .first_at = cog_hooks.clock() + keyboard.repeat.delay};
     else if (!down && code == keyboard.repeat.code)
         stop_repeat();
-    type_key(code, down);
     cog_input_key(cog_linux_key_of_evdev_code(code), down);
+    type_key(code, down);
 }
 
 void cog_wayland_hear_modifiers(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
@@ -186,8 +187,8 @@ void cog_wayland_repeat_keys(void) {
     uint64_t due = (uint64_t)floor(since_first * keyboard.repeat.rate) + 1;
     cog_key key = cog_linux_key_of_evdev_code(keyboard.repeat.code);
     for (; keyboard.repeat.given_count < due; keyboard.repeat.given_count++) {
-        type_key(keyboard.repeat.code, true);
         cog_input_key(key, true);
+        type_key(keyboard.repeat.code, true);
     }
 }
 

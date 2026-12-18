@@ -1,8 +1,8 @@
 // Linux's Wayland keyboard, as wayland_keys.c reads it: the labels of a keymap delivered as the compositor delivers
 // one, keys by evdev code with a tap between two updates and the keyboard's leave releasing what is down, a held key
-// repeated at repeat_info's delay and rate in the loop's time, and the text typed while text input is on: through
-// IBus where it answers, text-input-v3 kept disabled meanwhile, else text-input-v3's commit at its done, else the
-// locale's Compose; then, under a compositor, text input turned on and off with no protocol error (api.md, Input;
+// repeated at repeat_info's delay and rate in the loop's time, listed in order with its text, and the text typed while
+// text input is on: through IBus where it answers, text-input-v3 kept disabled meanwhile, else text-input-v3's commit
+// at its done, else the locale's Compose; then, under a compositor, text input turned on and off with no protocol error (api.md, Input;
 // architecture.md, Input and Testing).
 //
 // No client can make another's keys on Wayland, so the tests hand the keyboard's and text-input-v3's events on
@@ -23,6 +23,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 
 #include "ibus_standin.h"
+#include "input_events.h"
 #include "platform/linux/ibus.h"
 #include "platform/linux/keyboard.h"
 #include "platform/linux/wayland.h"
@@ -248,12 +249,14 @@ TEST(wayland_keys_by_evdev_code_read_a_tap_between_updates_as_pressed_and_releas
     check_quiet(&child);
 }
 
-// Repeats: 25 a second after 600 ms, in the loop's time.
+// Repeats: 25 a second after 600 ms, in the loop's time, each listed in the ordered events with the text it types
+// after it.
 
 static struct {
     char typed[4][16];
     bool pressed[4], repeated[4], down[4];
     char typed_after_release[16];
+    char events[4][128], events_after_release[64];
 } repeats_read;
 
 // Moves the loop's time to at, gives the repeats due, and reads the update's input into the reads' index.
@@ -264,6 +267,7 @@ static void repeat_until(double at, int index) {
     repeats_read.pressed[index] = cog_is_key_pressed(COG_KEY_A);
     repeats_read.repeated[index] = cog_is_key_repeated(COG_KEY_A);
     repeats_read.down[index] = cog_is_key_down(COG_KEY_A);
+    describe_input_events(repeats_read.events[index], sizeof repeats_read.events[index]);
 }
 
 TEST_CHILD(wayland_keys_repeats) {
@@ -282,15 +286,20 @@ TEST_CHILD(wayland_keys_repeats) {
     now = 3;
     cog_wayland_repeat_keys();
     read_typed(repeats_read.typed_after_release, sizeof repeats_read.typed_after_release);
+    describe_input_events(repeats_read.events_after_release, sizeof repeats_read.events_after_release);
     static const char *const typed[] = {"a", "", "a", "aa"};
+    static const char *const events[] = {"key-press A | text \"a\"", "", "key-repeat A | text \"a\"",
+                                         "key-repeat A | text \"a\" | key-repeat A | text \"a\""};
     static const bool pressed[] = {true, false, false, false}, repeated[] = {false, false, true, true};
     for (int i = 0; i < 4; i++) {
         CHECK_EQ_STR(typed[i], repeats_read.typed[i]);
         CHECK_EQ_INT(pressed[i], repeats_read.pressed[i]);
         CHECK_EQ_INT(repeated[i], repeats_read.repeated[i]);
         CHECK(repeats_read.down[i]);
+        CHECK_EQ_STR(events[i], repeats_read.events[i]);
     }
     CHECK_EQ_STR("", repeats_read.typed_after_release);
+    CHECK_EQ_STR("key-release A", repeats_read.events_after_release);
 }
 
 TEST(a_wayland_key_held_with_repeat_info_of_25_after_600_ms_types_again_at_those_times_and_reads_pressed_once) {
