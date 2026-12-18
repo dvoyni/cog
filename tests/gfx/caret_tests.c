@@ -3,7 +3,9 @@
 // ready text of the default font, monospaced: carets at the pen between characters, a line high, on their lines;
 // cog_gfx_text_get_offset_at giving each place back from its caret and a line's last past its end; each line's first
 // and last offsets and index, wrapped, broken at '\n' and broken inside a word, a mark kept with its code point; and
-// all at the text's origin before it is ready, while an update keeps answering on the layout drawn.
+// all at the text's origin before it is ready, while an update keeps answering on the layout drawn. A masked text of
+// characters the font lacks: a mask glyph for each, a line break's included, measured as the mask's, its carets and
+// string the real string's, logging nothing.
 
 #include "core/core.h"
 #include "gfx/gfx.h"
@@ -272,5 +274,68 @@ TEST_CHILD(carets_on_texts) {
 TEST(carets_stand_between_characters_on_their_lines_round_trip_through_points_and_sit_at_the_origin_before_ready) {
     struct test_child child;
     SPAWN(carets_on_texts, &child);
+    check_child(&child);
+}
+
+// ---- a masked text, through cog_test.h
+
+// 日 with U+0301, its acute accent, then 本, a line break and 語: four characters the default font lacks, at offsets 0,
+// 5, 8 and 9, and the end at 12.
+static const char hidden[] = "\xE6\x97\xA5\xCC\x81\xE6\x9C\xAC\n\xE8\xAA\x9E";
+
+static void check_masked(void) {
+    cog_gfx_font font = cog_gfx_font_get("cog:fonts/default");
+    const cog_gfx_face *face = cog_gfx_font_get_face(font).face;
+    float star = cog_gfx_face_advance(face, cog_gfx_face_glyph_index(face, '*'));
+    line_height = cog_gfx_font_get_metrics(font).line_height;
+    cog_gfx_text_style style = {.size = 10, .pivot = {-0.5f, 0.5f}, .mask = '*'};
+    // One mask glyph for each character, the line break's included, on one line, at the character's offset.
+    cog_gfx_text_glyph glyphs[8], mask;
+    cog_gfx_text_style plain = style;
+    plain.mask = 0;
+    CHECK_EQ_UINT(1, cog_gfx_font_layout_text(font, "*", &plain, &mask, 1));
+    CHECK_EQ_UINT(4, cog_gfx_font_layout_text(font, hidden, &style, glyphs, 8));
+    static const uint32_t starts[] = {0, 5, 8, 9, 12};
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ_UINT(mask.sprite.id, glyphs[i].sprite.id);
+        CHECK_EQ_UINT(starts[i], glyphs[i].byte_offset);
+        CHECK_EQ_FLOAT(mask.rect.y, glyphs[i].rect.y, 1e-4);
+    }
+    // Its size is the mask's, its string the real one, and it is drawn, READY, logging nothing.
+    cog_gfx_text text = ready_text(hidden, &style);
+    cog_gfx_text stars = ready_text("****", &plain);
+    cog_gfx_text_info info = cog_gfx_text_get_info(text), expected = cog_gfx_text_get_info(stars);
+    CHECK_EQ_FLOAT(4 * star * 10, info.size.x, 1e-4);
+    CHECK_EQ_FLOAT(expected.size.x, info.size.x, 1e-4);
+    CHECK_EQ_FLOAT(expected.size.y, info.size.y, 1e-4);
+    CHECK_EQ_FLOAT(expected.unwrapped_size.x, info.unwrapped_size.x, 1e-4);
+    CHECK_EQ_FLOAT(expected.word_width, info.word_width, 1e-4);
+    CHECK_EQ_STR(hidden, info.string);
+    // Its carets stand at the real string's characters, an offset inside one, its mark's included, at its start.
+    for (uint32_t offset = 0; offset <= 12; offset++) {
+        uint32_t column = 0;
+        while (column < 4 && starts[column + 1] <= offset) column++;
+        cog_rect caret = cog_gfx_text_get_caret(text, offset);
+        CHECK_EQ_FLOAT((float)column * star * 10, caret.x, 1e-4);
+        CHECK_EQ_FLOAT(-line_height * 10, caret.y, 1e-4);
+        CHECK_EQ_UINT(starts[column], cog_gfx_text_get_offset_at(text, (cog_vec2){caret.x, caret.y + caret.h / 2}));
+        CHECK(line_is(text, offset, 0, 12, 0));
+    }
+    cog_gfx_text_destroy(stars);
+    cog_gfx_text_destroy(text);
+}
+
+static int body_masked(void *) {
+    check_masked();
+    return 0;
+}
+
+TEST_CHILD(masked_texts) {
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .no_audio = true}, body_masked, nullptr));
+}
+
+TEST(a_masked_text_draws_a_mask_glyph_for_each_character_logging_nothing_and_maps_its_carets_to_the_real_string) {
+    struct test_child child;
+    SPAWN(masked_texts, &child);
     check_child(&child);
 }

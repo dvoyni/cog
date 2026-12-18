@@ -7,7 +7,8 @@
 // rasterizing the first time. A pixel font keeps its pens, baselines, kerning, letter spacing and line height, and the
 // lines' and the block's places, on whole design pixels. A character is a code point with its combining marks, laid
 // out together and never broken apart, and a text's layout records a caret place at each character's pen and at its
-// end, which the caret calls read.
+// end, which the caret calls read. A style's mask lays out its code point in place of each character, a line break's
+// included, so the caret places keep the real string's offsets.
 //
 // Texts (gfx.h, Texts): a font, a string and a style kept as a resource, laid out by the main thread's work, queued by
 // each create and update and again each frame while the font's id loads or the layout's glyphs are pending, which then
@@ -128,6 +129,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
     for (const char *at = text; *at;) {
         const char *start = at;
         uint32_t codepoint = cog_gfx_next_character(&at);
+        if (style->mask) codepoint = style->mask; // its glyph never looked up, its marks and a line break's included
         const char *end = at;
         uint32_t offset = (uint32_t)(start - text);
         if (codepoint < 0x20) {
@@ -155,7 +157,7 @@ static uint32_t lay_out(cog_gfx_font font, const char *text, const cog_gfx_text_
         float advance = c.advance; // the character's, its marks' included
         const char *mark = start;
         cog_gfx_next_codepoint(&mark);
-        while (mark < end) {
+        while (!style->mask && mark < end) {
             uint32_t mark_offset = (uint32_t)(mark - text);
             cog_gfx_font_char placed_mark =
                 cog_gfx_font_place_char(font, cog_gfx_next_codepoint(&mark), (cog_vec2){pen + advance, y}, call);
