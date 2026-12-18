@@ -152,6 +152,7 @@ static void press(ui_object *u, uint8_t button, double now) {
     if (held < pointer->hold_count) cancel(u, held);
     bool clicked = pointer->clicked;
     pointer->clicked = false;
+    u->focus.clicked = false;
     uint32_t target = ui_hit(u, pointer->position, nullptr);
     if (target == UINT32_MAX || u->items[target].disabled) return;
     ui_hold hold = {.entity = u->items[target].entity,
@@ -190,6 +191,7 @@ static void release(ui_object *u, uint8_t button, double now) {
     if (hold.clicks % 2 == 0) tell(u, hold.entity, COG_UI_DOUBLE_CLICK, button, position);
     pointer->last_click = hold;
     pointer->clicked = true;
+    ui_focus_clicked(u, target);
 }
 
 // Takes the target under the pointer, unless it is disabled, as what it is over, now, and tells of its leaving the one
@@ -230,6 +232,7 @@ void cog_ui_input(cog_ui id) {
     u->interaction_count = 0;
     ui_pointer *pointer = &u->pointer;
     double now = cog_hooks.clock();
+    ui_focus_begin(u);
     for (uint32_t i = 0; i < pointer->hold_count;)
         if (follow(u, &pointer->holds[i])) i++;
         else cancel(u, i);
@@ -237,14 +240,21 @@ void cog_ui_input(cog_ui id) {
     const cog_input_event *events = cog_get_input_events(&count);
     for (uint32_t i = 0; i < count; i++) {
         const cog_input_event *event = &events[i];
+        if (event->kind >= COG_INPUT_KEY_PRESS && event->kind <= COG_INPUT_KEY_CANCEL) ui_focus_key(u, event, now);
         if (!event->mouse) continue;
         switch (event->kind) {
         case COG_INPUT_POINTER_MOVE:
         case COG_INPUT_WHEEL:
+            // The pointer moving hides the focused look.
+            if (event->kind == COG_INPUT_POINTER_MOVE &&
+                (!pointer->known || pointer->position.x != event->position.x ||
+                 pointer->position.y != event->position.y))
+                u->focus.shown = false;
             pointer->known = true;
             pointer->position = event->position;
             break;
         case COG_INPUT_POINTER_PRESS:
+            u->focus.shown = false;
             pointer->known = true;
             pointer->position = event->position;
             press(u, event->button, now);
@@ -265,6 +275,7 @@ void cog_ui_input(cog_ui id) {
             break;
         }
     }
+    ui_focus_end(u, now);
     hover(u, now);
     for (uint32_t i = 0; i < pointer->hold_count; i++) follow_pointer(u, &pointer->holds[i], now);
 }
@@ -285,7 +296,7 @@ bool cog_ui_is_pointer_taken(cog_ui id) {
 static bool mark(ui_object *u, cog_entity entity, uint32_t hint, uint32_t states) {
     const cog_ui_state *state = cog_entity_read(u->world, entity, cog_ui_state_component());
     uint32_t before = state ? state->states : 0;
-    uint32_t after = (before & ~(uint32_t)(COG_UI_HOVERED | COG_UI_PRESSED)) | states;
+    uint32_t after = (before & ~(uint32_t)(COG_UI_HOVERED | COG_UI_PRESSED | COG_UI_FOCUSED)) | states;
     uint32_t item = find_item(u, entity, hint);
     if (item != UINT32_MAX) u->items[item].ui_states = after;
     if (after == before || !cog_entity_read(u->world, entity, cog_ui_element_component())) return false;
@@ -305,7 +316,7 @@ static void add_mark(ui_marked *marked, uint32_t *count, cog_entity entity, uint
 
 bool ui_settle_states(ui_object *u) {
     const ui_pointer *pointer = &u->pointer;
-    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 1];
+    ui_marked marked[COG_MOUSE_BUTTON_COUNT + 3];
     uint32_t count = 0;
     uint32_t target = pointer->known ? ui_hit(u, pointer->position, nullptr) : UINT32_MAX;
     if (target != UINT32_MAX && !u->items[target].disabled)
@@ -314,6 +325,16 @@ bool ui_settle_states(ui_object *u) {
         uint32_t item = find_item(u, pointer->holds[i].entity, pointer->holds[i].item);
         if (item != UINT32_MAX && !u->items[item].disabled)
             add_mark(marked, &count, pointer->holds[i].entity, item, COG_UI_PRESSED);
+    }
+    const ui_focus *focus = &u->focus;
+    if (focus->press.entity.index) {
+        uint32_t item = find_item(u, focus->press.entity, focus->press.item);
+        if (item != UINT32_MAX && !u->items[item].disabled)
+            add_mark(marked, &count, focus->press.entity, item, COG_UI_PRESSED);
+    }
+    if (ui_focus_shown(u)) {
+        uint32_t item = find_item(u, focus->entity, focus->item);
+        if (item != UINT32_MAX) add_mark(marked, &count, focus->entity, item, COG_UI_FOCUSED);
     }
     bool written = false;
     // Those that are neither any longer.
@@ -363,9 +384,11 @@ void cog_ui_set_settings(cog_ui id, const cog_ui_settings *settings) {
         cog_fail_at_call(__func__, "settings is NULL");
         return;
     }
-    const float values[] = {settings->drag_threshold, settings->double_click_time, settings->long_press_time,
-                            settings->dwell_time};
-    for (uint32_t i = 0; i < 4; i++) {
+    const float values[] = {settings->drag_threshold,     settings->double_click_time,
+                            settings->long_press_time,    settings->dwell_time,
+                            settings->focus_repeat_delay, settings->focus_repeat_interval,
+                            settings->stick_threshold};
+    for (uint32_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         if (isfinite(values[i]) && values[i] >= 0) continue;
         cog_fail_at_call(__func__, "a setting of %g: each is 0 or more, and finite", (double)values[i]);
         return;
@@ -392,4 +415,18 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
     cog_test_mouse_button_down(COG_MOUSE_LEFT);
     cog_test_mouse_button_up(COG_MOUSE_LEFT);
     return true;
+}
+
+// ---- shared with focus.c
+
+cog_vec2 ui_to_root(ui_view view, cog_vec2 point) {
+    return to_root(view, point);
+}
+
+uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint) {
+    return find_item(u, entity, hint);
+}
+
+void ui_tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button, cog_vec2 position) {
+    tell(u, entity, kind, button, position);
 }
