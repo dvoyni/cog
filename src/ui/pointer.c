@@ -1,11 +1,12 @@
-// The pointer (api.md, ui; architecture.md, UI, Pointer and touch): hit tests against the last layout, the interactions
-// cog_ui_input finds in platform's ordered events, the states hovered and pressed cog_ui_update gives, the settings, and
-// cog_test_ui_click.
+// The pointer (api.md, ui; architecture.md, UI, Pointer and touch): hit tests against the last layout, through the
+// cameras drawing into the window, topmost first, a free root by the camera's ray onto its plane, the interactions
+// cog_ui_input finds in platform's ordered events, drags among them, the states hovered and pressed and the cursor's
+// shape cog_ui_update gives, the settings, and cog_test_ui_click.
 //
 // ui follows the mouse alone, which the first finger drives. Each press and release is tested where it happened, as
-// Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press and the dwell
-// once the update's events are taken. Times are the loop's clock, cog_get_time() under cog_run and the steps' under
-// cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
+// Go's ApplyInput at 6986f91c tests them, and what is hovered, whether a hold has become a long press or a drag, and
+// the dwell once the update's events are taken. Times are the loop's clock, cog_get_time() under cog_run and the steps'
+// under cog_test_run, read once at each cog_ui_input, so every event of an update happens at one time.
 
 #include "core/core.h"
 #include "platform/platform.h"
@@ -35,42 +36,127 @@ static cog_rect shown_of(const ui_item *item) {
     return item->clipped ? ui_intersection(item->box.rect, item->clip) : item->box.rect;
 }
 
-// Whether the item at a draws above the one at b, by scene's own order: their cameras' orders, then their cameras',
-// their cog_draw_order, then the tree, which the flat array is in under each camera.
-static bool draws_above(const ui_object *u, uint32_t a, uint32_t b) {
-    const ui_item *first = &u->items[a], *second = &u->items[b];
-    const ui_root *first_root = &u->roots[first->root], *second_root = &u->roots[second->root];
-    if (first_root->camera_order != second_root->camera_order)
-        return first_root->camera_order > second_root->camera_order;
-    if (first_root->camera_index != second_root->camera_index)
-        return first_root->camera_index > second_root->camera_index;
-    if (first->draw_order != second->draw_order) return first->draw_order > second->draw_order;
-    return a > b;
+// One root a camera under the pointer shows: the root's index, the camera's rank among the window's, 0 the topmost, how
+// the pointer reaches the root, where it is in the root's units, and how far along the camera's ray.
+typedef struct ui_seen {
+    uint32_t root, rank;
+    ui_sight sight;
+    cog_vec2 at;
+    float depth;
+} ui_seen;
+
+// Where point, in window pixels, lies in sight's root's units, +Y down from its top left, into *at, and how far along the
+// camera's ray into *depth, where not NULL: false where the ray meets a free root's plane behind its start, *at given
+// all the same, or never meets it, or the camera is gone, *at left as it is.
+static bool locate(const ui_object *u, const ui_sight *sight, cog_vec2 point, cog_vec2 *at, float *depth) {
+    if (!sight->plane) {
+        *at = to_root(sight->view, point);
+        if (depth) *depth = sight->view.depth;
+        return true;
+    }
+    cog_ray ray;
+    if (!cog_entity_read(u->world, sight->camera, cog_camera_component())) return false;
+    cog_camera_get_ray(u->scene, sight->camera, point, &ray);
+    // An affine map keeps how far along the ray a point is, so the distance found in the root's space is the world's.
+    cog_vec3 origin = cog_mat4_transform_point(sight->to_root, ray.origin);
+    cog_vec3 direction = cog_mat4_transform_direction(sight->to_root, ray.direction);
+    if (direction.z == 0) return false;
+    float distance = -origin.z / direction.z;
+    *at = (cog_vec2){sight->anchor.x + origin.x + distance * direction.x,
+                     sight->anchor.y - (origin.y + distance * direction.y)};
+    if (depth) *depth = distance;
+    return distance >= 0;
 }
 
-uint32_t ui_hit(const ui_object *u, cog_vec2 point, bool *blocked) {
-    if (blocked) *blocked = false;
-    // The topmost that takes the pointer, below the last that let it through.
-    for (uint32_t below = UINT32_MAX;;) {
-        uint32_t topmost = UINT32_MAX;
-        for (uint32_t i = 0; i < u->count; i++) {
-            const ui_item *item = &u->items[i];
-            const ui_root *root = &u->roots[item->root];
-            if (!item->shows && !(item->flags & COG_UI_TARGET)) continue;
-            if (!root->takes_pointer || !holds_point(root->view.viewport, point)) continue;
-            if (!holds_point(shown_of(item), to_root(root->view, point))) continue;
-            if (below != UINT32_MAX && !draws_above(u, below, i)) continue;
-            if (topmost == UINT32_MAX || draws_above(u, i, topmost)) topmost = i;
+// point, in window pixels, in sight's root's units, +Y down from its top left; 0 where the ray never meets its plane.
+static cog_vec2 position_in(const ui_object *u, const ui_sight *sight, cog_vec2 point) {
+    cog_vec2 at = {};
+    locate(u, sight, point, &at, nullptr);
+    return at;
+}
+
+// How the pointer reaches the index'th root through camera: false where that camera draws into no window, is not the
+// root's own, or does not show it on its layers.
+static bool sight_of(const ui_object *u, uint32_t root, cog_entity camera, ui_sight *sight) {
+    const ui_root *r = &u->roots[root];
+    if (r->camera.index && !scene_same_entity(r->camera, camera)) return false;
+    const ui_camera *seen = nullptr;
+    for (uint32_t i = 0; i < u->window_camera_count && !seen; i++)
+        if (scene_same_entity(u->window_cameras[i].entity, camera)) seen = &u->window_cameras[i];
+    if (!seen || !(seen->layers & r->layers)) return false;
+    *sight = (ui_sight){.camera = camera, .view = r->view};
+    if (r->camera.index) return true;
+    sight->plane = true;
+    sight->to_root = cog_mat4_invert(cog_entity_world_transform(u->world, u->items[r->start].entity));
+    sight->anchor = u->items[r->start].anchor;
+    return true;
+}
+
+// An item as one camera sees it: the index of its root's entry among those seen, and its own in the flat array.
+typedef struct ui_sighted {
+    uint32_t seen, item;
+} ui_sighted;
+
+// Whether a draws above b, by scene's own order: their cameras', then their cog_draw_order, then how far along the
+// camera's ray, then the tree, which the flat array is in.
+static bool draws_above(const ui_object *u, ui_sighted a, ui_sighted b) {
+    const ui_seen *first = &u->seen[a.seen], *second = &u->seen[b.seen];
+    if (first->rank != second->rank) return first->rank < second->rank;
+    const ui_item *upper = &u->items[a.item], *lower = &u->items[b.item];
+    if (upper->draw_order != lower->draw_order) return upper->draw_order > lower->draw_order;
+    if (first->depth != second->depth) return first->depth < second->depth;
+    return a.item > b.item;
+}
+
+// Gathers into u's scratch each root a camera under point shows, with where point lies in it, the topmost camera's
+// first: their count.
+static uint32_t gather_seen(ui_object *u, cog_vec2 point) {
+    uint32_t count = 0;
+    for (uint32_t rank = 0; rank < u->window_camera_count; rank++) {
+        const ui_camera *camera = &u->window_cameras[rank];
+        if (!holds_point(camera->viewport, point)) continue;
+        for (uint32_t root = 0; root < u->root_count; root++) {
+            ui_seen seen = {.root = root, .rank = rank};
+            if (!sight_of(u, root, camera->entity, &seen.sight) ||
+                !locate(u, &seen.sight, point, &seen.at, &seen.depth))
+                continue;
+            u->seen = ui_grow(u->seen, &u->seen_capacity, count + 1, sizeof *u->seen);
+            u->seen[count++] = seen;
         }
-        if (topmost == UINT32_MAX) return UINT32_MAX;
+    }
+    return count;
+}
+
+uint32_t ui_hit(ui_object *u, cog_vec2 point, bool *blocked, uint32_t *topmost_item, ui_sight *sight) {
+    if (blocked) *blocked = false;
+    if (topmost_item) *topmost_item = UINT32_MAX;
+    uint32_t seen_count = gather_seen(u, point);
+    // The topmost that takes the pointer, below the last that let it through.
+    for (ui_sighted below = {UINT32_MAX, UINT32_MAX};;) {
+        ui_sighted topmost = {UINT32_MAX, UINT32_MAX};
+        for (uint32_t s = 0; s < seen_count; s++) {
+            const ui_seen *seen = &u->seen[s];
+            uint32_t start = u->roots[seen->root].start;
+            for (uint32_t i = start; i < start + u->items[start].length; i++) {
+                const ui_item *item = &u->items[i];
+                if (!item->shows && !(item->flags & COG_UI_TARGET)) continue;
+                if (!holds_point(shown_of(item), seen->at)) continue;
+                ui_sighted candidate = {s, i};
+                if (below.item != UINT32_MAX && !draws_above(u, below, candidate)) continue;
+                if (topmost.item == UINT32_MAX || draws_above(u, candidate, topmost)) topmost = candidate;
+            }
+        }
+        if (topmost.item == UINT32_MAX) return UINT32_MAX;
         // Its target is the nearest target at or around it, unless one that lets the pointer through comes first.
-        uint32_t at = topmost;
+        uint32_t at = topmost.item;
         while (at != UINT32_MAX && !(u->items[at].flags & (COG_UI_TARGET | COG_UI_PASS_POINTER))) at = u->parents[at];
         if (at != UINT32_MAX && u->items[at].flags & COG_UI_PASS_POINTER) {
             below = topmost;
             continue;
         }
         if (blocked) *blocked = true;
+        if (topmost_item) *topmost_item = topmost.item;
+        if (sight) *sight = u->seen[topmost.seen].sight;
         return at;
     }
 }
@@ -94,11 +180,14 @@ static bool has_passed(double then, double now, float seconds) {
     return (float)(now - then) >= seconds;
 }
 
-static void tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button, cog_vec2 position) {
+// Appends an interaction, giving it, valid until the next is told, for a drag's movement and drop target.
+static cog_ui_interaction *tell(ui_object *u, cog_entity entity, cog_ui_interaction_kind kind, uint8_t button,
+                                cog_vec2 position) {
     u->interactions =
         ui_grow(u->interactions, &u->interaction_capacity, u->interaction_count + 1, sizeof *u->interactions);
-    u->interactions[u->interaction_count++] =
-        (cog_ui_interaction){.entity = entity, .kind = (uint8_t)kind, .button = button, .position = position};
+    cog_ui_interaction *told = &u->interactions[u->interaction_count++];
+    *told = (cog_ui_interaction){.entity = entity, .kind = (uint8_t)kind, .button = button, .position = position};
+    return told;
 }
 
 // Takes the index'th hold out of the pointer's, giving it, the others kept in their order.
@@ -112,7 +201,7 @@ static ui_hold remove_hold(ui_pointer *pointer, uint32_t index) {
 // Ends the index'th hold, lost without a release, telling its cancel.
 static void cancel(ui_object *u, uint32_t index) {
     ui_hold hold = remove_hold(&u->pointer, index);
-    tell(u, hold.entity, COG_UI_CANCEL, hold.button, to_root(hold.view, u->pointer.position));
+    tell(u, hold.entity, COG_UI_CANCEL, hold.button, position_in(u, &hold.sight, u->pointer.position));
 }
 
 // The hold of button, the pointer's index of it, the hold count where none holds it.
@@ -122,15 +211,43 @@ static uint32_t hold_of(const ui_pointer *pointer, uint8_t button) {
     return index;
 }
 
-// Finds hold's target in the last layout, keeping where it is: false where it is gone, out of the pointer's reach or
-// disabled.
+// Finds hold's target in the last layout, keeping where it is: false where it is gone, out of the pointer's reach
+// through the camera it was pressed through, or disabled.
 static bool follow(ui_object *u, ui_hold *hold) {
     uint32_t item = find_item(u, hold->entity, hold->item);
     if (item == UINT32_MAX) return false;
-    const ui_root *root = &u->roots[u->items[item].root];
     hold->item = item;
-    hold->view = root->view;
-    return root->takes_pointer && !u->items[item].disabled;
+    return sight_of(u, u->items[item].root, hold->sight.camera, &hold->sight) && !u->items[item].disabled;
+}
+
+// The shape the item at index gives the cursor, its own or that of the nearest around it with one, into *cursor:
+// false where none has one.
+static bool cursor_of(const ui_object *u, uint32_t index, uint8_t *cursor) {
+    for (; index != UINT32_MAX; index = u->parents[index]) {
+        if (!(u->items[index].flags & COG_UI_OWN_CURSOR)) continue;
+        *cursor = u->items[index].cursor;
+        return true;
+    }
+    return false;
+}
+
+// Tells of hold's drag where the pointer is now, by kind, COG_UI_DRAG or COG_UI_DRAG_END: its start first, where it has
+// not started, then what moved since it was last told of, or since its press, and what it is over.
+static void drag(ui_object *u, ui_hold *hold, cog_ui_interaction_kind kind) {
+    cog_vec2 point = u->pointer.position;
+    cog_vec2 position = position_in(u, &hold->sight, point);
+    // The pointer as it was, through the camera as it is now, so a camera that moves moves no pointer.
+    cog_vec2 before = position_in(u, &hold->sight, hold->reported);
+    uint32_t target = ui_hit(u, point, nullptr, nullptr, nullptr);
+    cog_entity over = target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
+    if (!hold->dragging) {
+        hold->dragging = true;
+        tell(u, hold->entity, COG_UI_DRAG_START, hold->button, position)->over = over;
+    }
+    cog_ui_interaction *told = tell(u, hold->entity, kind, hold->button, position);
+    told->moved = (cog_vec2){position.x - before.x, position.y - before.y};
+    told->over = over;
+    hold->reported = point;
 }
 
 // Has hold follow the pointer, now: one never past the drag threshold, held for the long-press time, is a long press.
@@ -140,7 +257,7 @@ static void follow_pointer(ui_object *u, ui_hold *hold, double now) {
     float time = u->settings.long_press_time;
     if (!time || hold->long_press || hold->past_threshold || !has_passed(hold->time, now, time)) return;
     hold->long_press = true;
-    tell(u, hold->entity, COG_UI_LONG_PRESS, hold->button, to_root(hold->view, position));
+    tell(u, hold->entity, COG_UI_LONG_PRESS, hold->button, position_in(u, &hold->sight, position));
 }
 
 // The press of button where the pointer is, now: the target there holds it, unless there is none or it is disabled. A
@@ -153,15 +270,18 @@ static void press(ui_object *u, uint8_t button, double now) {
     bool clicked = pointer->clicked;
     pointer->clicked = false;
     u->focus.clicked = false;
-    uint32_t target = ui_hit(u, pointer->position, nullptr);
+    ui_sight sight;
+    uint32_t target = ui_hit(u, pointer->position, nullptr, nullptr, &sight);
     if (target == UINT32_MAX || u->items[target].disabled) return;
     ui_hold hold = {.entity = u->items[target].entity,
                     .item = target,
-                    .view = u->roots[u->items[target].root].view,
+                    .sight = sight,
                     .button = button,
                     .point = pointer->position,
                     .time = now,
-                    .clicks = 1};
+                    .clicks = 1,
+                    .draggable = u->items[target].flags & COG_UI_DRAGGABLE,
+                    .reported = pointer->position};
     const ui_hold *earlier = &pointer->last_click;
     float double_click_time = u->settings.double_click_time ? u->settings.double_click_time : default_double_click_time;
     if (clicked && scene_same_entity(earlier->entity, hold.entity) && earlier->button == button &&
@@ -169,24 +289,27 @@ static void press(ui_object *u, uint8_t button, double now) {
         hypotf(hold.point.x - earlier->point.x, hold.point.y - earlier->point.y) <= threshold_of(u))
         hold.clicks = earlier->clicks + 1;
     pointer->holds[pointer->hold_count++] = hold;
-    tell(u, hold.entity, COG_UI_DOWN, button, to_root(hold.view, pointer->position));
+    tell(u, hold.entity, COG_UI_DOWN, button, position_in(u, &hold.sight, pointer->position));
 }
 
 // The release of button where the pointer is, now: what held it is told of its release, after its long press where
-// the hold became one by now, and clicked where it is the target there and the hold no long press, a double click the
-// second of two.
+// the hold became one by now, or the end of its drag where it dragged, and clicked where it is the target there and the
+// hold neither, a double click the second of two.
 static void release(ui_object *u, uint8_t button, double now) {
     ui_pointer *pointer = &u->pointer;
     uint32_t index = hold_of(pointer, button);
     if (index == pointer->hold_count) return;
     ui_hold hold = remove_hold(pointer, index);
     follow_pointer(u, &hold, now);
-    tell(u, hold.entity, COG_UI_UP, button, to_root(hold.view, pointer->position));
-    uint32_t target = ui_hit(u, pointer->position, nullptr);
-    if (hold.long_press || target == UINT32_MAX || u->items[target].disabled ||
+    bool dragged = hold.draggable && hold.past_threshold;
+    if (dragged) drag(u, &hold, COG_UI_DRAG_END);
+    tell(u, hold.entity, COG_UI_UP, button, position_in(u, &hold.sight, pointer->position));
+    ui_sight sight;
+    uint32_t target = ui_hit(u, pointer->position, nullptr, nullptr, &sight);
+    if (dragged || hold.long_press || target == UINT32_MAX || u->items[target].disabled ||
         !scene_same_entity(u->items[target].entity, hold.entity))
         return;
-    cog_vec2 position = to_root(u->roots[u->items[target].root].view, pointer->position);
+    cog_vec2 position = position_in(u, &sight, pointer->position);
     tell(u, hold.entity, COG_UI_CLICK, button, position);
     if (hold.clicks % 2 == 0) tell(u, hold.entity, COG_UI_DOUBLE_CLICK, button, position);
     pointer->last_click = hold;
@@ -198,21 +321,23 @@ static void release(ui_object *u, uint8_t button, double now) {
 // it was over, its arriving at this one, and its dwell.
 static void hover(ui_object *u, double now) {
     ui_pointer *pointer = &u->pointer;
-    uint32_t target = pointer->known ? ui_hit(u, pointer->position, &pointer->over) : UINT32_MAX;
+    ui_sight sight;
+    uint32_t target = pointer->known ? ui_hit(u, pointer->position, &pointer->over, nullptr, &sight) : UINT32_MAX;
     if (!pointer->known) pointer->over = false;
     if (target != UINT32_MAX && u->items[target].disabled) target = UINT32_MAX;
     cog_entity entity = target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
     if (pointer->hovered.index && !scene_same_entity(pointer->hovered, entity)) {
         // Told where it is now, or where it last was.
         uint32_t item = find_item(u, pointer->hovered, pointer->hovered_item);
-        if (item != UINT32_MAX) pointer->hovered_view = u->roots[u->items[item].root].view;
-        tell(u, pointer->hovered, COG_UI_OUT, 0, to_root(pointer->hovered_view, pointer->position));
+        if (item != UINT32_MAX)
+            sight_of(u, u->items[item].root, pointer->hovered_sight.camera, &pointer->hovered_sight);
+        tell(u, pointer->hovered, COG_UI_OUT, 0, position_in(u, &pointer->hovered_sight, pointer->position));
         pointer->hovered = (cog_entity){};
     }
     if (target == UINT32_MAX) return;
     pointer->hovered_item = target;
-    pointer->hovered_view = u->roots[u->items[target].root].view;
-    cog_vec2 position = to_root(pointer->hovered_view, pointer->position);
+    pointer->hovered_sight = sight;
+    cog_vec2 position = position_in(u, &sight, pointer->position);
     if (!pointer->hovered.index) {
         pointer->hovered = entity;
         pointer->hovered_since = now;
@@ -277,7 +402,11 @@ void cog_ui_input(cog_ui id) {
     }
     ui_focus_end(u, now);
     hover(u, now);
-    for (uint32_t i = 0; i < pointer->hold_count; i++) follow_pointer(u, &pointer->holds[i], now);
+    for (uint32_t i = 0; i < pointer->hold_count; i++) {
+        ui_hold *hold = &pointer->holds[i];
+        follow_pointer(u, hold, now);
+        if (hold->draggable && hold->past_threshold) drag(u, hold, COG_UI_DRAG);
+    }
 }
 
 const cog_ui_interaction *cog_ui_get_interactions(cog_ui id, uint32_t *count) {
@@ -318,7 +447,7 @@ bool ui_settle_states(ui_object *u) {
     const ui_pointer *pointer = &u->pointer;
     ui_marked marked[COG_MOUSE_BUTTON_COUNT + 3];
     uint32_t count = 0;
-    uint32_t target = pointer->known ? ui_hit(u, pointer->position, nullptr) : UINT32_MAX;
+    uint32_t target = pointer->known ? ui_hit(u, pointer->position, nullptr, nullptr, nullptr) : UINT32_MAX;
     if (target != UINT32_MAX && !u->items[target].disabled)
         add_mark(marked, &count, u->items[target].entity, target, COG_UI_HOVERED);
     for (uint32_t i = 0; i < pointer->hold_count; i++) {
@@ -351,24 +480,88 @@ bool ui_settle_states(ui_object *u) {
     return written;
 }
 
+void ui_give_cursor_back(ui_object *u) {
+    if (!u->showing_cursor) return;
+    u->showing_cursor = false;
+    // A shape the game set meanwhile stays.
+    if (cog_get_cursor() == u->shown_cursor) cog_set_cursor(u->game_cursor);
+}
+
+void ui_settle_cursor(ui_object *u) {
+    ui_pointer *pointer = &u->pointer;
+    bool shows = false;
+    uint8_t shape = 0;
+    if (pointer->hold_count) {
+        // The first held's alone.
+        uint32_t item = find_item(u, pointer->holds[0].entity, pointer->holds[0].item);
+        shows = item != UINT32_MAX && cursor_of(u, item, &shape);
+    } else if (pointer->known) {
+        uint32_t topmost;
+        ui_hit(u, pointer->position, nullptr, &topmost, nullptr);
+        shows = topmost != UINT32_MAX && cursor_of(u, topmost, &shape);
+    }
+    if (!shows) {
+        ui_give_cursor_back(u);
+        return;
+    }
+    // The game's is the shape set before ui's, or one the game set since, which differs from ui's.
+    cog_cursor now = cog_get_cursor();
+    if (!u->showing_cursor || now != u->shown_cursor) u->game_cursor = now;
+    if (now != (cog_cursor)shape) cog_set_cursor((cog_cursor)shape);
+    u->showing_cursor = true;
+    u->shown_cursor = (cog_cursor)shape;
+}
+
+uint32_t ui_root_rank(const ui_object *u, uint32_t root, ui_sight *sight) {
+    ui_sight found;
+    for (uint32_t rank = 0; rank < u->window_camera_count; rank++) {
+        if (!sight_of(u, root, u->window_cameras[rank].entity, &found)) continue;
+        if (sight) *sight = found;
+        return rank;
+    }
+    return UINT32_MAX;
+}
+
+bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rect *window) {
+    ui_sight sight;
+    if (ui_root_rank(u, root, &sight) == UINT32_MAX) return false;
+    if (!sight.plane) {
+        float pixels = sight.view.pixels;
+        *window = (cog_rect){sight.view.viewport.x + rect.x * pixels, sight.view.viewport.y + rect.y * pixels,
+                             rect.w * pixels, rect.h * pixels};
+        return true;
+    }
+    // The bounding rectangle of its corners as the camera shows them.
+    cog_mat4 to_world = cog_entity_world_transform(u->world, u->items[u->roots[root].start].entity);
+    float left = INFINITY, top = INFINITY, right = -INFINITY, bottom = -INFINITY;
+    for (uint32_t corner = 0; corner < 4; corner++) {
+        float x = rect.x + (corner & 1 ? rect.w : 0), y = rect.y + (corner & 2 ? rect.h : 0);
+        cog_vec3 local = {x - sight.anchor.x, sight.anchor.y - y, 0};
+        cog_vec2 pixel;
+        cog_camera_get_target_pixel(u->scene, sight.camera, cog_mat4_transform_point(to_world, local), &pixel);
+        left = fminf(left, pixel.x), top = fminf(top, pixel.y);
+        right = fmaxf(right, pixel.x), bottom = fmaxf(bottom, pixel.y);
+    }
+    *window = (cog_rect){left, top, right - left, bottom - top};
+    return true;
+}
+
 cog_rect cog_ui_get_window_rect(cog_ui id, cog_entity entity) {
     ui_object *u = ui_usable(id, __func__);
     uint32_t item = u ? find_item(u, entity, UINT32_MAX) : UINT32_MAX;
     if (item == UINT32_MAX) return (cog_rect){};
-    const ui_root *root = &u->roots[u->items[item].root];
-    if (!root->takes_pointer) return (cog_rect){};
-    cog_rect shown = shown_of(&u->items[item]);
-    float pixels = root->view.pixels;
-    cog_rect window = ui_intersection((cog_rect){root->view.viewport.x + shown.x * pixels,
-                                                 root->view.viewport.y + shown.y * pixels, shown.w * pixels,
-                                                 shown.h * pixels},
-                                      root->view.viewport);
+    // Through the topmost camera that shows its root, cut to that camera's viewport.
+    uint32_t root = u->items[item].root;
+    cog_rect shown = shown_of(&u->items[item]), window;
+    uint32_t rank = ui_root_rank(u, root, nullptr);
+    if (shown.w <= 0 || shown.h <= 0 || !ui_window_rect_of(u, root, shown, &window)) return (cog_rect){};
+    window = ui_intersection(window, u->window_cameras[rank].viewport);
     return window.w > 0 && window.h > 0 ? window : (cog_rect){};
 }
 
 cog_entity cog_ui_get_target_at(cog_ui id, cog_vec2 window_point) {
     ui_object *u = ui_usable(id, __func__);
-    uint32_t target = u ? ui_hit(u, window_point, nullptr) : UINT32_MAX;
+    uint32_t target = u ? ui_hit(u, window_point, nullptr, nullptr, nullptr) : UINT32_MAX;
     return target == UINT32_MAX ? (cog_entity){} : u->items[target].entity;
 }
 
@@ -405,7 +598,7 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
         return false;
     }
     cog_vec2 centre = {rect.x + rect.w / 2, rect.y + rect.h / 2};
-    uint32_t target = ui_hit(u, centre, nullptr);
+    uint32_t target = ui_hit(u, centre, nullptr, nullptr, nullptr);
     if (target == UINT32_MAX || !scene_same_entity(u->items[target].entity, entity)) {
         cog_fail_at_call(__func__, "entity %u: at its centre the pointer would hit %s", entity.index,
                          target == UINT32_MAX ? "no target" : "another target");
@@ -419,8 +612,8 @@ bool cog_test_ui_click(cog_ui id, cog_entity entity) {
 
 // ---- shared with focus.c
 
-cog_vec2 ui_to_root(ui_view view, cog_vec2 point) {
-    return to_root(view, point);
+cog_vec2 ui_position_in(const ui_object *u, const ui_sight *sight, cog_vec2 point) {
+    return position_in(u, sight, point);
 }
 
 uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint) {

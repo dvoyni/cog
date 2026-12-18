@@ -73,13 +73,15 @@ typedef struct ui_item {
     // What ui.c reads once the root is laid out, kept for cog_ui_input's hit tests, which never read the element: how
     // far its offset and its ancestors' slid it, its flags, whether it shows something, a sprite, a text or a colour,
     // whether it is disabled, by its own states or its parent's, its cog_draw_order, 0 for none, the index of its root
-    // in the object's roots, and ui's own states for it, which cog_ui_state holds.
+    // in the object's roots, ui's own states for it, which cog_ui_state holds, and its own cursor's shape, a cog_cursor,
+    // where its flags have COG_UI_OWN_CURSOR.
     cog_vec2 slid;
     uint32_t flags;
     bool shows, disabled;
     int32_t draw_order;
     uint32_t root;
     uint32_t ui_states;
+    uint8_t cursor;
 } ui_item;
 
 // How layout reaches a text: gfx's own calls, unless a test puts stand-ins in place.
@@ -105,51 +107,76 @@ cog_rect ui_intersection(cog_rect a, cog_rect b);
 
 // Where a root's area lies: its camera's viewport, from its top left in the camera's units, the area within it, the
 // whole viewport, which a root that covers the screen has, half the viewport's size, which turns a root's box into its
-// position under the camera, the pixels to a unit, by which boxes lie on whole pixels, and the viewport in window
-// pixels, through which the pointer reaches the root.
+// position under the camera, the pixels to a unit, by which boxes lie on whole pixels, the viewport in window pixels,
+// through which the pointer reaches the root, and how far along an orthographic camera's rays, which start on its near
+// plane, the root lies, in the camera's own plane.
 typedef struct ui_view {
     cog_rect area, whole;
     cog_vec2 half;
     float pixels;
     cog_rect viewport;
+    float depth;
 } ui_view;
 
-// A root of the flat array: its item's index, its view, whether the window's pointer reaches it, as it does a root under
-// an orthographic camera drawing into the window, and its camera's order and entity index, by which roots under
-// several cameras are on top of one another.
+// A root of the flat array: its item's index, its view, the orthographic camera it is under, {0} for a free root, and
+// the layers its entity is drawn on, which a camera shows it on where they share a bit with the camera's.
 typedef struct ui_root {
     uint32_t start;
     ui_view view;
-    bool takes_pointer;
-    int32_t camera_order;
-    uint32_t camera_index;
+    cog_entity camera;
+    uint32_t layers;
 } ui_root;
 
-// A press ui holds on a target: the target and its item in the last layout, a hint that may be stale, the view of its
-// root as last found, the button, where in window pixels and when by the steps' or real clock it was pressed, how many
-// clicks, each soon after the one before, its click makes, whether the pointer has been past the drag threshold, and
-// whether it was told to be a long press.
+// A camera drawing into the window, through which the pointer reaches roots: its entity, its order, its layers, 0 read
+// as 1, and its viewport in window pixels. The object keeps them topmost first, by order descending, then by entity
+// index descending, as scene draws the later on top.
+typedef struct ui_camera {
+    cog_entity entity;
+    int32_t order;
+    uint32_t layers;
+    cog_rect viewport;
+} ui_camera;
+
+// How window pixels reach a root through a camera: a root under an orthographic camera by its view, a free root by the
+// camera's ray onto its plane, the plane z = 0 of its transform, with the matrix from the world into that transform's
+// space and the point of its root's space, +Y down, where that transform lies.
+typedef struct ui_sight {
+    cog_entity camera;
+    bool plane;
+    ui_view view;
+    cog_mat4 to_root;
+    cog_vec2 anchor;
+} ui_sight;
+
+// A press ui holds on a target: the target and its item in the last layout, a hint that may be stale, how the pointer
+// reaches its root, through the camera it was pressed through, as last found, the button, where in window pixels and
+// when by the steps' or real clock it was pressed, how many clicks, each soon after the one before, its click makes,
+// whether the pointer has been past the drag threshold, and whether it was told to be a long press. Whether its target
+// was COG_UI_DRAGGABLE as it was pressed, whether its drag has started, and where in window pixels the pointer was as
+// its drag was last told of, or as it was pressed.
 typedef struct ui_hold {
     cog_entity entity;
     uint32_t item;
-    ui_view view;
+    ui_sight sight;
     uint8_t button;
     cog_vec2 point;
     double time;
     uint32_t clicks;
     bool past_threshold, long_press;
+    bool draggable, dragging;
+    cog_vec2 reported;
 } ui_hold;
 
 // The pointer, the mouse that the first finger drives: whether ui knows where it is, from the mouse's first event until
 // a finger lifts, and again from the next, where it is in window pixels, the target it was over as the last cog_ui_input
-// ended, with the view of its root, since when, and whether its dwell was told, whether it was over something that
-// blocks it then, the presses held in the order made, and the last that clicked, for a double click.
+// ended, with how the pointer reached its root, since when, and whether its dwell was told, whether it was over
+// something that blocks it then, the presses held in the order made, and the last that clicked, for a double click.
 typedef struct ui_pointer {
     bool known;
     cog_vec2 position;
     cog_entity hovered;
     uint32_t hovered_item;
-    ui_view hovered_view;
+    ui_sight hovered_sight;
     double hovered_since;
     bool dwelt;
     bool over;
@@ -177,7 +204,8 @@ typedef struct ui_action_hold {
 
 // Focus: what has it, {0} for nothing, with its item in the last layout, a hint that may be stale, and its box in window
 // pixels where it was last laid out in sight, from which focus passes to the nearest where it goes, placed saying
-// whether there is one; what the game was last told has it, with its item and its root's view as last found; whether
+// whether there is one; what the game was last told has it, with its item and how the pointer reached its root as last
+// found; whether
 // the focused look shows, ui's bindings having been the last input used; whether something had focus during this
 // update's cog_ui_input; the bindings and the gamepads' holds of their actions; the press the press action holds, its
 // entity {0} for none, at its target's centre in its root's units, and the last that clicked, for a double click.
@@ -188,7 +216,7 @@ typedef struct ui_focus {
     bool placed;
     cog_entity told;
     uint32_t told_item;
-    ui_view told_view;
+    ui_sight told_sight;
     bool shown, taken;
     cog_ui_bindings bindings;
     ui_action_hold actions[COG_UI_ACTION_COUNT];
@@ -212,6 +240,12 @@ typedef struct ui_object {
     uint32_t kept; // the items the last update left in the array, whose widths wrapped to a ratio are kept
     ui_root *roots; // the roots of the flat array, in its order
     uint32_t root_count, root_capacity;
+    ui_camera *window_cameras; // the cameras drawing into the window, topmost first
+    uint32_t window_camera_count, window_camera_capacity;
+    // A hit test's scratch: each root a camera under the pointer shows, with how the pointer reaches it, where in its
+    // root's units and how far along the camera's ray.
+    struct ui_seen *seen;
+    uint32_t seen_capacity;
     bool logged;          // whether a mistake in an element was logged: only the first is
     bool logged_widths;   // whether one text wrapped at two widths was logged: only the first is
     cog_gfx_sprite white; // cog:sprites/white, which colour panels show, got at the first
@@ -222,6 +256,9 @@ typedef struct ui_object {
     ui_marked marked[COG_MOUSE_BUTTON_COUNT + 3]; // what the last cog_ui_update gave hovered, pressed or focused
     uint32_t marked_count;
     ui_focus focus;
+    // The cursor: whether ui shows a shape of its own, the shape it set, and the game's, which it gives back.
+    bool showing_cursor;
+    cog_cursor shown_cursor, game_cursor;
 } ui_object;
 
 // The object id names, with its scene usable: NULL otherwise, silently for 0, and failing call for a stale one.
@@ -231,11 +268,22 @@ ui_object *ui_usable(cog_ui id, const char *call);
 void *ui_grow(void *items, uint32_t *capacity, uint32_t count, size_t size);
 
 // What the pointer would hit at point, in window pixels, in the flat array as the last layout left it: the index of the
-// target, UINT32_MAX for none, and in *blocked, where not NULL, whether anything takes the pointer there.
-uint32_t ui_hit(const ui_object *u, cog_vec2 point, bool *blocked);
+// target, UINT32_MAX for none; in *blocked, where not NULL, whether anything takes the pointer there; in *topmost, where
+// not NULL, the index of the topmost that takes it, UINT32_MAX for none; and in *sight, where not NULL and something
+// takes it, how the pointer reaches its root.
+uint32_t ui_hit(ui_object *u, cog_vec2 point, bool *blocked, uint32_t *topmost, ui_sight *sight);
 
-// point, in window pixels, in the units of a root in view, +Y down from its viewport's top left, as its boxes are.
-cog_vec2 ui_to_root(ui_view view, cog_vec2 point);
+// point, in window pixels, in sight's root's units, +Y down from its top left, as its boxes are; 0 where the camera's
+// ray never meets a free root's plane.
+cog_vec2 ui_position_in(const ui_object *u, const ui_sight *sight, cog_vec2 point);
+
+// The rank of the topmost camera drawing into the window that shows the index'th root, 0 the topmost of all, with how
+// the pointer reaches the root through it into *sight, where not NULL: UINT32_MAX where none shows it.
+uint32_t ui_root_rank(const ui_object *u, uint32_t root, ui_sight *sight);
+
+// rect, in the index'th root's space, in window pixels into *window, through the topmost camera that shows the root,
+// the bounding rectangle of its projected corners for a free root: false where no camera shows it.
+bool ui_window_rect_of(const ui_object *u, uint32_t root, cog_rect rect, cog_rect *window);
 
 // entity's item in the last layout, at hint where it still is there, UINT32_MAX where it is gone.
 uint32_t ui_find_item(const ui_object *u, cog_entity entity, uint32_t hint);
@@ -271,6 +319,14 @@ bool ui_focus_shown(const ui_object *u);
 // for what has focus while the focused look shows, beside ui's others, which it leaves: recorded into u's buffer where
 // cog_ui_state changes. Whether it recorded any.
 bool ui_settle_states(ui_object *u);
+
+// Sets the cursor's shape that the elements give, through cog_set_cursor, where it changes: the first held target's,
+// else that of the topmost under the pointer, in the flat array just laid out, each its own or the nearest around it
+// that has one; and gives the game's own shape back where neither gives one.
+void ui_settle_cursor(ui_object *u);
+
+// Gives the game's own cursor shape back where ui shows one of its own, unless the game set another since.
+void ui_give_cursor_back(ui_object *u);
 
 // How many times ui has allocated memory so far, across every ui object: for tests, which see a still screen allocate
 // nothing after its first update.

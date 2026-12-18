@@ -173,8 +173,8 @@ typedef struct want {
     float x, y;
 } want;
 
-static const char *const kind_names[] = {"DOWN", "UP",     "CLICK", "DOUBLE_CLICK", "LONG_PRESS", "IN",
-                                         "OUT",  "CANCEL", "DWELL", "FOCUS_IN",     "FOCUS_OUT"};
+static const char *const kind_names[] = {"DOWN",  "UP",       "CLICK",     "DOUBLE_CLICK", "LONG_PRESS", "IN",   "OUT",
+                                         "CANCEL", "DWELL",   "FOCUS_IN",  "FOCUS_OUT",    "DRAG_START", "DRAG", "DRAG_END"};
 
 static bool is_hovering(uint8_t kind) {
     return kind == COG_UI_IN || kind == COG_UI_OUT || kind == COG_UI_DWELL;

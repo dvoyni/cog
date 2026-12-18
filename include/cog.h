@@ -1567,6 +1567,8 @@ enum {
     COG_UI_TARGET          = 1 << 14,   // gets interactions; what is inside it and no target gives it its presses
     COG_UI_PASS_POINTER    = 1 << 15,   // lets the pointer through to what lies beneath, though it draws, with what is inside it and no target
     COG_UI_FOCUSABLE       = 1 << 16,   // takes focus, and is a target
+    COG_UI_DRAGGABLE       = 1 << 17,   // a target dragged past the drag threshold: COG_UI_DRAG_START, _DRAG and _DRAG_END, never a click
+    COG_UI_OWN_CURSOR      = 1 << 18,   // the pointer has its cursor's shape over it and what is inside it; without, its parent's
 };
 
 // An element's states, rising: of two, the higher is later here, and the game's own are above them all. The game's are
@@ -1628,6 +1630,7 @@ typedef struct cog_ui_element {
     cog_material   text_material;              // for the texts inside it, inherited down; 0 = its parent's
     cog_color      tint;                       // multiplies its colour and every colour inside it; 0 = white
     uint8_t        fit;                        // COG_UI_FIT_STRETCH, _CONTAIN or _COVER; 0 = stretch
+    uint8_t        cursor;                     // a cog_cursor, the shape over it with COG_UI_OWN_CURSOR
 } cog_ui_element;
 
 // Derived by cog_ui_update, which the game reads but never writes: an element's box in its root's space, +Y down from
@@ -1673,7 +1676,7 @@ typedef struct cog_ui_neighbours {
 typedef enum cog_ui_interaction_kind {
     COG_UI_DOWN,           // a press on it
     COG_UI_UP,             // the release of a press on it, wherever the pointer is
-    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press
+    COG_UI_CLICK,          // a release over it, after its COG_UI_UP, unless the press became a long press or a drag
     COG_UI_DOUBLE_CLICK,   // after a COG_UI_CLICK: the second of two whose presses came within the double-click time and the drag threshold
     COG_UI_LONG_PRESS,     // a press held within the drag threshold for the long-press time
     COG_UI_IN,             // the pointer coming onto it
@@ -1682,6 +1685,9 @@ typedef enum cog_ui_interaction_kind {
     COG_UI_DWELL,          // once, when the pointer has rested on it for the dwell time
     COG_UI_FOCUS_IN,       // focus coming onto it
     COG_UI_FOCUS_OUT,      // focus leaving it
+    COG_UI_DRAG_START,     // a COG_UI_DRAGGABLE target's hold first past the drag threshold, as an update ends or at its release
+    COG_UI_DRAG,           // after COG_UI_DRAG_START, as each update ends until the release, though nothing moved
+    COG_UI_DRAG_END,       // the release of a drag, before its COG_UI_UP, and no COG_UI_CLICK
 } cog_ui_interaction_kind;
 
 typedef struct cog_ui_interaction {
@@ -1689,8 +1695,8 @@ typedef struct cog_ui_interaction {
     uint8_t    kind;       // cog_ui_interaction_kind
     uint8_t    button;     // cog_mouse_button; a finger is the left one; COG_UI_IN, _OUT, _DWELL, _FOCUS_IN and _FOCUS_OUT: 0
     cog_vec2   position;   // the pointer, in the target's root's units, +Y down from its top left, as cog_ui_box; a press by the bindings: the target's centre
-    cog_vec2   moved;      // drags: since the last report
-    cog_entity over;       // drags: the target under the pointer, the drop target
+    cog_vec2   moved;      // drags: since the last report, in the target's root's units; COG_UI_DRAG_START: 0
+    cog_entity over;       // drags: the target under the pointer, disabled or not, the drop target; {0} for none
 } cog_ui_interaction;
 
 // This update's interactions, as cog_ui_input found them, in the order they happened; valid until the next
@@ -1780,7 +1786,8 @@ COG_STATIC_ASSERT(sizeof(cog_ui_element) == 200 && offsetof(cog_ui_element, colo
                   offsetof(cog_ui_element, gap_x) == 136 && offsetof(cog_ui_element, aspect) == 152 &&
                   offsetof(cog_ui_element, pivot) == 156 && offsetof(cog_ui_element, offset) == 164 &&
                   offsetof(cog_ui_element, material) == 176 && offsetof(cog_ui_element, text_material) == 184 &&
-                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196, "cog_ui_element's layout");
+                  offsetof(cog_ui_element, tint) == 192 && offsetof(cog_ui_element, fit) == 196 &&
+                  offsetof(cog_ui_element, cursor) == 197, "cog_ui_element's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_box) == 32 && offsetof(cog_ui_box, content) == 16, "cog_ui_box's layout");
 COG_STATIC_ASSERT(sizeof(cog_ui_state) == 4 && sizeof(cog_ui_look) == 16 && offsetof(cog_ui_look, sprite) == 8 &&
                   sizeof(cog_ui_looks) == 64, "cog_ui_state's and cog_ui_looks' layout");
