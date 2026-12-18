@@ -461,6 +461,9 @@ bool cog_gfx_object_caught(cog_gfx_object *object, void (*fill)(cog_gfx_object *
     return true;
 }
 
+// The browser finishes the work submitted, and the page never exits under it.
+void cog_gfx_wait_for_gpu(void) {}
+
 // From the loss until the new device has come.
 bool cog_gfx_device_lost(void) {
     return gpu.lost;
