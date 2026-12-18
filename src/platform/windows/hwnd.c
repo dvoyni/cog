@@ -18,7 +18,8 @@
 // same size is no resize; focus from activation; the scale as the window's DPI over 96, from WM_DPICHANGED, whose
 // suggested rectangle is applied as a resize. WM_CLOSE is recorded as the close event, and the window stays open
 // (architecture.md, Window events and lifecycle). Nothing is reported until the window is made and shown, so opening it
-// is no resize. Key messages and the layout's changes go to keys.c, WM_CHAR to text.c, and the window menu, which Alt
+// is no resize. After the messages each frame, the touch keyboard's area is read from input_pane.c, reported where it
+// changed. Key messages and the layout's changes go to keys.c, WM_CHAR to text.c, and the window menu, which Alt
 // or F10 would open and which takes the next key, is refused. The mouse's messages, raw input's WM_INPUT among them,
 // go to mouse.c.
 
@@ -50,6 +51,7 @@ static struct {
     RECT windowed_frame;    // the frame the window had as it entered fullscreen
     cog_size windowed_size; // and its client area's size
     HMONITOR monitor;       // the display reported is this monitor's
+    cog_rect keyboard_area; // the touch keyboard's, as read at the last frame
 } window;
 
 static void report(void) {
@@ -61,6 +63,7 @@ static void report(void) {
         .minimized = window.minimized,
         .scale = (float)window.dpi / USER_DEFAULT_SCREEN_DPI,
         .safe_area = {0, 0, (float)window.size.w, (float)window.size.h},
+        .keyboard_area = window.keyboard_area,
     });
 }
 
@@ -313,6 +316,7 @@ const char *cog_windows_open_window(const cog_window_changes *changes, bool for_
         return reason;
     }
     window.dpi = GetDpiForWindow(window.hwnd);
+    cog_windows_input_pane_open(window.hwnd);
     cog_windows_set_text_input(changes->text_input_set && changes->text_input);
     // Centred at its windowed size, which leaving fullscreen gives back.
     cog_window_changes windowed = *changes;
@@ -341,11 +345,18 @@ void cog_windows_pump_messages(void) {
         DispatchMessageW(&message);
     }
     cog_windows_release_lost_keys();
+    cog_rect area = cog_windows_input_pane_area(window.hwnd, window.size, (float)window.dpi / USER_DEFAULT_SCREEN_DPI);
+    if (area.x != window.keyboard_area.x || area.y != window.keyboard_area.y || area.w != window.keyboard_area.w ||
+        area.h != window.keyboard_area.h) {
+        window.keyboard_area = area;
+        report();
+    }
 }
 
 void cog_windows_close_window_now(void) {
     cog_windows_cursor_focus(false);
     window.reporting = false;
+    cog_windows_input_pane_close();
     DestroyWindow(window.hwnd);
     UnregisterClassW(class_name, GetModuleHandleW(nullptr));
     window.hwnd = nullptr;

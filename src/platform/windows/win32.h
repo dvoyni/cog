@@ -59,4 +59,10 @@ void cog_windows_set_mouse_locked(bool locked);
 void cog_windows_set_text_input(bool on);
 void cog_windows_receive_char(WPARAM wparam);
 
+// The touch keyboard, from input_pane.c: its InputPane got for the window as it opens, with COM initialised, and let
+// go as it closes; and the part of the client area, size pixels at scale, it covers, empty while hidden or without one.
+void cog_windows_input_pane_open(HWND hwnd);
+void cog_windows_input_pane_close(void);
+cog_rect cog_windows_input_pane_area(HWND hwnd, cog_size client, float scale);
+
 #endif // COG_PLATFORM_WIN32_H

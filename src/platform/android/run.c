@@ -214,7 +214,7 @@ static void report_window(bool always) {
         state.safe_area = (cog_rect){0, 0, read.size.w, read.size.h};
         cog_window_report(&state);
     }
-    cog_android_report_safe_area();
+    cog_android_report_insets();
 }
 
 // cog's thread's: drops the surface and lets go of the native window it is on, waking onNativeWindowDestroyed.
