@@ -40,6 +40,10 @@ static void cut(ui_item *item, cog_rect bounds) {
 
 void ui_clip(ui_item *items) {
     items[0].clipped = items[0].in_scroll = false;
+    ui_clip_inside(items);
+}
+
+void ui_clip_inside(ui_item *items) {
     for (uint32_t i = 0; i < items[0].length; i++) {
         const ui_item *item = &items[i];
         // What it leaves its children to be seen: its box, cut to its own clip.

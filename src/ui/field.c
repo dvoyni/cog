@@ -1010,22 +1010,31 @@ static bool caret_shown(const ui_object *u, double now) {
     return (uint64_t)floor((float)(now - u->editing.typed_at) / blink) % 2 == 0;
 }
 
-// Places the item at i, a child of the field at field, over rect, in the root's units, cut to the field's box, or hides
-// it, cut to nothing, where rect is NULL.
+// Places the item at i, a child of the field at field, over rect, in the root's units, cut to the field's box, with
+// what is inside it laid out in it, slid by its offsets and cut, as layout would have had it been that box; or hides
+// it, cut to nothing with all inside it, where rect is NULL.
 static void place_child(ui_object *u, uint32_t i, uint32_t field, const cog_rect *rect) {
     ui_item *child = &u->items[i];
     const ui_item *owner = &u->items[field];
     if (!rect) {
         child->clipped = true;
         child->clip = (cog_rect){child->box.rect.x, child->box.rect.y, 0, 0};
-        return;
+    } else {
+        ui_layout_within(child, *rect, &u->logged);
+        // The offsets inside it, its own taken away: rect places it.
+        for (uint32_t j = i + 1; j < i + child->length; j++) {
+            ui_item *item = &u->items[j];
+            cog_vec2 by = {item->slid.x - child->slid.x, item->slid.y - child->slid.y};
+            cog_rect *rects[] = {&item->box.rect, &item->box.content, &item->text, &item->inner};
+            for (uint32_t r = 0; r < 4; r++) rects[r]->x += by.x, rects[r]->y += by.y;
+        }
+        cog_rect seen = owner->clipped ? ui_intersection(owner->box.rect, owner->clip) : owner->box.rect;
+        cog_rect cut = ui_intersection(seen, *rect);
+        child->clipped = cut.x != rect->x || cut.y != rect->y || cut.w != rect->w || cut.h != rect->h;
+        child->clip = cut;
     }
-    child->box.rect = *rect;
-    child->box.content = *rect;
-    cog_rect seen = owner->clipped ? ui_intersection(owner->box.rect, owner->clip) : owner->box.rect;
-    cog_rect cut = ui_intersection(seen, *rect);
-    child->clipped = cut.x != rect->x || cut.y != rect->y || cut.w != rect->w || cut.h != rect->h;
-    child->clip = cut;
+    ui_clip_inside(child);
+    ui_find_out_of_sight(u, i);
 }
 
 // rect, in the units of the text the item at field shows, +Y up from its origin, in its root's units, +Y down.
