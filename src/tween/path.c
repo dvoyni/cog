@@ -2,10 +2,11 @@
 // the same in every run and on every platform, its bytes read as unsigned whatever char is.
 
 #include "core/core.h"
+#include "tween/tween.h"
 
-uint64_t cog_tween_path(const char *path) {
+uint64_t tween_path(const char *path) {
     if (!path) {
-        cog_fail_at_call("cog_tween_path", "path is NULL");
+        cog_fail_at_call("tween_api->path", "path is NULL");
         return 0;
     }
     uint64_t hash = 0xcbf29ce484222325;

@@ -1,7 +1,7 @@
 // The tween example: a few units on a grid of tiles, whose model is the game's own plain structs, holding where each
 // unit stands and whether it is dead, and nothing of how it is shown. An update changes the model at once and schedules
 // tweens on one timeline to make what is shown catch up; the view reads every shown value back through
-// cog_tween_get_*, handing the model's value in, and writes it to a pool of scene sprites. The timeline is stepped from
+// tween_api->get_*, handing the model's value in, and writes it to a pool of scene sprites. The timeline is stepped from
 // the update by its seconds, and its markers are the only clock: the units' minds and the purge of a dead unit. It is
 // drawn by the default render, its sprites made from pixels in code, so it reads no files. What to look for:
 //
@@ -61,6 +61,7 @@ static uint32_t acts;
 
 // ---- the timeline and the paths of the values it overrides, each with the unit's id as its hole
 
+static const cog_tween_api *tween_api;   // got right after the composition
 static cog_timeline timeline;
 static uint64_t position_path;   // "units[].position": a cog_vec2, the unit's tile as its column and row
 static uint64_t hop_path;        // "units[].hop": a float, 0 to 1 through a step's hop, 0 in the model
@@ -122,9 +123,9 @@ static cog_color color_of(uint64_t id) {
 
 // When everything scheduled on a unit has ended: a sequence starting there queues behind it.
 static double unit_end(uint64_t id) {
-    double end = cog_tween_get_end(timeline, position_path, &id, 1);
-    end = fmax(end, cog_tween_get_end(timeline, color_path, &id, 1));
-    return fmax(end, cog_tween_get_end(timeline, scale_path, &id, 1));
+    double end = tween_api->get_end(timeline, position_path, &id, 1);
+    end = fmax(end, tween_api->get_end(timeline, color_path, &id, 1));
+    return fmax(end, tween_api->get_end(timeline, scale_path, &id, 1));
 }
 
 // ---- what the game does: each changes the model at once and schedules what makes the view catch up
@@ -137,16 +138,16 @@ static void spawn(double start) {
     *born = (unit){next_id++, column, row, false};
     cog_color color = color_of(born->id), clear = color;
     clear.a = 0;
-    cog_tween_sequence entrance = cog_tween_sequence_make(timeline, start);
-    cog_tween_sequence_color(&entrance, color_path, &born->id, 1, clear, color, 0.3, COG_EASE_LINEAR);
-    cog_tween_sequence_with_float(&entrance, scale_path, &born->id, 1, 0, 1, 0.5, COG_EASE_BACK_OUT);
+    cog_tween_sequence entrance = tween_api->sequence_make(timeline, start);
+    tween_api->sequence_color(&entrance, color_path, &born->id, 1, clear, color, 0.3, COG_EASE_LINEAR);
+    tween_api->sequence_with_float(&entrance, scale_path, &born->id, 1, 0, 1, 0.5, COG_EASE_BACK_OUT);
 }
 
 // Places a step of a walk from *at to the tile to, after what the walk placed so far, lasting length, its hop
 // alongside from hop to the top and down.
 static void place_step(cog_tween_sequence *walk, uint64_t id, cog_vec2 *at, cog_vec2 to, double length, float hop) {
-    cog_tween_sequence_vec2(walk, position_path, &id, 1, *at, to, length, COG_EASE_LINEAR);
-    cog_tween_sequence_with_float(walk, hop_path, &id, 1, hop, 1, length, COG_EASE_LINEAR);
+    tween_api->sequence_vec2(walk, position_path, &id, 1, *at, to, length, COG_EASE_LINEAR);
+    tween_api->sequence_with_float(walk, hop_path, &id, 1, hop, 1, length, COG_EASE_LINEAR);
     *at = to;
 }
 
@@ -165,12 +166,12 @@ static bool between(float coordinate) {
 // to a stop and back, never jumping.
 static void walk(unit *walker, int column, int row, double start) {
     uint64_t id = walker->id;
-    double now = cog_timeline_get_now(timeline);
-    cog_vec2 at = cog_tween_get_vec2(timeline, position_path, &id, 1, tile_of(walker));
-    float hop = cog_tween_get_float(timeline, hop_path, &id, 1, 0);
-    cog_tween_cancel(timeline, position_path, &id, 1);
-    cog_tween_cancel(timeline, hop_path, &id, 1);
-    cog_tween_sequence steps = cog_tween_sequence_make(timeline, start);
+    double now = tween_api->timeline_get_now(timeline);
+    cog_vec2 at = tween_api->get_vec2(timeline, position_path, &id, 1, tile_of(walker));
+    float hop = tween_api->get_float(timeline, hop_path, &id, 1, 0);
+    tween_api->cancel(timeline, position_path, &id, 1);
+    tween_api->cancel(timeline, hop_path, &id, 1);
+    cog_tween_sequence steps = tween_api->sequence_make(timeline, start);
     // A unit is shown on the grid's lines, between two tiles along one of them at most. The step it is taking goes
     // toward its old tile, the model's before this move: it is scheduled again from the tile it left, started as far
     // in the past as it had come, so that it shows the unit where it was, its hop going on from where it was.
@@ -184,13 +185,13 @@ static void walk(unit *walker, int column, int row, double start) {
         cog_vec2 from = at, to = at;
         *(along_row ? &from.x : &from.y) = left;
         *(along_row ? &to.x : &to.y) = ahead;
-        cog_tween_vec2(timeline, position_path, &id, 1, from, to, now - done * STEP_SECONDS, STEP_SECONDS,
+        tween_api->vec2(timeline, position_path, &id, 1, from, to, now - done * STEP_SECONDS, STEP_SECONDS,
                        COG_EASE_LINEAR);
-        cog_tween_float(timeline, hop_path, &id, 1, hop, 1, now, remaining, COG_EASE_LINEAR);
+        tween_api->f32(timeline, hop_path, &id, 1, hop, 1, now, remaining, COG_EASE_LINEAR);
         if (back && done <= 0.5)
             place_step(&steps, id, &at, from, 2 * remaining, hop);
         else {
-            steps = cog_tween_sequence_make(timeline, now + remaining);
+            steps = tween_api->sequence_make(timeline, now + remaining);
             at = to;
         }
     }
@@ -215,11 +216,11 @@ static void kill(unit *victim, double start) {
     victim->dead = true;
     cog_log(COG_LOG_INFO, "unit %llu dies: marked dead in the model, fading", (unsigned long long)victim->id);
     static constexpr cog_color flash = {255, 60, 60, 255}, gone = {255, 60, 60, 0};
-    cog_tween_sequence death = cog_tween_sequence_make(timeline, fmax(start, unit_end(victim->id)));
-    cog_tween_sequence_color(&death, color_path, &victim->id, 1, color_of(victim->id), flash, 0.15, COG_EASE_QUAD_OUT);
-    cog_tween_sequence_color(&death, color_path, &victim->id, 1, flash, gone, 0.8, COG_EASE_QUAD_IN);
-    cog_tween_sequence_with_float(&death, scale_path, &victim->id, 1, 1, 0.5, 0.8, COG_EASE_QUAD_IN);
-    cog_tween_sequence_mark(&death, marker_value(MARKER_PURGE, 0, 0, victim->id));
+    cog_tween_sequence death = tween_api->sequence_make(timeline, fmax(start, unit_end(victim->id)));
+    tween_api->sequence_color(&death, color_path, &victim->id, 1, color_of(victim->id), flash, 0.15, COG_EASE_QUAD_OUT);
+    tween_api->sequence_color(&death, color_path, &victim->id, 1, flash, gone, 0.8, COG_EASE_QUAD_IN);
+    tween_api->sequence_with_float(&death, scale_path, &victim->id, 1, 1, 0.5, 0.8, COG_EASE_QUAD_IN);
+    tween_api->sequence_mark(&death, marker_value(MARKER_PURGE, 0, 0, victim->id));
 }
 
 // A living unit chosen at random, or none.
@@ -248,16 +249,16 @@ static void act(double due) {
         int column = actor->column, row = actor->row;
         wander(actor, due);
         if (turn == 1)
-            cog_tween_mark(timeline, due + SEND_BACK_SECONDS, marker_value(MARKER_SEND_BACK, column, row, actor->id));
+            tween_api->mark(timeline, due + SEND_BACK_SECONDS, marker_value(MARKER_SEND_BACK, column, row, actor->id));
     }
-    cog_tween_mark(timeline, due + ACT_SECONDS, marker_value(MARKER_ACT, 0, 0, 0));
+    tween_api->mark(timeline, due + ACT_SECONDS, marker_value(MARKER_ACT, 0, 0, 0));
 }
 
 // Acts on each marker that came due, at the time it was due.
 static void drain_markers(void) {
     uint64_t value;
     double due;
-    while (cog_timeline_next_marker(timeline, &value, &due)) {
+    while (tween_api->timeline_next_marker(timeline, &value, &due)) {
         uint64_t id = value & ((1ull << 40) - 1);
         int column = (int)(value >> 48 & 0xff), row = (int)(value >> 40 & 0xff);
         unit *marked = find_unit(id);
@@ -276,7 +277,7 @@ static void drain_markers(void) {
                 *marked = units[--unit_count];
                 cog_log(COG_LOG_INFO, "unit %llu purged from the model as its fade ended, %d left",
                         (unsigned long long)id, unit_count);
-                cog_tween_mark(timeline, due + SPAWN_SECONDS, marker_value(MARKER_SPAWN, 0, 0, 0));
+                tween_api->mark(timeline, due + SPAWN_SECONDS, marker_value(MARKER_SPAWN, 0, 0, 0));
             }
             break;
         case MARKER_SPAWN: spawn(due); break;
@@ -312,21 +313,21 @@ static void read_click(void) {
     if (!cog_is_mouse_button_pressed(COG_MOUSE_LEFT) || !tile_under(cog_get_mouse_position(), &column, &row)) return;
     unit *there = unit_at(column, row);
     if (there) {
-        if (!there->dead && living_count() > 1) kill(there, cog_timeline_get_now(timeline));
+        if (!there->dead && living_count() > 1) kill(there, tween_api->timeline_get_now(timeline));
         return;
     }
     unit *nearest = nullptr;
     float nearest_distance = INFINITY;
     for (int i = 0; i < unit_count; i++) {
         if (units[i].dead) continue;
-        cog_vec2 at = cog_tween_get_vec2(timeline, position_path, &units[i].id, 1, tile_of(&units[i]));
+        cog_vec2 at = tween_api->get_vec2(timeline, position_path, &units[i].id, 1, tile_of(&units[i]));
         float distance = fabsf(at.x - (float)column) + fabsf(at.y - (float)row);
         if (distance < nearest_distance) {
             nearest = &units[i];
             nearest_distance = distance;
         }
     }
-    if (nearest) walk(nearest, column, row, cog_timeline_get_now(timeline));
+    if (nearest) walk(nearest, column, row, tween_api->timeline_get_now(timeline));
 }
 
 // Shows each unit of the model through a sprite of the pool, every value as the timeline shows it, and hides the rest.
@@ -338,10 +339,10 @@ static void show_units(void) {
             continue;
         }
         uint64_t id = units[i].id;
-        cog_vec2 tile = cog_tween_get_vec2(timeline, position_path, &id, 1, tile_of(&units[i]));
-        float hop = cog_tween_get_float(timeline, hop_path, &id, 1, 0);
-        float scale = cog_tween_get_float(timeline, scale_path, &id, 1, 1);
-        sprite->color = cog_tween_get_color(timeline, color_path, &id, 1, color_of(id));
+        cog_vec2 tile = tween_api->get_vec2(timeline, position_path, &id, 1, tile_of(&units[i]));
+        float hop = tween_api->get_float(timeline, hop_path, &id, 1, 0);
+        float scale = tween_api->get_float(timeline, scale_path, &id, 1, 1);
+        sprite->color = tween_api->get_color(timeline, color_path, &id, 1, color_of(id));
         cog_vec2 at = tile_position(tile);
         cog_transform *transform = cog_entity_write(world, pool[i], cog_transform_component());
         // Lower on the screen is nearer, so a unit in front of another covers it.
@@ -360,7 +361,7 @@ static void update(void *) {
         shown->height = (float)window.h / (float)(zoom < 1 ? 1 : zoom);
     }
 
-    cog_timeline_step(timeline, 1.0 / RATE);
+    tween_api->timeline_step(timeline, 1.0 / RATE);
     drain_markers();
     read_click();
     show_units();
@@ -419,6 +420,9 @@ static cog_gfx_sprite make_unit(void) {
 }
 
 int main(void) {
+    cog_plugin_register_builtins();
+    tween_api = cog_tween_api_get();
+
     cog_set_window_title("cog: tweens");
     cog_set_update_rate(RATE, 0);
 
@@ -426,11 +430,11 @@ int main(void) {
         .format = COG_GFX_FORMAT_RGBA8_SRGB, .filter = COG_GFX_FILTER_NEAREST});
     cog_gfx_sprite tile = make_tile(), body = make_unit();
 
-    timeline = cog_timeline_create();
-    position_path = cog_tween_path("units[].position");
-    hop_path = cog_tween_path("units[].hop");
-    color_path = cog_tween_path("units[].color");
-    scale_path = cog_tween_path("units[].scale");
+    timeline = tween_api->timeline_create();
+    position_path = tween_api->path("units[].position");
+    hop_path = tween_api->path("units[].hop");
+    color_path = tween_api->path("units[].color");
+    scale_path = tween_api->path("units[].scale");
 
     world = cog_world_create();
     scene = cog_scene_create(world);
@@ -466,7 +470,7 @@ int main(void) {
     cog_world_drain_buffers(world);
 
     for (int i = 0; i < LIVING; i++) spawn(0.1 * i);
-    cog_tween_mark(timeline, 1.0, marker_value(MARKER_ACT, 0, 0, 0));
+    tween_api->mark(timeline, 1.0, marker_value(MARKER_ACT, 0, 0, 0));
 
     cog_on_update(update, nullptr);
     cog_run();

@@ -50,7 +50,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs", .files = &.{ "command.c", "component.c", "query.c", "storage.c", "world.c" } },
     .{ .dir = "scene", .files = &.{ "animation.c", "camera.c", "debug.c", "embedded.c", "entity.c", "light.c", "material.c", "mesh.c", "mirror.c", "pick.c", "render.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c" } },
     .{ .dir = "ui", .files = &.{ "clip.c", "drag_scroll.c", "field.c", "focus.c", "layout.c", "pointer.c", "scroll.c", "ui.c" } },
-    .{ .dir = "tween", .files = &.{ "easing.c", "marker.c", "override.c", "path.c", "sequence.c", "timeline.c" } },
+    .{ .dir = "tween", .files = &.{ "easing.c", "marker.c", "override.c", "path.c", "plugin.c", "sequence.c", "timeline.c" } },
 };
 
 /// The systems whose libraries embed SDL_GameControllerDB (architecture.md, Input).
@@ -2181,13 +2181,13 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
     const step = b.step("check-web", "Check the web's libcog.a for WASI imports and left-out code, and cog.js's join");
     const nm = b.findProgramLazy(.{ .names = &.{ "llvm-nm", "nm" } });
 
-    // The table of every function in the headers. With no stubs to
-    // call, its main is empty, so the reactor's own code imports nothing.
-    const calls = b.addRunArtifact(apiCheck(b));
-    calls.addArg("calls");
-    calls.addDirectoryArg(b.path("include"));
-    const calls_c = calls.addOutputFileArg("calls.c");
-    for (public_headers) |h| calls.addFileInput(b.path(h));
+    // The table of every function in the headers, with no main, so the
+    // reactor's own code imports nothing.
+    const table = b.addRunArtifact(apiCheck(b));
+    table.addArg("table");
+    table.addDirectoryArg(b.path("include"));
+    const table_c = table.addOutputFileArg("table.c");
+    for (public_headers) |h| table.addFileInput(b.path(h));
 
     const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     for ([_]std.builtin.Optimize{ .debug, .small }) |optimize| {
@@ -2199,7 +2199,7 @@ fn addWebChecks(b: *std.Build, checker: *std.Build.Step.Compile) void {
         cc.addArgs(if (optimize == .debug) &.{ "-O0", "-fsanitize-trap=undefined", "-fno-stack-protector" } else &.{"-Os"});
         cc.addPrefixedDirectoryArg("-I", b.path("include"));
         cc.addFileArg(b.path("tests/build/web_reactor.c"));
-        cc.addFileArg(calls_c);
+        cc.addFileArg(table_c);
         cc.addFileArg(libcog);
         cc.addArg("-o");
         const imports = b.addRunArtifact(checker);

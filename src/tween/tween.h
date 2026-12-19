@@ -96,4 +96,51 @@ double tween_ease(uint16_t easing, double t);
 // How many times tween has allocated, for every timeline, since the process began: each store's growth counts once.
 uint64_t tween_allocation_count(void);
 
+// The functions cog_tween_plugin puts in tween's api, each named tween_ and its field, in the struct's order.
+cog_timeline tween_timeline_create(void);
+void tween_timeline_destroy(cog_timeline timeline);
+void tween_timeline_step(cog_timeline timeline, double seconds);
+void tween_timeline_pause(cog_timeline timeline);
+void tween_timeline_resume(cog_timeline timeline);
+void tween_timeline_set_speed(cog_timeline timeline, double speed);
+void tween_timeline_skip(cog_timeline timeline);
+double tween_timeline_get_now(cog_timeline timeline);
+double tween_timeline_get_last_end(cog_timeline timeline);
+bool tween_timeline_is_idle(cog_timeline timeline);
+bool tween_timeline_next_marker(cog_timeline timeline, uint64_t *value, double *due);
+uint64_t tween_path(const char *path);
+void tween_register_easing(uint16_t number, cog_easing_fn easing);
+void tween_f32(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double start, double length, uint16_t easing);
+void tween_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double start, double length, uint16_t easing);
+void tween_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double start, double length, uint16_t easing);
+void tween_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double start, double length, uint16_t easing);
+void tween_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double start, double length, uint16_t easing);
+void tween_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double start, double length, uint16_t easing);
+void tween_cancel(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);
+double tween_get_end(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);
+cog_tween_state tween_get_state(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count);
+float tween_get_float(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, float model_value);
+cog_vec2 tween_get_vec2(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 model_value);
+cog_vec3 tween_get_vec3(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 model_value);
+cog_vec4 tween_get_vec4(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 model_value);
+cog_color tween_get_color(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_color model_value);
+cog_quat tween_get_quat(cog_timeline timeline, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat model_value);
+uint64_t tween_mark(cog_timeline timeline, double at, uint64_t value);
+void tween_unmark(cog_timeline timeline, uint64_t id);
+cog_tween_sequence tween_sequence_make(cog_timeline timeline, double start);
+void tween_sequence_float(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double length, uint16_t easing);
+void tween_sequence_vec2(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double length, uint16_t easing);
+void tween_sequence_vec3(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double length, uint16_t easing);
+void tween_sequence_vec4(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double length, uint16_t easing);
+void tween_sequence_color(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double length, uint16_t easing);
+void tween_sequence_quat(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double length, uint16_t easing);
+void tween_sequence_with_float(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, float from, float to, double length, uint16_t easing);
+void tween_sequence_with_vec2(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec2 from, cog_vec2 to, double length, uint16_t easing);
+void tween_sequence_with_vec3(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec3 from, cog_vec3 to, double length, uint16_t easing);
+void tween_sequence_with_vec4(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_vec4 from, cog_vec4 to, double length, uint16_t easing);
+void tween_sequence_with_color(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_color from, cog_color to, double length, uint16_t easing);
+void tween_sequence_with_quat(cog_tween_sequence *sequence, uint64_t path, const uint64_t *holes, uint32_t count, cog_quat from, cog_quat to, double length, uint16_t easing);
+void tween_sequence_wait(cog_tween_sequence *sequence, double seconds);
+uint64_t tween_sequence_mark(cog_tween_sequence *sequence, uint64_t value);
+
 #endif
